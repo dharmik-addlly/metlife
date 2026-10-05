@@ -2408,7 +2408,8 @@ window.JourneyModel = JourneyModel;
 #journey-app[data-view]>.j-nav select{font-size:12px;line-height:1.4;min-height:42px}
 #journey-app[data-view]>.j-nav .j-count{font-size:12px;min-width:56px;text-align:center}
 #journey-app .j-source-editor{display:block;box-sizing:border-box;width:100%;max-width:100%;height:65vh;min-height:320px;resize:vertical;padding:16px 20px;border:1px solid var(--j-line);border-radius:0;background:#fff;color:#121b38;font:14px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:2;letter-spacing:0}
-#journey-app .j-guide-button{grid-area:workspace;min-width:42px;padding:8px 12px;white-space:nowrap}
+#journey-app .j-nav-tools{grid-area:workspace;display:flex;gap:8px;justify-content:flex-end;align-items:center}
+#journey-app .j-guide-button,#journey-app .j-agent-steps-button{min-width:42px;padding:8px 12px;white-space:nowrap}
 #journey-app .j-guide-scrim{position:fixed;inset:0;z-index:80;background:rgba(17,34,55,.22);display:flex;justify-content:flex-end}
 #journey-app .j-guide-panel{width:min(430px,100%);height:100%;background:#fff;border-left:1px solid #cddcea;box-shadow:-12px 0 36px rgba(18,37,68,.18);padding:18px;overflow:auto}
 #journey-app .j-guide-panel header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding-bottom:14px;border-bottom:1px solid var(--j-line)}
@@ -2420,8 +2421,24 @@ window.JourneyModel = JourneyModel;
 #journey-app .j-first-run-tip{margin-top:14px;padding:12px;border:1px solid #b9d6f1;border-radius:8px;background:#f0f7ff}
 #journey-app .j-guide-steps{margin:10px 0 0;padding-left:20px;font-size:12px;line-height:1.7;color:#283f5f}
 #journey-app .j-guide-steps li+li{margin-top:5px}
+#journey-app .j-agent-list{display:grid;gap:10px;margin-top:14px}
+#journey-app .j-agent-step{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--j-line);border-radius:8px;background:#fff}
+#journey-app .j-agent-step.done{background:#f2fbf6;border-color:#bfe3ca}
+#journey-app .j-agent-step.current{background:#eef6ff;border-color:#95c7ff;box-shadow:inset 3px 0 #0066ff}
+#journey-app .j-agent-step.future{background:#f7f9fb;color:#73849a}
+#journey-app .j-agent-step.input{background:#fff8e8;border-color:#f0c36d}
+#journey-app .j-agent-index{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:#e5eef8;color:#25476f;font-size:12px;font-weight:700}
+#journey-app .j-agent-step.done .j-agent-index{background:#d7f2df;color:#176b35}
+#journey-app .j-agent-step.current .j-agent-index{background:#0066ff;color:#fff}
+#journey-app .j-agent-step.input .j-agent-index{background:#f7c948;color:#5c3a00}
+#journey-app .j-agent-step h3{margin:0 0 4px;font-size:13px;color:var(--j-navy)}
+#journey-app .j-agent-step p{margin:0;font-size:12px;line-height:1.45;color:#4c6686}
+#journey-app .j-agent-status{font-size:11px;font-weight:700;border-radius:999px;padding:4px 8px;background:#e7edf5;color:#385578;white-space:nowrap}
+#journey-app .j-agent-step.done .j-agent-status{background:#d9f2e2;color:#176b35}
+#journey-app .j-agent-step.current .j-agent-status{background:#dcecff;color:#0052bf}
+#journey-app .j-agent-step.input .j-agent-status{background:#ffe5a3;color:#6a4300}
 @media(max-width:900px){#journey-app[data-view]>.j-nav{grid-template-columns:116px 96px 56px minmax(0,1fr) auto;grid-template-areas:"previous next count screen workspace"}#journey-app[data-view]>.j-nav .j-nav-title{display:none}}
-@media(max-width:700px){#journey-app[data-view]>.j-nav{padding:9px 12px;gap:6px;grid-template-columns:86px 1fr 70px 70px;grid-template-areas:"previous count next workspace" "screen screen screen screen"}#journey-app[data-view]>.j-nav>button{padding:8px;font-size:11px}}
+@media(max-width:700px){#journey-app[data-view]>.j-nav{padding:9px 12px;gap:6px;grid-template-columns:86px 1fr 70px 104px;grid-template-areas:"previous count next workspace" "screen screen screen screen"}#journey-app[data-view]>.j-nav>button{padding:8px;font-size:11px}.j-nav-tools{gap:4px}.j-agent-steps-button span,.j-guide-button span{display:none}}
 </style>
 <style id="reference-polish">
 /* Reference document polish. Loaded after the existing journey styles. */
@@ -3969,7 +3986,7 @@ body:has(#journey-app[data-view=project]) { height: 100dvh; overflow: hidden; }
 <script id="journey-ui">
 (() => {
   const icons = window.ICON_PATHS || (typeof ICON_PATHS !== 'undefined' ? ICON_PATHS : {});
-  Object.assign(icons,{attach:'m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9 M8 13l6-6',edit:'m15 4 5 5 M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14z',db:'M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6 M4 12c0 4 16 4 16 0',users:'M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3 M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 3a4 4 0 0 1 0 8 M22 21v-3a4 4 0 0 0-3-4',shield:'m12 3 8 4v6c0 4-5 7-8 9-3-2-8-5-8-9V7z m-4 9 3 3 5-6',link:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',play:'m8 4 13 8-13 8z',help:'M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2 M12 18h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0'});
+  Object.assign(icons,{attach:'m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9 M8 13l6-6',edit:'m15 4 5 5 M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14z',db:'M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6 M4 12c0 4 16 4 16 0',users:'M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3 M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 3a4 4 0 0 1 0 8 M22 21v-3a4 4 0 0 0-3-4',shield:'m12 3 8 4v6c0 4-5 7-8 9-3-2-8-5-8-9V7z m-4 9 3 3 5-6',link:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',play:'m8 4 13 8-13 8z',help:'M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2 M12 18h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',list:'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01'});
   const icon = window.icon || (typeof icon !== 'undefined' ? icon : (name=>`<svg class="icon" viewBox="0 0 24 24"><path d="${icons[name]||icons.file}"/></svg>`));
   const brand = window.brand || (typeof brand !== 'undefined' ? brand : (()=>`<div class="brand"><svg viewBox="0 0 34 36"><path fill="#0799d0" d="M3 2c10 0 17 12 17 23v9H3z"/><path fill="#a9d342" d="M31 2c-10 0-17 12-17 23v9h17z"/></svg><span>Lead Nurturing AIAE</span><small>MetLife</small></div>`));
   const model=window.JourneyModel||(typeof JourneyModel!=='undefined'?JourneyModel:null),storageKey='aiae-presentation-empty-start-v1';
@@ -3979,7 +3996,7 @@ body:has(#journey-app[data-view=project]) { height: 100dvh; overflow: hidden; }
   let repositoryEntry='';
   let state=model.state(),notice='',failure=false,previewTab='home',previewResult='',busy='',explorerView='records',selectedFile='',active=true;
   let chatTab='conversation',chatMode='context',chatOpen=true,chatExpanded=false,explorerOpen=false,architectureTab='system',planTab='overview',handoverTab='knowledge',progress=0,previewDevice='desktop',previewCategory='all',diffTab='changes',diffFile='LeadForm.tsx',sandboxTab='yaml',artifactOpen=false;
-  let guideFirstRun=false,guideOpen=false;
+  let guideFirstRun=false,guideOpen=false,agentStepsOpen=false;
   try{guideFirstRun=localStorage.getItem(guideStorageKey)!=='true';guideOpen=guideFirstRun;}catch{}
   let jobEpoch=0,jobProject='',chatScroll=null;
   const reportViews=new Map();
@@ -4133,6 +4150,34 @@ body:has(#journey-app[data-view=project]) { height: 100dvh; overflow: hidden; }
   }
   function guidancePanel(){const stage=guidanceStage(),tip=guidanceTip(),steps=guidanceSteps();return `<div class="j-guide-scrim" role="presentation"><aside class="j-guide-panel" role="dialog" aria-modal="true" aria-label="AIAE guidance"><header><div><h2>AIAE Guide</h2><p>${esc(stage.label)} · ${esc(model.titles[state.step])}</p></div><button type="button" data-j-action="guide-close" aria-label="Close guide">${icon('x')}</button></header>${guideFirstRun?`<div class="j-first-run-tip"><h3>First-time walkthrough</h3><p>This panel opens automatically once. You can close it now and reopen it anytime with Guide.</p></div>`:''}<section><h3>What to do on this screen</h3><p>${esc(tip.body)}</p><ol class="j-guide-steps">${steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></section><section><h3>Next action</h3><p>${esc(tip.next)}</p></section><section><h3>Approval rule</h3><p>Chat can clarify and propose, but approvals are recorded only through the review buttons on project records.</p></section><div class="j-guide-actions"><button type="button" class="primary" data-j-action="guide-close">${icon('check')}Got it</button><button type="button" data-j-action="guide-restart">${icon('history')}Restart walkthrough</button></div></aside></div>`;}
   function guideButton(){return `<button type="button" class="j-guide-button" data-j-action="guide-open" title="Open guidance">${icon('help')}Guide</button>`;}
+  const agentSteps=[
+    ['Document Analysis Agent',[5,5],'Reviews uploaded BRDs, transcripts, notes, and specs.'],
+    ['Understanding Agent',[6,6],'Summarizes what AIAE understood from the source documents.'],
+    ['Clarification Agent',[7,7],'Asks missing scope, consent, handoff, and acceptance questions in chat.'],
+    ['Requirements Agent',[8,10],'Drafts, revises, and finalizes requirements for approval.'],
+    ['Data Mapping Agent',[11,13],'Maps source fields to application records and consent rules.'],
+    ['Database Design Agent',[14,15],'Creates schema, relationships, and audit-ready data structure.'],
+    ['Architecture Agent',[16,19],'Designs system flow, integrations, audit, consent, and approval lanes.'],
+    ['Prototype Agent',[20,23],'Builds and revises the UI prototype before approval.'],
+    ['Planning Agent',[24,26],'Creates implementation plan and requirement-linked test scenarios.'],
+    ['Build Agent',[27,29],'Prepares sandbox settings, build output, and source changes.'],
+    ['Test Agent',[30,31],'Runs scenarios, reviews failures, and supports fixes.'],
+    ['Evidence Agent',[32,33],'Creates delivery evidence for UAT approval.'],
+    ['UAT Agent',[34,36],'Supports user acceptance review, feedback, and sign-off.'],
+    ['Handover Agent',[37,38],'Prepares runbook, install notes, release package, and connection.'],
+    ['Monitoring Agent',[39,43],'Watches the connected version and proposes governed changes.']
+  ];
+  function agentStepState(range){
+    if(state.step<range[0])return 'future';
+    if(state.step>range[1])return 'done';
+    return [7,9,12,17,21,35,40,41].includes(state.step)?'input':'current';
+  }
+  function agentStepsButton(){return `<button type="button" class="j-agent-steps-button" data-j-action="agent-steps-open" title="Open agent steps">${icon('list')}<span>Agent Steps</span></button>`;}
+  function navTools(){return `<div class="j-nav-tools">${agentStepsButton()}${guideButton()}</div>`;}
+  function agentStepsPanel(){
+    const currentAgent=agentSteps.find(([,range])=>state.step>=range[0]&&state.step<=range[1])||agentSteps[0];
+    return `<div class="j-guide-scrim" role="presentation"><aside class="j-guide-panel" role="dialog" aria-modal="true" aria-label="Agent steps"><header><div><h2>Agent Steps</h2><p>${esc(currentAgent[0])}</p></div><button type="button" data-j-action="agent-steps-close" aria-label="Close agent steps">${icon('x')}</button></header><div class="j-agent-list">${agentSteps.map(([name,range,copy],index)=>{const stateName=agentStepState(range),label=stateName==='done'?'Done':stateName==='input'?'Needs input':stateName==='current'?'Active':'Next';return `<article class="j-agent-step ${stateName}"><span class="j-agent-index">${stateName==='done'?'✓':index+1}</span><div><h3>${esc(name)}</h3><p>${esc(copy)}</p></div><span class="j-agent-status">${label}</span></article>`;}).join('')}</div></aside></div>`;
+  }
   function status(item=current()){return item.live?(item.revision>item.live.revision?'Updating v'+item.revision:'Connected v'+item.live.revision):item.approvals.uat?'User testing approved':item.built?'Sandbox built':item.approvals.requirements?'In review':'Draft';}
   function stats(values){return `<dl class="j-stats">${values.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`;}
   function requirements(edit=false){
@@ -5001,7 +5046,7 @@ function recordGroups(){return [['Requirements',[['Source documents',5,'file'],[
     root.querySelector('.j-count').textContent=(position+1)+' / '+visibleSteps.length;
     root.querySelector('#j-screen').innerHTML=visibleSteps.map((step,index)=>`<option value="${step}" ${state.step===step?'selected':''}>${index+1}. ${esc(step===3?'Project settings - Git connection':model.titles[step])}</option>`).join('');
     for(const [selector,target,disabled] of [['.j-previous',visibleSteps[position-1]??-1,position===0],['.j-next',visibleSteps[position+1]??44,position===visibleSteps.length-1]]){const button=root.querySelector(selector);button.dataset.value=String(target);button.disabled=disabled;}
-    root.querySelector('.j-nav').insertAdjacentHTML('beforeend',guideButton()+`<div class="j-presentation-progress" aria-hidden="true">${visibleSteps.map(step=>`<span ${step<=state.step?'data-complete="true"':''}></span>`).join('')}</div>`);
+    root.querySelector('.j-nav').insertAdjacentHTML('beforeend',navTools()+`<div class="j-presentation-progress" aria-hidden="true">${visibleSteps.map(step=>`<span ${step<=state.step?'data-complete="true"':''}></span>`).join('')}</div>`);
     if(state.step<3)root.querySelector('h1').textContent=['Sign in','Projects','Create project'][state.step];
     if(state.step===3)root.querySelector('h1').textContent='Project settings';
     if(state.step===1)root.querySelector('.j-main>header').insertAdjacentHTML('beforeend','<p class="j-subtitle">Your projects and connected versions.</p>');
@@ -5056,6 +5101,7 @@ function recordGroups(){return [['Requirements',[['Source documents',5,'file'],[
     root.querySelectorAll('.j-nav,.j-header,.j-side,.j-activity,.j-breadcrumb,.j-content,.j-stage-footer').forEach(node=>node.inert=chatExpanded);
     if(artifactOpen){const dialog=document.createElement('dialog');dialog.id='j-artifact-dialog';dialog.className='j-artifact-dialog';dialog.setAttribute('aria-label','Expanded preview');dialog.innerHTML=`<header><h2>${esc(artifactOpen==='architecture'?'Architecture design':'Prototype preview')}</h2><button type="button" data-j-action="artifact-close" aria-label="Close expanded preview">${icon('x')}Close</button></header><div class="j-expanded-content">${artifactOpen==='architecture'?architectureSvg():root.querySelector('.j-preview')?.outerHTML||''}</div>`;root.append(dialog);dialog.addEventListener('cancel',event=>{event.preventDefault();artifactOpen=false;draw();root.querySelector('[data-j-action="fullscreen"]')?.focus();});dialog.showModal();}
     if(guideOpen)root.insertAdjacentHTML('beforeend',guidancePanel());
+    if(agentStepsOpen)root.insertAdjacentHTML('beforeend',agentStepsPanel());
     root.querySelectorAll('#j-artifact-dialog form [name]').forEach(input=>{if(Object.hasOwn(drafts,input.name)){if(input.type==='checkbox')input.checked=drafts[input.name];else input.value=drafts[input.name];}});
     const conversation=root.querySelector('.j-messages');if(conversation){const latestTurn=conversation.querySelector('.j-stage-conversation .j-message.user');conversation.scrollTop=preservedScroll===null?(latestTurn?latestTurn.getBoundingClientRect().top-conversation.getBoundingClientRect().top+conversation.scrollTop-8:conversation.scrollHeight):preservedScroll;chatScroll={key:scrollKey};}
     document.title='AIAE | '+model.titles[state.step];
@@ -5209,7 +5255,9 @@ function recordGroups(){return [['Requirements',[['Source documents',5,'file'],[
     else if(command==='chat-history'){chatTab=chatTab==='history'?'conversation':'history';draw();}
     else if(command==='chat-new'){const item=current();if(item.messages.length){item.threads||=[];item.threads.push({title:item.messages.find(message=>message.role==='user')?.text.slice(0,70)||'Project conversation',messages:structuredClone(item.messages)});}item.messages=[];item.chatDraft='';chatTab='conversation';message('New conversation started. Your project records are preserved.');}
     else if(command==='chat-thread'){const item=current(),thread=item.threads?.[Number(value)];if(thread){const previous=item.messages;item.messages=structuredClone(thread.messages);if(previous.length)item.threads.push({title:previous[0].text.slice(0,70),messages:previous});item.threads.splice(Number(value),1);chatTab='conversation';draw();}}
-    else if(command==='guide-open'){guideOpen=true;draw();root.querySelector('[data-j-action="guide-close"]')?.focus();}
+    else if(command==='agent-steps-open'){agentStepsOpen=true;guideOpen=false;draw();root.querySelector('[data-j-action="agent-steps-close"]')?.focus();}
+    else if(command==='agent-steps-close'){agentStepsOpen=false;draw();root.querySelector('[data-j-action="agent-steps-open"]')?.focus();}
+    else if(command==='guide-open'){guideOpen=true;agentStepsOpen=false;draw();root.querySelector('[data-j-action="guide-close"]')?.focus();}
     else if(command==='guide-close'){guideOpen=false;guideFirstRun=false;try{localStorage.setItem(guideStorageKey,'true');}catch{}draw();root.querySelector('[data-j-action="guide-open"]')?.focus();}
     else if(command==='guide-restart'){guideOpen=true;guideFirstRun=true;try{localStorage.removeItem(guideStorageKey);}catch{}draw();root.querySelector('[data-j-action="guide-close"]')?.focus();}
     else if(command==='attach'){root.querySelector('#j-upload')?.click();}
