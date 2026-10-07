@@ -1,0 +1,85 @@
+# AIAE Backend
+
+FastAPI backend scaffold using PostgreSQL, SQLAlchemy's async engine, and the
+`asyncpg` driver. Dependencies are managed with `uv`; `uv.lock` records the
+resolved versions.
+
+## Run Locally
+
+Prerequisites:
+
+- Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
+- Use Python 3.14.7; `uv sync` installs it when needed.
+- Run PostgreSQL on `127.0.0.1:5432`.
+- Create the `AIAE` database and a PostgreSQL user with access to it.
+
+From the repository root:
+
+```bash
+cd aiae_development/backend
+cp .env.sample .env
+# Set POSTGRES_PASSWORD in .env to your local PostgreSQL password.
+uv sync --locked
+uv run uvicorn fastapi_application:application --reload --host 127.0.0.1 --port 8000
+```
+
+Run Uvicorn from the backend directory because the current imports are relative
+to that directory. Stop the server with `Ctrl+C`.
+
+- Swagger UI: http://127.0.0.1:8000/docs
+- OpenAPI schema: http://127.0.0.1:8000/openapi.json
+- Health endpoint: http://127.0.0.1:8000/health-check
+
+Check the running server:
+
+```bash
+curl http://127.0.0.1:8000/health-check
+```
+
+Expected response:
+
+```json
+{"status":"ok","service":"MetLife Agentic AI Backend V1"}
+```
+
+`/health-check` is a process liveness probe. Every HTTP response includes an
+`X-Request-ID` UUID that is also available to handlers through
+`request.state.request_id` and included in request lifecycle logs.
+
+## Configuration
+
+Configuration is loaded from `.env`; use `.env.sample` as the template. The
+defaults target database `AIAE`, PostgreSQL user `postgres`, host `127.0.0.1`,
+and port `5432`. `POSTGRES_PASSWORD` is required. The `.env` file is ignored by
+Git so local credentials are not committed.
+
+At application startup, the lifespan handler creates the async connection pool
+and runs `SELECT current_database()` to verify both connectivity and the database
+name. Startup fails if this check fails. During graceful Uvicorn shutdown, the
+handler disposes the pool and closes all of its connections.
+
+The pool defaults to 5 persistent connections with up to 10 overflow
+connections. These values and the pool, connection, command, and recycling
+timeouts are configurable through the `POSTGRES_*` settings in `.env.sample`.
+`POSTGRES_APPLICATION_NAME` identifies backend connections in
+`pg_stat_activity`. Lifecycle operations are concurrency-safe, failed startup
+cleans up partial resources, and failed request sessions are rolled back and
+closed automatically.
+
+`BACKEND_CORS_ORIGINS` accepts a comma-separated list of frontend origins.
+
+Run the backend tests with:
+
+```bash
+uv run python -m unittest discover -s tests -v
+```
+
+## Current Scope
+
+Only the operational liveness endpoint is implemented. Authentication, lead
+workflows, database models/migrations, and timer/dormant workers are not
+implemented.
+
+The optional Azure configuration helper is present but unused by the API. Its
+dependency can be installed with `uv sync --extra azure`; Azure credentials are
+not required to run this scaffold.

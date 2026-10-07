@@ -1,0 +1,126 @@
+"""FastAPI application lifecycle configuration."""
+
+import logging
+import logging.config
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from starlette.middleware.cors import CORSMiddleware
+
+from config.v1.api_config import api_config
+from config.v1.database import database
+from core import connect_router as connect_router_v1
+from utils.v1.errors import InternalServerException
+
+_LOG_CONF = Path(__file__).parent / "config" / "v1" / "logging.conf"
+logging.config.fileConfig(_LOG_CONF, disable_existing_loggers=False)
+
+logger = logging.getLogger(__name__)
+SERVICE_NAME = "MetLife Agentic AI Backend V1"
+
+
+def _get_cors_origins() -> list[str]:
+    """Return configured CORS origins without blank comma-separated entries."""
+    if not api_config.BACKEND_CORS_ORIGINS:
+        return []
+
+    return [
+        origin
+        for origin in (
+            value.strip() for value in api_config.BACKEND_CORS_ORIGINS.split(",")
+        )
+        if origin
+    ]
+
+
+@asynccontextmanager
+async def lifespan(application_instance: FastAPI):
+    """Manage startup and shutdown resources for the application."""
+    logger.info("Starting application...")
+
+    try:
+        await database.connect()
+        await database.check_connection()
+        logger.info("Database startup check completed successfully.")
+    except Exception:
+        logger.exception("Database startup check failed.")
+        try:
+            await database.disconnect()
+        except Exception:
+            logger.exception("Database cleanup after failed startup also failed.")
+        raise
+
+    serving_error: BaseException | None = None
+    try:
+        yield
+    except BaseException as error:
+        serving_error = error
+        raise
+    finally:
+        logger.info("Shutting down application...")
+        try:
+            await database.disconnect()
+        except Exception:
+            logger.exception("Database cleanup during shutdown failed.")
+            if serving_error is None:
+                raise
+        else:
+            logger.info("Application shutdown completed.")
+
+
+application = FastAPI(
+    title=api_config.PROJECT_NAME,
+    openapi_url="/openapi.json",
+    lifespan=lifespan,
+)
+
+
+@application.exception_handler(InternalServerException)
+async def internal_server_exception_handler(
+    _request: Request, exception: InternalServerException
+):
+    message = exception.message or "Internal Server Error"
+    return JSONResponse(status_code=500, content={"message": message})
+
+
+@application.middleware("http")
+async def request_logging_middleware(request: Request, call_next):
+    request_id = str(uuid4())
+    request.state.request_id = request_id
+    logger.info("rid=%s start request path=%s", request_id, request.url.path)
+    start_time = time.perf_counter()
+
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    process_time_ms = (time.perf_counter() - start_time) * 1000
+    logger.info(
+        "rid=%s completed_in=%.2fms status_code=%s",
+        request_id,
+        process_time_ms,
+        response.status_code,
+    )
+    return response
+
+
+cors_origins = _get_cors_origins()
+if cors_origins:
+    logger.info("Adding CORS Origins")
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+
+application.include_router(connect_router_v1, prefix=api_config.API_VER_STR_V1)
+
+
+@application.get("/health-check")
+def health_check():
+    return {"status": "ok", "service": SERVICE_NAME}
