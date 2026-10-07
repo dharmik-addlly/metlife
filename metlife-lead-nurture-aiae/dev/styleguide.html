@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Styleguide · AIAE Lead Nurturing</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 36'%3E%3Cpath fill='%230090DA' d='M3 2c10 0 17 12 17 23v9H3z'/%3E%3Cpath fill='%23A4CE4E' d='M31 2c-10 0-17 12-17 23v9h17z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/css/tokens.css">
+<link rel="stylesheet" href="../assets/css/base.css">
+<link rel="stylesheet" href="../assets/css/components.css">
+<link rel="stylesheet" href="../assets/css/diagram.css">
+<style>
+@layer pages {
+  body[data-page="styleguide"] { background: var(--bg-page); }
+  .sg { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+  .sg__nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: var(--sp-5) var(--sp-3) var(--sp-8); background: var(--bg-sidebar); border-right: 1px solid var(--border); }
+  .sg__brand { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-4); margin-bottom: var(--sp-3); border-bottom: 1px solid var(--border); }
+  .sg__brand svg { width: 20px; height: 22px; }
+  .sg__brandtext { display: flex; flex-direction: column; }
+  .sg__brandtext strong { font-size: var(--fs-14); line-height: var(--lh-14); }
+  .sg__brandtext span { font-size: var(--fs-12); line-height: var(--lh-12); color: var(--text-2); }
+  .sg__navgroup { margin: var(--sp-4) 0 var(--sp-1); padding: 0 var(--sp-2); font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-3); }
+  .sg__navlist { display: flex; flex-direction: column; gap: 1px; }
+  .sg__navlist a { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 var(--sp-2); border-radius: var(--r-sm); color: var(--n-700); font-size: var(--fs-13); text-decoration: none; }
+  .sg__navlist a:hover { background: var(--n-100); color: var(--text); }
+  .sg__navlist a .c-icon { color: var(--n-500); }
+  .sg__main { min-width: 0; padding: var(--sp-8) var(--sp-10) var(--sp-16); }
+  .sg__inner { max-width: 1180px; margin: 0 auto; }
+  .sg__hero { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-6); flex-wrap: wrap; padding-bottom: var(--sp-6); }
+  .sg__hero h1 { font-size: var(--fs-28); line-height: var(--lh-28); }
+  .sg__hero p { margin-top: var(--sp-2); max-width: 640px; color: var(--text-2); font-size: var(--fs-14); }
+  .sg__rule { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-4); }
+  .sg-section { padding: var(--sp-10) 0 var(--sp-4); border-top: 1px solid var(--border); scroll-margin-top: var(--sp-4); }
+  .sg-section__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-5); }
+  .sg-section__head h2 { font-size: var(--fs-20); line-height: var(--lh-20); letter-spacing: -.01em; }
+  .sg-section__head p { margin-top: var(--sp-1); color: var(--text-2); max-width: 720px; }
+  .sg-block + .sg-block { margin-top: var(--sp-6); }
+  .sg-block__title { margin: 0 0 var(--sp-3); font-size: var(--fs-13); line-height: var(--lh-13); font-weight: var(--fw-semibold); color: var(--text-2); }
+  .sg-panel { padding: var(--sp-6); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-lg); min-width: 0; }
+  .sg-panel--flush { padding: 0; overflow: hidden; }
+  .sg-panel--subtle { background: var(--n-25); }
+  .sg-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+  .sg-row + .sg-row { margin-top: var(--sp-4); }
+  .sg-stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+  .sg-grid { display: grid; gap: var(--sp-4); align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(var(--min, 280px), 100%), 1fr)); }
+  .sg-grid > .sg-block { margin-top: 0; }
+  .sg-panel--flush .c-tabs { border-bottom: 0; }
+  .sg-grid--2 { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
+  .sg-label { display: block; margin-bottom: var(--sp-1-5); font-size: var(--fs-12); color: var(--text-3); }
+  .sg-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--sp-3); }
+  .sg-swatch { display: flex; flex-direction: column; gap: var(--sp-1); }
+  .sg-swatch__chip { height: 48px; border-radius: var(--r-md); background: var(--c); box-shadow: inset 0 0 0 1px rgba(10,34,64,.08); }
+  .sg-swatch__name { font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text); }
+  .sg-swatch__hex { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-2); }
+  .sg-type { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: var(--sp-3) var(--sp-6); align-items: baseline; }
+  .sg-type__meta { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-2); }
+  .sg-t48 { font-size: var(--fs-48); line-height: var(--lh-48); font-weight: 600; letter-spacing: -.01em; }
+  .sg-t32 { font-size: var(--fs-32); line-height: var(--lh-32); font-weight: 600; letter-spacing: -.01em; }
+  .sg-t28 { font-size: var(--fs-28); line-height: var(--lh-28); font-weight: 600; letter-spacing: -.01em; }
+  .sg-t24 { font-size: var(--fs-24); line-height: var(--lh-24); font-weight: 600; letter-spacing: -.01em; }
+  .sg-t20 { font-size: var(--fs-20); line-height: var(--lh-20); font-weight: 600; letter-spacing: -.01em; }
+  .sg-t18 { font-size: var(--fs-18); line-height: var(--lh-18); font-weight: 600; }
+  .sg-t16 { font-size: var(--fs-16); line-height: var(--lh-16); font-weight: 600; }
+  .sg-t14 { font-size: var(--fs-14); line-height: var(--lh-14); }
+  .sg-t13 { font-size: var(--fs-13); line-height: var(--lh-13); }
+  .sg-t12 { font-size: var(--fs-12); line-height: var(--lh-12); color: var(--text-2); }
+  .sg-boxes { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: flex-end; }
+  .sg-box { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-2); }
+  .sg-box__shape { width: 72px; height: 56px; background: var(--bg-surface); border: 1px solid var(--border); }
+  .sg-box__space { width: var(--w); height: 16px; background: var(--blue-100); border-radius: 2px; }
+  .sg-box__shape { border-radius: var(--r, 0); }
+  .sg-box__shape--sh { border-color: transparent; border-radius: var(--r-md); box-shadow: var(--sh); }
+  .sg-mt { margin-top: var(--sp-5); }
+  .sg-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--sp-2); }
+  .sg-icon { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-1); border-radius: var(--r-md); color: var(--n-800); }
+  .sg-icon:hover { background: var(--n-50); }
+  .sg-icon .c-icon { width: 20px; height: 20px; }
+  .sg-icon span { font-size: var(--fs-12); color: var(--text-2); text-align: center; overflow-wrap: anywhere; }
+  .sg-tabs-narrow { max-width: 520px; }
+  .sg-chat { padding: var(--sp-6); background: var(--bg-page); border: 1px solid var(--border); border-radius: var(--r-lg); }
+  .sg-chat .c-chat { margin-bottom: var(--sp-6); }
+  .sg-diagram .d-canvas { --canvas-h: 380px; }
+  .sg-diagram .d-legend--overlay { bottom: var(--sp-3); }
+  .sg-note { font-size: var(--fs-12); color: var(--text-2); margin-top: var(--sp-2); }
+  .sg-kpis { display: grid; gap: var(--sp-4); grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
+  .sg-gate { padding: var(--sp-4); background: var(--n-50); border-radius: var(--r-lg); }
+  .sg-gate + .sg-gate { margin-top: var(--sp-3); }
+  .sg-gate__label { display: block; margin-bottom: var(--sp-2); font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-2); }
+  .sg-coach-targets { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
+  @media (max-width: 1100px) {
+    .sg { grid-template-columns: 200px minmax(0, 1fr); }
+    .sg__main { padding: var(--sp-6) var(--sp-6) var(--sp-16); }
+  }
+  @media (max-width: 767px) {
+    .sg { grid-template-columns: minmax(0, 1fr); }
+    .sg__nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+    .sg__main { padding: var(--sp-4) var(--sp-4) var(--sp-16); }
+  }
+}
+</style>
+</head>
+<body data-page="styleguide">
+<a class="skip-link" href="#sg-main">Skip to content</a>
+<div id="sg-root" class="sg" aria-busy="true"></div>
+<div id="overlays"></div>
+<script src="../assets/js/load.js"></script>
+<script>
+(function () {
+  'use strict';
+  var rendered = false;
+  function start() { if (rendered || !window.AIAE || !AIAE.ui || !AIAE.ui.button) return; rendered = true; try { render(); } catch (e) { console.error('Styleguide render failed', e); } }
+  document.addEventListener('aiae:booted', start);
+  window.addEventListener('load', function () { setTimeout(start, 0); });
+
+  function render() {
+    var A = window.AIAE, ui = A.ui, U = A.util, h = U.html, raw = U.raw, chat = A.chat, W = A.widgets;
+    var now = Date.now(), HOUR = 3600e3;
+
+    /* ------------------------------------------------------------ demo data (styleguide only) */
+    A.defineDocuments([
+      { id: 'sg-brd', name: 'JP Newsletter Nurture BRD v2.4.pdf', short: 'BRD v2.4', kind: 'brd', bytes: 2457600, market: 'JP', sections: [
+        { id: 's1', title: '1. Goal and scope', body: 'Qualify consented newsletter and quote subscribers and hand high-priority leads to advisors for a consultation.\n\nThe proof of concept uses sample records only. It does not connect to live customers.' },
+        { id: 's2', title: '2. Contact rules', body: 'Email is sent only when OPT_IN is set for the lead.\n\n- Quiet hours: no email between 21:00 and 08:00 JST.\n- At most 3 follow-ups per lead before the lead rests.\n- Japan privacy rules apply. Confirm wording with Compliance.' },
+        { id: 's3', title: '3. Advisor handoff', body: 'When the priority score (rule-based) reaches 80, the lead is handed to an advisor in Salesforce with name, email, preferred contact time and the reason for handoff.' }
+      ] },
+      { id: 'sg-notes', name: 'Kick-off meeting notes 2 Oct.docx', short: 'Meeting notes 2 Oct', kind: 'transcript', bytes: 184320, market: 'JP', sections: [
+        { id: 'n1', title: 'Contact timing', body: 'The team agreed that no email should go out after 20:00 JST, because customers complained about late messages last year.' }
+      ] },
+      { id: 'sg-summary', name: 'Context summary', kind: 'ai', ai: true, builtFrom: ['sg-brd', 'sg-notes'], updatedAt: now - 12 * 60e3, sections: [
+        { id: 'c1', title: 'What this system does', body: 'This is a newsletter-subscriber nurture system for Japan. It sends email through Adobe Campaign and hands consultation requests to advisors in Salesforce.' },
+        { id: 'c2', title: 'Open questions', body: '- Quiet hours start at 21:00 (BRD) or 20:00 (meeting notes)?\n- Which fields does the advisor need at handoff?' }
+      ] }
+    ]);
+    A.defineCoach({ 'styleguide.demo': [
+      { target: '#sg-coach-a', title: 'Your next step lives here', body: 'Each stage shows one primary action. The button says what it does and what happens next.' },
+      { target: '#sg-coach-b', title: 'AI proposes, people decide', body: 'Violet marks what AIAE drafted. Blue is what you decide. Green means approved.' },
+      { target: '#sg-coach-c', title: 'Approvals stay in the decision bar', body: 'Approve buttons only appear in the decision bar at the bottom of a review page.' }
+    ] });
+    if (!A.registry.assistant.context) {
+      A.defineAssistant({ context: {
+        greeting: 'I read your files for {system}. Ask me where a fact came from, or what is still missing.',
+        chips: ['Which answers are still missing?', 'Where did quiet hours come from?', 'What is an assumption?'],
+        intents: [
+          { keywords: ['quiet', 'hours'], reply: 'Quiet hours come from two places that disagree: the BRD says 21:00–08:00 {tz}, and the meeting notes say 20:00. I marked it as proposed until you confirm it.', chips: ['Show both sources'] },
+          { keywords: ['missing', 'still'], reply: 'Three required answers are still open:\n- Follow-up count and timing\n- Handoff fields for advisors\n- Consent for consultation requests' },
+          { keywords: ['assumption'], reply: 'An assumption is something I filled in without a source. It stays marked **Assumption** until a person confirms it.' }
+        ]
+      } });
+    }
+
+    var gates = {
+      context: { status: 'awaiting', requestedAt: now - 2 * HOUR, history: [{ status: 'awaiting', by: 'u-aiko', at: now - 2 * HOUR, version: 2, note: 'Sent for approval' }] },
+      requirements: { status: 'ready', history: [] },
+      data: { status: 'not-ready', history: [] },
+      design: { status: 'approved', approvedBy: 'u-aiko', role: 'designReviewers', approvedAt: now - 26 * HOUR, version: 2, history: [
+        { status: 'awaiting', by: 'u-aiko', at: now - 30 * HOUR, version: 2, note: 'Sent for review' },
+        { status: 'approved', by: 'u-aiko', role: 'designReviewers', at: now - 26 * HOUR, version: 2, note: 'Architecture and prototype look right.' }] },
+      plan: { status: 'changes-requested', requestedBy: 'p-yuki', history: [{ status: 'changes-requested', by: 'p-yuki', at: now - 3 * HOUR, version: 2, note: '2 changes requested' }] },
+      code: { status: 'invalidated', invalidatedReason: 'Requirements changed after approval', history: [] },
+      uatRelease: { status: 'not-ready', history: [] },
+      uat: { status: 'ready', history: [] },
+      golive: { status: 'locked', history: [] }
+    };
+    var sys = {
+      id: 'sg-demo', name: 'Japan Newsletter Subscriber Nurture with Consultation Handoff', shortName: 'Newsletter → Consultation',
+      market: 'JP', workspaceId: 'ws-jp-digital-sales', revision: { working: 2, live: 1 },
+      approvers: { businessOwner: 'u-aiko', dataOwner: 'p-kenji', designReviewers: ['u-aiko', 'p-yuki'], securityOwner: 'p-haruto', prReviewer: 'u-aiko', uatTech: 'p-daichi', uatBiz: 'p-mei', deploymentOwner: 'p-ren', opsOwner: 'p-sora' },
+      gates: gates, threads: { context: [] },
+      flow: [{ id: 'capture', label: 'Newsletter / quote sign-up' }, { id: 'consent', label: 'Consent check (OPT_IN)' }, { id: 'routing', label: 'Journey routing' }, { id: 'nurture', label: 'Email nurture' }, { id: 'priority', label: 'Priority score' }, { id: 'handoff', label: 'Advisor handoff' }]
+    };
+    function ids(x) { return x ? (Array.isArray(x) ? x : [x]) : []; }
+    function name(id) { var p = A.person(id); return p ? p.name : id; }
+    var real = A.lifecycle || {};
+    var REASONS = {
+      data: ['Not done yet: required fields mapped.', 'Not done yet: conflicts resolved.'],
+      uatRelease: ['Not done yet: issues resolved.'],
+      golive: ['User testing sign-off must be approved first.']
+    };
+    var demoLc = {
+      roleLabel: function (r) { return real.roleLabel ? real.roleLabel(r) : r; },
+      approveLabel: function (k, m) { return real.approveLabel ? real.approveLabel(k, m) : null; },
+      canApprove: function (s, k, user) {
+        var g = s.gates[k], def = A.GATES[k];
+        var uid = user && user.id;
+        var res = { ok: false, ready: false, reasons: [], warnings: [], roleOk: false, role: null, waitingFor: [] };
+        if (g.status === 'approved') { res.reasons.push('Already approved.'); return res; }
+        res.reasons = (REASONS[k] || []).slice();
+        var signed = g.signoffs || {};
+        var pending = def.roles.filter(function (r) { return !signed[r]; });
+        var mine = pending.filter(function (r) { return ids(s.approvers[r]).indexOf(uid) !== -1; });
+        res.roleOk = mine.length > 0; res.role = mine[0] || null;
+        res.waitingFor = pending.filter(function (r) { return mine.indexOf(r) === -1; }).map(function (r) {
+          var list = ids(s.approvers[r]).filter(function (x) { return x !== uid; });
+          return { role: r, roleLabel: demoLc.roleLabel(r), ids: list, names: list.map(name) };
+        });
+        res.ready = !res.reasons.length; res.ok = res.ready && res.roleOk;
+        return res;
+      },
+      approve: function (s, k, o) {
+        var g = s.gates[k];
+        g.status = 'approved'; g.approvedBy = o.by; g.role = o.role; g.approvedAt = Date.now(); g.version = s.revision.working; g.comment = o.comment;
+        g.history.push({ status: 'approved', by: o.by, role: o.role, at: g.approvedAt, version: g.version, note: o.comment });
+        return { ok: true, approved: true, pending: [] };
+      },
+      requestApproval: function (s, k) { var g = s.gates[k]; g.status = 'awaiting'; g.requestedAt = Date.now(); g.history.push({ status: 'awaiting', by: 'u-aiko', at: g.requestedAt, version: s.revision.working, note: 'Sent for approval' }); },
+      requestChanges: function (s, k, items) { var g = s.gates[k]; g.status = 'changes-requested'; g.requestedBy = 'u-aiko'; g.changeRequests = [{ by: 'u-aiko', at: Date.now(), items: items }]; g.history.push({ status: 'changes-requested', by: 'u-aiko', at: Date.now(), version: s.revision.working, note: items.length + ' change(s) requested' }); },
+      impactOf: function (s, k) {
+        var order = A.GATE_ORDER, idx = order.indexOf(k), out = { gates: [], artifacts: [], revisionBump: s.revision.live === s.revision.working, working: s.revision.working };
+        order.slice(idx).forEach(function (key) { var g = s.gates[key]; if (g.status === 'approved') { out.gates.push({ key: key, label: A.GATES[key].label, approvedBy: g.approvedBy, at: g.approvedAt, version: g.version, status: g.status }); out.artifacts.push(A.stageLabel(A.GATES[key].stage, 'JP') + ' · Version ' + g.version); } });
+        return out;
+      },
+      invalidate: function (s, k, reason) {
+        var order = A.GATE_ORDER, idx = order.indexOf(k);
+        order.slice(idx).forEach(function (key, n) { var g = s.gates[key]; if (g.status !== 'approved') return; g.history.push({ status: n ? 'invalidated' : 'reopened', at: Date.now(), version: g.version, note: reason }); g.status = n ? 'invalidated' : 'not-ready'; g.invalidatedReason = n ? reason : null; g.approvedBy = null; });
+        return {};
+      }
+    };
+    var user = A.person('u-aiko') || { id: 'u-aiko', name: 'Aiko Tanaka', initials: 'AT' };
+    var ctx = A.__demoCtx = { sys: sys, user: user, market: A.market('JP'), lifecycle: demoLc, params: {}, stage: 'context', rerender: function () { refreshLive(); } };
+
+    /* ------------------------------------------------------------ helpers */
+    function section(id, title, desc, body, icon) { return h`<section class="sg-section" id="${id}" aria-labelledby="${id}-h"><div class="sg-section__head"><div><h2 id="${id}-h">${title}</h2>${desc ? h`<p>${desc}</p>` : ''}</div></div>${body}</section>`; }
+    function block(title, body, cls) { return h`<div class="${'sg-block' + (cls ? ' ' + cls : '')}">${title ? h`<h3 class="sg-block__title">${title}</h3>` : ''}${body}</div>`; }
+    function panel(body, cls) { return h`<div class="${'sg-panel' + (cls ? ' ' + cls : '')}">${body}</div>`; }
+    function row(items) { return h`<div class="sg-row">${items}</div>`; }
+    function labelled(label, body) { return h`<div><span class="sg-label">${label}</span>${body}</div>`; }
+    function sw(name, varName, hex) { return h`<div class="sg-swatch"><span class="sg-swatch__chip" style="--c:var(${varName})"></span><span class="sg-swatch__name">${name}</span><span class="sg-swatch__hex">${hex}</span></div>`; }
+    var noop = 'sg-noop';
+    A.actions[noop] = function (c, el) { ui.toast({ tone: 'info', text: (el.getAttribute('data-say') || (el.textContent || 'Control').trim()) + ' — demo only.' }); };
+    A.actions['sg-answer'] = function (c, el) { ui.toast({ tone: 'success', title: 'Answer recorded', text: 'Value: ' + (el.getAttribute('data-value') || '—').replace(/\|/g, ', ') }); };
+    A.actions['sg-files'] = function (c, el) { var f = []; try { f = JSON.parse(el.getAttribute('data-files') || '[]'); } catch (e) { f = []; } ui.toast({ tone: 'success', title: U.plural(f.length, 'file') + ' added', text: f.map(function (x) { return x.name; }).join(', ') }); };
+    A.actions['sg-seg'] = function (c, el) {
+      var grp = el.closest('[role="radiogroup"]');
+      Array.prototype.forEach.call(grp.querySelectorAll('[role="radio"]'), function (b) { var on = b === el; b.setAttribute('aria-checked', String(on)); b.setAttribute('tabindex', on ? '0' : '-1'); });
+    };
+    A.actions['sg-tab'] = function (c, el) {
+      var list = el.closest('[role="tablist"]') || el.closest('.c-menu');
+      var tabsEl = el.closest('.c-tabs') || document.querySelector('#sg-tabs-action .c-tabs');
+      var key = el.getAttribute('data-key');
+      if (!tabsEl) return;
+      Array.prototype.forEach.call(tabsEl.querySelectorAll('.c-tab[data-key]'), function (t) { var on = t.getAttribute('data-key') === key; t.classList.toggle('is-active', on); t.setAttribute('aria-selected', String(on)); t.setAttribute('tabindex', on ? '0' : '-1'); });
+      requestAnimationFrame(function () { tabsEl.removeAttribute('data-c-ready'); ui.mount(tabsEl.parentNode); });
+    };
+
+    /* ------------------------------------------------------------ sections */
+    var colours = section('sg-foundations', 'Foundations', 'Tokens from design_visual_system §1. AI proposes in violet, people decide in blue, approved is green. MetLife Blue and Green are accents only.', h`
+      ${block('Brand and roles', panel(h`<div class="sg-swatches">${sw('MetLife Blue', '--ml-blue', '#0090DA · accent')}${sw('MetLife Green', '--ml-green', '#A4CE4E · accent')}${sw('MetLife Navy', '--ml-navy', '#0A2240')}${sw('Primary', '--primary', '#0061A0 · 6.5:1')}${sw('Focus', '--focus', '#0075BE')}${sw('AI', '--ai-600', '#6E56CF')}${sw('Approved', '--success-600', '#23863F')}${sw('Text', '--text', '#172231')}${sw('Secondary text', '--text-2', '#5B6776')}${sw('Page', '--bg-page', '#F5F7FA')}</div>`))}
+      ${block('Blue · neutral', panel(h`<div class="sg-swatches">${['25', '50', '100', '200', '300', '500', '600', '700', '800', '900'].map(function (n) { return sw('blue-' + n, '--blue-' + n, ''); })}</div><div class="sg-swatches sg-mt">${['0', '25', '50', '100', '200', '300', '400', '450', '500', '600', '700', '800', '900'].map(function (n) { return sw('n-' + n, '--n-' + n, ''); })}</div>`))}
+      ${block('Semantic · AI', panel(h`<div class="sg-swatches">${sw('success-50', '--success-50', '')}${sw('success-700', '--success-700', '5.4:1')}${sw('warning-50', '--warning-50', '')}${sw('warning-700', '--warning-700', '6.3:1')}${sw('danger-50', '--danger-50', '')}${sw('danger-700', '--danger-700', '6.6:1')}${sw('ai-50', '--ai-50', '')}${sw('ai-200', '--ai-200', '')}${sw('ai-500', '--ai-500', 'strokes')}${sw('ai-700', '--ai-700', '7.1:1')}</div>`))}
+      ${block('Identity: flow stages, markets and chart series', panel(h`<div class="sg-swatches">${[1, 2, 3, 4, 5, 6].map(function (n) { return sw('flow-' + n, '--flow-' + n, 'stage ' + n); })}${sw('market-jp', '--market-jp', 'JP dot')}${sw('market-in', '--market-in', 'IN dot')}${[1, 2, 3, 4, 5].map(function (n) { return sw('series-' + n, '--series-' + n, ''); })}</div>`))}
+      ${block('Type scale (system font stack, no web fonts)', panel(h`<div class="sg-type">
+        <span class="sg-type__meta">48/56 · hero</span><span class="sg-t48 u-tabular">96</span>
+        <span class="sg-type__meta">32/40 · sign-in</span><span class="sg-t32">Sign in to AIAE Lead Nurturing</span>
+        <span class="sg-type__meta">28/36 · KPI</span><span class="sg-t28 u-tabular">1,240</span>
+        <span class="sg-type__meta">24/32 · page H1</span><span class="sg-t24">Lead nurturing systems</span>
+        <span class="sg-type__meta">20/28 · stage H1</span><span class="sg-t20">Check and approve your requirements</span>
+        <span class="sg-type__meta">18/28 · H2, modal</span><span class="sg-t18">What happens next</span>
+        <span class="sg-type__meta">16/24 · card title</span><span class="sg-t16">Japan Newsletter Subscriber Nurture</span>
+        <span class="sg-type__meta">14/20 · body</span><span class="sg-t14">AIAE drafts. A named person approves every stage before the next one starts.</span>
+        <span class="sg-type__meta">13/20 · dense</span><span class="sg-t13">Consent check (OPT_IN) · 3 rules · REQ-02, REQ-04</span>
+        <span class="sg-type__meta">12/16 · meta</span><span class="sg-t12">Updated 2h ago · 14:20 JST</span>
+        <span class="sg-type__meta">ja / hi</span><span class="sg-t14"><span lang="ja">ニュースレター登録者へのご案内</span> · <span lang="hi">युवा पेशेवर</span></span>
+      </div>`))}
+      ${block('Spacing, radius and elevation', panel(h`<div class="sg-boxes">${['--sp-1', '--sp-2', '--sp-3', '--sp-4', '--sp-6', '--sp-8', '--sp-12'].map(function (v) { return h`<div class="sg-box"><span class="sg-box__space" style="--w:var(${v})"></span>${v.replace('--sp-', '')}</div>`; })}</div><div class="sg-boxes sg-mt">${['--r-xs', '--r-sm', '--r-md', '--r-lg', '--r-xl'].map(function (v) { return h`<div class="sg-box"><span class="sg-box__shape" style="--r:var(${v})"></span>${v.replace('--', '')}</div>`; })}${['--sh-xs', '--sh-sm', '--sh-md', '--sh-lg', '--sh-xl'].map(function (v) { return h`<div class="sg-box"><span class="sg-box__shape sg-box__shape--sh" style="--sh:var(${v})"></span>${v.replace('--', '')}</div>`; })}</div>`))}
+      ${block('Icons (' + ui.iconNames.length + ', 24px grid, 1.75 stroke)', panel(h`<div class="sg-icons">${ui.iconNames.map(function (n) { return h`<div class="sg-icon">${ui.icon(n)}<span>${n}</span></div>`; })}</div>`))}
+    `);
+
+    var buttons = section('sg-buttons', 'Buttons', 'One primary action per view. Labels are verb + object. Disabled buttons stay focusable and explain why when clicked.', h`
+      ${block('Variants', panel(h`${row([ui.button({ label: 'Approve requirements', variant: 'primary', icon: 'user-check', action: noop }), ui.button({ label: 'Request changes', variant: 'secondary', icon: 'edit', action: noop }), ui.button({ label: 'Show all steps', variant: 'ghost', action: noop }), ui.button({ label: 'Skip for now', variant: 'tertiary', action: noop }), ui.button({ label: 'Ask AIAE', variant: 'ai', icon: 'sparkles', action: noop }), ui.button({ label: 'Remove source', variant: 'danger', icon: 'trash', action: noop }), ui.button({ label: 'Remove', variant: 'danger-ghost', action: noop })])}
+        ${row([ui.button({ label: 'Approve requirements', variant: 'primary', icon: 'user-check', disabled: true, disabledReason: '2 checks have not passed yet.' }), ui.button({ label: 'Request changes', variant: 'secondary', disabled: true, disabledReason: 'Nothing to change yet.' }), ui.button({ label: 'Show all steps', variant: 'ghost', disabled: true }), ui.button({ label: 'Approving', loadingLabel: 'Approving…', variant: 'primary', loading: true }), ui.button({ label: 'Saving', loadingLabel: 'Saving…', variant: 'secondary', loading: true })])}`))}
+      ${block('Sizes and icon buttons', panel(h`${row([ui.button({ label: 'Small', size: 'sm', variant: 'secondary', action: noop }), ui.button({ label: 'Medium (default)', variant: 'secondary', action: noop }), ui.button({ label: 'Sign in with MetLife SSO', size: 'lg', variant: 'primary', icon: 'login', action: noop }), ui.iconButton({ icon: 'more-horizontal', label: 'More actions', action: noop }), ui.iconButton({ icon: 'x', label: 'Close', size: 'sm', action: noop }), ui.button({ icon: 'zoom-in', ariaLabel: 'Zoom in', variant: 'secondary', action: noop }), ui.linkButton({ label: "What's blocking?", action: noop }), ui.linkButton({ label: 'View record', icon: 'history', muted: true, action: noop }), ui.button({ label: 'Continue to field mapping', variant: 'primary', iconRight: 'arrow-right', href: '#sg-buttons' })])}`))}
+    `);
+
+    var tags = section('sg-chips', 'Tags, chips and status', 'Status always pairs a dot or icon with text. Future-tier channels are dashed. Market dots are 8px identity marks, never the only signal.', h`
+      ${block('Market · channel · product · journey', panel(h`${row([ui.marketTag('JP'), ui.marketTag('IN'), ui.tag({ kind: 'channel', icon: 'mail', label: 'Email · Adobe Campaign' }), ui.tag({ kind: 'channel', icon: 'chat', label: 'LINE', tier: 'future' }), ui.tag({ kind: 'channel', icon: 'sms', label: 'SMS', tier: 'future' }), ui.tag({ kind: 'channel', icon: 'chat-phone', label: 'WhatsApp · template messages', added: true }), ui.tag({ kind: 'product', label: 'Medical insurance' }), ui.tag({ kind: 'journey', label: 'Life event', icon: 'route' }), ui.tag({ kind: 'journey', label: 'Asset formation', size: 'md', removeAction: noop }), ui.tag({ kind: 'ai', label: 'Drafted by AIAE' })])}
+        ${row([1, 2, 3, 4, 5, 6].map(function (n) { return ui.tag({ kind: 'flow', n: n, label: sys.flow[n - 1].label }); }))}`))}
+      ${block('Status pills', panel(h`${row(['draft', 'not-started', 'ai-drafting', 'ai-draft', 'needs-review', 'ready', 'awaiting', 'changes-requested', 'proposed', 'invalidated', 'approved', 'live', 'blocked', 'failed', 'locked'].map(function (s) { return ui.statusChip(s); }))}`))}
+      ${block('Requirements, citations and fact status', panel(h`${row([ui.reqChip('REQ-02', { title: 'Check consent before every send' }), ui.reqChip('REQ-04', { status: 'confirmed' }), ui.reqChip('REQ-07', { status: 'needs-review' }), ui.reqChip('REQ-08', { status: 'ai-draft', action: noop }), ui.sourceChip({ docId: 'sg-brd', section: 's2', quote: 'no email between 21:00 and 08:00 JST' }), ui.sourceChip({ docId: 'sg-notes', section: 'n1', quote: 'no email should go out after 20:00 JST' }), ui.sourceChip({ kind: 'answer' }), ui.sourceChip({ kind: 'assumption' })])}
+        ${row([ui.factChip('document', { docId: 'sg-brd', section: 's1' }), ui.factChip('confirmed'), ui.factChip('assumption'), ui.factChip('open'), ui.countBadge(12), ui.countBadge(3, { tone: 'primary' }), ui.countBadge(2, { tone: 'info' }), ui.reqBadge('required'), ui.reqBadge('recommended'), ui.reqBadge('optional')])}`))}
+    `);
+
+    var people = section('sg-people', 'People', 'Sample personas with role labels. Avatars use blue and neutral tints; violet is reserved for the AIAE avatar.', panel(h`
+      ${row([ui.avatar('u-aiko', { size: 20 }), ui.avatar('u-aiko', { size: 24 }), ui.avatar('u-aiko'), ui.avatar('p-kenji', { size: 32 }), ui.avatar('p-yuki', { size: 40 }), ui.avatar('ai', { size: 20 }), ui.avatar('ai', { size: 28 }), ui.avatar('ai', { size: 40 }), h`<span class="c-avatar-stack">${['p-kenji', 'p-yuki', 'p-haruto', 'p-daichi'].map(function (p) { return ui.avatar(p, { size: 28 }); })}</span>`])}
+      ${row([ui.personChip('u-aiko', 'businessOwner', { you: true }), ui.personChip('p-kenji', 'dataOwner'), ui.personChip('p-yuki'), ui.personChip('p-priya', 'businessOwner'), ui.personChip('p-daichi', 'uatTech', { inline: true, size: 20 })])}
+    `));
+
+    var cards = section('sg-cards', 'Cards and KPI tiles', 'Whole-card links use a stretched anchor; inner controls stay clickable.', h`
+      ${block('Cards', h`<div class="sg-grid">
+        ${ui.card({ eyebrow: 'Japan · Digital Sales', title: 'Japan Newsletter Subscriber Nurture with Consultation Handoff', clamp: true, subtitle: 'Nurtures newsletter and quote sign-ups by email and hands priority leads to advisors.', href: '#sg-cards', body: ui.flowStrip(sys.flow, { current: 'routing' }), footer: h`<span>Next: Approve data design</span><span>Updated 2h ago</span>`, tone: 'needs-you' })}
+        ${ui.card({ icon: 'database', title: 'Newsletter / quote registration', subtitle: 'Oracle · T_YEC_QUOTE_MST', body: h`<div class="sg-row">${ui.tag({ label: 'Inbound' })}${ui.statusChip({ label: 'Schema from data dictionary', tone: 'success' })}</div>`, footer: h`<span>14 fields · 11 mapped</span>${ui.sourceChip({ docId: 'sg-brd', section: 's1' })}`, actions: [ui.iconButton({ icon: 'more-horizontal', label: 'Source actions', action: noop })] })}
+        ${ui.card({ icon: 'sparkles', tone: 'suggested', title: 'Adobe Analytics', subtitle: 'Suggested by AIAE from BRD §1', body: 'Web visits could raise a lead’s priority. The identity link between visits and leads is not confirmed yet.', footer: h`<span class="u-row">${ui.button({ label: 'Add source', size: 'sm', variant: 'secondary', icon: 'plus', action: noop })}${ui.button({ label: 'Dismiss', size: 'sm', variant: 'tertiary', action: noop })}</span>` })}
+        ${ui.card({ icon: 'check-circle', tone: 'success', title: 'Requirements approved', subtitle: 'Aiko Tanaka · Business Owner · Version 2', body: '8 requirements locked. Data design is unlocked.', compact: true })}
+      </div>`)}
+      ${block('KPI tiles', h`<div class="sg-kpis">
+        ${ui.kpiTile({ label: 'Leads handed to advisors', value: '96', delta: '4.2% vs previous 7 days', deltaTone: 'success', spark: [62, 70, 66, 74, 80, 78, 84, 88, 86, 92, 96], hint: '' })}
+        ${ui.kpiTile({ label: 'Opted in', value: '930', unit: 'of 1,240', delta: '−1.1% vs previous 7 days', deltaTone: 'danger', spark: [940, 950, 948, 944, 938, 935, 930] })}
+        ${ui.kpiTile({ label: 'Average p95 response', value: '640', unit: 'ms', hint: 'Limit 800 ms', spark: [520, 560, 600, 880, 920, 700, 640] })}
+        ${ui.kpiTile({ label: 'Complaints', value: null })}
+      </div>`)}
+      ${block('Hero figure', h`<div class="sg-kpis">${ui.kpiTile({ hero: true, label: 'Leads handed to advisors · last 7 days', value: '96', delta: '12 more than the previous 7 days', deltaTone: 'success' })}</div>`)}
+    `);
+
+    var progress = section('sg-progress', 'Progress', 'Bars and rings expose text values for screen readers. A stage reads at most 90% until a named person approves it.', panel(h`
+      <div class="sg-grid" style="--min:260px">
+        ${ui.progressBar(38, { label: 'Overall progress', showLabel: true })}
+        ${ui.progressBar(64, { label: 'Context', showLabel: true, valueLabel: '64% · 9 of 12 answers' })}
+        ${ui.progressBar(40, { label: 'Drafting', showLabel: true, tone: 'ai', size: 4 })}
+        ${ui.progressBar(100, { label: 'Tests passed', showLabel: true, valueLabel: '24 of 24' })}
+        ${ui.progressBar(75, { label: 'Retries', showLabel: true, tone: 'warning', size: 8 })}
+        ${labelled('Lifecycle · 10 segments', ui.progressBar(0, { segments: 10, pct: 38, label: 'Lifecycle progress 38%' }))}
+      </div>
+      <div class="sg-row sg-mt">${[16, 24, 32, 40, 64].map(function (s) { return ui.progressRing(62, { size: s, label: 'Design' }); })}${ui.progressRing(100, { size: 32, label: 'Done' })}${ui.progressRing(30, { size: 32, tone: 'ai', spin: true, label: 'AI running' })}${ui.progressRing(92, { size: 64, label: 'Context complete' })}${ui.progressRing(75, { size: 40, tone: 'warning', label: 'At risk' })}</div>
+    `));
+
+    var tabsMany = [{ key: 'journey', label: 'Lead journey', count: 2 }, { key: 'map', label: 'System map' }, { key: 'integrations', label: 'Integrations', count: 1 }, { key: 'privacy', label: 'Data & privacy' }, { key: 'env', label: 'Environments' }, { key: 'ops', label: 'Operations' }];
+    var navigation = section('sg-navigation', 'Navigation', 'Steppers, tabs and segmented controls. Tabs never scroll sideways: extra tabs move into a "More" menu and the active tab always stays visible.', h`
+      ${block('Wizard stepper', panel(ui.stepper({ label: 'New lead nurturing system', steps: [{ key: 'basics', label: 'The basics', status: 'done', href: '#sg-navigation' }, { key: 'leads', label: 'Leads, channels and handoff', status: 'done', href: '#sg-navigation' }, { key: 'documents', label: 'Starting documents', status: 'current' }, { key: 'people', label: 'People and approvals', status: 'upcoming' }, { key: 'repository', label: 'Code repository', status: 'error' }] })))}
+      ${block('Vertical and mini steppers', h`<div class="sg-grid--2 sg-grid">${panel(ui.stepper({ variant: 'vertical', steps: [{ label: 'Context', status: 'done', description: 'Approved by Kenji Sato', pct: 100 }, { label: 'Requirements', status: 'current', description: '8 requirements · 2 need review', pct: 62, href: '#sg-navigation' }, { label: 'Data', status: 'locked', description: 'Unlocks when requirements are approved', pct: 0 }, { label: 'Design', status: 'upcoming', pct: 0 }] }))}${panel(h`${ui.stepper({ variant: 'mini', steps: [{ label: 'The basics', status: 'done' }, { label: 'Leads, channels and handoff', status: 'done' }, { label: 'Starting documents', status: 'current' }, { label: 'People and approvals' }, { label: 'Code repository' }] })}`)}</div>`)}
+      ${block('Page tabs (with counts) and overflow in a narrow container', h`<div class="sg-stack">${panel(ui.tabs({ items: [{ key: 'analysis', label: 'How AIAE builds context', href: '#sg-navigation' }, { key: 'questions', label: 'AI questions', count: 3, href: '#sg-navigation' }, { key: 'documents', label: 'AI documents', href: '#sg-navigation' }], active: 'questions', label: 'Context views' }), 'sg-panel--flush')}<div class="sg-tabs-narrow" id="sg-tabs-action">${panel(ui.tabs({ items: tabsMany, active: 'privacy', action: 'sg-tab', label: 'Architecture views' }), 'sg-panel--flush')}</div>${panel(ui.tabs({ items: [{ key: 'a', label: 'Summary', action: 'sg-tab' }, { key: 'b', label: 'Code', action: 'sg-tab', count: 12 }, { key: 'c', label: 'Comments', disabled: true, disabledReason: 'Comments open after the first review.' }], active: 'a', size: 'panel', label: 'Review panels' }), 'sg-panel--flush')}</div>`)}
+      ${block('Segmented controls', panel(row([ui.segmented({ name: 'view', items: [{ key: 'canvas', label: 'Canvas', icon: 'workflow' }, { key: 'list', label: 'List', icon: 'list' }], active: 'canvas', action: 'sg-seg', label: 'Mapping view' }), ui.segmented({ name: 'range', items: ['24h', '7d', '30d'], active: '7d', action: 'sg-seg', label: 'Time range' }), ui.segmented({ name: 'lang', items: [{ key: 'ja', label: '日本語', lang: 'ja' }, { key: 'en', label: 'English' }], active: 'ja', action: 'sg-seg', label: 'Prototype language' }), ui.segmented({ name: 'device', items: [{ key: 'd', label: 'Desktop', icon: 'desktop' }, { key: 'm', label: 'Mobile', icon: 'smartphone' }, { key: 't', label: 'Tablet', disabled: true, disabledReason: 'Not designed for this system.' }], active: 'd', action: 'sg-seg' }), ui.segmented({ name: 'sg-form-seg', items: [{ value: 'business', label: 'Business' }, { value: 'technical', label: 'Technical' }], active: 'business', label: 'Data model view' })])))}
+    `);
+
+    var data = section('sg-data', 'Data display', 'Tables (sticky header, no zebra), timelines, checklists, flow strips and the "What to check" block.', h`
+      ${block('Table', ui.table({ caption: 'Test scenarios · first run', columns: [{ key: 'id', label: 'Scenario', mono: true, width: 96 }, { key: 'name', label: 'What it checks', strong: true }, { key: 'stage', label: 'Flow stage' }, { key: 'ms', label: 'Time (ms)', align: 'right', width: 104 }, { key: 'status', label: 'Result', width: 120 }], rows: [
+        { group: 'Consent check (OPT_IN)' },
+        { id: 'J-01', name: 'No email without OPT_IN', stage: ui.tag({ kind: 'flow', n: 2, label: 'Consent check' }), ms: '412', status: ui.statusChip('passed') },
+        { id: 'J-02', name: 'Withdrawn consent stops nurture', stage: ui.tag({ kind: 'flow', n: 2, label: 'Consent check' }), ms: '388', status: ui.statusChip('passed') },
+        { group: 'Advisor handoff' },
+        { id: 'J-03', name: 'Score 80 hands lead to an advisor', stage: ui.tag({ kind: 'flow', n: 6, label: 'Advisor handoff' }), ms: '1,204', status: ui.statusChip('failed'), _className: 'is-selected' },
+        { id: 'J-04', name: 'Handoff includes preferred contact time', stage: ui.tag({ kind: 'flow', n: 6, label: 'Advisor handoff' }), ms: '980', status: ui.statusChip('passed') }
+      ] }))}
+      ${block('', ui.table({ caption: 'Empty table', captionHidden: true, columns: [{ key: 'a', label: 'Source' }, { key: 'b', label: 'Status' }], rows: [], empty: 'No sources match these filters. Clear a filter to see more.' }))}
+      ${block('Timeline · checklist', h`<div class="sg-grid--2 sg-grid">${panel(ui.timeline([{ label: 'Checked region and permission', status: 'done', detail: '6 files · Japan only', time: '14:02 JST', agent: 'intake' }, { label: 'Read pages 4–9 of BRD v2.4', status: 'done', time: '14:03 JST' }, { label: 'Extracting fields', status: 'running', detail: 'T_YEC_QUOTE_MST · 14 of 31 columns', agent: 'discovery' }, { label: 'Cross-check sources', status: 'waiting' }, { label: 'Kenji Sato approves the context', status: 'current', person: 'p-kenji', role: 'dataOwner' }, { label: 'Scanned image could not be read', status: 'failed', detail: 'Upload a text version, or describe it instead.' }]))}${panel(ui.checklist([{ label: 'Requirements confirmed', ok: true }, { label: 'Required fields mapped', ok: false, detail: '18 of 21 mapped', href: '#sg-data' }, { label: 'Conflicts resolved', ok: false, warning: true, detail: 'GENDER M/F vs POWN_SEX 0/1', action: noop, actionLabel: 'Resolve' }, { label: 'Data protection reviewed', ok: true, detail: 'Japan privacy rules — confirm with Compliance' }]))}</div>`)}
+      ${block('Flow strip · key values · what to check', h`<div class="sg-grid--2 sg-grid">${panel(h`<div class="sg-stack">${ui.flowStrip(sys.flow)}${ui.flowStrip(sys.flow, { interactive: true, current: 'priority' })}${ui.flowStrip(sys.flow, { size: 'md', current: 'consent' })}</div>`)}${panel(h`<div class="sg-stack">${ui.dl([{ label: 'Market', value: ui.marketTag('JP') }, { label: 'Quiet hours', value: h`21:00–08:00 JST ${ui.tag({ label: 'Proposed', tone: 'warning' })}` }, { label: 'Handoff score', value: '80 (rule-based)' }, { label: 'Dormant after', value: null }])}${ui.whatToCheck(['Each requirement matches what the business asked for.', 'Consent is checked before every send (OPT_IN).', 'Quiet hours are confirmed, not proposed.', { text: 'Open questions are answered or deferred.', href: '#sg-data' }])}</div>`)}</div>`)}
+    `);
+
+    var states = section('sg-states', 'States', 'Empty, loading, error and locked states keep the layout geometry. Errors say what happened, why, and one action.', h`
+      ${block('Banners', h`<div class="sg-stack">${ui.banner({ tone: 'info', title: 'Kenji Sato asked you to approve requirements Version 2', body: 'Due tomorrow · 8 requirements, 2 changed since Version 1.', actions: [ui.button({ label: 'Review and approve', variant: 'primary', size: 'sm', action: noop })] })}${ui.banner({ tone: 'success', title: 'Approved by Aiko Tanaka · 3 Oct 2026 · 14:20 JST · Version 2', actions: [ui.button({ label: 'View record', variant: 'secondary', size: 'sm', action: noop })] })}${ui.banner({ tone: 'warning', title: 'Changes requested by Yuki Mori', body: 'AIAE is preparing a revised plan. You will review it here.', dismissAction: noop })}${ui.banner({ tone: 'danger', title: "This file couldn't be read", body: 'It may be a scanned image. Upload a text version, or describe it instead.', actions: [ui.button({ label: 'Upload a text version', variant: 'secondary', size: 'sm', icon: 'upload', action: noop })] })}${ui.banner({ tone: 'ai', title: 'AIAE drafted 6 documents from your sources', body: 'Check them before you send the context for data approval.' })}${ui.banner({ tone: 'neutral', title: 'Waiting for Data Owner', body: 'Kenji Sato · sent 2h ago' })}</div>`)}
+      ${block('Empty states', h`<div class="sg-grid" style="--min:340px">${ui.emptyState({ illustration: 'systems', title: 'No lead nurturing systems yet', body: 'Start from a template or describe what you need. AIAE builds the context with you.', actions: [ui.button({ label: 'Create a lead nurturing system', variant: 'primary', icon: 'plus', action: noop }), ui.button({ label: 'Browse templates', variant: 'tertiary', action: noop })], boxed: true })}${ui.emptyState({ illustration: 'inbox', title: 'Nothing waiting for you', body: 'Approvals that need you will show up here.', boxed: true })}${ui.emptyState({ illustration: 'not-live', title: 'Not handed over yet', body: 'Monitoring starts after the Japan POC hand-over.', boxed: true })}${ui.emptyState({ illustration: 'sources', title: 'Where do your leads come from?', body: 'Add a data source, upload a sample, or describe it in words.', boxed: true, actions: [ui.button({ label: 'Add data source', variant: 'secondary', icon: 'plus', action: noop })] })}${ui.emptyState({ illustration: 'normal', title: 'All systems normal', body: 'No incidents in the last 7 days.', boxed: true })}${ui.emptyState({ illustration: 'search', title: 'No results', body: 'Try a different word, or clear the filters.', boxed: true })}</div>`)}
+      ${block('Locked and error', h`<div class="sg-grid--2 sg-grid">${ui.lockedState({ reason: 'Unlocks when Requirements are approved by the Business Owner.', prerequisites: [{ label: 'Context approved by Kenji Sato', ok: true }, { label: 'Requirements approved' }], href: '#sg-states', hrefLabel: 'Go to requirements' })}${ui.errorState({ title: "This view didn't load", body: 'The sample data for this step is missing. Your work is saved. Try again.', retryAction: noop })}</div>`)}
+      ${block('Skeletons', h`<div class="sg-stack">${ui.skeleton({ kind: 'tiles', count: 4 })}${ui.skeleton({ kind: 'card', count: 3 })}<div class="sg-grid--2 sg-grid">${ui.skeleton({ kind: 'table', count: 4 })}${panel(ui.skeleton({ kind: 'text', count: 4 }))}</div>${ui.skeleton({ kind: 'canvas' })}</div>`)}
+    `);
+
+    var job = function (status, i, extra) { return Object.assign({ status: status, stepIndex: i, startedAt: now - 95e3, steps: [{ label: 'Reading 8 approved requirements' }, { label: 'Drafting components' }, { label: 'Checking Japan data rules' }, { label: 'Drawing the architecture' }] }, extra || {}); };
+    var ai = section('sg-ai', 'AI work: agents, questions and analysis', 'Violet marks AI work. The question card is the only active card (blue halo). Nothing here can approve.', h`
+      ${block('Agent cards', h`<div class="sg-grid" style="--min:280px">${ui.agentCard({ job: job('running', 2), agent: 'architecture', title: 'Architecture agent', description: 'Draws the system map and integrations', cancelAction: noop })}${ui.agentCard({ job: job('idle', 0), agent: 'prototype', title: 'Prototype agent', description: 'Builds 9 clickable screens' })}${ui.agentCard({ job: job('waiting', 1), title: 'Planning agent', agent: 'planning', description: 'Turns requirements into a build plan' })}${ui.agentCard({ job: job('done', 4, { finishedAt: now - 60e3 }), agent: 'test', title: 'Test agent', description: '24 scenarios incl. J-01 to J-04', result: { label: '24 scenarios ready', href: '#sg-ai' } })}${ui.agentCard({ job: job('failed', 1, { error: "I couldn't read the data dictionary. Nothing was changed." }), title: 'Data agent', agent: 'data', description: 'Matches fields across sources', retryAction: noop })}</div>`)}
+      ${block('Question cards', h`<div class="sg-stack" id="sg-questions">${ui.questionCard({ q: { id: 'q6', topic: 'Consent and contact rules', topicIcon: 'shield', required: true, text: 'How many follow-up emails should a lead get before they rest?', why: 'The BRD sets a maximum but not the timing. This becomes REQ-05 and a test scenario.', options: [{ value: '2', label: '2 follow-ups' }, { value: '3', label: '3 follow-ups', hint: 'from BRD' }, { value: '5', label: '5 follow-ups' }], cites: [{ docId: 'sg-brd', section: 's2' }] }, index: 6, total: 12, answerAction: 'sg-answer', skipAction: noop, uploadAction: noop })}
+        ${ui.questionCard({ q: { id: 'q2', type: 'conflict', topic: 'Quiet hours', topicIcon: 'moon', required: true, text: 'Your sources disagree on when quiet hours start. Which one is right?', why: 'Email sent during quiet hours is a common complaint. Confirm with Compliance.', conflict: { a: { docId: 'sg-brd', section: 's2', quote: 'Quiet hours: no email between 21:00 and 08:00 JST.' }, b: { docId: 'sg-notes', section: 'n1', quote: 'No email should go out after 20:00 JST.' } }, options: [{ value: 'brd', label: 'Use BRD (21:00)' }, { value: 'notes', label: 'Use meeting notes (20:00)' }], otherLabel: 'Both apply…' }, index: 2, total: 12, expanded: false, answerAction: 'sg-answer', skipAction: noop, selected: 'notes' })}
+        <div class="c-answered">${ui.icon('check-circle')}<span class="c-answered__label">Max follow-ups per lead</span><span class="c-answered__value">3 attempts</span>${ui.button({ label: 'Edit', variant: 'ghost', size: 'sm', action: noop })}</div>
+      </div>`)}
+      ${block('Analysis card', h`<div class="sg-grid--2 sg-grid">${chat.analysisCard({ status: 'running', eta: 'About 1 min left', files: [{ name: 'JP Newsletter Nurture BRD v2.4.pdf', status: 'done', step: 'Done · 14 facts' }, { name: 'T_YEC_QUOTE_MST field list.xlsx', status: 'running', step: 'Extracting fields' }, { name: 'Kick-off meeting notes 2 Oct.docx', status: 'running', step: 'Reading pages 4–9' }, { name: 'Scanned consent form.png', status: 'failed', step: "Couldn't read · scanned image" }, { name: 'J-01 to J-04 test cases.xlsx', status: 'waiting' }], stopAction: noop })}${chat.analysisCard({ status: 'done', meta: '38 facts from 6 files · 1 conflict', lead: 'This is a newsletter-subscriber nurture system for Japan. It sends email through Adobe Campaign and hands consultation requests to advisors in Salesforce.', groups: [{ title: 'Goal', facts: [{ text: 'Qualify consented leads and hand priority leads to advisors.', cites: [{ docId: 'sg-brd', section: 's1' }] }] }, { title: 'Consent and contact', facts: [{ text: 'Email only when OPT_IN is set.', cites: [{ docId: 'sg-brd', section: 's2' }] }, { text: 'At most 3 follow-ups per lead.', status: 'confirmed' }] }, { title: 'Channels', facts: ['Email through Adobe Campaign. LINE and SMS are future.'] }, { title: 'Handoff', facts: [{ text: 'Priority score 80 hands the lead to an advisor.', status: 'assumption' }] }], conflicts: [{ title: "2 sources don't agree on quiet hours", a: { docId: 'sg-brd', section: 's2', quote: 'no email between 21:00 and 08:00 JST' }, b: { docId: 'sg-notes', section: 'n1', quote: 'no email should go out after 20:00 JST' } }], moreAction: noop, moreLabel: 'Show 6 more facts', gap: { text: 'I need 6 answers to finish the context.', label: 'Start questions', action: noop } })}</div>`)}
+    `);
+
+    var chatSection = section('sg-chat', 'Chat with AIAE', 'One persona, timestamps in JST, readable 14px text, 760px column. Type a question below; replies come from the assistant rules and never approve anything.', h`<div class="sg-chat" id="sg-chat-live"></div>`);
+
+    var forms = section('sg-forms', 'Forms', 'Labels above fields, "(optional)" instead of asterisks, errors say what to do. Inputs use a 3:1 border.', h`
+      ${block('Text inputs', panel(h`<div class="c-form-grid">${ui.input({ name: 'sg-name', label: 'System name', value: 'Newsletter → Consultation', help: 'Shown on cards and in approvals.' })}${ui.input({ name: 'sg-search', label: 'Search fields', icon: 'search', placeholder: 'e.g. OPT_IN', optional: true })}${ui.input({ name: 'sg-email', label: 'Advisor email', value: 'advisor@', error: 'Enter a full email address, for example advisor@example.jp.' })}${ui.input({ name: 'sg-dis', label: 'Workspace', value: 'Japan · Digital Sales', disabled: true })}${ui.input({ name: 'sg-ro', label: 'Repository', value: 'aiae/jp-newsletter', readonly: true, mono: true })}${ui.input({ name: 'sg-score', label: 'Handoff score', type: 'number', value: '80', suffix: 'points' })}</div>`))}
+      ${block('Select · textarea · people picker', panel(h`<div class="c-form-grid">${ui.select({ name: 'sg-type', label: 'System type', value: 'nurture', options: [{ value: 'nurture', label: 'Subscriber nurture' }, { value: 'fast', label: 'Consultation fast-track' }, { value: 'revival', label: 'Dormant lead revival' }] })}${ui.select({ name: 'sg-prod', label: 'Main product', placeholder: 'Choose a product', options: ['Medical insurance', 'Cancer insurance', 'Whole life'], optional: true })}${ui.peoplePicker({ name: 'sg-owner', role: 'dataOwner', value: 'p-kenji', people: ['p-kenji', 'p-yuki', 'p-haruto', 'p-emi'], help: 'Gives input use approval for the context.' })}${ui.textarea({ name: 'sg-goal', label: 'Goal', value: 'Qualify consented leads and hand priority leads to advisors.', rows: 3 })}</div>`))}
+      ${block('Choices', panel(h`<div class="c-form-grid">
+        <div class="sg-stack">${ui.checkbox({ name: 'sg-c1', label: 'Consent checked before every send', checked: true, help: 'Required for Japan.' })}${ui.checkbox({ name: 'sg-c2', label: 'Some journeys selected', indeterminate: true })}${ui.checkbox({ name: 'sg-c3', label: 'Cross-region sharing', disabled: true, disabledReason: 'Japan and India data never cross regions.' })}${ui.checkbox({ name: 'sg-c4', label: 'I confirm the data protection items', error: 'Confirm this before you approve.' })}</div>
+        ${ui.radioGroup({ name: 'sg-prec', label: 'When two sources conflict', value: 'form', options: [{ value: 'form', label: 'Form value wins', help: 'The newest registration' }, { value: 'crm', label: 'CRM value wins' }, { value: 'recent', label: 'Most recent wins' }] })}
+        <div class="sg-stack">${ui.toggle({ name: 'sg-t1', label: 'Quiet hours', checked: true, help: '21:00–08:00 JST (proposed)' })}${ui.toggle({ name: 'sg-t2', label: 'Send weekly digest' })}${ui.toggle({ name: 'sg-t3', label: 'Live customers', disabled: true, disabledReason: 'Not used in the Japan POC.' })}</div>
+      </div>
+      <div class="c-form-grid sg-mt">${ui.chipSelect({ name: 'sg-ch', label: 'Channels', value: ['email'], options: [{ value: 'email', label: 'Email · Adobe Campaign', icon: 'mail' }, { value: 'line', label: 'LINE', tier: 'future' }, { value: 'sms', label: 'SMS', tier: 'future' }], help: 'Japan sends email only in this version.' })}${ui.timeRange({ name: 'sg-quiet', label: 'Quiet hours', from: '21:00', to: '08:00', market: 'JP', status: 'proposed', help: 'No email in this window. Confirm with Compliance.' })}${ui.numberStepper({ name: 'sg-fu', label: 'Max follow-ups', value: 4, min: 1, max: 6, unit: 'per lead', warnAbove: 3, policyNote: 'Above the approved limit of 3. This needs Compliance review.' })}</div>`))}
+      ${block('Uploads', h`<div class="sg-stack">${ui.dropzone({ id: 'sg-dz', label: 'Drop your starting documents here', action: 'sg-files' })}${ui.dropzone({ id: 'sg-dz2', compact: true, label: 'Upload a document instead', action: 'sg-files', help: 'AIAE reads it and proposes an answer with a citation.' })}
+        <div class="c-files">${ui.fileRow({ status: 'missing', file: { label: 'Consent and contact rules', description: 'OPT_IN wording, quiet hours, follow-up limits', required: 'required' }, actions: [ui.button({ label: 'Upload', size: 'sm', variant: 'secondary', icon: 'upload', action: noop }), ui.button({ label: 'Describe instead', size: 'sm', variant: 'tertiary', action: noop }), ui.button({ label: 'Skip', size: 'sm', variant: 'tertiary', action: noop })] })}${ui.fileRow({ status: 'uploading', file: { name: 'JP Newsletter Nurture BRD v2.4 final reviewed by business.pdf', bytes: 2457600, category: 'Business context', progress: 64 } })}${ui.fileRow({ status: 'checking', file: { name: 'T_YEC_QUOTE_MST field list.xlsx', bytes: 98304, category: 'Lead data fields', detail: 'Reading pages 4–9' } })}${ui.fileRow({ status: 'ready', file: { name: 'Kick-off meeting notes 2 Oct.docx', bytes: 184320, category: 'Meeting notes', facts: 14 }, actions: [ui.iconButton({ icon: 'eye', label: 'Preview', action: noop }), ui.iconButton({ icon: 'trash', label: 'Remove', action: noop })] })}${ui.fileRow({ status: 'unreadable', file: { name: 'Scanned consent form.png', bytes: 1048576, category: 'Consent rules', detail: "Couldn't read · scanned image" }, actions: [ui.button({ label: 'Upload a text version', size: 'sm', variant: 'secondary', action: noop })] })}${ui.fileRow({ status: 'described', file: { name: 'Advisor handoff rules', category: 'Handoff' } })}${ui.fileRow({ status: 'skipped', file: { name: 'Campaign code master.xlsx', category: 'Optional' } })}${ui.fileRow({ status: 'ready', file: { name: 'Context summary.docx', ai: true, meta: 'Drafted by AIAE · 2 min ago · Based on 6 sources', detail: 'Ready to check' } })}</div></div>`)}
+    `);
+
+    var gateSection = section('sg-gates', 'Decision bar', 'The only place approvals happen. Sticky at the bottom of gate views (shown static here). It checks readiness and role, names who decides, and confirms what gets locked.', h`<div id="sg-gates-live"></div>`);
+
+    var overlays = section('sg-overlays', 'Overlays', 'Modals and sheets use the native dialog (inert background, Esc, scrim click) with a focus trap and focus return. Toasts stack at the bottom right.', h`
+      ${block('Open an overlay', panel(h`${row([ui.button({ label: 'Open modal', variant: 'secondary', icon: 'maximize', action: 'sg-open', data: { open: 'modal' } }), ui.button({ label: 'Confirm (danger)', variant: 'secondary', icon: 'alert-triangle', action: 'sg-open', data: { open: 'confirm' } }), ui.button({ label: 'Open side sheet', variant: 'secondary', icon: 'panel-right', action: 'sg-open', data: { open: 'sheet' } }), ui.button({ label: 'Edit approved design', variant: 'secondary', icon: 'edit', action: 'sg-open', data: { open: 'edit-guard' } }), ui.button({ label: 'Request changes', variant: 'secondary', icon: 'edit', action: 'sg-open', data: { open: 'request-changes' } }), ui.button({ label: 'Open document viewer', variant: 'secondary', icon: 'file-text', action: 'sg-open', data: { open: 'doc' }, tour: 'doc-viewer' })])}
+        ${row([ui.button({ label: 'Success toast', variant: 'tertiary', icon: 'check-circle', action: 'sg-open', data: { open: 'toast-success' } }), ui.button({ label: 'Info toast', variant: 'tertiary', icon: 'info', action: 'sg-open', data: { open: 'toast-info' } }), ui.button({ label: 'Warning toast', variant: 'tertiary', icon: 'alert-triangle', action: 'sg-open', data: { open: 'toast-warning' } }), ui.button({ label: 'Error toast', variant: 'tertiary', icon: 'alert-circle', action: 'sg-open', data: { open: 'toast-error' } }), ui.button({ label: 'Popover', variant: 'tertiary', icon: 'help', action: 'sg-open', data: { open: 'popover' }, id: 'sg-pop-anchor' }), ui.button({ label: 'Show coach marks', variant: 'ai', icon: 'sparkles', action: 'sg-open', data: { open: 'coach' } })])}`))}
+      ${block('Coach mark targets', panel(h`<div class="sg-coach-targets">${ui.button({ id: 'sg-coach-a', label: 'Answer AIAE’s questions', variant: 'primary', iconRight: 'arrow-right', action: noop })}<span id="sg-coach-b">${ui.tag({ kind: 'ai', label: 'Drafted by AIAE' })}</span>${ui.button({ id: 'sg-coach-c', label: 'Approve requirements', variant: 'primary', icon: 'user-check', disabled: true, disabledReason: 'Demo target only.' })}</div>`))}
+    `);
+
+    var line = W.charts.line({ title: 'p95 response time · today', labels: Array.from({ length: 24 }, function (_, i) { return (i < 10 ? '0' : '') + i + ':00'; }), series: [{ label: 'p95', values: [420, 410, 400, 395, 390, 405, 450, 520, 610, 640, 660, 700, 920, 860, 690, 640, 620, 650, 700, 640, 560, 500, 470, 440] }], unit: 'ms', threshold: { value: 800, label: 'Limit 800 ms' }, window: { from: 12, to: 13, label: 'Lunch peak' }, tz: 'JST', xTitle: 'Time (JST)', yMax: 1000 });
+    var charts = section('sg-charts', 'Charts', 'Inline SVG and HTML, no libraries. Text stays ≥12px at any width; every chart has a summary and a table view. Use the arrow keys on a focused chart.', h`
+      ${block('Line with threshold and peak window', panel(line))}
+      <div class="sg-grid--2 sg-grid">
+        ${block('Lead funnel (horizontal bars)', panel(W.charts.funnel({ title: 'Lead funnel · last 7 days', stages: [{ label: 'Captured', value: 1240, prev: 1180 }, { label: 'Opted in', value: 930, prev: 900 }, { label: 'In nurture', value: 860, prev: 840 }, { label: 'Priority 80+', value: 112, prev: 104 }, { label: 'Handed to advisors', value: 96, prev: 84 }], dropText: 'Biggest drop: 87% of leads in nurture do not reach priority 80' })))}
+        ${block('Breakdown · hourly failures · uptime', panel(h`<div class="sg-stack">${W.charts.bars({ title: 'Leads by source', items: [{ label: 'Newsletter sign-up', value: 620 }, { label: 'Quote request', value: 410 }, { label: 'Seminar application', value: 210 }], labelWidth: 150 })}${W.charts.bars({ title: 'Failed deliveries per hour (JST)', orientation: 'vertical', items: Array.from({ length: 24 }, function (_, i) { return { label: (i < 10 ? '0' : '') + i, value: [1, 0, 0, 0, 0, 1, 2, 3, 4, 3, 5, 6, 12, 9, 4, 3, 3, 4, 5, 3, 2, 1, 1, 0][i], tone: i === 12 ? 'danger' : 'series-1' }; }), band: { from: 12, to: 13, label: 'Lunch peak' }, labelEvery: 6, height: 120 })}<div class="sg-row">${W.charts.ring(99.4, { label: 'Uptime', valueLabel: '99.4%' })}<span class="u-muted">Uptime · last 30 days</span>${W.charts.sparkline([3, 5, 4, 6, 8, 7, 9, 12, 10, 14], { width: 120, height: 32, area: true, currentFrom: 6 })}</div></div>`))}
+      </div>
+    `);
+
+    var diagramSection = section('sg-diagram', 'Diagram engine', 'Shared pan/zoom canvas: drag the background, Ctrl+wheel or the buttons to zoom, 0 to fit. Suggested = dashed violet, confirmed = solid green, conflict = red with a badge.', h`<div class="sg-diagram" id="sg-diagram-host"></div><p class="sg-note">The minimum-text guard hides labels whose rendered size would drop below 12px.</p>`);
+    var lanesSection = section('sg-lanes', 'Lead-flow lanes', 'Horizontal when the container is at least 1280px wide, otherwise vertical. Hover a card to trace its connections.', panel(h`<div id="sg-lanes-host"></div>`));
+
+    var nav = [
+      ['Foundations', [['sg-foundations', 'Foundations', 'layers']]],
+      ['Components', [['sg-buttons', 'Buttons', 'grid'], ['sg-chips', 'Tags and status', 'flag'], ['sg-people', 'People', 'users'], ['sg-cards', 'Cards and KPIs', 'box'], ['sg-progress', 'Progress', 'target'], ['sg-navigation', 'Navigation', 'compass'], ['sg-data', 'Data display', 'table'], ['sg-states', 'States', 'inbox']]],
+      ['AI and decisions', [['sg-ai', 'Agents and questions', 'sparkles'], ['sg-chat', 'Chat', 'message'], ['sg-gates', 'Decision bar', 'user-check'], ['sg-overlays', 'Overlays', 'panel-right']]],
+      ['Inputs', [['sg-forms', 'Forms', 'edit']]],
+      ['Widgets', [['sg-charts', 'Charts', 'chart-line'], ['sg-diagram', 'Diagram', 'workflow'], ['sg-lanes', 'Lead-flow lanes', 'route']]]
+    ];
+    var root = document.getElementById('sg-root');
+    root.innerHTML = String(h`<nav class="sg__nav" aria-label="Styleguide sections">
+        <div class="sg__brand"><svg viewBox="0 0 34 36" aria-hidden="true"><path fill="#0090DA" d="M3 2c10 0 17 12 17 23v9H3z"/><path fill="#A4CE4E" d="M31 2c-10 0-17 12-17 23v9h17z"/></svg><span class="sg__brandtext"><strong>AIAE Lead Nurturing</strong><span>Design system · v2</span></span></div>
+        ${nav.map(function (g) { return h`<div class="sg__navgroup">${g[0]}</div><ul class="sg__navlist">${g[1].map(function (it) { return h`<li><a href="#${it[0]}">${ui.icon(it[2])}<span>${it[1]}</span></a></li>`; })}</ul>`; })}
+      </nav>
+      <main class="sg__main" id="sg-main" tabindex="-1"><div class="sg__inner">
+        <header class="sg__hero"><div><h1>Styleguide</h1><p>Every component in every state, built from the tokens in design_visual_system.md. Internal QA surface for AIAE Lead Nurturing. Sample data only.</p><div class="sg__rule">${ui.tag({ kind: 'ai', label: 'AI proposes' })}${ui.tag({ label: 'People decide', tone: 'info', icon: 'user-check' })}${ui.tag({ label: 'Approved', tone: 'success', icon: 'check' })}</div></div>${ui.marketTag('JP')}</header>
+        ${colours}${buttons}${tags}${people}${cards}${progress}${navigation}${data}${states}${ai}${chatSection}${gateSection}${overlays}${forms}${charts}${diagramSection}${lanesSection}
+      </div></main>`);
+    root.removeAttribute('aria-busy');
+
+    /* ------------------------------------------------------------ live regions: gate bars + chat */
+    function refreshLive() {
+      var gEl = document.getElementById('sg-gates-live');
+      if (gEl) {
+        var rows = [
+          ['Ready · you approve (Business Owner)', 'requirements', { readiness: [{ label: 'All requirements reviewed', ok: true }, { label: 'Open questions resolved', ok: true }, { label: 'Citations checked', ok: true }], targets: ['REQ-01 Goal', 'REQ-03 Follow-up timing', 'REQ-05 Quiet hours'], approveConfirm: { startsNext: ['The Data stage unlocks and AIAE starts matching your lead data sources.'] } }],
+          ['Not ready · blockers (two approvers)', 'data', { readiness: [{ label: 'Requirements confirmed', ok: true }, { label: 'Required fields mapped', ok: false, detail: '18 of 21' }, { label: 'Conflicts resolved', ok: false }, { label: 'Data protection reviewed', ok: true }], summary: '18 of 21 fields mapped · 1 conflict' }],
+          ['Another role decides · send for approval', 'uat', { readiness: [{ label: 'All scenarios accepted', ok: true }, { label: 'Issues closed', ok: true }] }],
+          ['Waiting for someone else', 'context', {}],
+          ['Approved', 'design', {}],
+          ['Changes requested', 'plan', {}],
+          ['Approval cleared (invalidated)', 'code', { readiness: [{ label: 'Review checklist done', ok: true }, { label: 'Changes rebuilt on Version 2', ok: true }] }],
+          ['Locked', 'golive', {}]
+        ];
+        gEl.innerHTML = String(h`${rows.map(function (r) { return h`<div class="sg-gate"><span class="sg-gate__label">${r[0]}</span>${ui.gateBar(ctx, r[1], Object.assign({ inline: true, tour: 'sg-gate-' + r[1] }, r[2]))}</div>`; })}`);
+      }
+      var cEl = document.getElementById('sg-chat-live');
+      if (cEl) {
+        var hadFocus = cEl.contains(document.activeElement);
+        var thread = sys.threads.context;
+        cEl.innerHTML = String(h`${chat.thread(ctx, { stageKey: 'context', messages: thread.length ? thread : null })}${chat.composer({ stageKey: 'context', action: 'chat-send', attach: noop, placeholder: 'Answer the question, or ask AIAE anything…', tour: 'sg-composer' })}`);
+        if (hadFocus) { var ta = cEl.querySelector('textarea'); if (ta) ta.focus({ preventScroll: true }); }
+      }
+    }
+    sys.threads.context = [
+      { id: 'm1', role: 'event', icon: 'paperclip', text: 'Consent_Rules_v3.pdf added', at: now - 40 * 60e3 },
+      { id: 'm2', role: 'assistant', at: now - 38 * 60e3, text: 'I read your 6 files. Here is what I found so far. Two sources disagree on quiet hours, so I need your answer before I can finish the context.', card: { type: 'analysis', ref: { status: 'done', meta: '38 facts from 6 files · 1 conflict', lead: 'This is a newsletter-subscriber nurture system for Japan.', groups: [{ title: 'Consent and contact', facts: [{ text: 'Email only when OPT_IN is set.', cites: [{ docId: 'sg-brd', section: 's2' }] }] }, { title: 'Handoff', facts: [{ text: 'Priority score 80 hands the lead to an advisor.', status: 'assumption' }] }] } } },
+      { id: 'm3', role: 'user', at: now - 30 * 60e3, text: 'Where did the 3 follow-ups come from?' },
+      { id: 'm4', role: 'assistant', at: now - 29 * 60e3, text: 'From the BRD, section 2:\n- At most 3 follow-ups per lead before the lead rests.\n\nI marked it **Confirmed** after your answer.', links: [{ label: 'Open BRD section 2', href: '#sg-chat' }], chips: ['Which answers are still missing?', 'What is an assumption?'] },
+      { id: 'm5', role: 'assistant', at: now - 5 * 60e3, text: 'Next question:', card: { type: 'question', ref: { q: { id: 'qc', topic: 'Advisor handoff', text: 'Which fields does the advisor need when a lead is handed over?', why: 'These become the Salesforce handoff fields in REQ-07.', type: 'multi', options: [{ value: 'name', label: 'Name' }, { value: 'email', label: 'Email' }, { value: 'time', label: 'Preferred contact time' }, { value: 'reason', label: 'Reason for handoff' }], allowOther: false }, index: 9, total: 12, answerAction: 'sg-answer', skipAction: noop, expanded: false } } }
+    ];
+    refreshLive();
+
+    /* ------------------------------------------------------------ diagram demo */
+    var host = document.getElementById('sg-diagram-host');
+    if (host && W.diagram) {
+      var D = W.diagram;
+      var N = { src: { x: 40, y: 60, w: 260, h: 72 }, src2: { x: 40, y: 220, w: 260, h: 72 }, tr: { x: 400, y: 120, w: 220, h: 60 }, tgt: { x: 720, y: 140, w: 260, h: 72 } };
+      var edges = [
+        D.edge({ d: D.bezier({ x: 300, y: 96 }, { x: 400, y: 150 }), status: 'suggested', label: '92%', at: { x: 350, y: 123 } }),
+        D.edge({ d: D.bezier({ x: 620, y: 150 }, { x: 720, y: 176 }), status: 'confirmed' }),
+        D.edge({ d: D.orthogonal({ x: 300, y: 256 }, { x: 720, y: 196 }, { mid: 680 }), status: 'conflict', label: '!', at: { x: 490, y: 256 } })
+      ].join('');
+      var world = String(D.svg(1020, 340, edges, { id: 'd' })) +
+        String(D.node(Object.assign({ id: 'src', title: 'Newsletter / quote registration', subtitle: 'Oracle · T_YEC_QUOTE_MST', icon: 'database', badge: '14 fields' }, N.src))) +
+        String(D.node(Object.assign({ id: 'src2', title: 'Seminar applications', subtitle: 'T_SEMINAR_CONSULT_REQ', icon: 'table', status: 'conflict', badge: '9 fields' }, N.src2))) +
+        String(D.node(Object.assign({ id: 'tr', title: 'Normalise email', subtitle: 'Lower-case, trim spaces', icon: 'wrench', tone: 'ai' }, N.tr))) +
+        String(D.node(Object.assign({ id: 'tgt', title: 'Lead', subtitle: 'Lead nurturing data model', icon: 'user', status: 'confirmed', badge: '2 REQ' }, N.tgt))) +
+        String(D.port({ x: 300, y: 96, status: 'suggested' })) + String(D.port({ x: 400, y: 150, status: 'suggested' })) + String(D.port({ x: 620, y: 150, status: 'confirmed' })) + String(D.port({ x: 720, y: 176, status: 'confirmed' })) + String(D.port({ x: 300, y: 256, status: 'conflict' })) + String(D.port({ x: 720, y: 196, status: 'conflict' }));
+      var dd = D.create(host, { width: 1020, height: 340, id: 'sg-demo', label: 'Field mapping demo canvas', summaryScale: 0.92, content: world });
+      host.insertAdjacentHTML('beforeend', String(D.legend([{ status: 'suggested', label: 'AI-suggested' }, { status: 'confirmed', label: 'Confirmed' }, { status: 'review', label: 'Needs review' }, { status: 'conflict', label: 'Conflict' }], { className: 'd-legend--overlay' })) + '<span class="d-region">' + String(ui.icon('globe', { size: 14 })) + 'Japan POC · Japan region</span>');
+    }
+
+    /* ------------------------------------------------------------ flow lanes demo */
+    var lanesHost = document.getElementById('sg-lanes-host');
+    if (lanesHost && W.flowLanes) {
+      W.flowLanes.render(lanesHost, {
+        label: 'Japan newsletter lead flow', tour: 'lead-flow',
+        lanes: [{ id: 'cust', label: 'Customer' }, { id: 'sys', label: 'Lead nurturing system' }, { id: 'data', label: 'Data' }, { id: 'ext', label: 'Connected systems' }],
+        stages: [{ id: 's1', label: 'Registration', n: 1, meta: 'REQ-01' }, { id: 's2', label: 'Consent check', n: 2, meta: '3 rules · REQ-02' }, { id: 's3', label: 'Journey routing', n: 3 }, { id: 's4', label: 'Email nurture', n: 4, meta: 'REQ-04, REQ-05' }, { id: 's5', label: 'Priority score', n: 5 }, { id: 's6', label: 'Advisor handoff', n: 6, meta: 'REQ-07' }],
+        cards: [
+          { id: 'c1', lane: 'cust', stage: 's1', title: 'Signs up for the newsletter', body: 'Or requests a quote on the website' },
+          { id: 'c2', lane: 'sys', stage: 's2', tone: 'decision', title: 'OPT_IN set?', body: 'Opted in → routing · No opt-in → hold, no contact' },
+          { id: 'c2r', lane: 'sys', stage: 's2', tone: 'rule', title: 'Consent before every send', body: 'OPT_IN required' },
+          { id: 'c3', lane: 'sys', stage: 's3', title: 'Route by survey answers', body: 'Life event, asset formation or age band' },
+          { id: 'c4', lane: 'sys', stage: 's4', title: 'Send nurture email', body: 'Max 3 follow-ups · quiet hours 21:00–08:00 JST (proposed)', req: ['REQ-05'] },
+          { id: 'c4l', lane: 'cust', stage: 's4', tone: 'future', title: 'LINE message', body: 'Future channel for Japan' },
+          { id: 'c5', lane: 'sys', stage: 's5', title: 'Update priority score', body: 'Rule-based. Email clicks raise the score.' },
+          { id: 'd1', lane: 'data', stage: 's1', tone: 'data', title: 'T_YEC_QUOTE_MST', body: 'writes lead record' },
+          { id: 'd5', lane: 'data', stage: 's5', tone: 'data', title: 'lead.priority_score', body: 'reads and writes' },
+          { id: 'e4', lane: 'ext', stage: 's4', tone: 'system', title: 'Adobe Campaign', body: 'Sample data only' },
+          { id: 'e6', lane: 'ext', stage: 's6', tone: 'system', title: 'Salesforce', body: 'Advisor receives the lead' }
+        ],
+        edges: [{ from: 'c1', to: 'c2' }, { from: 'c2', to: 'c3', label: 'Opted in', kind: 'branch' }, { from: 'c3', to: 'c4' }, { from: 'c4', to: 'c5' }, { from: 'c5', to: 'e6', label: 'Score 80+', kind: 'branch' }, { from: 'c1', to: 'd1', kind: 'data' }, { from: 'c5', to: 'd5', kind: 'data' }, { from: 'c4', to: 'e4', kind: 'data' }]
+      });
+    }
+
+    /* ------------------------------------------------------------ overlay demos */
+    function openDemo(which, anchor) {
+      switch (which) {
+        case 'modal':
+          return ui.modal.open({ title: 'Add a data source', description: 'Sample data only. Nothing connects to MetLife systems.', icon: 'database', body: h`<div class="c-form-stack">${ui.input({ name: 'm-name', label: 'Source name', placeholder: 'e.g. Seminar applications' })}${ui.radioGroup({ name: 'm-how', label: 'How should AIAE learn about it?', value: 'upload', options: [{ value: 'upload', label: 'Upload a schema or sample', help: 'CSV or JSON, sample data only' }, { value: 'pick', label: 'Pick a known system' }, { value: 'describe', label: 'Describe it in words' }] })}</div>`, primary: { label: 'Add data source', icon: 'plus' }, secondary: 'Cancel' }).then(function (v) { if (v === 'primary') ui.toast({ tone: 'success', title: 'Source added', text: (ui.modal.lastData['m-name'] || 'New source') + ' is ready to map.' }); });
+        case 'confirm':
+          return ui.confirm({ title: 'Remove this source?', body: 'Mappings that use it are removed too. You can add it again later.', impact: ['3 confirmed mappings to Lead', '1 suggested mapping to Consent'], confirmLabel: 'Remove source', tone: 'danger' }).then(function (ok) { ui.toast({ tone: ok ? 'success' : 'info', text: ok ? 'Source removed.' : 'Nothing was changed.' }); });
+        case 'sheet':
+          return ui.sheet.open({ title: 'Mapping details', description: 'OPT_IN → Consent.email_opt_in', width: 480, body: h`<div class="sg-stack">${ui.dl([{ label: 'Source', value: h`<code>T_YEC_QUOTE_MST.OPT_IN</code>` }, { label: 'Target', value: h`<code>consent.email_opt_in</code>` }, { label: 'Rule', value: 'Map "1" to true, anything else to false' }, { label: 'Confidence', value: ui.tag({ kind: 'ai', label: 'Matched by name and sample format · 92%' }) }])}${ui.banner({ tone: 'info', title: 'Japan privacy rules', body: 'Consent wording must be confirmed with Compliance.' })}${ui.checklist([{ label: 'Type matches (flag → boolean)', ok: true }, { label: 'Required field', ok: true }, { label: 'Personal data masked in reports', ok: true }])}</div>`, primary: { label: 'Confirm mapping', icon: 'check' }, secondary: 'Cancel' });
+        case 'edit-guard':
+          return ui.editGuard(ctx, 'design', { what: 'the approved design' }).then(function (ok) { ui.toast({ tone: ok ? 'info' : 'info', text: ok ? 'Approvals cleared. You can edit the design now.' : 'Nothing was changed.' }); refreshLive(); });
+        case 'request-changes':
+          return ui.requestChangesSheet(ctx, 'requirements', { targets: ['REQ-01 Goal', 'REQ-03 Follow-up timing', 'REQ-05 Quiet hours', 'REQ-07 Advisor handoff'], prefill: { targets: ['REQ-05 Quiet hours'] } });
+        case 'doc':
+          return W.docViewer.open({ docId: 'sg-brd', section: 's2', quote: 'Quiet hours: no email between 21:00 and 08:00 JST.' });
+        case 'toast-success': return ui.toast({ tone: 'success', title: 'Requirements approved', text: 'Data is unlocked. AIAE started matching your sources.', action: { label: 'View record', href: '#sg-gates' } });
+        case 'toast-info': return ui.toast({ tone: 'info', text: 'Reminder sent to Kenji Sato.' });
+        case 'toast-warning': return ui.toast({ tone: 'warning', title: 'Quiet hours are still proposed', text: 'Confirm them before you approve the plan.' });
+        case 'toast-error': return ui.toast({ tone: 'error', title: "The analysis couldn't finish", text: 'One file is a scanned image. Upload a text version and try again.', action: { label: 'Try again', action: noop } });
+        case 'popover': return ui.popover(anchor || document.getElementById('sg-pop-anchor'), h`<div class="c-popover__title">What's blocking approval</div>${ui.checklist([{ label: 'Requirements confirmed', ok: true }, { label: 'Required fields mapped', ok: false, detail: '18 of 21' }, { label: 'Conflicts resolved', ok: false }], { compact: true })}`, { label: "What's blocking approval" });
+        case 'coach': return ui.coach.show('styleguide.demo', { force: true });
+        case 'approve': var b = document.querySelector('[data-gate="requirements"] [data-action="gate-approve"]'); if (b) { b.scrollIntoView({ block: 'center' }); setTimeout(function () { b.click(); }, 50); } return null;
+        case 'blockers': var bb = document.querySelector('[data-gate="data"] [data-action="popover-blockers"]'); if (bb) { bb.scrollIntoView({ block: 'center' }); setTimeout(function () { bb.click(); }, 50); } return null;
+        default: return null;
+      }
+    }
+    A.actions['sg-open'] = function (c, el) { openDemo(el.getAttribute('data-open'), el); };
+
+    var q = new URLSearchParams(location.search);
+    var hash = location.hash.replace('#', '');
+    if (hash && document.getElementById(hash)) document.getElementById(hash).scrollIntoView();
+    if (q.get('open')) setTimeout(function () { openDemo(q.get('open')); }, 150);
+    if (q.get('test') === '1') setTimeout(function () { runTests(openDemo, ctx, sys); }, 200);
+  }
+
+  /* ------------------------------------------------------------ interaction self-check (?test=1 → window.SG_TEST) */
+  function runTests(openDemo, ctx, sys) {
+    var A = window.AIAE, ui = A.ui;
+    var out = window.SG_TEST = { done: false, results: [] };
+    function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+    function check(name, ok, detail) { out.results.push({ name: name, ok: !!ok, detail: detail || '' }); }
+    function $(s, r) { return (r || document).querySelector(s); }
+    function key(el, k) { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }
+    (async function () {
+      try {
+        var more = $('#sg-tabs-action .c-tabs__more');
+        check('tabs overflow shows More', more && !more.hidden);
+        more.querySelector('button').click(); await wait(30);
+        var items = Array.prototype.map.call(document.querySelectorAll('.c-popover .c-menu__item'), function (n) { return n.textContent.trim(); });
+        check('More menu lists hidden tabs', items.length >= 1 && items.join('|').indexOf('Integrations') !== -1, items.join('|'));
+        check('active tab stays visible', !$('#sg-tabs-action .c-tab[data-key="privacy"]').classList.contains('is-overflow'));
+        ui.closePopover(); await wait(20);
+
+        var dis = $('#sg-buttons [data-action="disabled-reason"]');
+        dis.click(); await wait(30);
+        check('disabled button explains why', $('.c-popover') && /checks/.test($('.c-popover').textContent), $('.c-popover') ? $('.c-popover').textContent : 'no popover');
+        ui.closePopover(); await wait(20);
+
+        var radio = $('[data-question="q6"] input[value="3"]');
+        radio.click(); await wait(20);
+        var conf = $('[data-question="q6"] [data-confirm]');
+        check('question confirm enables after a choice', conf.getAttribute('data-action') === 'sg-answer' && conf.getAttribute('data-value') === '3' && !conf.hasAttribute('aria-disabled'));
+
+        var inc = $('[name="sg-fu"]').closest('.c-field').querySelector('[data-action="stepper-inc"]');
+        inc.click(); await wait(20);
+        check('number stepper increments', $('[name="sg-fu"]').value === '5', $('[name="sg-fu"]').value);
+        inc.click(); inc.click(); await wait(20);
+        check('number stepper stops at max', $('[name="sg-fu"]').value === '6' && inc.getAttribute('aria-disabled') === 'true');
+
+        var ap = $('[data-gate="requirements"] [data-action="gate-approve"]');
+        ap.click(); await wait(80);
+        var dlg = $('dialog.c-modal[open]');
+        check('approve opens confirm dialog', !!dlg && /Approving as/.test(dlg.textContent));
+        check('focus is trapped inside the dialog', dlg && dlg.contains(document.activeElement));
+        dlg.querySelector('[data-value="primary"]').click(); await wait(300);
+        check('approve records the gate', sys.gates.requirements.status === 'approved', sys.gates.requirements.status);
+        check('approved bar re-renders', !!$('#sg-gates-live [data-gate="requirements"][data-status="approved"]'));
+        check('success toast shown', !!$('.c-toast[data-tone="success"]'));
+
+        openDemo('request-changes'); await wait(120);
+        var sh = $('dialog.c-sheet[open]');
+        sh.querySelector('[data-value="primary"]').click(); await wait(60);
+        check('request changes validates "What\'s wrong"', !!$('dialog.c-sheet[open] .c-field-error'));
+        sh.querySelector('textarea[name="problem"]').value = 'Quiet hours should start at 20:00 JST.';
+        sh.querySelector('[data-value="primary"]').click(); await wait(320);
+        check('request changes calls lifecycle', sys.gates.requirements.status === 'changes-requested' && !$('dialog.c-sheet[open]'), sys.gates.requirements.status);
+
+        openDemo('edit-guard'); await wait(120);
+        var eg = $('dialog.c-modal[open]');
+        check('edit guard lists cleared approvals', eg && /Design/.test(eg.querySelector('.c-impact').textContent));
+        eg.querySelector('[data-value="secondary"]').click(); await wait(300);
+        check('edit guard cancel keeps approval', sys.gates.design.status === 'approved', sys.gates.design.status);
+
+        openDemo('modal'); await wait(120);
+        var md = $('dialog.c-modal[open]');
+        md.dispatchEvent(new Event('cancel', { cancelable: true })); await wait(300);
+        check('Esc closes the modal', !$('dialog.c-modal[open]'));
+
+        var ta = $('#sg-chat-live textarea[data-composer]');
+        ta.value = 'Where did quiet hours come from?';
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        ta.closest('form').requestSubmit(); await wait(800);
+        var th = sys.threads.context, last = th[th.length - 1], prev = th[th.length - 2];
+        check('chat sends the user message', prev && prev.role === 'user' && /quiet hours/i.test(prev.text));
+        check('chat replies from assistant rules', last && last.role === 'assistant' && /BRD/.test(last.text), last && last.text);
+        var guard = A.chat.reply(ctx, 'context', 'Please approve it for me');
+        check('chat never approves', /can't approve/i.test(guard.text) && !(guard.links || []).some(function (l) { return /^approve/i.test(l.label); }));
+        check('composer clears after send', $('#sg-chat-live textarea[data-composer]').value === '');
+
+        ui.coach.show('styleguide.demo', { force: true }); await wait(60);
+        check('coach mark shows', !!$('.c-coach') && /1 of 3/.test($('.c-coach').textContent));
+        $('.c-coach [data-action="coach-next"]').click(); await wait(40);
+        check('coach next advances', /2 of 3/.test($('.c-coach').textContent));
+        key($('.c-coach'), 'Escape'); await wait(40);
+        check('Esc skips coach marks', !$('.c-coach') && !$('.c-spotlight'));
+
+        var pct = $('#sg-diagram-host .d-zoom__pct'), before = pct.textContent;
+        $('#sg-diagram-host [data-action="diagram-zoom-in"]').click(); await wait(30);
+        check('diagram zoom in', pct.textContent !== before, before + ' -> ' + pct.textContent);
+        $('#sg-diagram-host [data-action="diagram-fit"]').click(); await wait(30);
+        check('diagram fit', !!pct.textContent);
+
+        openDemo('doc'); await wait(200);
+        check('doc viewer highlights the cited passage', !!$('dialog.c-sheet[open] mark.d-cite-mark') && !!$('dialog.c-sheet[open] .d-doc__section.is-cited'));
+        ui.sheet.close(); await wait(300);
+
+        var lanes = document.querySelectorAll('#sg-lanes-host .d-lanes__edges .d-edge').length;
+        check('flow lanes draw every edge', lanes === 8, String(lanes));
+
+        var plot = $('.d-chart--line .d-chart__plot');
+        plot.focus(); key(plot, 'ArrowRight'); await wait(20);
+        check('chart keyboard tooltip', !!$('.d-tooltip:not([hidden])'));
+        key(plot, 'Escape');
+
+        var tt = ui.toast({ tone: 'info', text: 'Self-check toast' }); await wait(20);
+        tt.el.querySelector('.c-toast__close').click(); await wait(260);
+        check('toast dismiss', !tt.el.isConnected);
+        check('a11y live region exists', !!document.getElementById('aiae-live-polite'));
+        check('icon sprite injected once', document.querySelectorAll('#aiae-icon-sprite').length === 1);
+      } catch (e) {
+        check('test runner', false, String(e && e.stack || e));
+      }
+      out.done = true;
+      out.passed = out.results.filter(function (r) { return r.ok; }).length;
+      out.failed = out.results.filter(function (r) { return !r.ok; });
+    })();
+  }
+})();
+</script>
+</body>
+</html>

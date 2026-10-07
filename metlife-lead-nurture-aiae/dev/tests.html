@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runtime tests · AIAE Lead Nurturing</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 36'%3E%3Cpath fill='%230090DA' d='M3 2c10 0 17 12 17 23v9H3z'/%3E%3Cpath fill='%23A4CE4E' d='M31 2c-10 0-17 12-17 23v9h17z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/css/tokens.css">
+<link rel="stylesheet" href="../assets/css/base.css">
+<link rel="stylesheet" href="../assets/css/components.css">
+<style>
+@layer pages {
+  body[data-page="tests"] {
+    margin: 0; background: var(--bg-page, #F5F7FA); color: var(--text, #172231);
+    font-family: var(--font-sans, "Segoe UI", system-ui, sans-serif); font-size: var(--fs-14, .875rem); line-height: 20px;
+  }
+  .t-wrap { max-width: 1040px; margin: 0 auto; padding: var(--sp-8, 32px) var(--sp-6, 24px) var(--sp-16, 64px); }
+  .t-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-4, 16px); margin-bottom: var(--sp-6, 24px); }
+  .t-head h1 { margin: 0 0 var(--sp-1, 4px); font-size: var(--fs-24, 1.5rem); line-height: 32px; font-weight: var(--fw-semibold, 600); letter-spacing: -.01em; }
+  .t-head p { margin: 0; color: var(--text-2, #5B6776); }
+  .t-summary { display: flex; flex-wrap: wrap; gap: var(--sp-2, 8px); align-items: center; }
+  .t-pill { display: inline-flex; align-items: center; gap: var(--sp-1, 4px); padding: 2px 10px; border-radius: var(--r-full, 999px); font-size: var(--fs-12, .75rem); line-height: 16px; font-weight: var(--fw-semibold, 600); border: 1px solid transparent; }
+  .t-pill--pass { background: var(--success-50, #EAF6EE); color: var(--success-700, #1B7A3D); border-color: var(--success-200, #B7DFC4); }
+  .t-pill--fail { background: var(--danger-50, #FDECEA); color: var(--danger-700, #B42318); border-color: var(--danger-200, #F5B8B2); }
+  .t-pill--neutral { background: var(--n-100, #EEF1F5); color: var(--text-2, #5B6776); border-color: var(--border, #DFE5EC); }
+  .t-btn { font: inherit; font-weight: var(--fw-semibold, 600); padding: 6px 14px; border-radius: var(--r-sm, 6px); border: 1px solid var(--border-strong, #C5CED9); background: var(--bg-surface, #fff); color: var(--text, #172231); cursor: pointer; }
+  .t-btn:hover { background: var(--n-50, #F5F7FA); }
+  .t-btn:focus-visible { outline: none; box-shadow: var(--ring, 0 0 0 2px #fff, 0 0 0 4px #0075BE); }
+  .t-group { background: var(--bg-surface, #fff); border: 1px solid var(--border, #DFE5EC); border-radius: var(--r-lg, 12px); margin-bottom: var(--sp-4, 16px); box-shadow: var(--sh-xs, 0 1px 2px rgba(10,34,64,.06)); overflow: hidden; }
+  .t-group__head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3, 12px); padding: var(--sp-3, 12px) var(--sp-4, 16px); border-bottom: 1px solid var(--border, #DFE5EC); background: var(--n-25, #FAFBFC); }
+  .t-group__head h2 { margin: 0; font-size: var(--fs-16, 1rem); line-height: 24px; font-weight: var(--fw-semibold, 600); }
+  .t-list { list-style: none; margin: 0; padding: 0; }
+  .t-row { display: grid; grid-template-columns: 56px 1fr; gap: var(--sp-3, 12px); padding: var(--sp-2, 8px) var(--sp-4, 16px); border-top: 1px solid var(--n-100, #EEF1F5); align-items: start; }
+  .t-row:first-child { border-top: 0; }
+  .t-row__name { overflow-wrap: anywhere; }
+  .t-row__detail { display: block; color: var(--text-2, #5B6776); font-size: var(--fs-12, .75rem); line-height: 16px; font-family: var(--font-mono, Consolas, monospace); overflow-wrap: anywhere; margin-top: 2px; }
+  .t-row--fail { background: var(--danger-50, #FDECEA); }
+  .t-note { color: var(--text-2, #5B6776); margin: var(--sp-6, 24px) 0 0; font-size: var(--fs-13, .8125rem); }
+}
+</style>
+</head>
+<body data-page="tests">
+<div id="app" class="t-app" aria-busy="true">
+  <main id="main" class="t-wrap" tabindex="-1">
+    <header class="t-head">
+      <div>
+        <h1>Runtime tests</h1>
+        <p>Store, navigation, lifecycle model, fast-forward and simulated jobs (package A1).</p>
+      </div>
+      <div class="t-summary">
+        <span id="t-status" class="t-pill t-pill--neutral" role="status" aria-live="polite">Running</span>
+        <button type="button" class="t-btn" data-action="tests-rerun">Run again</button>
+      </div>
+    </header>
+    <div id="t-results"></div>
+    <p class="t-note">These tests change the demo data in this browser and reset it to the sample data when they finish.</p>
+  </main>
+</div>
+<div id="overlays"></div>
+<script>
+(function () {
+  'use strict';
+  var results = [];
+  var currentGroup = 'General';
+  var started = Date.now();
+  window.AIAE_TESTS = { done: false, passed: 0, failed: 0, results: results };
+
+  function group(name) { currentGroup = name; }
+  function ok(cond, name, detail) {
+    results.push({ group: currentGroup, name: name, pass: !!cond, detail: cond ? '' : (detail === undefined ? '' : String(detail)) });
+  }
+  function eq(actual, expected, name) {
+    var pass = actual === expected;
+    ok(pass, name, pass ? '' : 'expected ' + JSON.stringify(expected) + ', got ' + JSON.stringify(actual));
+  }
+  function same(a, b, name) {
+    var ja = JSON.stringify(a), jb = JSON.stringify(b);
+    ok(ja === jb, name, 'expected ' + jb + ', got ' + ja);
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function guard(name, fn) {
+    try { return fn(); } catch (e) { ok(false, name + ' (threw)', e && e.stack ? e.stack.split('\n').slice(0, 3).join(' ') : e); return undefined; }
+  }
+
+  /* ------------------------------------------------------------------ store */
+  function storeTests() {
+    var A = window.AIAE, S = A.store;
+    group('Store and persistence');
+    window.name = '';
+    S.init({});
+    eq(S.backend, 'local', 'localStorage is used when it works');
+    S.commit('test', function (s) { s.session.testMarker = 'L1'; });
+    var raw = localStorage.getItem(S.key);
+    ok(raw && JSON.parse(raw).session.testMarker === 'L1', 'commit saves to localStorage under ' + S.key);
+    S.init({});
+    eq(S.get().session.testMarker, 'L1', 'state survives a reload from localStorage');
+    eq(S.lastLoad, 'loaded', 'reload reports "loaded" (no reseed)');
+
+    S.init({ nostore: '1' });
+    eq(S.backend, 'window', '?nostore=1 forces the window.name backend');
+    ok(S.get().session.testMarker === undefined, 'empty window.name starts from the seed');
+    S.commit('test', function (s) { s.session.testMarker = 'W1'; });
+    ok(String(window.name).indexOf('AIAE2:') === 0, 'commit writes "AIAE2:" + JSON to window.name');
+    S.init({ nostore: '1' });
+    eq(S.get().session.testMarker, 'W1', 'state survives a reload from window.name');
+
+    S.init({ nostore: '2' });
+    eq(S.backend, 'memory', '?nostore=2 forces memory only');
+    S.commit('test', function (s) { s.session.testMarker = 'M1'; });
+    S.init({ nostore: '2' });
+    ok(S.get().session.testMarker === undefined, 'memory does not survive a reload (rebuilt from seed)');
+    A.boot.applyParams({ ws: 'ws-in-digital-marketing', u: '1', at: 'context.questions' });
+    eq(S.get().session.workspaceId, 'ws-in-digital-marketing', 'memory rebuild applies ?ws=');
+    eq(S.get().session.signedIn, true, 'memory rebuild applies ?u=1');
+    eq(S.sys('jp-newsletter') && S.sys('jp-newsletter').checkpoint, 'context.questions', 'memory rebuild applies ?at= (hero fast-forwarded)');
+    var h = A.nav.href('systems', {});
+    ok(/ws=ws-in-digital-marketing/.test(h) && /u=1/.test(h) && /at=context\.questions/.test(h), 'memory backend links carry ws, u and at', h);
+    var h2 = A.nav.href('context', { sys: 'in-web2call' });
+    ok(/atsys=jp-newsletter/.test(h2), 'links to another system name the hero with atsys', h2);
+
+    S.init({});
+    window.name = 'AIAE2:{"stale":true}';
+    S.commit('test', function (s) { s.session.testMarker = 'R1'; s.systems['jp-seminar'].name = 'Changed name'; });
+    var resetSeen = false;
+    var onReset = function () { resetSeen = true; };
+    A.bus.on('reset', onReset);
+    S.reset({ silent: true });
+    A.bus.off('reset', onReset);
+    ok(S.get().session.testMarker === undefined, 'reset clears every change');
+    eq(S.sys('jp-seminar').name, 'Japan Brochure & Seminar Applicant Follow-up', 'reset restores the sample data');
+    ok(String(window.name).indexOf('AIAE2:') !== 0, 'reset clears window.name');
+    ok(JSON.parse(localStorage.getItem(S.key)).session.testMarker === undefined, 'reset rewrites localStorage with a fresh seed');
+    ok(resetSeen, 'reset emits a "reset" bus event');
+    eq(S.sys('jp-newsletter'), null, 'the hero is not in state on first run');
+
+    var expectCp = { 'jp-seminar': 'data.mapping', 'jp-consult': 'golive.done', 'in-yp-lifeevent': 'requirements.review', 'in-web2call': 'test.issue', 'in-senior-dormant': 'golive.done' };
+    Object.keys(expectCp).forEach(function (id) { eq(S.sys(id) && S.sys(id).checkpoint, expectCp[id], 'seed: ' + id + ' starts at ' + expectCp[id]); });
+    eq(S.sys('jp-consult').status, 'in-use', 'seed: jp-consult is in use (POC monitoring)');
+    eq(S.sys('in-senior-dormant').revision.live, 1, 'seed: in-senior-dormant has Version 1 live');
+    eq(S.sys('in-yp-lifeevent').gates.requirements.status, 'awaiting', 'seed: India requirements are waiting for the Business Owner');
+    eq(S.sys('in-web2call').gates.code.status, 'approved', 'seed: in-web2call code changes approved (now testing)');
+    eq(S.sys('jp-seminar').workspaceId, 'ws-jp-digital-sales', 'seed: Japan systems belong to the Japan workspace');
+
+    var stale = JSON.parse(JSON.stringify(S.get()));
+    stale.seedVersion = 'older-seed';
+    stale.session.testMarker = 'OLD';
+    localStorage.setItem(S.key, JSON.stringify(stale));
+    S.init({});
+    ok(S.seedUpdated() && S.get().session.testMarker === undefined, 'a seed version change reseeds (and flags "seed-updated")');
+    var oldSchema = JSON.parse(JSON.stringify(S.get()));
+    oldSchema.schema = 1;
+    oldSchema.session.testMarker = 'OLD';
+    localStorage.setItem(S.key, JSON.stringify(oldSchema));
+    S.init({});
+    ok(S.seedUpdated() && S.get().session.testMarker === undefined, 'a schema change reseeds');
+    S.commit('test', function (s) { s.session.testMarker = 'KEEP'; s.systems['jp-seminar'].context = { custom: true }; });
+    S.init({});
+    ok(!S.seedUpdated() && S.get().session.testMarker === 'KEEP', 'the same seed version keeps state');
+    ok(S.sys('jp-seminar').context && S.sys('jp-seminar').context.custom === true, 'seed data is never injected into an existing system');
+    localStorage.setItem(S.key, '{not json');
+    S.init({});
+    ok(S.get() && S.get().systems && S.sys('jp-seminar'), 'corrupt saved state falls back to a fresh seed');
+    var changes = 0;
+    var onChange = function () { changes += 1; };
+    A.bus.on('change', onChange);
+    S.commit('outer', function () { S.commit('inner', function (s) { s.session.nested = true; }); });
+    A.bus.off('change', onChange);
+    eq(changes, 1, 'nested commits persist and emit once');
+  }
+
+  /* ------------------------------------------------------------------ nav */
+  function navTests() {
+    var A = window.AIAE, N = A.nav, M = A.model;
+    group('Navigation');
+    var p = N.parse('?sys=jp-newsletter&view=questions&sim=loading', '#view=documents&tab=x');
+    eq(p.view, 'documents', 'hash params win over query params');
+    eq(p.sys, 'jp-newsletter', 'query params are kept');
+    eq(p.tab, 'x', 'hash-only params are added');
+    eq(N.parse('?a=1', '#main').view, undefined, 'plain anchors such as #main are not read as views');
+    eq(N.parse('?sim=fail:context.analysis', '').sim, 'fail:context.analysis', 'sim=fail:<key> is parsed');
+    eq(N.root(), '../', 'dev pages link one folder up');
+    eq(N.href('index', {}), '../index.html', 'href("index") gives index.html');
+    eq(N.href('context', { sys: 'jp-newsletter', view: 'questions' }), '../context.html?sys=jp-newsletter&view=questions', 'href(page, params) gives a relative URL');
+    eq(N.href('go-live', { sys: 'x', empty: '', nil: null }), '../go-live.html?sys=x', 'empty params are dropped');
+    eq(N.href('operations', { sim: 'fail:test.run' }), '../operations.html?sim=fail:test.run', 'colons stay readable');
+
+    var s1 = M.fastForward('jp-newsletter', 'context.questions');
+    ok(N.stageHref(s1, 'context').indexOf('context.html?sys=jp-newsletter&view=questions') !== -1, 'stageHref: context at context.questions opens the questions view', N.stageHref(s1, 'context'));
+    ok(N.stageHref(s1, 'requirements').indexOf('requirements.html?sys=jp-newsletter&view=review') !== -1, 'stageHref: a locked stage opens its first view');
+    ok(N.stageHref(s1, 'golive').indexOf('go-live.html?sys=jp-newsletter&view=readiness') !== -1, 'stageHref: golive opens go-live.html');
+    ok(N.stageHref(s1, 'monitor').indexOf('operations.html?sys=jp-newsletter&view=overview') !== -1, 'stageHref: monitor opens operations.html');
+    var s2 = M.fastForward('jp-newsletter', 'build.running');
+    ok(N.stageHref(s2, 'context').indexOf('view=documents') !== -1, 'stageHref: an approved stage opens its approval view');
+    ok(N.stageHref(s2, 'build').indexOf('view=build') !== -1, 'stageHref: build at build.running opens the build view', N.stageHref(s2, 'build'));
+    ok(N.stageHref(s2, 'data').indexOf('view=model') !== -1, 'stageHref: approved data opens the data model view');
+
+    var base = location.href.split(/[?#]/)[0];
+    N.setView('questions', { tab: 'one' });
+    eq(N.params().view, 'questions', 'setView updates the view');
+    eq(N.params().tab, 'one', 'setView adds extra params');
+    ok(location.search.indexOf('view=questions') !== -1, 'setView uses history.replaceState when allowed', location.search);
+    var orig = history.replaceState;
+    history.replaceState = function () { throw new Error('SecurityError (simulated file://)'); };
+    try { N.setView('documents', { tab: 'two' }); } finally { history.replaceState = orig; }
+    ok(/view=documents/.test(location.hash), 'setView falls back to location.hash when replaceState throws', location.hash);
+    eq(N.params().view, 'documents', 'params() reads the hash fallback');
+    eq(N.params().tab, 'two', 'hash fallback carries extra params');
+    history.replaceState(null, '', base);
+    eq(N.params().view, undefined, 'clean URL has no view');
+  }
+
+  /* ------------------------------------------------------------------ approvals */
+  function approvalTests() {
+    var A = window.AIAE, S = A.store, L = A.lifecycle, M = A.model, J = A.jobs;
+    var aiko = A.person('u-aiko');
+    group('Approvals and roles');
+    var sys = M.fastForward('jp-newsletter', 'context.documents');
+    var c = L.canApprove(sys, 'context', aiko);
+    eq(c.roleOk, false, 'Aiko cannot approve the context package (Data Owner gate)');
+    eq(c.needsRole, 'Data Owner', 'needsRole names the Data Owner');
+    ok(c.approverIds.indexOf('p-kenji') !== -1, 'approverIds lists Kenji Sato', c.approverIds);
+    ok(c.reasons.length > 0 && !c.ready, 'unchecked AI documents block the approval', c.reasons.join(' | '));
+    S.commit('test', function () { L.setMilestone(sys, 'context', 'documentsChecked', 1); });
+    c = L.canApprove(sys, 'context', aiko);
+    eq(c.ready, true, 'context is ready once every milestone is done');
+    eq(sys.gates.context.status, 'ready', 'gate status refreshes to "ready" after a commit');
+    eq(L.gateStatusText(sys, 'context', aiko), 'Ready for approval', 'gate status text: ready');
+    J.configure({ speed: 'instant' });
+    S.commit('test', function () { L.requestApproval(sys, 'context'); });
+    J.configure({ speed: null });
+    eq(sys.gates.context.status, 'approved', 'requestApproval: the simulated Data Owner approves');
+    eq(sys.gates.context.approvedBy, 'p-kenji', 'approved by Kenji Sato');
+    eq(sys.gates.context.role, 'dataOwner', 'approval recorded with the Data Owner role');
+    ok(sys.audit.some(function (a) { return a.action === 'approved' && a.gate === 'context'; }), 'the approval is in the audit trail');
+    ok(/^Approved by Kenji Sato/.test(L.gateStatusText(sys, 'context', aiko)), 'gate status text names the approver', L.gateStatusText(sys, 'context', aiko));
+    ok(sys.gates.requirements.status !== 'locked', 'requirements unlock after the context approval', sys.gates.requirements.status);
+    eq(sys.jobs['approval.context'].status, 'done', 'the approval job finished');
+    var stepMs = sys.jobs['approval.context'].steps.reduce(function (t, s) { return t + s.ms; }, 0);
+    ok(stepMs >= 3000 && stepMs <= 5000, 'simulated approvals take 3-5 s at normal speed', stepMs);
+
+    c = L.canApprove(sys, 'requirements', aiko);
+    eq(c.roleOk, true, 'Aiko can approve requirements (Business Owner)');
+    eq(c.ok, false, 'but not before the requirements are reviewed');
+    eq(L.canApprove(sys, 'data', aiko).reasons[0], 'Requirements must be approved first.', 'data approval is blocked by the upstream gate');
+    S.commit('test', function () { L.setMilestone(sys, 'requirements', 'reviewed', 1); L.setMilestone(sys, 'requirements', 'questionsResolved', 1); });
+    eq(L.canApprove(sys, 'requirements', aiko).ok, true, 'Aiko can approve once the requirements are reviewed');
+    var r;
+    S.commit('test', function () { r = L.approve(sys, 'requirements', { by: 'u-aiko', comment: 'Looks right' }); });
+    eq(r.approved, true, 'approve() approves a single-role gate');
+    eq(sys.gates.requirements.version, 1, 'the approval applies to Version 1');
+    eq(sys.gates.requirements.comment, 'Looks right', 'the approval keeps the comment');
+
+    J.configure({ speed: 'instant' });
+    S.commit('test', function () { ['sourcesConfirmed', 'fieldsMapped', 'conflictsResolved', 'protectionChecked'].forEach(function (m) { L.setMilestone(sys, 'data', m, 1); }); });
+    S.commit('test', function () { r = L.approve(sys, 'data', { by: 'u-aiko' }); });
+    J.configure({ speed: null });
+    same(r.pending, ['dataOwner'], 'data needs the Business Owner and the Data Owner: one sign-off leaves it waiting');
+    eq(sys.gates.data.status, 'approved', 'the remaining Data Owner sign-off arrives through the simulated approver');
+    eq(sys.gates.data.signoffs.businessOwner.by, 'u-aiko', 'Business Owner sign-off: Aiko Tanaka');
+    eq(sys.gates.data.signoffs.dataOwner.by, 'p-kenji', 'Data Owner sign-off: Kenji Sato');
+
+    var sc = M.fastForward('jp-newsletter', 'build.review');
+    c = L.canApprove(sc, 'code', aiko);
+    eq(c.roleOk, true, 'Aiko can approve code changes (Code Reviewer)');
+    eq(c.ready, false, 'code approval waits for the review checklist');
+    S.commit('test', function () { L.setMilestone(sc, 'build', 'reviewChecklist', 1); });
+    var pend = L.pendingApprovals(S.get(), aiko);
+    ok(pend.some(function (x) { return x.sysId === 'jp-newsletter' && x.gate === 'code' && x.forMe; }), 'pendingApprovals lists the code review for Aiko');
+    ok(!pend.some(function (x) { return x.sysId === 'in-yp-lifeevent'; }), 'India requirements are not waiting for Aiko');
+    var inbox = L.approvalsInbox(S.get(), aiko);
+    ok(inbox.waitingForOthers.some(function (x) { return x.sysId === 'in-yp-lifeevent' && x.gate === 'requirements'; }), 'approvals inbox: India requirements are under "waiting for others"');
+    ok(inbox.done.length > 0, 'approvals inbox: done list has approved decisions');
+
+    var sg = M.fastForward('jp-newsletter', 'golive.confirm');
+    c = L.canApprove(sg, 'golive', aiko);
+    eq(c.roleOk, false, 'Aiko cannot approve the hand-over (Deployment Owner)');
+    eq(c.needsRole, 'Deployment Owner', 'needsRole: Deployment Owner');
+    eq(c.ready, true, 'hand-over is ready at golive.confirm');
+    S.commit('test', function () { L.approveAsPersonas(sg, 'golive'); });
+    eq(sg.gates.golive.approvedBy, 'p-ren', 'demo "approve as persona": Ren Takahashi approves');
+    eq(sg.revision.live, 1, 'hand-over approval makes Version 1 live');
+    eq(sg.status, 'in-use', 'the system is in use after hand-over');
+
+    var india = S.sys('in-yp-lifeevent');
+    c = L.canApprove(india, 'requirements', aiko);
+    eq(c.roleOk, false, 'in India Aiko is a viewer and cannot approve');
+    eq(L.roleOf(aiko, 'ws-in-digital-marketing')[0], 'viewer', 'roleOf: viewer in India');
+    eq(M.primaryRoleLabel(aiko, 'ws-jp-digital-sales'), 'Business Owner', 'primary role in Japan: Business Owner');
+    eq(L.canApprove(india, 'requirements', A.person('p-priya')).ok, true, 'Priya Sharma (Business Owner) can approve India requirements');
+    eq(L.nextStep(india, aiko).label, 'Waiting for Priya Sharma · Business Owner', 'next step names who it is waiting for');
+    eq(L.nextStep(india, aiko).kind, 'wait', 'next step kind: wait');
+
+    var sr = M.fastForward('jp-newsletter', 'design.approved');
+    var res;
+    S.commit('test', function () { res = L.requestChanges(sr, 'data', [{ target: 'mapping', text: 'Use email and date of birth to match people' }]); });
+    eq(sr.gates.data.status, 'changes-requested', 'requestChanges sets "changes-requested"');
+    eq(sr.gates.design.status, 'invalidated', 'requestChanges on an approved gate invalidates later approvals');
+    eq(sr.gates.requirements.status, 'approved', 'requestChanges never clears earlier approvals');
+    eq(sr.gates.data.changeRequests.length, 1, 'the change request is recorded');
+    ok(res && res.impact && res.impact.count === 2, 'requestChanges reports the impact (data, design)', res && res.impact && res.impact.count);
+    ok(L.canApprove(sr, 'data', aiko).warnings.length > 0, 'approving after changes requested shows a warning');
+  }
+
+  /* ------------------------------------------------------------------ impact */
+  function impactTests() {
+    var A = window.AIAE, S = A.store, L = A.lifecycle, M = A.model;
+    group('Change impact and invalidation');
+    var s1 = M.fastForward('jp-newsletter', 'plan.approved');
+    var imp = L.impactOf(s1, 'requirements');
+    same(imp.gates.map(function (g) { return g.key; }), ['requirements', 'data', 'design', 'plan'], 'impactOf lists every approval from the edited gate on');
+    eq(imp.revisionBump, false, 'no version bump while nothing is live');
+    ok(/^Design · Version 1 \(Yuki Mori, /.test(imp.gates[2].text), 'impact text names the approval, version and approver', imp.gates[2].text);
+    S.commit('test', function () { L.invalidate(s1, 'requirements', 'Edited REQ-02'); });
+    eq(s1.gates.context.status, 'approved', 'upstream approvals are never cleared');
+    ok(['ready', 'not-ready'].indexOf(s1.gates.requirements.status) !== -1, 'the edited gate is reopened for approval', s1.gates.requirements.status);
+    eq(s1.gates.data.status, 'invalidated', 'data approval becomes "invalidated"');
+    eq(s1.gates.design.status, 'invalidated', 'design approval becomes "invalidated"');
+    eq(s1.gates.plan.status, 'invalidated', 'plan approval becomes "invalidated"');
+    eq(s1.gates.code.status, 'locked', 'gates that were never approved are untouched');
+    ok(s1.gates.design.history.some(function (h) { return h.status === 'approved'; }), 'invalidated gates keep their approval history');
+    eq(s1.gates.design.history[s1.gates.design.history.length - 1].status, 'invalidated', 'history records the invalidation');
+    eq(s1.revision.working, 1, 'still Version 1');
+    eq(L.stage(s1, 'design').status, 'invalidated', 'stage status: invalidated');
+    eq(L.stage(s1, 'design').pct, 0, 'an invalidated stage counts 0%');
+    eq(L.stageStatusText(s1, 'design'), 'Needs redo', 'rail text: Needs redo');
+    eq(L.gateStatusText(s1, 'design'), 'Needs redo', 'gate text: Needs redo');
+
+    var s2 = M.fastForward('jp-newsletter', 'golive.done');
+    eq(s2.revision.live, 1, 'golive.done: Version 1 is live');
+    var imp2 = L.impactOf(s2, 'code');
+    eq(imp2.revisionBump, true, 'editing the live version starts a new version');
+    same(imp2.gates.map(function (g) { return g.key; }), ['code', 'uatRelease', 'uat', 'golive'], 'a safety-rule edit clears from code review onwards');
+    S.commit('test', function () { L.invalidate(s2, 'code', 'Changed a safety rule'); });
+    eq(s2.revision.working, 2, 'working version is now Version 2');
+    eq(s2.revision.live, 1, 'Version 1 stays live');
+    eq(s2.status, 'in-use', 'the system stays in use');
+    eq(s2.gates.plan.status, 'approved', 'unaffected approvals carry forward');
+    eq(s2.gates.plan.version, 2, 'carried approvals now apply to Version 2');
+    eq(s2.gates.plan.carriedFrom, 1, 'carried approvals remember Version 1');
+    eq(s2.gates.uat.status, 'invalidated', 'user testing sign-off is invalidated');
+    ok(s2.audit.some(function (a) { return /Started Version 2; Version 1 stays live\./.test(a.detail); }), 'audit: "Started Version 2; Version 1 stays live."');
+    S.commit('test', function () { L.invalidate(s2, 'design', 'Changed the architecture'); });
+    eq(s2.revision.working, 2, 'no second bump while Version 2 is in progress');
+    eq(s2.gates.data.status, 'approved', 'data stays approved when the design changes');
+    ok(['ready', 'not-ready'].indexOf(s2.gates.design.status) !== -1, 'the design gate is reopened', s2.gates.design.status);
+  }
+
+  /* ------------------------------------------------------------------ progress */
+  function progressTests() {
+    var A = window.AIAE, S = A.store, L = A.lifecycle, M = A.model;
+    var aiko = A.person('u-aiko');
+    group('Progress and next step');
+    var p0 = M.fastForward('jp-newsletter', 'setup.created');
+    eq(L.progress(p0).overallPct, 0, 'a new system is at 0%');
+    eq(L.progress(p0).currentStage, 'context', 'current stage: context');
+    eq(p0.repo.status, 'not-connected', 'repository not connected yet at setup.created');
+    eq(L.stage(p0, 'requirements').status, 'locked', 'later stages are locked');
+    eq(L.stage(p0, 'requirements').blockers[0], 'Unlocks when context package is approved.', 'lock reason says what unlocks it');
+    eq(L.nextStep(p0, aiko).label, 'Add your starting documents', 'next step at setup');
+    var p1 = M.fastForward('jp-newsletter', 'context.questions');
+    eq(p1.repo.status, 'connected', 'repository connected once context building starts');
+    eq(L.stage(p1, 'context').pct, 40, 'context at 40% (documents covered + analysis done)');
+    eq(L.progress(p1).overallPct, 5, 'overall 5% (12 x 40%)');
+    eq(L.nextStep(p1, aiko).label, 'Answer AIAE’s questions (12)', 'next step: answer the 12 questions');
+    ok(/context\.html\?sys=jp-newsletter&view=questions/.test(L.nextStep(p1, aiko).href), 'next step links to the questions view', L.nextStep(p1, aiko).href);
+    eq(L.stageStatusText(p1, 'context', aiko), '40%', 'rail text shows the stage %');
+    var p2 = M.fastForward('jp-newsletter', 'context.documents');
+    eq(L.stage(p2, 'context').pct, 70, 'context at 70% after the questions');
+    eq(L.nextStep(p2, aiko).label, 'Check the documents AIAE drafted', 'next step: check the AI documents');
+    S.commit('test', function () { L.setMilestone(p2, 'context', 'documentsChecked', 1); });
+    eq(L.stage(p2, 'context').pct, 90, 'a stage stops at 90% until a named person approves');
+    eq(L.nextStep(p2, aiko).label, 'Send the context for data approval', 'next step: send for data approval');
+    eq(L.nextStep(p2, aiko).kind, 'send', 'next step kind: send');
+    var p3 = M.fastForward('jp-newsletter', 'requirements.review');
+    eq(L.stage(p3, 'context').pct, 100, 'approved stage at 100%');
+    eq(L.progress(p3).overallPct, 12, 'overall 12% after the context approval');
+    eq(L.nextStep(p3, aiko).label, 'Check your requirements', 'next step: check requirements');
+    var p4 = M.fastForward('jp-newsletter', 'golive.done');
+    eq(L.progress(p4).overallPct, 100, 'overall 100% after hand-over');
+    eq(L.progress(p4).currentStage, 'monitor', 'current stage: monitor');
+    eq(L.stage(p4, 'monitor').pct, null, 'monitor shows health, not %');
+    eq(L.stageStatusText(p4, 'monitor'), 'POC · sample traffic', 'Japan monitoring chip: POC · sample traffic');
+    eq(L.nextStep(p4, aiko).label, 'Check monitoring', 'next step: check monitoring');
+    eq(L.stageStatusText(A.store.sys('in-senior-dormant'), 'monitor'), 'Pilot', 'India monitoring chip: Pilot');
+    var p5 = M.fastForward('jp-newsletter', 'change.scope');
+    eq(p5.changes[0] && p5.changes[0].id, 'CHG-01', 'change.scope creates CHG-01');
+    eq(p5.revision.working, 2, 'the change works on Version 2');
+    eq(p5.revision.live, 1, 'Version 1 keeps running during the change');
+    ok(/^Continue the change/.test(L.nextStep(p5, aiko).label) && /change\.html/.test(L.nextStep(p5, aiko).href), 'next step continues the change', L.nextStep(p5, aiko).label);
+    var p6 = M.fastForward('jp-newsletter', 'change.released');
+    eq(p6.revision.live, 2, 'change.released makes Version 2 live');
+    eq(p6.changes[0].status, 'released', 'the change is released');
+    eq(A.stageLabel('golive', 'JP'), 'Hand over', 'Japan rail label: Hand over');
+    eq(A.stageLabel('golive', 'IN'), 'Go live', 'India rail label: Go live');
+  }
+
+  /* ------------------------------------------------------------------ sessions & artifacts */
+  function sessionArtifactTests() {
+    var A = window.AIAE, S = A.store, L = A.lifecycle, M = A.model;
+    group('Sessions, artifacts and next-step hooks');
+    var sb = M.fastForward('jp-newsletter', 'design.approved');
+    ok(Array.isArray(sb.sessions) && Array.isArray(sb.artifacts), 'every system has sessions[] and artifacts[]');
+    var first, again;
+    S.commit('test', function () {
+      first = L.upsertArtifact(sb, { id: 't-ctx', kind: 'context-summary', title: 'Context summary', stage: 'context', status: 'approved' });
+      again = L.upsertArtifact(sb, { id: 't-ctx', title: 'Context summary (v1)' });
+      L.upsertArtifact(sb, { id: 't-req', kind: 'requirements', title: 'Requirements', stage: 'requirements', status: 'approved' });
+      L.upsertArtifact(sb, { id: 't-arch', kind: 'architecture', title: 'Architecture', stage: 'design', status: 'approved' });
+      L.upsertArtifact(sb, { id: 't-plan', kind: 'build-plan', title: 'Build plan', stage: 'plan', status: 'draft' });
+    });
+    ok(first === again && again.title === 'Context summary (v1)', 'upsertArtifact updates an existing artifact by id');
+    eq(again.version, 1, 'new artifacts start at version 1');
+    eq(L.artifact(sb, 't-arch').kind, 'architecture', 'artifact(sys, id) finds an artifact');
+    eq(L.artifactsFor(sb, 'design').filter(function (a) { return a.id === 't-arch'; }).length, 1, 'artifactsFor(sys, stage) filters by stage');
+    S.commit('test', function () { L.invalidate(sb, 'requirements', 'Edited REQ-02'); });
+    eq(L.artifact(sb, 't-ctx').status, 'approved', 'invalidation leaves earlier artifacts approved');
+    eq(L.artifact(sb, 't-req').status, 'draft', 'the reopened stage\u2019s artifacts go back to draft');
+    eq(L.artifact(sb, 't-arch').status, 'stale', 'later approved artifacts become stale');
+    eq(L.artifact(sb, 't-plan').status, 'draft', 'artifacts of stages that were never approved are untouched');
+    var sc = M.fastForward('jp-newsletter', 'context.documents');
+    S.commit('test', function () {
+      L.upsertArtifact(sc, { id: 't-ctx2', kind: 'context-summary', title: 'Context summary', stage: 'context', status: 'draft' });
+      L.setMilestone(sc, 'context', 'documentsChecked', 1);
+      L.approveAsPersonas(sc, 'context');
+    });
+    eq(L.artifact(sc, 't-ctx2').status, 'approved', 'approving a gate approves that stage\u2019s draft artifacts');
+    eq(L.artifact(sc, 't-ctx2').approvedBy, 'p-kenji', 'artifact approval names the approver');
+    var ses;
+    S.commit('test', function () {
+      ses = L.startSession(sc, { title: 'Context questions', stage: 'context', view: 'questions' });
+      L.updateSession(sc, ses.id, { messageCount: 24 });
+      L.endSession(sc, ses.id, 'Created context package v1', ['t-ctx2']);
+    });
+    var saved = S.sys('jp-newsletter').sessions.filter(function (x) { return x.id === ses.id; })[0];
+    ok(saved && saved.endedAt && saved.outcome === 'Created context package v1' && saved.messageCount === 24 && saved.artifactIds[0] === 't-ctx2', 'sessions record title, messages, outcome and the artifacts they produced');
+    var sr = M.fastForward('jp-newsletter', 'context.ready');
+    eq(L.nextStep(sr, A.person('u-aiko')).label, 'Check what AIAE understood', 'after reading, the next step is to check what AIAE understood');
+    eq(L.nextStep(sr, A.person('u-aiko')).view, 'analysis', 'that step opens the Understanding view');
+    var sn = M.fastForward('jp-newsletter', 'requirements.review');
+    A.defineNextStep('requirements', function (sys) { return sys.testNext ? { label: 'Check the 3 changed requirements', view: 'review' } : null; });
+    S.commit('test', function () { sn.testNext = true; });
+    eq(L.nextStep(sn).label, 'Check the 3 changed requirements', 'defineNextStep lets a stage package word its next step');
+    ok(/requirements\.html\?sys=jp-newsletter&view=review/.test(L.nextStep(sn).href), 'the custom next step gets a link', L.nextStep(sn).href);
+    A.defineNextStep('requirements', null);
+    eq(L.nextStep(sn).label, 'Check your requirements', 'without an override the generic wording returns');
+  }
+
+  /* ------------------------------------------------------------------ fast-forward */
+  function snapshot(s) {
+    return JSON.stringify({
+      cp: s.checkpoint, rev: s.revision, status: s.status, repo: s.repo.status,
+      gates: Object.keys(s.gates).map(function (k) { return k + ':' + s.gates[k].status + ':' + (s.gates[k].approvedBy || ''); }),
+      jobs: Object.keys(s.jobs).sort().map(function (k) { return k + ':' + s.jobs[k].status + ':' + s.jobs[k].stepIndex; }),
+      ms: s.milestones, changes: (s.changes || []).map(function (c) { return c.id + ':' + c.status; }), probe: s.testProbe || null
+    });
+  }
+  function fastForwardTests() {
+    var A = window.AIAE, S = A.store, M = A.model, J = A.jobs;
+    group('Fast-forward (every checkpoint)');
+    A.defineJob('tests.checkpoint', {
+      agent: 'Test agent', title: 'Checkpoint test job', checkpoint: 'plan.running',
+      steps: function () { return [{ id: 'one', label: 'One', ms: 1000 }, { id: 'two', label: 'Two', ms: 1000 }, { id: 'three', label: 'Three', ms: 1000 }]; },
+      complete: function (sys) { sys.testProbe = 'complete'; }
+    });
+    J.configure({ freeze: true });
+    var gateCps = Object.keys(M.CHECKPOINT_GATES);
+    var direct = {};
+    A.CHECKPOINTS.forEach(function (cp, i) {
+      guard('fastForward ' + cp, function () {
+        var a = snapshot(M.fastForward('jp-newsletter', cp));
+        var b = snapshot(M.fastForward('jp-newsletter', cp));
+        var s = S.sys('jp-newsletter');
+        var expected = gateCps.filter(function (g) { return A.CHECKPOINTS.indexOf(g) <= i; }).length;
+        var approved = A.GATE_ORDER.filter(function (k) { return s.gates[k].status === 'approved'; }).length;
+        ok(s.checkpoint === cp && a === b && approved === expected,
+          cp + ': idempotent, ' + approved + ' of 9 approvals', 'checkpoint ' + s.checkpoint + ', approvals ' + approved + ' (expected ' + expected + '), idempotent ' + (a === b));
+        direct[cp] = a;
+      });
+    });
+    ['change.released', 'golive.done', 'test.issue', 'design.running', 'context.questions', 'setup.created'].forEach(function (cp) {
+      guard('backwards ' + cp, function () { ok(snapshot(M.fastForward('jp-newsletter', cp)) === direct[cp], 'going backwards to ' + cp + ' matches a direct fast-forward'); });
+    });
+    M.fastForward('jp-newsletter', 'golive.done');
+    var back = M.fastForward('jp-newsletter', 'context.questions');
+    eq(back.revision.live, null, 'going back before hand-over clears the live version');
+    eq(back.status, 'building', 'going back before hand-over sets the status to building');
+    var run = M.fastForward('jp-newsletter', 'plan.running');
+    eq(run.jobs['tests.checkpoint'] && run.jobs['tests.checkpoint'].status, 'running', 'a "running" checkpoint leaves its job running');
+    eq(run.jobs['tests.checkpoint'] && run.jobs['tests.checkpoint'].stepIndex, 1, 'the job is left at step 2 of 3');
+    var after = M.fastForward('jp-newsletter', 'plan.review');
+    eq(after.jobs['tests.checkpoint'] && after.jobs['tests.checkpoint'].status, 'done', 'the next checkpoint completes the job');
+    eq(after.testProbe, 'complete', 'completing the job applies its results');
+    eq(M.fastForward('jp-newsletter', 'not.a.checkpoint'), null, 'an unknown checkpoint is refused');
+    eq(M.fastForward('in-yp-lifeevent', 'requirements.review').gates.requirements.status, 'awaiting', 'a seeded system replays its seed state at its seed checkpoint');
+    eq(M.fastForward('jp-consult', 'golive.done').status, 'in-use', 'jp-consult replays to POC monitoring');
+    var created = M.createSystem({ templateId: 'jp-newsletter', overrides: { name: 'Second newsletter system' } });
+    ok(created && created.id !== 'jp-newsletter' && S.sys(created.id), 'createSystem: a second system from the hero template gets its own id', created && created.id);
+    eq(created.checkpoint, 'setup.created', 'createSystem: starts at setup.created');
+    eq(created.workspaceId, 'ws-jp-digital-sales', 'createSystem: belongs to the current workspace');
+    eq(created.name, 'Second newsletter system', 'createSystem: applies the wizard overrides');
+    var ffCreated = M.fastForward(created.id, 'requirements.review');
+    eq(ffCreated && ffCreated.name, 'Second newsletter system', 'fastForward rebuilds a wizard system with its overrides');
+    J.configure({ freeze: null });
+    J.stopTimers();
+  }
+
+  /* ------------------------------------------------------------------ jobs */
+  var calls = {};
+  function rec(key) { return (calls[key] = calls[key] || { steps: [], done: 0, failed: 0 }); }
+  function defTest(key, extra, msList) {
+    var ms = msList || [40, 40, 40];
+    window.AIAE.defineJob(key, Object.assign({
+      agent: 'Test agent', title: 'Test ' + key,
+      steps: function () { return [{ id: 'a', label: 'Step A', ms: ms[0] }, { id: 'b', label: 'Step B', ms: ms[1] }, { id: 'c', label: 'Step C', ms: ms[2] }]; },
+      onStep: function (sys, step) { rec(key).steps.push(step.id); },
+      complete: function (sys) { rec(key).done += 1; sys.testDone = sys.testDone || {}; sys.testDone[key] = true; },
+      fail: function () { rec(key).failed += 1; }
+    }, extra || {}));
+  }
+  async function jobTests() {
+    var A = window.AIAE, S = A.store, J = A.jobs;
+    group('Simulated jobs');
+    var sid = 'jp-seminar';
+    ['t.instant', 't.cancel', 't.normal', 't.freeze', 't.fail', 't.g1', 't.g2', 't.resume'].forEach(function (k) { defTest(k); });
+    defTest('t.fast', null, [200, 200, 200]);
+    defTest('t.partial', null, [100, 200, 150]);
+    defTest('t.sig', { signature: function (sys) { return sys.sigValue || 'a'; } }, [60, 60, 60]);
+
+    J.start(sid, 't.instant', { speed: 'instant' });
+    var job = S.sys(sid).jobs['t.instant'];
+    eq(job.status, 'done', 'speed=instant completes synchronously');
+    same(rec('t.instant').steps, ['a', 'b', 'c'], 'onStep runs once per step, in order');
+    eq(rec('t.instant').done, 1, 'complete() runs once');
+    eq(job.progress, 100, 'finished job at 100%');
+
+    J.start(sid, 't.cancel');
+    eq(S.sys(sid).jobs['t.cancel'].status, 'running', 'start() persists a running job in sys.jobs');
+    eq(J.cancel(sid, 't.cancel'), true, 'cancel() stops a running job');
+    eq(S.sys(sid).jobs['t.cancel'].status, 'cancelled', 'the job is cancelled');
+
+    var fastBefore = J.configure({ speed: 'fast' }).factor;
+    J.configure({ speed: null });
+    eq(fastBefore, 0.25, 'speed=fast runs steps at a quarter of their time');
+    eq(J.config().factor, 1, 'default speed is normal');
+
+    var groupStatus = null;
+    var onGroup = function (e) { if (e.group === 't.g1+t.g2') groupStatus = e.status; };
+    A.bus.on('job-group', onGroup);
+    var retried = false;
+    var onJob = function (e) {
+      if (e.key === 't.fail' && e.type === 'failed' && !retried) { retried = true; J.start(sid, 't.fail', { fail: 't.fail' }); }
+    };
+    A.bus.on('job', onJob);
+
+    J.start(sid, 't.normal');
+    J.start(sid, 't.fast', { speed: 'fast' });
+    J.start(sid, 't.freeze', { freeze: true });
+    J.start(sid, 't.fail', { fail: 't.fail' });
+    J.startGroup(sid, ['t.g1', 't.g2']);
+    J.start(sid, 't.sig');
+    setTimeout(function () { S.commit('test: change signature', function (s) { s.systems[sid].sigValue = 'b'; }); }, 30);
+
+    J.start(sid, 't.resume');
+    J.start(sid, 't.partial');
+    J.stopTimers(sid);                       // simulate leaving the page: every timer stops, state stays
+    S.commit('test: simulate reload', function (s) {
+      s.systems[sid].jobs['t.resume'].stepStartedAt -= 1000;
+      s.systems[sid].jobs['t.partial'].stepStartedAt -= 150;
+    });
+    J.resume(sid);                           // simulate the next page load
+    eq(S.sys(sid).jobs['t.resume'].status, 'done', 'resume after reload: steps whose time passed complete at once');
+    eq(rec('t.resume').done, 1, 'resume after reload applies the results once');
+    eq(S.sys(sid).jobs['t.partial'].stepIndex, 1, 'resume after reload: partly elapsed job continues from the right step');
+    eq(S.sys(sid).jobs['t.partial'].status, 'running', 'the rest of the job keeps running');
+
+    await sleep(500);
+    A.bus.off('job-group', onGroup);
+    A.bus.off('job', onJob);
+    var sys = S.sys(sid);
+    eq(sys.jobs['t.normal'].status, 'done', 'a job runs step by step to the end');
+    same(rec('t.normal').steps, ['a', 'b', 'c'], 'every step finished in order');
+    eq(rec('t.normal').done, 1, 'results applied once');
+    ok(sys.testDone && sys.testDone['t.normal'], 'complete() changes are saved in state');
+    eq(sys.jobs['t.fast'].status, 'done', 'speed=fast finishes a 600 ms job within 500 ms');
+    eq(sys.jobs['t.freeze'].status, 'running', 'freeze=1 holds the job');
+    eq(sys.jobs['t.freeze'].stepIndex, 0, 'freeze=1 keeps it on the first step');
+    eq(sys.jobs['t.partial'].status, 'done', 'the resumed job finishes');
+    eq(sys.jobs['t.cancel'].status, 'cancelled', 'a cancelled job stays cancelled');
+    eq(rec('t.cancel').done, 0, 'cancel applies nothing');
+    eq(rec('t.fail').failed, 1, 'sim=fail:<key> fails the job and calls its fail hook');
+    ok(retried, 'the failure is reported with a "failed" job event');
+    eq(sys.jobs['t.fail'].status, 'done', 'running it again after a simulated failure succeeds');
+    eq(rec('t.fail').done, 1, 'only the successful run applies results');
+    eq(sys.jobs['t.sig'].status, 'failed', 'a signature change mid-run fails the job');
+    ok(String(sys.jobs['t.sig'].error).indexOf('The system changed during this run') === 0, 'error: "The system changed during this run"', sys.jobs['t.sig'].error);
+    eq(rec('t.sig').done, 0, 'a job that failed applies nothing');
+    eq(groupStatus, 'done', 'startGroup: "job-group" fires when every job is done');
+    ok(sys.audit.some(function (a) { return a.action === 'cancelled'; }), 'cancelling is recorded in the audit trail');
+    J.cancel(sid, 't.freeze');
+
+    var failSys = S.sys(sid);
+    J.start(sid, 't.fail', { fail: 't.fail', speed: 'instant' });
+    eq(failSys.jobs['t.fail'].status, 'done', 'a simulated failure happens only once per page load');
+  }
+
+  /* ------------------------------------------------------------------ selftest */
+  function selftestTests() {
+    var A = window.AIAE;
+    group('Self-test');
+    var st = A.selftest();
+    ['errors', 'deadControls', 'badLinks', 'missingTourTarget', 'externalRequests'].forEach(function (k) { ok(Array.isArray(st[k]), 'selftest().' + k + ' is a list'); });
+    eq(typeof st.overflowX, 'boolean', 'selftest().overflowX is a boolean');
+    var probe = document.createElement('div');
+    probe.innerHTML = '<button type="button" id="t-dead">Dead</button><a href="#">Bad</a><a href="settings.html">Bad page</a><a href="context.html?sys=x">Good</a><button type="button" data-action="nav">Nav</button><button type="button" disabled>Off</button>';
+    document.body.appendChild(probe);
+    var st2 = A.selftest();
+    probe.remove();
+    ok(st2.deadControls.some(function (d) { return d.indexOf('#t-dead') !== -1; }), 'a button without a handler is reported');
+    ok(!st2.deadControls.some(function (d) { return /Nav|Off/.test(d); }), 'buttons with a handler or disabled are fine');
+    eq(st2.badLinks.length, st.badLinks.length + 2, '"#" and unknown pages are bad links; real pages are fine');
+  }
+
+  /* ------------------------------------------------------------------ runner */
+  function render() {
+    var A = window.AIAE;
+    var esc = A && A.util ? A.util.esc : function (s) { return String(s); };
+    var groups = [];
+    results.forEach(function (r) { if (groups.indexOf(r.group) === -1) groups.push(r.group); });
+    var html = groups.map(function (g) {
+      var rows = results.filter(function (r) { return r.group === g; });
+      var failed = rows.filter(function (r) { return !r.pass; }).length;
+      return '<section class="t-group" aria-label="' + esc(g) + '"><div class="t-group__head"><h2>' + esc(g) + '</h2>' +
+        '<span class="t-pill ' + (failed ? 't-pill--fail' : 't-pill--pass') + '">' + (failed ? failed + ' failed' : rows.length + ' passed') + '</span></div>' +
+        '<ul class="t-list">' + rows.map(function (r) {
+          return '<li class="t-row' + (r.pass ? '' : ' t-row--fail') + '"><span class="t-pill ' + (r.pass ? 't-pill--pass' : 't-pill--fail') + '">' + (r.pass ? 'Pass' : 'Fail') + '</span>' +
+            '<span class="t-row__name">' + esc(r.name) + (r.detail ? '<span class="t-row__detail">' + esc(r.detail) + '</span>' : '') + '</span></li>';
+        }).join('') + '</ul></section>';
+    }).join('');
+    document.getElementById('t-results').innerHTML = html;
+    var passed = results.filter(function (r) { return r.pass; }).length;
+    var failedAll = results.length - passed;
+    var status = document.getElementById('t-status');
+    status.textContent = failedAll ? failedAll + ' of ' + results.length + ' failed' : 'All ' + results.length + ' passed';
+    status.className = 't-pill ' + (failedAll ? 't-pill--fail' : 't-pill--pass');
+    window.AIAE_TESTS = { done: true, passed: passed, failed: failedAll, results: results, ms: Date.now() - started,
+      failures: results.filter(function (r) { return !r.pass; }).map(function (r) { return r.group + ': ' + r.name + (r.detail ? ' (' + r.detail + ')' : ''); }) };
+  }
+  async function run() {
+    var A = window.AIAE;
+    A.actions['tests-rerun'] = function () { location.reload(); };
+    guard('store', storeTests);
+    guard('navigation', navTests);
+    guard('approvals', approvalTests);
+    guard('impact', impactTests);
+    guard('progress', progressTests);
+    guard('sessions and artifacts', sessionArtifactTests);
+    guard('fast-forward', fastForwardTests);
+    try { await jobTests(); } catch (e) { ok(false, 'jobs (threw)', e && e.stack ? e.stack.split('\n').slice(0, 3).join(' ') : e); }
+    guard('selftest', selftestTests);
+    A.jobs.configure({ speed: null, freeze: null, fail: null });
+    A.jobs.stopTimers();
+    A.store.reset({ silent: true });
+    render();
+  }
+  var startedRun = false;
+  function start() { if (startedRun) return; startedRun = true; run(); }
+  document.addEventListener('aiae:booted', start);
+})();
+</script>
+<script src="../assets/js/load.js"></script>
+</body>
+</html>

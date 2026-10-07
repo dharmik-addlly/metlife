@@ -1,0 +1,209 @@
+# AIAE Lead Nurturing v2 — Build Contract (binding for every build agent)
+
+Read this whole file before writing code. Reference material (read the parts you need):
+- `docs/HERO_SPEC.md` — canonical hero content (REQ/SC/ISSUE/files/versions/numbers). Use exactly.
+- `docs/design/FEEDBACK_ROUND2.md` — round-2 product-owner feedback (binding).
+- `docs/design/APPROVED_PLAN.md` — the approved plan (screen inventory S01–S47, rules). **Wins over everything below if in conflict.**
+- `docs/design/design_journey_messaging.md` — screen copy, tour narration, context journey, questions, progress model, messaging rules.
+- `docs/design/design_implementation.md` — state shapes, APIs, tour, work packages (NOTE overrides in §0 below).
+- `docs/design/design_visual_system.md` — tokens, layout, component specs, canvases, charts, a11y.
+- `docs/design/audit_and_domain.json` — per-old-screen audit (`result.screenResults[].screens[]`: whatItShowsToday, uiGaps, brokenOrBuggy, redesignProposal, keyComponents, proposedCopy) and Blueprint domain (`result.domain`). Read with:
+  `PYTHONIOENCODING=utf-8 python -c "import json;d=json.load(open('docs/design/audit_and_domain.json',encoding='utf-8'))['result'];print(...)"`
+- Old prototype (reference only, never copy markup/CSS): `C:\Users\Admin\Downloads\METLIFE_AIAE_UI_PROTOTYPE (3).html`.
+
+## 0. Canonical decisions (override the design docs where they differ)
+1. Pages (18): `index, systems, new-system, system, workspace, approvals, context, requirements, data, design, plan, build, test, uat, go-live, operations, change, prototype` (list = `AIAE.PAGE_KEYS`). `prototype.html` is the standalone generated-prototype viewer (no app shell, opened in a new tab). There is NO `settings.html` — system settings are `system.html?view=settings`.
+2. Wizard = 4 steps: `start · setup · people · repository` (`new-system.html?step=…`) — see docs/design/FEEDBACK_ROUND2.md §B. Step 1 = basics card (type, market, name) + starting documents checklist; step 2 = questionnaire-based lead nurturing setup (data sources, channels, scenarios, products, handoff, goal) with per-question document upload. No "Starting rules" step. Market is a segmented control preselected from the workspace; the other market is disabled with a "Switch to the India workspace" link.
+3. A workspace = one region instance. Portfolio, monitoring list and search show only the current workspace's systems. Approvals inbox may group other workspaces with a "Switch" link.
+4. Repository provider: Azure Repos (active). GitHub Enterprise shown disabled: "Not enabled for this instance".
+5. Japan channels: Email (Adobe Campaign) active; LINE and SMS shown as disabled "Future" chips. India: Email, SMS, WhatsApp (template messages only). Never offer chatbots, cross-sell, bancassurance, ULIP, ML/propensity models.
+6. Japan = POC: rail stage label "Hand over", monitoring chip "POC · sample traffic", never "live customers". India = Pilot: "Go live (pilot)", gated by pilot decision.
+7. Sidebar has two modes (workspace mode / system mode with vertical lifecycle rail). See §6.
+8. People are fictional sample personas with role labels (see §4.4). Demo user = Aiko Tanaka.
+9. Hero numbers (use `sys.metrics`, never hard-code elsewhere): 6 files, 38 facts, 1 conflict, 12 questions (9 required, 3 optional); 8 requirements; 24 scenarios (incl. J-01..J-04); 12 files changed; 500 sample leads; first run 23/24 passed → ISSUE-01 fix → 24/24; funnel 1,240 captured → 930 opted in → 860 in nurture → 112 at priority 80+ → 96 handed to advisors.
+10. Only Japan and India anywhere. No US rules (TCPA/DNC), no 555 numbers, no Rachel/David/Alex Morgan, no Korea/Singapore/APAC/US/global/Azure region names.
+
+**Round-2 product-owner feedback (binding — read docs/design/FEEDBACK_ROUND2.md):**
+11. systems.html first-time/empty state = visual "Start here" page: hero + illustrated 7-step "How it works" journey (upload → AIAE confirms understanding → chat fills gaps → context package → AIAE designs (data mapping, database, architecture, plan) → clickable prototype with versions → build, test, release) + "Prepare before you start" checklist + templates.
+12. context.html `analysis` view = "Here's what I understood from your documents": verified facts by topic + secondary "What I still need" checklist + "I've finished uploading — start the conversation". Only then the chat (`questions`) opens centre stage.
+13. NO code anywhere before the first build exists — not in the explorer, not as a locked tab, not as a link.
+14. Explorer = Your inputs · Created by AIAE (artifacts appear one by one; upcoming greyed) · Conversations. A Code section appears only after the first build.
+15. system.html `overview` = card-based System home (landing page when opening a system): story timeline, Your inputs cards, Context package card, "Designed by AIAE" artifact cards, HTML prototype card with "View prototype ↗" (new tab → prototype.html), Conversations list, Build & release section (collapsed until plan approved).
+16. Prototype iterations by chat: design.html `prototype` view = "Prototype & versions" (version rail v1/v2/v3, change-request chat creating new versions, preview card with "Open in new tab ↗", compare versions). The generated prototype itself renders only in prototype.html.
+17. `sys.sessions` (chat sessions) and `sys.artifacts` (things AIAE created) are first-class — see §4.3. Pages/jobs/checkpoint hooks must push/update them.
+18. Pre-coding stages (context → requirements → data → design → prototype → plan) get the most design attention.
+
+## 1. Files, ownership, load order
+```
+index.html … change.html, prototype.html   18 thin skeletons (orchestrator, done)
+assets/css/tokens.css base.css components.css diagram.css shell.css   (A2: tokens/base/components/diagram; A3: shell)
+assets/css/pages/<page>.css         (page owner)
+assets/js/load.js                   (orchestrator — DO NOT EDIT) injects the manifest below, async=false
+assets/js/core.js                   (orchestrator wrote §2–3 base; A1 completes store/nav/actions/boot/selftest)
+assets/js/a11y.js                   (A2) focus trap, roving tabindex, announce()
+assets/js/widgets/icons.js          (A2) inline SVG sprite injection + AIAE.ui.icon names
+assets/js/data/markets.js people.js workspaces.js agents.js glossary.js systems.js   (A1)
+assets/js/data/templates.js documents.js context.js   (B2)   requirements.js data-design.js (B3)
+assets/js/data/design.js prototype-screens.js (B4)   plan.js build.js (B5)   test.js uat.js (B6)
+assets/js/data/golive.js ops.js changes.js (B7)               coach.js assistant.js (A3 done; C refines)
+assets/js/data/tour-steps.js        (A3 skeleton with 3 steps, C writes all)
+assets/js/model.js jobs.js          (A1)
+assets/js/components.js chat.js     (A2)
+assets/js/widgets/charts.js diagram.js doc-viewer.js flow-lanes.js   (A2)
+assets/js/widgets/mapping-canvas.js erd.js (B3)  architecture.js prototype-player.js (B4)  diff-viewer.js (B5)
+Page owners: B1 index systems approvals workspace system · B2 new-system context · B3 requirements data · B4 design prototype · B5 plan build · B6 test uat · B7 go-live operations change
+assets/js/shell.js tour.js          (A3)
+assets/js/pages/<page>.js           (page owner)
+assets/js/boot.js                   (orchestrator) calls AIAE.boot()
+dev/smoke.js                        headless file:// tester (orchestrator). Use it.
+dev/styleguide.html (A2) dev/tests.html (A1) dev/check.js (A3)
+```
+Load order (load.js): core → a11y → icons → data/* (markets, people, workspaces, agents, glossary, coach, templates, documents, systems, context, requirements, data-design, design, prototype-screens, plan, build, test, uat, golive, ops, changes, assistant, tour-steps) → model → jobs → components → chat → widgets (charts, diagram, doc-viewer, flow-lanes, mapping-canvas, erd, architecture, prototype-player, diff-viewer) → shell → tour → pages/<page>.js → boot.
+Every file already exists as a stub (incl. prototype.html, pages/prototype.js, css/pages/prototype.css — owner B4). **Only edit files you own.** Need a shared change? Build it locally with your page prefix and list it as a "promotion request" in your final report.
+
+All JS: classic scripts, `'use strict'` inside an IIFE, attach to `window.AIAE`. **No** `import/export`, `type=module`, `fetch`, `XMLHttpRequest`, CDN URLs, web fonts. Must work from `file://` (double-click). Data files may only call registration helpers (§3); they must not touch the DOM.
+
+## 2. Namespace & util (implemented in core.js — use, don't redefine)
+```js
+AIAE.util.esc(v)                       // HTML-escape (null/undefined → '')
+AIAE.util.html`…${x}…`                 // returns SafeHTML. Interpolation: SafeHTML → as-is; Array → each item processed & joined '';
+                                       // null/undefined/false/true → ''; number → String; anything else → escaped string
+AIAE.util.raw(str)                     // mark trusted HTML → SafeHTML
+AIAE.util.isSafe(x)
+String(safe) / safe.toString()         // → html string
+AIAE.util.uid(prefix) clone(o) clamp(n,a,b) pct(done,total) plural(n,'file') debounce(fn,ms)
+AIAE.util.fmtDate(ts) → '5 Oct 2026'   fmtTime(ts, marketCode) → '14:20 JST'   fmtDateTime(ts, m) → '5 Oct 2026 · 14:20 JST'
+AIAE.util.relTime(ts) → 'just now' | '12 min ago' | '2h ago' | 'yesterday' | '5 Oct'
+AIAE.util.now()                        // Date.now(); demo clock anchor is real time
+AIAE.util.qs(sel, root) qsa(sel, root) // qsa returns Array
+AIAE.bus.on(evt, fn) off(evt, fn) emit(evt, payload)
+```
+Every `AIAE.ui.*` helper returns SafeHTML. Page `render()` may return SafeHTML or a trusted string.
+
+## 3. Registries (core.js) — how data files and pages plug in
+```js
+AIAE.defineMarket(code, obj)                       // markets.js
+AIAE.definePeople(arr) AIAE.defineWorkspaces(arr) AIAE.defineAgents(obj) AIAE.defineGlossary(arr)
+AIAE.defineSystemSeed(spine)                       // systems.js — spine = System without stage slices
+AIAE.defineTemplate(tpl)                           // templates.js (wizard templates)
+AIAE.defineDocuments(arr)                          // documents.js — sample source docs {id, name, kind, bytes, market, sections:[{id,title,body}], text}
+AIAE.defineContent(ref, stageKey, obj)             // stage content library; ref = 'jp-newsletter' | 'in-common' | a system id (override)
+AIAE.content(sys, stageKey)                        // merged: market base lib ('jp-newsletter' for JP, 'in-common' for IN) ← sys.contentRef ← sys.id
+AIAE.defineStageInit(stageKey, (sys, content, market) => slice)   // initial sys[stageKey] slice (called on seed & fastForward baseline)
+AIAE.onCheckpoint(checkpointId, (sys, content, market) => void)   // stage-specific mutations applied by fastForward
+AIAE.defineJob(key, {agent, title, steps:(sys,content)=>[{id,label,ms,detail}], signature?(sys), onStep?(sys,step,i,content), complete(sys,content), fail?(sys)})  // simulated agent jobs; run via AIAE.jobs.start(sysId,key)
+AIAE.defineTourSteps(arr) AIAE.defineCoach(obj) AIAE.defineAssistant(obj)
+AIAE.page(key, def)                                // page module (§5)
+AIAE.stages / AIAE.PAGES / AIAE.routeTitle(pageKey, viewKey, sys)   // §4.1
+```
+
+## 4. Domain model
+### 4.1 Stage & route registry (core.js `AIAE.stages`) — single source for rail labels, sub-steps, H1, document.title, breadcrumb, tour
+| key | rail label | page | views (key: label) | gate |
+|---|---|---|---|---|
+| context | Context | context.html | analysis: Understanding · questions: Conversation · documents: Context package | context |
+| requirements | Requirements | requirements.html | review: Requirements | requirements |
+| data | Data | data.html | sources: Sources · mapping: Field mapping · flow: Lead flow · model: Data model | data |
+| design | Design | design.html | start: Start design · architecture: Architecture · prototype: Prototype & versions · review: Design review | design |
+| plan | Plan | plan.html | generate: Create plan · plan: Build plan · tests: Tests & approval | plan |
+| build | Build | build.html | sandbox: Sandbox · guardrails: Safety rules · build: Build · changes: Review changes | code |
+| test | Test | test.html | running: Testing · results: Results · issue: Issue · evidence: Evidence report | uatRelease |
+| uat | User testing | uat.html | release: Release · testing: User testing | uat |
+| golive | JP "Hand over" / IN "Go live" | go-live.html | readiness: Readiness | golive |
+| monitor | Monitor | operations.html | overview: Overview · health: System health · campaigns: Campaign performance | — |
+Non-stage pages (`AIAE.PAGES`): index (Sign in), systems (Lead nurturing systems), new-system (New lead nurturing system; steps start/setup/people/repository), system (overview: Overview · settings: Settings), workspace (Workspace settings), approvals (Approvals), change (scope · build-test · user-check · release), prototype (standalone prototype viewer `prototype.html?sys=&v=&screen=&lang=`; shell:false).
+`document.title` = `"<view or page title> · <system short name if any> · AIAE Lead Nurturing"`.
+
+### 4.2 Checkpoints (model.js; canonical order — fastForward replays up to `at`)
+```
+setup.created
+context.analysing context.ready context.questions context.answered context.documents context.approved
+requirements.review requirements.approved
+data.sources data.mapping data.model data.approved
+design.ready design.running design.done design.approved
+plan.ready plan.running plan.review plan.approved
+build.provisioning build.sandboxReady build.running build.review build.approved
+test.running test.issue test.fixed test.evidence test.approved
+uat.release uat.deploying uat.testing uat.ready uat.signedoff
+golive.readiness golive.confirm golive.done
+change.scope change.building change.ready change.released
+```
+Generic effects (model.js): `*.approved`/`uat.signedoff`/`golive.done` approve that gate with the correct persona & relative time; `*.running`/`*.analysing`/`*.provisioning`/`*.deploying`/`*.building` leave the stage's job `running` at step 1 (frozen if `freeze=1`); `golive.done` sets `revision.live = revision.working`, `sys.status='in-use'`; `change.scope` creates CHG-01 with working = live+1. Stage owners register `AIAE.onCheckpoint(id, fn)` for slice mutations (e.g. answers filled, mappings confirmed, results recorded). Hooks must be idempotent.
+
+### 4.3 System (state) — core fields (A1). Stage slices `sys[stageKey]` are owned by the stage's page package and created by `defineStageInit`.
+```js
+System = { id, workspaceId, market:'JP'|'IN', contentRef, templateId, status:'building'|'in-use',
+  name, shortName, description, goal, type, journeys:[], products:[], leadSources:[], languages:[], channels:[{id,label,provider,tier:'active'|'future'}],
+  handoff:{destination, fields:[]}, flow:[{id,label}], tags:{…derived}, approvers:{businessOwner,dataOwner,designReviewers:[],securityOwner,prReviewer,uatTech,uatBiz,deploymentOwner,opsOwner},
+  repo:{provider:'azure-repos', org, project, name, defaultBranch:'main', workBranch, status:'not-connected'|'checking'|'connected'|'error', connectedAt},
+  revision:{working:1, live:null},
+  gates:{ [gateKey]: {status:'locked'|'not-ready'|'ready'|'awaiting'|'approved'|'changes-requested'|'invalidated', version, approvedBy, role, approvedAt, comment, history:[]} },
+  jobs:{ [jobKey]: {status:'idle'|'running'|'done'|'failed'|'cancelled', stepIndex, progress, startedAt, stepStartedAt, signature, epoch, error, steps:[{id,label,agent,status,detail}]} },
+  milestones:{ [stageKey]: { [milestoneId]: number 0..1 } },   // pages update these; model computes %
+  checkpoint, threads:{ [stageKey]:[Message] }, audit:[{id,at,actor:{type:'human'|'agent'|'system',id,role},action,gate,version,detail}],
+  metrics:{…hero numbers §0.9}, createdAt, updatedAt,
+  sessions:[{id, title, stage, view, startedAt, endedAt, messageCount, outcome, artifactIds:[]}],     // chat sessions (round 2)
+  artifacts:[{id, kind, title, stage, version, status:'drafting'|'draft'|'approved'|'needs-input'|'stale', createdAt, approvedBy, href, builtFrom:[]}],  // things AIAE created (round 2)
+  context, requirements, data, design, plan, build, test, uat, golive, monitor, changes:[] }
+Message = { id, at, role:'assistant'|'user'|'event', text, card?:{type, ref} }
+```
+Gate keys & approver roles: `context` dataOwner · `requirements` businessOwner · `data` businessOwner+dataOwner · `design` designReviewers · `plan` designReviewers · `code` prReviewer (demo user allowed) · `uatRelease` businessOwner+uatTech · `uat` uatTech+uatBiz · `golive` deploymentOwner. Monitoring suggestions & change scope: businessOwner (+ Compliance persona when consent/outreach changes).
+Milestones (id:weight, gate always last 10 and computed from the gate):
+context requiredCovered:30 analysisDone:10 questionsResolved:30 documentsChecked:20 · requirements reviewed:60 questionsResolved:30 · data sourcesConfirmed:25 fieldsMapped:35 conflictsResolved:15 protectionChecked:15 · design architectureReady:20 prototypeReady:20 commentsResolved:20 coverage:30 · plan planCreated:30 testsCreated:30 needsResolved:30 · build sandboxReady:20 built:50 reviewChecklist:20 · test scenariosRun:50 scenariosPassed:30 issuesResolved:10 · uat appSetUp:20 scenariosAccepted:50 issuesClosed:20 · golive readiness:90.
+Stage weights for overall %: context 12, requirements 8, data 12, design 12, plan 8, build 16, test 12, uat 12, golive 8. Monitor shows health, not %.
+
+### 4.4 Seed (A1 `systems.js`, `people.js`, `workspaces.js`, `markets.js`)
+Workspaces: `ws-jp-digital-sales` "Japan · Digital Sales" (market JP, instance "Japan AIAE instance") · `ws-in-digital-marketing` "India · Digital Marketing" (market IN, "India AIAE instance (PNB MetLife)").
+Demo user `u-aiko` Aiko Tanaka — JP: requester, businessOwner, designReviewer, prReviewer; IN: viewer. Personas (sample): JP — Kenji Sato (Data Owner), Yuki Mori (Design Reviewer · Architecture), Haruto Ito (Security Owner), Daichi Suzuki (Technical UAT approver), Mei Kobayashi (Business UAT approver), Ren Takahashi (Deployment Owner), Sora Watanabe (Operations Owner), Emi Nakamura (Compliance). IN — Priya Sharma (Business Owner), Arjun Mehta (Data Owner), Neha Iyer (Design Reviewer), Rohan Gupta (Technical UAT), Kavya Reddy (Business UAT), Vikram Singh (Deployment Owner), Ananya Das (Operations Owner), Sanjay Kulkarni (Compliance).
+Systems:
+- `jp-newsletter` HERO — NOT in state on first run; created by the wizard (template `jp-newsletter`) or by any `?at=` fastForward. Name "Japan Newsletter Subscriber Nurture with Consultation Handoff", short "Newsletter → Consultation". Flow: capture "Newsletter / quote sign-up" → consent "Consent check (OPT_IN)" → routing "Journey routing" → nurture "Email nurture" → priority "Priority score" → handoff "Advisor handoff".
+- `jp-seminar` "Japan Brochure & Seminar Applicant Follow-up" (checkpoint data.mapping) · `jp-consult` "Japan Consultation Request Fast-Track" (checkpoint golive.done; POC monitoring).
+- `in-yp-lifeevent` "India Young Professional & Life Event Nurture" (requirements.review) · `in-web2call` "India Web-to-Call & Face-to-Face Fast-Track" (test.issue) · `in-senior-dormant` "India Senior Customer & Dormant Lead Revival" (golive.done + a pending Hindi-language suggestion).
+Session: `{signedIn, userId, workspaceId, rememberWorkspace, firstRun:{welcome:true, coach:{}}, lastVisited:{sysId,page,view,at}, prefs:{sidebarCollapsed}, tour:{active,index,track}}`.
+
+## 5. Page module contract
+```js
+AIAE.page('context', {
+  stage: 'context',              // omit for non-stage pages
+  requiresSystem: true,          // uses ?sys= (falls back to session.lastVisited.sysId; else go systems.html with toast)
+  views: { analysis: { render(ctx){ return html`…` }, mount(ctx, el){}, status(ctx){ return 'done'|'current'|'available'|'locked' }, locked(ctx){ return null | 'Unlocks when …' } }, … },
+  defaultView(ctx) { return 'analysis' },   // explicit ?view= wins
+  actions: { 'answer-question'(ctx, el, ev) { ctx.store.commit('Answer', s => {…}) } },
+  forms:   { 'add-source'(ctx, formEl, data, ev) {} },
+  onLeave(ctx) {}
+});
+ctx = { state, session, sys, ws, user, market, params, view, sim, content, store, nav, ui, lifecycle, jobs, chat, rerender() }
+```
+- Shell renders the frame and calls the view's `render` into `<main id="main">`, then `mount`. `ctx.rerender()` re-renders shell regions + view, restoring focus & scroll (store.commit schedules this automatically).
+- Locked views (by deep link) render `ui.lockedState({reason, href})` — never redirect.
+- `sim` param: `loading` → page shows skeletons; `empty` → empty state; `error` → error state with Retry. Every view must honour these.
+- Events: delegated. `data-action="name"` (+ `data-*` attrs, read via `el.dataset`), `data-form="name"` on `<form>` (submit → `forms[name](ctx, form, Object.fromEntries(new FormData(form)), ev)`). Lookup: page actions → shell actions → `AIAE.actions` (global: nav, toggle-drawer, open-sheet, close-overlay, tour-*, reset-demo, sign-out…). No inline handlers. Links between pages are real `<a href="${ctx.nav.href(…)}">`.
+- Every control has an action/href/submit or is disabled with a reason (`disabledReason`).
+- Add `data-tour="<key>"` to the elements listed in §8 for your page.
+
+## 6. Shell (A3) — regions and behaviour
+App bar 48px · sidebar (248 / 56 rail ≤1279) · system header 56px (system pages) · page tabs/view steps 44px (sub-views of current stage, rendered by shell from page views) · main · optional sticky decision bar (rendered by page via `ui.gateBar`) · right drawer (Ask AIAE 400 | inspector) · left explorer drawer 300 (collapsed by default; sections Your inputs · Created by AIAE · Conversations; a Code section appears ONLY once sys.build.runs has entries — never shown or locked before) · Demo tour pill (bottom-right) · `#overlays`.
+Workspace-mode sidebar: Systems, Approvals (count), Monitoring, Workspace settings. System-mode sidebar: "← All systems", mini system card (name, market chip, overall % bar), lifecycle rail (10 stages, ring icon + label + % / "Needs you" / lock; current stage expands its views as sub-steps), footer: Files, Settings.
+App bar: sidebar toggle · MetLife mark + "AIAE Lead Nurturing" · workspace switcher · search (systems, AI documents, requirements in current workspace) · "Demo environment" badge (popover: "Sample data only. Nothing connects to MetLife systems or customers.") · Approvals bell · Help menu (Getting started checklist, Show tips again, Glossary, Keyboard shortcuts, Reset demo) · avatar menu (name, role in workspace, Sign out).
+Index page (sign-in, workspace picker) has NO app shell.
+
+## 7. Components (A2 `AIAE.ui`) — signatures
+`icon(name,{size,label})` · `button({label,variant:'primary'|'secondary'|'tertiary'|'ghost'|'danger',size:'sm'|'md'|'lg',icon,iconRight,action,href,data:{},type,disabled,disabledReason,tour})` · `tag({label,kind:'market'|'channel'|'product'|'journey'|'flow'|'status'|'req'|'ai'|'neutral',tone,tier:'future',icon,title})` · `marketTag(market)` · `reqChip(id)` · `sourceChip(cite)` · `statusChip(status)` · `factChip(kind:'document'|'confirmed'|'assumption'|'open', cite)` · `avatar(person,{size})` · `personChip(personId, role)` · `card({eyebrow,title,subtitle,body,footer,actions,href,tone,tour,className})` · `kpiTile({label,value,delta,deltaTone,spark,href,hint})` · `progressBar(pct,{label,tone})` · `progressRing(pct,{size,tone,label})` · `stepper({steps:[{key,label,status,pct,href}],variant:'wizard'|'mini'|'vertical'})` · `tabs({items:[{key,label,href|action,count,description}],active,label})` (overflow → "More ▾"; never horizontal scroll) · `segmented({name,items,active,action})` · `table({caption,columns:[{key,label,align,width}],rows,empty})` · `timeline(items:[{label,status,detail,time,agent}])` · `checklist(items:[{label,ok,detail,href}])` · `flowStrip(flow,{current,size:'sm'|'md',interactive})` · `emptyState({icon,title,body,actions})` · `skeleton({kind:'card'|'table'|'tiles'|'text'|'canvas',count})` · `errorState({title,body,retryAction})` · `banner({tone:'info'|'success'|'warning'|'danger'|'ai',title,body,actions,dismissAction})` · `lockedState({reason,href,hrefLabel})` · `agentCard({job,title,agent,description,cancelAction,result})` · `questionCard({q,index,total,answerAction,skipAction})` · `citation(cite)` · `whatToCheck(items)` · `input/select/textarea/toggle/checkbox/radioGroup/chipSelect/timeRange/numberStepper({name,label,value,options,help,error,required,disabled,…})` · `dropzone({id,accept,multiple,label,help,action})` · `fileRow({file,status:'missing'|'uploading'|'checking'|'ready'|'unreadable'|'described'|'skipped',actions})` · `peoplePicker({name,value,role,people})` · `gateBar(ctx,gateKey,{summary,readiness:[{label,ok,href}],primaryLabel,secondaryLabel,approveConfirm:{body,startsNext}})` · `requestChangesSheet(ctx,gateKey,{targets,prefill})` · `editGuard(ctx,gateKey,{what})`→Promise<boolean> · overlays: `modal.open({title,body,primary,secondary,size})`→Promise · `confirm({title,body,impact,confirmLabel,tone})`→Promise<boolean> · `sheet.open({title,body,width,side})` / `sheet.close()` · `toast({tone,text,action})` · `coach.show(key)` · `popover(anchorEl, html)`.
+Chat (`AIAE.chat`): `thread(ctx,{stageKey, messages, emptyTitle})`, `composer({placeholder, action, attach})`, `analysisCard(…)`, `quickReplies(chips, action)`, `reply(ctx, stageKey, text)` (rule-based reply from assistant.js, never approves).
+Widgets (`AIAE.widgets`): `charts.sparkline/line/bars/funnel/ring`, `diagram` (pan/zoom/fit container, ports, bezier & orthogonal routing, min-text guard), `docViewer.open(docRef,{section,cite})`, `flowLanes.render(el,spec)`, `mapping.render(el,data,opts)`, `erd.render(el,entities,opts)`, `architecture.render(el,view,opts)`, `prototype.render(el,screens,opts)`, `diff.render(el,files,opts)`.
+
+## 8. Required `data-tour` keys (render these exactly)
+index: sso-button, workspace-cards · systems: how-it-works, prepare-checklist, welcome-cards, templates, system-card, continue-row, kpis · new-system: start-checklist, market-select, system-type, setup-questions, flow-preview, channel-chips, approvers, repo-card · system: next-step, story-timeline, inputs-cards, context-card, artifacts-cards, prototype-card, sessions-list, repo-settings · prototype: prototype-app, prototype-banner · approvals: approvals-list · workspace: members · context: analysis-timeline, understanding, still-need, finish-uploading, what-i-found, question-card, context-panel, inputs-strip, ai-docs, doc-viewer, context-gate · requirements: req-card, open-questions, request-sheet, decision-bar · data: source-grid, discovery-panel, mapping-canvas, mapping-inspector, unmapped-tray, lead-flow, erd, protection · design: design-inputs, agent-cards, arch-tabs, arch-canvas, node-inspector, prototype-versions, prototype-chat, open-prototype, coverage-matrix · plan: plan-inputs, agent-cards, capabilities, deliverables, timeline, needs-from-you, scenarios, decision-bar · build: safety-facts, provisioning, guardrails, task-timeline, change-cards, diff · test: scenario-progress, verdict, results-table, issue-decision, evidence-toc · uat: release-stepper, test-app, uat-scenarios, uat-issues, signoff-panel · go-live: readiness-ring, handover-package, golive-dialog · operations: monitoring-list, health-banner, funnel, pipeline-map, campaign-funnel, suggestions, rec-drawer · change: change-chat, what-changes, change-results, release-panel · shell: lifecycle-rail, workspace-switcher, approvals-bell, ask-aiae, explorer, demo-badge.
+
+## 9. Visual rules (A2 defines, everyone follows)
+CSS `@layer tokens, base, components, diagram, shell, pages, utilities;` declared first in tokens.css; each file wraps in its layer. Class prefixes: `c-` components (A2), `d-` diagram/widgets, `s-` shell (A3), `p-<page>-` pages. Use tokens only (`var(--…)` from design_visual_system.md §1). **No `!important`. No inline `style=""` except CSS custom properties (`style="--pct:42%"`). No emoji or glyph icons (✓ ⚠ ⟳ ○ 📎 …) — use `ui.icon`.** Min text 12px. Colour rule: AI proposes = violet (`--ai-*`), people decide = blue (`--primary`), approved = green (`--success-*`). Focus-visible ring everywhere. Respect `prefers-reduced-motion`.
+
+## 10. Messaging rules (everyone)
+"AIAE Lead Nurturing" product name; "lead nurturing system" never "project"; "Version 1" never "working v1/revision"; "sample data" never "synthetic/local simulation"; "user testing" (UAT once in parentheses); "priority score (rule-based)" never intent/propensity; "monitoring" never telemetry; "Ask AIAE to redo" never regenerate. AIAE speaks as "I" in chat, single persona, no fake user turns, chat starts empty per stage. Times carry JST/IST; dates "5 Oct 2026". Laws never stated as fact ("Japan privacy rules — confirm with Compliance"). Unconfirmed rules "(proposed)". Every primary button = verb + object; subtitle says what happens next. Errors: what happened → why → one action. Avoid gendered pronouns for personas (use names/roles).
+
+## 11. Definition of done (every package)
+- `node dev/smoke.js --port <yours> <every view/state URL you own>` → all `ok: true` at 1440×900 and `--width 1024 --height 768` (no console errors, no exceptions, no horizontal overflow, no external requests, selftest clean).
+- Every view reachable by URL incl. `sim=loading|empty|error` and relevant checkpoints `at=`.
+- No dead controls; no inline styles; no `!important`; no emoji; Japan/India only; messaging rules.
+- Look at your screenshots (`--shots dev/shots/<pkg>`) and fix anything that looks broken, cramped, misaligned or unprofessional.
+- Final report: files written, URLs verified, known gaps, promotion requests.

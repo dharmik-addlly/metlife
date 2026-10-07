@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+/*
+ * Headless smoke tester for the AIAE prototype. Zero dependencies (Node >= 22 + Chrome/Edge).
+ * Opens pages over file:// (proves double-click works), collects console errors, uncaught
+ * exceptions and failed requests, runs AIAE.selftest() when present, and can save screenshots.
+ *
+ * Usage:
+ *   node dev/smoke.js [--port 9300] [--width 1440] [--height 900] [--shots dev/shots] [--wait 1200]
+ *                     [--fresh] [--eval "js expr"] <page-or-url> [<page-or-url> ...]
+ *   Pages are relative to the prototype root, e.g. "index.html" or "context.html?sys=jp-newsletter&view=questions".
+ *   --fresh   clears localStorage before the first page (i.e. first-run state)
+ *   --eval    extra expression evaluated on every page; its JSON result is printed
+ * Exit code 1 if any page has errors.
+ * Use a distinct --port per parallel run (each run gets its own Chrome profile).
+ */
+'use strict';
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const args = process.argv.slice(2);
+const opt = { port: 9300, width: 1440, height: 900, shots: '', wait: 1200, fresh: false, evalExpr: '' };
+const pages = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === '--port') opt.port = Number(args[++i]);
+  else if (a === '--width') opt.width = Number(args[++i]);
+  else if (a === '--height') opt.height = Number(args[++i]);
+  else if (a === '--shots') opt.shots = args[++i];
+  else if (a === '--wait') opt.wait = Number(args[++i]);
+  else if (a === '--fresh') opt.fresh = true;
+  else if (a === '--eval') opt.evalExpr = args[++i];
+  else pages.push(a);
+}
+if (!pages.length) pages.push('index.html');
+
+const CANDIDATES = [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome', '/usr/bin/chromium',
+];
+const browserPath = CANDIDATES.find(p => fs.existsSync(p));
+if (!browserPath) { console.error('No Chrome/Edge found'); process.exit(2); }
+
+function toUrl(p) {
+  if (/^(file|https?):/.test(p)) return p;
+  const [file, query] = p.split(/(?=[?#])/);
+  const abs = path.join(ROOT, file).replace(/\\/g, '/');
+  return 'file:///' + encodeURI(abs).replace(/^\/+/, '') + (query || '');
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function getWsUrl(port) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/list`);
+      const list = await res.json();
+      const pageT = list.find(t => t.type === 'page');
+      if (pageT) return pageT.webSocketDebuggerUrl;
+    } catch (_) { /* not up yet */ }
+    await sleep(250);
+  }
+  throw new Error('Chrome DevTools endpoint did not come up');
+}
+
+(async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'aiae-smoke-'));
+  const chrome = spawn(browserPath, [
+    '--headless=new', `--remote-debugging-port=${opt.port}`, `--user-data-dir=${profile}`,
+    '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    '--allow-file-access-from-files', `--window-size=${opt.width},${opt.height}`, 'about:blank',
+  ], { stdio: 'ignore' });
+
+  let ws, id = 0;
+  const pending = new Map();
+  let current = null;
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const msgId = ++id;
+    pending.set(msgId, { resolve, reject });
+    ws.send(JSON.stringify({ id: msgId, method, params }));
+  });
+
+  const report = [];
+  let failed = false;
+  try {
+    ws = new WebSocket(await getWsUrl(opt.port));
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+    ws.onmessage = ev => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && pending.has(msg.id)) {
+        const p = pending.get(msg.id); pending.delete(msg.id);
+        msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.result);
+        return;
+      }
+      if (!current) return;
+      if (msg.method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(msg.params.type)) {
+        current.errors.push('console.' + msg.params.type + ': ' + msg.params.args.map(a => a.value ?? a.description ?? '').join(' '));
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'warning') {
+        current.warnings.push(msg.params.args.map(a => a.value ?? a.description ?? '').join(' '));
+      } else if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params.exceptionDetails;
+        current.errors.push('exception: ' + (d.exception?.description || d.text) + (d.url ? ` @ ${path.basename(d.url)}:${d.lineNumber + 1}` : ''));
+      } else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
+        current.errors.push('log: ' + msg.params.entry.text + (msg.params.entry.url ? ' ' + msg.params.entry.url : ''));
+      } else if (msg.method === 'Network.loadingFailed' && !msg.params.canceled) {
+        current.errors.push('network: ' + msg.params.errorText + ' ' + (current.reqs[msg.params.requestId] || ''));
+      } else if (msg.method === 'Network.requestWillBeSent') {
+        const u = msg.params.request.url;
+        current.reqs[msg.params.requestId] = u;
+        if (!/^(file:|data:|blob:|about:)/.test(u)) current.external.push(u);
+      }
+    };
+    await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable'); await send('Page.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: opt.width, height: opt.height, deviceScaleFactor: 1, mobile: false });
+    if (opt.shots) fs.mkdirSync(path.resolve(ROOT, opt.shots), { recursive: true });
+
+    for (let i = 0; i < pages.length; i++) {
+      const url = toUrl(pages[i]);
+      current = { page: pages[i], errors: [], warnings: [], external: [], reqs: {} };
+      if (i === 0 && opt.fresh) {
+        await send('Page.navigate', { url: toUrl('index.html') });
+        await sleep(400);
+        await send('Runtime.evaluate', { expression: 'try{localStorage.clear();sessionStorage.clear();window.name=""}catch(e){}' });
+        current.errors = []; current.external = [];
+      }
+      await send('Page.navigate', { url });
+      await sleep(opt.wait);
+      const evalJson = async expr => {
+        const r = await send('Runtime.evaluate', { expression: `(()=>{try{return JSON.stringify(${expr})}catch(e){return JSON.stringify({evalError:String(e)})}})()`, returnByValue: true });
+        try { return JSON.parse(r.result.value); } catch (_) { return r.result.value; }
+      };
+      current.title = await evalJson('document.title');
+      current.h1 = await evalJson('(document.querySelector("h1")||{}).textContent||""');
+      current.overflowX = await evalJson('document.documentElement.scrollWidth > window.innerWidth + 1');
+      current.selftest = await evalJson('window.AIAE && typeof AIAE.selftest==="function" ? AIAE.selftest() : null');
+      if (opt.evalExpr) current.eval = await evalJson(opt.evalExpr);
+      if (opt.shots) {
+        const shot = await send('Page.captureScreenshot', { format: 'png' });
+        const name = pages[i].replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '').slice(0, 90) + `_${opt.width}.png`;
+        const out = path.resolve(ROOT, opt.shots, name);
+        fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
+        current.screenshot = path.relative(ROOT, out);
+      }
+      const st = current.selftest || {};
+      const stProblems = ['errors', 'deadControls', 'badLinks', 'missingTourTarget', 'externalRequests']
+        .filter(k => Array.isArray(st[k]) && st[k].length);
+      current.ok = !current.errors.length && !current.overflowX && !stProblems.length && !current.external.length;
+      if (!current.ok) failed = true;
+      delete current.reqs;
+      report.push(current);
+    }
+  } catch (e) {
+    failed = true;
+    report.push({ fatal: String(e && e.stack || e) });
+  } finally {
+    try { ws && ws.close(); } catch (_) {}
+    chrome.kill();
+    await sleep(300);
+    try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {}
+  }
+  console.log(JSON.stringify(report, null, 2));
+  process.exit(failed ? 1 : 0);
+})();

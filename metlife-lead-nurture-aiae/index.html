@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · AIAE Lead Nurturing</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 36'%3E%3Cpath fill='%230090DA' d='M3 2c10 0 17 12 17 23v9H3z'/%3E%3Cpath fill='%23A4CE4E' d='M31 2c-10 0-17 12-17 23v9h17z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/components.css">
+<link rel="stylesheet" href="assets/css/diagram.css">
+<link rel="stylesheet" href="assets/css/shell.css">
+<link rel="stylesheet" href="assets/css/pages/index.css">
+</head>
+<body data-page="index">
+<a class="skip-link" href="#main">Skip to content</a>
+<div id="app" class="s-app" aria-busy="true"></div>
+<div id="overlays"></div>
+<noscript><p class="s-noscript">AIAE Lead Nurturing needs JavaScript. Open this file in Microsoft Edge or Google Chrome.</p></noscript>
+<style>
+  #mlgate { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center;
+    padding: 24px; font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+    background: radial-gradient(90% 70% at 12% 8%, rgba(164,206,78,.28) 0%, rgba(164,206,78,0) 55%),
+      radial-gradient(120% 90% at 100% 0%, rgba(0,144,218,.6) 0%, rgba(0,144,218,0) 60%),
+      linear-gradient(155deg, #001C38 0%, #0B3A6A 55%, #0061A0 100%); }
+  #mlgate::before { content: ""; position: absolute; right: -140px; bottom: -180px; width: 520px; height: 520px;
+    border-radius: 50%; border: 1px solid rgba(255,255,255,.09);
+    box-shadow: 0 0 0 70px rgba(255,255,255,.03), 0 0 0 140px rgba(255,255,255,.02); pointer-events: none; }
+  #mlgate__card { position: relative; width: 100%; max-width: 416px; padding: 34px 34px 26px; border-radius: 20px;
+    background: #fff; border: 1px solid rgba(255,255,255,.7);
+    box-shadow: 0 32px 70px rgba(0, 16, 44, .45), 0 2px 0 rgba(255,255,255,.6) inset;
+    animation: mlgate-in .45s cubic-bezier(.22,.9,.3,1) both; }
+  #mlgate__card::before { content: ""; position: absolute; top: 0; left: 34px; right: 34px; height: 3px; border-radius: 0 0 3px 3px;
+    background: linear-gradient(90deg, #0090DA 0%, #A4CE4E 100%); }
+  @keyframes mlgate-in { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #mlgate__card { animation: none; } }
+
+  #mlgate__brand { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; font-size: 14px; color: #002F5F; }
+  #mlgate__brand svg { width: 28px; height: 30px; flex: none; }
+  #mlgate__brand b { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+  #mlgate__brand i { width: 1px; height: 16px; background: #D3DAE3; font-style: normal; }
+  #mlgate__brand span { color: #5A6B80; font-weight: 500; }
+
+  #mlgate__badge { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 16px;
+    border-radius: 14px; background: linear-gradient(160deg, #E8F4FC 0%, #D6EDFA 100%);
+    border: 1px solid #BFE1F4; color: #0061A0; }
+  #mlgate__badge svg { width: 22px; height: 22px; }
+
+  #mlgate__title { margin: 0 0 8px; font-size: 25px; line-height: 1.22; letter-spacing: -.02em; font-weight: 700; color: #0A2540; }
+  #mlgate__sub { margin: 0 0 24px; font-size: 14.5px; line-height: 22px; color: #56677D; }
+
+  #mlgate__label { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;
+    font-size: 13px; font-weight: 600; color: #0A2540; letter-spacing: .01em; }
+  #mlgate__label em { font-style: normal; font-weight: 500; color: #98A5B5; font-size: 12px; }
+  #mlgate__field { position: relative; }
+  #mlgate__field svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 17px; height: 17px;
+    color: #93A2B4; pointer-events: none; transition: color .15s ease; }
+  #mlgate__input { width: 100%; height: 50px; padding: 0 16px 0 42px; font-size: 15.5px; letter-spacing: .04em;
+    font-family: inherit; color: #0A2540; background: #F8FAFC; border: 1.5px solid #D5DDE7; border-radius: 12px;
+    outline: none; box-sizing: border-box; transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; }
+  #mlgate__input::placeholder { color: #A7B3C2; letter-spacing: normal; }
+  #mlgate__input:hover { border-color: #BCC7D5; background: #fff; }
+  #mlgate__input:focus { background: #fff; border-color: #0090DA; box-shadow: 0 0 0 4px rgba(0,144,218,.18); }
+  #mlgate__input:focus ~ svg, #mlgate__field:focus-within svg { color: #0090DA; }
+  #mlgate__field.is-error #mlgate__input { border-color: #E5484D; background: #FFF7F7; box-shadow: 0 0 0 4px rgba(229,72,77,.14); }
+  #mlgate__field.is-error svg { color: #E5484D; }
+
+  #mlgate__err { display: none; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 13px; font-weight: 500; color: #B42318; }
+  #mlgate__err.is-on { display: flex; animation: mlgate-shake .35s ease; }
+  #mlgate__err svg { width: 15px; height: 15px; flex: none; }
+  @keyframes mlgate-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+  @media (prefers-reduced-motion: reduce) { #mlgate__err.is-on { animation: none; } }
+
+  #mlgate__btn { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; height: 50px; margin-top: 20px; overflow: hidden;
+    font-size: 15.5px; font-weight: 600; font-family: inherit; letter-spacing: .01em; color: #fff;
+    background: linear-gradient(135deg, #00A2F0 0%, #0090DA 45%, #0061A0 100%);
+    background-size: 160% 160%; background-position: 0% 50%;
+    border: 0; border-radius: 12px; cursor: pointer;
+    box-shadow: 0 10px 22px rgba(0, 97, 160, .34), 0 1px 0 rgba(255,255,255,.35) inset;
+    transition: background-position .3s ease, transform .15s ease, box-shadow .2s ease; }
+  #mlgate__btn svg { width: 18px; height: 18px; transition: transform .2s ease; }
+  #mlgate__btn:hover { background-position: 100% 50%; transform: translateY(-1px);
+    box-shadow: 0 14px 28px rgba(0, 97, 160, .42), 0 1px 0 rgba(255,255,255,.4) inset; }
+  #mlgate__btn:hover svg { transform: translateX(3px); }
+  #mlgate__btn:active { transform: translateY(0); box-shadow: 0 6px 14px rgba(0, 97, 160, .34); }
+  #mlgate__btn:focus-visible { outline: 3px solid rgba(0,144,218,.45); outline-offset: 3px; }
+
+  #mlgate__foot { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 22px 0 0;
+    padding-top: 16px; border-top: 1px solid #EDF1F5; font-size: 12px; line-height: 1.5; color: #8B97A8; }
+  #mlgate__foot svg { width: 13px; height: 13px; color: #A4CE4E; }
+</style>
+<script>
+/* MetLife access gate — runs before assets/js/load.js. The app scripts are injected only after the
+ * password is accepted (or already granted). Status is stored in localStorage so a soft or hard
+ * refresh does not ask again. */
+(function () {
+  'use strict';
+  var KEY = 'metlife-aiae-access';
+  var PWD = 'MetLife-AIAE@07*';
+  var TITLE = document.title;
+
+  function hasAccess() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
+  function startApp() {
+    document.title = TITLE;
+    var s = document.createElement('script');
+    s.src = 'assets/js/load.js';
+    document.body.appendChild(s);
+  }
+
+  if (hasAccess()) { startApp(); return; }
+
+  document.title = 'Access required · AIAE Lead Nurturing';
+  var LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/></svg>';
+  var SHIELD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l7 3v5.5c0 4.4-2.9 8.3-7 9.5-4.1-1.2-7-5.1-7-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>';
+  var ALERT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5"/><path d="M12 16.2h.01"/></svg>';
+  var ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h13"/><path d="m12.5 6 6 6-6 6"/></svg>';
+
+  var wrap = document.createElement('div');
+  wrap.id = 'mlgate';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-modal', 'true');
+  wrap.setAttribute('aria-labelledby', 'mlgate__title');
+  wrap.innerHTML =
+    '<div id="mlgate__card">' +
+      '<div id="mlgate__brand">' +
+        '<svg viewBox="0 0 34 36" aria-hidden="true" focusable="false"><path fill="#0090DA" d="M3 2c10 0 17 12 17 23v9H3z"/><path fill="#A4CE4E" d="M31 2c-10 0-17 12-17 23v9h17z"/></svg>' +
+        '<b>MetLife</b><i aria-hidden="true"></i><span>AIAE Lead Nurturing</span>' +
+      '</div>' +
+      '<div id="mlgate__badge">' + LOCK + '</div>' +
+      '<h1 id="mlgate__title">Access required</h1>' +
+      '<p id="mlgate__sub">This demo is protected. Enter the access password to continue to the sign-in screen.</p>' +
+      '<form id="mlgate__form" novalidate>' +
+        '<label id="mlgate__label" for="mlgate__input"><span>Password</span><em>Protected demo</em></label>' +
+        '<div id="mlgate__field">' + LOCK +
+          '<input id="mlgate__input" type="password" name="password" placeholder="Enter your access password" autocomplete="current-password" spellcheck="false" aria-describedby="mlgate__err" autofocus>' +
+        '</div>' +
+        '<p id="mlgate__err" role="alert"><span>' + ALERT + '</span><span id="mlgate__errtext"></span></p>' +
+        '<button id="mlgate__btn" type="submit"><span>Continue</span>' + ARROW + '</button>' +
+      '</form>' +
+      '<p id="mlgate__foot">' + SHIELD + '<span>MetLife internal · demo environment, sample data only</span></p>' +
+    '</div>';
+  document.body.appendChild(wrap);
+
+  var input = wrap.querySelector('#mlgate__input');
+  var field = wrap.querySelector('#mlgate__field');
+  var err = wrap.querySelector('#mlgate__err');
+  var errText = wrap.querySelector('#mlgate__errtext');
+  function fail(msg) {
+    errText.textContent = msg;
+    err.classList.add('is-on');
+    field.classList.add('is-error');
+    input.value = '';
+    input.focus();
+  }
+  wrap.querySelector('#mlgate__form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (input.value === PWD) {
+      try { localStorage.setItem(KEY, '1'); } catch (e) { /* storage blocked: unlocks this session only */ }
+      wrap.parentNode.removeChild(wrap);
+      startApp();
+      return;
+    }
+    fail('That password is not correct. Try again.');
+  });
+  input.addEventListener('input', function () {
+    err.classList.remove('is-on');
+    field.classList.remove('is-error');
+  });
+  try { input.focus(); } catch (e) { /* ignore */ }
+})();
+</script>
+</body>
+</html>

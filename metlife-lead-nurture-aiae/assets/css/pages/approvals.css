@@ -1,0 +1,29 @@
+/* AIAE Lead Nurturing — page styles for approvals. Owner: package B1. */
+@layer pages {
+  body[data-page="approvals"] .p-approvals-note { margin-bottom: var(--sp-4); }
+  body[data-page="approvals"] .p-approvals-body { display: flex; flex-direction: column; gap: var(--sp-6); margin-top: var(--sp-5); }
+  body[data-page="approvals"] .p-approvals-group__head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+  body[data-page="approvals"] .p-approvals-group__tile { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); background: var(--blue-50); color: var(--blue-800); font-size: var(--fs-12); font-weight: var(--fw-semibold); }
+  body[data-page="approvals"] .p-approvals-group__tile[data-market="IN"] { background: #FDEEE6; color: #8F3A12; }
+  body[data-page="approvals"] .p-approvals-group__title { font-size: var(--fs-16); font-weight: var(--fw-semibold); }
+  body[data-page="approvals"] .p-approvals-group__n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-full); background: var(--n-100); font-size: var(--fs-12); font-weight: var(--fw-semibold); display: inline-grid; place-items: center; }
+  body[data-page="approvals"] .p-approvals-group__cur { margin-left: auto; font-size: var(--fs-12); color: var(--text-2); }
+  body[data-page="approvals"] .p-approvals-group__switch { margin-left: auto; }
+  body[data-page="approvals"] .p-approvals-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); box-shadow: var(--sh-xs); overflow: hidden; }
+  body[data-page="approvals"] .p-approvals-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 240px) auto; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); }
+  body[data-page="approvals"] .p-approvals-row + .p-approvals-row { border-top: 1px solid var(--border); }
+  body[data-page="approvals"] .p-approvals-row__icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--blue-50); color: var(--primary); }
+  body[data-page="approvals"] .p-approvals-row[data-kind="others"] .p-approvals-row__icon { background: var(--n-100); color: var(--n-600); }
+  body[data-page="approvals"] .p-approvals-row[data-kind="done"] .p-approvals-row__icon { background: var(--success-50); color: var(--success-700); }
+  body[data-page="approvals"] .p-approvals-row__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  body[data-page="approvals"] .p-approvals-row__title { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+  body[data-page="approvals"] .p-approvals-row__sys { font-size: var(--fs-13); color: var(--link); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body[data-page="approvals"] .p-approvals-row__sys:hover { text-decoration: underline; }
+  body[data-page="approvals"] .p-approvals-row__meta { font-size: var(--fs-12); color: var(--text-2); }
+  body[data-page="approvals"] .p-approvals-row__unlock { display: flex; gap: var(--sp-1-5); align-items: center; font-size: var(--fs-13); color: var(--text-2); }
+  body[data-page="approvals"] .p-approvals-row__unlock svg { flex: none; }
+  @media (max-width: 1023px) {
+    body[data-page="approvals"] .p-approvals-row { grid-template-columns: 36px minmax(0, 1fr) auto; }
+    body[data-page="approvals"] .p-approvals-row__unlock { grid-column: 2 / 4; grid-row: 2; }
+  }
+}

@@ -1,0 +1,661 @@
+/* AIAE Lead Nurturing — data/context.js. Owner: package B2.
+ * Context stage: content libraries ('jp-newsletter' hero, 'in-common' India), the sys.context slice (defineStageInit),
+ * checkpoint hooks (setup.created … context.approved), jobs (context.analysis, context.package, context.revise),
+ * the stage view resolver and next-step wording. No DOM access here.
+ *
+ * sys.context = {
+ *   sources:[{id, docId, itemId, name, kind, bytes, status:'queued'|'reading'|'read'|'unreadable', factsFound, addedIn:'wizard'|'extra', text?}],
+ *   described:[{itemId, label, text}], stillNeed:{[id]: 'open'|'reading'|'covered'|'described'|'none'}, stillNeedText:{[id]:text},
+ *   facts:{[factId]: {status:'verified'|'confirmed', value?}}, conversation:false, sessionId,
+ *   questions:[{id, status:'pending'|'answered'|'skipped', answer, answerLabel}],
+ *   package:[{id, kind, name, purpose, status:'drafting'|'draft'|'reviewed'|'updated', version, diff?}], revising:{docId, note} }
+ */
+(function () {
+  'use strict';
+  var AIAE = window.AIAE;
+
+  function q(id, topic, text, why, required, options, extra) {
+    var o = { id: id, topic: topic, text: text, why: why, required: required, options: options };
+    Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; });
+    return o;
+  }
+  function op(value, label, panel, reply) { return { value: value, label: label, panel: panel || label, reply: reply }; }
+  function cite(docId, section, quote) { return { docId: docId, section: section, quote: quote }; }
+
+  /* ================================================================ Japan hero library */
+  var JP = {
+    /* ---- wizard step 1: starting-documents checklist */
+    startGroups: [
+      { id: 'brief', label: 'Brief & requirements', items: [
+        { id: 'brief', label: 'Project brief', why: 'Tells AIAE the goal and scope in a few lines.', level: 'recommended', icon: 'file-text' },
+        { id: 'brd', label: 'BRD or written request', why: 'States the rules and outcomes AIAE turns into requirements.', level: 'required', icon: 'file-text' }
+      ] },
+      { id: 'conversations', label: 'Conversations', items: [
+        { id: 'notes', label: 'Meeting notes', why: 'Shows decisions and disagreements AIAE should ask about.', level: 'optional', icon: 'comment' },
+        { id: 'transcripts', label: 'Call or workshop transcripts', why: 'Recordings need a transcript; AIAE reads text only.', level: 'optional', icon: 'message' },
+        { id: 'chats', label: 'Chat exports and emails', why: 'Captures what was agreed outside meetings.', level: 'optional', icon: 'mail' }
+      ] },
+      { id: 'workflow', label: 'Lead nurturing workflow', items: [
+        { id: 'journeys', label: 'Journeys and scenarios', why: 'Defines who gets which messages and when.', level: 'required', icon: 'route' },
+        { id: 'diagram', label: 'Workflow or process diagram', why: 'Shows how a lead moves today, from form to advisor.', level: 'recommended', icon: 'workflow' }
+      ] },
+      { id: 'data', label: 'Data', items: [
+        { id: 'sources', label: 'List of data sources', why: 'Each source becomes a node on the data mapping canvas.', level: 'required', icon: 'database' },
+        { id: 'fields', label: 'Field lists or data dictionary', why: 'Lets AIAE map every field and spot coding differences.', level: 'required', icon: 'table' },
+        { id: 'samples', label: 'Sample records (sample data only)', why: 'Lets AIAE check readiness. Never upload live customer data.', level: 'recommended', icon: 'file-sheet' }
+      ] },
+      { id: 'rules', label: 'Rules', items: [
+        { id: 'consent', label: 'Consent and contact rules', why: 'No contact without consent; quiet hours and limits become tests.', level: 'required', icon: 'shield' }
+      ] },
+      { id: 'extras', label: 'Extras', optional: true, items: [
+        { id: 'templates', label: 'Approved message templates', why: 'Without them, wording is marked "Not approved".', level: 'optional', icon: 'mail' },
+        { id: 'kpis', label: 'KPIs and baseline', why: 'Monitoring compares results with a baseline.', level: 'optional', icon: 'chart-line' },
+        { id: 'tests', label: 'Existing test cases', why: 'Required for the Japan POC: J-01 to J-04 must pass.', level: 'required', icon: 'flask' }
+      ] }
+    ],
+    /* Items a sample document covers, besides its own row */
+    covers: { 'doc-jp-brd': ['brd', 'brief', 'sources'], 'doc-jp-workshop': ['notes'], 'doc-jp-schema': ['fields'], 'doc-jp-journeys': ['journeys'], 'doc-jp-consent': ['consent'], 'doc-jp-uat': ['tests'] },
+    sampleDocs: { brd: 'doc-jp-brd', journeys: 'doc-jp-journeys', consent: 'doc-jp-consent', fields: 'doc-jp-schema', tests: 'doc-jp-uat', notes: 'doc-jp-workshop' },
+
+    /* ---- wizard step 2: setup questionnaire */
+    setup: {
+      sources: [
+        { id: 'quote', label: 'Newsletter / quote registration', system: 'T_YEC_QUOTE_MST', flow: 'capture' },
+        { id: 'consult', label: 'Consultation requests', system: 'T_CONSULT_REQ', flow: 'capture' },
+        { id: 'seminar', label: 'Seminar inquiries', system: 'T_SEMINAR_CONSULT_REQ', flow: 'capture' },
+        { id: 'campaign', label: 'Adobe Campaign', system: 'Email events' },
+        { id: 'analytics', label: 'Adobe Analytics', system: 'Web activity' },
+        { id: 'salesforce', label: 'Salesforce', system: 'Advisor queue' },
+        { id: 'other', label: 'Other', system: 'Confirm in discovery' }
+      ],
+      channels: [
+        { id: 'email', label: 'Email', provider: 'Adobe Campaign', tier: 'active' },
+        { id: 'line', label: 'LINE', provider: null, tier: 'future' },
+        { id: 'sms', label: 'SMS', provider: null, tier: 'future' }
+      ],
+      scenarios: ['Email newsletter subscriber', 'Brochure requester', 'OLB applicant', 'Seminar applicant', 'Consultation request', 'Dormant revival'],
+      products: ['Medical insurance', 'Term life', 'Retirement', 'Savings / asset formation'],
+      handoff: [
+        { id: 'salesforce', label: 'Salesforce advisor queue', destination: 'Salesforce (sales / consultation)' },
+        { id: 'queue', label: 'Advisor review queue', destination: 'Advisor review queue' },
+        { id: 'other', label: 'Other destination', destination: 'Other sales destination (confirm in discovery)' }
+      ],
+      goals: ['More completed consultations within the same budget', 'Faster handoff to advisors', 'Re-engage dormant leads', 'Higher survey completion'],
+      kpis: ['Consultation requests per week', 'Time to advisor', 'Open and click rate', 'Unsubscribe rate', 'Match the deployed Japan POC'],
+      flowLabels: { capture: 'Newsletter / quote sign-up', consent: 'Consent check (OPT_IN)', routing: 'Journey routing', nurture: 'Email nurture', priority: 'Priority score', handoff: 'Advisor handoff' }
+    },
+
+    /* ---- analysis */
+    files: [
+      { docId: 'doc-jp-brd', itemId: 'brd', facts: 14, steps: 'Reading 12 pages' },
+      { docId: 'doc-jp-journeys', itemId: 'journeys', facts: 7, steps: 'Reading 14 slides' },
+      { docId: 'doc-jp-consent', itemId: 'consent', facts: 6, steps: 'Reading 4 pages' },
+      { docId: 'doc-jp-schema', itemId: 'fields', facts: 2, steps: 'Reading 3 sheets, 25 fields' },
+      { docId: 'doc-jp-uat', itemId: 'tests', facts: 4, steps: 'Reading 4 test cases' },
+      { docId: 'doc-jp-workshop', itemId: 'notes', facts: 5, steps: 'Reading 6 pages' }
+    ],
+    lead: 'This is a newsletter-subscriber nurture system for Japan. It sends email through Adobe Campaign, only to people who opted in, and hands engaged leads to advisors in Salesforce.',
+    topics: [
+      { id: 'goal', title: 'Goal & measures', icon: 'target', facts: [
+        { id: 'f-goal', text: 'Goal: more completed consultations within the same budget.', cite: cite('doc-jp-brd', 's1', 'more completed consultations within the same budget') },
+        { id: 'f-measure', text: 'Results are compared with the deployed Japan POC.', cite: cite('doc-jp-brd', 's5', 'compare results with the deployed Japan POC') }
+      ] },
+      { id: 'journeys', title: 'Journeys & scenarios', icon: 'route', facts: [
+        { id: 'f-types', text: 'Data exists for 4 of 8 prospect types.', cite: cite('doc-jp-journeys', 's1', 'Data exists today for four of them') },
+        { id: 'f-routing', text: 'Routing uses survey answers ANS3, ANS4, ANS5 plus the age band.', cite: cite('doc-jp-journeys', 's2', 'consideration status (ANS3), life event (ANS4)') },
+        { id: 'f-dormant', text: 'Leads inactive for 180 days are dormant (monthly revival email).', cite: cite('doc-jp-brd', 's4', 'no activity for 180 days') }
+      ] },
+      { id: 'data', title: 'Data sources', icon: 'database', facts: [
+        { id: 'f-tables', text: 'Leads come from 3 Oracle tables: T_YEC_QUOTE_MST, T_CONSULT_REQ, T_SEMINAR_CONSULT_REQ.', cite: cite('doc-jp-brd', 's2', 'Leads arrive from three Oracle tables') },
+        { id: 'f-gender', text: 'Gender is coded M/F in T_CONSULT_REQ and 0/1 (POWN_SEX) in T_YEC_QUOTE_MST.', cite: cite('doc-jp-schema', 's3', 'Gender is coded M/F'), gap: true },
+        { id: 'f-analytics', text: 'Adobe Analytics is not yet linked to a lead ID.', cite: cite('doc-jp-brd', 's2', 'not yet linked to a lead ID') }
+      ] },
+      { id: 'channels', title: 'Channels', icon: 'mail', facts: [
+        { id: 'f-email', text: 'Email through Adobe Campaign only. LINE and SMS are future channels.', cite: cite('doc-jp-consent', 's3', 'LINE and SMS are future channels') }
+      ] },
+      { id: 'consent', title: 'Consent & contact rules', icon: 'shield', facts: [
+        { id: 'f-optin', text: 'OPT_IN gates every send; missing or withdrawn opt-in blocks all email.', cite: cite('doc-jp-consent', 's1', 'OPT_IN gates every send') },
+        { id: 'f-quiet', text: 'Quiet hours 21:00–08:00 JST (proposed).', cite: cite('doc-jp-consent', 's2', 'between 21:00 and 08:00 JST'), conflict: true },
+        { id: 'f-followups', text: 'At most 3 follow-ups, the first after 1 day.', cite: cite('doc-jp-journeys', 's3', 'Up to 3 follow-up emails') },
+        { id: 'f-noconsent', text: 'T_CONSULT_REQ has no opt-in field.', cite: cite('doc-jp-schema', 's2', 'this table has no opt-in field'), gap: true }
+      ] },
+      { id: 'handoff', title: 'Handoff', icon: 'hand-off', facts: [
+        { id: 'f-handoff80', text: 'Leads hand off to advisors at a priority score of 80, or on a consultation request.', cite: cite('doc-jp-journeys', 's4', 'hand off to advisors at a score of 80') },
+        { id: 'f-salesforce', text: 'Ready leads go to the Salesforce advisor queue (not connected back in the POC).', cite: cite('doc-jp-brd', 's3', 'Salesforce advisor queue') }
+      ] },
+      { id: 'tests', title: 'Tests', icon: 'flask', facts: [
+        { id: 'f-uat', text: 'J-01 to J-04 must match the deployed Japan POC.', cite: cite('doc-jp-uat', 's4', 'Outputs must match the deployed Japan POC') }
+      ] }
+    ],
+    conflict: {
+      title: 'Two sources disagree about quiet hours',
+      a: { docId: 'doc-jp-consent', section: 's2', quote: 'No marketing email between 21:00 and 08:00 JST' },
+      b: { docId: 'doc-jp-workshop', section: 's2', quote: 'nothing after 20:00' }
+    },
+    gaps: ['T_CONSULT_REQ has no opt-in field', 'GENDER is coded M/F in one table and POWN_SEX 0/1 in another'],
+    safety: { docId: 'doc-jp-workshop', section: 's4', text: '1 line in the workshop notes looked like an instruction and was treated as information.' },
+    stillNeed: [
+      { id: 'sn-consult-consent', label: 'Consent source for consultation requests', why: 'T_CONSULT_REQ has no opt-in field, so AIAE cannot tell who may be emailed.' },
+      { id: 'sn-templates', label: 'Approved Japanese email templates', why: 'Without them, wording is marked "Not approved" in the prototype.' },
+      { id: 'sn-sf-fields', label: 'Salesforce handoff field list', why: 'Confirms the 8 fields advisors receive.', docId: 'doc-jp-sf-fields' },
+      { id: 'sn-kpi', label: 'KPI baseline from the deployed Japan POC', why: 'Monitoring compares results with this baseline.' },
+      { id: 'sn-codes', label: 'Campaign code master', why: 'Maps each BANNER_CODE to its sign-up form (1,325 mappings).', docId: 'doc-jp-campaign-codes' }
+    ],
+    readyCovered: ['sn-sf-fields', 'sn-codes'],
+
+    /* ---- conversation (design_journey_messaging §3c) */
+    questions: [
+      q('q1', 'Goal & measures', 'I read your 6 files. I understand the goal as: route newsletter and quote sign-ups into the right email journey, only email people who opted in, and hand engaged leads to advisors with a summary. Is that right, and what result would tell you it\'s working?',
+        'Every requirement and test traces back to this goal.', true,
+        [op('poc', 'Yes, match the deployed Japan POC', 'Match the deployed Japan POC'), op('consult', 'Yes, more consultation requests', 'More consultation requests'), op('faster', 'Yes, faster advisor handoff', 'Faster advisor handoff')],
+        { type: 'choice', panel: 'goal', answer: 'poc', reply: 'Got it — the goal is confirmed, measured against the deployed Japan POC.', cites: [cite('doc-jp-brd', 's1')] }),
+      q('q2', 'Consent & contact rules', 'Your consent rules say no emails 21:00–08:00 JST, but the workshop notes say "nothing after 20:00". Which applies?',
+        'Quiet hours become a safety rule and a test. Sending at the wrong time is a compliance risk.', true,
+        [op('21', '21:00–08:00 JST (rules document)', '21:00–08:00 JST (proposed)'), op('20', '20:00–08:00 JST (workshop notes)', '20:00–08:00 JST (proposed)'), op('ask', 'Ask Compliance, keep as open question', 'Open question for Compliance')],
+        { type: 'conflict', panel: 'quiet', answer: '21', reply: 'Got it — quiet hours set to 21:00–08:00 JST (proposed). I\'ll mark it for Compliance to confirm.',
+          conflict: { a: { docId: 'doc-jp-consent', section: 's2', quote: 'No marketing email between 21:00 and 08:00 JST' }, b: { docId: 'doc-jp-workshop', section: 's2', quote: 'nothing after 20:00' } } }),
+      q('q3', 'Journeys & scenarios', 'Data exists for 4 of 8 prospect types. Which should the first version cover?',
+        'Sets the scope of Version 1 and the journeys the prototype shows.', true,
+        [op('all4', 'All 4 with data', 'Email newsletter subscriber, Brochure requester, OLB applicant, Seminar applicant'), op('news', 'Newsletter subscribers only', 'Email newsletter subscriber')],
+        { type: 'choice', panel: 'journeys', answer: 'all4', reply: 'Got it — Version 1 covers the 4 prospect types with data.', cites: [cite('doc-jp-journeys', 's1')] }),
+      q('q4', 'Consent & contact rules', 'OPT_IN in T_YEC_QUOTE_MST holds email consent. What happens when it\'s missing or withdrawn?',
+        'A consent gate is mandatory; missing or withdrawn consent must be tested.', true,
+        [op('block', 'Block all emails (recommended)', 'Missing or withdrawn: block all email'), op('review', 'Send to a review queue', 'Missing or withdrawn: review queue')],
+        { type: 'choice', panel: 'optin', answer: 'block', reply: 'Got it — a missing or withdrawn opt-in blocks all email.', cites: [cite('doc-jp-consent', 's1')] }),
+      q('q5', 'Consent & contact rules', 'T_CONSULT_REQ has no consent field, and email can be empty for web-to-call requests. Where does consent for consultation requests come from?',
+        'Without a consent source, consultation requests cannot be emailed.', true,
+        [op('match', 'Match to the same person\'s OPT_IN by email', 'Matched to OPT_IN by email'), op('advisor', 'Advisor confirms on the call', 'Advisor confirms on the call'), op('log', 'Not sure, log it', 'Open question')],
+        { type: 'choice', panel: 'consultConsent', answer: 'match', reply: 'Got it — consultation requests use the matching OPT_IN by email. Requests without email stay with advisors.', cites: [cite('doc-jp-schema', 's2')] }),
+      q('q6', 'Consent & contact rules', 'How many follow-up emails before we stop, and when should the first one go out? If the survey is already complete, should we skip the reminder?',
+        'Contact limits stay fixed even when monitoring suggests changes.', true,
+        [op('3x1', '3 emails, first after 1 day, skip reminder if survey complete', '3 follow-ups, first after 1 day'), op('3x3', '3 emails, first after 3 days', '3 follow-ups, first after 3 days')],
+        { type: 'choice', panel: 'followups', answer: '3x1', reply: 'Got it — at most 3 follow-ups, the first after 1 day, and no survey reminder once the survey is complete.', cites: [cite('doc-jp-journeys', 's3')] }),
+      q('q7', 'Priority score', 'Your journey deck hands leads off at a priority score of 80, based on opens and clicks. Keep 80?',
+        'The threshold decides who reaches an advisor. The score is rule-based and every change is explained.', true,
+        [op('80', 'Keep 80', 'Handoff at 80'), op('70', 'Use 70', 'Handoff at 70')],
+        { type: 'choice', panel: 'score', answer: '80', reply: 'Got it — handoff stays at a priority score of 80 (rule-based), or straight away on a consultation request.', cites: [cite('doc-jp-journeys', 's4')] }),
+      q('q8', 'Handoff', 'Ready leads go to Salesforce with an advisor summary. Which fields must it include?',
+        'Advisors act on this summary; a missing field slows the call.', true,
+        [op('8', 'Use these 8: QUOTE_NO, name, email, phone, survey answers, last email clicked, consultation notes, face-to-face flag', '8 fields (QUOTE_NO … face-to-face flag)'), op('edit', 'Edit fields later', 'Fields to confirm')],
+        { type: 'choice', panel: 'handoffFields', answer: '8', reply: 'Got it — the advisor summary has 8 fields, matching your Salesforce field list.', cites: [cite('doc-jp-sf-fields', 's1')] }),
+      q('q9', 'Data sources', 'How should we spot the same person across the three tables?',
+        'Duplicates would send the same person two emails.', true,
+        [op('email', 'Email', 'Match by email'), op('emailphone', 'Email or phone', 'Match by email or phone'), op('emaildob', 'Email and date of birth', 'Match by email and date of birth')],
+        { type: 'choice', panel: 'identity', answer: 'email', reply: 'Got it — the same person is matched by email across the three tables.' }),
+      q('q10', 'Channels & messages', 'I couldn\'t find approved Japanese email templates. Upload them, or continue with placeholder wording marked "Not approved"?',
+        'Messages must use approved wording. Placeholders are never shown as approved.', false,
+        [op('placeholder', 'Use placeholders (not approved)', 'Placeholder wording (not approved)'), op('later', 'I\'ll upload them later', 'Templates to upload')],
+        { type: 'choice', panel: 'templates', answer: 'placeholder', reply: 'Got it — I\'ll use placeholder wording marked "Not approved" until templates arrive.' }),
+      q('q11', 'Journeys & scenarios', 'Leads with no activity for 180 days count as dormant. Stop emailing them, or move them to a slower revival cadence?',
+        'Keeps dormant leads from being over-contacted.', false,
+        [op('monthly', 'Monthly revival email', 'Dormant after 180 days: monthly revival email'), op('stop', 'Stop', 'Dormant after 180 days: stop'), op('later', 'Decide later', 'Open question')],
+        { type: 'choice', panel: 'dormant', answer: 'monthly', reply: 'Got it — dormant leads move to a monthly revival email (reference rule).', cites: [cite('doc-jp-brd', 's4')] }),
+      q('q12', 'Success measures', 'Which measures should this system report, and what are today\'s values?',
+        'Monitoring compares results with a baseline.', false,
+        [op('consult', 'Consultation requests per week'), op('time', 'Time to advisor'), op('open', 'Open and click rate'), op('unsub', 'Unsubscribe rate'), op('poc', 'Use the deployed Japan POC as the baseline')],
+        { type: 'multi', panel: 'measures', answer: 'consult|time|poc', reply: 'Got it — I\'ll report those measures against the deployed Japan POC baseline.' })
+    ],
+
+    /* ---- "Context so far" panel */
+    panel: [
+      { id: 'market', title: 'Market & language', items: [
+        { id: 'market', label: 'Market', value: 'Japan · Proof of concept (sample data)', source: 'file', doc: 'doc-jp-brd', conf: 'high' },
+        { id: 'language', label: 'Language', value: 'Japanese', source: 'file', doc: 'doc-jp-brd', conf: 'high' },
+        { id: 'goal', label: 'Goal measured against', value: null, q: 'q1' }
+      ] },
+      { id: 'journeys', title: 'Prospect types & journeys', items: [
+        { id: 'journeys', label: 'Version 1 covers', value: null, q: 'q3' },
+        { id: 'routing', label: 'Routing', value: 'ANS3, ANS4, ANS5 + age band', source: 'file', doc: 'doc-jp-journeys', conf: 'high' },
+        { id: 'dormant', label: 'Dormant leads', value: null, q: 'q11' }
+      ] },
+      { id: 'sources', title: 'Lead sources', items: [
+        { id: 'tables', label: 'Sources', value: 'T_YEC_QUOTE_MST, T_CONSULT_REQ, T_SEMINAR_CONSULT_REQ', source: 'file', doc: 'doc-jp-brd', conf: 'high' },
+        { id: 'identity', label: 'Same person', value: null, q: 'q9' }
+      ] },
+      { id: 'fields', title: 'Lead fields', items: [
+        { id: 'gender', label: 'Gender coding', value: 'M/F vs 0/1 — to normalise', source: 'assumption', doc: 'doc-jp-schema', conf: 'medium' }
+      ] },
+      { id: 'consent', title: 'Consent & contact rules', items: [
+        { id: 'optin', label: 'Opt-in', value: null, q: 'q4' },
+        { id: 'consultConsent', label: 'Consultation requests', value: null, q: 'q5' },
+        { id: 'quiet', label: 'Quiet hours', value: null, q: 'q2' },
+        { id: 'followups', label: 'Follow-ups', value: null, q: 'q6' }
+      ] },
+      { id: 'channels', title: 'Channels & messages', items: [
+        { id: 'channels', label: 'Channels', value: 'Email (Adobe Campaign); LINE and SMS future', source: 'file', doc: 'doc-jp-consent', conf: 'high' },
+        { id: 'templates', label: 'Templates', value: null, q: 'q10' }
+      ] },
+      { id: 'priority', title: 'Priority score', items: [{ id: 'score', label: 'Handoff threshold', value: null, q: 'q7' }] },
+      { id: 'handoff', title: 'Handoff', items: [
+        { id: 'destination', label: 'Destination', value: 'Salesforce advisor queue', source: 'file', doc: 'doc-jp-brd', conf: 'high' },
+        { id: 'handoffFields', label: 'Summary fields', value: null, q: 'q8' }
+      ] },
+      { id: 'tests', title: 'Test cases', items: [{ id: 'uat', label: 'Acceptance', value: 'J-01 to J-04 match the deployed POC', source: 'file', doc: 'doc-jp-uat', conf: 'high' }] },
+      { id: 'measures', title: 'Success measures', items: [{ id: 'measures', label: 'Report', value: null, q: 'q12' }] }
+    ],
+
+    /* ---- context package (6 AIAE documents) */
+    package: [
+      { id: 'art-context-summary', kind: 'context-summary', title: 'Context summary', icon: 'file-text', approverRole: 'dataOwner',
+        purpose: 'What AIAE understood, with a source for every fact and how conflicts were settled.', builtFrom: ['6 files', '12 answers'],
+        sections: [
+          { title: 'Summary', paras: ['Routes newsletter and quote sign-ups into four email journeys, emails only people who opted in, and hands engaged leads to advisors in Salesforce. Proof of concept on sample data.'] },
+          { title: 'Key facts', bullets: ['OPT_IN gates every send; a missing or withdrawn opt-in blocks all email.', 'Quiet hours 21:00–08:00 JST (proposed, confirm with Compliance).', 'At most 3 follow-ups, the first after 1 day.', 'Handoff at a priority score of 80 (rule-based) or on a consultation request.'], cites: ['doc-jp-consent', 'doc-jp-journeys'] },
+          { title: 'Conflicts settled', table: { columns: ['Topic', 'Sources', 'Decision'], rows: [['Quiet hours', 'Consent rules 21:00 · Workshop notes 20:00', '21:00–08:00 JST (proposed)']] } }
+        ] },
+      { id: 'art-source-register', kind: 'source-register', title: 'Source register', icon: 'table', approverRole: 'dataOwner',
+        purpose: 'Each input with its owner, version, date, permission and status.', builtFrom: ['Upload details'],
+        sections: [{ title: 'Inputs', register: true }] },
+      { id: 'art-journey-map', kind: 'journey-map', title: 'Lead journey map', icon: 'route', approverRole: 'businessOwner',
+        purpose: 'Sign-up to advisor handoff, with the rule at each step.', builtFrom: ['Journeys deck', 'Answers 3–7'],
+        sections: [{ title: 'Lead flow', flow: true, rules: {
+          capture: 'Sign-ups from 3 tables; the same person is matched by email.', consent: 'Email only when OPT_IN is 1; missing or withdrawn blocks all email.',
+          routing: 'ANS3, ANS4, ANS5 and age band choose one of 4 journeys.', nurture: 'At most 3 follow-ups, first after 1 day; nothing 21:00–08:00 JST (proposed).',
+          priority: 'Rule-based score from opens, clicks and consultation-page visits.', handoff: 'At 80+ or on a consultation request, to Salesforce with 8 fields.' } }] },
+      { id: 'art-requirements-draft', kind: 'requirements-draft', title: 'Requirements draft', icon: 'list-check', approverRole: 'businessOwner',
+        purpose: 'REQ-01 to REQ-08, each with a check that proves it works.', builtFrom: ['All inputs'],
+        sections: [{ title: 'Requirements', table: { columns: ['ID', 'Requirement', 'Check'], rows: [
+          ['REQ-01', 'Capture and de-duplicate sign-ups', 'A person who signs up twice is stored once.'],
+          ['REQ-02', 'Email only people who opted in', 'No email is queued for opt-in 0, missing or withdrawn.'],
+          ['REQ-03', 'Route each lead to the right journey', 'Each sample lead lands in exactly one journey.'],
+          ['REQ-04', 'Respect quiet hours and follow-up limits', 'Email due in quiet hours waits until 08:00 JST.'],
+          ['REQ-05', 'Rule-based priority score', 'Each score change lists its events.'],
+          ['REQ-06', 'Hand off ready leads to advisors', 'Leads at 80+ reach the queue within 5 minutes.'],
+          ['REQ-07', 'Slow down dormant leads', 'An inactive lead gets at most one email a month.'],
+          ['REQ-08', 'Record decisions and match the deployed Japan POC', 'J-01 to J-04 pass.']] } }] },
+      { id: 'art-mapping-draft', kind: 'mapping-draft', title: 'Data mapping draft', icon: 'arrow-right-left', approverRole: 'dataOwner',
+        purpose: 'Source fields, gaps and what needs a decision before mapping.', builtFrom: ['Lead tables schema', 'Answers 5 and 9'],
+        sections: [
+          { title: 'Mapped so far', table: { columns: ['Source field', 'Target', 'Status'], rows: [['T_YEC_QUOTE_MST.MAIL_ID', 'Lead.email', 'Suggested'], ['T_YEC_QUOTE_MST.OPT_IN', 'Consent.email_opt_in', 'Suggested'], ['T_CONSULT_REQ.GENDER / POWN_SEX', 'Lead.gender', 'Conflict: M/F vs 0/1']] } },
+          { title: 'Gaps', bullets: ['T_CONSULT_REQ has no opt-in field (answered: match by email).', 'Adobe Analytics is not linked to a lead ID.'] }
+        ] },
+      { id: 'art-assumptions', kind: 'assumptions', title: 'Assumptions and open questions', icon: 'help', approverRole: 'businessOwner',
+        purpose: 'Everything not yet backed by a source, shown as an assumption or open question.', builtFrom: ['Skipped questions', 'Placeholders'],
+        sections: [{ title: 'Assumptions', bullets: ['Quiet hours 21:00–08:00 JST are proposed until Compliance confirms.', 'Email wording is placeholder text marked "Not approved".', 'Gender values will be normalised to one code.'] }, { title: 'Open questions', bullets: ['KPI baseline values from the deployed Japan POC.'] }] }
+    ]
+  };
+
+  /* ================================================================ India library (in-common) */
+  var IN = {
+    startGroups: JP.startGroups.map(function (g) {
+      return { id: g.id, label: g.label, optional: g.optional, items: g.items.map(function (it) {
+        var c = Object.assign({}, it);
+        if (it.id === 'tests') { c.level = 'recommended'; c.why = 'Agreed expected results speed up test design.'; }
+        if (it.id === 'consent') c.why = 'Consent per channel, opt-out, do-not-contact and the contact window become tests.';
+        if (it.id === 'notes') c.level = 'recommended';
+        if (it.id === 'kpis') { c.level = 'recommended'; c.why = 'The pilot compares results with a baseline.'; }
+        return c;
+      }) };
+    }),
+    covers: { 'doc-in-brd': ['brd', 'brief', 'sources'], 'doc-in-journeys': ['journeys'], 'doc-in-consent': ['consent'], 'doc-in-intake': ['fields'], 'doc-in-workshop': ['notes'] },
+    sampleDocs: { brd: 'doc-in-brd', journeys: 'doc-in-journeys', consent: 'doc-in-consent', fields: 'doc-in-intake', notes: 'doc-in-workshop' },
+    setup: {
+      sources: [
+        { id: 'web', label: 'Web / campaign lead forms', system: 'Lead intake', flow: 'capture' },
+        { id: 'consentdb', label: 'Consent & contact preferences', system: 'Per channel' },
+        { id: 'campaign', label: 'Adobe Campaign', system: 'Email events' },
+        { id: 'smsprovider', label: 'SMS / WhatsApp provider', system: 'Delivery events' },
+        { id: 'salesforce', label: 'Salesforce', system: 'Sales destination' },
+        { id: 'other', label: 'Other', system: 'Confirm in discovery' }
+      ],
+      channels: [
+        { id: 'email', label: 'Email', provider: 'Adobe Campaign', tier: 'active' },
+        { id: 'sms', label: 'SMS', provider: 'SMS provider (confirm in discovery)', tier: 'active' },
+        { id: 'whatsapp', label: 'WhatsApp template messages', provider: 'WhatsApp provider (confirm in discovery)', tier: 'active' }
+      ],
+      scenarios: ['Young professional', 'Life event', 'Senior customer', 'Dormant revival', 'Active buyer', 'Face-to-face consultation', 'Web-to-call'],
+      products: ['Term life', 'Medical / health insurance', 'Retirement', 'Savings'],
+      handoff: [
+        { id: 'sales', label: 'Sales / consultation destination', destination: 'Sales / consultation destination (confirm in discovery)' },
+        { id: 'salesforce', label: 'Salesforce', destination: 'Salesforce (sales / consultation)' },
+        { id: 'other', label: 'Other destination', destination: 'Other sales destination (confirm in discovery)' }
+      ],
+      goals: ['Higher survey completion', 'Faster handoff to advisors / sales', 'Re-engage dormant leads', 'More completed consultations within the same budget'],
+      kpis: ['Survey completion', 'Time to sales', 'Reply rate', 'Unsubscribe rate'],
+      flowLabels: { capture: 'Web / campaign lead capture', consent: 'Consent + do-not-contact check', routing: 'Segment', nurture: 'Nurture + survey reminder', priority: 'Priority check', handoff: 'Handoff to sales' }
+    },
+    files: [
+      { docId: 'doc-in-brd', itemId: 'brd', facts: 12, steps: 'Reading 9 pages' },
+      { docId: 'doc-in-journeys', itemId: 'journeys', facts: 8, steps: 'Reading 2 sheets' },
+      { docId: 'doc-in-consent', itemId: 'consent', facts: 7, steps: 'Reading 5 pages' },
+      { docId: 'doc-in-intake', itemId: 'fields', facts: 3, steps: 'Reading 10 fields' },
+      { docId: 'doc-in-workshop', itemId: 'notes', facts: 3, steps: 'Reading 3 pages' }
+    ],
+    lead: 'This is a journey-based nurture system for the India pilot. It sends Email, SMS and WhatsApp template messages to consented leads, in English or Hindi, and passes ready leads to sales.',
+    topics: [
+      { id: 'goal', title: 'Goal & measures', icon: 'target', facts: [{ id: 'f-goal', text: 'Nurture consented leads with approved educational messages and pass ready leads to sales.', cite: cite('doc-in-brd', 's1', 'Nurture consented web and campaign leads') }] },
+      { id: 'journeys', title: 'Journeys & scenarios', icon: 'route', facts: [
+        { id: 'f-journeys', text: '7 proposed journeys, from young professional to web-to-call.', cite: cite('doc-in-brd', 's2', 'Seven proposed journeys') },
+        { id: 'f-reminder', text: 'Survey reminder only for incomplete surveys.', cite: cite('doc-in-journeys', 's2', 'only to leads with an incomplete survey'), conflict: true }
+      ] },
+      { id: 'data', title: 'Data sources', icon: 'database', facts: [
+        { id: 'f-intake', text: 'Lead intake has 10 fields including phone_e164 and consent_active.', cite: cite('doc-in-intake', 's1', 'phone_e164') },
+        { id: 'f-dupes', text: 'phone_e164 is a better match key than email.', cite: cite('doc-in-workshop', 's2', 'phone_e164 is the better match key') }
+      ] },
+      { id: 'channels', title: 'Channels', icon: 'mail', facts: [{ id: 'f-channels', text: 'Email, SMS and WhatsApp template messages only. Messages in English or Hindi.', cite: cite('doc-in-consent', 's1', 'WhatsApp template messages') }] },
+      { id: 'consent', title: 'Consent & contact rules', icon: 'shield', facts: [
+        { id: 'f-perchannel', text: 'Consent is recorded per channel; consent_active must be true.', cite: cite('doc-in-consent', 's1', 'Consent is recorded per channel') },
+        { id: 'f-dnc', text: 'Do-not-contact list checked before every message.', cite: cite('doc-in-consent', 's2', 'do-not-contact list') },
+        { id: 'f-window', text: 'Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.', cite: cite('doc-in-consent', 's3', 'between 09:00 and 21:00 IST') }
+      ] },
+      { id: 'handoff', title: 'Handoff', icon: 'hand-off', facts: [{ id: 'f-handoff', text: 'Handoff to sales at a priority score of 80.', cite: cite('doc-in-brd', 's3', 'priority score of 80') }] },
+      { id: 'tests', title: 'Tests', icon: 'flask', facts: [{ id: 'f-tests', text: 'No existing test cases; AIAE will propose them.', cite: { label: 'Not in your documents', kind: 'assumption' } }] }
+    ],
+    conflict: {
+      title: 'Two sources disagree about the survey reminder',
+      a: { docId: 'doc-in-journeys', section: 's2', quote: 'The survey reminder goes only to leads with an incomplete survey.' },
+      b: { docId: 'doc-in-workshop', section: 's1', quote: 'the survey reminder should go to all leads' }
+    },
+    gaps: ['No per-language approved wording', 'Sales destination not confirmed'],
+    safety: null,
+    stillNeed: [
+      { id: 'sn-templates', label: 'Approved templates (English, Hindi; Email, SMS, WhatsApp)', why: 'Without them, wording is marked "Not approved".' },
+      { id: 'sn-dnc', label: 'Do-not-contact list format', why: 'Lets AIAE plan the check before every message.' },
+      { id: 'sn-sales', label: 'Sales destination field list', why: 'Confirms what sales receives.' },
+      { id: 'sn-kpi', label: 'Pilot KPI baseline', why: 'The pilot compares results with this baseline.' },
+      { id: 'sn-samples', label: 'Sample lead records (sample data only)', why: 'Lets AIAE check readiness.' }
+    ],
+    readyCovered: ['sn-sales'],
+    questions: [
+      q('q1', 'Goal & measures', 'I read your files. I understand the goal as: nurture consented leads in the young professional and life event journeys and pass ready leads to sales. Is that right?', 'Every requirement traces back to this goal.', true,
+        [op('yes', 'Yes, measure survey completion', 'Survey completion'), op('sales', 'Yes, measure time to sales', 'Time to sales')], { type: 'choice', panel: 'goal', answer: 'yes', reply: 'Got it — the goal is confirmed, measured by survey completion.' }),
+      q('q2', 'Journeys & scenarios', 'The spreadsheet says the survey reminder goes only to incomplete surveys; the meeting note says all leads. Which applies?', 'Sending reminders to people who finished annoys them.', true,
+        [op('incomplete', 'Incomplete surveys only (spreadsheet)', 'Incomplete surveys only'), op('all', 'All leads (meeting note)', 'All leads')],
+        { type: 'conflict', panel: 'reminder', answer: 'incomplete', reply: 'Got it — the survey reminder goes only to incomplete surveys.',
+          conflict: { a: { docId: 'doc-in-journeys', section: 's2', quote: 'The survey reminder goes only to leads with an incomplete survey.' }, b: { docId: 'doc-in-workshop', section: 's1', quote: 'the survey reminder should go to all leads' } } }),
+      q('q3', 'Journeys & scenarios', 'Which of the 7 journeys should the first version cover?', 'Sets the scope of Version 1.', true,
+        [op('yp', 'Young professional'), op('le', 'Life event'), op('senior', 'Senior customer'), op('dormant', 'Dormant revival')], { type: 'multi', panel: 'journeys', answer: 'yp|le', reply: 'Got it — Version 1 covers the journeys you picked.' }),
+      q('q4', 'Consent & contact rules', 'Which field holds consent for each channel, and what happens when it is missing or withdrawn?', 'No message without consent on that channel.', true,
+        [op('block', 'consent_active per channel; block that channel', 'Per channel; missing blocks the channel'), op('review', 'Send to a review queue', 'Review queue')], { type: 'choice', panel: 'consent', answer: 'block', reply: 'Got it — consent is checked per channel and a missing consent blocks that channel.' }),
+      q('q5', 'Consent & contact rules', 'Check the do-not-contact list before every message?', 'Do-not-contact is a pilot test area.', true,
+        [op('every', 'Before every message (recommended)', 'Before every message'), op('daily', 'Once a day', 'Daily')], { type: 'choice', panel: 'dnc', answer: 'every', reply: 'Got it — the do-not-contact list is checked before every message.' }),
+      q('q6', 'Consent & contact rules', 'Which hours may we contact leads, and how many follow-ups before we stop?', 'The contact window becomes a safety rule.', true,
+        [op('9-21', '09:00–21:00 IST, at most 3 follow-ups', '09:00–21:00 IST (proposed), 3 follow-ups'), op('10-20', '10:00–20:00 IST, at most 3 follow-ups', '10:00–20:00 IST (proposed), 3 follow-ups')], { type: 'choice', panel: 'window', answer: '9-21', reply: 'Got it — contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.' }),
+      q('q7', 'Priority score', 'Your BRD hands leads to sales at a priority score of 80. Keep 80?', 'The threshold decides who reaches sales.', true,
+        [op('80', 'Keep 80', 'Handoff at 80'), op('70', 'Use 70', 'Handoff at 70')], { type: 'choice', panel: 'score', answer: '80', reply: 'Got it — handoff stays at a priority score of 80 (rule-based).' }),
+      q('q8', 'Handoff', 'Which fields must sales receive?', 'Sales acts on this record.', true,
+        [op('std', 'lead_id, name, phone_e164, email, journey, score, survey answers, consent per channel', '8 fields'), op('edit', 'Edit fields later', 'Fields to confirm')], { type: 'choice', panel: 'fields', answer: 'std', reply: 'Got it — sales receives those 8 fields.' }),
+      q('q9', 'Data sources', 'How should we spot the same person?', 'Duplicates mean double messages.', true,
+        [op('phone', 'phone_e164 or email', 'phone_e164 or email'), op('email', 'Email only', 'Email')], { type: 'choice', panel: 'identity', answer: 'phone', reply: 'Got it — the same person is matched by phone_e164 or email.' }),
+      q('q10', 'Channels & messages', 'Which languages and channels have approved wording?', 'Each channel needs approved messages. WhatsApp uses template messages only.', false,
+        [op('en', 'English: Email, SMS, WhatsApp templates'), op('hi', 'Hindi: Email, SMS'), op('none', 'None yet, use placeholders (not approved)')], { type: 'multi', panel: 'templates', answer: 'en|hi', reply: 'Got it — I\'ll use approved wording where it exists and mark the rest "Not approved".' }),
+      q('q11', 'Success measures', 'Which measures should this system report, and what is the pilot baseline?', 'The pilot compares results with a baseline.', false,
+        [op('survey', 'Survey completion'), op('time', 'Time to sales'), op('unsub', 'Unsubscribe rate')], { type: 'multi', panel: 'measures', answer: 'survey|time', reply: 'Got it — I\'ll report those measures.' })
+    ],
+    panel: [
+      { id: 'market', title: 'Market & language', items: [
+        { id: 'market', label: 'Market', value: 'India · Pilot (sample data)', source: 'file', doc: 'doc-in-brd', conf: 'high' },
+        { id: 'language', label: 'Languages', value: 'English, Hindi (Tamil later)', source: 'file', doc: 'doc-in-journeys', conf: 'high' },
+        { id: 'goal', label: 'Goal measured by', value: null, q: 'q1' }
+      ] },
+      { id: 'journeys', title: 'Journeys & segments', items: [{ id: 'journeys', label: 'Version 1 covers', value: null, q: 'q3' }, { id: 'reminder', label: 'Survey reminder', value: null, q: 'q2' }] },
+      { id: 'sources', title: 'Lead sources', items: [{ id: 'web', label: 'Sources', value: 'Web / campaign lead forms', source: 'file', doc: 'doc-in-brd', conf: 'high' }, { id: 'identity', label: 'Same person', value: null, q: 'q9' }] },
+      { id: 'consent', title: 'Consent & contact rules', items: [{ id: 'consent', label: 'Consent', value: null, q: 'q4' }, { id: 'dnc', label: 'Do-not-contact', value: null, q: 'q5' }, { id: 'window', label: 'Contact window', value: null, q: 'q6' }] },
+      { id: 'channels', title: 'Channels & messages', items: [{ id: 'channels', label: 'Channels', value: 'Email, SMS, WhatsApp template messages', source: 'file', doc: 'doc-in-consent', conf: 'high' }, { id: 'templates', label: 'Approved wording', value: null, q: 'q10' }] },
+      { id: 'priority', title: 'Priority score', items: [{ id: 'score', label: 'Handoff threshold', value: null, q: 'q7' }] },
+      { id: 'handoff', title: 'Handoff', items: [{ id: 'fields', label: 'Fields', value: null, q: 'q8' }] },
+      { id: 'measures', title: 'Success measures', items: [{ id: 'measures', label: 'Report', value: null, q: 'q11' }] }
+    ],
+    package: JP.package.map(function (d) {
+      var c = { id: d.id, kind: d.kind, title: d.title, icon: d.icon, approverRole: d.approverRole, purpose: d.purpose, builtFrom: ['Your files', 'Your answers'] };
+      if (d.kind === 'context-summary') c.sections = [{ title: 'Summary', paras: ['Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.'] }, { title: 'Key facts', bullets: ['Consent per channel; do-not-contact checked before every message.', 'Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.', 'Handoff to sales at a priority score of 80 (rule-based).'] }];
+      else if (d.kind === 'journey-map') c.sections = [{ title: 'Lead flow', flow: true, rules: {} }];
+      else if (d.kind === 'requirements-draft') c.sections = [{ title: 'Requirements', table: { columns: ['ID', 'Requirement'], rows: [['REQ-01', 'Capture and de-duplicate leads (phone_e164 or email)'], ['REQ-02', 'Respect per-channel consent, opt-out and do-not-contact'], ['REQ-03', 'Segment by journey'], ['REQ-04', 'Contact window 09:00–21:00 IST (proposed) and at most 3 follow-ups'], ['REQ-05', 'Priority handoff to sales at a score of 80'], ['REQ-06', 'Messages in the lead\'s preferred language (English or Hindi)']] } }];
+      else if (d.kind === 'mapping-draft') c.sections = [{ title: 'Mapped so far', table: { columns: ['Source field', 'Target', 'Status'], rows: [['phone_e164', 'Lead.phone', 'Suggested'], ['consent_active', 'Consent.channel', 'Suggested'], ['channel_pref', 'Lead.preferred_channel', 'Suggested']] } }];
+      else if (d.kind === 'assumptions') c.sections = [{ title: 'Assumptions', bullets: ['Contact window 09:00–21:00 IST is proposed until Compliance confirms.', 'Wording without approval is marked "Not approved".'] }];
+      else c.sections = d.sections;
+      return c;
+    })
+  };
+
+  AIAE.defineContent('jp-newsletter', 'context', JP);
+  AIAE.defineContent('in-common', 'context', IN);
+
+  /* ================================================================ helpers */
+  var H = AIAE.contextKit = {};
+  function L() { return AIAE.lifecycle; }
+  function metrics(sys) { return (sys && sys.metrics) || {}; }
+  H.files = function (sys, content) {
+    var n = metrics(sys).files || content.files.length;
+    return (content.files || []).slice(0, n);
+  };
+  H.questions = function (sys, content) {
+    var n = metrics(sys).questions || content.questions.length;
+    return (content.questions || []).slice(0, Math.min(n, content.questions.length));
+  };
+  H.sourceFromDoc = function (docId, itemId, addedIn, facts) {
+    var d = AIAE.document(docId) || { name: docId, kind: 'doc', bytes: 0 };
+    return { id: 'src-' + docId, docId: docId, itemId: itemId || null, name: d.name, kind: d.kind, bytes: d.bytes, status: 'queued', factsFound: facts || 0, addedIn: addedIn || 'wizard' };
+  };
+  H.findSource = function (sys, id) { return ((sys.context && sys.context.sources) || []).filter(function (s) { return s.id === id; })[0] || null; };
+  H.factsFor = function (content, docId) { var f = (content.files || []).filter(function (x) { return x.docId === docId; })[0]; return f ? f.facts : 3; };
+  H.answered = function (sys) { return ((sys.context && sys.context.questions) || []).filter(function (x) { return x.status === 'answered'; }).length; };
+  H.resolved = function (sys) { return ((sys.context && sys.context.questions) || []).filter(function (x) { return x.status === 'answered' || x.status === 'skipped'; }).length; };
+  H.syncMilestones = function (sys) {
+    var qs = (sys.context && sys.context.questions) || [];
+    if (qs.length && sys.context.conversation) L().setMilestone(sys, 'context', 'questionsResolved', H.resolved(sys) / qs.length);
+    var pkg = (sys.context && sys.context.package) || [];
+    if (pkg.length) L().setMilestone(sys, 'context', 'documentsChecked', pkg.filter(function (d) { return d.reviewed; }).length / pkg.length);
+  };
+  H.optionLabel = function (qdef, value) {
+    var vals = String(value || '').split('|');
+    return vals.map(function (v) { var o = (qdef.options || []).filter(function (x) { return x.value === v; })[0]; return o ? o.panel : v; }).join(', ');
+  };
+  H.answer = function (sys, content, qid, value, t) {
+    var qdef = content.questions.filter(function (x) { return x.id === qid; })[0];
+    var rec = (sys.context.questions || []).filter(function (x) { return x.id === qid; })[0];
+    if (!qdef || !rec) return null;
+    rec.status = 'answered';
+    rec.answer = value;
+    rec.answerLabel = H.optionLabel(qdef, value);
+    rec.at = t || Date.now();
+    H.syncMilestones(sys);
+    return rec;
+  };
+  H.artifactHref = function (sys, id) { return AIAE.nav ? AIAE.nav.href('context', { sys: sys.id, view: 'documents', doc: id }) : null; };
+  H.upsertPackage = function (sys, content, status, t, reviewed) {
+    sys.context.package = content.package.map(function (d) {
+      var prev = (sys.context.package || []).filter(function (x) { return x.id === d.id; })[0] || {};
+      return { id: d.id, kind: d.kind, name: d.title, purpose: d.purpose, status: status, version: prev.version || 1, reviewed: reviewed === undefined ? !!prev.reviewed : reviewed, diff: prev.diff || null };
+    });
+    content.package.forEach(function (d) {
+      L().upsertArtifact(sys, { id: d.id, kind: d.kind, title: d.title, stage: 'context', version: 1, status: status === 'drafting' ? 'drafting' : 'draft', href: H.artifactHref(sys, d.id), builtFrom: d.builtFrom.slice(), at: t });
+    });
+  };
+  H.ensureSession = function (sys, t) {
+    var s = L().startSession(sys, { id: 'ses-context-questions', title: 'Context questions', stage: 'context', view: 'questions', at: t });
+    sys.context.sessionId = s.id;
+    return s;
+  };
+  H.updateSessionCount = function (sys) {
+    var n = H.answered(sys);
+    var total = (sys.context.questions || []).length;
+    var s = L().updateSession(sys, 'ses-context-questions', { messageCount: 1 + n * 3, title: 'Context questions — ' + n + ' of ' + total + ' answered' });
+    if (s && n === total) s.title = 'Context questions — ' + total + ' answered';
+  };
+  H.markReady = function (sys, content, t) {
+    var c = sys.context;
+    c.sources.forEach(function (s) { s.status = 'read'; if (!s.factsFound) s.factsFound = H.factsFor(content, s.docId); });
+    (content.readyCovered || []).forEach(function (id) {
+      if (c.stillNeed[id] && c.stillNeed[id] !== 'open') return;
+      c.stillNeed[id] = 'covered';
+      var item = content.stillNeed.filter(function (x) { return x.id === id; })[0];
+      if (item && item.docId && !H.findSource(sys, 'src-' + item.docId)) {
+        var src = H.sourceFromDoc(item.docId, id, 'extra', 1);
+        src.status = 'read';
+        c.sources.push(src);
+      }
+    });
+    L().setMilestone(sys, 'context', 'requiredCovered', 1);
+    L().setMilestone(sys, 'context', 'analysisDone', 1);
+  };
+
+  /* ================================================================ stage slice */
+  AIAE.defineStageInit('context', function (sys, content) {
+    var c = { sources: [], described: [], stillNeed: {}, stillNeedText: {}, facts: {}, conversation: false, sessionId: null, questions: [], package: [], revising: null };
+    if (!content || !content.files) return c;
+    var intake = sys.intake;
+    if (intake && Array.isArray(intake.docs)) {
+      intake.docs.forEach(function (d) {
+        if (d.described) { c.described.push({ itemId: d.itemId, label: d.label, text: d.described }); return; }
+        if (d.docId) c.sources.push(H.sourceFromDoc(d.docId, d.itemId, 'wizard', H.factsFor(content, d.docId)));
+        else c.sources.push({ id: 'src-' + d.itemId + '-' + String(d.name).replace(/[^a-z0-9]+/gi, '-').toLowerCase(), docId: null, itemId: d.itemId, name: d.name, kind: 'upload', bytes: d.bytes || 0, status: 'queued', factsFound: d.text ? Math.max(1, Math.min(9, Math.round(String(d.text).length / 400))) : 2, addedIn: 'wizard', text: d.text ? String(d.text).slice(0, 20000) : null, unreadable: !!d.unreadable });
+      });
+    } else {
+      H.files(sys, content).forEach(function (f) { c.sources.push(H.sourceFromDoc(f.docId, f.itemId, 'wizard', f.facts)); });
+    }
+    (content.stillNeed || []).forEach(function (s) { c.stillNeed[s.id] = 'open'; });
+    c.questions = H.questions(sys, content).map(function (x) { return { id: x.id, status: 'pending', answer: null, answerLabel: null }; });
+    return c;
+  });
+
+  /* ================================================================ checkpoint hooks (idempotent) */
+  AIAE.onCheckpoint('setup.created', function (sys) {
+    if (!sys.context) return;
+    sys.context.sources.forEach(function (s) { s.status = 'queued'; });
+  });
+  AIAE.onCheckpoint('context.analysing', function (sys) {
+    sys.context.sources.forEach(function (s, i) { s.status = i === 0 ? 'read' : (i === 1 ? 'reading' : 'queued'); });
+  });
+  AIAE.onCheckpoint('context.ready', function (sys, content, market, t) { H.markReady(sys, content, t); });
+  AIAE.onCheckpoint('context.questions', function (sys, content, market, t) {
+    sys.context.conversation = true;
+    H.ensureSession(sys, t);
+    var qs = H.questions(sys, content);
+    if (qs[0]) H.answer(sys, content, qs[0].id, qs[0].answer, t);
+    if (qs[1]) H.answer(sys, content, qs[1].id, qs[1].answer, t);
+    H.updateSessionCount(sys);
+  });
+  AIAE.onCheckpoint('context.answered', function (sys, content, market, t) {
+    sys.context.conversation = true;
+    H.ensureSession(sys, t);
+    H.questions(sys, content).forEach(function (x) { H.answer(sys, content, x.id, x.answer, t); });
+    H.updateSessionCount(sys);
+  });
+  AIAE.onCheckpoint('context.documents', function (sys, content, market, t) {
+    H.upsertPackage(sys, content, 'draft', t, true);
+    L().endSession(sys, 'ses-context-questions', 'Created context package v1', content.package.map(function (d) { return d.id; }));
+    var s = L().updateSession(sys, 'ses-context-questions', { endedAt: t });
+    if (s) s.endedAt = t;
+    H.syncMilestones(sys);
+  });
+  AIAE.onCheckpoint('context.approved', function (sys) {
+    (sys.context.package || []).forEach(function (d) { d.status = 'reviewed'; d.reviewed = true; });
+  });
+
+  /* ================================================================ jobs */
+  AIAE.defineJob('context.analysis', {
+    agent: 'understanding', title: 'Reading your documents',
+    steps: function (sys, content) {
+      var srcs = (sys.context && sys.context.sources) || [];
+      var steps = [{ id: 'check', label: 'Checking ' + srcs.length + ' files: type, size and permission', ms: 900, detail: 'Macros are not run; restricted data is removed' }];
+      srcs.forEach(function (s) {
+        var f = (content.files || []).filter(function (x) { return x.docId === s.docId; })[0];
+        steps.push({ id: 'read:' + s.id, label: 'Reading ' + s.name + ' — ' + (s.unreadable ? 'couldn\'t read' : s.factsFound + ' facts'), ms: 1100, detail: f ? f.steps : 'Reading text' });
+      });
+      steps.push({ id: 'cite', label: 'Linking every fact to its source passage', ms: 900, detail: '' });
+      steps.push({ id: 'coverage', label: 'Checking coverage against the lead nurturing checklist', ms: 900, detail: '' });
+      steps.push({ id: 'conflicts', label: 'Comparing sources — ' + (metrics(sys).conflicts || 1) + ' conflict found', ms: 800, detail: '' });
+      steps.push({ id: 'needs', label: 'Listing what I still need from you', ms: 700, detail: '' });
+      return steps;
+    },
+    onStep: function (sys, step, i) {
+      var srcs = sys.context.sources;
+      if (step.id.indexOf('read:') === 0) {
+        var s = H.findSource(sys, step.id.slice(5));
+        if (s) s.status = s.unreadable ? 'unreadable' : 'read';
+        var next = srcs.filter(function (x) { return x.status === 'queued'; })[0];
+        if (next) next.status = 'reading';
+      } else if (step.id === 'check' && srcs[0]) srcs[0].status = 'reading';
+    },
+    complete: function (sys, content) {
+      sys.context.sources.forEach(function (s) { s.status = s.unreadable ? 'unreadable' : 'read'; });
+      L().setMilestone(sys, 'context', 'requiredCovered', 1);
+      L().setMilestone(sys, 'context', 'analysisDone', 1);
+      if (!sys.checkpoint || AIAE.CHECKPOINTS.indexOf(sys.checkpoint) < AIAE.CHECKPOINTS.indexOf('context.ready')) sys.checkpoint = 'context.ready';
+    }
+  });
+  AIAE.defineJob('context.package', {
+    agent: 'discovery', title: 'Drafting the context package',
+    steps: function (sys, content) {
+      return content.package.map(function (d) { return { id: d.id, label: 'Drafting the ' + d.title.toLowerCase() + '…', ms: 900, detail: d.purpose }; });
+    },
+    onStep: function (sys, step, i, content) {
+      var d = content.package.filter(function (x) { return x.id === step.id; })[0];
+      if (!d) return;
+      L().upsertArtifact(sys, { id: d.id, kind: d.kind, title: d.title, stage: 'context', version: 1, status: 'draft', href: H.artifactHref(sys, d.id), builtFrom: d.builtFrom.slice() });
+    },
+    complete: function (sys, content) {
+      H.upsertPackage(sys, content, 'draft', Date.now(), false);
+      L().endSession(sys, 'ses-context-questions', 'Created context package v1', content.package.map(function (d) { return d.id; }));
+      sys.checkpoint = 'context.documents';
+      H.syncMilestones(sys);
+    }
+  });
+  AIAE.defineJob('context.revise', {
+    agent: 'discovery', title: 'Updating the context package',
+    steps: function (sys) {
+      var r = sys.context && sys.context.revising;
+      var name = r ? ((sys.context.package || []).filter(function (d) { return d.id === r.docId; })[0] || {}).name : null;
+      return [
+        { id: 'read', label: 'Reading your change request', ms: 800 },
+        { id: 'edit', label: name ? 'Updating the ' + name.toLowerCase() : 'Updating the context package', ms: 1300 },
+        { id: 'cite', label: 'Re-checking citations', ms: 800 }
+      ];
+    },
+    complete: function (sys) {
+      var c = sys.context;
+      var r = c.revising;
+      var targets = r ? [r.docId] : (c.package || []).map(function (d) { return d.id; }).slice(0, 1);
+      targets.forEach(function (id) {
+        var d = (c.package || []).filter(function (x) { return x.id === id; })[0];
+        if (!d) return;
+        d.version = (d.version || 1) + 1;
+        d.status = 'updated';
+        d.reviewed = false;
+        d.diff = 'Updated from your request: "' + String((r && r.note) || 'requested changes').slice(0, 140) + '"';
+        L().upsertArtifact(sys, { id: d.id, version: d.version, status: 'draft' });
+      });
+      c.revising = null;
+      H.syncMilestones(sys);
+    }
+  });
+
+  /* ================================================================ view resolver & next step */
+  AIAE.defineStageView('context', function (sys) {
+    if (!sys || !sys.context) return null;
+    var c = sys.context;
+    if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'documents';
+    if (c.conversation) return 'questions';
+    return 'analysis';
+  });
+  /* model.js (which defines AIAE.defineNextStep) loads after the data files: register as soon as it appears. */
+  function whenNextStep(cb) {
+    if (typeof AIAE.defineNextStep === 'function') { cb(); return; }
+    var d = Object.getOwnPropertyDescriptor(AIAE, 'defineNextStep');
+    var prevSet = d && d.set;
+    Object.defineProperty(AIAE, 'defineNextStep', {
+      configurable: true, enumerable: true,
+      get: function () { return d && d.get ? d.get() : undefined; },
+      set: function (v) {
+        if (prevSet) prevSet(v);
+        Object.defineProperty(AIAE, 'defineNextStep', { value: v, writable: true, configurable: true, enumerable: true });
+        cb();
+      }
+    });
+  }
+  whenNextStep(function () { AIAE.defineNextStep('context', nextStep); });
+  function nextStep(sys) {
+    var c = sys.context;
+    if (!c) return null;
+    var running = sys.jobs && sys.jobs['context.analysis'] && sys.jobs['context.analysis'].status === 'running';
+    if (running) return { label: 'AIAE is reading your documents', view: 'analysis', kind: 'wait' };
+    if (!c.conversation) return { label: 'Check what AIAE understood', view: 'analysis' };
+    if (!(c.package || []).length) {
+      var left = (c.questions || []).filter(function (x) { return x.status === 'pending'; }).length;
+      if (left) return { label: 'Answer AIAE\'s questions (' + left + ')', view: 'questions' };
+      return { label: 'See what AIAE drafted', view: 'questions' };
+    }
+    return null;
+  }
+})();

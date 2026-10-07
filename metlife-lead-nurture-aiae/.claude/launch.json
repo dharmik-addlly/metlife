@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "aiae-v3-india",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8794", "--directory", "D:/iCloudDrive/Desktop/For Addlly/Projects/addlly_Stage/projects/metlife/aiae_prototype_v3_india"],
+      "port": 8794
+    }
+  ]
+}

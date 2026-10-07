@@ -1,0 +1,36 @@
+/* AIAE Lead Nurturing — script loader. The only <script> tag in each page.
+ * Injects the ordered manifest with async=false so scripts run in order and work from file://.
+ * Do not edit without updating docs/CONTRACT.md §1. */
+(function () {
+  'use strict';
+  var self = document.currentScript;
+  var base = self.src.replace(/load\.js(\?.*)?$/, '');
+  var page = (document.body && document.body.getAttribute('data-page')) || 'index';
+  var files = [
+    'core.js', 'a11y.js', 'widgets/icons.js',
+    'data/markets.js', 'data/people.js', 'data/workspaces.js', 'data/agents.js', 'data/glossary.js',
+    'data/coach.js', 'data/templates.js', 'data/documents.js', 'data/systems.js',
+    'data/context.js', 'data/requirements.js', 'data/data-design.js', 'data/design.js',
+    'data/prototype-screens.js', 'data/plan.js', 'data/build.js', 'data/test.js',
+    'data/uat.js', 'data/golive.js', 'data/ops.js', 'data/changes.js', 'data/india.js',
+    'data/assistant.js', 'data/tour-steps.js',
+    'model.js', 'jobs.js', 'components.js', 'chat.js',
+    'widgets/charts.js', 'widgets/diagram.js', 'widgets/doc-viewer.js', 'widgets/flow-lanes.js',
+    'widgets/mapping-canvas.js', 'widgets/erd.js', 'widgets/architecture.js',
+    'widgets/prototype-player.js', 'widgets/diff-viewer.js',
+    'shell.js', 'tour.js'
+  ];
+  var PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'context',
+    'requirements', 'data', 'design', 'plan', 'build', 'test', 'uat', 'go-live', 'operations', 'change', 'prototype'];
+  if (PAGE_KEYS.indexOf(page) !== -1) files.push('pages/' + page + '.js');
+  files.push('boot.js');
+  window.AIAE_LOAD = { base: base, page: page, files: files, loaded: [], failed: [] };
+  files.forEach(function (f) {
+    var s = document.createElement('script');
+    s.src = base + f;
+    s.async = false;
+    s.onload = function () { window.AIAE_LOAD.loaded.push(f); };
+    s.onerror = function () { window.AIAE_LOAD.failed.push(f); console.error('AIAE: failed to load ' + f); };
+    document.body.appendChild(s);
+  });
+})();
