@@ -21,6 +21,15 @@
   function pname(id) { var p = id ? AIAE.person(id) : null; return p ? p.name : 'the approver'; }
   function liveV(sys) { return (sys.revision && (sys.revision.live || sys.revision.working)) || 1; }
   function inUse(sys) { return sys.status === 'in-use'; }
+  function lastRefresh(sys) {
+    var at = sys.monitor && sys.monitor.lastRefreshAt;
+    if (!at) return 'just now';
+    var sec = Math.max(0, Math.round((Date.now() - at) / 1000));
+    if (sec < 10) return 'just now';
+    if (sec < 60) return sec + 's ago';
+    var min = Math.round(sec / 60);
+    return min + 'm ago';
+  }
   function dayLabels(n) {
     var out = [], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     for (var i = n - 1; i >= 0; i--) { var d = new Date(Date.now() - i * 86400e3); out.push(d.getDate() + ' ' + MON[d.getMonth()]); }
@@ -33,7 +42,7 @@
     var sys = ctx.sys;
     return h`<div class="p-operations-bar">
       <div class="p-operations-bar__left">${ui().icon('git-commit', { size: 16 })}<span><strong>Version ${liveV(sys)}</strong> · running since ${U.fmtDate(sys.liveAt || sys.updatedAt, sys.market)}</span>${ui().tag({ label: chip(sys), icon: 'activity', tone: 'success' })}</div>
-      <div class="p-operations-bar__right"><span class="u-subtle">Times in ${tz(sys)} · Last updated 45s ago</span>${ui().segmented({ name: 'range', label: 'Time range', size: 'sm', active: range(ctx), action: 'ops-range', items: [{ key: '24h', label: '24h' }, { key: '7d', label: '7d' }, { key: '30d', label: '30d' }] })}</div>
+      <div class="p-operations-bar__right"><span class="u-subtle">Times in ${tz(sys)} · Updated ${lastRefresh(sys)}</span>${ui().button({ label: 'Refresh', variant: 'tertiary', size: 'sm', icon: 'refresh', action: 'ops-refresh' })}${ui().button({ label: 'Incidents', variant: 'tertiary', size: 'sm', icon: 'alert-triangle', action: 'ops-open-incidents' })}${ui().button({ label: 'Report', variant: 'tertiary', size: 'sm', icon: 'download', action: 'ops-download-report' })}${ui().segmented({ name: 'range', label: 'Time range', size: 'sm', active: range(ctx), action: 'ops-range', items: [{ key: '24h', label: '24h' }, { key: '7d', label: '7d' }, { key: '30d', label: '30d' }] })}</div>
     </div>`;
   }
   function changeBanner(ctx) {
@@ -134,7 +143,7 @@
       <section class="p-operations-status">
         <div class="p-operations-status__cell">${ui().statusChip('healthy')}<span class="p-operations-status__big">Healthy</span><span class="u-subtle">All guardrails on</span></div>
         <div class="p-operations-status__cell">${charts().ring(c.uptime[r], { size: 64, valueLabel: c.uptime[r] + '%', tone: 'success', label: 'Uptime' })}<span class="u-subtle">Uptime · ${M().RANGE[r].label}</span></div>
-        <div class="p-operations-status__cell"><span class="p-operations-status__big">${c.incidents}</span><span class="u-subtle">Open incidents</span></div>
+        <div class="p-operations-status__cell"><span class="p-operations-status__big">${c.incidents}</span><span class="u-subtle">Open incidents</span>${ui().linkButton({ label: 'View incident history', action: 'ops-open-incidents' })}</div>
       </section>
       ${pipeline(ctx)}
       <section class="p-operations-card">${p95Chart(ctx)}</section>
@@ -142,7 +151,7 @@
         <section class="p-operations-card">${charts().bars({ title: 'Delivery failures per ' + (r === '24h' ? 'hour (' + tz(sys) + ')' : 'day'), items: bars, orientation: 'vertical', band: r === '24h' ? { from: f.peakAt, to: f.peakAt + 1, label: f.peakLabel } : undefined, height: 150, labelEvery: r === '24h' ? 4 : (r === '7d' ? 1 : 5) })}</section>
         <section class="p-operations-card"><div class="p-operations-card__head"><h2>Guardrails</h2></div>
           <ul class="p-operations-guards">${(c.guardrailStats || []).map(function (g) {
-            return h`<li>${ui().icon('check-circle', { size: 16 })}<div><span class="p-operations-guards__label">${g.label}</span><span class="p-operations-guards__val">${M().fillScale(g.value, g.scale, r)} ${g.valueNote || ''}</span><span class="u-subtle">${M().fillScale(g.detail, g.scale, r)}</span></div></li>`;
+            return h`<li><button type="button" class="p-operations-guard" data-action="ops-guard" data-guard="${g.id}">${ui().icon('check-circle', { size: 16 })}<span><span class="p-operations-guards__label">${g.label}</span><span class="p-operations-guards__val">${M().fillScale(g.value, g.scale, r)} ${g.valueNote || ''}</span><span class="u-subtle">${M().fillScale(g.detail, g.scale, r)}</span></span></button></li>`;
           })}</ul></section>
       </div>
       <section class="p-operations-card"><div class="p-operations-card__head"><h2>Findings</h2></div>${recRows(ctx, findings)}</section>
@@ -152,7 +161,7 @@
   /* ---------------------------------------------------------------- campaigns (S40) */
   function campaigns(ctx) {
     var c = C(ctx), r = range(ctx), fl = c.filters || {}, p = ctx.params;
-    var filters = { journey: p.journey, source: p.source };
+    var filters = { journey: p.journey, source: p.source, channel: p.channel };
     var st = M().funnel(ctx.sys, c, r, filters);
     var bd = c.breakdowns || {};
     var jBars = (fl.journeys || []).map(function (j) { return { label: j.label, value: M().funnel(ctx.sys, c, r, { journey: j.value, source: p.source })[bd.journeyStage || 0].value }; });
@@ -162,7 +171,7 @@
     };
     var deltas = st.map(function (s) { var d = s.prev ? Math.round((s.value - s.prev) / s.prev * 100) : null; return h`<li><span>${s.label}</span><strong data-tone="${d === null ? '' : d >= 0 ? 'up' : 'down'}">${d === null ? '—' : (d >= 0 ? '+' : '−') + Math.abs(d) + '%'}</strong></li>`; });
     return h`<div class="p-operations-stack">${contextBar(ctx)}${changeBanner(ctx)}
-      <div class="p-operations-filters">${sel('journey', 'Journey', fl.journeys || [], 'All journeys')}${ui().select({ name: 'channel', label: 'Channel', value: 'email', action: 'ops-noop', options: (fl.channels || []).map(function (x) { return { value: x.value, label: x.label + (x.tier === 'future' ? ' (future)' : ''), disabled: x.tier === 'future' }; }) })}${sel('source', 'Source', fl.sources || [], 'All sources')}</div>
+      <div class="p-operations-filters">${sel('journey', 'Journey', fl.journeys || [], 'All journeys')}${sel('channel', 'Channel', fl.channels || [], 'All channels')}${sel('source', 'Source', fl.sources || [], 'All sources')}</div>
       <div class="p-operations-grid">
         <section class="p-operations-card">${funnelChart(ctx, 'campaign-funnel', filters)}</section>
         <section class="p-operations-card"><div class="p-operations-card__head"><h2>Change vs ${M().RANGE[r].prevLabel}</h2></div><ul class="p-operations-deltas">${deltas}</ul></section>
@@ -242,6 +251,58 @@
     sheet.then(function () { sheet = null; if (openRec === id) { openRec = null; AIAE.nav.setView(null, { rec: null }); } });
   }
 
+  /* ---------------------------------------------------------------- operational actions */
+  function reportText(ctx) {
+    var c = C(ctx), r = range(ctx), f = M().funnel(ctx.sys, c, r), last = f[f.length - 1] || { label: 'Final stage', value: 0 };
+    var lines = ['AIAE Lead Nurturing · Monitoring report', ctx.sys.name, 'Version ' + liveV(ctx.sys) + ' · ' + M().RANGE[r].label + ' · times in ' + tz(ctx.sys), 'Generated ' + U.fmtDate(Date.now(), ctx.sys.market), ''];
+    (c.kpis || []).forEach(function (k) { lines.push(k.label + ': ' + k.values[r] + (k.unit && k.unit !== 'count' ? ' ' + k.unit : '') + (k.deltas && k.deltas[r] ? ' · ' + k.deltas[r] : '')); });
+    lines.push('', 'Funnel:');
+    f.forEach(function (s) { lines.push(s.label + ': ' + M().fmtN(s.value)); });
+    lines.push('', 'Outcome: ' + M().fmtN(last.value) + ' ' + last.label + '.', 'Suggestions waiting: ' + M().pendingCount(ctx.sys, c) + '.', 'Open incidents: ' + (c.incidents || 0) + '.');
+    return lines.join('\r\n');
+  }
+  function downloadReport(ctx) {
+    try {
+      var blob = new Blob([reportText(ctx)], { type: 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = 'Monitoring_report_' + ctx.sys.id + '_Version' + liveV(ctx.sys) + '.txt';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      ui().toast({ tone: 'success', text: 'Monitoring report downloaded.' });
+    } catch (e) { ui().toast({ tone: 'error', text: 'The report could not be downloaded in this browser.' }); }
+  }
+  function incidentRows(ctx) {
+    var c = C(ctx), rows = c.incidentLog || [];
+    if (rows.length) return rows;
+    return c.incidents ? [{ id: 'INC-01', status: 'Open', title: 'Delivery delay above watch threshold', detail: 'AIAE is watching the provider delay and will suggest a change if it repeats.', at: Date.now() - 18 * 60e3 }]
+      : [{ id: 'INC-OK', status: 'Closed', title: 'No open incidents', detail: 'Guardrails and delivery checks are normal in this range.', at: Date.now() - 45 * 60e3 }];
+  }
+  function openIncidents(ctx) {
+    var rows = incidentRows(ctx);
+    ui().sheet.open({ title: 'Incident history', description: ctx.sys.name + ' · Version ' + liveV(ctx.sys), width: 560, body: h`<div class="p-operations-drawer"><p class="p-operations-muted">AIAE keeps incident records with the monitoring evidence. Nothing changes in the system from this view.</p><ul class="p-operations-events">${rows.map(function (x) { return h`<li><span>${ui().statusChip({ label: x.status, tone: x.status === 'Open' ? 'warning' : 'success' })}</span><div><strong>${x.id} · ${x.title}</strong><p>${x.detail}</p><span class="u-subtle">${U.fmtDate(x.at, ctx.sys.market)}</span></div></li>`; })}</ul></div>` });
+  }
+  function openGuard(ctx, id) {
+    var c = C(ctx), r = range(ctx), g = (c.guardrailStats || []).filter(function (x) { return x.id === id; })[0];
+    if (!g) return;
+    ui().sheet.open({ title: g.label, description: 'Guardrail evidence · ' + M().RANGE[r].label, width: 520, body: h`<div class="p-operations-drawer">${ui().dl([{ label: 'Result', value: M().fillScale(g.value, g.scale, r) + ' ' + (g.valueNote || '') }, { label: 'Status', value: g.ok === false ? 'Needs attention' : 'Passing' }, { label: 'Version', value: 'Version ' + liveV(ctx.sys) }])}<p>${M().fillScale(g.detail, g.scale, r)}</p><p class="p-operations-muted">This check is included in every release comparison and in the monitoring report.</p></div>` });
+  }
+  function requestChange(ctx) {
+    var open = CK().openChange(ctx.sys);
+    if (open) { ctx.nav.go('change', { sys: ctx.sys.id, change: open.id, view: CK().viewFor(open) }); return; }
+    ui().modal.open({
+      title: 'Request a change', description: 'AIAE will scope the update while Version ' + liveV(ctx.sys) + ' keeps running.',
+      body: h`<div class="c-form-stack">${ui().textarea({ name: 'summary', label: 'What should change?', rows: 4, placeholder: 'For example: add WhatsApp reminders for dormant leads' })}</div>`,
+      primary: { label: 'Start change', icon: 'git-branch' }, secondary: 'Cancel'
+    }).then(function (v) {
+      if (v !== 'primary') return;
+      var d = ui().modal.lastData || {}, text = String(d.summary || '').trim(), sid = ctx.sys.id, chg = null;
+      if (!text) { ui().toast({ tone: 'warning', text: 'Describe the update in one or two sentences.' }); return; }
+      ctx.store.commit('Start manual change', function (st) { chg = CK().startManualChange(st.systems[sid], text, Date.now(), ctx.user.id); });
+      if (chg) ctx.nav.go('change', { sys: sid, change: chg.id, view: 'scope' });
+    });
+  }
+
   /* ---------------------------------------------------------------- page */
   function title(ctx) { if (!ctx.sys) return 'Monitoring'; return { overview: 'Monitoring', health: 'System health', campaigns: 'Campaign performance' }[ctx.view] || 'Monitoring'; }
   function subtitle(ctx) {
@@ -252,10 +313,11 @@
     if (!ctx.sys || !inUse(ctx.sys) || ctx.sim) return null;
     var c = C(ctx), s = c.suggestions || [];
     var tech = s.filter(function (x) { return x.kind === 'technical'; })[0], biz = s.filter(function (x) { return x.kind === 'business'; })[0];
-    if (ctx.view === 'health' && tech) return ui().button({ label: 'Review suggested fix', variant: 'primary', action: 'ops-open-rec', data: { rec: tech.id } });
-    if (ctx.view === 'campaigns' && biz) return ui().button({ label: 'Review suggestion', variant: 'primary', action: 'ops-open-rec', data: { rec: biz.id } });
-    if (ctx.view === 'overview' && s.length) return ui().button({ label: 'Review ' + s.length + ' suggestion' + (s.length > 1 ? 's' : ''), variant: 'primary', action: 'ops-open-rec', data: { rec: s[0].id } });
-    return null;
+    var review = '';
+    if (ctx.view === 'health' && tech) review = ui().button({ label: 'Review suggested fix', variant: 'primary', action: 'ops-open-rec', data: { rec: tech.id } });
+    else if (ctx.view === 'campaigns' && biz) review = ui().button({ label: 'Review suggestion', variant: 'primary', action: 'ops-open-rec', data: { rec: biz.id } });
+    else if (ctx.view === 'overview' && s.length) review = ui().button({ label: 'Review ' + s.length + ' suggestion' + (s.length > 1 ? 's' : ''), variant: 'primary', action: 'ops-open-rec', data: { rec: s[0].id } });
+    return h`<div class="p-operations-actions">${ui().button({ label: 'Request change', variant: review ? 'secondary' : 'primary', icon: 'git-branch', action: 'ops-request-change' })}${review}</div>`;
   }
   function hook(ctx) { syncDrawer(ctx); if (!ctx.sys) document.title = 'Monitoring · AIAE Lead Nurturing'; }
   var def = {
@@ -271,6 +333,15 @@
       'ops-range': function (ctx, el) { ctx.nav.setView(null, { range: el.getAttribute('data-value') }); },
       'ops-filter': function (ctx, el) { var o = {}; o[el.getAttribute('data-filter')] = el.value || null; ctx.nav.setView(null, o); },
       'ops-noop': function () {},
+      'ops-refresh': function (ctx) {
+        var sid = ctx.sys.id;
+        ctx.store.commit('Refresh monitoring', function (st) { var s = st.systems[sid]; if (s && s.monitor) s.monitor.lastRefreshAt = Date.now(); });
+        ui().toast({ tone: 'success', text: 'Monitoring refreshed.' });
+      },
+      'ops-download-report': function (ctx) { downloadReport(ctx); },
+      'ops-open-incidents': function (ctx) { openIncidents(ctx); },
+      'ops-guard': function (ctx, el) { openGuard(ctx, el.getAttribute('data-guard')); },
+      'ops-request-change': function (ctx) { requestChange(ctx); },
       'ops-clear-sim': function (ctx) { ctx.nav.setView(null, { sim: null, range: '30d' }); },
       'ops-open-rec': function (ctx, el) { ctx.nav.setView(null, { rec: el.getAttribute('data-rec') }); },
       'ops-dismiss-banner': function (ctx) { var id = ctx.sys.id; ctx.store.commit('Dismiss banner', function (st) { st.systems[id].monitor.banner = null; }); },

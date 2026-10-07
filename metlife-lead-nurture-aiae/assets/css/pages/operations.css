@@ -3,6 +3,7 @@
   body[data-page="operations"] .p-operations-stack { display: flex; flex-direction: column; gap: var(--sp-5); container-type: inline-size; min-width: 0; }
   body[data-page="operations"] .p-operations-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-6); flex-wrap: wrap; padding: var(--sp-2) var(--sp-4); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); }
   body[data-page="operations"] .p-operations-bar__left, body[data-page="operations"] .p-operations-bar__right { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-13); }
+  body[data-page="operations"] .p-operations-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
   body[data-page="operations"] .p-operations-card { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; padding: var(--sp-5); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--sh-xs); }
   body[data-page="operations"] .p-operations-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
   body[data-page="operations"] .p-operations-card__head h2, body[data-page="operations"] .p-operations-h { font-size: var(--fs-16); line-height: var(--lh-16); }
@@ -42,9 +43,11 @@
   body[data-page="operations"] .p-operations-node:hover .p-operations-node__tip, body[data-page="operations"] .p-operations-node:focus-visible .p-operations-node__tip { opacity: 1; }
   body[data-page="operations"] .p-operations-guards, body[data-page="operations"] .p-operations-stuck { display: flex; flex-direction: column; gap: var(--sp-3); }
   body[data-page="operations"] .p-operations-guards li, body[data-page="operations"] .p-operations-stuck li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-13); }
+  body[data-page="operations"] .p-operations-guard { grid-column: 1 / -1; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--sp-2); width: 100%; text-align: left; color: inherit; }
   body[data-page="operations"] .p-operations-guards li > .c-icon { color: var(--success-700); margin-top: 2px; }
+  body[data-page="operations"] .p-operations-guard > .c-icon { color: var(--success-700); margin-top: 2px; }
   body[data-page="operations"] .p-operations-stuck li > .c-icon { color: var(--text-2); margin-top: 2px; }
-  body[data-page="operations"] .p-operations-guards li div, body[data-page="operations"] .p-operations-stuck li div { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+  body[data-page="operations"] .p-operations-guards li div, body[data-page="operations"] .p-operations-guard > span, body[data-page="operations"] .p-operations-stuck li div { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
   body[data-page="operations"] .p-operations-guards__label, body[data-page="operations"] .p-operations-stuck__title { font-weight: var(--fw-semibold); color: var(--text); }
   body[data-page="operations"] .p-operations-guards__val { font-size: var(--fs-16); font-weight: var(--fw-semibold); color: var(--success-700); }
   body[data-page="operations"] .p-operations-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); padding: var(--sp-4); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); }
@@ -76,4 +79,7 @@
   body[data-page="operations"] .p-operations-drawer__tech summary { font-weight: var(--fw-semibold); }
   body[data-page="operations"] .p-operations-drawer__tech ul { margin-top: var(--sp-2); padding-left: var(--sp-4); list-style: disc; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-13); }
   body[data-page="operations"] .p-operations-drawer__decline { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
+  body[data-page="operations"] .p-operations-events { display: flex; flex-direction: column; gap: var(--sp-3); }
+  body[data-page="operations"] .p-operations-events li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--n-100); font-size: var(--fs-13); }
+  body[data-page="operations"] .p-operations-events strong { color: var(--text); }
 }

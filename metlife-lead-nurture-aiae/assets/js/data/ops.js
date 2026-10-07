@@ -387,12 +387,16 @@
     var base = baseFunnel(sys);
     var prev = c.funnelPrev || null;
     var fl = c.filters || {};
-    var j = pick(fl.journeys, filters.journey), s = pick(fl.sources, filters.source);
+    var j = pick(fl.journeys, filters.journey), s = pick(fl.sources, filters.source), ch = pick(fl.channels, filters.channel);
     var out = [];
     base.forEach(function (st, i) {
       var m = 1, share = 1;
       if (j) { share *= j.share; m *= (j.mult && j.mult[i]) || 1; }
       if (s) { share *= s.share; m *= (s.mult && s.mult[i]) || 1; }
+      if (ch) {
+        share *= ch.share || (ch.value === 'email' ? 0.68 : (ch.value === 'sms' ? 0.22 : (ch.value === 'whatsapp' ? 0.1 : 1)));
+        m *= (ch.mult && ch.mult[i]) || (ch.value === 'sms' ? 0.82 : (ch.value === 'whatsapp' ? 0.65 : 1));
+      }
       var v = scale(st.count * share * m, range);
       var p = prev && prev[i] !== undefined ? scale(prev[i] * share * m, range) : null;
       if (i > 0) { v = Math.min(v, out[i - 1].value); if (p !== null && out[i - 1].prev !== null) p = Math.min(p, out[i - 1].prev); }
@@ -427,7 +431,8 @@
       banner: null,
       startedAt: null,
       acceptingRec: null,
-      startingRec: null
+      startingRec: null,
+      lastRefreshAt: Date.now()
     };
   });
 })();

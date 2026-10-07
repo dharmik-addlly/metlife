@@ -396,6 +396,7 @@
   function pad2(n) { return n < 10 ? '0' + n : String(n); }
   function content(sys) { return AIAE.content(sys, 'changes'); }
   function defFor(sys, recId) {
+    if (sys && sys.manualChangeDefs && sys.manualChangeDefs[recId]) return sys.manualChangeDefs[recId];
     var c = content(sys);
     var list = c.list || [];
     return list.filter(function (d) { return d.recId === recId; })[0] || null;
@@ -541,6 +542,81 @@
     if (chg && by && !isDemo(by)) chg.startedBy = by;
     return chg;
   }
+  function manualDef(sys, recId, summary) {
+    var title = String(summary || 'Update this system').trim();
+    var lower = title.charAt(0).toLowerCase() + title.slice(1);
+    return {
+      recId: recId, kind: 'manual', title: title,
+      summary: 'Here is the change in plain words. You asked AIAE to update this existing system: ' + lower + '. Version {base} keeps running while I scope, build and test Version {v}.',
+      questions: [
+        { id: 'q1', text: 'Should this update apply to the running version after testing?', why: 'The current version keeps running until release approval.', options: [{ value: 'yes', label: 'Yes, prepare Version {v}', recommended: true, note: 'I will prepare the next version and keep Version {base} live.' }, { value: 'draft', label: 'Scope it as a draft first', note: 'I will keep it in scope until you approve build.' }] },
+        { id: 'q2', text: 'Keep existing consent, contact-window and follow-up guardrails unchanged?', why: 'Changing safety rules usually needs a separate compliance review.', options: [{ value: 'keep', label: 'Yes, keep guardrails', recommended: true, note: 'Existing guardrails stay unchanged.' }, { value: 'review', label: 'Review guardrails too', note: 'I will add a compliance check to the scope.' }] },
+        { id: 'q3', text: 'Compare Version {v} with Version {base} in monitoring after release?', why: 'Monitoring should show whether the update helped.', options: [{ value: 'compare', label: 'Yes, compare versions', recommended: true, note: 'Monitoring will compare both versions after release.' }, { value: 'standard', label: 'Standard monitoring only', note: 'The normal monitoring views stay on.' }] }
+      ],
+      closing: 'Thanks. The scope is ready. Check "What changes" and approve the scope when you are happy.',
+      diff: { reqId: 'REQ-UPD', reqTitle: 'Requested system update', before: 'The running system keeps the current approved behavior and monitoring guardrails.', after: 'AIAE prepares this update for the next version: ' + title + '. Existing safety guardrails stay unchanged unless you choose to review them.' },
+      flow: ['nurture', 'handoff'],
+      flowNote: 'AIAE updates only the affected parts of the current system. The running version stays live until release.',
+      scenarios: [
+        { text: 'Requested update works on sample leads', type: 'happy' },
+        { text: 'Existing guardrails still block unsafe contact', type: 'compliance' },
+        { text: 'Monitoring compares Version {v} with Version {base}', type: 'edge' }
+      ],
+      unchanged: ['Current live version until release approval', 'Audit trail and approval records', 'Monitoring guardrails'],
+      approverRoles: ['businessOwner'],
+      complianceNote: 'Compliance is added only if the update changes message wording, consent or contact rules.',
+      build: { steps: [
+        { id: 'scope', label: 'Reading the requested update', ms: 900 },
+        { id: 'change', label: 'Updating the affected workflow, rule or message', ms: 1400 },
+        { id: 'scenarios', label: 'Writing scenarios {newFrom} to {newTo}', ms: 1000 },
+        { id: 'sandbox', label: 'Building Version {v} in the test sandbox', ms: 1300 }
+      ] },
+      test: { steps: [
+        { id: 'existing', label: 'Running the {existing} existing scenarios on {leads} sample leads', ms: 1500 },
+        { id: 'new', label: 'Running the new scenarios {newFrom} to {newTo}', ms: 1100 },
+        { id: 'compare', label: 'Comparing Version {v} with Version {base} on the same leads', ms: 1300 },
+        { id: 'evidence', label: 'Saving evidence for Version {v}', ms: 800 }
+      ] },
+      comparison: [
+        { label: 'Scenarios passed', v1: '{existing} of {existing}', v2: '{total} of {total}', tone: 'same' },
+        { label: 'Requested update', v1: 'Not available', v2: 'Available in Version {v}', tone: 'better' },
+        { label: 'Guardrail breaches', v1: '0', v2: '0', tone: 'same' }
+      ],
+      effect: 'Update ready for approval and monitored after release',
+      effectNote: 'AIAE uses sample leads first. Production behavior changes only after release approval.',
+      userCheck: [
+        { id: 'UC-1', text: 'Requested update is visible in the test app', tester: 'uatBiz', expected: 'Business owner confirms the requested behavior.' },
+        { id: 'UC-2', text: 'Guardrails still pass', tester: 'uatTech', expected: 'Consent, contact-window and follow-up checks remain green.' }
+      ],
+      release: { notes: ['Requested update: ' + title + '.', 'Existing guardrails stay unchanged unless separately approved.', '{total} of {total} scenarios passed on {leads} sample leads.'], rollout: (sys.market === 'IN' ? 'India pilot environment' : 'Japan POC environment'), approverRole: 'deploymentOwner', steps: [
+        { id: 'send', label: 'Sent to {deploymentOwner} for release approval', ms: 1000 },
+        { id: 'approve', label: '{deploymentOwner} approved the release', ms: 1500 },
+        { id: 'switch', label: 'Switching the environment to Version {v}', ms: 1300 },
+        { id: 'monitor', label: 'Monitoring Version {v}', ms: 800 }
+      ], rollback: 'Roll back to Version {base} at any time. Records are kept.' }
+    };
+  }
+  function startManualChange(sys, summary, t, by) {
+    var open = openChange(sys);
+    if (open) return open;
+    t = t || Date.now();
+    var recId = 'MAN-' + pad2((sys.manualChangeSeq || 0) + 1);
+    sys.manualChangeSeq = (sys.manualChangeSeq || 0) + 1;
+    sys.manualChangeDefs = sys.manualChangeDefs || {};
+    sys.manualChangeDefs[recId] = manualDef(sys, recId, summary);
+    if (sys.monitor) sys.monitor.startingRec = recId;
+    var live = sys.revision.live || sys.revision.working;
+    var maxV = live;
+    changes(sys).forEach(function (c) { if (c.workingVersion > maxV) maxV = c.workingVersion; });
+    var chg = { id: 'CHG-' + pad2(changes(sys).length + 1), title: sys.manualChangeDefs[recId].title, origin: { type: 'manual', recId: recId }, baseVersion: live, workingVersion: maxV + 1, status: 'scoping', createdAt: t, updatedAt: t, gates: { scope: newGate('scope'), release: newGate('release') } };
+    chg.gates.scope.status = 'not-ready';
+    sys.changes = changes(sys).concat([chg]);
+    sys.revision.working = chg.workingVersion;
+    audit(sys, t, by || firstId(sys.approvers && sys.approvers.businessOwner), 'started change', 'Started change ' + chg.id + ' from Monitoring. Version ' + chg.baseVersion + ' keeps running.');
+    initChange(sys, chg, recId, t);
+    if (chg && by && !isDemo(by)) chg.startedBy = by;
+    return chg;
+  }
   function answerAll(sys, chg, d, t) {
     (d.questions || []).forEach(function (q, i) {
       if (chg.answers[q.id]) return;
@@ -609,7 +685,7 @@
   AIAE.changeKit = {
     OPEN: OPEN, defFor: defFor, byId: byId, openChange: openChange, latest: latest, scenarioInfo: scenarioInfo, fill: fill,
     approverIds: approverIds, names: names, canDecide: canDecide, afterText: afterText, answeredCount: answeredCount,
-    progress: progress, viewFor: viewFor, startChange: startChange, approveScope: approveScope, rollback: rollback,
+    progress: progress, viewFor: viewFor, startChange: startChange, startManualChange: startManualChange, approveScope: approveScope, rollback: rollback,
     personName: personName, firstId: firstId, sessionId: sessionId, setRec: setRec
   };
 
