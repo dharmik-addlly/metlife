@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AIAE Platform Database Schema</title>
+  <style>
+    :root {
+      --ink: #17202a;
+      --muted: #5d6872;
+      --line: #d9dfe3;
+      --soft: #f4f7f6;
+      --paper: #ffffff;
+      --header: #183642;
+      --green: #087f5b;
+      --green-soft: #e8f6f0;
+      --blue: #176b87;
+      --blue-soft: #e7f4f8;
+      --coral: #b24b3f;
+      --amber: #8a6516;
+      --focus: #ffbf47;
+      --shadow: 0 18px 50px rgba(23, 32, 42, .2);
+    }
+    * { box-sizing: border-box; }
+    html { color-scheme: light; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0; }
+    button, input { font: inherit; letter-spacing: 0; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    .topbar { background: var(--header); color: white; border-bottom: 4px solid #55b999; }
+    .topbar-inner { width: min(1180px, calc(100% - 32px)); margin: auto; padding: 18px 0 16px; display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+    .eyebrow { margin: 0 0 3px; color: #9edaca; font-size: 11px; font-weight: 800; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(22px, 3vw, 34px); line-height: 1.08; letter-spacing: 0; }
+    .scope { max-width: 560px; margin: 7px 0 0; color: #dce9ed; }
+    .count { flex: 0 0 auto; min-width: 118px; padding-left: 20px; border-left: 1px solid rgba(255,255,255,.28); }
+    .count strong { display: block; font-size: 28px; line-height: 1; }
+    .count span { color: #bcd0d6; font-size: 12px; }
+    main { width: min(1180px, calc(100% - 32px)); margin: auto; padding: 18px 0 56px; }
+    .summary-band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+    .summary-item { min-width: 0; padding: 13px 15px; border-right: 1px solid var(--line); background: var(--soft); }
+    .summary-item:last-child { border-right: 0; }
+    .summary-item strong { display: block; margin-bottom: 4px; font-size: 12px; color: var(--green); text-transform: uppercase; }
+    .summary-item p { margin: 0; font-size: 12px; color: #39444d; }
+    .toolbar { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: minmax(210px, 1fr) minmax(0, 2.3fr); gap: 14px; align-items: center; margin: 18px 0 12px; padding: 10px 0; background: rgba(255,255,255,.97); border-bottom: 1px solid var(--line); }
+    .search-wrap { position: relative; }
+    .search-wrap span { position: absolute; left: 11px; top: 8px; color: var(--muted); }
+    #schema-search { width: 100%; height: 36px; padding: 6px 10px 6px 32px; border: 1px solid #aeb9bf; border-radius: 4px; color: var(--ink); background: white; }
+    #domain-links { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: thin; padding: 2px; }
+    .domain-link { flex: 0 0 auto; min-height: 31px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 4px; color: #334047; background: white; }
+    .domain-link[aria-pressed="true"] { color: white; border-color: var(--green); background: var(--green); }
+    #schema-domains { display: grid; gap: 18px; }
+    .domain-section { scroll-margin-top: 76px; }
+    .domain-heading { display: flex; align-items: baseline; gap: 9px; margin: 0 0 7px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+    .domain-heading h2 { margin: 0; font-size: 16px; }
+    .domain-heading span { color: var(--muted); font-size: 12px; }
+    .table-list { border-top: 1px solid var(--line); }
+    .table-row { width: 100%; min-height: 53px; display: grid; grid-template-columns: minmax(155px, .7fr) minmax(260px, 1.65fr) minmax(135px, .65fr) 24px; gap: 14px; align-items: center; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); color: inherit; text-align: left; background: white; }
+    .table-row:hover { background: var(--green-soft); }
+    .table-name { font-weight: 750; color: #075f46; overflow-wrap: anywhere; }
+    .table-purpose { color: #364149; font-size: 12px; }
+    .table-meta { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .arrow { color: var(--blue); font-size: 18px; text-align: right; }
+    .empty { padding: 34px 0; text-align: center; color: var(--muted); }
+    .target-band { margin-top: 24px; padding: 14px 0 4px; border-top: 2px solid var(--ink); }
+    .target-band h2 { margin: 0 0 4px; font-size: 16px; }
+    .target-band > p { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+    .target-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+    .target { padding: 10px 12px; background: white; }
+    .target strong { display: block; color: var(--blue); font-size: 13px; }
+    .target span { font-size: 11px; color: var(--muted); }
+    dialog { width: min(980px, calc(100% - 28px)); max-height: min(88vh, 900px); padding: 0; border: 0; border-radius: 7px; color: var(--ink); box-shadow: var(--shadow); }
+    dialog::backdrop { background: rgba(12, 26, 31, .72); }
+    .modal-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; color: white; background: var(--header); }
+    .modal-head h2 { margin: 0; min-width: 0; font-size: 20px; overflow-wrap: anywhere; }
+    .modal-close { width: 34px; height: 34px; flex: 0 0 auto; border: 1px solid rgba(255,255,255,.45); border-radius: 4px; color: white; background: transparent; font-size: 22px; line-height: 1; }
+    .modal-body { max-height: calc(88vh - 62px); overflow: auto; padding: 18px; }
+    .facts { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1px; margin-bottom: 18px; background: var(--line); border: 1px solid var(--line); }
+    .fact { min-width: 0; padding: 9px 10px; background: var(--soft); }
+    .fact b { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; }
+    .fact span { overflow-wrap: anywhere; }
+    .modal-section { margin-top: 18px; }
+    .modal-section h3 { margin: 0 0 7px; font-size: 14px; color: var(--green); }
+    .field-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+    .field-table th, .field-table td { padding: 7px 8px; border: 1px solid var(--line); vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+    .field-table th { background: var(--soft); }
+    .field-table th:nth-child(1) { width: 17%; }
+    .field-table th:nth-child(2) { width: 15%; }
+    .field-table th:nth-child(3) { width: 13%; }
+    .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 22px; }
+    .detail-block h4 { margin: 0 0 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .detail-block ul { margin: 0; padding-left: 18px; }
+    .detail-block li { margin: 3px 0; overflow-wrap: anywhere; }
+    pre { max-width: 100%; margin: 0; padding: 13px; overflow: auto; border: 1px solid #bfc9ce; border-radius: 4px; color: #e8f0f2; background: #17272d; font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .tag { display: inline-block; margin-right: 5px; padding: 2px 6px; border-radius: 3px; background: var(--blue-soft); color: #14566c; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+    [hidden] { display: none !important; }
+    @media (max-width: 820px) {
+      .summary-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .summary-item:nth-child(2) { border-right: 0; }
+      .summary-item:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+      .toolbar { grid-template-columns: 1fr; }
+      .table-row { grid-template-columns: minmax(130px, .8fr) minmax(220px, 1.7fr) 22px; }
+      .table-meta { display: none; }
+      .target-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    }
+    @media (max-width: 640px) {
+      .topbar-inner, main { width: min(100% - 20px, 1180px); }
+      .topbar-inner { align-items: flex-start; }
+      .scope { font-size: 12px; }
+      .count { min-width: 72px; padding-left: 12px; }
+      .count strong { font-size: 22px; }
+      .summary-band { grid-template-columns: 1fr; }
+      .summary-item { border-right: 0; border-bottom: 1px solid var(--line); }
+      .summary-item:last-child { border-bottom: 0; }
+      .toolbar { position: static; margin-top: 12px; }
+      .table-row { min-height: 62px; grid-template-columns: 1fr 25px; gap: 4px 9px; }
+      .table-name { grid-column: 1; }
+      .table-purpose { grid-column: 1; }
+      .arrow { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+      .target-grid { grid-template-columns: 1fr; }
+      dialog { width: calc(100% - 12px); max-height: 96vh; }
+      .modal-body { max-height: calc(96vh - 60px); padding: 12px; }
+      .facts, .detail-grid { grid-template-columns: 1fr 1fr; }
+      .field-table, .field-table tbody, .field-table tr, .field-table td { display: block; width: 100%; }
+      .field-table thead { display: none; }
+      .field-table tr { margin-bottom: 8px; border: 1px solid var(--line); }
+      .field-table td { border: 0; border-bottom: 1px solid var(--line); }
+      .field-table td:last-child { border-bottom: 0; }
+      .field-table td::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 700; }
+    }
+    @media (max-width: 360px) {
+      .count { display: none; }
+      .facts, .detail-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      .topbar { color: #000; background: #fff; border-color: #000; }
+      .scope, .count span, .eyebrow { color: #333; }
+      .toolbar, dialog { display: none !important; }
+      main, .topbar-inner { width: 100%; }
+      .domain-section, .table-row { break-inside: avoid; }
+      .table-row[hidden], .domain-section[hidden] { display: grid !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <p class="eyebrow">AIAE regional platform architecture</p>
+        <h1>Database schema</h1>
+        <p class="scope">AIAE control-plane records only. Customer, lead, consent, journey, and sales application data remain outside this database.</p>
+      </div>
+      <div class="count" aria-label="Schema totals"><strong>57</strong><span>tables / 11 domains</span></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="summary-band" aria-label="Architecture summary">
+      <div class="summary-item"><strong>Authentication</strong><p>Microsoft Entra ID SSO uses an immutable subject ID. Username/password login is permitted only for development and approved break-glass administrators.</p></div>
+      <div class="summary-item"><strong>Credential safety</strong><p>Local credentials use Argon2id; sessions keep a one-way token hash. Plaintext credentials and provider tokens are never stored.</p></div>
+      <div class="summary-item"><strong>Data boundary</strong><p>Region and project keys drive active-membership RLS. AIAE stores workflow metadata and permitted monitoring aggregates.</p></div>
+      <div class="summary-item"><strong>File boundary</strong><p>PostgreSQL owns metadata, lineage, checksums, and holds. Regional Blob Storage owns file bytes and immutable evidence.</p></div>
+    </section>
+
+    <div class="toolbar">
+      <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="schema-search" type="search" autocomplete="off" placeholder="Search tables, fields, or purpose" aria-label="Search schema"></label>
+      <nav id="domain-links" aria-label="Schema domains"></nav>
+    </div>
+
+    <div id="schema-domains"></div>
+    <p id="schema-empty" class="empty" hidden>No matching schema records.</p>
+
+    <section class="target-band" aria-labelledby="targets-title">
+      <h2 id="targets-title">Latency targets</h2>
+      <p>Initial engineering targets for sizing and validation; these are not externally committed service levels.</p>
+      <div id="latency-targets" class="target-grid"></div>
+    </section>
+  </main>
+
+  <dialog id="table-modal" aria-labelledby="modal-title">
+    <div class="modal-head">
+      <h2 id="modal-title"></h2>
+      <button class="modal-close" type="button" aria-label="Close table details">&times;</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+  </dialog>
+
+  <script>
+    const F = (name, type, nullable, purpose, validation, key = '', references = '', defaultValue = '') => ({
+      name, type, nullable, purpose, validation, key, references, default: defaultValue
+    });
+    const B = () => [F('id', 'uuid', false, 'Stable opaque identifier.', 'Generated UUIDv7.', 'PK', '', 'uuid_generate_v7()')];
+    const R = () => [...B(), F('region_id', 'uuid', false, 'Regional residency boundary.', 'Must match the active regional deployment.', 'FK', 'regions.id')];
+    const P = () => [...R(), F('project_id', 'uuid', false, 'Owning AIAE project.', 'Must match the verified project scope.', 'FK', 'projects.id')];
+    const TS = () => [
+      F('created_at', 'timestamptz', false, 'Creation time.', 'Database UTC timestamp.', '', '', 'now()'),
+      F('updated_at', 'timestamptz', false, 'Last controlled update time.', 'Database UTC timestamp.', '', '', 'now()')
+    ];
+    const T = (name, domain, purpose, scope, mutability, fields, options = {}) => ({
+      name, domain, purpose, scope, mutability,
+      owner: options.owner || 'AIAE platform owner',
+      fields,
+      constraints: options.constraints || ['PRIMARY KEY (id)', 'Foreign keys use restrictive deletion by default.'],
+      indexes: options.indexes || [scope === 'project' ? `idx_${name}_scope (region_id, project_id)` : `idx_${name}_lookup (id)`],
+      rls: options.rls || (scope === 'project' ? 'Region match plus active project membership; service workers require explicit project scope.' : scope === 'regional' ? 'Verified region must match region_id.' : 'Platform administration role only.'),
+      retention: options.retention || 'Retained according to regional platform policy and linked evidence obligations.',
+      partition: options.partition || ''
+    });
+
+    const guardrailCatalog = [
+      ['G01', 'Regional boundary', 'Reject cross-region access and storage.'],
+      ['G02', 'Project isolation', 'Require active project membership for every governed action.'],
+      ['G03', 'Least privilege', 'Use narrowly scoped user and service permissions.'],
+      ['G04', 'Data minimization', 'Accept only fields required for an approved purpose.'],
+      ['G05', 'Sensitive data', 'Classify, redact, and block disallowed content.'],
+      ['G06', 'Source approval', 'Use only approved source artifacts and connections.'],
+      ['G07', 'Version binding', 'Bind generated output to exact input and policy versions.'],
+      ['G08', 'Human approval', 'Require authenticated human decisions at controlled gates.'],
+      ['G09', 'Agent boundary', 'Prevent agents from impersonating human approvers.'],
+      ['G10', 'Tool allowlist', 'Execute only approved tools within declared scope.'],
+      ['G11', 'Time and cost', 'Enforce agent time, token, and cost ceilings.'],
+      ['G12', 'Evidence', 'Record immutable evidence for governed outcomes.'],
+      ['G13', 'Testing', 'Block release without linked build, test, and UAT evidence.'],
+      ['G14', 'Release integrity', 'Deploy the same approved image digest.'],
+      ['G15', 'Monitoring contract', 'Read only approved fields and aggregate measures.'],
+      ['G16', 'No autonomous change', 'Monitoring proposes improvements but never changes production.'],
+      ['G17', 'Retention and hold', 'Honor retention rules and active legal holds.'],
+      ['G18', 'Audit continuity', 'Stop governed actions when audit recording fails.'],
+      ['G19', 'Fail closed', 'Deny or queue safely when dependencies or policy checks fail.']
+    ].map(([id, name, check]) => ({ id, name, check }));
+
+    const schemaModel = {
+      domains: [
+        { id: 'access', name: 'Access', note: 'Identity, sessions, and membership' },
+        { id: 'projects', name: 'Projects', note: 'Regional project identity and current state' },
+        { id: 'memory', name: 'Memory', note: 'Conversation and resumable workflow state' },
+        { id: 'files', name: 'Files', note: 'Blob metadata, context, and legal holds' },
+        { id: 'requirements', name: 'Requirements', note: 'Versioned needs and field mappings' },
+        { id: 'design', name: 'Design', note: 'Designs, plans, and executable tasks' },
+        { id: 'agents', name: 'Agents', note: 'Versioned agents, policy, and guardrails' },
+        { id: 'approvals', name: 'Approvals', note: 'Version-bound human decisions' },
+        { id: 'delivery', name: 'Delivery', note: 'Change, test, release, and deployment evidence' },
+        { id: 'monitoring', name: 'Monitoring', note: 'Read-only contracts, measures, and improvement' },
+        { id: 'operations', name: 'Operations', note: 'Jobs, delivery, notifications, and audit' }
+      ],
+      tables: [
+        T('regions', 'access', 'Approved deployment regions and residency controls.', 'platform', 'Controlled', [...B(), F('code', 'text', false, 'Short regional code.', 'Unique lowercase deployment code.', 'UQ'), F('timezone', 'text', false, 'Regional display timezone.', 'Valid IANA timezone.'), F('residency_code', 'text', false, 'Data residency classification.', 'Approved policy code.'), F('status', 'text', false, 'Region availability state.', 'One of active, restricted, retired.'), ...TS()]),
+        T('users', 'access', 'Regional AIAE user identity independent of login method.', 'regional', 'Controlled', [...R(), F('display_name', 'text', false, 'Human-readable operator name.', 'Non-empty; not used as an authorization key.'), F('email_normalized', 'text', false, 'Normalized enterprise login address.', 'Lowercase and unique within region.', 'UQ'), F('status', 'text', false, 'Account lifecycle state.', 'One of invited, active, suspended, disabled.'), ...TS()]),
+        T('passwords', 'access', 'Local credential record restricted to development and approved break-glass administration.', 'regional', 'Controlled', [...R(), F('user_id', 'uuid', false, 'Credential owner.', 'Must reference an eligible local-login user.', 'FK', 'users.id'), F('username', 'text', false, 'Local login identifier.', 'Unique within region; development or break-glass only.', 'UQ'), F('password_hash', 'text', false, 'Argon2id encoded password hash.', 'Must be a complete Argon2id PHC string.'), F('hash_method', 'text', false, 'Hash algorithm and parameters.', 'Must identify Argon2id.'), F('login_scope', 'text', false, 'Permitted local-login purpose.', 'Only development or break-glass.'), F('expires_at', 'timestamptz', true, 'Forced expiry for break-glass access.', 'Required for break-glass credentials.'), ...TS()]),
+        T('sso_links', 'access', 'Microsoft Entra ID link for ordinary production authentication.', 'regional', 'Controlled', [...R(), F('user_id', 'uuid', false, 'Linked AIAE user.', 'One active link per tenant and subject.', 'FK', 'users.id'), F('tenant_id', 'uuid', false, 'Approved Entra tenant.', 'Must be in the regional tenant allowlist.'), F('subject_id', 'text', false, 'Provider immutable subject ID.', 'Immutable and unique with tenant_id.', 'UQ'), F('last_login_at', 'timestamptz', true, 'Last successful federation time.', 'Written only after verified login.'), ...TS()]),
+        T('sessions', 'access', 'Revocable authenticated sessions with no bearer value stored.', 'regional', 'Controlled', [...R(), F('user_id', 'uuid', false, 'Authenticated user.', 'User must be active.', 'FK', 'users.id'), F('token_hash', 'text', false, 'One-way session token hash.', 'Fixed-length cryptographic digest.', 'UQ'), F('auth_method', 'text', false, 'Authentication route.', 'One of entra_sso, development, break_glass.'), F('expires_at', 'timestamptz', false, 'Hard session expiry.', 'Later than issued time and policy bounded.'), F('revoked_at', 'timestamptz', true, 'Revocation time.', 'Null until revoked.'), ...TS()]),
+        T('project_members', 'access', 'Project roles used by authorization and RLS.', 'project', 'Controlled', [...P(), F('user_id', 'uuid', false, 'Member user.', 'Must belong to the same region.', 'FK', 'users.id'), F('role', 'text', false, 'Project authorization role.', 'Approved role catalogue value.'), F('active', 'boolean', false, 'Whether membership grants access.', 'Boolean; false removes access immediately.', '', '', 'true'), F('expires_at', 'timestamptz', true, 'Optional membership expiry.', 'Must be future when active.'), ...TS()], { indexes: ['project_members_active_idx (region_id, project_id, user_id) WHERE active = true', 'project_members_role_idx (region_id, project_id, role)'] }),
+
+        T('projects', 'projects', 'Stable AIAE project identity and lifecycle boundary.', 'regional', 'Controlled', [...R(), F('name', 'text', false, 'Project display name.', 'Non-empty within region.'), F('purpose', 'text', false, 'Approved project purpose.', 'Required and version reviewed.'), F('owner_user_id', 'uuid', false, 'Accountable project owner.', 'Active regional user.', 'FK', 'users.id'), F('status', 'text', false, 'Lifecycle status.', 'One of active, paused, archived, delete_pending.'), F('active_version_id', 'uuid', true, 'Current working project version.', 'Must belong to this project.', 'FK', 'project_versions.id'), F('active_release_id', 'uuid', true, 'Current approved release.', 'Must belong to this project.', 'FK', 'releases.id'), F('retention_class', 'text', false, 'Governing retention policy.', 'Approved regional class.'), ...TS()]),
+        T('project_versions', 'projects', 'Immutable snapshots of project scope and intent.', 'project', 'Immutable', [...P(), F('version_no', 'integer', false, 'Monotonic project version.', 'Positive and unique per project.'), F('source_version_id', 'uuid', true, 'Prior version used as a base.', 'Must belong to the same project.', 'FK', 'project_versions.id'), F('status', 'text', false, 'Version lifecycle.', 'One of draft, review, approved, superseded.'), F('change_reason', 'text', false, 'Reason the version exists.', 'Required and auditable.'), F('created_by', 'uuid', false, 'User creating the version.', 'Active project member.', 'FK', 'users.id'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('project_state', 'projects', 'Rebuildable read model for fast project overview screens.', 'project', 'Derived', [...P(), F('current_stage', 'text', false, 'Current lifecycle stage.', 'Known workflow stage.'), F('open_task_id', 'uuid', true, 'Current actionable task.', 'Must belong to this project.', 'FK', 'tasks.id'), F('pending_approval_count', 'integer', false, 'Pending gate count.', 'Zero or greater.', '', '', '0'), F('open_finding_count', 'integer', false, 'Open finding count.', 'Zero or greater.', '', '', '0'), F('active_working_version_id', 'uuid', true, 'Current working version.', 'Must belong to this project.', 'FK', 'project_versions.id'), F('active_release_id', 'uuid', true, 'Current live release.', 'Must belong to this project.', 'FK', 'releases.id'), F('last_activity_at', 'timestamptz', false, 'Latest material activity.', 'Derived from authoritative records.'), ...TS()], { retention: 'Rebuildable; retained while the project exists.' }),
+
+        T('conversations', 'memory', 'Project conversation threads for conversational delivery.', 'project', 'Controlled', [...P(), F('title', 'text', false, 'Thread title.', 'Non-empty and project safe.'), F('kind', 'text', false, 'Conversation purpose.', 'Known conversation type.'), F('status', 'text', false, 'Thread state.', 'One of open, resolved, archived.'), F('created_by', 'uuid', false, 'Thread creator.', 'Active project member.', 'FK', 'users.id'), F('last_message_at', 'timestamptz', true, 'Cursor anchor for recent activity.', 'Derived from messages.'), ...TS()], { indexes: ['conversations_recent_idx (region_id, project_id, last_message_at DESC)'] }),
+        T('messages', 'memory', 'Immutable user and agent messages with source-version context.', 'project', 'Append-only', [...P(), F('conversation_id', 'uuid', false, 'Owning thread.', 'Must belong to the project.', 'FK', 'conversations.id'), F('sender_type', 'text', false, 'Human, agent, or system sender.', 'Approved sender type.'), F('user_id', 'uuid', true, 'Human sender when applicable.', 'Required for human sender.', 'FK', 'users.id'), F('agent_id', 'uuid', true, 'Agent sender when applicable.', 'Required for agent sender.', 'FK', 'agents.id'), F('body', 'text', false, 'Message content.', 'Non-empty and policy screened.'), F('source_version_id', 'uuid', true, 'Project version in effect.', 'Must belong to the project.', 'FK', 'project_versions.id'), F('created_at', 'timestamptz', false, 'Immutable message time.', 'Database UTC timestamp.', '', '', 'now()')], { indexes: ['messages_cursor_idx (conversation_id, created_at DESC, id DESC)'] }),
+        T('checkpoints', 'memory', 'Resumable orchestration state without embedding large payloads.', 'project', 'Controlled', [...P(), F('workflow_name', 'text', false, 'Workflow identity.', 'Known workflow definition.'), F('workflow_version', 'text', false, 'Exact workflow revision.', 'Immutable version identifier.'), F('project_version_id', 'uuid', false, 'Project snapshot being processed.', 'Must belong to project.', 'FK', 'project_versions.id'), F('current_node', 'text', false, 'Resume point.', 'Node exists in workflow version.'), F('status', 'text', false, 'Execution state.', 'One of ready, running, waiting, complete, failed.'), F('state_checksum', 'text', false, 'Digest of resumable state.', 'SHA-256 hex digest.'), F('resume_token_hash', 'text', false, 'One-way resume token hash.', 'Cryptographic digest only.'), F('state_file_version_id', 'uuid', true, 'Large state snapshot metadata.', 'Blob-backed file version.', 'FK', 'file_versions.id'), ...TS()]),
+
+        T('files', 'files', 'Stable logical identity for uploaded and generated artifacts.', 'project', 'Controlled', [...P(), F('file_type', 'text', false, 'Artifact category.', 'Approved file type.'), F('title', 'text', false, 'Display title kept outside Blob keys.', 'Non-empty and policy screened.'), F('classification', 'text', false, 'Information classification.', 'Approved classification code.'), F('owner_user_id', 'uuid', false, 'Accountable owner.', 'Active member.', 'FK', 'users.id'), F('current_version_id', 'uuid', true, 'Current physical version.', 'Must belong to this file.', 'FK', 'file_versions.id'), F('status', 'text', false, 'Artifact state.', 'One of pending, available, blocked, archived.'), F('retention_class', 'text', false, 'Lifecycle policy class.', 'Approved regional class.'), F('deletion_state', 'text', false, 'Governed deletion state.', 'One of retained, delete_pending, deleted.', '', '', "'retained'"), ...TS()]),
+        T('file_versions', 'files', 'Immutable metadata for one exact regional Blob object version.', 'project', 'Immutable', [...P(), F('file_id', 'uuid', false, 'Logical artifact.', 'Must belong to project.', 'FK', 'files.id'), F('version_no', 'integer', false, 'Monotonic artifact version.', 'Positive and unique per file.'), F('blob_account', 'text', false, 'Regional storage account.', 'Must match aiae-{region}-{environment}.'), F('blob_container', 'text', false, 'Approved Blob container.', 'One of the four approved containers.'), F('blob_key', 'text', false, 'Opaque object key.', 'Must contain identifiers only.'), F('blob_version_id', 'text', true, 'Provider immutable version ID.', 'Set after promotion.'), F('checksum_sha256', 'text', false, 'Content integrity digest.', '64 lowercase hexadecimal characters.'), F('byte_size', 'bigint', false, 'Exact object size.', 'Zero or greater and policy bounded.'), F('content_type', 'text', false, 'Validated media type.', 'Detected type must match allowlist.'), F('scan_status', 'text', false, 'Malware and type scan outcome.', 'One of pending, passed, failed.'), F('extraction_status', 'text', false, 'Async extraction outcome.', 'One of pending, running, complete, failed, skipped.'), F('encryption_key_version', 'text', false, 'Key version used at rest.', 'Approved regional key.'), F('source_version_id', 'uuid', true, 'Source artifact version.', 'Same-region file version.', 'FK', 'file_versions.id'), F('created_by', 'uuid', false, 'Uploader or generator.', 'Authorized user.', 'FK', 'users.id'), F('retain_until', 'timestamptz', true, 'Minimum retention boundary.', 'Cannot shorten active policy.'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')], { indexes: ['file_versions_file_idx (region_id, project_id, file_id, version_no DESC)', 'file_versions_blob_uq (blob_account, blob_container, blob_key, blob_version_id)'] }),
+        T('file_links', 'files', 'Typed links from evidence objects to governed records.', 'project', 'Append-only', [...P(), F('file_version_id', 'uuid', false, 'Exact evidence object.', 'Available same-project version.', 'FK', 'file_versions.id'), F('subject_kind', 'text', false, 'Governed record type.', 'Approved subject allowlist.'), F('subject_id', 'uuid', false, 'Governed record identifier.', 'Resolved by subject_kind service.'), F('purpose', 'text', false, 'Reason evidence is linked.', 'Approved purpose code.'), F('display_order', 'integer', false, 'Stable UI order.', 'Zero or greater.', '', '', '0'), F('created_at', 'timestamptz', false, 'Immutable link time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('holds', 'files', 'Legal, investigation, or regulatory deletion holds.', 'project', 'Append-only', [...P(), F('file_version_id', 'uuid', true, 'Held object version.', 'Required for object hold.', 'FK', 'file_versions.id'), F('audit_partition', 'text', true, 'Held audit partition.', 'Validated partition identifier.'), F('hold_type', 'text', false, 'Reason category.', 'Approved hold type.'), F('reason', 'text', false, 'Auditable hold rationale.', 'Non-empty and access controlled.'), F('starts_at', 'timestamptz', false, 'Hold start.', 'Database UTC timestamp.'), F('ends_at', 'timestamptz', true, 'Approved hold end.', 'After starts_at when present.'), F('released_by', 'uuid', true, 'Authorized releaser.', 'Required when released.', 'FK', 'users.id'), ...TS()], { retention: 'Retained through hold release plus regional evidence policy.' }),
+        T('contexts', 'files', 'Versioned context packages assembled from approved sources.', 'project', 'Immutable', [...P(), F('project_version_id', 'uuid', false, 'Scope snapshot represented.', 'Must belong to project.', 'FK', 'project_versions.id'), F('status', 'text', false, 'Package lifecycle.', 'One of draft, review, approved, superseded.'), F('summary', 'text', false, 'Bounded context summary.', 'Policy screened and non-empty.'), F('policy_id', 'uuid', false, 'Policy version used.', 'Must be active or historically valid.', 'FK', 'policies.id'), F('checksum', 'text', false, 'Canonical package checksum.', 'SHA-256 digest.'), F('approval_id', 'uuid', true, 'Approval for governed use.', 'Must approve this exact version.', 'FK', 'approvals.id'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('context_items', 'files', 'Citations and facts inside a context package.', 'project', 'Immutable', [...P(), F('context_id', 'uuid', false, 'Owning context package.', 'Must belong to project.', 'FK', 'contexts.id'), F('item_kind', 'text', false, 'Source, fact, assumption, question, or citation.', 'Approved item kind.'), F('file_version_id', 'uuid', true, 'Source artifact version.', 'Required for file-backed source.', 'FK', 'file_versions.id'), F('message_id', 'uuid', true, 'Source conversation message.', 'Required for message-backed source.', 'FK', 'messages.id'), F('requirement_id', 'uuid', true, 'Related requirement.', 'Same-project requirement.', 'FK', 'requirements.id'), F('content', 'text', false, 'Bounded statement or citation.', 'Policy screened.'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+
+        T('requirements', 'requirements', 'Stable identity for a governed project requirement.', 'project', 'Controlled', [...P(), F('code', 'text', false, 'Project-local requirement code.', 'Unique within project.', 'UQ'), F('category', 'text', false, 'Requirement grouping.', 'Approved category.'), F('owner_user_id', 'uuid', false, 'Accountable requirement owner.', 'Active project member.', 'FK', 'users.id'), F('status', 'text', false, 'Current lifecycle.', 'One of draft, review, approved, retired.'), F('current_version_id', 'uuid', true, 'Current immutable text version.', 'Must belong to requirement.', 'FK', 'requirement_versions.id'), ...TS()]),
+        T('requirement_versions', 'requirements', 'Immutable requirement text and acceptance contract.', 'project', 'Immutable', [...P(), F('requirement_id', 'uuid', false, 'Stable requirement.', 'Must belong to project.', 'FK', 'requirements.id'), F('version_no', 'integer', false, 'Monotonic version number.', 'Positive and unique per requirement.'), F('project_version_id', 'uuid', false, 'Project scope snapshot.', 'Must belong to project.', 'FK', 'project_versions.id'), F('text', 'text', false, 'Exact requirement statement.', 'Non-empty and policy screened.'), F('rationale', 'text', false, 'Business or technical reason.', 'Non-empty.'), F('acceptance_rule', 'text', false, 'Verifiable completion rule.', 'Testable and non-empty.'), F('superseded_version_id', 'uuid', true, 'Prior version.', 'Same requirement.', 'FK', 'requirement_versions.id'), F('created_by', 'uuid', false, 'Author.', 'Active member.', 'FK', 'users.id'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('mappings', 'requirements', 'Versioned source-to-contract mapping set.', 'project', 'Controlled', [...P(), F('project_version_id', 'uuid', false, 'Scope version for mapping.', 'Must belong to project.', 'FK', 'project_versions.id'), F('version_no', 'integer', false, 'Mapping revision.', 'Positive and unique per project version.'), F('status', 'text', false, 'Mapping lifecycle.', 'One of draft, review, approved, superseded.'), F('source_label', 'text', false, 'Approved source-system label.', 'Descriptive label only; no credential.'), F('target_contract', 'text', false, 'Target contract identifier.', 'Must resolve to approved contract.'), F('owner_user_id', 'uuid', false, 'Mapping owner.', 'Active member.', 'FK', 'users.id'), ...TS()]),
+        T('mapping_fields', 'requirements', 'Field-level transformation, validation, and purpose rules.', 'project', 'Controlled', [...P(), F('mapping_id', 'uuid', false, 'Owning mapping set.', 'Must belong to project.', 'FK', 'mappings.id'), F('source_field', 'text', false, 'Permitted source field name.', 'Present in approved source contract.'), F('target_field', 'text', false, 'Target field name.', 'Present in target contract.'), F('transformation', 'text', false, 'Deterministic mapping rule.', 'Approved expression grammar.'), F('validation_rule', 'text', false, 'Input/output validation.', 'Approved rule grammar.'), F('required', 'boolean', false, 'Whether value is mandatory.', 'Boolean.'), F('classification', 'text', false, 'Data classification.', 'Approved code.'), F('purpose', 'text', false, 'Permitted processing purpose.', 'Approved purpose.'), ...TS()]),
+
+        T('designs', 'design', 'Versioned architecture, schema, prototype, or decision artifact.', 'project', 'Controlled', [...P(), F('design_type', 'text', false, 'Design category.', 'Approved design type.'), F('version_no', 'integer', false, 'Monotonic design version.', 'Positive per design type.'), F('status', 'text', false, 'Design lifecycle.', 'One of draft, review, approved, superseded.'), F('project_version_id', 'uuid', false, 'Project basis.', 'Must belong to project.', 'FK', 'project_versions.id'), F('checksum', 'text', false, 'Canonical design digest.', 'SHA-256 digest.'), F('file_version_id', 'uuid', true, 'Rendered design artifact.', 'Available project file version.', 'FK', 'file_versions.id'), ...TS()]),
+        T('plans', 'design', 'Versioned implementation or change plan.', 'project', 'Controlled', [...P(), F('scope', 'text', false, 'Bounded plan scope.', 'Non-empty and project aligned.'), F('status', 'text', false, 'Plan lifecycle.', 'One of draft, review, approved, active, complete.'), F('risk_level', 'text', false, 'Delivery risk classification.', 'Approved risk scale.'), F('base_version_id', 'uuid', false, 'Starting project version.', 'Must belong to project.', 'FK', 'project_versions.id'), F('proposed_version_id', 'uuid', true, 'Target project version.', 'Must belong to project.', 'FK', 'project_versions.id'), F('approval_id', 'uuid', true, 'Approval governing execution.', 'Must approve this plan version.', 'FK', 'approvals.id'), ...TS()]),
+        T('tasks', 'design', 'Executable plan steps with bounded inputs and outputs.', 'project', 'Controlled', [...P(), F('plan_id', 'uuid', false, 'Owning plan.', 'Must belong to project.', 'FK', 'plans.id'), F('sequence_no', 'integer', false, 'Stable execution order.', 'Zero or greater.'), F('owner_type', 'text', false, 'Human, agent, or system owner.', 'Approved owner type.'), F('status', 'text', false, 'Task state.', 'One of ready, running, blocked, review, complete, failed.'), F('agent_version_id', 'uuid', true, 'Required executing agent version.', 'Approved for project and task.', 'FK', 'agent_versions.id'), F('input_contract', 'jsonb', false, 'Validated task input schema.', 'JSON object matching approved contract.'), F('output_contract', 'jsonb', false, 'Validated output schema.', 'JSON object matching approved contract.'), F('attempt_count', 'integer', false, 'Bounded execution count.', 'Zero to policy limit.', '', '', '0'), F('evidence_file_version_id', 'uuid', true, 'Completion evidence.', 'Available immutable file version.', 'FK', 'file_versions.id'), ...TS()]),
+        T('task_links', 'design', 'Explicit task dependencies and invalidation links.', 'project', 'Controlled', [...P(), F('task_id', 'uuid', false, 'Dependent task.', 'Must belong to project.', 'FK', 'tasks.id'), F('depends_on_task_id', 'uuid', false, 'Required predecessor.', 'Same project and not self.', 'FK', 'tasks.id'), F('link_type', 'text', false, 'Dependency or invalidation type.', 'Approved link type.'), F('created_at', 'timestamptz', false, 'Link creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+
+        T('agents', 'agents', 'Stable governed agent identity and ownership.', 'project', 'Controlled', [...P(), F('name', 'text', false, 'Agent display name.', 'Unique within project.'), F('purpose', 'text', false, 'Approved agent purpose.', 'Bounded and non-empty.'), F('owner_user_id', 'uuid', false, 'Accountable human owner.', 'Active project member.', 'FK', 'users.id'), F('status', 'text', false, 'Agent availability.', 'One of draft, active, suspended, retired.'), F('current_version_id', 'uuid', true, 'Active approved configuration.', 'Must belong to agent.', 'FK', 'agent_versions.id'), ...TS()]),
+        T('agent_versions', 'agents', 'Immutable model, prompt, workflow, tool, and limit configuration.', 'project', 'Immutable', [...P(), F('agent_id', 'uuid', false, 'Stable agent.', 'Must belong to project.', 'FK', 'agents.id'), F('version_no', 'integer', false, 'Monotonic agent version.', 'Positive and unique per agent.'), F('model_ref', 'text', false, 'Approved model deployment reference.', 'Allowlisted regional deployment.'), F('prompt_checksum', 'text', false, 'Digest of governed prompt.', 'SHA-256 digest.'), F('workflow_version', 'text', false, 'Exact orchestration version.', 'Immutable version reference.'), F('tool_allowlist', 'jsonb', false, 'Approved tools and scopes.', 'Non-empty validated JSON array.'), F('input_contract', 'jsonb', false, 'Accepted input schema.', 'Validated JSON schema.'), F('output_contract', 'jsonb', false, 'Required output schema.', 'Validated JSON schema.'), F('time_limit_ms', 'integer', false, 'Maximum execution duration.', 'Positive and policy bounded.'), F('cost_limit', 'numeric(12,4)', false, 'Maximum execution cost.', 'Non-negative policy value.'), F('approval_id', 'uuid', true, 'Activation approval.', 'Must approve this exact version.', 'FK', 'approvals.id'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('policies', 'agents', 'Immutable platform and project policy versions.', 'project', 'Immutable', [...P(), F('name', 'text', false, 'Policy identity.', 'Unique with version.'), F('version_no', 'integer', false, 'Monotonic policy version.', 'Positive.'), F('scope_kind', 'text', false, 'Platform or project scope.', 'Approved scope.'), F('rules', 'jsonb', false, 'Machine-readable policy rules.', 'Validated policy schema.'), F('effective_at', 'timestamptz', false, 'Policy activation time.', 'Database UTC timestamp.'), F('owner_user_id', 'uuid', false, 'Accountable policy owner.', 'Authorized policy owner.', 'FK', 'users.id'), F('activation_decision_id', 'uuid', true, 'Human activation decision.', 'Approved decision for this version.', 'FK', 'decisions.id'), F('parent_policy_id', 'uuid', true, 'Platform policy that cannot be weakened.', 'Must be same or stricter scope.', 'FK', 'policies.id'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('guardrails', 'agents', 'Canonical G01-G19 control catalogue.', 'platform', 'Immutable', [...B(), F('code', 'text', false, 'Stable guardrail code.', 'Exactly G01 through G19.', 'UQ'), F('name', 'text', false, 'Control name.', 'Non-empty.'), F('group_name', 'text', false, 'Control family.', 'Approved group.'), F('check_description', 'text', false, 'Required control behavior.', 'Testable statement.'), F('enforcement_point', 'text', false, 'Where the check executes.', 'Approved platform boundary.'), F('failure_behavior', 'text', false, 'Fail-closed response.', 'Approved response.'), F('owner', 'text', false, 'Accountable control function.', 'Approved owner.'), F('created_at', 'timestamptz', false, 'Catalogue creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('guardrail_checks', 'agents', 'Immutable execution result for a governed guardrail.', 'project', 'Append-only', [...P(), F('guardrail_id', 'uuid', false, 'Control evaluated.', 'Must resolve to catalogue.', 'FK', 'guardrails.id'), F('policy_id', 'uuid', false, 'Policy version used.', 'Historically valid for execution.', 'FK', 'policies.id'), F('subject_kind', 'text', false, 'Governed action type.', 'Approved subject type.'), F('subject_id', 'uuid', false, 'Governed action record.', 'Must resolve in subject service.'), F('status', 'text', false, 'Check outcome.', 'One of passed, failed, blocked, not_applicable.'), F('evidence_file_version_id', 'uuid', true, 'Immutable control evidence.', 'Same-project file version.', 'FK', 'file_versions.id'), F('failure_route', 'text', true, 'Named recovery or escalation.', 'Required for failed or blocked result.'), F('checked_at', 'timestamptz', false, 'Immutable execution time.', 'Database UTC timestamp.', '', '', 'now()')]),
+
+        T('approvals', 'approvals', 'Approval request bound to an exact subject version and policy.', 'project', 'Append-only', [...P(), F('approval_type', 'text', false, 'Gate type.', 'Approved gate catalogue.'), F('subject_kind', 'text', false, 'Governed record type.', 'Approved subject allowlist.'), F('subject_id', 'uuid', false, 'Governed record.', 'Must resolve within project.'), F('subject_version', 'text', false, 'Exact immutable version.', 'Cannot change after request.'), F('required_role', 'text', false, 'Role allowed to decide.', 'Approved project role.'), F('status', 'text', false, 'Approval state.', 'One of pending, approved, rejected, revised, deferred, expired.'), F('due_at', 'timestamptz', true, 'Decision due time.', 'After requested_at.'), F('policy_id', 'uuid', false, 'Policy governing the gate.', 'Historically valid policy.', 'FK', 'policies.id'), F('requested_by', 'uuid', false, 'Human requester.', 'Active project member.', 'FK', 'users.id'), F('requested_at', 'timestamptz', false, 'Immutable request time.', 'Database UTC timestamp.', '', '', 'now()')], { indexes: ['approvals_pending_idx (region_id, project_id, required_role, due_at) WHERE status = \'pending\'', 'approvals_subject_idx (project_id, subject_kind, subject_id, subject_version)'] }),
+        T('decisions', 'approvals', 'Immutable authenticated human approval decisions.', 'project', 'Append-only', [...P(), F('approval_id', 'uuid', false, 'Approval request decided.', 'Must remain pending at decision time.', 'FK', 'approvals.id'), F('reviewer_user_id', 'uuid', false, 'Authenticated human reviewer.', 'Must hold required active role.', 'FK', 'users.id'), F('reviewer_role', 'text', false, 'Role used for decision.', 'Must match approval requirement.'), F('decision', 'text', false, 'Recorded outcome.', 'One of approved, rejected, revised, deferred.'), F('reason', 'text', false, 'Human rationale.', 'Required and non-empty.'), F('decided_version', 'text', false, 'Exact version reviewed.', 'Must equal approval subject_version.'), F('evidence_file_version_id', 'uuid', true, 'Supporting evidence.', 'Same-project immutable file.', 'FK', 'file_versions.id'), F('decided_at', 'timestamptz', false, 'Immutable decision time.', 'Database UTC timestamp.', '', '', 'now()'), F('next_review_at', 'timestamptz', true, 'Scheduled review date.', 'After decided_at when present.')]),
+
+        T('repositories', 'delivery', 'Approved source repository connection metadata without credentials.', 'project', 'Controlled', [...P(), F('provider', 'text', false, 'Repository provider.', 'Approved provider.'), F('repository_ref', 'text', false, 'Opaque repository identity.', 'Resolvable through regional connector.'), F('default_branch', 'text', false, 'Expected base branch.', 'Valid provider branch.'), F('connection_ref', 'text', false, 'Regional connection identifier.', 'Secret reference only; no credential value.'), F('status', 'text', false, 'Connection health.', 'One of pending, active, failed, expired.'), ...TS()]),
+        T('changes', 'delivery', 'Managed code or configuration change record.', 'project', 'Controlled', [...P(), F('project_version_id', 'uuid', false, 'Project version implementing.', 'Must belong to project.', 'FK', 'project_versions.id'), F('repository_id', 'uuid', false, 'Target repository.', 'Active project repository.', 'FK', 'repositories.id'), F('branch_ref', 'text', false, 'Managed branch.', 'Valid provider branch.'), F('commit_sha', 'text', true, 'Resulting immutable commit.', 'Provider-valid SHA when complete.'), F('scope', 'text', false, 'Bounded change scope.', 'Approved plan scope.'), F('status', 'text', false, 'Change lifecycle.', 'One of proposed, active, review, merged, rejected.'), F('base_release_id', 'uuid', true, 'Release changed from.', 'Same-project release.', 'FK', 'releases.id'), ...TS()]),
+        T('builds', 'delivery', 'Build execution and immutable artifact identity.', 'project', 'Append-only', [...P(), F('change_id', 'uuid', false, 'Change being built.', 'Must belong to project.', 'FK', 'changes.id'), F('commit_sha', 'text', false, 'Built source commit.', 'Must equal managed change commit.'), F('pipeline_ref', 'text', false, 'CI execution identifier.', 'Provider-issued immutable reference.'), F('image_digest', 'text', true, 'Produced image digest.', 'OCI digest when successful.'), F('package_manifest', 'jsonb', false, 'Produced package identities.', 'Validated manifest schema.'), F('scanner_status', 'text', false, 'Security scan result.', 'One of pending, passed, failed.'), F('status', 'text', false, 'Build result.', 'One of queued, running, passed, failed, cancelled.'), F('evidence_file_version_id', 'uuid', true, 'Immutable logs and reports.', 'Delivery-evidence file version.', 'FK', 'file_versions.id'), F('started_at', 'timestamptz', true, 'Build start.', 'Provider time.'), F('ended_at', 'timestamptz', true, 'Build end.', 'Not before started_at.')]),
+        T('test_runs', 'delivery', 'Test execution against one exact build image.', 'project', 'Append-only', [...P(), F('build_id', 'uuid', false, 'Build under test.', 'Successful same-project build.', 'FK', 'builds.id'), F('test_type', 'text', false, 'Test suite class.', 'Approved suite type.'), F('environment', 'text', false, 'Controlled test environment.', 'Approved regional target.'), F('image_digest', 'text', false, 'Exact tested artifact.', 'Must equal build image digest.'), F('status', 'text', false, 'Run result.', 'One of queued, running, passed, failed, cancelled.'), F('total_count', 'integer', false, 'Scenario total.', 'Zero or greater.'), F('passed_count', 'integer', false, 'Passed scenarios.', 'Between zero and total_count.'), F('evidence_file_version_id', 'uuid', true, 'Immutable run evidence.', 'Delivery-evidence file version.', 'FK', 'file_versions.id'), F('started_at', 'timestamptz', true, 'Run start.', 'Database UTC timestamp.'), F('ended_at', 'timestamptz', true, 'Run end.', 'Not before started_at.')]),
+        T('test_results', 'delivery', 'Scenario result linked to acceptance requirements.', 'project', 'Append-only', [...P(), F('test_run_id', 'uuid', false, 'Owning test execution.', 'Must belong to project.', 'FK', 'test_runs.id'), F('requirement_version_id', 'uuid', true, 'Acceptance rule tested.', 'Approved same-project requirement version.', 'FK', 'requirement_versions.id'), F('scenario', 'text', false, 'Scenario identity.', 'Stable within test run.'), F('expected', 'text', false, 'Expected outcome.', 'Non-empty.'), F('actual', 'text', false, 'Observed outcome.', 'Non-empty.'), F('status', 'text', false, 'Scenario result.', 'One of passed, failed, skipped, blocked.'), F('duration_ms', 'integer', false, 'Execution duration.', 'Zero or greater.'), F('evidence_file_version_id', 'uuid', true, 'Scenario evidence.', 'Same-project immutable file.', 'FK', 'file_versions.id'), F('defect_ref', 'text', true, 'External defect identity.', 'Opaque approved reference.'), F('created_at', 'timestamptz', false, 'Immutable result time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('uat_runs', 'delivery', 'Business validation of the exact release candidate.', 'project', 'Controlled', [...P(), F('build_id', 'uuid', false, 'Candidate build.', 'Passed same-project build.', 'FK', 'builds.id'), F('project_version_id', 'uuid', false, 'Validated project version.', 'Must belong to project.', 'FK', 'project_versions.id'), F('environment', 'text', false, 'UAT environment.', 'Approved regional environment.'), F('image_digest', 'text', false, 'Exact validated image.', 'Must equal build digest.'), F('status', 'text', false, 'UAT status.', 'One of ready, active, accepted, rejected, expired.'), F('business_owner_id', 'uuid', false, 'Accountable UAT owner.', 'Active approver.', 'FK', 'users.id'), F('evidence_file_version_id', 'uuid', true, 'UAT evidence package.', 'Delivery-evidence file.', 'FK', 'file_versions.id'), F('started_at', 'timestamptz', true, 'UAT start.', 'Database UTC timestamp.'), F('ended_at', 'timestamptz', true, 'UAT end.', 'Not before started_at.'), ...TS()]),
+        T('feedback', 'delivery', 'Version-bound UAT or reviewer feedback and resolution.', 'project', 'Controlled', [...P(), F('uat_run_id', 'uuid', true, 'Related UAT session.', 'Same-project UAT run.', 'FK', 'uat_runs.id'), F('source', 'text', false, 'Feedback origin.', 'Approved source type.'), F('severity', 'text', false, 'Impact classification.', 'Approved severity scale.'), F('status', 'text', false, 'Resolution state.', 'One of open, accepted, rejected, resolved, verified.'), F('description', 'text', false, 'Actionable feedback.', 'Non-empty and policy screened.'), F('resolution', 'text', true, 'Recorded resolution.', 'Required before resolved.'), F('affected_version_id', 'uuid', false, 'Project version affected.', 'Must belong to project.', 'FK', 'project_versions.id'), F('retest_evidence_id', 'uuid', true, 'Evidence of resolution.', 'Immutable file version.', 'FK', 'file_versions.id'), ...TS()]),
+        T('handovers', 'delivery', 'Operational handover package and acceptance state.', 'project', 'Controlled', [...P(), F('receiving_owner_id', 'uuid', false, 'Receiving accountable owner.', 'Authorized active user.', 'FK', 'users.id'), F('runbook_file_version_id', 'uuid', false, 'Approved operating runbook.', 'Available project file.', 'FK', 'file_versions.id'), F('support_route', 'text', false, 'Approved support path.', 'Resolvable support route.'), F('rollback_version_id', 'uuid', false, 'Known rollback project version.', 'Approved project version.', 'FK', 'project_versions.id'), F('known_issues', 'text', false, 'Accepted known limitations.', 'Explicit even when none.'), F('evidence_file_version_id', 'uuid', false, 'Complete handover package.', 'Delivery-evidence file.', 'FK', 'file_versions.id'), F('acceptance_status', 'text', false, 'Receiving decision.', 'One of pending, accepted, rejected.'), ...TS()]),
+        T('releases', 'delivery', 'Immutable approved release identity and rollback lineage.', 'project', 'Append-only', [...P(), F('project_version_id', 'uuid', false, 'Released project version.', 'Approved same-project version.', 'FK', 'project_versions.id'), F('image_digest', 'text', false, 'Approved deployable image.', 'Must equal passed test and UAT digest.'), F('approval_id', 'uuid', false, 'Release approval.', 'Approved exact release subject.', 'FK', 'approvals.id'), F('status', 'text', false, 'Release lifecycle.', 'One of approved, scheduled, live, rolled_back, retired.'), F('window_start', 'timestamptz', true, 'Approved release window start.', 'Regional time normalized to UTC.'), F('window_end', 'timestamptz', true, 'Approved release window end.', 'After window_start.'), F('rollback_release_id', 'uuid', true, 'Approved rollback release.', 'Same-project prior release.', 'FK', 'releases.id'), F('monitor_contract_id', 'uuid', true, 'Post-release monitoring contract.', 'Approved before live activation.', 'FK', 'monitor_contracts.id'), F('created_at', 'timestamptz', false, 'Immutable release creation.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('deployments', 'delivery', 'Regional deployment attempts and rollback outcomes.', 'project', 'Append-only', [...P(), F('release_id', 'uuid', false, 'Release deployed.', 'Approved same-project release.', 'FK', 'releases.id'), F('environment', 'text', false, 'Target environment.', 'Approved regional environment.'), F('regional_target', 'text', false, 'Deployment target reference.', 'Must remain in project region.'), F('status', 'text', false, 'Attempt state.', 'One of queued, running, succeeded, failed, rolled_back.'), F('failure_reason', 'text', true, 'Failure summary.', 'Required when failed.'), F('rollback_result', 'text', true, 'Rollback outcome.', 'Required when rollback attempted.'), F('evidence_file_version_id', 'uuid', true, 'Deployment evidence.', 'Delivery-evidence file.', 'FK', 'file_versions.id'), F('started_at', 'timestamptz', true, 'Attempt start.', 'Database UTC timestamp.'), F('ended_at', 'timestamptz', true, 'Attempt end.', 'Not before started_at.')]),
+
+        T('monitor_connections', 'monitoring', 'Read-only link from AIAE to an approved released application.', 'project', 'Controlled', [...P(), F('purpose', 'text', false, 'Approved monitoring purpose.', 'Bounded and explicit.'), F('owner_user_id', 'uuid', false, 'Accountable connection owner.', 'Active project member.', 'FK', 'users.id'), F('release_id', 'uuid', false, 'Released version observed.', 'Live or approved same-project release.', 'FK', 'releases.id'), F('connection_ref', 'text', false, 'Regional secret-backed connector identity.', 'Reference only; no credential.'), F('status', 'text', false, 'Connection lifecycle.', 'One of pending, active, suspended, expired.'), F('expires_at', 'timestamptz', false, 'Mandatory authorization expiry.', 'Future and policy bounded.'), ...TS()]),
+        T('monitor_contracts', 'monitoring', 'Versioned agreement for approved monitoring behavior.', 'project', 'Immutable', [...P(), F('connection_id', 'uuid', false, 'Approved monitored connection.', 'Must belong to project.', 'FK', 'monitor_connections.id'), F('version_no', 'integer', false, 'Contract revision.', 'Positive and unique per connection.'), F('mode', 'text', false, 'Batch, scheduled, or event mode.', 'Approved read-only mode.'), F('baseline_window', 'interval', false, 'Comparison baseline.', 'Positive policy-bounded interval.'), F('comparison_window', 'interval', false, 'Current measurement window.', 'Positive policy-bounded interval.'), F('timezone', 'text', false, 'Window calculation timezone.', 'Valid IANA timezone.'), F('retention_rule', 'text', false, 'Observation retention.', 'Approved regional policy.'), F('redaction_rule', 'text', false, 'Required source redaction.', 'Approved policy expression.'), F('owner_user_id', 'uuid', false, 'Contract owner.', 'Active member.', 'FK', 'users.id'), F('approval_id', 'uuid', false, 'Contract activation approval.', 'Must approve this exact version.', 'FK', 'approvals.id'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('signals', 'monitoring', 'Approved metadata for a read-only monitoring source.', 'project', 'Controlled', [...P(), F('contract_id', 'uuid', false, 'Governing monitoring contract.', 'Active exact contract version.', 'FK', 'monitor_contracts.id'), F('source_type', 'text', false, 'Telemetry, API, metrics, or batch source.', 'Approved source type.'), F('source_owner_id', 'uuid', false, 'Accountable source owner.', 'Authorized user.', 'FK', 'users.id'), F('endpoint_ref', 'text', false, 'Opaque approved endpoint reference.', 'No embedded credential.'), F('read_scope', 'text', false, 'Narrow source permission.', 'Read-only and purpose bound.'), F('status', 'text', false, 'Source status.', 'One of pending, active, degraded, disabled.'), ...TS()]),
+        T('signal_fields', 'monitoring', 'Allowlist of monitoring fields and their handling.', 'project', 'Immutable', [...P(), F('signal_id', 'uuid', false, 'Owning source.', 'Must belong to contract.', 'FK', 'signals.id'), F('field_name', 'text', false, 'Permitted source field.', 'Must match source contract.'), F('purpose', 'text', false, 'Why the field is read.', 'Approved purpose.'), F('classification', 'text', false, 'Information classification.', 'Approved code.'), F('redaction', 'text', false, 'Required masking or aggregation.', 'Approved transformation.'), F('validation_rule', 'text', false, 'Accepted value rule.', 'Approved expression.'), F('retention_rule', 'text', false, 'Field retention behavior.', 'Cannot exceed contract.'), F('approval_id', 'uuid', false, 'Field allowlist approval.', 'Exact field-set approval.', 'FK', 'approvals.id'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('metrics', 'monitoring', 'Versioned technical, business, agent, or guardrail measure.', 'project', 'Immutable', [...P(), F('contract_id', 'uuid', false, 'Governing monitoring contract.', 'Must belong to project.', 'FK', 'monitor_contracts.id'), F('code', 'text', false, 'Stable metric code.', 'Unique per contract version.'), F('version_no', 'integer', false, 'Metric definition version.', 'Positive.'), F('metric_type', 'text', false, 'Technical, business, agent, or guardrail.', 'Approved type.'), F('description', 'text', false, 'Measure semantics.', 'Unambiguous and non-empty.'), F('unit', 'text', false, 'Measurement unit.', 'Approved unit.'), F('target_value', 'numeric', true, 'Desired value.', 'Compatible with unit.'), F('warning_threshold', 'numeric', true, 'Warning boundary.', 'Ordered with breach threshold.'), F('breach_threshold', 'numeric', true, 'Breach boundary.', 'Ordered with warning threshold.'), F('dimensions', 'jsonb', false, 'Allowed aggregate dimensions.', 'Validated allowlist; no direct identifiers.'), F('owner_user_id', 'uuid', false, 'Metric owner.', 'Active member.', 'FK', 'users.id'), F('created_at', 'timestamptz', false, 'Immutable creation time.', 'Database UTC timestamp.', '', '', 'now()')]),
+        T('observations', 'monitoring', 'Time-partitioned permitted aggregate metric values, never raw application records.', 'project', 'Append-only', [...P(), F('contract_id', 'uuid', false, 'Contract used for collection.', 'Exact active contract.', 'FK', 'monitor_contracts.id'), F('metric_id', 'uuid', false, 'Metric measured.', 'Must belong to contract.', 'FK', 'metrics.id'), F('window_start', 'timestamptz', false, 'Measurement window start.', 'UTC and before window_end.'), F('window_end', 'timestamptz', false, 'Measurement window end.', 'UTC and after window_start.'), F('observed_value', 'numeric', false, 'Permitted aggregate value.', 'Compatible with metric unit.'), F('sample_size', 'bigint', false, 'Aggregate sample count.', 'Zero or greater.'), F('confidence_method', 'text', true, 'Confidence calculation.', 'Approved method when present.'), F('release_id', 'uuid', false, 'Affected released version.', 'Same-project release.', 'FK', 'releases.id'), F('evidence_file_version_id', 'uuid', true, 'Supporting aggregate evidence.', 'Approved evidence file.', 'FK', 'file_versions.id'), F('observed_at', 'timestamptz', false, 'Partition and ingestion time.', 'Database UTC timestamp.', '', '', 'now()')], { partition: 'Monthly RANGE partition on observed_at.', indexes: ['observations_project_time_idx USING btree (region_id, project_id, observed_at DESC)', 'observations_time_brin_idx USING brin (observed_at)'] }),
+        T('findings', 'monitoring', 'Evidence-backed interpretation of monitoring variance.', 'project', 'Controlled', [...P(), F('observation_id', 'uuid', false, 'Primary measured evidence.', 'Same-project observation.', 'FK', 'observations.id'), F('status', 'text', false, 'Finding state.', 'One of normal, watch, inconclusive, backlog, closed.'), F('observed_value', 'numeric', false, 'Value assessed.', 'Must match linked observation.'), F('expected_value', 'numeric', true, 'Expected comparison.', 'Compatible with metric.'), F('variance', 'numeric', true, 'Calculated difference.', 'Reproducible from values.'), F('requirement_version_id', 'uuid', true, 'Requirement potentially affected.', 'Approved same-project version.', 'FK', 'requirement_versions.id'), F('owner_user_id', 'uuid', false, 'Finding owner.', 'Active member.', 'FK', 'users.id'), F('evidence_file_version_id', 'uuid', true, 'Analysis evidence.', 'Immutable file version.', 'FK', 'file_versions.id'), ...TS()]),
+        T('incidents', 'monitoring', 'Operational incident, containment, recovery, and evidence.', 'project', 'Controlled', [...P(), F('release_id', 'uuid', false, 'Affected release.', 'Same-project release.', 'FK', 'releases.id'), F('severity', 'text', false, 'Incident severity.', 'Approved severity scale.'), F('impact', 'text', false, 'Observed impact.', 'Non-empty and evidence based.'), F('root_cause_status', 'text', false, 'Investigation state.', 'One of unknown, investigating, confirmed, remediated.'), F('containment', 'text', true, 'Containment action.', 'Required after containment.'), F('recovery_status', 'text', false, 'Recovery state.', 'One of open, contained, recovering, recovered, closed.'), F('owner_user_id', 'uuid', false, 'Incident commander.', 'Authorized active user.', 'FK', 'users.id'), F('evidence_file_version_id', 'uuid', true, 'Incident evidence package.', 'Delivery-evidence file.', 'FK', 'file_versions.id'), F('opened_at', 'timestamptz', false, 'Incident start.', 'Database UTC timestamp.'), F('closed_at', 'timestamptz', true, 'Incident close.', 'After opened_at.')]),
+        T('improvements', 'monitoring', 'Governed proposal derived from measured evidence.', 'project', 'Controlled', [...P(), F('finding_id', 'uuid', false, 'Source finding.', 'Same-project finding.', 'FK', 'findings.id'), F('hypothesis', 'text', false, 'Proposed causal change.', 'Specific and testable.'), F('expected_effect', 'text', false, 'Expected measured result.', 'Bound to metric.'), F('risk_level', 'text', false, 'Change risk.', 'Approved scale.'), F('scope_version_id', 'uuid', false, 'Project version affected.', 'Must belong to project.', 'FK', 'project_versions.id'), F('status', 'text', false, 'Proposal lifecycle.', 'One of proposed, review, approved, implementing, measured, closed.'), F('approval_id', 'uuid', true, 'Human approval to proceed.', 'Required before implementation.', 'FK', 'approvals.id'), F('change_id', 'uuid', true, 'Resulting managed change.', 'Same-project change.', 'FK', 'changes.id'), F('measured_outcome', 'text', true, 'Post-change evidence summary.', 'Required before measured.'), ...TS()]),
+
+        T('jobs', 'operations', 'Idempotent asynchronous platform operation.', 'project', 'Controlled', [...P(), F('job_type', 'text', false, 'Worker operation type.', 'Approved job handler.'), F('priority', 'smallint', false, 'Claim ordering priority.', 'Bounded integer.'), F('status', 'text', false, 'Job lifecycle.', 'One of pending, running, retry, complete, failed, cancelled.'), F('idempotency_key', 'text', false, 'Duplicate suppression key.', 'Unique per job type and project.', 'UQ'), F('available_at', 'timestamptz', false, 'Earliest claim time.', 'Database UTC timestamp.'), F('attempt_limit', 'smallint', false, 'Bounded retry count.', 'Positive and policy bounded.'), F('timeout_seconds', 'integer', false, 'Execution timeout.', 'Positive and handler bounded.'), F('payload_file_version_id', 'uuid', true, 'Large encrypted job payload.', 'Approved project file version.', 'FK', 'file_versions.id'), F('created_at', 'timestamptz', false, 'Enqueue time.', 'Database UTC timestamp.', '', '', 'now()'), F('updated_at', 'timestamptz', false, 'Last state transition.', 'Database UTC timestamp.', '', '', 'now()')], { indexes: ['jobs_worker_claim_idx (status, available_at, priority DESC) WHERE status IN (\'pending\', \'retry\')', 'jobs_project_idx (region_id, project_id, created_at DESC)'] }),
+        T('job_attempts', 'operations', 'Immutable record of each bounded worker attempt.', 'project', 'Append-only', [...P(), F('job_id', 'uuid', false, 'Attempted job.', 'Must belong to project.', 'FK', 'jobs.id'), F('attempt_no', 'smallint', false, 'Monotonic attempt number.', 'Positive and within job limit.'), F('worker_ref', 'text', false, 'Opaque worker instance identity.', 'No infrastructure credential.'), F('status', 'text', false, 'Attempt outcome.', 'One of running, succeeded, failed, timed_out.'), F('error_class', 'text', true, 'Stable failure category.', 'Allowlisted error code.'), F('retry_decision', 'text', true, 'Retry disposition.', 'One of retry, stop, dead_letter.'), F('evidence_file_version_id', 'uuid', true, 'Attempt evidence.', 'Immutable project file.', 'FK', 'file_versions.id'), F('started_at', 'timestamptz', false, 'Attempt start.', 'Database UTC timestamp.'), F('ended_at', 'timestamptz', true, 'Attempt end.', 'Not before started_at.')]),
+        T('outbox', 'operations', 'Transactional messages awaiting approved external delivery.', 'project', 'Controlled', [...P(), F('event_type', 'text', false, 'Approved integration event.', 'Known consumer contract.'), F('subject_id', 'uuid', false, 'Governed source record.', 'Must resolve within project.'), F('payload', 'jsonb', false, 'Minimized event payload.', 'Validated contract with no secrets.'), F('status', 'text', false, 'Delivery state.', 'One of pending, sending, sent, failed.'), F('available_at', 'timestamptz', false, 'Earliest delivery time.', 'Database UTC timestamp.'), F('attempt_count', 'integer', false, 'Delivery attempts.', 'Zero to policy maximum.', '', '', '0'), F('created_at', 'timestamptz', false, 'Transactional creation time.', 'Database UTC timestamp.', '', '', 'now()'), F('sent_at', 'timestamptz', true, 'Successful delivery time.', 'After created_at.')], { indexes: ['outbox_claim_idx (status, available_at) WHERE status IN (\'pending\', \'failed\')'] }),
+        T('notifications', 'operations', 'Delivery status for minimized user notifications.', 'project', 'Controlled', [...P(), F('recipient_user_id', 'uuid', false, 'Notification recipient.', 'Authorized user.', 'FK', 'users.id'), F('channel', 'text', false, 'Approved delivery channel.', 'One of in_app, email, teams.'), F('template_code', 'text', false, 'Approved message template.', 'No free-form sensitive payload.'), F('approval_id', 'uuid', true, 'Related approval.', 'Same-project approval.', 'FK', 'approvals.id'), F('incident_id', 'uuid', true, 'Related incident.', 'Same-project incident.', 'FK', 'incidents.id'), F('status', 'text', false, 'Delivery result.', 'One of queued, sent, failed, suppressed.'), F('attempt_count', 'integer', false, 'Bounded attempts.', 'Zero or greater.', '', '', '0'), F('sent_at', 'timestamptz', true, 'Successful send time.', 'Database UTC timestamp.'), ...TS()]),
+        T('audits', 'operations', 'Append-only, time-partitioned history for every governed action.', 'project', 'Append-only', [...P(), F('actor_id', 'uuid', true, 'User or service actor identity.', 'Required unless system event.'), F('actor_type', 'text', false, 'User, agent, service, or system.', 'Approved actor type.'), F('action', 'text', false, 'Governed operation.', 'Stable action code.'), F('subject_kind', 'text', false, 'Affected record type.', 'Approved subject kind.'), F('subject_id', 'uuid', false, 'Affected record.', 'Resolvable identifier.'), F('subject_version', 'text', true, 'Exact governed version.', 'Required for versioned records.'), F('policy_id', 'uuid', true, 'Policy used for decision.', 'Historically valid policy.', 'FK', 'policies.id'), F('correlation_id', 'uuid', false, 'Request trace identifier.', 'Valid request correlation UUID.'), F('result', 'text', false, 'Action outcome.', 'One of allowed, denied, failed, completed.'), F('evidence_file_version_id', 'uuid', true, 'Supporting immutable evidence.', 'Archive-eligible file version.', 'FK', 'file_versions.id'), F('occurred_at', 'timestamptz', false, 'Partition and action time.', 'Database UTC timestamp.', '', '', 'now()')], { partition: 'Monthly RANGE partition on occurred_at.', indexes: ['audits_project_time_idx USING btree (region_id, project_id, occurred_at DESC)', 'audits_time_brin_idx USING brin (occurred_at)'], retention: 'Append-only for the regional audit retention period; active holds block archival or deletion.' })
+      ],
+      guardrails: guardrailCatalog,
+      latencyTargets: [
+        { name: 'Indexed metadata query', value: 'p95 < 50 ms', qualifier: 'Initial engineering target' },
+        { name: 'Project overview API', value: 'p95 < 200 ms', qualifier: 'Initial engineering target' },
+        { name: 'Approval queue API', value: 'p95 < 200 ms', qualifier: 'Initial engineering target' },
+        { name: 'Conversation page API', value: 'p95 < 250 ms', qualifier: 'Initial engineering target' },
+        { name: 'Project search API', value: 'p95 < 500 ms', qualifier: 'Initial engineering target' },
+        { name: 'Monitoring acknowledgement', value: '< 1 second', qualifier: 'Initial engineering target' }
+      ],
+      globalDdl: [
+        'CREATE EXTENSION IF NOT EXISTS pgcrypto;',
+        'CREATE EXTENSION IF NOT EXISTS "uuid-ossp";',
+        'CREATE FUNCTION set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at = now(); RETURN NEW; END $$;',
+        "SELECT set_config('app.region_id', :verified_region_id, true), set_config('app.user_id', :verified_user_id, true);",
+        'ALTER TABLE projects ENABLE ROW LEVEL SECURITY;',
+        'CREATE POLICY project_active_membership ON projects USING (region_id = current_setting(\'app.region_id\')::uuid AND EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = projects.id AND pm.user_id = current_setting(\'app.user_id\')::uuid AND pm.active)); -- active project membership',
+        'CREATE INDEX approvals_pending_idx ON approvals USING btree (region_id, project_id, required_role, due_at) WHERE status = \'pending\'; -- partial pending-approval index',
+        'CREATE INDEX jobs_worker_claim_idx ON jobs USING btree (status, available_at, priority DESC) WHERE status IN (\'pending\', \'retry\'); -- worker claim index, claim with FOR UPDATE SKIP LOCKED',
+        'CREATE TABLE observations_y2026m10 PARTITION OF observations FOR VALUES FROM (\'2026-10-01\') TO (\'2026-11-01\'); -- parent uses PARTITION BY RANGE (observed_at)',
+        'CREATE INDEX observations_time_brin_idx ON observations USING brin (observed_at);',
+        'CREATE TABLE audits_y2026m10 PARTITION OF audits FOR VALUES FROM (\'2026-10-01\') TO (\'2026-11-01\'); -- parent uses PARTITION BY RANGE (occurred_at)',
+        'CREATE INDEX audits_project_time_idx ON audits USING btree (region_id, project_id, occurred_at DESC);',
+        'CREATE FUNCTION deny_audit_mutation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION \'append-only audit: updates and deletes are denied\'; END $$;',
+        'CREATE TRIGGER audits_append_only BEFORE UPDATE OR DELETE ON audits FOR EACH ROW EXECUTE FUNCTION deny_audit_mutation(); -- append-only audit protection',
+        `INSERT INTO guardrails (code, name, check_description) VALUES\n${guardrailCatalog.map(item => `('${item.id}', '${item.name.replaceAll("'", "''")}', '${item.check.replaceAll("'", "''")}')`).join(',\n')};`
+      ]
+    };
+
+    const tableByName = new Map(schemaModel.tables.map(table => [table.name, table]));
+    const modal = document.getElementById('table-modal');
+    const modalTitle = document.getElementById('modal-title');
+    const modalBody = document.getElementById('modal-body');
+    const searchInput = document.getElementById('schema-search');
+    let activeDomain = 'all';
+    let lastFocus = null;
+
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]);
+
+    function tableDdl(table) {
+      const columns = table.fields.map(field => {
+        const parts = [`  ${field.name} ${field.type}`];
+        if (!field.nullable) parts.push('NOT NULL');
+        if (field.default) parts.push(`DEFAULT ${field.default}`);
+        if (field.key === 'PK') parts.push('PRIMARY KEY');
+        if (field.key === 'UQ') parts.push('UNIQUE');
+        if (field.references) parts.push(`REFERENCES ${field.references.replace('.', '(')})`);
+        return parts.join(' ');
+      });
+      let ddl = `CREATE TABLE ${table.name} (\n${columns.join(',\n')}\n);`;
+      table.indexes.forEach((index, position) => {
+        if (/^\w+\s+\(/.test(index)) ddl += `\nCREATE INDEX ${index.replace(' (', ` ON ${table.name} (`)};`;
+        else ddl += `\n-- index ${position + 1}: ${index}`;
+      });
+      if (table.scope === 'project' || table.scope === 'regional') ddl += `\nALTER TABLE ${table.name} ENABLE ROW LEVEL SECURITY;\n-- ${table.rls}`;
+      if (table.partition) ddl += `\n-- ${table.partition}`;
+      return ddl;
+    }
+
+    function renderFields(table) {
+      return `<table class="field-table"><thead><tr><th>Field</th><th>PostgreSQL type</th><th>Rule</th><th>Purpose and validation</th></tr></thead><tbody>${table.fields.map(field => `<tr><td data-label="Field"><b>${escapeHtml(field.name)}</b></td><td data-label="Type">${escapeHtml(field.type)}</td><td data-label="Rule">${escapeHtml([field.key, field.nullable ? 'nullable' : 'required', field.references].filter(Boolean).join(' / '))}</td><td data-label="Purpose">${escapeHtml(field.purpose)} ${escapeHtml(field.validation)}</td></tr>`).join('')}</tbody></table>`;
+    }
+
+    function openTable(name, initial = false) {
+      if (!tableByName.has(name)) return;
+      const table = tableByName.get(name);
+      lastFocus = initial ? null : document.activeElement;
+      modalTitle.textContent = table.name;
+      modalBody.innerHTML = `
+        <p>${escapeHtml(table.purpose)}</p>
+        <div class="facts">
+          <div class="fact"><b>Domain</b><span>${escapeHtml(table.domain)}</span></div>
+          <div class="fact"><b>Scope</b><span>${escapeHtml(table.scope)}</span></div>
+          <div class="fact"><b>Mutability</b><span>${escapeHtml(table.mutability)}</span></div>
+          <div class="fact"><b>Owner</b><span>${escapeHtml(table.owner)}</span></div>
+        </div>
+        <section class="modal-section"><h3>Fields</h3>${renderFields(table)}</section>
+        <section class="modal-section detail-grid">
+          <div class="detail-block"><h4>Constraints</h4><ul>${table.constraints.map(value => `<li>${escapeHtml(value)}</li>`).join('')}</ul></div>
+          <div class="detail-block"><h4>Indexes</h4><ul>${table.indexes.map(value => `<li>${escapeHtml(value)}</li>`).join('')}</ul></div>
+          <div class="detail-block"><h4>Row-level security</h4><p>${escapeHtml(table.rls)}</p></div>
+          <div class="detail-block"><h4>Retention</h4><p>${escapeHtml(table.retention)}</p>${table.partition ? `<p><span class="tag">Partitioned</span>${escapeHtml(table.partition)}</p>` : ''}</div>
+        </section>
+        <section class="modal-section"><h3>PostgreSQL 16 DDL</h3><pre id="ddl-output">${escapeHtml(tableDdl(table))}</pre></section>`;
+      if (!modal.open) modal.showModal();
+      if (!initial) setTableInUrl(name);
+      modal.querySelector('.modal-close').focus();
+    }
+
+    function closeTable() {
+      if (modal.open) modal.close();
+      const url = new URL(location.href);
+      url.searchParams.delete('table');
+      history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    }
+
+    function filterTables(query, domain = 'all') {
+      activeDomain = domain;
+      const needle = query.trim().toLowerCase();
+      let visibleCount = 0;
+      document.querySelectorAll('[data-table]').forEach(row => {
+        const table = tableByName.get(row.dataset.table);
+        const haystack = [table.name, table.purpose, table.domain, ...table.fields.flatMap(field => [field.name, field.purpose, field.references])].join(' ').toLowerCase();
+        const visible = (domain === 'all' || table.domain === domain) && (!needle || haystack.includes(needle));
+        row.hidden = !visible;
+        if (visible) visibleCount += 1;
+      });
+      document.querySelectorAll('[data-domain-section]').forEach(section => {
+        section.hidden = !section.querySelector('[data-table]:not([hidden])');
+      });
+      document.querySelectorAll('.domain-link').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.domain === domain)));
+      document.getElementById('schema-empty').hidden = visibleCount !== 0;
+    }
+
+    function setTableInUrl(name) {
+      const url = new URL(location.href);
+      url.searchParams.set('table', name);
+      history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+
+    function renderSchema() {
+      const nav = document.getElementById('domain-links');
+      nav.innerHTML = [{ id: 'all', name: 'All' }, ...schemaModel.domains].map(domain => `<button type="button" class="domain-link" data-domain="${domain.id}" aria-pressed="${domain.id === 'all'}">${escapeHtml(domain.name)}</button>`).join('');
+      document.getElementById('schema-domains').innerHTML = schemaModel.domains.map(domain => {
+        const tables = schemaModel.tables.filter(table => table.domain === domain.id);
+        return `<section class="domain-section" id="domain-${domain.id}" data-domain-section="${domain.id}"><div class="domain-heading"><h2>${escapeHtml(domain.name)}</h2><span>${tables.length} tables · ${escapeHtml(domain.note)}</span></div><div class="table-list">${tables.map(table => `<button type="button" class="table-row" data-table="${table.name}"><span class="table-name">${table.name}</span><span class="table-purpose">${escapeHtml(table.purpose)}</span><span class="table-meta">${escapeHtml(table.scope)} · ${escapeHtml(table.mutability)}</span><span class="arrow" aria-hidden="true">&rsaquo;</span></button>`).join('')}</div></section>`;
+      }).join('');
+      document.getElementById('latency-targets').innerHTML = schemaModel.latencyTargets.map(target => `<div class="target"><strong>${escapeHtml(target.value)}</strong><span>${escapeHtml(target.name)}</span></div>`).join('');
+    }
+
+    renderSchema();
+    searchInput.addEventListener('input', () => filterTables(searchInput.value, activeDomain));
+    document.getElementById('domain-links').addEventListener('click', event => {
+      const button = event.target.closest('[data-domain]');
+      if (!button) return;
+      filterTables(searchInput.value, button.dataset.domain);
+    });
+    document.getElementById('schema-domains').addEventListener('click', event => {
+      const row = event.target.closest('[data-table]');
+      if (row) openTable(row.dataset.table);
+    });
+    modal.querySelector('.modal-close').addEventListener('click', closeTable);
+    modal.addEventListener('click', event => { if (event.target === modal) closeTable(); });
+    modal.addEventListener('cancel', event => { event.preventDefault(); closeTable(); });
+    modal.addEventListener('keydown', event => {
+      if (event.key !== 'Tab') return;
+      const focusable = [...modal.querySelectorAll('button, [href], input, [tabindex]:not([tabindex="-1"])')].filter(item => !item.disabled);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    });
+
+    const params = new URLSearchParams(location.search);
+    const requestedName = params.get('table');
+    if (requestedName && tableByName.has(requestedName)) openTable(requestedName, true);
+  </script>
+</body>
+</html>
