@@ -576,7 +576,7 @@ AIAE.tour.steps = [{
 - **Toggle:** a small floating "Demo tour" pill, bottom-right, always present. The panel is hidden until clicked or `demo=1`.
 - **Panel contents:**
   - a chapter list (jump);
-  - a track switch: Full (all screens) or Short (about 20 steps, 10 minutes);
+  - a chapter selector for the single complete walkthrough;
   - the current step's title, narration and presenter notes;
   - Prev, Next, Restart, "Reset demo data" and "Hide spotlight".
 - **Spotlight:** a box-shadow cutout around the highlight. It scrolls into view and retries for 2 s through a MutationObserver, for elements that appear after a job. If the target never appears, the narration still shows and `selftest` logs a warning.
@@ -595,69 +595,69 @@ AIAE.tour.steps = [{
 
 ### 6.3 Steps and old-screen coverage
 
-All steps use `sys=jp-newsletter` unless stated. **S** marks the short track.
+All steps use `sys=jp-newsletter` unless stated. The walkthrough follows one complete sequence.
 
 | Step | Deep link (page?params &at) | Highlight `data-tour` | Old screen |
 |---|---|---|---|
-| T01 S | index.html?view=signin&firstrun=1 | sso-button | 1 |
+| T01 | index.html?view=signin&firstrun=1 | sso-button | 1 |
 | T02 | index.html?view=signin&sim=redirecting | sso-button | 1 (state) |
 | T03 | index.html?view=workspace | workspace-cards | 1 |
-| T04 S | index.html?view=welcome | welcome-cards | 1 (first-time) |
+| T04 | index.html?view=welcome | welcome-cards | 1 (first-time) |
 | T05 | systems.html?ws=ws-jp-digital-sales&sim=empty&firstrun=1 | templates | 2 (empty) |
-| T06 S | systems.html?ws=ws-in-digital-marketing | system-card | 2 |
+| T06 | systems.html?ws=ws-in-digital-marketing | system-card | 2 |
 | T07 | systems.html?ws=ws-jp-digital-sales&returning=1 | continue-row | 2 (returning) |
-| T08 S | new-system.html?step=1&template=jp-newsletter | market-select | 3 |
+| T08 | new-system.html?step=1&template=jp-newsletter | market-select | 3 |
 | T09 | new-system.html?step=2 | flow-preview | 3 |
 | T10 | new-system.html?step=3 | channel-chips (LINE future tier) | 3 |
 | T11 | new-system.html?step=4 | starting-rules | 3 |
-| T12 S | new-system.html?step=5 | upload-checklist | 3 |
+| T12 | new-system.html?step=5 | upload-checklist | 3 |
 | T13 | new-system.html?step=6 | approvers | 3 |
-| T14 S | new-system.html?step=7 | repo-card | 4 |
-| T15 S | context.html?view=build&at=context.analysing | analysis-timeline | 5 |
+| T14 | new-system.html?step=7 | repo-card | 4 |
+| T15 | context.html?view=build&at=context.analysing | analysis-timeline | 5 |
 | T16 | context.html?view=build&at=context.ready | coverage-meter | 5 |
-| T17 S | context.html?view=conversation&at=context.found | what-i-found | 6 |
-| T18 S | context.html?view=conversation&at=context.questions | question-card | 6 |
-| T19 S | context.html?view=package&at=context.package | ai-docs | 7 |
+| T17 | context.html?view=conversation&at=context.found | what-i-found | 6 |
+| T18 | context.html?view=conversation&at=context.questions | question-card | 6 |
+| T19 | context.html?view=package&at=context.package | ai-docs | 7 |
 | T20 | context.html?view=package&doc=context-summary | doc-viewer | 7 |
-| T21 S | requirements.html?at=requirements.review&req=REQ-02 | req-card | 8 |
+| T21 | requirements.html?at=requirements.review&req=REQ-02 | req-card | 8 |
 | T22 | requirements.html?panel=questions | open-questions | 8 |
 | T23 | requirements.html?sheet=request-changes | request-sheet | 8 |
 | T24 | requirements.html?at=requirements.confirmed | confirmed-banner | 8 |
 | T25 | data.html?view=sources&at=data.sources | source-grid | 9 |
-| T26 S | data.html?view=mapping&at=data.mapping | mapping-canvas | 9 |
+| T26 | data.html?view=mapping&at=data.mapping | mapping-canvas | 9 |
 | T27 | data.html?view=mapping&item=MAP-GENDER | mapping-inspector | 9 |
 | T28 | data.html?view=flow | lead-flow | 9 |
-| T29 S | data.html?view=model | erd, protection | 10 |
+| T29 | data.html?view=model | erd, protection | 10 |
 | T30 | design.html?view=launch&at=design.ready | design-inputs | 11 |
-| T31 S | design.html?view=launch&at=design.running | agent-cards | 11 |
-| T32 S | design.html?view=architecture&tab=journey&at=design.done | arch-tabs | 12 |
+| T31 | design.html?view=launch&at=design.running | agent-cards | 11 |
+| T32 | design.html?view=architecture&tab=journey&at=design.done | arch-tabs | 12 |
 | T33 | design.html?view=architecture&tab=journey&node=consent | node-inspector | 12 |
-| T34 S | design.html?view=prototype&screen=advisor-queue | prototype-rail | 13 |
+| T34 | design.html?view=prototype&screen=advisor-queue | prototype-rail | 13 |
 | T35 | design.html?view=review | coverage-matrix | 14 |
 | T36 | plan.html?view=generate&at=plan.running | agent-cards | 15 |
-| T37 S | plan.html?view=plan&tab=capabilities&at=plan.review | capabilities | 16 |
+| T37 | plan.html?view=plan&tab=capabilities&at=plan.review | capabilities | 16 |
 | T38 | plan.html?view=plan&tab=timeline | timeline | 16 |
 | T39 | plan.html?view=scenarios | decision-panel | 17 |
 | T40 | build.html?view=sandbox&at=build.provisioning | provisioning | 18 |
 | T41 | build.html?view=sandbox&section=guardrails&at=build.sandboxReady | guardrails | 19 |
 | T42 | build.html?view=build&at=build.running | task-timeline | 20 |
-| T43 S | build.html?view=review&tab=summary&at=build.review | change-cards | 21 |
+| T43 | build.html?view=review&tab=summary&at=build.review | change-cards | 21 |
 | T44 | build.html?view=review&tab=code&file=consent_gate.py | diff | 21 |
 | T45 | test.html?view=run&at=test.running | scenario-progress | 22 |
-| T46 S | test.html?view=results&at=test.issue | verdict | 23 |
+| T46 | test.html?view=results&at=test.issue | verdict | 23 |
 | T47 | test.html?view=issue&issue=ISSUE-01 | issue-decision | 24 |
 | T48 | test.html?view=evidence&at=test.evidence | evidence-toc | 25 |
 | T49 | uat.html?view=release&at=uat.release | release-stepper | 26 |
-| T50 S | uat.html?view=workspace&tab=app&at=uat.testing | test-app | 27 |
+| T50 | uat.html?view=workspace&tab=app&at=uat.testing | test-app | 27 |
 | T51 | uat.html?view=workspace&tab=issues | uat-issues | 27 |
 | T52 | uat.html?view=workspace&tab=scenarios&at=uat.ready | signoff-panel | 27 |
-| T53 S | go-live.html?at=golive.readiness | readiness-ring | new |
+| T53 | go-live.html?at=golive.readiness | readiness-ring | new |
 | T54 | go-live.html?at=golive.confirm | golive-dialog | new |
-| T55 S | operations.html?tab=overview&at=operate.live | funnel | 28 |
+| T55 | operations.html?tab=overview&at=operate.live | funnel | 28 |
 | T56 | operations.html?tab=health | pipeline-map | 29 |
 | T57 | operations.html?tab=campaign | campaign-funnel | 30 |
-| T58 S | operations.html?tab=recommendations&rec=REC-01 | rec-drawer | 28-30 |
-| T59 S | change.html?change=CHG-01&step=scope&at=change.scope | change-chat | new |
+| T58 | operations.html?tab=recommendations&rec=REC-01 | rec-drawer | 28-30 |
+| T59 | change.html?change=CHG-01&step=scope&at=change.scope | change-chat | new |
 | T60 | change.html?change=CHG-01&step=release&at=change.ready | release-panel | new |
 | T61 | approvals.html | approvals-list | new |
 | T62 | operations.html?ws=ws-in-digital-marketing (no sys) | monitoring-list | new |

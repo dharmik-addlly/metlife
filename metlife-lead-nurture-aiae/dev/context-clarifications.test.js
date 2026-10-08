@@ -6,11 +6,11 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 
-test('dynamic clarifications come before Understanding', () => {
+test('dynamic clarifications come before the Context Package', () => {
   const core = fs.readFileSync(path.join(root, 'assets/js/core.js'), 'utf8');
   const create = fs.readFileSync(path.join(root, 'assets/js/pages/new-system.js'), 'utf8');
   const tour = fs.readFileSync(path.join(root, 'assets/js/data/tour-steps.js'), 'utf8');
-  assert.match(core, /key: 'conversation', label: 'Clarification questions'[\s\S]*key: 'analysis', label: 'Understanding'/);
+  assert.match(core, /key: 'conversation', label: 'Clarification questions'[\s\S]*key: 'analysis', label: 'Understanding'[\s\S]*key: 'package', label: 'Context package'/);
   assert.doesNotMatch(core, /key: 'clarify', label: 'Clarifications'|key: 'questions', label: 'Resolve gaps'/);
   assert.match(create, /view: 'conversation'/);
   assert.match(tour, /id: 'T77'[\s\S]*hero\('conversation', 'setup\.created'\)[\s\S]*highlight: 'clarification-form'/);

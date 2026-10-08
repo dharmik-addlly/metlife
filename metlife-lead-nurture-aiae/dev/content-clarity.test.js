@@ -15,21 +15,40 @@ function browser(expression, pages, port) {
   });
 }
 
-test('Understanding counts the displayed findings and keeps source files compact', () => {
+test('Context Package keeps context evidence in one document without duplicating later stages', () => {
   const [result] = browser(`(() => {
-    const ctx = AIAE.ctx(), files = document.querySelector('.p-context-gavebar');
-    return {stats:document.querySelector('.p-context-stats').textContent,
-      findings:document.querySelectorAll('.p-context-fact').length,
-      files:ctx.sys.context.sources.length, filesLabel:files.querySelector('summary')?.textContent,
-      expandedFiles:files.open, redundantLabels:document.querySelectorAll('.p-context-source-linked').length,
-      topics:document.querySelectorAll('details.p-context-topic').length};
-  })()`, ['context.html?sys=in-lead-nurturing&view=analysis&at=context.ready&u=1'], 9420);
-  assert.match(result.stats, new RegExp(result.findings + '\\s+statements'));
-  assert.doesNotMatch(result.stats, /41\s+facts/);
-  assert.match(result.filesLabel, new RegExp(String(result.files)));
-  assert.equal(result.expandedFiles, false);
-  assert.equal(result.redundantLabels, 0);
-  assert.ok(result.topics > 0);
+    const ctx = AIAE.ctx(), doc = document.querySelector('.p-context-package-doc');
+    const names = ctx.sys.context.sources.map(s=>s.name);
+    return {documents:document.querySelectorAll('.p-context-package-doc').length,
+      sections:document.querySelectorAll('.p-context-package-section').length,
+      toc:document.querySelectorAll('.p-context-package-toc__label').length,
+      files:names.length, allSourcesShown:names.every(name=>doc.textContent.includes(name)),
+      legacyTopics:document.querySelectorAll('details.p-context-topic,.p-context-fact,.p-context-gavebar').length,
+      body:doc.textContent};
+  })()`, ['context.html?sys=in-lead-nurturing&view=package&at=context.documents&u=1'], 9420);
+  assert.equal(result.documents, 1);
+  assert.equal(result.sections, 4);
+  assert.equal(result.toc, 4);
+  assert.ok(result.files > 0);
+  assert.equal(result.allSourcesShown, true);
+  assert.equal(result.legacyTopics, 0);
+  assert.doesNotMatch(result.body, /Requirements draft|Data mapping draft/);
+});
+
+test('Understanding is a detailed readable summary before the Context Package', () => {
+  const [result] = browser(`(() => ({
+    title:document.querySelector('h1')?.textContent.trim(),
+    paragraphs:document.querySelectorAll('.p-context-understanding p').length,
+    packageDocs:document.querySelectorAll('.p-context-package-doc').length,
+    actions:Array.from(document.querySelectorAll('.p-context-understanding footer .c-btn')).map(x=>x.textContent.trim()),
+    body:document.querySelector('main').textContent
+  }))()`, ['context.html?sys=in-lead-nurturing&view=analysis&at=context.ready&u=1'], 9424);
+  assert.equal(result.title, 'Understanding');
+  assert.ok(result.paragraphs >= 4);
+  assert.equal(result.packageDocs, 0);
+  assert.deepEqual(result.actions, ['Request changes', 'Create Context Package']);
+  assert.doesNotMatch(result.body, /Answer remaining questions/);
+  assert.doesNotMatch(result.body, /Requirements draft|Data mapping draft/);
 });
 
 test('India requirements have distinct rules, current sources and explicit safe outcomes', () => {
@@ -37,7 +56,6 @@ test('India requirements have distinct rules, current sources and explicit safe 
     const A = AIAE, ctx = A.ctx(), c = A.content(ctx.sys,'requirements');
     return {rules:c.items.map(r=>({id:r.id,title:r.title,statement:r.statement,acceptance:r.acceptance})),
       supporting:c.nonFunctional.map(r=>r.id),
-      draftRows:A.content(ctx.sys,'context').package.find(d=>d.kind==='requirements-draft').sections[0].table.rows,
       questionSources:c.questions.flatMap(q=>q.cites.map(s=>s.docId)),
       marketBadges:document.querySelector('.p-requirements-req__meta').textContent,
       heading:document.querySelector('h1').textContent};
@@ -54,7 +72,6 @@ test('India requirements have distinct rules, current sources and explicit safe 
   assert.match(language.acceptance, /held|blocked/i);
   assert.doesNotMatch(result.marketBadges, /India.*Pilot/);
   assert.equal(result.heading, 'Review requirements');
-  assert.deepEqual(result.draftRows, result.rules.map(r=>[r.id,r.title,r.acceptance]));
 });
 
 test('Resolved source conflicts are not repeatedly presented as unanswered', () => {
@@ -62,11 +79,13 @@ test('Resolved source conflicts are not repeatedly presented as unanswered', () 
     const A = AIAE, ctx = A.ctx(), c = A.content(ctx.sys,'context');
     const q = c.questions.find(q=>q.type==='conflict');
     const answer = ctx.sys.context.questions.find(r=>r.id===q.id);
-    return {answer:answer.status,conflicts:document.querySelectorAll('.p-context-conflict').length,stats:document.querySelector('.p-context-stats').textContent};
+    const summary = document.querySelector('.p-context-understanding')?.textContent || '';
+    return {answerStatus:answer && answer.status,conflicts:document.querySelectorAll('.p-context-conflict').length,summary};
   })()`, ['context.html?sys=in-lead-nurturing&view=analysis&at=context.answered&u=1'], 9422);
-  assert.equal(result.answer, 'answered');
+  assert.equal(result.answerStatus, 'answered');
   assert.equal(result.conflicts, 0);
-  assert.doesNotMatch(result.stats, /1\s+conflict/);
+  assert.doesNotMatch(result.summary, /unresolved conflict/i);
+  assert.ok(result.summary.trim().length > 200);
 });
 
 test('Clarification questions have a separate shared Conversation without losing form answers', () => {

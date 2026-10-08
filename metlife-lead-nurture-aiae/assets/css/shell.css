@@ -748,6 +748,7 @@
     .s-hbtn__label, .s-hbtn__count { display: none; }
     .s-hbtn { width: 32px; padding: 0; justify-content: center; }
     .s-drawer { width: min(400px, 100vw); }
+    .s-shell[data-drawer="overlay"] .s-drawer { animation: none; }
     body[data-s-drawer="ask"] .s-tour { right: var(--sp-4); }
   }
   @media (max-width: 767px) {
@@ -762,12 +763,40 @@
     .s-ws { flex: 1; min-width: 0; max-width: 180px; }
   }
 }
-/* Shared conversation history is read-only; the active task keeps the sole composer. */
-.c-history-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin-bottom: 20px; }
-.c-history-tools input, .c-history-tools select { min-width: 0; padding: 10px 12px; border: 1px solid var(--line, #d8e0e9); border-radius: 6px; font: inherit; background: #fff; color: inherit; }
+/* Conversation history uses a compact thread index; only the active drawer has a composer. */
+.c-history-tools { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto; gap: 8px; margin-bottom: 18px; }
+.c-history-tools[hidden] { display: none; }
+.c-history-search { position: relative; min-width: 0; }
+.c-history-search > .c-icon { position: absolute; left: 11px; top: 50%; translate: 0 -50%; color: var(--text-3); pointer-events: none; }
+.c-history-tools input, .c-history-tools select { width: 100%; min-width: 0; height: 38px; padding: 8px 10px; border: 1px solid var(--line, #d8e0e9); border-radius: 6px; font: inherit; background: #fff; color: inherit; }
+.c-history-tools input { padding-left: 36px; }
+.c-history-group + .c-history-group { margin-top: 18px; }
+.c-history-group[hidden] { display: none; }
+.c-history-group__title { margin: 0 0 6px; color: var(--text-3); font-size: var(--fs-12); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0; }
+.c-history-threads { border-top: 1px solid var(--line); }
+.c-history-thread { width: 100%; min-width: 0; display: grid; grid-template-columns: 30px minmax(0, 1fr) 18px; align-items: center; gap: 10px; padding: 12px 4px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text-1); text-align: left; cursor: pointer; }
+.c-history-thread:hover { background: var(--surface-2); }
+.c-history-thread:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.c-history-thread[hidden] { display: none; }
+.c-history-thread__icon { width: 30px; height: 30px; display: grid; place-items: center; color: var(--blue-700); background: var(--blue-50); border-radius: 6px; }
+.c-history-thread__content { min-width: 0; display: grid; gap: 2px; }
+.c-history-thread__title, .c-history-thread__preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-history-thread__title { font-size: var(--fs-14); }
+.c-history-thread__preview { color: var(--text-2); font-size: var(--fs-13); }
+.c-history-thread__meta { color: var(--text-3); font-size: var(--fs-12); }
+.c-history-detail__back { margin-bottom: 14px; }
+.c-history-detail__head { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.c-history-detail__title { margin: 0; font-size: var(--fs-18); }
+.c-history-detail__head p { margin: 4px 0 0; color: var(--text-3); font-size: var(--fs-13); }
+.c-history-transcript { display: grid; gap: 16px; padding: 18px 0; }
 .c-history-entry { min-width: 0; padding: 8px 0; overflow-wrap: anywhere; }
 .c-history-entry h3 { font-size: 13px; margin: 16px 0 12px; color: var(--muted, #657184); border-bottom: 1px solid var(--line, #d8e0e9); padding-bottom: 8px; }
 .c-history-entry .c-msg { margin: 0; }
 .c-history-entry[hidden], .c-history-empty[hidden] { display: none; }
-.c-history-empty { color: var(--muted, #657184); padding: 24px 0; }
+.c-history-empty { min-height: 300px; display: grid; place-items: center; align-content: center; gap: 8px; color: var(--text-2); text-align: center; padding: 32px; }
+.c-history-empty > .c-icon { color: var(--blue-700); }
+.c-history-empty h3, .c-history-empty p { margin: 0; }
+.c-history-empty p { max-width: 390px; }
+.c-history-empty .c-btn { margin-top: 8px; }
+.c-history-no-match { color: var(--text-3); padding: 32px 0; text-align: center; }
 @media (max-width: 600px) { .c-history-tools { grid-template-columns: 1fr; } }

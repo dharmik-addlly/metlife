@@ -1,5 +1,5 @@
 /* AIAE Lead Nurturing — pages/build.js. Owner: package B5.
- * build.html: sandbox (S27) · guardrails (S28 Safety rules) · build (S29) · changes (S30 Review what changed).
+ * build.html: sandbox (S27) · build (S29) · changes (S30 Review what changed).
  * Content: AIAE.content(sys,'build') + plan content for capabilities and scenarios. State: sys.build, jobs
  * sandbox.provision / build.run / build.revise. Code review gate: 'code'. */
 (function () {
@@ -71,7 +71,7 @@
     return h`<section class="p-build-ready" aria-labelledby="p-build-ready-h">
       <div class="p-build-ready__head"><span class="p-build-ready__icon">${R.icon('check-circle', { size: 24 })}</span><div><h2 id="p-build-ready-h">Test workload ready</h2><p class="p-build-muted">Health check passed ${st.readyAt ? U.relTime(st.readyAt) : ''}. The workload is removed after evidence is saved; evidence and decisions are retained.</p></div></div>
       <div class="p-build-access"><span class="p-build-label">Who can open it</span><div class="p-build-people">${(sb.access || []).map(function (id) { return R.personChip(id, null, { size: 24 }); })}</div></div>
-      <div class="p-build-ready__actions">${R.button({ label: 'Review safety rules', variant: 'secondary', href: href(ctx, 'build', 'guardrails') })}${R.button({ label: 'Start building', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'build') })}</div>
+      <div class="p-build-ready__actions">${R.button({ label: 'Start building', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'build') })}</div>
     </section>`;
   }
   function techDetails(ctx) {
@@ -91,7 +91,7 @@
     var idle = !ready && j.status !== 'running' && j.status !== 'failed';
     return h`<div class="p-build-sandbox">
       <div class="p-build-cols p-build-cols--even">
-        <div class="p-build-stack">${factsCard(ctx)}${idle ? h`<div class="p-build-cta"><p class="p-build-muted">${R.icon('shield-check', { size: 16 })}<span>Uses approved existing capacity. Safety rules are applied before test execution.</span></p>${R.button({ label: 'Start isolated test workload', variant: 'primary', size: 'lg', icon: 'server', action: 'build-provision' })}</div>` : ''}</div>
+        <div class="p-build-stack">${factsCard(ctx)}${idle ? h`<div class="p-build-cta"><p class="p-build-muted">${R.icon('shield-check', { size: 16 })}<span>Uses approved existing capacity and controls before test execution.</span></p>${R.button({ label: 'Start isolated test workload', variant: 'primary', size: 'lg', icon: 'server', action: 'build-provision' })}</div>` : ''}</div>
         <div class="p-build-stack">${ready ? readyCard(ctx) : provisioning(ctx)}</div>
       </div>
       ${techDetails(ctx)}
@@ -170,9 +170,9 @@
     return [
       { label: 'Plan and tests approved', ok: ctx.sys.gates.plan.status === 'approved', href: href(ctx, 'plan', 'tests') },
       { label: 'Sandbox ready', ok: sandboxReady(ctx), href: href(ctx, 'build', 'sandbox') },
-      { label: 'Opt-in check on', ok: r.optIn !== false, href: href(ctx, 'build', 'guardrails') },
-      { label: 'Follow-ups capped at ' + (r.maxFollowUps || 3), ok: (r.maxFollowUps || 3) <= 3, href: href(ctx, 'build', 'guardrails') },
-      { label: 'Safety rules saved', ok: changes(ctx).length === 0, href: href(ctx, 'build', 'guardrails') }
+      { label: 'Opt-in check on', ok: r.optIn !== false, href: href(ctx, 'build', 'sandbox') },
+      { label: 'Follow-ups capped at ' + (r.maxFollowUps || 3), ok: (r.maxFollowUps || 3) <= 3, href: href(ctx, 'build', 'sandbox') },
+      { label: 'Approved controls applied', ok: changes(ctx).length === 0, href: href(ctx, 'build', 'sandbox') }
     ];
   }
   function taskTimeline(ctx, j) {
@@ -336,12 +336,6 @@
         subtitle: function () { return 'A private, temporary copy of your system that uses sample data only. No customers are contacted and nothing is sent to Salesforce.'; },
         status: function (ctx) { return sandboxReady(ctx) ? 'done' : 'current'; },
         render: renderSandbox
-      },
-      guardrails: {
-        title: function () { return 'Safety rules'; },
-        subtitle: function () { return 'These rules come from your approved requirements. The sandbox applies them to every test message, and the tests check them.'; },
-        status: function (ctx) { return sandboxReady(ctx) ? 'done' : 'available'; },
-        render: renderGuardrails
       },
       build: {
         title: function () { return 'Build your system'; },

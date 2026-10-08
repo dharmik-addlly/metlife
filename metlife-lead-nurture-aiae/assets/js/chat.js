@@ -25,6 +25,10 @@
 
   function toArr(x) { return x === undefined || x === null ? [] : (Array.isArray(x) ? x : [x]); }
   function cx() { return Array.prototype.filter.call(arguments, Boolean).join(' '); }
+  function clip(text, n) {
+    var value = String(text || '').replace(/\s+/g, ' ').trim();
+    return value.length > n ? value.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : value;
+  }
   function icon(n, o) { return ui.icon ? ui.icon(n, o) : raw(''); }
   function getCtx(ctx) {
     if (ctx && ctx.sys) return ctx;
@@ -72,7 +76,7 @@
   chat.history = function (ctx) {
     var sys = ctx.sys || {}, result = [], seen = Object.create(null);
     function add(message, stage, source, key) {
-      if (!message || (!message.text && !message.card && !message.cards)) return;
+      if (!message || (!message.text && !message.card && !message.cards && !toArr(message.attachments).length)) return;
       var id = message.id || key;
       if (seen[id]) return;
       seen[id] = true;
@@ -136,39 +140,161 @@
   chat.historyLabel = function (ctx, stage) {
     return stage === 'system' ? 'System' : stage === 'change' ? 'Changes' : stageLabel(ctx, stage);
   };
+  chat.conversations = function (ctx) {
+    var sys = ctx.sys || {}, grouped = Object.create(null), out = [];
+    chat.history(ctx).forEach(function (message) {
+      var key = message.stage || 'system';
+      (grouped[key] = grouped[key] || []).push(message);
+    });
+    Object.keys(grouped).forEach(function (stage) {
+      var messages = grouped[stage];
+      var firstUser = messages.filter(function (m) { return m.role === 'user' && m.text; })[0];
+      var latest = messages[messages.length - 1] || {};
+      var updatedAt = messages.reduce(function (max, m) { return Math.max(max, Number(m.at) || 0); }, 0);
+      out.push({
+        id: 'current-' + stage, stage: stage,
+        title: clip(firstUser && firstUser.text, 64) || chat.historyLabel(ctx, stage) + ' conversation',
+        preview: clip(latest.text || (toArr(latest.attachments).length ? 'Documents shared' : 'Conversation'), 96),
+        createdAt: messages.reduce(function (min, m) { var at = Number(m.at) || 0; return at && (!min || at < min) ? at : min; }, 0),
+        updatedAt: updatedAt, messages: messages, current: true
+      });
+    });
+    toArr(sys.conversationArchives).forEach(function (thread, index) {
+      var messages = toArr(thread.messages);
+      if (!messages.length) return;
+      var latest = messages[messages.length - 1] || {};
+      out.push({
+        id: thread.id || 'archived-' + index, stage: thread.stage || 'system',
+        title: thread.title || chat.historyLabel(ctx, thread.stage) + ' conversation',
+        preview: clip(latest.text || 'Conversation', 96),
+        createdAt: thread.createdAt || (messages[0] && messages[0].at) || 0,
+        updatedAt: thread.updatedAt || latest.at || 0, messages: messages, current: false
+      });
+    });
+    return out.sort(function (a, b) { return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0); });
+  };
+  function historyGroup(at) {
+    var now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var value = Number(at) || 0;
+    if (value >= start) return 'Today';
+    if (value >= start - 6 * 864e5) return 'Previous 7 days';
+    return 'Older';
+  }
+  function historyThread(ctx, thread) {
+    var when = thread.updatedAt || thread.createdAt;
+    var date = when >= 946684800000 ? U.fmtDate(when, ctx.sys && ctx.sys.market) : '';
+    return h`<button type="button" class="c-history-thread" data-history-thread="${thread.id}" data-stage="${thread.stage}" data-search="${thread.title + ' ' + thread.preview}">
+      <span class="c-history-thread__icon">${icon('chat', { size: 17 })}</span>
+      <span class="c-history-thread__content"><strong class="c-history-thread__title">${thread.title}</strong><span class="c-history-thread__preview">${thread.preview}</span><span class="c-history-thread__meta">${chat.historyLabel(ctx, thread.stage)} · ${U.plural(thread.messages.length, 'message')}${date ? ' · ' + date : ''}</span></span>
+      ${icon('chevron-right', { size: 16 })}
+    </button>`;
+  }
+  function historyIndex(ctx, threads) {
+    var names = ['Today', 'Previous 7 days', 'Older'];
+    return h`<div class="c-history-index">${names.map(function (name) {
+      var list = threads.filter(function (thread) { return historyGroup(thread.updatedAt || thread.createdAt) === name; });
+      return list.length ? h`<section class="c-history-group" data-history-group="${name}"><h3 class="c-history-group__title">${name}</h3><div class="c-history-threads">${list.map(function (thread) { return historyThread(ctx, thread); })}</div></section>` : '';
+    })}</div>`;
+  }
+  function historyDetail(ctx, thread) {
+    return h`<section class="c-history-detail">
+      <button type="button" class="c-link-btn c-history-detail__back" data-history-back>${icon('arrow-left', { size: 15 })}<span>All conversations</span></button>
+      <div class="c-history-detail__head"><div><h3 class="c-history-detail__title">${thread.title}</h3><p>${chat.historyLabel(ctx, thread.stage)} · ${U.plural(thread.messages.length, 'message')}</p></div></div>
+      <div class="c-history-transcript" role="log" aria-label="${thread.title}">${thread.messages.map(function (message) {
+        return chat.message(ctx, { id: message.id, role: message.role, text: message.text || (toArr(message.attachments).length ? '' : 'Artifact shared'), attachments: message.attachments, at: message.at });
+      })}</div>
+    </section>`;
+  }
   chat.historyBody = function (ctx, messages) {
     var lastStage = null;
     return h`<div class="c-history-list">${messages.map(function (m) {
       var heading = m.stage !== lastStage;
       lastStage = m.stage;
       // Historical messages have no actionable cards, retries or suggested answers.
-      return h`<section class="c-history-entry" data-stage="${m.stage}" data-pair="${m.pair || m.id}">${heading ? h`<h3>${chat.historyLabel(ctx, m.stage)}</h3>` : ''}${chat.message(ctx, { id: m.id, role: m.role, text: m.text || 'Artifact shared', at: m.at })}</section>`;
+      return h`<section class="c-history-entry" data-stage="${m.stage}" data-pair="${m.pair || m.id}">${heading ? h`<h3>${chat.historyLabel(ctx, m.stage)}</h3>` : ''}${chat.message(ctx, { id: m.id, role: m.role, text: m.text || (toArr(m.attachments).length ? '' : 'Artifact shared'), attachments: m.attachments, at: m.at })}</section>`;
     })}</div>`;
   };
   chat.openHistory = function (ctx) {
-    var messages = chat.history(ctx);
-    var stages = messages.map(function (m) { return m.stage; }).filter(function (s, i, a) { return a.indexOf(s) === i; });
+    var threads = chat.conversations(ctx);
+    var stages = threads.map(function (thread) { return thread.stage; }).filter(function (s, i, a) { return a.indexOf(s) === i; });
+    var newButton = ui.button({ label: 'New conversation', icon: 'plus', variant: 'secondary', action: 'history-new-conversation' });
     var sheet = ui.sheet.open({
       title: 'Conversation history', description: ctx.sys.name, width: 760, secondary: 'Close',
-      body: h`<div class="c-history-tools"><label for="conversation-search" class="sr-only">Search conversation history</label><input id="conversation-search" type="search" placeholder="Search conversations"><label for="conversation-stage" class="sr-only">Filter by stage</label><select id="conversation-stage"><option value="">All stages</option>${stages.map(function (s) { return h`<option value="${s}">${chat.historyLabel(ctx, s)}</option>`; })}</select></div>${chat.historyBody(ctx, messages)}<p class="c-history-empty"${raw(messages.length ? ' hidden' : '')}>${messages.length ? 'No matching messages.' : 'No conversation history yet.'}</p>`
+      body: h`<div class="c-history-tools"${raw(threads.length ? '' : ' hidden')}><div class="c-history-search">${icon('search', { size: 17 })}<label for="conversation-search" class="sr-only">Search conversation history</label><input id="conversation-search" type="search" placeholder="Search conversations"></div><label for="conversation-stage" class="sr-only">Filter by stage</label><select id="conversation-stage"><option value="">All stages</option>${stages.map(function (s) { return h`<option value="${s}">${chat.historyLabel(ctx, s)}</option>`; })}</select>${newButton}</div><div data-history-list>${historyIndex(ctx, threads)}<div class="c-history-empty"${raw(threads.length ? ' hidden' : '')}>${icon('chat', { size: 24 })}<h3>No conversations yet</h3><p>Ask AIAE a question from any lifecycle stage. Your conversations will appear here.</p>${newButton}</div><p class="c-history-no-match" hidden>No conversations match your search.</p></div><div data-history-detail hidden></div>`
     });
     var root = sheet.el;
     if (!root) return;
+    var listRoot = root.querySelector('[data-history-list]');
+    var detailRoot = root.querySelector('[data-history-detail]');
+    var tools = root.querySelector('.c-history-tools');
     function filter() {
       var query = root.querySelector('#conversation-search').value.trim().toLowerCase();
       var stage = root.querySelector('#conversation-stage').value;
-      var entries = Array.prototype.slice.call(root.querySelectorAll('.c-history-entry'));
-      var pairs = {};
+      var entries = Array.prototype.slice.call(root.querySelectorAll('.c-history-thread'));
       entries.forEach(function (entry) {
-        if ((!stage || entry.dataset.stage === stage) && (!query || entry.textContent.toLowerCase().indexOf(query) !== -1)) pairs[entry.dataset.pair] = true;
+        entry.hidden = !((!stage || entry.dataset.stage === stage) && (!query || entry.dataset.search.toLowerCase().indexOf(query) !== -1));
       });
-      entries.forEach(function (entry) { entry.hidden = !pairs[entry.dataset.pair]; });
-      root.querySelector('.c-history-empty').hidden = entries.some(function (e) { return !e.hidden; });
+      Array.prototype.slice.call(root.querySelectorAll('.c-history-group')).forEach(function (group) {
+        group.hidden = !Array.prototype.slice.call(group.querySelectorAll('.c-history-thread')).some(function (entry) { return !entry.hidden; });
+      });
+      root.querySelector('.c-history-no-match').hidden = entries.some(function (entry) { return !entry.hidden; });
     }
-    root.querySelector('#conversation-search').addEventListener('input', filter);
-    root.querySelector('#conversation-stage').addEventListener('change', filter);
+    if (threads.length) {
+      root.querySelector('#conversation-search').addEventListener('input', filter);
+      root.querySelector('#conversation-stage').addEventListener('change', filter);
+    }
+    root.addEventListener('click', function (event) {
+      var open = event.target.closest('[data-history-thread]');
+      var back = event.target.closest('[data-history-back]');
+      var fresh = event.target.closest('[data-action="history-new-conversation"]');
+      if (open) {
+        var thread = threads.filter(function (item) { return item.id === open.dataset.historyThread; })[0];
+        if (!thread) return;
+        event.preventDefault();
+        detailRoot.innerHTML = String(historyDetail(ctx, thread));
+        detailRoot.hidden = false; listRoot.hidden = true; if (tools) tools.hidden = true;
+        var backButton = detailRoot.querySelector('[data-history-back]');
+        if (backButton) backButton.focus();
+      } else if (back) {
+        event.preventDefault();
+        detailRoot.hidden = true; detailRoot.innerHTML = ''; listRoot.hidden = false; if (tools && threads.length) tools.hidden = false;
+        var reopened = root.querySelector('[data-history-thread]');
+        if (reopened) reopened.focus();
+      } else if (fresh) {
+        event.preventDefault(); event.stopPropagation();
+        sheet.close();
+        setTimeout(function () { chat.startNewConversation(ctx); }, 210);
+      }
+    });
+  };
+  chat.startNewConversation = function (ctx, stage) {
+    ctx = getCtx(ctx);
+    stage = stage || (AIAE.shell && AIAE.shell.askStage ? AIAE.shell.askStage(ctx) : null) || 'system';
+    var sysId = ctx.sys && ctx.sys.id;
+    if (!sysId) return;
+    ctx.store.commit('Start new conversation', function (state) {
+      var sys = state.systems[sysId];
+      if (!sys) return;
+      sys.threads = sys.threads || {};
+      var keys = [stage, 'ask-' + stage];
+      var messages = [];
+      keys.forEach(function (key) { messages = messages.concat(toArr(sys.threads[key])); });
+      if (messages.length) {
+        var first = messages.filter(function (m) { return m.role === 'user' && m.text; })[0];
+        sys.conversationArchives = sys.conversationArchives || [];
+        sys.conversationArchives.push({
+          id: U.uid('conversation'), stage: stage,
+          title: clip(first && first.text, 64) || chat.historyLabel(ctx, stage) + ' conversation',
+          createdAt: messages[0].at || U.now(), updatedAt: messages[messages.length - 1].at || U.now(),
+          messages: U.clone(messages)
+        });
+      }
+      keys.forEach(function (key) { sys.threads[key] = []; });
+    });
+    if (AIAE.shell && AIAE.shell.openAsk) AIAE.shell.openAsk(true);
   };
   actions['conversation-history'] = function (ctx) { chat.openHistory(ctx); };
+  actions['history-new-conversation'] = function (ctx) { chat.startNewConversation(ctx); };
 
   function timeTag(ts, ctx) {
     if (!ts) return '';
@@ -201,7 +327,8 @@
     }
     if (role === 'user') {
       var failed = msg.status === 'failed';
-      return h`<div class="${cx('c-msg', 'c-msg--user', failed && 'is-failed')}"${U.raw(msg.id ? ' data-msg="' + esc(msg.id) + '"' : '')}><span class="sr-only">You said:</span><div class="c-msg__bubble">${msg.text}</div>${failed ? h`<button type="button" class="c-msg__retry c-link-btn" data-action="chat-retry" data-msg="${msg.id || ''}">${icon('refresh', { size: 14 })}Not sent. Try again</button>` : (msg.status === 'sending' ? h`<span class="c-msg__time">Sending…</span>` : timeTag(msg.at, ctx))}</div>`;
+      var attachments = toArr(msg.attachments);
+      return h`<div class="${cx('c-msg', 'c-msg--user', failed && 'is-failed')}"${U.raw(msg.id ? ' data-msg="' + esc(msg.id) + '"' : '')}><span class="sr-only">You said:</span>${msg.text ? h`<div class="c-msg__bubble">${msg.text}</div>` : ''}${attachments.length ? h`<div class="c-msg__attachments" aria-label="Attached documents">${attachments.map(function (file) { return h`<span class="c-msg__attachment" title="${file.name}">${icon(ui.fileIcon ? ui.fileIcon(file.name) : 'file', { size: 14 })}<span>${file.name}</span></span>`; })}</div>` : ''}${failed ? h`<button type="button" class="c-msg__retry c-link-btn" data-action="chat-retry" data-msg="${msg.id || ''}">${icon('refresh', { size: 14 })}Not sent. Try again</button>` : (msg.status === 'sending' ? h`<span class="c-msg__time">Sending…</span>` : timeTag(msg.at, ctx))}</div>`;
     }
     var cards = toArr(msg.cards).concat(msg.card ? [msg.card] : []);
     var links = safeLinks(msg.links || (msg.link ? [msg.link] : []));
@@ -253,12 +380,17 @@
     o = o || {};
     var id = o.id || U.uid('composer');
     var action = o.action || 'chat-send';
+    var attachments = toArr(o.attachments);
+    var inputId = o.fileInputId || (id + '-files');
+    var canSend = !!(o.value || (o.allowEmpty && attachments.length));
     return h`<div class="c-composer-wrap"${U.raw(o.tour ? ' data-tour="' + esc(o.tour) + '"' : '')}>
-      <form class="${cx('c-composer', o.disabled && 'is-disabled')}" data-form="${action}"${U.raw(o.stageKey ? ' data-stage="' + esc(o.stageKey) + '"' : '')} novalidate>
-        ${o.attach ? ui.button({ icon: 'paperclip', variant: 'tertiary', ariaLabel: 'Attach a file', title: 'Attach a file', action: o.attach, data: { stage: o.stageKey } }) : ''}
+      ${attachments.length ? h`<div class="c-composer-files" aria-label="Documents ready to send">${attachments.map(function (file) { return h`<span class="c-composer-file" data-chat-pending-file="${file.id}" title="${file.name}">${icon(ui.fileIcon ? ui.fileIcon(file.name) : 'file', { size: 14 })}<span class="c-composer-file__name">${file.name}</span>${ui.fmtBytes && file.bytes !== undefined ? h`<span class="c-composer-file__size">${ui.fmtBytes(file.bytes)}</span>` : ''}<button type="button" data-action="${o.removeAttachment || 'chat-remove-file'}" data-file="${file.id}" data-stage="${o.stageKey || ''}" aria-label="Remove ${file.name}" title="Remove">${icon('x', { size: 13 })}</button></span>`; })}</div>` : ''}
+      <form class="${cx('c-composer', o.disabled && 'is-disabled')}" data-form="${action}"${U.raw(o.stageKey ? ' data-stage="' + esc(o.stageKey) + '"' : '')}${U.raw(o.allowEmpty ? ' data-allow-empty="true"' : '')} novalidate>
+        ${o.fileInput ? h`<input class="sr-only" type="file" id="${inputId}" data-shell-chat-files data-stage="${o.stageKey || ''}" accept="${o.accept || '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.ppt,.pptx'}"${U.raw(o.multiple === false ? '' : ' multiple')} tabindex="-1">` : ''}
+        ${o.attach ? ui.button({ icon: 'paperclip', variant: 'tertiary', ariaLabel: 'Attach documents', title: 'Attach documents', action: o.attach, data: { stage: o.stageKey, input: inputId } }) : ''}
         <label class="sr-only" for="${id}">${o.label || 'Message AIAE'}</label>
         <textarea class="c-composer__input" id="${id}" name="message" rows="1" placeholder="${o.placeholder || 'Ask AIAE anything about this stage…'}" data-composer${U.raw(o.disabled ? ' disabled' : '')}>${o.value || ''}</textarea>
-        <button type="submit" class="c-btn c-btn--primary c-btn--icon" data-send aria-label="Send message" title="Send"${U.raw(o.value ? '' : ' aria-disabled="true"')}>${icon('send')}</button>
+        <button type="submit" class="c-btn c-btn--primary c-btn--icon" data-send aria-label="Send message" title="Send"${U.raw(canSend ? '' : ' aria-disabled="true"')}>${icon('send')}</button>
       </form>
       ${o.hint === false ? '' : h`<p class="c-composer__hint">${o.hint || 'Enter to send · Shift+Enter for a new line'}</p>`}
     </div>`;
@@ -417,7 +549,7 @@
     var hgt = Math.min(200, Math.max(38, ta.scrollHeight));
     ta.style.setProperty('--h', hgt + 'px');
     var send = form.querySelector('[data-send]');
-    if (send) { if (ta.value.trim()) send.removeAttribute('aria-disabled'); else send.setAttribute('aria-disabled', 'true'); }
+    if (send) { if (ta.value.trim() || (form.getAttribute('data-allow-empty') === 'true' && form.closest('.c-composer-wrap').querySelector('[data-chat-pending-file]'))) send.removeAttribute('aria-disabled'); else send.setAttribute('aria-disabled', 'true'); }
   }
   document.addEventListener('input', function (ev) { if (ev.target && ev.target.matches && ev.target.matches('textarea[data-composer]')) syncComposer(ev.target); });
   document.addEventListener('keydown', function (ev) {
@@ -433,7 +565,7 @@
     var form = ev.target;
     if (!form || !form.classList || !form.classList.contains('c-composer')) return;
     var ta = form.querySelector('textarea[data-composer]');
-    if (!ta || !ta.value.trim()) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+    if (!ta || (!ta.value.trim() && form.getAttribute('data-allow-empty') !== 'true')) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
     setTimeout(function () { if (ta.isConnected) { ta.value = ''; syncComposer(ta); try { ta.focus({ preventScroll: true }); } catch (e) { /* ignore */ } } }, 0);
   }, true);
 })();

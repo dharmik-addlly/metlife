@@ -1,5 +1,5 @@
 /* AIAE Lead Nurturing — pages/test.js. Owner: package B6.
- * Test stage (S31–S34): running · results · issue · evidence. State lives in sys.test (data/test.js) and the jobs
+ * Test stage (S31–S34): running · results · evidence. Failed-scenario decisions stay inside Results.
  * test.run / test.fix / test.evidence. Every number on screen is derived from that state. */
 (function () {
   'use strict';
@@ -159,15 +159,13 @@
   function resultsTable(ctx) {
     var c = C(ctx), s = st(ctx);
     var list = T.scenarios(ctx.sys, c);
-    var filter = ['passed', 'failed', 'issues'].indexOf(ctx.params.filter) !== -1 ? ctx.params.filter : 'all';
-    var issueSc = s.issue ? (c.issue || {}).scenario : null;
-    var counts = { all: list.length, passed: 0, failed: 0, issues: 0 };
-    list.forEach(function (x) { var r = s.results[x.id]; if (r === 'passed') counts.passed++; if (r === 'failed') counts.failed++; if (x.id === issueSc) counts.issues++; });
+    var filter = ['passed', 'failed'].indexOf(ctx.params.filter) !== -1 ? ctx.params.filter : 'all';
+    var counts = { all: list.length, passed: 0, failed: 0 };
+    list.forEach(function (x) { var r = s.results[x.id]; if (r === 'passed') counts.passed++; if (r === 'failed') counts.failed++; });
     var rows = list.filter(function (x) {
       var r = s.results[x.id];
       if (filter === 'passed') return r === 'passed';
       if (filter === 'failed') return r === 'failed';
-      if (filter === 'issues') return x.id === issueSc;
       return true;
     });
     /* The shared table component reads a row's `group` field as a group heading and then renders only that number
@@ -176,8 +174,7 @@
     var tabs = ui().tabs({ id: 'p-test-filter', label: 'Filter results', active: filter, items: [
       { key: 'all', label: 'All', count: counts.all, href: href(ctx, 'results', { filter: null }) },
       { key: 'passed', label: 'Passed', count: counts.passed, href: href(ctx, 'results', { filter: 'passed' }) },
-      { key: 'failed', label: 'Failed', count: counts.failed, href: href(ctx, 'results', { filter: 'failed' }) },
-      { key: 'issues', label: 'Issues', count: counts.issues, href: href(ctx, 'results', { filter: 'issues' }) }
+      { key: 'failed', label: 'Failed', count: counts.failed, href: href(ctx, 'results', { filter: 'failed' }) }
     ] });
     var table = ui().table({
       caption: 'Results by scenario', captionHidden: true, rowKey: 'id', className: 'p-test-table',
@@ -196,15 +193,24 @@
   }
   function issuesPanel(ctx) {
     var s = st(ctx), c = C(ctx);
-    if (!s.issue) return h`<section class="p-test-card p-test-issues"><header class="p-test-card__head"><h2>Issues</h2></header><p class="u-muted">No issues found in this run.</p></section>`;
+    if (!s.issue) return '';
     var iss = c.issue || {};
     var stat = s.issue.status === 'resolved' ? ui().statusChip('resolved') : s.issue.status === 'accepted' ? ui().statusChip({ label: 'Accepted', tone: 'neutral' }) : s.issue.status === 'fixing' && running(ctx, 'test.fix') ? ui().statusChip({ label: 'Re-testing', tone: 'ai', spin: true }) : ui().statusChip({ label: 'Needs your decision', tone: 'warning' });
-    return h`<section class="p-test-card p-test-issues" aria-labelledby="p-test-iss-h"><header class="p-test-card__head"><h2 id="p-test-iss-h">Issues</h2><span class="u-subtle">1 found</span></header>
-      <a class="p-test-issue-row" href="${href(ctx, 'issue')}">
+    return h`<section class="p-test-card p-test-issues" id="test-issue-review" aria-labelledby="p-test-iss-h"><header class="p-test-card__head"><h2 id="p-test-iss-h">Failed scenario</h2>${stat}</header>
+      <div class="p-test-issue-row">
         <span class="p-test-issue-row__icon" aria-hidden="true">${icon(s.issue.status === 'resolved' ? 'check-circle' : 'alert-triangle', { size: 18 })}</span>
         <span class="p-test-issue-row__main"><span class="p-test-issue-row__title">${s.issue.id} · ${iss.title}</span><span class="p-test-issue-row__meta">${iss.severity} · ${U.plural(iss.leads, 'lead')} · ${iss.scenario} · ${iss.source}</span></span>
-        ${ui().reqChip(iss.req)}${stat}<span class="p-test-issue-row__go">Review${icon('chevron-right', { size: 14 })}</span>
-      </a></section>`;
+        ${ui().reqChip(iss.req)}
+      </div>
+      <details class="p-test-acc p-test-issue-inline"${issueOpen(s) ? U.raw(' open') : ''}><summary><span class="p-test-acc__title">What happened and proposed fix</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-acc__body">
+        <h3>What happened</h3><p>${iss.happened}</p>
+        <h3>Why it happened</h3><p>${iss.why}</p>
+        <h3>Proposed fix</h3><p>${iss.fix}</p>${diffBlock(iss)}
+        <h3>Checks kept in place</h3>${ui().checklist((iss.safety || []).map(function (x) { return { label: x, ok: true }; }), { compact: true })}
+        <h3>Re-test</h3><p>${(iss.retest || []).join(' ')}</p>
+      </div></details>
+      ${issueOpen(s) ? decisionBar(ctx) : ''}
+    </section>`;
   }
   function renderResults(ctx) {
     var sim = simState(ctx, { emptyTitle: 'No results yet', emptyBody: 'Results appear here when the first test run finishes.', emptyActions: [{ label: 'Go to testing', href: href(ctx, 'running'), variant: 'primary' }] });
@@ -216,10 +222,10 @@
     var verdict;
     if (issueOpen(s)) {
       var fixing = running(ctx, 'test.fix');
-      verdict = ui().banner({ tone: 'warning', tour: 'verdict', title: '1 issue needs your decision', body: last.passed + ' of ' + last.total + ' scenarios passed. ' + (fixing ? 'AIAE is applying the approved fix and re-testing.' : 'Decide on ' + s.issue.id + ' before the evidence report is created.'), actions: [{ label: 'Review the issue', variant: 'primary', href: href(ctx, 'issue'), iconRight: 'arrow-right' }] });
+      verdict = ui().banner({ tone: 'warning', tour: 'verdict', title: '1 scenario needs your decision', body: last.passed + ' of ' + last.total + ' scenarios passed. ' + (fixing ? 'AIAE is applying the approved fix and re-testing.' : 'Review ' + s.issue.id + ' below before the evidence report is created.'), actions: [{ label: 'Review failed scenario', variant: 'primary', href: href(ctx, 'results') + '#test-issue-review', iconRight: 'arrow-down' }] });
     } else {
       var accepted = s.issue && s.issue.status === 'accepted';
-      var title = last.failed.length ? (last.passed + ' of ' + last.total + ' passed · issue accepted') : 'All ' + last.total + ' scenarios passed';
+      var title = last.failed.length ? (last.passed + ' of ' + last.total + ' passed · failed scenario accepted') : 'All ' + last.total + ' scenarios passed';
       var act = running(ctx, 'test.evidence') ? { label: 'Writing the evidence report…', variant: 'primary', loading: true } : (evidenceReady(s) ? { label: 'Open the evidence report', variant: 'primary', href: href(ctx, 'evidence'), iconRight: 'arrow-right' } : { label: 'Create evidence report', variant: 'primary', icon: 'file-text', action: 'test-create-evidence' });
       verdict = ui().banner({ tone: accepted ? 'info' : 'success', tour: 'verdict', title: title, body: (s.issue && s.issue.status === 'resolved' ? s.issue.id + ' was fixed and re-tested. ' : '') + 'No opt-in, quiet-hour or follow-up limit breaches. Next: the evidence report for approvers.', actions: [act] });
     }
@@ -320,11 +326,11 @@
     return [
       { label: 'Tests have run on ' + T.versionLabel(ctx.sys), ok: !!last, href: href(ctx, 'running') },
       { label: 'Every scenario passed or was accepted', ok: !!last && (!last.failed.length || (s.issue && s.issue.status === 'accepted')), href: href(ctx, 'results') },
-      { label: 'No open issues', ok: !issueOpen(s), href: href(ctx, 'issue') }
+      { label: 'No open failed scenarios', ok: !issueOpen(s), href: href(ctx, 'results') }
     ];
   }
   function toc() {
-    var items = [['ev-summary', 'Summary'], ['ev-coverage', 'Coverage'], ['ev-evidence', 'Evidence'], ['ev-issues', 'Issues'], ['ev-signoff', 'Sign-off'], ['ev-environment', 'Environment']];
+    var items = [['ev-summary', 'Summary'], ['ev-coverage', 'Coverage'], ['ev-evidence', 'Evidence'], ['ev-failures', 'Failed scenarios'], ['ev-signoff', 'Sign-off'], ['ev-environment', 'Environment']];
     return h`<nav class="p-test-toc" data-tour="evidence-toc" aria-label="In this report"><p class="p-test-toc__title">In this report</p><ol>${items.map(function (x, i) { return h`<li><a href="#${x[0]}"><span class="p-test-toc__n">${i + 1}</span>${x[1]}</a></li>`; })}</ol></nav>`;
   }
   function evidenceDoc(ctx) {
@@ -334,7 +340,7 @@
     var reasons = [
       last.passed + ' of ' + last.total + ' scenarios passed on ' + last.leads + ' ' + c.datasetLabel + '.',
       covered + ' of ' + reqs.length + ' requirements are covered by passing scenarios.',
-      s.issue ? (s.issue.status === 'resolved' ? s.issue.id + ' was fixed and re-tested; no issues are open.' : s.issue.id + ' was accepted without a fix; the reason is logged.') : 'No issues were found.'
+      s.issue ? (s.issue.status === 'resolved' ? s.issue.id + ' was fixed and re-tested; no failed scenarios remain.' : s.issue.id + ' was accepted without a fix; the reason is logged.') : 'No scenarios failed.'
     ];
     var gate = sys.gates.uatRelease;
     var roles = AIAE.lifecycle.approversFor(sys, 'uatRelease');
@@ -348,7 +354,7 @@
       <header class="p-test-doc__head"><p class="p-test-doc__kicker">${T.versionLabel(sys)} · created ${U.fmtDateTime(s.evidence.at, sys.market)}</p><h2 class="p-test-doc__title">Evidence report · Version ${s.evidence.version || 1}</h2><p class="u-muted">${sys.name}</p></header>
       <section id="ev-summary" class="p-test-doc__sec"><h3>Summary</h3>
         <div class="p-test-reco"><span class="p-test-reco__icon" aria-hidden="true">${icon('shield-check', { size: 24 })}</span><div><p class="p-test-reco__title">Recommendation: ready for user testing</p><ul class="p-test-reco__list">${reasons.map(function (r) { return h`<li>${icon('check', { size: 14 })}<span>${r}</span></li>`; })}</ul></div></div>
-        <div class="p-test-kpis p-test-kpis--4">${ui().kpiTile({ label: 'Scenarios passed', value: last.passed + '/' + last.total, hint: 'Latest run' })}${ui().kpiTile({ label: 'Requirements', value: covered + '/' + reqs.length, hint: 'Covered by passing scenarios' })}${ui().kpiTile({ label: 'Open issues', value: String(issueOpen(s) ? 1 : 0), hint: issueOpen(s) ? 'Needs a decision' : 'Nothing waiting' })}${ui().kpiTile({ label: 'Leads tested', value: String(last.leads), hint: 'Sample data only' })}</div>
+        <div class="p-test-kpis p-test-kpis--4">${ui().kpiTile({ label: 'Scenarios passed', value: last.passed + '/' + last.total, hint: 'Latest run' })}${ui().kpiTile({ label: 'Requirements', value: covered + '/' + reqs.length, hint: 'Covered by passing scenarios' })}${ui().kpiTile({ label: 'Open decisions', value: String(issueOpen(s) ? 1 : 0), hint: issueOpen(s) ? 'Failed scenario' : 'Nothing waiting' })}${ui().kpiTile({ label: 'Leads tested', value: String(last.leads), hint: 'Sample data only' })}</div>
         <p class="p-test-note">${icon('info', { size: 14 })}<span>${c.rules}</span></p>
       </section>
       <section id="ev-coverage" class="p-test-doc__sec"><h3>Coverage</h3><p class="u-muted">Every requirement, the scenarios that prove it and the result.</p>
@@ -365,13 +371,13 @@
             <ul class="p-test-acc__list">${list.map(function (x) { return h`<li><span class="p-test-acc__q"><strong>${x.id}</strong> ${x.question}</span><span class="p-test-acc__row"><span class="u-subtle">Expected</span>${x.expected}</span><span class="p-test-acc__row"><span class="u-subtle">Observed</span>${observedOf(ctx, x, s.results[x.id])}</span></li>`; })}</ul></details>`;
         })}
       </section>
-      <section id="ev-issues" class="p-test-doc__sec"><h3>Issues</h3>
+      <section id="ev-failures" class="p-test-doc__sec"><h3>Failed scenarios</h3>
         ${s.issue ? h`<div class="p-test-evissue"><div class="p-test-evissue__head">${ui().tag({ label: s.issue.id, icon: 'flag' })}<strong>${iss.title}</strong>${s.issue.status === 'resolved' ? ui().statusChip('resolved') : ui().statusChip({ label: 'Accepted', tone: 'warning' })}</div>
-          ${ui().dl([{ label: 'Found', value: iss.scenario + ' · ' + U.fmtDateTime(s.issue.detectedAt, sys.market) }, { label: 'Cause', value: iss.why }, s.issue.status === 'resolved' ? { label: 'Fix', value: iss.fix } : { label: 'Reason accepted', value: s.issue.acceptReason }, { label: 'Re-test evidence', value: retest ? retest.passed + ' of ' + retest.total + ' scenarios passed · ' + iss.leads + ' targeted cases passed · ' + U.fmtDateTime(retest.at, sys.market) : 'Not re-tested (accepted)' }])}</div>` : h`<p class="u-muted">No issues were found.</p>`}
+          ${ui().dl([{ label: 'Found', value: iss.scenario + ' · ' + U.fmtDateTime(s.issue.detectedAt, sys.market) }, { label: 'Cause', value: iss.why }, s.issue.status === 'resolved' ? { label: 'Fix', value: iss.fix } : { label: 'Reason accepted', value: s.issue.acceptReason }, { label: 'Re-test evidence', value: retest ? retest.passed + ' of ' + retest.total + ' scenarios passed · ' + iss.leads + ' targeted cases passed · ' + U.fmtDateTime(retest.at, sys.market) : 'Not re-tested (accepted)' }])}</div>` : h`<p class="u-muted">No scenarios failed.</p>`}
       </section>
       <section id="ev-signoff" class="p-test-doc__sec"><h3>Sign-off</h3><p class="u-muted">The test release needs both approvals before user testing starts.</p><ul class="p-test-signs">${signoff}</ul></section>
       <section id="ev-environment" class="p-test-doc__sec"><h3>Environment</h3>
-        <details class="p-test-acc"><summary>${icon('server', { size: 16 })}<span class="p-test-acc__title">Sandbox, data and safety rules</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-acc__body">${ui().dl((c.environment || []).concat([{ label: 'Safety rules', value: (c.safety || []).join(' · ') }]))}</div></details>
+        <details class="p-test-acc"><summary>${icon('server', { size: 16 })}<span class="p-test-acc__title">Sandbox, data and controls</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-acc__body">${ui().dl((c.environment || []).concat([{ label: 'Approved controls', value: (c.safety || []).join(' · ') }]))}</div></details>
       </section>
     </article>`;
   }
@@ -383,7 +389,7 @@
       summary: g.status === 'ready' || g.status === 'not-ready' ? 'Ready for the test release decision' : null,
       readiness: [
         { label: 'All scenarios passed or accepted', ok: !!last && (!last.failed.length || (s.issue && s.issue.status === 'accepted')) },
-        { label: 'No open issues', ok: !issueOpen(s) },
+        { label: 'No unresolved failed scenarios', ok: !issueOpen(s) },
         { label: 'Evidence report created', ok: evidenceReady(s) }
       ],
       approveConfirm: { body: 'You approve the test release as Business Owner. ' + person(sys.approvers.uatTech) + ' (Technical UAT approver) is asked to approve next.', startsNext: [person(sys.approvers.uatTech) + ' reviews this evidence report and approves.', 'User testing unlocks: AIAE sets up a test app with sample data.'] }
@@ -409,9 +415,9 @@
       var missing = missingForEvidence(ctx);
       var ready = missing.every(function (m) { return m.ok; });
       if (!ready) {
-        return ui().emptyState({ illustration: 'documents', boxed: true, title: 'The evidence report is not ready yet', body: 'AIAE writes it when these are done:', list: missing.map(function (m) { return { label: m.label, ok: m.ok }; }), actions: [{ label: issueOpen(s) ? 'Review the issue' : 'Go to results', variant: 'primary', href: href(ctx, issueOpen(s) ? 'issue' : 'results') }] });
+        return ui().emptyState({ illustration: 'documents', boxed: true, title: 'The evidence report is not ready yet', body: 'AIAE writes it when these are done:', list: missing.map(function (m) { return { label: m.label, ok: m.ok }; }), actions: [{ label: issueOpen(s) ? 'Review failed scenario' : 'Go to results', variant: 'primary', href: href(ctx, 'results') + (issueOpen(s) ? '#test-issue-review' : '') }] });
       }
-      return ui().emptyState({ illustration: 'documents', boxed: true, title: 'Create the evidence report', body: 'Everything approvers need before user testing: requirement coverage, results, issues and how they were fixed, for ' + T.versionLabel(ctx.sys) + '.', list: missing.map(function (m) { return { label: m.label, ok: m.ok }; }), actions: [{ label: 'Create evidence report', variant: 'primary', icon: 'file-text', action: 'test-create-evidence' }] });
+      return ui().emptyState({ illustration: 'documents', boxed: true, title: 'Create the evidence report', body: 'Everything approvers need before user testing: requirement coverage, results, failed scenarios and fixes for ' + T.versionLabel(ctx.sys) + '.', list: missing.map(function (m) { return { label: m.label, ok: m.ok }; }), actions: [{ label: 'Create evidence report', variant: 'primary', icon: 'file-text', action: 'test-create-evidence' }] });
     }
     return h`<div class="p-test-evidence">${toc()}${evidenceDoc(ctx)}${evidenceRail(ctx)}</div>`;
   }
@@ -563,29 +569,16 @@
         subtitle: function (ctx) {
           var s = st(ctx), last = T.lastRun(ctx.sys);
           if (!last) return 'Results appear here when testing finishes.';
-          if (issueOpen(s)) return last.passed + ' of ' + last.total + ' scenarios passed. One issue needs your decision before the evidence report.';
+          if (issueOpen(s)) return last.passed + ' of ' + last.total + ' scenarios passed. One failed scenario needs your decision before the evidence report.';
           return last.passed + ' of ' + last.total + ' scenarios passed on ' + last.leads + ' sample leads.';
         },
         headerActions: function (ctx) { return !AIAE.preview && T.lastRun(ctx.sys) && !running(ctx, 'test.run') ? ui().button({ label: 'Re-run tests', variant: 'secondary', icon: 'refresh', action: 'test-rerun' }) : null; },
         status: function (ctx) { return T.lastRun(ctx.sys) ? (issueOpen(st(ctx)) ? 'available' : 'done') : 'available'; },
         render: renderResults
       },
-      issue: {
-        title: function (ctx) { var s = st(ctx); return s.issue ? (C(ctx).issue || {}).title : 'Issues'; },
-        subtitle: function (ctx) {
-          var s = st(ctx);
-          if (!s.issue) return 'Failed scenarios become issues for a person to decide.';
-          if (s.issue.status === 'resolved') return 'Fixed and re-tested. All scenarios passed.';
-          if (s.issue.status === 'accepted') return 'Accepted without a fix. Your reason is logged in the evidence report.';
-          if (running(ctx, 'test.fix')) return 'You approved the fix. AIAE is re-running every scenario on the same sample leads.';
-          return 'AIAE has a fix ready and will re-run all ' + T.total(ctx.sys, C(ctx)) + ' scenarios once you approve.';
-        },
-        status: function (ctx) { var s = st(ctx); return s.issue && (s.issue.status === 'resolved' || s.issue.status === 'accepted') ? 'done' : 'available'; },
-        render: renderIssue
-      },
       evidence: {
         title: function (ctx) { return 'Evidence report · Version ' + ((ctx.sys.revision && ctx.sys.revision.working) || 1); },
-        subtitle: function () { return 'Everything approvers need before user testing: requirement coverage, results, issues and how they were fixed, for the exact version tested.'; },
+        subtitle: function () { return 'Everything approvers need before user testing: requirement coverage, results, failed scenarios and fixes for the exact version tested.'; },
         status: function (ctx) { return ctx.sys.gates.uatRelease.status === 'approved' ? 'done' : (evidenceReady(st(ctx)) ? 'current' : 'available'); },
         render: renderEvidence
       }

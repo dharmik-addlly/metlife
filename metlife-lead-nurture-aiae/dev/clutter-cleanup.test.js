@@ -56,8 +56,8 @@ test('key screens expose one clear primary interaction and compact summaries', (
   for (const report of reports) assert.equal(report.filesControls <= 1, true, report.page);
   assert.equal(reports[0].setupStep, false);
   assert.equal(reports[1].nativeComposers, 1);
-  assert.equal(reports[1].askDrawersAfter, 0);
-  assert.equal(reports[1].nativeComposersAfter, 1);
+  assert.equal(reports[1].askDrawersAfter, 1);
+  assert.equal(reports[1].nativeComposersAfter, 0);
   assert.equal(reports[2].requirementCards, 1);
   assert.equal(reports[3].kpis <= 3, true);
   assert.equal(reports[4].reportIssue <= 1, true);

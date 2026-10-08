@@ -1103,6 +1103,14 @@
     background: var(--blue-50); color: var(--n-900); font-size: var(--fs-14); line-height: 22px; overflow-wrap: anywhere; white-space: pre-wrap;
   }
   .c-msg--user .c-msg__time { padding-right: 2px; }
+  .c-msg__attachments { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1-5); max-width: min(560px, 90%); }
+  .c-msg__attachment {
+    display: inline-flex; align-items: center; gap: var(--sp-1-5); min-width: 0; max-width: 100%; padding: 6px 9px;
+    border: 1px solid var(--ai-100); border-radius: var(--r-md); background: var(--bg-surface); color: var(--text-2);
+    font-size: var(--fs-12); line-height: var(--lh-12);
+  }
+  .c-msg__attachment .c-icon { flex: none; color: var(--ai-600); }
+  .c-msg__attachment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .c-msg--event { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-12); line-height: var(--lh-12); color: var(--text-2); }
   .c-msg--event::before, .c-msg--event::after { content: ""; flex: 1; height: 1px; background: var(--n-200); }
   .c-msg__event { display: inline-flex; align-items: center; gap: var(--sp-1-5); max-width: 80%; text-align: center; }
@@ -1144,6 +1152,16 @@
   .c-composer .c-btn { margin-bottom: 3px; }
   .c-composer__hint { padding: 0 var(--sp-2); font-size: var(--fs-12); line-height: var(--lh-12); color: var(--text-2); text-align: center; }
   .c-composer.is-disabled { background: var(--n-50); box-shadow: none; }
+  .c-composer-files { display: flex; flex-wrap: wrap; gap: var(--sp-1-5); }
+  .c-composer-file {
+    display: inline-flex; align-items: center; gap: var(--sp-1-5); min-width: 0; max-width: 100%; min-height: 30px; padding: 4px 5px 4px 9px;
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--n-25); color: var(--text-2); font-size: var(--fs-12); line-height: var(--lh-12);
+  }
+  .c-composer-file > .c-icon { flex: none; color: var(--ai-600); }
+  .c-composer-file__name { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .c-composer-file__size { flex: none; color: var(--text-3); }
+  .c-composer-file button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-sm); color: var(--text-3); }
+  .c-composer-file button:hover { background: var(--n-100); color: var(--text); }
 
   .c-analysis {
     container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; padding: var(--sp-5);

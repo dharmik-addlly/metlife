@@ -417,9 +417,76 @@
   function pendingCount(sys, c) {
     return (c.suggestions || []).filter(function (s) { var st = recState(sys, s.id).status; return st === 'pending' || st === 'sent'; }).length;
   }
+  function connectionCatalog(sys) {
+    var india = sys && sys.market === 'IN';
+    return [
+      {
+        id: 'database', name: 'Application database', icon: 'database', provider: 'Approved application data store', required: true,
+        data: 'Lead status, consent, journey events, follow-up times and handoff state.',
+        analysis: 'Lead progress, consent checks, follow-up timing and handoff completion.',
+        impact: 'Lead progress, consent, follow-up and handoff analysis are unavailable.', owner: 'Data Owner'
+      },
+      {
+        id: 'logs', name: 'Application logs', icon: 'file-text', provider: 'Azure Monitor / Log Analytics', required: true,
+        data: 'Errors, failed calls, retries, duplicate events, delays and workflow failures.',
+        analysis: 'Failure grouping, recurring errors and reproducible technical findings.',
+        impact: 'Errors, failures, retries and duplicate-event analysis are unavailable.', owner: 'Operations Owner'
+      },
+      {
+        id: 'metrics', name: 'Metrics and traces', icon: 'activity', provider: 'Application Insights / Azure Monitor', required: true,
+        data: 'Response time, throughput, dependency timing, resource use and approved traces.',
+        analysis: 'Latency, throughput, capacity and dependency bottleneck analysis.',
+        impact: 'Response-time, throughput, resource and trace analysis are unavailable.', owner: 'Operations Owner'
+      },
+      {
+        id: 'campaign', name: 'Campaign delivery events', icon: 'send', provider: india ? 'Adobe Campaign and approved SMS / WhatsApp providers' : 'Adobe Campaign', required: true,
+        data: 'Sends, delivery, bounce, failure, unsubscribe and provider timestamps.',
+        analysis: 'Delivery performance, channel failures and contact-rule evidence.',
+        impact: 'Delivery, bounce, unsubscribe and channel-failure analysis are unavailable.', owner: 'Campaign Owner'
+      },
+      {
+        id: 'sales', name: 'Sales handoff outcomes', icon: 'hand-off', provider: 'Salesforce', required: true,
+        data: 'Handoff created, assignment, first contact time and permitted outcome fields.',
+        analysis: 'Handoff completion, time to first contact and agreed outcome measures.',
+        impact: 'Sales handoff completion and outcome analysis are unavailable.', owner: 'Business Owner'
+      },
+      {
+        id: 'agent', name: 'AIAE run results', icon: 'bot', provider: 'AIAE audit evidence', required: true, builtIn: true,
+        data: 'Agent decisions, tool results, failures, approvals and recurring behaviour patterns.',
+        analysis: 'Agent reliability, tool failures and recurring behaviour analysis.',
+        impact: 'Agent decision and tool-failure analysis are unavailable.', owner: 'AIAE Platform Owner'
+      }
+    ];
+  }
+  function initialConnections(sys, t) {
+    var out = {};
+    connectionCatalog(sys).forEach(function (x) {
+      out[x.id] = { status: x.builtIn ? 'available' : 'connected', checkedAt: t || Date.now(), mode: x.builtIn ? 'built-in' : 'demo' };
+    });
+    return out;
+  }
+  function connectionRows(sys) {
+    var states = (sys && sys.monitor && sys.monitor.connections) || {};
+    return connectionCatalog(sys).map(function (item) {
+      return Object.assign({}, item, states[item.id] || { status: 'not-connected', checkedAt: null, mode: item.builtIn ? 'built-in' : null });
+    });
+  }
+  function connectionState(sys) {
+    var rows = connectionRows(sys);
+    if (!rows.length) return { key: 'not-configured', label: 'Not configured', tone: 'neutral', icon: 'settings', detail: 'Add monitoring connections before AIAE analyses this system.', missing: [] };
+    var missing = rows.filter(function (x) { return x.required && ['connected', 'available'].indexOf(x.status) === -1; });
+    if (missing.length) {
+      return {
+        key: 'partial', label: 'Partial evidence', tone: 'warning', icon: 'alert-circle', missing: missing,
+        detail: missing.map(function (x) { return x.name + ': ' + x.impact; }).join(' ')
+      };
+    }
+    return { key: 'ready', label: 'Ready to analyse', tone: 'success', icon: 'check-circle', detail: 'All required evidence sources are available.', missing: [] };
+  }
   AIAE.monitoring = {
     RANGE: RANGE, rangeKey: rangeKey, scale: scale, fmtN: fmtN, funnel: funnel, fillScale: fillScale,
-    suggestion: suggestion, recState: recState, pendingCount: pendingCount, noise: noise
+    suggestion: suggestion, recState: recState, pendingCount: pendingCount, noise: noise,
+    connectionCatalog: connectionCatalog, initialConnections: initialConnections, connectionRows: connectionRows, connectionState: connectionState
   };
 
   /* ---------------------------------------------------------------- stage init */
@@ -432,7 +499,8 @@
       startedAt: null,
       acceptingRec: null,
       startingRec: null,
-      lastRefreshAt: Date.now()
+      lastRefreshAt: Date.now(),
+      connections: initialConnections(sys, Date.now())
     };
   });
 })();

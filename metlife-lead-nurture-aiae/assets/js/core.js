@@ -135,25 +135,25 @@
   /* ---------------------------------------------------------------- 4. stage & route registry */
   AIAE.stages = [
     { key: 'context', label: 'Context', page: 'context', gate: 'context', group: 'Discover',
-      views: [{ key: 'conversation', label: 'Clarification questions' }, { key: 'analysis', label: 'Understanding' }, { key: 'documents', label: 'Context package' }] },
+      views: [{ key: 'conversation', label: 'Clarification questions' }, { key: 'analysis', label: 'Understanding' }, { key: 'package', label: 'Context package' }] },
     { key: 'requirements', label: 'Requirements', page: 'requirements', gate: 'requirements', group: 'Discover',
-      views: [{ key: 'review', label: 'Requirements' }] },
+      views: [{ key: 'review', label: 'Review & approve' }] },
     { key: 'data', label: 'Data', page: 'data', gate: 'data', group: 'Discover',
       views: [{ key: 'sources', label: 'Sources' }, { key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Lead flow' }, { key: 'model', label: 'Data model' }] },
     { key: 'design', label: 'Design', page: 'design', gate: 'design', group: 'Design & plan',
-      views: [{ key: 'start', label: 'Start design' }, { key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & versions' }, { key: 'review', label: 'Design review' }] },
+      views: [{ key: 'start', label: 'Start design' }, { key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & versions' }] },
     { key: 'plan', label: 'Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
       views: [{ key: 'generate', label: 'Create plan' }, { key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Tests & approval' }] },
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
-      views: [{ key: 'sandbox', label: 'Sandbox' }, { key: 'guardrails', label: 'Safety rules' }, { key: 'build', label: 'Build' }, { key: 'changes', label: 'Review changes' }] },
+      views: [{ key: 'sandbox', label: 'Sandbox' }, { key: 'build', label: 'Build' }, { key: 'changes', label: 'Review changes' }] },
     { key: 'test', label: 'Test', page: 'test', gate: 'uatRelease', group: 'Build & test',
-      views: [{ key: 'running', label: 'Testing' }, { key: 'results', label: 'Results' }, { key: 'issue', label: 'Issue' }, { key: 'evidence', label: 'Evidence report' }] },
+      views: [{ key: 'running', label: 'Testing' }, { key: 'results', label: 'Results' }, { key: 'evidence', label: 'Evidence report' }] },
     { key: 'uat', label: 'User testing', page: 'uat', gate: 'uat', group: 'Release',
       views: [{ key: 'release', label: 'Release' }, { key: 'testing', label: 'User testing' }] },
     { key: 'golive', label: 'Go live', labelByMarket: { JP: 'Hand over', IN: 'Go live' }, page: 'go-live', gate: 'golive', group: 'Release',
       views: [{ key: 'readiness', label: 'Readiness' }] },
     { key: 'monitor', label: 'Monitor', page: 'operations', gate: null, group: 'Monitor',
-      views: [{ key: 'overview', label: 'Overview' }, { key: 'health', label: 'System health' }, { key: 'campaigns', label: 'Campaign performance' }] }
+      views: [{ key: 'connections', label: 'Connections' }, { key: 'overview', label: 'Overview' }, { key: 'health', label: 'System health' }, { key: 'campaigns', label: 'Campaign performance' }] }
   ];
   AIAE.PAGES = {
     index: { title: 'Sign in', views: [{ key: 'sign-in', label: 'Sign in' }] },
@@ -267,13 +267,13 @@
   AIAE.STAGE_VIEW_AT = {
     'setup.created': 'conversation',
     'context.analysing': 'analysis', 'context.ready': 'analysis', 'context.questions': 'conversation', 'context.answered': 'conversation',
-    'context.documents': 'documents', 'context.approved': 'documents',
+    'context.documents': 'package', 'context.approved': 'package',
     'requirements.review': 'review', 'requirements.approved': 'review',
     'data.sources': 'sources', 'data.mapping': 'mapping', 'data.model': 'model', 'data.approved': 'model',
-    'design.ready': 'start', 'design.running': 'start', 'design.done': 'architecture', 'design.approved': 'review',
+    'design.ready': 'start', 'design.running': 'start', 'design.done': 'architecture', 'design.approved': 'prototype',
     'plan.ready': 'generate', 'plan.running': 'generate', 'plan.review': 'plan', 'plan.approved': 'tests',
     'build.provisioning': 'sandbox', 'build.sandboxReady': 'sandbox', 'build.running': 'build', 'build.review': 'changes', 'build.approved': 'changes',
-    'test.running': 'running', 'test.issue': 'issue', 'test.fixed': 'results', 'test.evidence': 'evidence', 'test.approved': 'evidence',
+    'test.running': 'running', 'test.issue': 'results', 'test.fixed': 'results', 'test.evidence': 'evidence', 'test.approved': 'evidence',
     'uat.release': 'release', 'uat.deploying': 'release', 'uat.testing': 'testing', 'uat.ready': 'testing', 'uat.signedoff': 'testing',
     'golive.readiness': 'readiness', 'golive.confirm': 'readiness', 'golive.done': 'readiness'
   };
@@ -433,7 +433,7 @@
     return {
       signedIn: false, userId: defaultUserId(), workspaceId: defaultWorkspaceId(), rememberWorkspace: false,
       firstRun: { welcome: true, coach: {} }, lastVisited: null, lastSeenAt: null, seenAt: null,
-      prefs: { sidebarCollapsed: false }, tour: { active: false, index: 0, track: 'short' }, flash: null
+      prefs: { sidebarCollapsed: false }, tour: { active: false, index: 0, track: 'full' }, flash: null
     };
   }
   function freshState() {
@@ -913,6 +913,8 @@
     var list = viewListFor(def, ctx.pageKey).map(function (v) { return v.key; });
     var p = ctx.params;
     if (ctx.pageKey === 'context' && (p.view === 'clarify' || p.view === 'questions')) return 'conversation';
+    if (ctx.pageKey === 'context' && p.view === 'documents') return 'analysis';
+    if (ctx.pageKey === 'design' && p.view === 'review') return 'prototype';
     if (p.view && list.indexOf(p.view) !== -1) return p.view;
     if (p.step && list.indexOf(p.step) !== -1) return p.step;
     if (def && typeof def.defaultView === 'function') {

@@ -1,9 +1,9 @@
 /* AIAE Lead Nurturing — data/tour-steps.js. India-first demo tour (docs/design/FEEDBACK_ROUND3.md, binding).
  * The tour follows Priya Sharma (Head of Digital Marketing, PNB MetLife India) creating the India Lead Nurturing System
- * ('in-lead-nurturing') in the India · Lead Nurturing workspace. Japan is not part of the main tracks.
- * Step shape: {id, chapter, track:['full'] | ['full','short'], oldScreens:[n], page, params, title, narration, notes:[], feedback:[],
+ * ('in-lead-nurturing') in the India · Lead Nurturing workspace. Japan is not part of the walkthrough.
+ * Step shape: {id, chapter, track:['full'], oldScreens:[n], page, params, title, narration, notes:[], feedback:[],
  *   highlight:'<data-tour key>', open?:'explorer'|'ask', actions?:[{label, run, data, done}]}.
- * Every one of the 30 old screens is covered (oldScreens). Short track covers 15 stakeholder checkpoints.
+ * The single complete walkthrough covers every one of the 30 old screens (oldScreens).
  * Numbers come from sys.metrics on screen, so narration avoids repeating them. Feedback tags: P = product-owner review,
  * M = meeting notes, R2 = round-2 feedback, R3 = round-3 feedback (India-first). */
 (function () {
@@ -12,7 +12,6 @@
   var HERO = 'in-lead-nurturing';
   var IN = 'ws-in-digital-marketing';
   var FULL = ['full'];
-  var SHORT = ['full', 'short'];
   function hero(view, at, extra) {
     var p = { sys: HERO, view: view };
     if (at) p.at = at;
@@ -23,7 +22,7 @@
   var allSteps = [
     /* ---------------------------------------------------------------- 1. Sign in */
     {
-      id: 'T01', chapter: 'Sign in', track: SHORT, oldScreens: [1], page: 'index', params: { view: 'sign-in', firstrun: '1' },
+      id: 'T01', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'index', params: { view: 'sign-in', firstrun: '1' },
       highlight: 'sso-button', title: 'Sign in with MetLife SSO',
       narration: 'Priya is a fictional Business Owner persona. This screen simulates Microsoft SSO; it does not authenticate with MetLife.',
       notes: ['States to show: signing in, no access yet (Request access), session expired.', 'After sign-in Priya goes straight into the India workspace; there is no workspace picker in the main flow.'],
@@ -39,7 +38,7 @@
 
     /* ---------------------------------------------------------------- 2. Start here */
     {
-      id: 'T03', chapter: 'Start here', track: SHORT, oldScreens: [1, 2], page: 'systems', params: { ws: IN, firstrun: '1', u: '1' },
+      id: 'T03', chapter: 'Start here', track: FULL, oldScreens: [1, 2], page: 'systems', params: { ws: IN, firstrun: '1', u: '1' },
       highlight: 'how-it-works', title: 'Start here: there is no system yet',
       narration: 'The India portfolio is empty, so Priya sees the Start here page. It shows, as a picture, what happens next: upload what you have, AIAE confirms what it understood, a chat fills the gaps, the context package is approved, AIAE designs and prototypes, then build, test and release.',
       notes: ['Seven illustrated steps grouped as Discover · Design · Build & release, with a "You approve" marker at each gate.'],
@@ -69,14 +68,14 @@
 
     /* ---------------------------------------------------------------- 3. Create the system */
     {
-      id: 'T07', chapter: 'Create the system', track: SHORT, oldScreens: [3], page: 'new-system', params: { step: 'start', template: HERO },
+      id: 'T07', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'start', template: HERO },
       highlight: 'start-checklist', title: 'What do you have?',
       narration: 'Priya names the system and uploads multiple files under Requirements and notes, Workflows and messages, Data and rules, or Other. Her signed-in name is shown as system owner; the India workspace is already fixed.',
       notes: ['Files can be previewed or removed individually.', '"Use samples" adds the India sample documents to the appropriate sections.'],
       feedback: ['R3 Remove system-type cards and the market selector', 'R3 Simpler, less busy checklist', 'R3 No warnings after uploading']
     },
     {
-      id: 'T10', chapter: 'Create the system', track: SHORT, oldScreens: [3], page: 'new-system', params: { step: 'people' },
+      id: 'T10', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'people' },
       highlight: 'approvers', title: 'People and approvals',
       narration: 'Fictional sample personas illustrate the approval roles at key gates: Priya as Business Owner, Arjun Mehta for data, Neha Iyer for architecture, Rohan Gupta and Kavya Reddy for user testing, Vikram Singh for the pilot release.',
       notes: ['An AI never approves. Every decision records the person, role and version.'],
@@ -92,7 +91,7 @@
 
     /* ---------------------------------------------------------------- 4. Build the context */
     {
-      id: 'T77', chapter: 'Build the context', track: SHORT, oldScreens: [3], page: 'context', params: hero('conversation', 'setup.created'),
+      id: 'T77', chapter: 'Build the context', track: FULL, oldScreens: [3], page: 'context', params: hero('conversation', 'setup.created'),
       highlight: 'clarification-form', title: 'Clarification questions',
       narration: 'Priya answers nine questions together: source priority, lead sources, channels, workflows, products, qualified-lead handoff, the goal and measures, document status and data-field interpretation. Other and Not sure are available before she continues to Understanding.',
       notes: ['The questions are generated from the uploaded files and the regional lead-nurturing options.', 'Continue to Understanding saves all answers and starts document reading.'],
@@ -107,10 +106,10 @@
     },
     {
       id: 'T13', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready'),
-      highlight: 'understanding', title: 'Here\'s what I understood',
-      narration: 'AIAE presents extracted statements by topic with source links. Source-linked does not mean confirmed. A person reviews accuracy and resolves the sample conflict between contact-window sources.',
-      notes: ['Priya can mark each fact "Looks right" or "Correct this".', 'Gaps found: one consent flag on the web form, Hindi SMS templates not approved yet.'],
-      feedback: ['R3 Keep the understanding screen, in India content', 'R2 Confirm understanding before chat']
+      highlight: 'understanding', title: 'Here is the complete understanding',
+      narration: 'AIAE combines every uploaded file and clarification answer into one detailed, source-linked understanding. Requirements and field mapping remain in their own lifecycle stages.',
+      notes: ['Source-linked does not mean approved.', 'Priya checks this understanding before the Context Package is prepared.'],
+      feedback: ['R3 Keep the understanding in India content', 'R2 Confirm understanding before approval']
     },
     {
       id: 'T14', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready'),
@@ -120,7 +119,7 @@
       feedback: ['R3 Neutral "add later" wording']
     },
     {
-      id: 'T15', chapter: 'Build the context', track: SHORT, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
+      id: 'T15', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
       highlight: 'question-card', title: 'Clarify the remaining details',
       narration: 'After reviewing Understanding, Priya resolves remaining questions and document conflicts. Earlier answers carry forward. Conversation keeps the discussion and previous messages together across stages.',
       notes: [],
@@ -155,21 +154,21 @@
       feedback: ['P8 Chat assistant on every screen']
     },
     {
-      id: 'T20', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('documents', 'context.documents'),
-      highlight: 'ai-docs', title: 'The context package',
-      narration: 'AIAE drafts six documents: context summary, source register, workflow map, requirements draft (REQ-01 to REQ-10), data mapping draft, and assumptions with open questions.',
-      notes: ['Each document lists what it was built from.'],
+      id: 'T20', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents'),
+      highlight: 'context-package', title: 'The Context Package',
+      narration: 'AIAE prepares one context-only document containing the context summary, source register, lead journey and assumptions or open questions.',
+      notes: ['Requirements and data mapping are reviewed in the next two stages.'],
       feedback: ['R3 Keep the context package, in India content']
     },
     {
-      id: 'T21', chapter: 'Build the context', track: SHORT, oldScreens: [7], page: 'context', params: hero('documents', 'context.documents', { doc: 'context-summary' }),
-      highlight: 'doc-viewer', title: 'Read any document',
-      narration: 'The context summary explains the system in plain words, with the WhatsApp 20:00 IST decision marked proposed until Compliance confirms.',
+      id: 'T21', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { doc: 'context-summary' }),
+      highlight: 'context-package', title: 'Review the complete document',
+      narration: 'The Context Package is one document with a table of contents. It explains the system in plain words, includes every supporting section and keeps proposed decisions clearly marked.',
       notes: [],
       feedback: ['P9 Plain-language documents']
     },
     {
-      id: 'T22', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('documents', 'context.documents'),
+      id: 'T22', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents'),
       highlight: 'context-gate', title: 'The Data Owner approves',
       narration: 'Arjun Mehta, the Data Owner, approves the context package. Use the demo control to approve as Arjun.',
       notes: [],
@@ -193,7 +192,7 @@
       feedback: ['R2 Card-based system home']
     },
     {
-      id: 'T25', chapter: 'System home & approvals', track: SHORT, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved'),
+      id: 'T25', chapter: 'System home & approvals', track: FULL, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved'),
       highlight: 'story-timeline', title: 'The story so far',
       narration: 'A timeline of what happened: documents added, AIAE\'s understanding, the conversation, the context package and the approval.',
       notes: [],
@@ -246,7 +245,7 @@
       feedback: ['P12 Data sources visible']
     },
     {
-      id: 'T32', chapter: 'Data', track: SHORT, oldScreens: [9], page: 'data', params: hero('mapping', 'data.mapping'),
+      id: 'T32', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('mapping', 'data.mapping'),
       highlight: 'mapping-canvas', title: 'Field mapping',
       narration: 'AIAE maps every source field to the new system and flags what needs a decision, such as the single consent flag on the web form.',
       notes: [],
@@ -297,7 +296,7 @@
       feedback: ['P16 Architecture diagram', 'R3 One system, many workflows']
     },
     {
-      id: 'T39', chapter: 'Design & prototype', track: SHORT, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done', { node: 'consent' }),
+      id: 'T39', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done', { node: 'consent' }),
       highlight: 'node-inspector', title: 'Inspect a part',
       narration: 'The consent and DND check sits in front of the scheduler, per channel, before every message.',
       notes: [],
@@ -325,9 +324,9 @@
       feedback: ['R2 Prototype opens in a new tab']
     },
     {
-      id: 'T43', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'design', params: hero('review', 'design.done'),
-      highlight: 'coverage-matrix', title: 'Design review',
-      narration: 'Every requirement maps to a part and a screen. Priya and Neha Iyer approve the design.',
+      id: 'T43', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'design', params: hero('prototype', 'design.done'),
+      highlight: 'design-gate', title: 'Review and approve the selected prototype',
+      narration: 'The selected prototype shows requirement coverage and the architecture review status. Priya and Neha Iyer approve it here, without a duplicate review screen.',
       notes: [],
       feedback: ['P17 Traceability']
     },
@@ -341,7 +340,7 @@
       feedback: ['P15 Show agents working']
     },
     {
-      id: 'T45', chapter: 'Plan', track: SHORT, oldScreens: [15, 16], page: 'plan', params: hero('plan', 'plan.review'),
+      id: 'T45', chapter: 'Plan', track: FULL, oldScreens: [15, 16], page: 'plan', params: hero('plan', 'plan.review'),
       highlight: 'capabilities', title: 'What will be built',
       narration: 'Capabilities in business words, including call-backs and branch visits, quote reminders and the decision log, each linked to its requirements and scenarios.',
       notes: [],
@@ -378,9 +377,9 @@
       feedback: ['P22 Guardrails visible']
     },
     {
-      id: 'T50', chapter: 'Build', track: FULL, oldScreens: [20], page: 'build', params: hero('build', 'build.running'),
+      id: 'T50', chapter: 'Build', track: FULL, oldScreens: [19, 20], page: 'build', params: hero('build', 'build.running'),
       highlight: 'task-timeline', title: 'AIAE builds',
-      narration: 'Tasks run in the order of the lead flow, with progress for each.',
+      narration: 'Tasks run in lead-flow order with approved controls already applied in the sandbox. Consent cannot be waived.',
       notes: [],
       feedback: ['P15 Show agents working']
     },
@@ -401,16 +400,16 @@
 
     /* ---------------------------------------------------------------- 11. Test */
     {
-      id: 'T53', chapter: 'Test', track: SHORT, oldScreens: [22], page: 'test', params: hero('running', 'test.running'),
+      id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22], page: 'test', params: hero('running', 'test.running'),
       highlight: 'scenario-progress', title: 'Scenarios run on sample leads',
       narration: 'Every scenario runs on the sample India leads, grouped by requirement.',
       notes: [],
       feedback: ['P24 Test results visible']
     },
     {
-      id: 'T54', chapter: 'Test', track: FULL, oldScreens: [23], page: 'test', params: hero('results', 'test.issue'),
-      highlight: 'verdict', title: 'One issue found',
-      narration: 'One scenario failed: a few consented leads got no first message because older web form records store consent as the text yes. Nobody was messaged without consent.',
+      id: 'T54', chapter: 'Test', track: FULL, oldScreens: [23, 24], page: 'test', params: hero('results', 'test.issue'),
+      highlight: 'issue-decision', title: 'Review the failed scenario',
+      narration: 'The Results screen explains what failed, why, the proposed fix, the checks that remain in place and the re-test. Priya decides here; no separate Issue screen is needed.',
       notes: [],
       feedback: ['P25 Honest results']
     },
@@ -431,7 +430,7 @@
 
     /* ---------------------------------------------------------------- 12. User testing */
     {
-      id: 'T57', chapter: 'User testing', track: SHORT, oldScreens: [26], page: 'uat', params: hero('release', 'uat.release'),
+      id: 'T57', chapter: 'User testing', track: FULL, oldScreens: [26], page: 'uat', params: hero('release', 'uat.release'),
       highlight: 'release-stepper', title: 'Release to user testing',
       narration: 'The tested version goes to a user-testing app on sample data.',
       notes: [],
@@ -455,7 +454,7 @@
 
     /* ---------------------------------------------------------------- 13. Go live (pilot) */
     {
-      id: 'T60', chapter: 'Go live (pilot)', track: SHORT, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.readiness'),
+      id: 'T60', chapter: 'Go live (pilot)', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.readiness'),
       highlight: 'readiness-ring', title: 'Pilot readiness',
       narration: 'Everything needed for the India pilot decision in one place.',
       notes: [],
@@ -471,6 +470,13 @@
     },
 
     /* ---------------------------------------------------------------- 14. Monitoring */
+    {
+      id: 'T78', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done'),
+      highlight: 'monitoring-connections', title: 'Connect monitoring evidence',
+      narration: 'AIAE uses read-only database records, logs, metrics, traces, delivery events, sales outcomes and its own run evidence. This page shows the approved data and what analysis stops when a source is missing.',
+      notes: [],
+      feedback: ['P30 Monitoring in business words']
+    },
     {
       id: 'T62', chapter: 'Monitoring', track: FULL, oldScreens: [28], page: 'operations', params: hero('overview', 'golive.done'),
       highlight: 'funnel', title: 'How the pilot is doing',
@@ -493,7 +499,7 @@
       feedback: ['P30 Monitoring in business words']
     },
     {
-      id: 'T65', chapter: 'Monitoring', track: SHORT, oldScreens: [28, 29, 30], page: 'operations', params: hero('overview', 'golive.done', { rec: 'REC-01' }),
+      id: 'T65', chapter: 'Monitoring', track: FULL, oldScreens: [28, 29, 30], page: 'operations', params: hero('overview', 'golive.done', { rec: 'REC-01' }),
       highlight: 'rec-drawer', title: 'AIAE suggests an improvement',
       narration: 'AIAE suggests a change with its evidence. Priya decides; nothing changes without approval.',
       notes: [],
@@ -532,7 +538,7 @@
       highlight: 'change-uat-biz', title: 'Business UAT', narration: 'Business UAT is a separate decision after technical checks. The Business UAT Approver confirms the changed journey against agreed requirements.', notes: [], feedback: []
     },
     {
-      id: 'T68', chapter: 'Next version', track: SHORT, oldScreens: [], page: 'change', params: hero('release', 'change.ready', { phase: 'release' }),
+      id: 'T68', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('release', 'change.ready', { phase: 'release' }),
       highlight: 'release-panel', title: 'Release Version 2',
       narration: 'Release requires completed scope, design, automated tests, PR review, technical UAT and business UAT, followed by the Deployment Owner approval. No release occurs in this preview.',
       notes: [],
@@ -576,16 +582,15 @@
     'T12', 'T13', 'T15', 'T20', 'T21', 'T22',
     'T25', 'T28', 'T31', 'T32', 'T34', 'T35',
     'T36', 'T39', 'T40', 'T42', 'T43',
-    'T45', 'T47', 'T48', 'T49', 'T50', 'T51',
-    'T53', 'T54', 'T55', 'T56', 'T57', 'T58', 'T60',
-    'T62', 'T63', 'T64', 'T65', 'T66', 'T68'
+    'T45', 'T47', 'T48', 'T50', 'T51',
+    'T53', 'T54', 'T56', 'T57', 'T58', 'T60',
+    'T78', 'T62', 'T63', 'T64', 'T65', 'T66', 'T68'
   ];
   AIAE.defineTourSteps(allSteps.filter(function (step) {
     return included.indexOf(step.id) !== -1;
   }).map(function (step) {
     var clean = Object.assign({}, step);
     delete clean.actions;
-    if (clean.id === 'T25') clean.track = FULL;
     return clean;
   }));
 })();

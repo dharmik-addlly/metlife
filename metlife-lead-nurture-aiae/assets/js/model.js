@@ -117,6 +117,7 @@
  * @property {Object} plan @property {Object} build @property {Object} test @property {Object} uat @property {Object} golive
  * @property {Object} monitor @property {ChangeRequest[]} changes
  * @property {ChatSession[]} sessions @property {Artifact[]} artifacts
+ * @property {{id:string,title:string,stage:string,createdAt:number,updatedAt:number,messages:Message[]}[]} conversationArchives
  */
 (function () {
   'use strict';
@@ -980,6 +981,7 @@
     sys.threads = {};
     sys.audit = [];
     sys.sessions = [];
+    sys.conversationArchives = [];
     sys.artifacts = [];
     sys.metrics = sys.metrics || {};
     sys.createdAt = opts.createdAt || Date.now();

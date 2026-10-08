@@ -52,6 +52,10 @@ test('tour previews preserve saved work and cannot create approval records', () 
       pilotBy: sys.golive?.pilot?.by || null,
       platformControls: A.platformGuardrails.length,
       shortSteps: A.registry.tourSteps.filter(s => s.track.includes('short')).length,
+      fullSteps: A.registry.tourSteps.filter(s => s.track.length === 1 && s.track[0] === 'full').length,
+      tourTrack: A.store.get().session.tour.track,
+      trackControl: !!document.querySelector('[data-action="tour-track"]'),
+      shortLabel: document.querySelector('#s-tour')?.textContent.includes('Short') || false,
       sampleNotice: !!document.querySelector('.s-sample-notice')
     };
     if (A.ctx().pageKey === 'build') {
@@ -79,8 +83,32 @@ test('tour previews preserve saved work and cannot create approval records', () 
     assert.equal(report.eval.complianceBy, null, report.page);
     assert.equal(report.eval.pilotBy, null, report.page);
     assert.equal(report.eval.platformControls, 19);
-    assert.equal(report.eval.shortSteps, 15);
+    assert.equal(report.eval.shortSteps, 0);
+    assert.equal(report.eval.fullSteps, 41);
+    assert.equal(report.eval.tourTrack, 'full');
+    assert.equal(report.eval.trackControl, false);
+    assert.equal(report.eval.shortLabel, false);
     assert.equal(report.eval.sampleNotice, true);
     if (report.eval.consentOn !== undefined) assert.equal(report.eval.consentOn, true);
   }
+});
+
+test('legacy short-tour links open the single complete demo flow', () => {
+  const expression = `(() => ({
+    track: window.AIAE.store.get().session.tour.track,
+    steps: window.AIAE.registry.tourSteps.length,
+    progress: document.querySelector('.s-tour__ptext')?.textContent.trim(),
+    hasTrackControl: !!document.querySelector('[data-action="tour-track"]'),
+    hasShortCopy: document.querySelector('#s-tour')?.textContent.includes('Short') || false
+  }))()`;
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9324', '--wait', '700', '--eval', expression,
+    'systems.html?tour=0&demo=1&track=short'
+  ], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const report = JSON.parse(run.stdout)[0].eval;
+  assert.equal(report.track, 'full');
+  assert.equal(report.steps, 41);
+  assert.equal(report.progress, 'Step 1 of 41');
+  assert.equal(report.hasTrackControl, false);
+  assert.equal(report.hasShortCopy, false);
 });

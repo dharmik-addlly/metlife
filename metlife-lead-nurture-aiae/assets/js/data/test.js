@@ -327,9 +327,9 @@
     var st = sys.test || {};
     if (sys.gates.uatRelease.status === 'awaiting' || sys.gates.uatRelease.status === 'changes-requested') return null;
     if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.run')) return { label: 'Testing in the sandbox (in progress)', view: 'running', kind: 'wait' };
-    if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.fix')) return { label: 'Re-testing after the fix (in progress)', view: 'issue', kind: 'wait' };
+    if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.fix')) return { label: 'Re-testing after the fix (in progress)', view: 'results', kind: 'wait' };
     if (!st.runs || !st.runs.length) return { label: 'Run the tests', view: 'running' };
-    if (st.issue && st.issue.status === 'open') return { label: 'Decide on ' + st.issue.id, view: 'issue' };
+    if (st.issue && st.issue.status === 'open') return { label: 'Decide on ' + st.issue.id, view: 'results' };
     if (!st.evidence || st.evidence.status !== 'ready') return { label: 'Create the evidence report', view: 'results' };
     return null;
   }

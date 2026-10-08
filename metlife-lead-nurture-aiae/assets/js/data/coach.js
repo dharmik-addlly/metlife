@@ -47,20 +47,14 @@
 
     /* context */
     'context.analysis': [
-      s('understanding', 'Check what AIAE understood', 'Each fact shows where it came from. Mark it "Looks right" or correct it.'),
-      s('still-need', 'What is still missing', 'Add these if you have them, or tell AIAE you don\'t.'),
-      s('finish-uploading', 'Continue the conversation', 'Return to the same conversation for unresolved details. Earlier answers are retained.')
+      s('context-package', 'Review one complete document', 'Use the contents to move through every section. The package keeps sources, decisions and open questions together.'),
+      s('context-gate', 'Review and approve here', 'Mark the complete package reviewed, then the Data Owner approves it on this screen.')
     ],
     'context.conversation': [
       s('question-card', 'One question at a time', 'Pick a quick reply, type your own answer or skip. Skipped questions become open items.'),
       s('context-panel', 'Context so far', 'Fills in as you answer, with where each fact came from.'),
       s('explorer', 'Your files', 'Open Files to see your inputs and what AIAE has drafted.')
     ],
-    'context.documents': [
-      s('ai-docs', 'AIAE wrote these', 'Open each one to check it. Every claim cites its source.'),
-      s('context-gate', 'Send for data approval', 'The Data Owner approves how your inputs are used.')
-    ],
-
     /* requirements */
     'requirements.review': [
       s('req-card', 'Read each requirement', 'Mark it "Looks right" or suggest a change. Chips show the flow step and the source.'),
@@ -97,10 +91,8 @@
     'design.prototype': [
       s('prototype-versions', 'Versions', 'Each change you ask for becomes a new version.'),
       s('prototype-chat', 'Ask for a change', 'Describe it in plain words. AIAE plans it and builds the next version.'),
-      s('open-prototype', 'Open in a new tab', 'Try the prototype as a customer, an advisor or a campaign manager.')
-    ],
-    'design.review': [
-      s('coverage-matrix', 'Coverage', 'Every requirement should appear in both the architecture and the prototype.')
+      s('open-prototype', 'Open in a new tab', 'Try the prototype as a customer, an advisor or a campaign manager.'),
+      s('design-gate', 'Review and approve here', 'Mark the selected version reviewed, check coverage and approve without leaving the prototype screen.')
     ],
 
     /* plan */
@@ -120,9 +112,6 @@
     'build.sandbox': [
       s('safety-facts', 'What is a sandbox?', 'A private, temporary copy that uses sample data only. No customers are contacted.')
     ],
-    'build.guardrails': [
-      s('guardrails', 'Safety rules', 'Locked to what was approved. Changing one shows which tests must run again.')
-    ],
     'build.build': [
       s('task-timeline', 'Built step by step', 'The build follows the lead flow. Nothing is released until you review the changes.')
     ],
@@ -132,9 +121,7 @@
 
     /* test */
     'test.results': [
-      s('verdict', 'One verdict', 'Business numbers first, then the details.')
-    ],
-    'test.issue': [
+      s('verdict', 'One verdict', 'Business numbers first, then the details.'),
       s('issue-decision', 'You decide', 'What happened, why, and the fix AIAE proposes.')
     ],
     'test.evidence': [

@@ -1,6 +1,6 @@
 /* AIAE Lead Nurturing — pages/operations.js. Owner: package B7.
  * Without ?sys: monitoring list for the current workspace (data-tour monitoring-list).
- * With ?sys: views overview (S38) · health (S39) · campaigns (S40) and the suggestion drawer (S41, ?rec=REC-01).
+ * With ?sys: views connections · overview (S38) · health (S39) · campaigns (S40) and the suggestion drawer (S41, ?rec=REC-01).
  * Params: range=24h|7d|30d (default 30d) · journey · source · rec · sim. Content: data/ops.js; changes: data/changes.js. */
 (function () {
   'use strict';
@@ -22,6 +22,8 @@
   function liveV(sys) { return (sys.revision && (sys.revision.live || sys.revision.working)) || 1; }
   function inUse(sys) { return sys.status === 'in-use'; }
   function evidenceState(sys, c) {
+    var connections = M().connectionState(sys);
+    if (connections.key !== 'ready') return connections;
     if (!c || !(c.pipeline || []).length || !(c.guardrailStats || []).length) return { key: 'not-configured', label: 'Not configured', tone: 'neutral', icon: 'settings', detail: 'Connect monitoring signals and guardrail evidence to calculate status.' };
     if (!sys.monitor || !sys.monitor.lastRefreshAt) return { key: 'unknown', label: 'Unknown', tone: 'neutral', icon: 'help-circle', detail: 'No monitoring refresh has been recorded.' };
     if (Date.now() - sys.monitor.lastRefreshAt > 24 * 60 * 60e3) return { key: 'stale', label: 'Stale', tone: 'warning', icon: 'clock', detail: 'Evidence is older than 24 hours. Refresh before making a decision.' };
@@ -47,10 +49,10 @@
 
   /* ---------------------------------------------------------------- shared pieces */
   function contextBar(ctx) {
-    var sys = ctx.sys, state = evidenceState(sys, C(ctx));
-    return h`<div class="p-operations-bar">
+    var sys = ctx.sys, state = evidenceState(sys, C(ctx)), partial = M().connectionState(sys).key !== 'ready';
+    return h`<div class="p-operations-bar" data-monitor-evidence>
       <div class="p-operations-bar__left">${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}<span><strong>Version ${liveV(sys)}</strong> · refreshed ${lastRefresh(sys)}</span></div>
-      <div class="p-operations-bar__right">${ui().button({ label: 'Refresh', variant: 'tertiary', size: 'sm', icon: 'refresh', action: 'ops-refresh' })}${ui().button({ label: 'Incidents', variant: 'tertiary', size: 'sm', icon: 'alert-triangle', action: 'ops-open-incidents' })}${ui().segmented({ name: 'range', label: 'Time range', size: 'sm', active: range(ctx), action: 'ops-range', items: [{ key: '24h', label: '24h' }, { key: '7d', label: '7d' }, { key: '30d', label: '30d' }] })}</div>
+      <div class="p-operations-bar__right">${partial ? ui().button({ label: 'Connections', variant: 'secondary', size: 'sm', icon: 'plug', action: 'ops-open-connections' }) : ''}${ui().button({ label: 'Refresh', variant: 'tertiary', size: 'sm', icon: 'refresh', action: 'ops-refresh' })}${ui().button({ label: 'Incidents', variant: 'tertiary', size: 'sm', icon: 'alert-triangle', action: 'ops-open-incidents' })}${ui().segmented({ name: 'range', label: 'Time range', size: 'sm', active: range(ctx), action: 'ops-range', items: [{ key: '24h', label: '24h' }, { key: '7d', label: '7d' }, { key: '30d', label: '30d' }] })}</div>
     </div>`;
   }
   function changeBanner(ctx) {
@@ -87,6 +89,41 @@
     return null;
   }
   function guard(ctx, fn) { var s = sim(ctx); if (s) return s; if (!ctx.sys) return listView(ctx); if (!inUse(ctx.sys)) return notInUse(ctx); return fn(ctx); }
+
+  /* ---------------------------------------------------------------- connections */
+  function connectionStatus(row) {
+    if (row.status === 'available') return { label: 'Built in', tone: 'success', icon: 'check-circle' };
+    if (row.status === 'connected') return { label: row.mode === 'demo' ? 'Demo connected' : 'Connected', tone: 'success', icon: 'check-circle' };
+    if (row.status === 'failed') return { label: 'Check failed', tone: 'danger', icon: 'alert-triangle' };
+    if (row.status === 'needs-approval') return { label: 'Approval needed', tone: 'warning', icon: 'clock' };
+    return { label: 'Not connected', tone: 'neutral', icon: 'minus-circle' };
+  }
+  function connections(ctx) {
+    var sys = ctx.sys, rows = M().connectionRows(sys), state = M().connectionState(sys);
+    return h`<div class="p-operations-stack" data-tour="monitoring-connections">
+      <section class="p-operations-ready" data-monitor-readiness>
+        <div class="p-operations-ready__state">${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}<div><h2>${state.label}</h2><p>${state.detail}</p></div></div>
+        <span class="u-subtle">${rows.filter(function (x) { return ['connected', 'available'].indexOf(x.status) !== -1; }).length} of ${rows.length} sources available</span>
+      </section>
+      <section class="p-operations-card p-operations-card--flush">
+        <div class="p-operations-card__head p-operations-card__head--padded"><div><h2>Evidence sources</h2><p class="p-operations-muted">Select a source to see its fields, purpose, approval and retention.</p></div></div>
+        <ul class="p-operations-connections">${rows.map(function (row) {
+          var status = connectionStatus(row);
+          return h`<li data-monitor-connection="${row.id}"><button type="button" class="p-operations-connection" data-action="ops-open-connection" data-connection="${row.id}">
+            <span class="p-operations-connection__icon">${ui().icon(row.icon, { size: 18 })}</span>
+            <span class="p-operations-connection__main"><strong>${row.name}</strong><span>${row.provider}</span></span>
+            <span class="p-operations-connection__data"><strong>Data read</strong><span>${row.data}</span></span>
+            <span class="p-operations-connection__state">${ui().statusChip(status)}<span>${row.builtIn ? 'Available with every run' : 'Read-only'}</span></span>
+            ${ui().icon('chevron-right', { size: 16 })}
+          </button></li>`;
+        })}</ul>
+      </section>
+      <section class="p-operations-controls" data-monitor-controls>
+        <div><span class="p-operations-controls__icon">${ui().icon('shield-check', { size: 18 })}</span><div><h2>Monitoring boundaries</h2><p>Read-only access · approved fields only · ${sys.market === 'IN' ? 'India region' : 'Japan region'} · approved retention · sensitive values removed from evidence and traces.</p></div></div>
+        <p>AIAE can analyse and propose an action. It cannot restart services, change capacity or apply repairs.</p>
+      </section>
+    </div>`;
+  }
 
   /* ---------------------------------------------------------------- overview (S38) */
   function healthBanner(ctx) {
@@ -294,6 +331,27 @@
     if (!g) return;
     ui().sheet.open({ title: g.label, description: 'Guardrail evidence · ' + M().RANGE[r].label, width: 520, body: h`<div class="p-operations-drawer">${ui().dl([{ label: 'Result', value: M().fillScale(g.value, g.scale, r) + ' ' + (g.valueNote || '') }, { label: 'Status', value: g.ok === false ? 'Needs attention' : 'Passing' }, { label: 'Version', value: 'Version ' + liveV(ctx.sys) }])}<p>${M().fillScale(g.detail, g.scale, r)}</p><p class="p-operations-muted">This check is included in every release comparison and in the monitoring report.</p></div>` });
   }
+  function openConnection(ctx, id) {
+    var row = M().connectionRows(ctx.sys).filter(function (x) { return x.id === id; })[0];
+    if (!row) return;
+    var status = connectionStatus(row);
+    ui().sheet.open({
+      title: row.name, description: row.provider, width: 560,
+      body: h`<div class="p-operations-drawer p-operations-connection-detail">
+        <div>${ui().statusChip(status)}</div>
+        ${ui().dl([
+          { label: 'Data read', value: row.data },
+          { label: 'Analysis enabled', value: row.analysis },
+          { label: 'Access', value: 'Read-only, approved fields only' },
+          { label: 'Approval', value: 'Regional data approval and release approval' },
+          { label: 'Owner', value: row.owner },
+          { label: 'Retention', value: 'Approved regional retention; sensitive values are removed from evidence and traces' }
+        ])}
+        <p class="p-operations-muted">AIAE reads this source for analysis only. It cannot change the source or its configuration.</p>
+      </div>`,
+      footer: row.builtIn ? ui().button({ label: 'Close', variant: 'primary', action: 'overlay-close' }) : ui().button({ label: 'Validate connection', variant: 'primary', icon: 'refresh', action: 'ops-test-connection', data: { connection: row.id } })
+    });
+  }
   function requestChange(ctx) {
     var open = CK().openChange(ctx.sys);
     if (open) { ctx.nav.go('change', { sys: ctx.sys.id, change: open.id, view: CK().viewFor(open) }); return; }
@@ -311,13 +369,13 @@
   }
 
   /* ---------------------------------------------------------------- page */
-  function title(ctx) { if (!ctx.sys) return 'Monitoring'; return { overview: 'Monitoring', health: 'System health', campaigns: 'Campaign performance' }[ctx.view] || 'Monitoring'; }
+  function title(ctx) { if (!ctx.sys) return 'Monitoring'; return { connections: 'Monitoring connections', overview: 'Monitoring', health: 'System health', campaigns: 'Campaign performance' }[ctx.view] || 'Monitoring'; }
   function subtitle(ctx) {
     if (!ctx.sys) return 'Lead nurturing systems in ' + ((ctx.ws && ctx.ws.name) || 'this workspace') + '. Only this workspace is shown.';
-    return { overview: 'How the system is running and how leads are moving. AIAE suggests improvements; nothing changes until the right person approves.', health: 'Is the system running reliably? Sends, delays and safety rules for Version ' + liveV(ctx.sys) + ', in ' + (ctx.sys.market === 'IN' ? 'India time (IST)' : 'Japan time (JST)') + '.', campaigns: 'Where leads move forward and where they stall, from sign-up to handoff.' }[ctx.view];
+    return { connections: 'The read-only evidence AIAE uses to analyse this system.', overview: 'How the system is running and how leads are moving. AIAE suggests improvements; nothing changes until the right person approves.', health: 'Is the system running reliably? Sends, delays and safety rules for Version ' + liveV(ctx.sys) + ', in ' + (ctx.sys.market === 'IN' ? 'India time (IST)' : 'Japan time (JST)') + '.', campaigns: 'Where leads move forward and where they stall, from sign-up to handoff.' }[ctx.view];
   }
   function headerActions(ctx) {
-    if (!ctx.sys || !inUse(ctx.sys) || ctx.sim) return null;
+    if (!ctx.sys || !inUse(ctx.sys) || ctx.sim || ctx.view === 'connections') return null;
     var c = C(ctx), s = c.suggestions || [];
     var tech = s.filter(function (x) { return x.kind === 'technical'; })[0], biz = s.filter(function (x) { return x.kind === 'business'; })[0];
     var review = '';
@@ -331,6 +389,7 @@
     stage: 'monitor', requiresSystem: false, layout: 'dashboard', stageLock: false,
     title: title, subtitle: subtitle, headerActions: headerActions,
     views: {
+      connections: { render: function (ctx) { return guard(ctx, connections); }, mount: hook, update: hook },
       overview: { render: function (ctx) { return guard(ctx, overview); }, mount: hook, update: hook },
       health: { render: function (ctx) { return guard(ctx, health); }, mount: hook, update: hook },
       campaigns: { render: function (ctx) { return guard(ctx, campaigns); }, mount: hook, update: hook }
@@ -347,6 +406,19 @@
       },
       'ops-download-report': function (ctx) { downloadReport(ctx); },
       'ops-open-incidents': function (ctx) { openIncidents(ctx); },
+      'ops-open-connections': function (ctx) { ctx.nav.setView('connections'); },
+      'ops-open-connection': function (ctx, el) { openConnection(ctx, el.getAttribute('data-connection')); },
+      'ops-test-connection': function (ctx, el) {
+        var id = el.getAttribute('data-connection'), sid = ctx.sys.id;
+        ctx.store.commit('Validate monitoring connection', function (st) {
+          var monitor = st.systems[sid] && st.systems[sid].monitor;
+          if (!monitor) return;
+          monitor.connections = monitor.connections || M().initialConnections(st.systems[sid], Date.now());
+          monitor.connections[id] = Object.assign({}, monitor.connections[id], { status: 'connected', checkedAt: Date.now() });
+        });
+        ui().sheet.close();
+        ui().toast({ tone: 'success', text: 'Connection validated. Monitoring readiness has been updated.' });
+      },
       'ops-guard': function (ctx, el) { openGuard(ctx, el.getAttribute('data-guard')); },
       'ops-request-change': function (ctx) { requestChange(ctx); },
       'ops-clear-sim': function (ctx) { ctx.nav.setView(null, { sim: null, range: '30d' }); },

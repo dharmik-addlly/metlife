@@ -253,23 +253,6 @@
           capture: 'Sign-ups from 3 tables; the same person is matched by email.', consent: 'Email only when OPT_IN is 1; missing or withdrawn blocks all email.',
           routing: 'ANS3, ANS4, ANS5 and age band choose one of 4 journeys.', nurture: 'At most 3 follow-ups, first after 1 day; nothing 21:00–08:00 JST (proposed).',
           priority: 'Rule-based score from opens, clicks and consultation-page visits.', handoff: 'At 80+ or on a consultation request, to Salesforce with 8 fields.' } }] },
-      { id: 'art-requirements-draft', kind: 'requirements-draft', title: 'Requirements draft', icon: 'list-check', approverRole: 'businessOwner',
-        purpose: 'REQ-01 to REQ-08, each with a check that proves it works.', builtFrom: ['All inputs'],
-        sections: [{ title: 'Requirements', table: { columns: ['ID', 'Requirement', 'Check'], rows: [
-          ['REQ-01', 'Capture and de-duplicate sign-ups', 'A person who signs up twice is stored once.'],
-          ['REQ-02', 'Email only people who opted in', 'No email is queued for opt-in 0, missing or withdrawn.'],
-          ['REQ-03', 'Route each lead to the right journey', 'Each sample lead lands in exactly one journey.'],
-          ['REQ-04', 'Respect quiet hours and follow-up limits', 'Email due in quiet hours waits until 08:00 JST.'],
-          ['REQ-05', 'Rule-based priority score', 'Each score change lists its events.'],
-          ['REQ-06', 'Hand off ready leads to advisors', 'Leads at 80+ reach the queue within 5 minutes.'],
-          ['REQ-07', 'Slow down dormant leads', 'An inactive lead gets at most one email a month.'],
-          ['REQ-08', 'Record decisions and match the deployed Japan POC', 'J-01 to J-04 pass.']] } }] },
-      { id: 'art-mapping-draft', kind: 'mapping-draft', title: 'Data mapping draft', icon: 'arrow-right-left', approverRole: 'dataOwner',
-        purpose: 'Source fields, gaps and what needs a decision before mapping.', builtFrom: ['Lead tables schema', 'Answers 5 and 9'],
-        sections: [
-          { title: 'Mapped so far', table: { columns: ['Source field', 'Target', 'Status'], rows: [['T_YEC_QUOTE_MST.MAIL_ID', 'Lead.email', 'Suggested'], ['T_YEC_QUOTE_MST.OPT_IN', 'Consent.email_opt_in', 'Suggested'], ['T_CONSULT_REQ.GENDER / POWN_SEX', 'Lead.gender', 'Conflict: M/F vs 0/1']] } },
-          { title: 'Gaps', bullets: ['T_CONSULT_REQ has no opt-in field (answered: match by email).', 'Adobe Analytics is not linked to a lead ID.'] }
-        ] },
       { id: 'art-assumptions', kind: 'assumptions', title: 'Assumptions and open questions', icon: 'help', approverRole: 'businessOwner',
         purpose: 'Everything not yet backed by a source, shown as an assumption or open question.', builtFrom: ['Skipped questions', 'Placeholders'],
         sections: [{ title: 'Assumptions', bullets: ['Quiet hours 21:00–08:00 JST are proposed until Compliance confirms.', 'Email wording is placeholder text marked "Not approved".', 'Gender values will be normalised to one code.'] }, { title: 'Open questions', bullets: ['KPI baseline values from the deployed Japan POC.'] }] }
@@ -401,8 +384,6 @@
       var c = { id: d.id, kind: d.kind, title: d.title, icon: d.icon, approverRole: d.approverRole, purpose: d.purpose, builtFrom: ['Your files', 'Your answers'] };
       if (d.kind === 'context-summary') c.sections = [{ title: 'Summary', paras: ['Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.'] }, { title: 'Key facts', bullets: ['Consent per channel; do-not-contact checked before every message.', 'Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.', 'Handoff to sales at a priority score of 80 (rule-based).'] }];
       else if (d.kind === 'journey-map') c.sections = [{ title: 'Lead flow', flow: true, rules: {} }];
-      else if (d.kind === 'requirements-draft') c.sections = [{ title: 'Requirements', table: { columns: ['ID', 'Requirement'], rows: [['REQ-01', 'Capture and de-duplicate leads (phone_e164 or email)'], ['REQ-02', 'Respect per-channel consent, opt-out and do-not-contact'], ['REQ-03', 'Segment by journey'], ['REQ-04', 'Contact window 09:00–21:00 IST (proposed) and at most 3 follow-ups'], ['REQ-05', 'Priority handoff to sales at a score of 80'], ['REQ-06', 'Messages in the lead\'s preferred language (English or Hindi)']] } }];
-      else if (d.kind === 'mapping-draft') c.sections = [{ title: 'Mapped so far', table: { columns: ['Source field', 'Target', 'Status'], rows: [['phone_e164', 'Lead.phone', 'Suggested'], ['consent_active', 'Consent.channel', 'Suggested'], ['channel_pref', 'Lead.preferred_channel', 'Suggested']] } }];
       else if (d.kind === 'assumptions') c.sections = [{ title: 'Assumptions', bullets: ['Contact window 09:00–21:00 IST is proposed until Compliance confirms.', 'Wording without approval is marked "Not approved".'] }];
       else c.sections = d.sections;
       return c;
@@ -578,7 +559,7 @@
     H.syncMilestones(sys);
     return rec;
   };
-  H.artifactHref = function (sys, id) { return AIAE.nav ? AIAE.nav.href('context', { sys: sys.id, view: 'documents', doc: id }) : null; };
+  H.artifactHref = function (sys, id) { return AIAE.nav ? AIAE.nav.href('context', { sys: sys.id, view: 'package', doc: id }) : null; };
   H.upsertPackage = function (sys, content, status, t, reviewed) {
     sys.context.package = content.package.map(function (d) {
       var prev = (sys.context.package || []).filter(function (x) { return x.id === d.id; })[0] || {};
@@ -754,7 +735,7 @@
   AIAE.defineStageView('context', function (sys) {
     if (!sys || !sys.context) return null;
     var c = sys.context;
-    if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'documents';
+    if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'package';
     if ((c.clarifications || []).some(function (q) { return q.status === 'pending'; }) || c.conversation) return 'conversation';
     return 'analysis';
   });

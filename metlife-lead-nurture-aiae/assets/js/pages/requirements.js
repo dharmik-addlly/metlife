@@ -575,7 +575,7 @@
       var art = AIAE.lifecycle.artifact(ctx.sys, 'art-requirements');
       return h`${art ? ui().statusChip(art.status === 'approved' ? 'approved' : { label: 'Draft · Version ' + (art.version || 1), tone: 'ai' }) : ''}${ui().button({ label: 'Context package', icon: 'layers', variant: 'tertiary', size: 'sm', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'documents' }) })}`;
     },
-    views: { review: { label: 'Requirements', render: render, mount: mount } },
+    views: { review: { label: 'Review & approve', render: render, mount: mount } },
     defaultView: function () { return 'review'; },
     actions: actions, forms: forms,
     onLeave: function () { ui$.editing = null; }

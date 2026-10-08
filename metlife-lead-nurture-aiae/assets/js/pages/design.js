@@ -1,5 +1,5 @@
 /* AIAE Lead Nurturing — pages/design.js. Owner: package B4.
- * Design stage: start (S20) · architecture (S21) · prototype "Prototype & versions" (S22, FEEDBACK_ROUND2 §F) · review (S23).
+ * Design stage: start (S20) · architecture (S21) · prototype and inline approval (S22–S23).
  * Content: data/design.js + data/prototype-screens.js. Widgets: widgets/architecture.js, widgets/prototype-player.js (thumbs). */
 (function () {
   'use strict';
@@ -34,6 +34,31 @@
   function reviewV(ctx) { return D(ctx).approvedVersion || D(ctx).reviewVersion || latest(ctx); }
   function commit(ctx, label, fn) { ctx.store.commit(label, function (st) { var s = st.systems[ctx.sys.id]; if (s) fn(s); }); }
   function screenLabel(ctx, key) { var s = (P(ctx).screens || []).filter(function (x) { return x.key === key; })[0]; return s ? s.label : key; }
+  function artifactReviewed(ctx, id) { var a = art(ctx, id); return !!(a && (a.reviewed || a.status === 'approved')); }
+  function artifactReview(ctx, id, label, action) {
+    var done = artifactReviewed(ctx, id) || approved(ctx);
+    return h`<section class="p-design-inline-review" aria-label="${label} review"><div><strong>${label}</strong><span>${done ? 'Reviewed on this screen' : 'Check this artifact, then mark it reviewed.'}</span></div>${ui().button({ label: done ? 'Reviewed' : 'Mark reviewed', variant: done ? 'secondary' : 'primary', size: 'sm', icon: 'check', action: action, disabled: done })}</section>`;
+  }
+  function designGate(ctx) {
+    var rows = coverageRows(ctx), gaps = rows.filter(function (r) { return !r.part || !r.screen; });
+    var open = (D(ctx).comments || []).filter(function (x) { return !x.resolved; });
+    var v = selV(ctx), protoId = 'art-prototype-v' + v;
+    return h`<div class="p-design-inline-approval" data-tour="design-gate">
+      ${artifactReview(ctx, protoId, 'Prototype v' + v, 'design-review-prototype')}
+      ${ui().gateBar(ctx, 'design', {
+        tour: 'design-gate-decision',
+        readiness: [
+          { label: 'Architecture reviewed', ok: artifactReviewed(ctx, 'art-architecture'), href: href(ctx, 'architecture') },
+          { label: 'Prototype v' + v + ' reviewed', ok: artifactReviewed(ctx, protoId) },
+          { label: gaps.length ? U.plural(gaps.length, 'requirement') + ' not covered' : 'All ' + rows.length + ' requirements covered', ok: !gaps.length },
+          { label: open.length ? U.plural(open.length, 'open comment') + ' to resolve' : 'Comments resolved', ok: !open.length }
+        ],
+        primaryLabel: 'Approve design with prototype v' + v,
+        targets: [{ value: 'architecture', label: 'Architecture' }, { value: 'prototype', label: 'Prototype v' + v }, { value: 'both', label: 'Both' }],
+        approveConfirm: { body: 'You are approving the reviewed architecture and prototype v' + v + '. Other prototype versions stay as drafts.', startsNext: ['Approving unlocks the build plan.'] }
+      })}
+    </div>`;
+  }
 
   /* sim states (CONTRACT §5): only the exact values, so sim=fail:<job> still reaches the job runner */
   function simView(ctx, kind) {
@@ -233,6 +258,7 @@
           ${ui().whatToCheck(c.whatToCheck || [])}
           <section class="p-design-panel"><h3 class="p-design-h3">Key decisions (${(c.decisions || []).length})</h3><ol class="p-design-keydec">${(c.decisions || []).map(function (d) { return h`<li><strong>${d.title}</strong><span>${d.body}</span></li>`; })}</ol></section>
         </div>
+        ${artifactReview(ctx, 'art-architecture', 'Architecture Version 1', 'design-review-architecture')}
         <div class="p-design-next">${ui().button({ label: 'Continue to prototype', variant: 'primary', size: 'lg', href: href(ctx, 'prototype'), iconRight: 'arrow-right' })}</div>
       </div>`;
     },
@@ -319,7 +345,7 @@
       <div class="p-design-chat__body" data-preserve-scroll="proto-chat">${AIAE.chat.thread(ctx, { stageKey: THREAD, messages: msgs, emptyTitle: 'Ask for a prototype change', emptyBody: 'Describe what should change in plain words. I reply with a short plan, make the change and create the next version.', chips: [], label: 'Prototype change requests' })}
         ${revising ? h`<div class="p-design-chat__job">${ui().agentCard({ job: rj, jobKey: 'design.prototype-revise', agent: 'prototype', title: 'Prototype agent', description: 'Making v' + (latest(ctx) + 1) })}</div>` : ''}</div>
       <footer class="p-design-chat__foot">${AIAE.chat.quickReplies(P(ctx).chips || [], 'proto-chip', { label: 'Suggested changes' })}
-        ${AIAE.chat.composer({ id: 'p-design-composer', action: 'proto-send', placeholder: 'Describe a change to the prototype', disabled: revising, hint: revising ? 'AIAE is making the last change. You can send the next one when it is ready.' : 'Enter to send · each request creates a new version' })}</footer>
+        ${AIAE.shell && AIAE.shell.isAskOpen() ? '' : AIAE.chat.composer({ id: 'p-design-composer', action: 'proto-send', placeholder: 'Describe a change to the prototype', disabled: revising, hint: revising ? 'AIAE is making the last change. You can send the next one when it is ready.' : 'Enter to send · each request creates a new version' })}</footer>
     </section>`;
   }
   function previewCard(ctx) {
@@ -349,8 +375,7 @@
     render: function (ctx) {
       var s = simView(ctx); if (s) return s;
       if (!versions(ctx).length) return notReady(ctx, 'Prototype');
-      return h`<div class="p-design-studio">${versionRail(ctx)}${chatPane(ctx)}${previewCard(ctx)}</div>
-        <div class="p-design-next">${ui().button({ label: 'Continue to design review', variant: 'primary', size: 'lg', href: href(ctx, 'review'), iconRight: 'arrow-right' })}</div>`;
+      return h`<div class="p-design-studio">${versionRail(ctx)}${chatPane(ctx)}${previewCard(ctx)}</div>${designGate(ctx)}`;
     },
     mount: function (ctx, el) { var b = el.querySelector('.p-design-chat__body'); if (b) b.scrollTop = b.scrollHeight; }
   };
@@ -457,7 +482,7 @@
   AIAE.page('design', {
     stage: 'design', requiresSystem: true,
     layout: function (ctx, v) { return v === 'architecture' ? 'canvas' : 'dashboard'; },
-    views: { start: startView, architecture: archView, prototype: protoView, review: reviewView },
+    views: { start: startView, architecture: archView, prototype: protoView },
     defaultView: function (ctx) { return ctx.nav.bestView(ctx.sys, 'design'); },
     actions: {
       'design-sim-retry': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
@@ -498,6 +523,15 @@
         commit(ctx, 'Select prototype version', function (s) { s.design.selectedVersion = v; });
         ctx.nav.setView('prototype', { v: v });
       },
+      'design-review-architecture': function (ctx) {
+        commit(ctx, 'Review architecture', function (s) { var a = AIAE.lifecycle.artifact(s, 'art-architecture'); if (a) { a.reviewed = true; a.reviewedAt = U.now(); a.reviewedBy = ctx.user ? ctx.user.id : ctx.session.userId; } });
+        ui().toast({ tone: 'success', text: 'Architecture marked reviewed.' });
+      },
+      'design-review-prototype': function (ctx) {
+        var v = selV(ctx);
+        commit(ctx, 'Review prototype v' + v, function (s) { var a = AIAE.lifecycle.artifact(s, 'art-prototype-v' + v); if (a) { a.reviewed = true; a.reviewedAt = U.now(); a.reviewedBy = ctx.user ? ctx.user.id : ctx.session.userId; } s.design.reviewVersion = v; });
+        ui().toast({ tone: 'success', text: 'Prototype v' + v + ' marked reviewed.' });
+      },
       'proto-chip': function (ctx, el) { sendRequest(ctx, el.dataset.value); },
       'proto-compare': function (ctx, el) {
         var v = Number(el.dataset.v), ver = version(ctx, v);
@@ -525,7 +559,7 @@
           s.design.comments.push({ id: U.uid('cm'), node: data.node, target: 'Architecture · ' + p.title, author: ctx.user ? ctx.user.id : ctx.session.userId, text: text, resolved: false, at: U.now() });
           AIAE.design.syncMilestones(s, AIAE.content(s, 'design'));
         });
-        ui().toast({ tone: 'success', text: 'Comment added. It appears in the design review.' });
+        ui().toast({ tone: 'success', text: 'Comment added. Resolve it before approving the prototype.' });
       }
     }
   });

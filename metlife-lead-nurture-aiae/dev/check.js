@@ -361,16 +361,16 @@ const TOUR_KEYS = {
   prototype: ['prototype-app', 'prototype-banner'],
   approvals: ['approvals-list'],
   workspace: ['members'],
-  context: ['clarification-form', 'analysis-timeline', 'understanding', 'still-need', 'finish-uploading', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate'],
+  context: ['clarification-form', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate'],
   requirements: ['req-card', 'open-questions', 'request-sheet', 'decision-bar'],
   data: ['source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection'],
-  design: ['design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix'],
+  design: ['design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate'],
   plan: ['plan-inputs', 'agent-cards', 'capabilities', 'deliverables', 'timeline', 'needs-from-you', 'scenarios', 'decision-bar'],
   build: ['safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff'],
   test: ['scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': ['readiness-ring', 'handover-package', 'golive-dialog'],
-  operations: ['monitoring-list', 'health-banner', 'funnel', 'pipeline-map', 'campaign-funnel', 'suggestions', 'rec-drawer'],
+  operations: ['monitoring-list', 'monitoring-connections', 'health-banner', 'funnel', 'pipeline-map', 'campaign-funnel', 'suggestions', 'rec-drawer'],
   change: ['change-chat', 'change-design', 'change-uat-tech', 'change-uat-biz', 'what-changes', 'change-results', 'release-panel'],
   shell: ['lifecycle-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
 };
@@ -391,7 +391,6 @@ else {
   if (!steps.length) err('tour', 'No tour steps are registered (data/tour-steps.js)');
   const ids = new Set();
   const covered = new Set();
-  let short = 0;
   const pendingKeys = {};
   steps.forEach((s, i) => {
     const where = `step ${i} (${s.id || 'no id'})`;
@@ -400,7 +399,7 @@ else {
     ids.add(s.id);
     ['title', 'narration', 'chapter'].forEach((k) => { if (!s[k]) err('tour', `${where} has no ${k}`); });
     if (!Array.isArray(s.track) || !s.track.length) err('tour', `${where} has no track`);
-    else if (s.track.indexOf('short') !== -1) short++;
+    else if (s.track.length !== 1 || s.track[0] !== 'full') err('tour', `${where} must belong to the single full walkthrough`);
     (s.oldScreens || []).forEach((n) => covered.add(n));
     const page = String(s.page || '').replace(/\.html$/, '');
     if (PAGE_KEYS.indexOf(page) === -1) { err('tour', `${where} page "${s.page}" is not one of the ${PAGE_KEYS.length} pages`); return; }
@@ -425,8 +424,7 @@ else {
     warn('tour', `${page}.html${isPlaceholder(page) ? ' (placeholder)' : ''}: tour highlight not found yet: ${[...pendingKeys[page]].join(', ')}`);
   });
   for (let n = 1; n <= 30; n++) if (!covered.has(n)) err('tour', `old screen ${n} is not covered by any tour step (oldScreens)`);
-  tourSummary = `${steps.length} tour steps (${short} in the Short track), ${covered.size} of 30 old screens covered`;
-  if (short < 12 || short > 15) warn('tour', `Short track has ${short} steps (aim for 12-15)`);
+  tourSummary = `${steps.length} steps in the complete walkthrough, ${covered.size} of 30 old screens covered`;
 
   /* coach marks */
   const coach = R.coach || {};

@@ -1,6 +1,6 @@
 /* AIAE Lead Nurturing — tour.js. Owner: package A3.
  * The presenter's Demo tour (design_implementation.md §6): a floating "Demo tour" pill (bottom-right, every page),
- * a non-modal panel (chapters, Full/Short track, narration, presenter notes, product-owner feedback tags, Prev/Next,
+ * a non-modal panel (chapters, narration, presenter notes, product-owner feedback tags, Prev/Next,
  * restart, first-time view, reset, spotlight toggle) and a spotlight around [data-tour="<highlight>"].
  *
  *   AIAE.tour.init(ctx)          called by core boot after the shell mounted (core already applied ?at=, ?ws=, ?firstrun=)
@@ -8,7 +8,7 @@
  *   AIAE.tour.activeStep()       {id, highlight:'[data-tour="key"]'} | null
  *   AIAE.tour.activeTarget()     {id, key, onPage, found} | null
  *   AIAE.tour.missingTargets()   [] or ['T18: [data-tour="question-card"]'] for selftest (placeholder pages are skipped)
- * Steps: AIAE.registry.tourSteps = [{id, chapter, track:['full','short'], oldScreens:[n], page, params:{}, title,
+ * Steps: AIAE.registry.tourSteps = [{id, chapter, track:['full'], oldScreens:[n], page, params:{}, title,
  *   narration, notes:[], feedback:[], highlight:'key', open?:'explorer'|'ask', actions?:[{label, run, data}]}].
  * The panel never covers the spotlighted section (FEEDBACK_ROUND3 §8): it docks to the corner of the screen that does not
  * overlap the highlight (data-dock="br|bl|tr|tl"), and shrinks to a compact view (title + controls) when no corner is
@@ -33,23 +33,22 @@
   function session() { var st = AIAE.store && AIAE.store.get && AIAE.store.get(); return st ? st.session : null; }
   function tstate() {
     var s = session();
-    if (!s) return { active: false, index: 0, track: 'short', open: false, spot: true };
+    if (!s) return { active: false, index: 0, track: 'full', open: false, spot: true };
     s.tour = s.tour || {};
     var t = s.tour;
     if (typeof t.index !== 'number' || !steps()[t.index]) t.index = 0;
-    if (t.track !== 'short') t.track = 'full';
+    t.track = 'full';
     if (t.spot === undefined) t.spot = true;
     if (t.size !== 'mini' && t.size !== 'full') t.size = 'auto';
     return t;
   }
   function save() { if (AIAE.store && AIAE.store.persist) AIAE.store.persist(); }
   function pageKey(p) { return String(p || 'index').replace(/^.*\//, '').replace(/\.html$/, ''); }
-  function inTrack(step, track) { return track !== 'short' || (step.track || []).indexOf('short') !== -1; }
-  function trackList(track) { var out = []; steps().forEach(function (s, i) { if (inTrack(s, track)) out.push(i); }); return out; }
+  function trackList() { return steps().map(function (s, i) { return i; }); }
   function step() { var t = tstate(); return t.active ? steps()[t.index] || null : null; }
-  function stepFrom(i, dir, track) {
+  function stepFrom(i, dir) {
     var all = steps();
-    for (var k = i + dir; k >= 0 && k < all.length; k += dir) if (inTrack(all[k], track)) return k;
+    for (var k = i + dir; k >= 0 && k < all.length; k += dir) return k;
     return -1;
   }
   function inField(el) {
@@ -83,9 +82,9 @@
     }
     return list[0] || null;
   }
-  function chapters(track) {
+  function chapters() {
     var out = [];
-    trackList(track).forEach(function (i) {
+    trackList().forEach(function (i) {
       var c = steps()[i].chapter || 'Tour';
       var last = out[out.length - 1];
       if (!last || last.name !== c) out.push({ name: c, first: i, count: 1 });
@@ -104,7 +103,7 @@
     var current = Number(ctx.params.tour);
     if (ctx.params.tour !== undefined && list[current] && pageKey(list[current].page) === stage.page) index = current;
     var step = list[index];
-    var params = Object.assign({}, step.params, { sys: ctx.sys.id, tour: index, track: 'full', preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
+    var params = Object.assign({}, step.params, { sys: ctx.sys.id, tour: index, preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
     return AIAE.nav.href(stage.page, params);
   };
   function keepParams(c) {
@@ -120,23 +119,22 @@
     t.active = true; t.index = i; t.open = true;
     save();
     var params = Object.assign({}, s.params || {}, { tour: i, demo: '1', preview: '1', freeze: '1' });
-    if (t.track === 'short') params.track = 'short';
     AIAE.nav.go(pageKey(s.page), params);
   };
   tour.next = function () {
     var t = tstate();
-    if (!t.active) { var first = trackList(t.track)[0]; if (first !== undefined) tour.goto(first); return; }
-    var n = stepFrom(t.index, 1, t.track);
+    if (!t.active) { var first = trackList()[0]; if (first !== undefined) tour.goto(first); return; }
+    var n = stepFrom(t.index, 1);
     if (n === -1) { if (ui().toast) ui().toast({ tone: 'success', text: 'That was the last step of the demo tour.' }); return; }
     tour.goto(n);
   };
   tour.prev = function () {
     var t = tstate();
     if (!t.active) return;
-    var n = stepFrom(t.index, -1, t.track);
+    var n = stepFrom(t.index, -1);
     if (n !== -1) tour.goto(n);
   };
-  tour.restart = function () { var first = trackList(tstate().track)[0]; if (first !== undefined) tour.goto(first); };
+  tour.restart = function () { var first = trackList()[0]; if (first !== undefined) tour.goto(first); };
   tour.isOpen = function () { var t = tstate(); return !!t.open; };
   tour.open = function () { var t = tstate(); t.open = true; save(); render(); locate(true); focusPanel(); };
   tour.close = function () { var t = tstate(); t.open = false; save(); render(); placeSpot(); var pill = T.root && T.root.querySelector('.s-tour__pill'); if (pill) pill.focus(); };
@@ -269,8 +267,8 @@
   /* ------------------------------------------------------------------ panel */
   function render() {
     if (!T.root) return;
-    var t = tstate(), all = steps(), s = step(), c = ctx();
-    var list = trackList(t.track);
+    var t = tstate(), s = step(), c = ctx();
+    var list = trackList();
     var pos = s ? list.indexOf(t.index) : -1;
     var R = ui();
     var hadFocus = T.root.contains(document.activeElement) ? (document.activeElement.getAttribute('data-action') || document.activeElement.id || null) : null;
@@ -281,11 +279,9 @@
     var pill = h`<button type="button" class="s-tour__pill" data-action="tour-toggle" aria-expanded="${t.open ? 'true' : 'false'}" aria-controls="s-tour-panel" title="${t.open ? 'Hide the demo tour panel' : 'Show the demo tour'} (Alt+Shift+T)">${icon('play', { size: 16 })}<span>Demo tour</span>${pillStep ? h`<span class="s-tour__pillstep">${pillStep}</span>` : ''}</button>`;
     var panel = '';
     if (t.open) {
-      var chs = chapters(t.track);
+      var chs = chapters();
       var curChapter = s ? (s.chapter || 'Tour') : null;
-      var nFull = all.length, nShort = trackList('short').length;
       var controls = h`<div class="s-tour__controls">
-        ${R.segmented ? R.segmented({ name: 'track', label: 'Tour length', size: 'sm', items: [{ key: 'full', label: 'Full · ' + nFull + ' steps' }, { key: 'short', label: 'Short · ' + nShort + ' steps' }], active: t.track, action: 'tour-track' }) : ''}
         <label class="sr-only" for="s-tour-chapter">Jump to a chapter</label>
         <select id="s-tour-chapter" class="c-select s-tour__select" data-action="tour-chapter">
           ${s ? '' : h`<option value="" selected>Jump to a chapter…</option>`}
@@ -304,7 +300,7 @@
         var here = onStepPage(s, c);
         var demoActs = (s.actions || []).map(function (a, i) { return R.button({ label: a.label, variant: 'secondary', size: 'sm', icon: a.icon || 'user-check', action: 'tour-run', data: { index: i } }); });
         body = h`<div class="s-tour__body">
-          <p class="s-tour__meta"><span>${s.chapter || 'Tour'}</span><span aria-hidden="true">·</span><span>Sample walkthrough</span>${(s.track || []).indexOf('short') !== -1 ? h`<span aria-hidden="true">·</span><span>Short track</span>` : ''}</p>
+          <p class="s-tour__meta"><span>${s.chapter || 'Tour'}</span><span aria-hidden="true">·</span><span>Sample walkthrough</span></p>
           <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">${s.title}</h2>
           <p class="s-tour__narration">${s.narration}</p>
           ${here ? '' : h`<div class="s-tour__away"><span>This step is on another screen: <strong>${AIAE.routeTitle(pageKey(s.page), (s.params || {}).view || (s.params || {}).step, null)}</strong>.</span><div>${R.button({ label: 'Open this step', variant: 'primary', size: 'sm', iconRight: 'arrow-right', action: 'tour-open-step' })}</div></div>`}
@@ -314,12 +310,12 @@
           ${here && T.missing ? h`<p class="s-tour__missing">${icon('info', { size: 12 })}<span>The highlighted area is not on this screen yet, so the spotlight is off for this step.</span></p>` : ''}
         </div>`;
       }
-      var prevIdx = s ? stepFrom(t.index, -1, t.track) : -1;
-      var nextIdx = s ? stepFrom(t.index, 1, t.track) : (list[0] !== undefined ? list[0] : -1);
+      var prevIdx = s ? stepFrom(t.index, -1) : -1;
+      var nextIdx = s ? stepFrom(t.index, 1) : (list[0] !== undefined ? list[0] : -1);
       var pct = s && pos >= 0 ? Math.round((pos + 1) / list.length * 100) : 0;
       var foot = h`<div class="s-tour__foot">
-        ${R.button({ label: 'Back', variant: 'secondary', size: 'sm', icon: 'arrow-left', action: 'tour-prev', disabled: prevIdx === -1, disabledReason: s ? 'This is the first step of this track.' : 'Start the tour first.' })}
-        <div class="s-tour__progress"><div class="s-tour__bar" role="progressbar" aria-label="Tour progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" style="--pct:${pct}%"><span></span></div><span class="s-tour__ptext">${s ? (pos >= 0 ? 'Step ' + (pos + 1) + ' of ' + list.length : 'Not in the Short track') : U.plural(list.length, 'step')}</span></div>
+        ${R.button({ label: 'Back', variant: 'secondary', size: 'sm', icon: 'arrow-left', action: 'tour-prev', disabled: prevIdx === -1, disabledReason: s ? 'This is the first step of the tour.' : 'Start the tour first.' })}
+        <div class="s-tour__progress"><div class="s-tour__bar" role="progressbar" aria-label="Tour progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" style="--pct:${pct}%"><span></span></div><span class="s-tour__ptext">${s ? 'Step ' + (pos + 1) + ' of ' + list.length : U.plural(list.length, 'step')}</span></div>
         ${R.button({ label: s ? (nextIdx === -1 ? 'Finish' : 'Next') : 'Start the tour', variant: 'primary', size: 'sm', iconRight: nextIdx === -1 && s ? 'check' : 'arrow-right', action: s && nextIdx === -1 ? 'tour-close' : 'tour-next' })}
       </div>`;
       panel = h`<section class="s-tour__panel" id="s-tour-panel" role="dialog" aria-modal="false" aria-labelledby="s-tour-title">
@@ -349,12 +345,6 @@
   A['tour-open-step'] = function () { var t = tstate(); tour.goto(t.index); };
   A['tour-goto'] = function (c, el) { var i = parseInt(el.dataset.index, 10); if (!isNaN(i)) tour.goto(i); };
   A['tour-chapter'] = function (c, el) { var i = parseInt(el.value, 10); if (!isNaN(i)) tour.goto(i); };
-  A['tour-track'] = function (c, el) {
-    var t = tstate();
-    t.track = el.dataset.value === 'short' ? 'short' : 'full';
-    save();
-    render();
-  };
   A['tour-size'] = function () {
     var t = tstate();
     var mini = t.size === 'mini' || (t.size !== 'full' && T.autoMini);
@@ -430,7 +420,7 @@
       if (!isNaN(i) && steps()[i]) { t.active = true; t.index = i; arrived = true; }
     }
     if (p.demo === '1') t.open = true;
-    if (p.track === 'short' || p.track === 'full') t.track = p.track;
+    t.track = 'full';
     save();
     T.root = document.createElement('div');
     T.root.className = 's-tour';

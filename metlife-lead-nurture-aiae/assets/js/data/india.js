@@ -291,15 +291,6 @@
           segment: 'Five Version 1 workflows chosen by age, product interest, life event, quote activity and requests.',
           nurture: 'At most 3 follow-ups, 2 days apart; 09:00-21:00 IST, WhatsApp until 20:00 (proposed); English or Hindi.',
           priority: 'Rule-based score from replies, clicks and quote activity.', handoff: 'Score 80+ to Salesforce sales; call-back and branch requests to the call centre.' } }] },
-      { id: 'art-requirements-draft', kind: 'requirements-draft', title: 'Requirements draft', icon: 'list-check', approverRole: 'businessOwner',
-        purpose: 'Draft rules and expected test outcomes.', builtFrom: ['All inputs'],
-        sections: [{ title: 'Requirements', table: { columns: ['ID', 'Requirement', 'Expected result'], rows: [] } }] },
-      { id: 'art-mapping-draft', kind: 'mapping-draft', title: 'Data mapping draft', icon: 'arrow-right-left', approverRole: 'dataOwner',
-        purpose: 'Source fields, gaps and what needs a decision before mapping.', builtFrom: ['Lead intake fields', 'Answers 4 and 9'],
-        sections: [
-          { title: 'Mapped so far', table: { columns: ['Source field', 'Target', 'Status'], rows: [['phone_e164', 'Lead.phone', 'Suggested'], ['consent_active', 'Consent (start of record)', 'Suggested'], ['preferred_language', 'Lead.language', 'Suggested'], ['callback_requested', 'Request.type', 'Suggested']] } },
-          { title: 'Gaps', bullets: ['One consent flag on the web form (answered: use the consent store per channel).', 'Older records store consent_active as the text yes.'] }
-        ] },
       { id: 'art-assumptions', kind: 'assumptions', title: 'Assumptions and open questions', icon: 'help', approverRole: 'businessOwner',
         purpose: 'Everything not yet backed by a source, shown as an assumption or open question.', builtFrom: ['Optional answers', 'Placeholders'],
         sections: [

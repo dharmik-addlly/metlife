@@ -106,7 +106,7 @@
       <section class="p-change-chat" data-tour="change-chat" aria-label="Change scope conversation">
         <div class="p-change-chat__body" data-preserve-scroll="change-chat">${ctx.chat.thread(ctx, { stageKey: 'change', messages: m.list, typing: m.typing, chipAction: 'chg-answer', label: 'Change scope with AIAE' })}</div>
         ${all ? '' : ui().segmented({ name: 'chg-compose-mode', label: 'Composer mode', size: 'sm', active: composeMode, action: 'chg-compose-mode', items: [{ key: 'answer', label: 'Answer' }, { key: 'ask', label: 'Ask AIAE' }] })}
-        ${ctx.chat.composer({ action: 'chg-send', stageKey: 'change', placeholder: all || composeMode === 'ask' ? 'Ask AIAE about this change…' : 'Type your answer…', hint: false })}
+        ${AIAE.shell && AIAE.shell.isAskOpen() ? '' : ctx.chat.composer({ action: 'chg-send', stageKey: 'change', placeholder: all || composeMode === 'ask' ? 'Ask AIAE about this change…' : 'Type your answer…', hint: false })}
       </section>
       ${whatChanges(ctx, c, d)}
     </div>`)}

@@ -73,6 +73,7 @@
   var S = {
     mounted: false, kind: null, cache: {}, regions: {},
     sbOverlay: false, explorer: false, ask: false, askTyping: false, askCount: -1,
+    askAttachments: {}, askDrafts: {},
     coachKey: null, coachTimer: null, viewKey: null, lastCtx: null, mq: []
   };
   shell.state = function () { return { explorer: S.explorer, ask: S.ask, sidebarOverlay: S.sbOverlay, kind: S.kind }; };
@@ -292,8 +293,19 @@
     return { status: idx < bestIdx ? 'done' : idx === bestIdx ? 'current' : 'available' };
   }
   function stageViewList(ctx, st) {
-    if (pageStage(ctx) === st.key) return pageViews(ctx);
     return st.views.slice();
+  }
+  function stageSubs(ctx, st, info) {
+    if (pageStage(ctx) !== st.key) return '';
+    var views = stageViewList(ctx, st);
+    var activeIdx = views.findIndex(function (view) { return view.key === ctx.view; });
+    if (activeIdx < 0) activeIdx = 0;
+    return h`<ol class="s-rail__subs" aria-label="${stageLabel(st.key, ctx.sys)} steps">${views.map(function (view, idx) {
+      var state = viewStatus(ctx, st.key, view.key, idx, info, activeIdx);
+      var active = view.key === ctx.view;
+      var marker = state.status === 'done' ? icon('check', { size: 12 }) : state.status === 'locked' ? icon('lock', { size: 12 }) : h`<span class="s-rail__dot"></span>`;
+      return h`<li><a class="s-rail__sub" data-status="${state.status}" href="${href(st.page, { sys: ctx.sys.id, view: view.key })}"${raw(active ? ' aria-current="page"' : '')}><span class="s-rail__subicon" aria-hidden="true">${marker}</span><span class="s-rail__sublabel">${view.label}</span></a></li>`;
+    })}</ol>`;
   }
   function railRow(ctx, st, info, prog, running) {
     var sys = ctx.sys;
@@ -316,7 +328,7 @@
       : status === 'locked' ? label + ': ' + reason
       : st.key === 'monitor' ? label + (L() ? ' · ' + L().stageStatusText(sys, 'monitor', ctx.user) : '')
       : label + ' · ' + (status === 'done' ? 'Done' : status === 'invalidated' ? 'Needs redo' : (isRunning ? 'AIAE is working · ' : '') + (info.pct || 0) + '%');
-    var subs = '';
+    var subs = stageSubs(ctx, st, info);
     var srStatus = status === 'done' ? 'done' : status === 'locked' ? 'locked' : status === 'invalidated' ? 'needs redo' : (needs ? 'needs you, ' : '') + (st.key === 'monitor' ? '' : (info.pct || 0) + '%');
     return h`<li class="s-rail__item" data-status="${isRunning ? 'running' : status}"${raw(onStage ? ' data-active="1"' : '')}${raw(subs ? ' data-expanded="1"' : '')}>
       <a class="s-rail__row" href="${previewHref || nav().stageHref(sys, st.key)}" title="${title}" aria-label="${previewHref ? title : label + ', ' + (info.gateStatus === 'awaiting' ? 'in review' : srStatus)}"${raw(onStage ? ' aria-current="step"' : '')}${raw(status === 'locked' && !previewHref ? ' aria-describedby="' + reasonId + '"' : '')}>
@@ -523,9 +535,9 @@
 
   /* ------------------------------------------------------------------ explorer drawer */
   var ARTIFACT_PLAN = [
-    { kind: 'context-summary', title: 'Context summary', stage: 'context', view: 'documents', icon: 'file-text' },
-    { kind: 'source-register', title: 'Source register', stage: 'context', view: 'documents', icon: 'table' },
-    { kind: 'journey-map', title: 'Lead journey map', stage: 'context', view: 'documents', icon: 'route' },
+    { kind: 'context-summary', title: 'Context summary', stage: 'context', view: 'analysis', icon: 'file-text' },
+    { kind: 'source-register', title: 'Source register', stage: 'context', view: 'analysis', icon: 'table' },
+    { kind: 'journey-map', title: 'Lead journey map', stage: 'context', view: 'analysis', icon: 'route' },
     { kind: 'requirements', title: 'Requirements', stage: 'requirements', view: 'review', icon: 'list-check' },
     { kind: 'data-mapping', title: 'Data mapping', stage: 'data', view: 'mapping', icon: 'arrow-right-left' },
     { kind: 'database-design', title: 'Database design', stage: 'data', view: 'model', icon: 'database' },
@@ -622,7 +634,10 @@
   }
 
   /* ------------------------------------------------------------------ Ask AIAE drawer */
-  function askMessages(ctx, stage) { return AIAE.chat ? AIAE.chat.history(ctx) : []; }
+  function askMessages(ctx, stage) { return AIAE.chat ? AIAE.chat.stageMessages(ctx, stage) : []; }
+  function askKey(ctx, stage) { return ((ctx.sys && ctx.sys.id) || 'system') + '|' + (stage || 'system'); }
+  function askAttachments(ctx, stage) { return S.askAttachments[askKey(ctx, stage)] || []; }
+  function askDraft(ctx, stage) { return S.askDrafts[askKey(ctx, stage)] || ''; }
   function renderAsk(ctx) {
     var sys = ctx.sys;
     if (!sys || !S.ask) return '';
@@ -643,21 +658,29 @@
       <div class="s-ask__head">
         ${ui().avatar ? ui().avatar('ai', { size: 28 }) : ''}
         <div class="s-ask__headtext"><h2 class="s-ask__title">Conversation</h2><p class="s-ask__sub">${about}</p></div>
+        <button type="button" class="s-iconbtn" data-action="history-new-conversation" aria-label="New conversation" title="New conversation">${icon('plus', { size: 18 })}</button>
         <button type="button" class="s-iconbtn" data-action="conversation-history" aria-label="Search conversation history" title="Search conversation history">${icon('history', { size: 18 })}</button>
         <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close conversation" title="Close (Esc)">${icon('x', { size: 18 })}</button>
       </div>
       <div class="s-ask__body" data-preserve-scroll="ask">${thread}</div>
       <div class="s-ask__foot">
-        ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: 'Ask about ' + about.toLowerCase() + '…', hint: false, label: 'Message AIAE' }) : ''}
+        ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: 'Ask about ' + about.toLowerCase() + '…', hint: false, label: 'Message AIAE', value: askDraft(ctx, stage), attach: 'shell-chat-attach', fileInput: true, multiple: true, attachments: askAttachments(ctx, stage), removeAttachment: 'shell-chat-remove-file', allowEmpty: true }) : ''}
         <p class="s-ask__note">${icon('info', { size: 12 })}<span>AIAE answers from this system's documents and decisions. It never approves anything.</span></p>
       </div>
     </div>`;
   }
-  function askSend(ctx, stage, text) {
+  function askSend(ctx, stage, text, attachments) {
     var t = String(text || '').trim();
-    if (!t || !ctx.sys || !AIAE.chat) return;
+    attachments = arr(attachments).map(function (file) { return Object.assign({}, file); });
+    if ((!t && !attachments.length) || !ctx.sys || !AIAE.chat) return;
     var sysId = ctx.sys.id, key = stage || 'system';
-    var reply = AIAE.chat.reply(ctx, stage, t);
+    if (!t) t = 'Shared ' + attachments.map(function (file) { return file.name; }).join(', ');
+    var reply = attachments.length ? {
+      id: U.uid('m'), at: U.now(), role: 'assistant', chips: [], links: [],
+      text: stage === 'context'
+        ? 'Added ' + U.plural(attachments.length, 'document') + ' to Files. It will be included the next time Understanding analyses the inputs.'
+        : 'Added ' + U.plural(attachments.length, 'document') + ' to Files and linked ' + (attachments.length === 1 ? 'it' : 'them') + ' to this ' + stageLabel(stage, ctx.sys).toLowerCase() + ' conversation. This does not change approved work by itself.'
+    } : AIAE.chat.reply(ctx, stage, t);
     var sesStage = AIAE.stage(stage) ? stage : null;
     function bump(sys, n) {
       var lc = L();
@@ -665,12 +688,25 @@
       var ses = lc.startSession(sys, { id: 'ses-ask-' + (stage || 'system'), title: 'Ask AIAE: ' + clip(t, 52), stage: sesStage, view: ctx.view || null });
       lc.updateSession(sys, ses.id, { messageCount: n });
     }
-    ctx.store.commit('Ask AIAE', function (st) {
+    S.askAttachments[askKey(ctx, key)] = [];
+    S.askDrafts[askKey(ctx, key)] = '';
+    ctx.store.commit(attachments.length ? 'Share conversation documents' : 'Ask AIAE', function (st) {
       var sys = st.systems[sysId];
       if (!sys) return;
+      sys.context = sys.context || {};
+      sys.context.sources = sys.context.sources || [];
+      attachments.forEach(function (file) {
+        var exists = sys.context.sources.some(function (source) { return source.name === file.name && Number(source.bytes || 0) === Number(file.bytes || 0); });
+        if (!exists) sys.context.sources.push({
+          id: 'src-conversation-' + U.uid('file'), docId: null, name: file.name,
+          kind: stageLabel(key, sys) + ' conversation', bytes: file.bytes,
+          status: key === 'context' ? 'queued' : 'read', factsFound: 0,
+          addedIn: 'conversation', stage: key, uploadedAt: U.now()
+        });
+      });
       sys.threads = sys.threads || {};
       var list = sys.threads[key] = sys.threads[key] || [];
-      list.push({ id: U.uid('m'), at: U.now(), role: 'user', text: t });
+      list.push({ id: U.uid('m'), at: U.now(), role: 'user', text: t, attachments: attachments });
       bump(sys, list.length);
     });
     S.askTyping = true;
@@ -705,7 +741,6 @@
     } else {
       ensureFrame(app, 'full');
       if (!ctx.sys) { S.explorer = false; S.ask = false; }
-      if (nativeComposer(ctx)) S.ask = false;
       setRegion('appbar', renderAppbar(ctx), false);
       setRegion('sidebar', renderSidebar(ctx), false);
       setRegion('sysheader', renderSysHeader(ctx));
@@ -774,7 +809,7 @@
     var w = width();
     S.explorer = !!(ctx.sys && p.explorerOpen && w >= 1280);
     S.ask = false;
-    if (ctx.params.ask === '1' && ctx.sys && !nativeComposer(ctx)) { S.ask = true; S.explorer = false; }
+    if (ctx.params.ask === '1' && ctx.sys) { S.ask = true; S.explorer = false; }
     if (ctx.params.files === '1' && ctx.sys) { S.explorer = true; S.ask = false; }
     if (S.ask && S.explorer) S.explorer = false;          /* one drawer at a time */
     S.mounted = true;
@@ -792,14 +827,6 @@
   }
   function rerenderNow() { if (typeof AIAE.rerender === 'function') AIAE.rerender(); }
   function focusLater(sel) { setTimeout(function () { var el = document.querySelector(sel); if (el) { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } } }, 30); }
-  function nativeComposer(ctx) {
-    if (!ctx) return null;
-    if (ctx.pageKey === 'context' && ctx.view === 'conversation' && ctx.sys && ctx.sys.context && ctx.sys.context.conversation && !(ctx.sys.context.clarifications || []).some(function (q) { return q.status === 'pending'; })) return '.p-context-composer textarea';
-    if (ctx.pageKey === 'design' && ctx.view === 'prototype') return '#p-design-composer';
-    if (ctx.pageKey === 'change' && ctx.view === 'scope') return '.p-change-chat textarea';
-    if (ctx.pageKey === 'requirements' && ctx.sys && ctx.sys.requirements && (ctx.sys.requirements.questions || []).some(function (q) { return q.status === 'open'; })) return '.p-requirements-q__own input';
-    return null;
-  }
   shell.openExplorer = function (on) {
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
@@ -815,16 +842,6 @@
   shell.openAsk = function (on) {
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
-    var composer = nativeComposer(ctx);
-    if (on !== false && composer) {
-      S.ask = false;
-      S.explorer = false;
-      savePrefs();
-      rerenderNow();
-      focusLater(composer);
-      AIAE.bus.emit('shell:drawer', { name: 'ask', open: false, native: true });
-      return;
-    }
     S.ask = on === undefined ? true : !!on;
     if (S.ask) { S.explorer = false; S.askCount = -1; }
     savePrefs();
@@ -895,7 +912,7 @@
       arr(sys.context && sys.context.package).forEach(function (d) {
         var name = d.name || d.title;
         if (!name || seen[String(name).toLowerCase()]) return;
-        out.push({ kind: 'doc', icon: 'file-text', title: name, meta: (sys.shortName || sys.name) + ' · Context package', href: href('context', { sys: sys.id, view: 'documents', doc: d.id }), text: name + ' ' + (d.purpose || '') });
+        out.push({ kind: 'doc', icon: 'file-text', title: name, meta: (sys.shortName || sys.name) + ' · Context package', href: href('context', { sys: sys.id, view: 'analysis', doc: d.id }), text: name + ' ' + (d.purpose || '') });
       });
       var reqs = sys.requirements && (arr(sys.requirements.items).length ? sys.requirements.items : arr(sys.requirements.list));
       arr(reqs).forEach(function (r) {
@@ -1130,7 +1147,21 @@
   SA['shell-toggle-ask'] = function () { shell.toggleAsk(); };
   SA['shell-close-ask'] = function () { shell.openAsk(false); };
   SA['shell-ask-chip'] = function (ctx, el) { askSend(ctx, el.getAttribute('data-stage') || askStage(ctx), el.getAttribute('data-value')); };
-  SF['shell-ask-send'] = function (ctx, form, data) { askSend(ctx, form.getAttribute('data-stage') || askStage(ctx), data && data.message); };
+  SA['shell-chat-attach'] = function (ctx, el) {
+    var input = document.getElementById(el.getAttribute('data-input'));
+    if (input) input.click();
+  };
+  SA['shell-chat-remove-file'] = function (ctx, el) {
+    var stage = el.getAttribute('data-stage') || askStage(ctx);
+    var key = askKey(ctx, stage);
+    var id = el.getAttribute('data-file');
+    S.askAttachments[key] = askAttachments(ctx, stage).filter(function (file) { return file.id !== id; });
+    rerenderNow();
+  };
+  SF['shell-ask-send'] = function (ctx, form, data) {
+    var stage = form.getAttribute('data-stage') || askStage(ctx);
+    askSend(ctx, stage, data && data.message, askAttachments(ctx, stage));
+  };
   SA['shell-tags-popover'] = function (ctx, el) {
     var sys = ctx.sys;
     if (!sys) return;
@@ -1168,6 +1199,29 @@
   function installGlobal() {
     if (installed) return;
     installed = true;
+    document.addEventListener('change', function (ev) {
+      var input = ev.target;
+      if (!input || !input.matches || !input.matches('input[data-shell-chat-files]')) return;
+      var ctx = AIAE.ctx();
+      var stage = input.getAttribute('data-stage') || askStage(ctx);
+      var key = askKey(ctx, stage);
+      var pendingFiles = askAttachments(ctx, stage).slice();
+      Array.prototype.slice.call(input.files || []).forEach(function (file) {
+        var duplicate = pendingFiles.some(function (item) { return item.name === file.name && item.bytes === file.size && item.lastModified === file.lastModified; });
+        if (!duplicate) pendingFiles.push({ id: U.uid('pending-file'), name: file.name, bytes: file.size, type: file.type || '', lastModified: file.lastModified || 0, stage: stage });
+      });
+      input.value = '';
+      S.askAttachments[key] = pendingFiles;
+      announce(U.plural(pendingFiles.length, 'document') + ' ready to send');
+      rerenderNow();
+    });
+    document.addEventListener('input', function (ev) {
+      var input = ev.target;
+      if (!input || input.id !== 's-ask-input') return;
+      var ctx = AIAE.ctx();
+      var stage = input.closest('form') && input.closest('form').getAttribute('data-stage') || askStage(ctx);
+      S.askDrafts[askKey(ctx, stage)] = input.value;
+    });
     document.addEventListener('keydown', function (ev) {
       if (S.kind !== 'full') return;
       var k = ev.key;
