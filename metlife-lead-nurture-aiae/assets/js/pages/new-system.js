@@ -266,7 +266,7 @@
     </div>`;
   }
   function frame(ctx, w, cur, main, rail) {
-    return h`<div class="p-new-system p-new-system--${cur}${cur === 'start' ? ' p-new-system--compact' : ''}">
+    return h`<div class="p-new-system p-new-system--${cur}${cur === 'start' || cur === 'people' ? ' p-new-system--compact' : ''}">
       ${stepper(ctx, cur, w)}
       <div class="p-new-system-grid">
         <div class="p-new-system-main">${main}</div>
@@ -450,7 +450,7 @@
     var provider = h`<div class="p-new-system-repoprovider">${ui.icon('git-branch')}<div><strong>Azure Repos</strong><span>Sample connection</span></div></div>`;
     var main = section({ id: 'wz-repo', tour: 'repo-card', title: 'Connect your code repository', actions: chip,
       sub: 'The repository holds this system\'s code. AIAE works on a separate branch and sends changes to your team for review.',
-      body: h`${provider}<div class="p-new-system-repoauth">${auth}<span>Demo only. No Azure connection.</span></div>${form}${error}${permissions}` });
+      body: h`<div class="p-new-system-conn">${provider}<div class="p-new-system-repoauth">${auth}<span>Demo only. No Azure connection.</span></div></div>${form}${error}${permissions}` });
     var docs = documentIds(w).filter(function (id) { return w.docs[id].status === 'ready'; }).length;
     var rail = h`<section class="p-new-system-railcard"><h2 class="p-new-system-railcard__title">What happens next</h2>
       ${ui.timeline([

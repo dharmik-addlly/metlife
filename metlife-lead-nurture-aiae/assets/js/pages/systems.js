@@ -112,18 +112,13 @@
     var item = function (it, must) {
       return h`<li class="p-systems-prep__item"><span class="p-systems-prep__icon" data-must="${must ? '1' : '0'}" aria-hidden="true">${ui.icon(must ? 'check-circle' : 'circle-dashed', { size: 16 })}</span><span><span class="p-systems-prep__label">${it.label}</span>${it.detail ? h`<span class="p-systems-prep__detail">${it.detail}</span>` : ''}</span></li>`;
     };
-    return h`<details class="p-systems-panel p-systems-prep" data-tour="prepare-checklist">
-      <summary class="p-systems-prep__summary"><span>Prepare before you start</span><span class="u-subtle">Bring any documents you already have</span>${ui.icon('chevron-down', { size: 16 })}</summary>
+    return h`<section class="p-systems-panel p-systems-prep" data-tour="prepare-checklist">
       <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('list-check', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-prep-t">Prepare before you start</h2><p class="p-systems-panel__sub">Bring what you have. All of it or only some: anything missing can be added later, and AIAE asks about it.</p></div></div>
       <div class="p-systems-prep__cols">
         <div><h3 class="p-systems-prep__h">Most useful</h3><ul class="p-systems-prep__list">${PREPARE.must.map(function (x) { return item(x, true); })}</ul></div>
         <div><h3 class="p-systems-prep__h">Helpful</h3><ul class="p-systems-prep__list">${PREPARE.helpful.map(function (x) { return item(x, false); })}</ul></div>
       </div>
-      <div class="p-systems-panel__foot">
-        <button type="button" class="c-btn c-btn--secondary" data-handled data-p-download>${ui.icon('download')}<span class="c-btn__label">Download checklist</span></button>
-        ${ui.button({ label: 'Use sample documents', variant: 'tertiary', icon: 'file-text', href: ctx.nav.href('new-system', { step: 'start', template: sampleTpl }) })}
-      </div>
-    </details>`;
+    </section>`;
   }
   function startHere(ctx, withPortfolio) {
     var ui = ctx.ui;
@@ -136,7 +131,7 @@
           <p class="p-systems-hero__sub">Design, deliver, and monitor lead nurturing systems with AI assistance and human approval.</p>
           <div class="p-systems-hero__actions">
             ${ui.button({ label: 'Create a lead nurturing system', variant: 'primary', size: 'lg', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}
-            ${withPortfolio ? ui.button({ label: 'Got it — hide this', variant: 'tertiary', action: 'p-systems-hide-welcome' }) : ''}
+           
           </div>
         </div>
         <h2 class="p-systems-hero__how">How it works</h2>

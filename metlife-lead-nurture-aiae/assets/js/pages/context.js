@@ -280,7 +280,7 @@
     if (!drafted && !c.conversation) next = ui.button({ label: 'Continue to clarification questions', variant: 'primary', iconRight: 'arrow-right', action: 'ctx-finish' });
     else if (!drafted && K().resolved(sys) < c.questions.length) next = ui.button({ label: 'Answer remaining questions', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('context', { sys: sys.id, view: 'conversation' }) });
     else if (!drafted) next = ui.button({ label: 'Prepare final package', variant: 'primary', icon: 'sparkles', action: 'ctx-draft' });
-    else next = ui.button({ label: reviewed ? 'Package reviewed' : 'Mark package reviewed', variant: reviewed ? 'secondary' : 'primary', icon: 'check', action: 'ctx-review-package', disabled: reviewed || approved });
+    else next = ui.button({ label: reviewed ? 'Package Approve' : 'Mark Approve', variant: reviewed ? 'secondary' : 'primary', icon: 'check', action: 'ctx-review-package', disabled: reviewed || approved });
     var gate = drafted ? ui.gateBar(ctx, 'context', {
       tour: 'context-gate', sendLabel: 'Send for data approval',
       readiness: [
@@ -694,6 +694,13 @@
       'ctx-draft': function (ctx) { ctx.jobs.start(ctx.sys.id, 'context.package'); },
       'ctx-open-doc': function (ctx, el) { openDoc(ctx, el.dataset.doc); },
       'ctx-review-doc': function (ctx, el) { markReviewed(ctx, el.dataset.doc); ctx.ui.toast({ tone: 'success', text: 'Marked as reviewed.' }); },
+      'ctx-review-package': function (ctx) {
+        commitSys(ctx, 'Review context package', function (sys) {
+          (sys.context.package || []).forEach(function (d) { d.reviewed = true; if (d.status !== 'updated') d.status = 'reviewed'; });
+          K().syncMilestones(sys);
+        });
+        AIAE.ui.toast({ tone: 'success', text: 'The complete Context Package is marked reviewed.' });
+      },
       'ctx-change-doc': function (ctx, el) {
         var id = el.dataset.doc, def = docDef(ctx, id);
         ctx.ui.sheet.open({
@@ -758,13 +765,6 @@
         ctx.jobs.start(ctx.sys.id, 'context.analysis');
         AIAE.nav.setView('analysis');
         window.scrollTo(0, 0);
-      },
-      'ctx-review-package': function (ctx) {
-        commitSys(ctx, 'Review context package', function (sys) {
-          (sys.context.package || []).forEach(function (d) { d.reviewed = true; if (d.status !== 'updated') d.status = 'reviewed'; });
-          K().syncMilestones(sys);
-        });
-        AIAE.ui.toast({ tone: 'success', text: 'The complete Context Package is marked reviewed.' });
       },
       'ctx-need-save': function (ctx, form, data) {
         var text = String(data.text || '').trim();
