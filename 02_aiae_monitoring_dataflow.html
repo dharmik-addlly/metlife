@@ -480,9 +480,9 @@ function openStep(index,initial=false){
  document.getElementById('footer-context').textContent=step.actor==='AIAE'?'AIAE read-only analysis':step.actor==='Approval'?'Human decision':step.actor==='You'?'User action':'System action';
  previous.disabled=!trail.length&&index===0;const nextTarget=links.length===1?links[0].to:null;next.disabled=!nextTarget;next.title=nextTarget?'Next: '+byId.get(nextTarget).title:links.length>1?'Choose the next route below':'End of flow';
  const revision=revisions[step.id];
- body.innerHTML='<div class="route"><span>'+esc(step.actor)+'</span><span aria-hidden="true">|</span><strong>'+esc(step.processor)+'</strong><span aria-hidden="true">|</span><span>'+esc(step.from)+' -&gt; '+esc(step.to)+'</span></div>'+ 
- '<div class="io"><section><h3>Input</h3><p>'+esc(step.input)+'</p></section><section><h3>Output</h3><p>'+esc(step.output)+'</p></section></div>'+ 
- '<h3>Data fields</h3><p class="field-note">Field purpose, validation, owner and exact movement for this step.</p><table class="field-table"><thead><tr><th scope="col">Field</th><th scope="col">Description &amp; control</th><th scope="col">Data movement</th></tr></thead><tbody>'+ 
+ body.innerHTML='<div class="route"><span>'+esc(step.actor)+'</span><span aria-hidden="true">|</span><strong>'+esc(step.processor)+'</strong><span aria-hidden="true">|</span><span>'+esc(step.from)+' -&gt; '+esc(step.to)+'</span></div>'+
+ '<div class="io"><section><h3>Input</h3><p>'+esc(step.input)+'</p></section><section><h3>Output</h3><p>'+esc(step.output)+'</p></section></div>'+
+ '<h3>Data fields</h3><p class="field-note">Field purpose, validation, owner and exact movement for this step.</p><table class="field-table"><thead><tr><th scope="col">Field</th><th scope="col">Description &amp; control</th><th scope="col">Data movement</th></tr></thead><tbody>'+
  step.inputFields.map(name=>fieldRow(name,'Input',step)).join('')+step.outputFields.map(name=>fieldRow(name,'Output',step)).join('')+'</tbody></table>'+guardrailSection(step)+
  (step.approval?'<div class="gate-note"><strong>Approval</strong>'+esc(step.approval)+'</div>':'')+
  '<div class="next-routes" aria-label="Next actions">'+links.map(routeButton).join('')+(revision?'<button type="button" data-go="'+revision[0]+'">'+esc(revision[1])+' -&gt;</button>':'')+'</div>';
