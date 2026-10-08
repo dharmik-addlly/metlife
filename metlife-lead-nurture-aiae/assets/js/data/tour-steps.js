@@ -1,9 +1,9 @@
 /* AIAE Lead Nurturing — data/tour-steps.js. India-first demo tour (docs/design/FEEDBACK_ROUND3.md, binding).
  * The tour follows Priya Sharma (Head of Digital Marketing, PNB MetLife India) creating the India Lead Nurturing System
- * ('in-lead-nurturing') in the India · Digital Marketing workspace. Japan is not part of the main tracks.
+ * ('in-lead-nurturing') in the India · Lead Nurturing workspace. Japan is not part of the main tracks.
  * Step shape: {id, chapter, track:['full'] | ['full','short'], oldScreens:[n], page, params, title, narration, notes:[], feedback:[],
  *   highlight:'<data-tour key>', open?:'explorer'|'ask', actions?:[{label, run, data, done}]}.
- * Every one of the 30 old screens is covered (oldScreens). Short track ≈ 20 steps (about 10 minutes).
+ * Every one of the 30 old screens is covered (oldScreens). Short track covers 15 stakeholder checkpoints.
  * Numbers come from sys.metrics on screen, so narration avoids repeating them. Feedback tags: P = product-owner review,
  * M = meeting notes, R2 = round-2 feedback, R3 = round-3 feedback (India-first). */
 (function () {
@@ -20,19 +20,19 @@
     return p;
   }
 
-  AIAE.defineTourSteps([
+  var allSteps = [
     /* ---------------------------------------------------------------- 1. Sign in */
     {
       id: 'T01', chapter: 'Sign in', track: SHORT, oldScreens: [1], page: 'index', params: { view: 'sign-in', firstrun: '1' },
       highlight: 'sso-button', title: 'Sign in with MetLife SSO',
-      narration: 'Priya Sharma, Head of Digital Marketing at PNB MetLife India, signs in with single sign-on. There are no passwords or email forms, and presenter controls live only in this panel.',
+      narration: 'Priya is a fictional Business Owner persona. This screen simulates Microsoft SSO; it does not authenticate with MetLife.',
       notes: ['States to show: signing in, no access yet (Request access), session expired.', 'After sign-in Priya goes straight into the India workspace; there is no workspace picker in the main flow.'],
       feedback: ['P2 SSO sign-in', 'R3 Go straight into the India workspace']
     },
     {
       id: 'T02', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'systems', params: { ws: IN, firstrun: '1', u: '1' },
-      highlight: 'workspace-switcher', title: 'Straight into India · Digital Marketing',
-      narration: 'Sign-in lands Priya in her home workspace, India · Digital Marketing. The workspace switcher in the app bar is still there for people who work in more than one region.',
+      highlight: 'region-indicator', title: 'Straight into India · Lead Nurturing',
+      narration: 'Sign-in lands Priya directly in India · Lead Nurturing. The region is fixed for this deployment and shown as locked in the app bar.',
       notes: ['Priya is Business Owner, requester, design reviewer and code reviewer in India.', 'India data, rules and approvers never mix with other workspaces.'],
       feedback: ['R3 Drop the workspace picker from the main flow', 'M1 Workspaces per department']
     },
@@ -46,11 +46,11 @@
       feedback: ['R3 First screen explains how to create the system', 'R2 Visual first screen when there are no systems']
     },
     {
-      id: 'T04', chapter: 'Start here', track: SHORT, oldScreens: [2], page: 'systems', params: { ws: IN, firstrun: '1', u: '1' },
-      highlight: 'templates', title: 'One system, many workflows',
-      narration: 'Young professional, life event, senior customer, dormant revival, active buyer, face-to-face consultation and web-to-call are workflows inside one India Lead Nurturing System, not separate systems. Priya picks the ones she needs now; adding more later creates a new version.',
-      notes: ['"Prepare before you start" sits beside it: bring what you have, anything missing can be added later.', '"Download checklist" saves a plain text file to share with the team.'],
-      feedback: ['R3 One system with workflows inside', 'R3 Show the workflows you can include']
+      id: 'T04', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: IN, firstrun: '1', u: '1' },
+      highlight: 'prepare-checklist', title: 'Start with your own context',
+      narration: 'Priya brings her documents and notes. A new system starts without preset scenarios; workflow scope comes from her inputs and the context conversation. Sample documents are optional demo content.',
+      notes: ['Missing inputs can be added later.', '"Download checklist" saves a plain text file to share with the team.'],
+      feedback: ['Start without inherited demo scenarios']
     },
     {
       id: 'T05', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: IN, returning: '1', at: 'context.questions' },
@@ -71,40 +71,33 @@
     {
       id: 'T07', chapter: 'Create the system', track: SHORT, oldScreens: [3], page: 'new-system', params: { step: 'start', template: HERO },
       highlight: 'start-checklist', title: 'What do you have?',
-      narration: 'Step 1 is just a system name and a short checklist of what Priya already has: the BRD, meeting notes, the workflows sheet, approved templates, field lists and the consent and DND rules. There are no system-type cards and no market choice; the India workspace already sets the market.',
-      notes: ['Each row: upload, or describe it in a sentence. Nothing is marked Required; anything left out can be added later.', '"Use sample documents" fills the checklist with the India sample files.'],
+      narration: 'Priya names the system and uploads multiple files under Requirements and notes, Workflows and messages, Data and rules, or Other. Her signed-in name is shown as system owner; the India workspace is already fixed.',
+      notes: ['Files can be previewed or removed individually.', '"Use samples" adds the India sample documents to the appropriate sections.'],
       feedback: ['R3 Remove system-type cards and the market selector', 'R3 Simpler, less busy checklist', 'R3 No warnings after uploading']
     },
     {
-      id: 'T08', chapter: 'Create the system', track: SHORT, oldScreens: [3], page: 'new-system', params: { step: 'setup' },
-      highlight: 'setup-questions', title: 'Setup: chips, your own words or a document',
-      narration: 'The setup follows the discovery questionnaire: lead sources, channels, which workflows to include, products, where ready leads go and the goal. Every question takes chips, a typed answer and an optional document.',
-      notes: ['WhatsApp is template messages only.', 'Choosing workflows here decides what Version 1 contains.'],
-      feedback: ['R3 Free-text answer for every question', 'R2 Setup follows the discovery questionnaire']
-    },
-    {
-      id: 'T09', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'setup' },
-      highlight: 'flow-preview', title: 'The lead flow draws itself',
-      narration: 'As Priya answers, the lead flow on the right updates: capture, consent and DND check, workflow routing, nurture on each channel, priority score and handoff.',
-      notes: [],
-      feedback: ['P4 Show the lead flow early']
-    },
-    {
-      id: 'T10', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'people' },
+      id: 'T10', chapter: 'Create the system', track: SHORT, oldScreens: [3], page: 'new-system', params: { step: 'people' },
       highlight: 'approvers', title: 'People and approvals',
-      narration: 'Named PNB MetLife people approve each step, pre-filled from the workspace: Priya as Business Owner, Arjun Mehta for data, Neha Iyer for architecture, Rohan Gupta and Kavya Reddy for user testing, Vikram Singh for the pilot release.',
+      narration: 'Fictional sample personas illustrate the approval roles at key gates: Priya as Business Owner, Arjun Mehta for data, Neha Iyer for architecture, Rohan Gupta and Kavya Reddy for user testing, Vikram Singh for the pilot release.',
       notes: ['An AI never approves. Every decision records the person, role and version.'],
       feedback: ['P5 Named approvers']
     },
     {
-      id: 'T11', chapter: 'Create the system', track: SHORT, oldScreens: [4], page: 'new-system', params: { step: 'repository' },
+      id: 'T11', chapter: 'Create the system', track: FULL, oldScreens: [4], page: 'new-system', params: { step: 'repository' },
       highlight: 'repo-card', title: 'Connect the code repository',
-      narration: 'The last step connects Azure Repos. AIAE works on its own branch and sends every change for review. Connecting starts AIAE reading the documents.',
-      notes: ['GitHub Enterprise shows as not enabled for this instance.'],
+      narration: 'This sample shows a proposed Azure Repos connection. No Azure request is made. In the delivered system, approved access enables feature branches and human code review.',
+      notes: ['The regional instance uses a dedicated Azure Repos repository.'],
       feedback: ['R3 Keep the code repository step']
     },
 
     /* ---------------------------------------------------------------- 4. Build the context */
+    {
+      id: 'T77', chapter: 'Build the context', track: SHORT, oldScreens: [3], page: 'context', params: hero('conversation', 'setup.created'),
+      highlight: 'clarification-form', title: 'Clarification questions',
+      narration: 'Priya answers nine questions together: source priority, lead sources, channels, workflows, products, qualified-lead handoff, the goal and measures, document status and data-field interpretation. Other and Not sure are available before she continues to Understanding.',
+      notes: ['The questions are generated from the uploaded files and the regional lead-nurturing options.', 'Continue to Understanding saves all answers and starts document reading.'],
+      feedback: ['Discovery questions moved from Setup to Clarifications', 'Clarifications come before Understanding']
+    },
     {
       id: 'T12', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.analysing'),
       highlight: 'analysis-timeline', title: 'AIAE reads every document',
@@ -113,63 +106,63 @@
       feedback: ['R2 Show the story stage by stage']
     },
     {
-      id: 'T13', chapter: 'Build the context', track: SHORT, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready'),
+      id: 'T13', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready'),
       highlight: 'understanding', title: 'Here\'s what I understood',
-      narration: 'AIAE confirms its understanding before any chat: facts by topic, each with its source and a Verified tick. It found one conflict: the contact rules allow messages until 21:00 IST, but the workshop notes say no WhatsApp after 20:00.',
+      narration: 'AIAE presents extracted statements by topic with source links. Source-linked does not mean confirmed. A person reviews accuracy and resolves the sample conflict between contact-window sources.',
       notes: ['Priya can mark each fact "Looks right" or "Correct this".', 'Gaps found: one consent flag on the web form, Hindi SMS templates not approved yet.'],
       feedback: ['R3 Keep the understanding screen, in India content', 'R2 Confirm understanding before chat']
     },
     {
       id: 'T14', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready'),
       highlight: 'still-need', title: 'What I still need',
-      narration: 'A short list of what else would help, such as the call-centre hours or the pilot KPI baseline. It is a to-do list, not a blocker; Priya can add these now or later.',
+      narration: 'Missing information is listed with its owner. Optional details can follow later; required rules, consent evidence and acceptance targets must be resolved before their approval gates.',
       notes: ['The DND list format and the Salesforce queue fields arrived and are ticked off.'],
       feedback: ['R3 Neutral "add later" wording']
     },
     {
-      id: 'T15', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('questions', 'context.questions'),
-      highlight: 'what-i-found', title: 'The conversation opens centre stage',
-      narration: 'When Priya says she has finished uploading, the chat opens and AIAE asks one question at a time, starting with what it found.',
+      id: 'T15', chapter: 'Build the context', track: SHORT, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
+      highlight: 'question-card', title: 'Clarify the remaining details',
+      narration: 'After reviewing Understanding, Priya resolves remaining questions and document conflicts. Earlier answers carry forward. Conversation keeps the discussion and previous messages together across stages.',
       notes: [],
       feedback: ['R3 Keep the conversation, in India content']
     },
     {
-      id: 'T16', chapter: 'Build the context', track: SHORT, oldScreens: [6], page: 'context', params: hero('questions', 'context.questions'),
+      id: 'T16', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
       highlight: 'question-card', title: 'One question at a time',
-      narration: 'Each question shows why it matters and where it came from. Here AIAE asks which workflows Version 1 should include; the others stay ready for Version 2.',
+      narration: 'Each unresolved question shows why it matters and where it came from. Topics already answered in Clarifications are retained; only unresolved details need another answer.',
       notes: ['Answers update the context panel straight away.', 'Optional questions can be skipped; AIAE records them as assumptions.'],
       feedback: ['P6 One question at a time', 'R3 System versions as workflows are added']
     },
     {
-      id: 'T17', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('questions', 'context.questions'),
+      id: 'T17', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
       highlight: 'context-panel', title: 'Context so far',
       narration: 'The panel collects what is known: market and languages, workflows, lead sources, consent and contact rules, channels, priority and handoff. Answered items show the answer; open ones link to their question.',
       notes: [],
       feedback: ['P7 See the context build up']
     },
     {
-      id: 'T18', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('questions', 'context.questions'), open: 'explorer',
-      highlight: 'explorer', title: 'Explorer: inputs, created by AIAE, conversations',
-      narration: 'The explorer has Priya\'s inputs, what AIAE has created so far and the conversations. There is no code here; a Code section appears only after the first build.',
+      id: 'T18', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'), open: 'explorer',
+      highlight: 'explorer', title: 'Files and generated documents',
+      narration: 'Files contains uploaded inputs and generated documents. Conversation history is available separately. Code appears only after the first build.',
       notes: [],
       feedback: ['R2 No code before the build', 'R2 Explorer shows inputs and artifacts']
     },
     {
-      id: 'T19', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('questions', 'context.questions'), open: 'ask',
-      highlight: 'ask-aiae', title: 'Ask AIAE',
+      id: 'T19', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'), open: 'ask',
+      highlight: 'ask-aiae', title: 'System conversation',
       narration: 'Priya can ask questions any time, for example "Why is WhatsApp different from SMS?". AIAE answers from the documents and never approves anything itself.',
       notes: [],
       feedback: ['P8 Chat assistant on every screen']
     },
     {
-      id: 'T20', chapter: 'Build the context', track: SHORT, oldScreens: [7], page: 'context', params: hero('documents', 'context.documents'),
+      id: 'T20', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('documents', 'context.documents'),
       highlight: 'ai-docs', title: 'The context package',
       narration: 'AIAE drafts six documents: context summary, source register, workflow map, requirements draft (REQ-01 to REQ-10), data mapping draft, and assumptions with open questions.',
       notes: ['Each document lists what it was built from.'],
       feedback: ['R3 Keep the context package, in India content']
     },
     {
-      id: 'T21', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('documents', 'context.documents', { doc: 'context-summary' }),
+      id: 'T21', chapter: 'Build the context', track: SHORT, oldScreens: [7], page: 'context', params: hero('documents', 'context.documents', { doc: 'context-summary' }),
       highlight: 'doc-viewer', title: 'Read any document',
       narration: 'The context summary explains the system in plain words, with the WhatsApp 20:00 IST decision marked proposed until Compliance confirms.',
       notes: [],
@@ -193,14 +186,14 @@
       feedback: ['R3 Keep people and approvals']
     },
     {
-      id: 'T24', chapter: 'System home & approvals', track: SHORT, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved', { returning: '1' }),
+      id: 'T24', chapter: 'System home & approvals', track: FULL, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved', { returning: '1' }),
       highlight: 'next-step', title: 'System home: your next step',
       narration: 'Opening the system lands on its home page. The top card always says what to do next.',
       notes: [],
       feedback: ['R2 Card-based system home']
     },
     {
-      id: 'T25', chapter: 'System home & approvals', track: FULL, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved'),
+      id: 'T25', chapter: 'System home & approvals', track: SHORT, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved'),
       highlight: 'story-timeline', title: 'The story so far',
       narration: 'A timeline of what happened: documents added, AIAE\'s understanding, the conversation, the context package and the approval.',
       notes: [],
@@ -223,9 +216,9 @@
 
     /* ---------------------------------------------------------------- 6. Requirements */
     {
-      id: 'T28', chapter: 'Requirements', track: SHORT, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.review', { req: 'REQ-02' }),
+      id: 'T28', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.review', { req: 'REQ-02' }),
       highlight: 'req-card', title: 'Requirements Priya can read',
-      narration: 'Ten requirements, each with a check that proves it works: six shared rules (capture, consent per channel, workflow routing, contact window, handoff at 80, preferred language) and four workflow rules such as web-to-call within 30 minutes.',
+      narration: 'Ten requirements, each with a check that proves it works: six shared rules (capture, consent per channel, workflow routing, contact window, handoff at 80, preferred language) and four workflow rules such as a proposed 30-minute web-to-call target requiring owner confirmation.',
       notes: [],
       feedback: ['P10 Requirements in business words']
     },
@@ -248,7 +241,7 @@
     {
       id: 'T31', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('sources', 'data.sources'),
       highlight: 'source-grid', title: 'Lead sources',
-      narration: 'Each source: web and campaign forms, the call-back form, the consent store, Adobe Campaign, the SMS and WhatsApp provider and Salesforce.',
+      narration: 'Candidate sources include web forms, consent records, a campaign service, messaging providers and a sales queue. Adobe Campaign and Salesforce are illustrative options; owners, access and actual systems must be confirmed during discovery.',
       notes: [],
       feedback: ['P12 Data sources visible']
     },
@@ -297,21 +290,21 @@
       feedback: ['P15 Show agents working']
     },
     {
-      id: 'T38', chapter: 'Design & prototype', track: SHORT, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done'),
+      id: 'T38', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done'),
       highlight: 'arch-tabs', title: 'Architecture',
       narration: 'One system: shared capture, consent, scheduling and handoff, a workflow router for the five Version 1 workflows, and a call-back scheduler for web-to-call and branch requests.',
       notes: ['Tabs: lead journey, system parts, connections, data and privacy, where it runs.'],
       feedback: ['P16 Architecture diagram', 'R3 One system, many workflows']
     },
     {
-      id: 'T39', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done', { node: 'consent' }),
+      id: 'T39', chapter: 'Design & prototype', track: SHORT, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done', { node: 'consent' }),
       highlight: 'node-inspector', title: 'Inspect a part',
       narration: 'The consent and DND check sits in front of the scheduler, per channel, before every message.',
       notes: [],
       feedback: ['P16 Architecture diagram']
     },
     {
-      id: 'T40', chapter: 'Design & prototype', track: SHORT, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
+      id: 'T40', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
       highlight: 'prototype-versions', title: 'Prototype versions by chat',
       narration: 'Each change Priya asks for in chat becomes a new prototype version: v2 sorted the sales queue and clarified consent; v3 added the WhatsApp and SMS template preview for every workflow, in English and Hindi.',
       notes: [],
@@ -348,7 +341,7 @@
       feedback: ['P15 Show agents working']
     },
     {
-      id: 'T45', chapter: 'Plan', track: SHORT, oldScreens: [16], page: 'plan', params: hero('plan', 'plan.review'),
+      id: 'T45', chapter: 'Plan', track: SHORT, oldScreens: [15, 16], page: 'plan', params: hero('plan', 'plan.review'),
       highlight: 'capabilities', title: 'What will be built',
       narration: 'Capabilities in business words, including call-backs and branch visits, quote reminders and the decision log, each linked to its requirements and scenarios.',
       notes: [],
@@ -379,8 +372,8 @@
     },
     {
       id: 'T49', chapter: 'Build', track: FULL, oldScreens: [19], page: 'build', params: hero('guardrails', 'build.sandboxReady'),
-      highlight: 'guardrails', title: 'Safety rules',
-      narration: 'Consent and DND before every message, the contact window in IST, at most 3 follow-ups and the handoff threshold are locked in.',
+      highlight: 'platform-guardrails', title: 'Safety rules',
+      narration: 'The 19 blueprint platform guardrails govern agent actions and approvals. Separate application rules cover consent, DND, contact windows and follow-ups. Rule values require local confirmation; consent cannot be waived.',
       notes: [],
       feedback: ['P22 Guardrails visible']
     },
@@ -392,7 +385,7 @@
       feedback: ['P15 Show agents working']
     },
     {
-      id: 'T51', chapter: 'Build', track: SHORT, oldScreens: [21], page: 'build', params: hero('changes', 'build.review'),
+      id: 'T51', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', params: hero('changes', 'build.review'),
       highlight: 'change-cards', title: 'Review the changes',
       narration: 'Code appears only now, after the first build. Changes are summarised by flow step in plain words before Priya reviews them.',
       notes: [],
@@ -408,14 +401,14 @@
 
     /* ---------------------------------------------------------------- 11. Test */
     {
-      id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22], page: 'test', params: hero('running', 'test.running'),
+      id: 'T53', chapter: 'Test', track: SHORT, oldScreens: [22], page: 'test', params: hero('running', 'test.running'),
       highlight: 'scenario-progress', title: 'Scenarios run on sample leads',
       narration: 'Every scenario runs on the sample India leads, grouped by requirement.',
       notes: [],
       feedback: ['P24 Test results visible']
     },
     {
-      id: 'T54', chapter: 'Test', track: SHORT, oldScreens: [23], page: 'test', params: hero('results', 'test.issue'),
+      id: 'T54', chapter: 'Test', track: FULL, oldScreens: [23], page: 'test', params: hero('results', 'test.issue'),
       highlight: 'verdict', title: 'One issue found',
       narration: 'One scenario failed: a few consented leads got no first message because older web form records store consent as the text yes. Nobody was messaged without consent.',
       notes: [],
@@ -438,7 +431,7 @@
 
     /* ---------------------------------------------------------------- 12. User testing */
     {
-      id: 'T57', chapter: 'User testing', track: FULL, oldScreens: [26], page: 'uat', params: hero('release', 'uat.release'),
+      id: 'T57', chapter: 'User testing', track: SHORT, oldScreens: [26], page: 'uat', params: hero('release', 'uat.release'),
       highlight: 'release-stepper', title: 'Release to user testing',
       narration: 'The tested version goes to a user-testing app on sample data.',
       notes: [],
@@ -447,7 +440,7 @@
     {
       id: 'T58', chapter: 'User testing', track: FULL, oldScreens: [27], page: 'uat', params: hero('testing', 'uat.testing'),
       highlight: 'test-app', title: 'Testers try it',
-      narration: 'Kavya Reddy and Rohan Gupta run the user-testing scenarios: workflows in English and Hindi, call-backs within 30 minutes, opt-out per channel.',
+      narration: 'Kavya Reddy and Rohan Gupta run the user-testing scenarios: workflows in English and Hindi, call-backs measured against a proposed target, subject to owner confirmation, opt-out per channel.',
       notes: [],
       feedback: ['P28 User testing']
     },
@@ -479,7 +472,7 @@
 
     /* ---------------------------------------------------------------- 14. Monitoring */
     {
-      id: 'T62', chapter: 'Monitoring', track: SHORT, oldScreens: [28], page: 'operations', params: hero('overview', 'golive.done'),
+      id: 'T62', chapter: 'Monitoring', track: FULL, oldScreens: [28], page: 'operations', params: hero('overview', 'golive.done'),
       highlight: 'funnel', title: 'How the pilot is doing',
       narration: 'From captured to handed to sales, with counts only and no personal data.',
       notes: [],
@@ -509,23 +502,39 @@
 
     /* ---------------------------------------------------------------- 15. Next version */
     {
-      id: 'T66', chapter: 'Next version', track: SHORT, oldScreens: [], page: 'change', params: hero('scope', 'change.scope'),
-      highlight: 'change-chat', title: 'Version 2: add workflows',
-      narration: 'Adding workflows is a new version of the same system: Version 2 adds senior customer and dormant revival once the Hindi SMS templates are approved.',
+      id: 'T66', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('scope', 'change.scope'),
+      highlight: 'change-chat', title: 'Version 2: scope the proposed change',
+      narration: 'The sample proposes changing the survey reminder timing. The Business Owner reviews the requirement and affected evidence. Design, build and tests, code review, technical UAT, business UAT and release approval follow as separate checks.',
       notes: [],
       feedback: ['R3 System versions as workflows are added']
     },
     {
-      id: 'T67', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('build-test', 'change.ready'),
+      id: 'T73', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('build-test', 'change.building', { phase: 'design' }),
+      highlight: 'change-design', title: 'Design & plan approval', narration: 'The assigned design reviewer checks affected architecture, data mapping and the plan before build. This is a sample pending decision.', notes: [], feedback: []
+    },
+    {
+      id: 'T67', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('build-test', 'change.ready', { phase: 'build' }),
       highlight: 'change-results', title: 'Build and test the change',
       narration: 'Only what changed is rebuilt and re-tested, and everything else is checked again.',
       notes: [],
       feedback: ['P32 Safe changes']
     },
     {
-      id: 'T68', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('release', 'change.ready'),
+      id: 'T74', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('build-test', 'change.ready', { phase: 'code' }),
+      highlight: 'change-results', title: 'PR & code review', narration: 'Passing automated tests does not approve the code. The assigned reviewer checks the diff and version-linked evidence.', notes: [], feedback: []
+    },
+    {
+      id: 'T75', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('user-check', 'change.ready', { phase: 'uatTech' }),
+      highlight: 'change-uat-tech', title: 'Technical UAT', narration: 'The Technical UAT Approver records the actual results for the changed version. This preview shows a pending sample check.', notes: [], feedback: []
+    },
+    {
+      id: 'T76', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('user-check', 'change.ready', { phase: 'uatBiz' }),
+      highlight: 'change-uat-biz', title: 'Business UAT', narration: 'Business UAT is a separate decision after technical checks. The Business UAT Approver confirms the changed journey against agreed requirements.', notes: [], feedback: []
+    },
+    {
+      id: 'T68', chapter: 'Next version', track: SHORT, oldScreens: [], page: 'change', params: hero('release', 'change.ready', { phase: 'release' }),
       highlight: 'release-panel', title: 'Release Version 2',
-      narration: 'The same approvals apply to the new version.',
+      narration: 'Release requires completed scope, design, automated tests, PR review, technical UAT and business UAT, followed by the Deployment Owner approval. No release occurs in this preview.',
       notes: [],
       feedback: ['P5 Named approvers']
     },
@@ -559,5 +568,24 @@
       notes: [],
       feedback: ['R3 Keep the code repository settings']
     }
-  ]);
+  ];
+  /* One purposeful visit per product state. Dense variants and simulated approval
+     shortcuts stay out of the demo: the UI shows the real named approval gate. */
+  var included = [
+    'T01', 'T03', 'T07', 'T10', 'T11', 'T77',
+    'T12', 'T13', 'T15', 'T20', 'T21', 'T22',
+    'T25', 'T28', 'T31', 'T32', 'T34', 'T35',
+    'T36', 'T39', 'T40', 'T42', 'T43',
+    'T45', 'T47', 'T48', 'T49', 'T50', 'T51',
+    'T53', 'T54', 'T55', 'T56', 'T57', 'T58', 'T60',
+    'T62', 'T63', 'T64', 'T65', 'T66', 'T68'
+  ];
+  AIAE.defineTourSteps(allSteps.filter(function (step) {
+    return included.indexOf(step.id) !== -1;
+  }).map(function (step) {
+    var clean = Object.assign({}, step);
+    delete clean.actions;
+    if (clean.id === 'T25') clean.track = FULL;
+    return clean;
+  }));
 })();

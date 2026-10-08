@@ -41,9 +41,9 @@
       platformOwnerLabel: 'Platform Owner · Japan (MetLife)'
     },
     {
-      id: 'ws-in-digital-marketing', name: 'India · Digital Marketing', shortName: 'Digital Marketing', department: 'Digital Marketing',
+      id: 'ws-in-digital-marketing', name: 'India · Lead Nurturing', shortName: 'Lead Nurturing', department: 'Lead Nurturing',
       market: 'IN', region: 'India', instance: 'India AIAE instance (PNB MetLife)',
-      description: 'Lead nurturing systems for PNB MetLife India digital marketing. Pilot.',
+      description: 'Lead nurturing systems for PNB MetLife India. Pilot.',
       members: [
         { userId: 'p-priya', roles: ['requester', 'businessOwner', 'designReviewer', 'prReviewer'], ssoGroup: 'AIAE-IN-DigitalMarketing-Owners' },
         { userId: 'p-arjun', roles: ['dataOwner'], ssoGroup: 'AIAE-IN-DigitalMarketing-Approvers' },
@@ -55,8 +55,8 @@
         { userId: 'p-sanjay', roles: ['compliance'], ssoGroup: 'AIAE-IN-Compliance' }
       ],
       ssoGroups: [
-        { id: 'AIAE-IN-DigitalMarketing-Owners', label: 'Digital Marketing owners', grants: 'Create and change systems; approve as Business Owner' },
-        { id: 'AIAE-IN-DigitalMarketing-Approvers', label: 'Digital Marketing approvers', grants: 'Approve context, data, design and code' },
+        { id: 'AIAE-IN-DigitalMarketing-Owners', label: 'Lead Nurturing owners', grants: 'Create and change systems; approve as Business Owner' },
+        { id: 'AIAE-IN-DigitalMarketing-Approvers', label: 'Lead Nurturing approvers', grants: 'Approve context, data, design and code' },
         { id: 'AIAE-IN-DigitalMarketing-Testers', label: 'User testing approvers', grants: 'Run and sign off user testing' },
         { id: 'AIAE-IN-DigitalMarketing-Viewers', label: 'Viewers', grants: 'Read-only access' },
         { id: 'AIAE-IN-Release', label: 'Release', grants: 'Approve pilot releases' },

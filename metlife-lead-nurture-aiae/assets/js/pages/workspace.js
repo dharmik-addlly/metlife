@@ -1,5 +1,5 @@
 /* AIAE Lead Nurturing — pages/workspace.js. Owner: package B1.
- * S47 workspace settings: ?tab=people|approvers|repos|about. Approver changes are kept in session.p_wsApprovers (demo). */
+ * S47 workspace settings: ?tab=people|approvers|repos|about. Editable defaults are kept in the session. */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
@@ -12,7 +12,15 @@
     uatBiz: 'User testing sign-off', deploymentOwner: 'Hand over / go live', opsOwner: 'Monitoring and roll-back', compliance: 'Consent and outreach changes'
   };
 
-  function ws(ctx) { return AIAE.workspace(ctx.session.workspaceId) || ctx.ws || {}; }
+  function baseWs(ctx) { return AIAE.workspace(ctx.session.workspaceId) || ctx.ws || {}; }
+  function settingsOverride(ctx) { return ((ctx.session.p_wsSettings || {})[baseWs(ctx).id]) || {}; }
+  function ws(ctx) {
+    var base = baseWs(ctx), o = settingsOverride(ctx), out = U.clone(base);
+    out.department = o.department || base.department;
+    out.description = o.description || base.description;
+    out.repoDefaults = Object.assign({}, base.repoDefaults || {}, o.repoDefaults || {});
+    return out;
+  }
   function tabOf(ctx) { var t = ctx.params.tab; return TABS.some(function (x) { return x.key === t; }) ? t : 'people'; }
   function roleLabel(r) { return AIAE.model.roleLabel(r); }
   function override(ctx) { var o = ctx.session.p_wsApprovers || {}; return o[ws(ctx).id] || {}; }
@@ -71,16 +79,12 @@
     var sys = ctx.lifecycle.systemsInWorkspace(ctx.state, w.id);
     return h`<div class="p-workspace-repos">
       <section class="p-workspace-card p-workspace-provider" aria-labelledby="p-ws-azure">
-        <header class="p-workspace-card__head"><span class="p-workspace-provider__logo" aria-hidden="true">${ui.icon('git-branch', { size: 20 })}</span><div><h2 class="p-workspace-card__title" id="p-ws-azure">Azure Repos</h2><p class="p-workspace-card__sub">Organisation <strong>${d.org}</strong> · area ${d.project}</p></div>${ui.statusChip('connected')}</header>
+        <header class="p-workspace-card__head"><span class="p-workspace-provider__logo" aria-hidden="true">${ui.icon('git-branch', { size: 20 })}</span><div><h2 class="p-workspace-card__title" id="p-ws-azure">Azure Repos</h2><p class="p-workspace-card__sub">Organisation <strong>${d.org}</strong> · area ${d.project}</p></div><div class="p-workspace-card__actions">${ui.statusChip('connected')}${ui.button({ label: 'Edit defaults', variant: 'secondary', size: 'sm', icon: 'edit', action: 'p-workspace-edit-repo' })}</div></header>
         <p class="p-workspace-text">AIAE works on its own branch in each repository and proposes every change for code review. It never changes the main branch directly.</p>
         <h3 class="p-workspace-h3">Repositories used by systems here</h3>
         ${sys.length ? h`<ul class="p-workspace-repolist">${sys.map(function (s) { return h`<li><span class="u-mono">${s.repo.name || s.id}</span><a href="${ctx.nav.systemHref(s, { view: 'settings', section: 'repository' })}">${s.shortName || s.name}</a></li>`; })}</ul>` : h`<p class="u-subtle">No systems yet.</p>`}
       </section>
-      <section class="p-workspace-card p-workspace-provider is-off" aria-labelledby="p-ws-gh">
-        <header class="p-workspace-card__head"><span class="p-workspace-provider__logo" aria-hidden="true">${ui.icon('code', { size: 20 })}</span><div><h2 class="p-workspace-card__title" id="p-ws-gh">GitHub Enterprise</h2><p class="p-workspace-card__sub">Not enabled for this instance</p></div>${ui.statusChip({ label: 'Not enabled', tone: 'neutral' })}</header>
-        <p class="p-workspace-text">The ${w.instance} uses Azure Repos. Ask the platform owner if your team needs another provider.</p>
-        ${ui.button({ label: 'Connect GitHub Enterprise', variant: 'secondary', disabled: true, disabledReason: 'Not enabled for this instance' })}
-      </section></div>`;
+      </div>`;
   }
   function about(ctx) {
     var ui = ctx.ui, w = ws(ctx), m = AIAE.market(w.market) || {};
@@ -89,8 +93,9 @@
       return { label: k.label, value: when };
     });
     return h`<div class="p-workspace-about">
-      <section class="p-workspace-card"><h2 class="p-workspace-card__title">${w.instance}</h2>
+      <section class="p-workspace-card"><header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title">${w.instance}</h2><p class="p-workspace-card__sub">Region is fixed. Workspace details can be edited.</p></div>${ui.button({ label: 'Edit details', variant: 'secondary', size: 'sm', icon: 'edit', action: 'p-workspace-edit-about' })}</header>
         ${ui.dl([{ label: 'Region', value: m.name }, { label: 'Phase', value: m.phaseLabel + ' · ' + m.phaseNote }, { label: 'Department', value: w.department }, { label: 'Time zone', value: m.tzLabel }, { label: 'Channels', value: (m.channels || []).map(function (c) { return c.label + (c.tier === 'future' ? ' (future)' : ''); }).join(' · ') }])}
+        <p class="p-workspace-text">${w.description}</p>
       </section>
       <section class="p-workspace-card"><h2 class="p-workspace-card__title">Data stays in the region</h2>
         <p class="p-workspace-text">Lead data, documents, decisions and approvals for ${w.name} stay in the ${w.instance}. Japan and India never share data, rules or approvers.</p>
@@ -110,7 +115,7 @@
     var body;
     if (ctx.sim === 'loading') body = ui.skeleton({ kind: 'table', count: 6 });
     else if (ctx.sim === 'error') body = ui.errorState({ title: "Workspace settings didn't load", body: 'AIAE could not read the SSO groups for this workspace. Nothing was changed. Try again.', retryAction: 'p-workspace-retry' });
-    else if (ctx.sim === 'empty') body = ui.emptyState({ illustration: 'inbox', boxed: true, title: 'No one has access yet', body: 'Add people to the workspace SSO groups, or invite them here.', actions: [ui.button({ label: 'Invite people', variant: 'primary', icon: 'plus', action: 'p-workspace-invite' })] });
+    else if (ctx.sim === 'empty') body = ui.emptyState({ illustration: 'inbox', boxed: true, title: 'No access records available', body: 'Membership is managed by the Microsoft Entra ID group owner outside AIAE.' });
     else body = tab === 'approvers' ? approvers(ctx) : tab === 'repos' ? repos(ctx) : tab === 'about' ? about(ctx) : people(ctx);
     return h`${bar}<div class="p-workspace-body">${body}</div>`;
   }
@@ -120,20 +125,44 @@
     layout: 'dashboard',
     title: function (ctx) { return 'Workspace settings · ' + (ws(ctx).name || ''); },
     subtitle: function () { return 'Who can sign in, their roles, and the approvers for each decision. Access comes from MetLife SSO groups.'; },
-    headerActions: function (ctx) { return ctx.ui.button({ label: 'Invite people', variant: 'primary', icon: 'plus', action: 'p-workspace-invite' }); },
+    headerActions: function (ctx) { return ctx.ui.tag({ label: 'India workspace · region locked', icon: 'lock' }); },
     render: render,
     actions: {
       'p-workspace-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
-      'p-workspace-invite': function (ctx) {
+      'p-workspace-edit-about': function (ctx) {
         var ui = ctx.ui, w = ws(ctx);
-        var all = Object.keys(AIAE.registry.people).map(function (k) { return AIAE.registry.people[k]; }).filter(function (p) { return p.market === w.market; });
-        ui.sheet.open({
-          title: 'Invite people', description: 'Invited people are added to an SSO group for ' + w.name + '. They sign in with MetLife SSO.',
-          body: h`<div class="p-workspace-form">${ui.peoplePicker({ name: 'person', label: 'Person', people: all })}
-            ${ui.select({ name: 'group', label: 'SSO group', options: (w.ssoGroups || []).map(function (g) { return { value: g.id, label: 'SG-' + g.id + ' · ' + g.label }; }) })}
-            ${ui.textarea({ name: 'note', label: 'Message', optional: true, rows: 3, placeholder: 'Add a short note to the invitation email.' })}</div>`,
-          primary: 'Send invitation', secondary: 'Cancel'
-        }).then(function (v) { if (v === 'primary') ui.toast({ tone: 'success', title: 'Invitation sent (demo)', text: 'They will get an email with a sign-in link.' }); });
+        ui.modal.open({
+          title: 'Edit workspace details', description: 'The India region and AIAE instance stay fixed.',
+          body: h`<div class="p-workspace-form">${ui.input({ name: 'department', label: 'Department', value: w.department })}${ui.textarea({ name: 'description', label: 'Description', rows: 3, value: w.description })}</div>`,
+          primary: { label: 'Save changes', icon: 'check' }, secondary: 'Cancel'
+        }).then(function (v) {
+          if (v !== 'primary') return;
+          var d = ui.modal.lastData || {}, wid = baseWs(ctx).id;
+          ctx.store.commit('Update workspace details', function (st) {
+            st.session.p_wsSettings = st.session.p_wsSettings || {};
+            st.session.p_wsSettings[wid] = st.session.p_wsSettings[wid] || {};
+            st.session.p_wsSettings[wid].department = String(d.department || w.department).trim();
+            st.session.p_wsSettings[wid].description = String(d.description || w.description).trim();
+          });
+          ui.toast({ tone: 'success', text: 'Workspace details updated.' });
+        });
+      },
+      'p-workspace-edit-repo': function (ctx) {
+        var ui = ctx.ui, w = ws(ctx), repo = w.repoDefaults || {};
+        ui.modal.open({
+          title: 'Edit repository defaults', description: 'New systems use these Azure Repos values. Existing systems keep their own repository.',
+          body: h`<div class="p-workspace-form">${ui.input({ name: 'org', label: 'Organisation', value: repo.org || '' })}${ui.input({ name: 'area', label: 'Azure DevOps area', value: repo.project || '' })}</div>`,
+          primary: { label: 'Save defaults', icon: 'check' }, secondary: 'Cancel'
+        }).then(function (v) {
+          if (v !== 'primary') return;
+          var d = ui.modal.lastData || {}, wid = baseWs(ctx).id;
+          ctx.store.commit('Update repository defaults', function (st) {
+            st.session.p_wsSettings = st.session.p_wsSettings || {};
+            st.session.p_wsSettings[wid] = st.session.p_wsSettings[wid] || {};
+            st.session.p_wsSettings[wid].repoDefaults = { org: String(d.org || repo.org || '').trim(), project: String(d.area || repo.project || '').trim() };
+          });
+          ui.toast({ tone: 'success', text: 'Repository defaults updated for new systems.' });
+        });
       },
       'p-workspace-edit-role': function (ctx, el) {
         var ui = ctx.ui, role = el.getAttribute('data-role'), list = wsPeople(ctx);

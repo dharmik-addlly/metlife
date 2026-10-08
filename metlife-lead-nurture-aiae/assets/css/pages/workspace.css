@@ -5,6 +5,7 @@
   body[data-page="workspace"] .p-workspace-card { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5) var(--sp-6); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); box-shadow: var(--sh-xs); min-width: 0; }
   body[data-page="workspace"] .p-workspace-card__head { display: flex; align-items: flex-start; gap: var(--sp-3); }
   body[data-page="workspace"] .p-workspace-card__head > div { flex: 1; min-width: 0; }
+  body[data-page="workspace"] .p-workspace-card__actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
   body[data-page="workspace"] .p-workspace-card__title { font-size: var(--fs-16); line-height: var(--lh-16); font-weight: var(--fw-semibold); }
   body[data-page="workspace"] .p-workspace-card__sub { margin-top: 2px; font-size: var(--fs-13); line-height: var(--lh-13); color: var(--text-2); }
   body[data-page="workspace"] .p-workspace-card .c-table-wrap { margin: 0 calc(-1 * var(--sp-6)) calc(-1 * var(--sp-5)); border: 0; border-top: 1px solid var(--border); border-radius: 0 0 var(--r-lg) var(--r-lg); box-shadow: none; }

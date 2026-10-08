@@ -42,7 +42,7 @@
     var R = ui(), c = C(ctx), sb = c.sandbox || {};
     return h`<section class="p-build-env" data-tour="safety-facts" aria-labelledby="p-build-env-h">
       <div class="p-build-env__head"><span class="p-build-env__badge">${R.icon('shield-check', { size: 24 })}</span>
-        <div><h2 id="p-build-env-h">${sb.name}</h2><p class="p-build-muted">A private, temporary copy of your lead nurturing system · ${sb.region}</p></div>
+        <div><h2 id="p-build-env-h">${sb.name}</h2><p class="p-build-muted">An isolated test workload on approved existing capacity · ${sb.region}</p></div>
         ${sandboxReady(ctx) ? R.statusChip('done', { label: 'Ready' }) : R.statusChip('not-started', { label: (B(ctx).sandbox || {}).status === 'provisioning' ? 'Setting up' : 'Not created' })}</div>
       <ul class="p-build-facts">${(sb.facts || []).map(function (x) { return h`<li><span class="p-build-facts__icon">${R.icon(x.icon, { size: 18 })}</span><span><strong>${x.title}</strong><span>${x.body}</span></span></li>`; })}</ul>
       <p class="p-build-meta">${R.icon('git-branch', { size: 14 })}<span>Azure Repos · ${repoLabel(ctx)} · branch <code>${branch(ctx)}</code></span></p>
@@ -69,7 +69,7 @@
   function readyCard(ctx) {
     var R = ui(), c = C(ctx), sb = c.sandbox || {}, st = B(ctx).sandbox || {};
     return h`<section class="p-build-ready" aria-labelledby="p-build-ready-h">
-      <div class="p-build-ready__head"><span class="p-build-ready__icon">${R.icon('check-circle', { size: 24 })}</span><div><h2 id="p-build-ready-h">Sandbox ready</h2><p class="p-build-muted">Health check passed ${st.readyAt ? U.relTime(st.readyAt) : ''} · expires in ${sb.expiresDays} days${st.expiresAt ? ' (' + U.fmtDate(st.expiresAt, mk(ctx)) + ')' : ''}</p></div></div>
+      <div class="p-build-ready__head"><span class="p-build-ready__icon">${R.icon('check-circle', { size: 24 })}</span><div><h2 id="p-build-ready-h">Test workload ready</h2><p class="p-build-muted">Health check passed ${st.readyAt ? U.relTime(st.readyAt) : ''}. The workload is removed after evidence is saved; evidence and decisions are retained.</p></div></div>
       <div class="p-build-access"><span class="p-build-label">Who can open it</span><div class="p-build-people">${(sb.access || []).map(function (id) { return R.personChip(id, null, { size: 24 }); })}</div></div>
       <div class="p-build-ready__actions">${R.button({ label: 'Review safety rules', variant: 'secondary', href: href(ctx, 'build', 'guardrails') })}${R.button({ label: 'Start building', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'build') })}</div>
     </section>`;
@@ -91,7 +91,7 @@
     var idle = !ready && j.status !== 'running' && j.status !== 'failed';
     return h`<div class="p-build-sandbox">
       <div class="p-build-cols p-build-cols--even">
-        <div class="p-build-stack">${factsCard(ctx)}${idle ? h`<div class="p-build-cta"><p class="p-build-muted">${R.icon('clock', { size: 16 })}<span>Takes about a minute. Your safety rules are applied automatically.</span></p>${R.button({ label: 'Create sandbox', variant: 'primary', size: 'lg', icon: 'server', action: 'build-provision' })}</div>` : ''}</div>
+        <div class="p-build-stack">${factsCard(ctx)}${idle ? h`<div class="p-build-cta"><p class="p-build-muted">${R.icon('shield-check', { size: 16 })}<span>Uses approved existing capacity. Safety rules are applied before test execution.</span></p>${R.button({ label: 'Start isolated test workload', variant: 'primary', size: 'lg', icon: 'server', action: 'build-provision' })}</div>` : ''}</div>
         <div class="p-build-stack">${ready ? readyCard(ctx) : provisioning(ctx)}</div>
       </div>
       ${techDetails(ctx)}
@@ -127,13 +127,13 @@
     var ready = sandboxReady(ctx);
     var ch = changes(ctx);
     var dis = !ready;
-    var maxCap = b.override && b.override.rule === 'maxFollowUps' ? 5 : 3;
+    var maxCap = 3;
     var tests = [];
     ch.forEach(function (k) { ruleTests(ctx, k).forEach(function (t) { if (tests.indexOf(t) === -1) tests.push(t); }); });
     var rows = [
       rowWrap(ctx, { title: g.optInLabel, req: g.optInReq, policy: true, body: g.optInBody, tests: g.optInScenarios, changed: ch.indexOf('optIn') !== -1,
         warn: !r.optIn ? R.banner({ tone: 'danger', title: 'Compliance override in place', body: (g.optInScenarios || []).join(' and ') + ' will fail. Reason: ' + ((b.override && b.override.reason) || 'not given') + '.' }) : '',
-        control: h`<button type="button" class="p-build-lock" data-action="build-optin" aria-pressed="${r.optIn ? 'true' : 'false'}"${U.raw(dis ? ' aria-disabled="true" disabled' : '')}>${R.icon(r.optIn ? 'lock' : 'unlock', { size: 16 })}<span>${r.optIn ? 'On · locked' : 'Off (override)'}</span></button>` }),
+        control: h`<span class="p-build-lock">${R.icon('lock', { size: 16 })}<span>Required · cannot be waived</span></span>` }),
       rowWrap(ctx, { title: 'Maximum follow-ups per lead', req: g.followReq, policy: true, body: 'After this many follow-ups without a response, no more follow-ups are sent. The approved policy allows up to 3.', tests: g.followScenarios, changed: ch.indexOf('maxFollowUps') !== -1,
         control: h`${R.numberStepper({ name: 'maxFollowUps', label: 'Follow-ups', hideLabel: false, value: r.maxFollowUps, min: 1, max: maxCap, unit: 'follow-ups', action: 'build-rule-num', disabled: dis, warnAbove: 3, policyNote: 'Above the approved policy of 3. Needs a compliance override.' })}${maxCap === 3 && !dis ? R.linkButton({ label: 'Need more than 3?', action: 'build-cap-override', muted: true }) : ''}` }),
       rowWrap(ctx, { title: 'Quiet hours', req: g.quietReq, policy: true, body: 'Messages due in this window are held until it ends. ' + g.quietNote, tests: g.quietScenarios, changed: ch.indexOf('quiet') !== -1,
@@ -145,6 +145,9 @@
     ];
     var log = (b.changelog || []).slice().reverse();
     return h`<div class="p-build-rules">
+      <section data-tour="platform-guardrails"><h2 class="p-build-h3">AIAE platform guardrails</h2><p class="p-build-muted">Blueprint G01-G19. Required controls; enforcement is not connected in this prototype.</p><div class="c-table-wrap"><table class="c-table"><thead><tr><th>Control</th><th>Required check</th><th>Applies at</th></tr></thead><tbody>${(AIAE.platformGuardrails || []).map(function (g) { return h`<tr><th scope="row">${g.id} · ${g.name}</th><td>${g.check}</td><td>${g.where}</td></tr>`; })}</tbody></table></div></section>
+      <h2 class="p-build-h3">Application business rules</h2><p class="p-build-muted">Sample rule values require local owner confirmation. They are separate from the platform controls above.</p>
+      ${b.override && b.override.status === 'requested' ? R.banner({ tone: 'info', title: 'Policy change request pending', body: 'The current rule remains active. A Policy Owner must propose a versioned change, the required reviewers must approve it, and Operations must activate it. Consent cannot be waived. This prototype does not activate policy exceptions.' }) : ''}
       ${!ready ? R.banner({ tone: 'info', title: 'Create the sandbox to apply these rules', body: 'You can read the rules now. They become editable once the sandbox exists.', actions: [{ label: 'Go to sandbox', variant: 'secondary', href: href(ctx, 'build', 'sandbox') }] }) : ''}
       ${b.demoFailure ? R.banner({ tone: 'warning', title: 'Demo failure is switched on', body: 'The next test run includes one lead emailed without a valid opt-in, so ' + ((g.optInScenarios || [])[0] || 'a compliance test') + ' fails. Real rules are unchanged.', actions: [{ label: 'Switch off', variant: 'secondary', action: 'build-demo-failure', data: { on: '' } }] }) : ''}
       <div class="p-build-cols">
@@ -223,12 +226,11 @@
       </div>`;
     }
     if (j.status === 'running' || j.status === 'failed') {
-      var remaining = (j.steps || []).slice(j.stepIndex).reduce(function (a, x) { return a + (x.ms || 1000); }, 0);
       return h`<div class="p-build-running">
         <section class="p-build-progress">
           <div class="p-build-sechead"><h2>${j.status === 'failed' ? 'Build stopped' : 'Building ' + (j.steps[j.stepIndex] || {}).label}</h2><span class="p-build-pct">${j.progress}%</span></div>
           ${R.progressBar(j.progress, { tone: j.status === 'failed' ? 'danger' : 'ai', label: 'Build progress', autoTone: false })}
-          <div class="p-build-progress__foot"><span class="p-build-muted">${j.status === 'failed' ? 'Nothing from this run was applied.' : 'About ' + Math.max(1, Math.round(remaining / 1000)) + ' seconds left in this demo · step ' + (j.stepIndex + 1) + ' of ' + j.steps.length}</span>
+          <div class="p-build-progress__foot"><span class="p-build-muted">${j.status === 'failed' ? 'Nothing from this run was applied.' : 'Step ' + (j.stepIndex + 1) + ' of ' + j.steps.length}</span>
             ${j.status === 'running' ? R.button({ label: 'Cancel build', variant: 'tertiary', icon: 'stop', action: 'build-cancel' }) : R.button({ label: 'Try again', variant: 'primary', icon: 'refresh', action: 'build-start' })}</div>
         </section>
         ${j.status === 'failed' ? R.banner({ tone: 'danger', title: 'The build stopped at “' + ((j.steps[j.stepIndex] || {}).label || 'a step') + '”', body: (j.error || '') + ' The failed step is marked below.' }) : ''}
@@ -246,7 +248,7 @@
           })}</div></section>
         <aside class="p-build-rail"><section class="p-build-card"><h2 class="p-build-h3">Before the build starts</h2>${R.checklist(pre, { compact: true })}
           ${R.button({ label: 'Start build', variant: 'primary', block: true, icon: 'play', action: 'build-start', disabled: blocked.length > 0, disabledReason: 'Finish these first: ' + blocked.map(function (x) { return x.label; }).join('; ') + '.' })}
-          <p class="p-build-muted">Takes about ${c.durationMin || 4} minutes. Nothing is released until you review the changes.</p></section></aside>
+          <p class="p-build-muted">Build progress appears as each task finishes. Release requires the named approvals.</p></section></aside>
       </div>
     </div>`;
   }
@@ -349,7 +351,7 @@
       },
       changes: {
         title: function () { return 'Review what changed'; },
-        subtitle: function (ctx) { return 'AIAE changed ' + U.plural((C(ctx).files || []).length, 'file') + ' to deliver your ' + (PC(ctx).requirements || []).length + ' requirements. Read the summary, open the code only if you need it, then approve to start testing.'; },
+        subtitle: function (ctx) { return U.plural((C(ctx).files || []).length, 'file') + ' changed. Check requirement coverage and the review checklist before approving for testing.'; },
         status: function (ctx) { return ctx.sys.gates.code.status === 'approved' ? 'done' : (built(ctx) ? 'current' : 'available'); },
         render: renderChanges
       }
@@ -375,18 +377,19 @@
         }).then(function (v) {
           if (v !== 'primary') return;
           var reason = String((R.modal.lastData || {}).reason || '').trim();
-          mutate(ctx, 'Opt-in override', function (sys) { sys.build.rules.optIn = false; sys.build.override = { rule: 'optIn', reason: reason, by: ctx.user.id, at: Date.now() }; });
+          mutate(ctx, 'Policy change requested', function (sys) { sys.build.override = { rule: 'optIn', status: 'requested', reason: reason, by: ctx.user.id, at: Date.now() }; });
         });
       },
       'build-cap-override': function (ctx) {
         var R = ui();
         R.confirm({ title: 'Allow more than 3 follow-ups?', body: 'The approved policy is 3. Going higher needs a compliance override and makes the follow-up test fail.', confirmLabel: 'Request override', tone: 'danger' }).then(function (ok) {
-          if (ok) mutate(ctx, 'Follow-up override', function (sys) { sys.build.override = { rule: 'maxFollowUps', reason: 'Requested more than 3 follow-ups', by: ctx.user.id, at: Date.now() }; });
+          if (ok) mutate(ctx, 'Follow-up change requested', function (sys) { sys.build.override = { rule: 'maxFollowUps', status: 'requested', reason: 'Requested more than 3 follow-ups', by: ctx.user.id, at: Date.now() }; });
         });
       },
       'build-rule-num': function (ctx, el) {
         var name = el.name, v = Number(el.value);
         if (!name || isNaN(v)) return;
+        if (name === 'maxFollowUps' && (v < 1 || v > 3)) return;
         mutate(ctx, 'Edit rule', function (sys) { sys.build.rules[name] = v; });
       },
       'build-rules-discard': function (ctx) { mutate(ctx, 'Discard rules', function (sys) { sys.build.rules = JSON.parse(JSON.stringify(sys.build.saved)); sys.build.override = null; }); },

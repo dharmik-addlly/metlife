@@ -97,7 +97,7 @@
     var nodes = [
       { label: 'Inputs', done: reached(sys, 'context.analysing') || arr(sys.context && sys.context.sources).length > 0, at: sys.createdAt, href: pageHref(ctx, 'context', 'analysis') },
       { label: 'Understanding', done: ms(sys, 'context', 'analysisDone'), href: pageHref(ctx, 'context', 'analysis') },
-      { label: 'Conversation', done: ms(sys, 'context', 'questionsResolved'), at: firstSession && firstSession.endedAt, href: pageHref(ctx, 'context', 'questions') },
+      { label: 'Conversation', done: ms(sys, 'context', 'questionsResolved'), at: firstSession && firstSession.endedAt, href: pageHref(ctx, 'context', 'conversation') },
       { label: 'Context package', done: approved(sys, 'context'), at: gate(sys, 'context').approvedAt, href: pageHref(ctx, 'context', 'documents') },
       { label: 'Designs', done: approved(sys, 'design'), at: gate(sys, 'design').approvedAt, href: approved(sys, 'requirements') ? pageHref(ctx, 'data', ctx.nav.bestView(sys, 'data')) : pageHref(ctx, 'requirements', 'review') },
       { label: 'Prototype', done: protos.length > 0, at: protos[0] && protos[0].createdAt, href: pageHref(ctx, 'design', 'prototype') },
@@ -232,18 +232,9 @@
   /* ---------------------------------------------------------------- conversations */
   function conversations(ctx) {
     var sys = ctx.sys, ui = ctx.ui;
-    var list = arr(sys.sessions).slice().sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); });
-    var rows = list.map(function (s) {
-      var st = s.stage && AIAE.stage(s.stage);
-      var isAsk = String(s.id || '').indexOf('ses-ask-') === 0;
-      var href = st ? ctx.nav.href(st.page, Object.assign({ sys: sys.id }, s.view ? { view: s.view } : {}, isAsk ? { ask: '1' } : {})) : ctx.nav.systemHref(sys, isAsk ? { ask: '1' } : {});
-      return h`<li class="p-system-ses"><span class="p-system-ses__icon" aria-hidden="true">${ui.icon('chat', { size: 16 })}</span>
-        <div class="p-system-ses__main"><span class="p-system-ses__title">${s.title}</span><span class="p-system-ses__meta">${st ? ui.tag({ label: AIAE.stageLabel(st.key, sys.market) }) : ui.tag({ label: 'System home' })}<span>${when(s.startedAt, sys)}</span>${s.messageCount ? h`<span>${U.plural(s.messageCount, 'message')}</span>` : ''}</span></div>
-        <div class="p-system-ses__out">${s.outcome ? h`${ui.icon('corner-down-right', { size: 14 })}<span>${s.outcome}</span>` : h`<span class="u-subtle">${s.endedAt ? 'Finished' : 'In progress'}</span>`}</div>
-        ${ui.button({ label: 'Open', variant: 'tertiary', size: 'sm', iconRight: 'arrow-right', href: href })}</li>`;
-    });
-    return h`<section class="p-system-sec" aria-labelledby="p-system-ses-t"><h2 class="p-system-sec__title" id="p-system-ses-t">Conversations</h2><p class="p-system-sec__sub">Every chat with AIAE about this system, what it was about and what came out of it.</p>
-      <div class="p-system-sessions" data-tour="sessions-list">${rows.length ? h`<ul class="p-system-ses__list">${rows}</ul>` : ui.emptyState({ icon: 'chat', compact: true, title: 'No conversations yet', body: 'They appear here when you chat with AIAE, starting with the context questions.' })}</div></section>`;
+    var messages = AIAE.chat.history(ctx);
+    return h`<section class="p-system-sec" aria-labelledby="p-system-ses-t"><h2 class="p-system-sec__title" id="p-system-ses-t">Conversation history</h2>
+      <div class="p-system-sessions" data-tour="sessions-list"><p class="p-system-sec__sub">${U.plural(messages.length, 'message')}</p>${ui.button({ label: 'View history', icon: 'history', variant: 'secondary', action: 'conversation-history' })}</div></section>`;
   }
 
   /* ---------------------------------------------------------------- build & release */
@@ -289,12 +280,14 @@
       ${header(ctx)}
       ${inUse ? ui.banner({ tone: 'success', title: m.goLiveMode === 'poc' ? 'Running in the Japan POC environment on sample traffic' : 'Running in the India pilot', body: 'Monitoring shows how leads move through the system and any suggestions AIAE has.', actions: [ui.button({ label: 'Open monitoring', variant: 'secondary', size: 'sm', href: ctx.nav.href('operations', { sys: sys.id, view: 'overview' }) })] }) : ''}
       ${sinceLastVisit(ctx)}
-      ${story(ctx)}
-      ${inputs(ctx)}
-      <div class="p-system-split">${contextPackage(ctx)}${prototypeCard(ctx)}</div>
-      ${designed(ctx)}
-      ${conversations(ctx)}
-      ${buildRelease(ctx)}
+      <details class="p-system-more"><summary><span>System details and history</span><span class="u-subtle">Inputs, artifacts, conversations and releases</span>${ui.icon('chevron-down', { size: 16 })}</summary>
+        ${story(ctx)}
+        ${inputs(ctx)}
+        <div class="p-system-split">${contextPackage(ctx)}${prototypeCard(ctx)}</div>
+        ${designed(ctx)}
+        ${conversations(ctx)}
+        ${buildRelease(ctx)}
+      </details>
     </div>`;
   }
 
@@ -335,7 +328,6 @@
         <div class="p-system-repo">
           <div class="p-system-repo__provider"><span class="p-system-repo__logo" aria-hidden="true">${ui.icon('git-branch', { size: 20 })}</span><div><span class="p-system-repo__name">Azure Repos</span><span class="p-system-repo__path u-mono">${repo.org}/${repo.project}/${repo.name}</span></div>${ui.statusChip(repo.status === 'connected' ? 'connected' : 'not-connected')}</div>
           ${ui.dl([{ label: 'Organisation', value: repo.org }, { label: 'Azure area', value: repo.project }, { label: 'Repository', value: repo.name }, { label: 'Main branch', value: repo.defaultBranch }, { label: 'AIAE working branch', value: repo.workBranch }, { label: 'Connected', value: repo.connectedAt ? U.fmtDateTime(repo.connectedAt, sys.market) : '' }])}
-          <div class="p-system-repo__other"><span class="p-system-repo__logo is-off" aria-hidden="true">${ui.icon('code', { size: 18 })}</span><span><strong>GitHub Enterprise</strong> · Not enabled for this instance</span></div>
           <div class="p-system-form__foot">${ui.button({ label: 'Change repository', variant: 'secondary', icon: 'edit', action: 'p-system-change-repo' })}</div>
         </div>
       </section>

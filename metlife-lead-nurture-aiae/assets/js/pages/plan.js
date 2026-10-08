@@ -113,7 +113,7 @@
           </div>
         </section>
         <div class="p-plan-cta">
-          <p class="p-plan-muted">${R.icon('clock', { size: 16 })}<span>Takes about 2 minutes. You’ll review before anything is built.</span></p>
+          <p class="p-plan-muted">${R.icon('user-check', { size: 16 })}<span>You’ll review the generated plan and evidence before anything is built.</span></p>
           ${R.button({ label: 'Create plan and tests', variant: 'primary', size: 'lg', icon: 'sparkles', action: 'plan-start', disabled: !ready, disabledReason: 'Approve every input above first: ' + items.filter(function (i) { return !i.ok; }).map(function (i) { return i.label; }).join(', ') + '.' })}
         </div>`;
     }
@@ -289,7 +289,7 @@
     }
     return h`<div class="p-plan-filters" role="group" aria-label="Filter scenarios">
       <div class="p-plan-frow"><span class="p-plan-flabel">Type</span>${chip('All', !type, { type: '', req: req }, (c.scenarios || []).length)}${types.map(function (t) { return chip(TYPE_LABEL[t], type === t, { type: t, req: req }, (c.scenarios || []).filter(function (s) { return s.type === t; }).length); })}</div>
-      <div class="p-plan-frow"><span class="p-plan-flabel">Requirement</span>${chip('All', !req, { type: type, req: '' })}${(c.requirements || []).map(function (r) { return chip(r.id, req === r.id, { type: type, req: r.id }); })}</div>
+      <div class="p-plan-frow"><label class="p-plan-flabel" for="plan-requirement-filter">Requirement</label><select class="c-input" id="plan-requirement-filter" data-action="plan-filter-requirement"><option value="">All requirements</option>${(c.requirements || []).map(function (r) { return h`<option value="${r.id}"${U.raw(req === r.id ? ' selected' : '')}>${r.id} · ${r.title}</option>`; })}</select></div>
     </div>`;
   }
   function scenarioCards(ctx) {
@@ -344,14 +344,13 @@
           ${scenarioCards(ctx)}
         </div>
         <aside class="p-plan-rail p-plan-rail--wtc">${R.whatToCheck(c.whatToCheck || [])}
-          <div class="c-next p-plan-nextbox"><span class="c-next__title">What approving does</span><div class="c-next__item">${R.icon('server')}<span>Prepares a private test sandbox with sample data</span></div><div class="c-next__item">${R.icon('code')}<span>Starts the build, one capability at a time</span></div><div class="c-next__item">${R.icon('shield')}<span>Nothing reaches real customers</span></div></div>
         </aside>
       </div>
       ${R.gateBar(ctx, 'plan', {
         readiness: readiness(ctx),
         primaryLabel: 'Approve plan and tests',
         targets: [{ value: 'plan', label: 'Build plan' }, { value: 'scenarios', label: 'Test scenarios' }, { value: 'timeline', label: 'Timeline' }],
-        approveConfirm: { body: 'Approving prepares the sandbox and starts the build. Nothing reaches real customers.', startsNext: ['The test sandbox can be prepared with sample data.', 'The coding agent builds the approved plan.'] }
+        approveConfirm: { body: 'Approval unlocks Build. Sandbox preparation and the build run are separate actions.', startsNext: ['Prepare the test sandbox with sample data.', 'Review safety rules, then start the build.'] }
       })}
     </div>`;
   }
@@ -374,10 +373,10 @@
         render: renderPlan
       },
       tests: {
-        title: function (ctx) { return gate(ctx).status === 'approved' ? 'Plan and tests approved' : 'Approve the plan and tests'; },
+        title: function (ctx) { return gate(ctx).status === 'approved' ? 'Plan and tests approved' : 'Review plan and tests'; },
         subtitle: function (ctx) {
           var c = C(ctx);
-          return (c.scenarios || []).length + ' test scenarios prove your ' + (c.requirements || []).length + ' requirements' + (mk(ctx) === 'JP' ? ', including the Japan POC acceptance cases J-01 to J-04' : '') + '. Approving prepares the sandbox and starts the build.';
+          return (c.scenarios || []).length + ' planned scenarios cover ' + (c.requirements || []).length + ' requirements. Approval unlocks Build.';
         },
         status: function (ctx) { return gate(ctx).status === 'approved' ? 'done' : (created(ctx) ? 'available' : 'available'); },
         locked: function (ctx) { return ctx.sim || P(ctx).testsCreated ? null : 'The test scenarios appear here once AIAE has created them. Start them from Create plan.'; },
@@ -403,6 +402,7 @@
       'plan-tab': function (ctx, el) { ctx.nav.setView('plan', { tab: el.dataset.value === 'capabilities' ? null : el.dataset.value }); },
       'plan-seen-changes': function (ctx) { mutate(ctx, 'Seen plan changes', function (sys) { sys.plan.changedSince = false; }); },
       'plan-filter': function (ctx, el) { ctx.nav.setView('tests', { type: el.dataset.type || null, req: el.dataset.req || null }); },
+      'plan-filter-requirement': function (ctx, el) { ctx.nav.setView('tests', { req: el.value || null }); },
       'plan-need-resolve': function (ctx, el) {
         var id = el.dataset.need, c = C(ctx);
         mutate(ctx, 'Resolve need', function (sys) { sys.plan.needs[id] = Object.assign({}, sys.plan.needs[id], { status: 'resolved', resolvedAt: Date.now() }); AIAE.planUtil.syncNeeds(sys, c); });

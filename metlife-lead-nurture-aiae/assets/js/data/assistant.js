@@ -36,6 +36,13 @@
     return n && n.href ? { label: 'Go to the next step', href: n.href } : null;
   }
   function plural(n, w) { return AIAE.util.plural(n, w); }
+  function contextFindings(ctx) {
+    var s = sys(ctx), c = s.context || {}, content = AIAE.content(s, 'context');
+    if ((c.clarifications || []).some(function (q) { return q.status === 'pending'; })) return 'Your files are attached. Complete the clarification questions before document reading starts.';
+    if ((c.sources || []).some(function (source) { return source.status !== 'read' && source.status !== 'unreadable'; })) return 'Document reading is not complete. Findings appear in Understanding when it finishes.';
+    var count = (content.topics || []).reduce(function (n, t) { return n + t.facts.length; }, 0);
+    return 'Understanding contains ' + plural(count, 'statement') + ' across ' + plural((content.topics || []).length, 'topic') + '. Source links and assumptions are shown there; proposed rules still need approval.';
+  }
   /* Greeting wrapper: handles locked / approved stages the same way everywhere; body(ctx, info) words the rest. */
   function greet(stageKey, body) {
     return function (ctx) {
@@ -184,9 +191,8 @@
       greeting: greet('context', function (ctx, i, done) {
         var m = M(ctx), s = sys(ctx), cp = (s && s.checkpoint) || '';
         if (done) return 'Next, I turned the context into requirements for you to check.';
-        if (cp === 'setup.created' || cp === 'context.analysing') return 'I\'m reading your ' + plural(m.files || 0, 'file') + ' now. When I\'m done I\'ll show you what I understood, which facts I verified and what I still need.';
-        if (cp === 'context.ready') return 'I read your ' + plural(m.files || 0, 'file') + ' and found ' + (m.facts || 0) + ' facts and ' + plural(m.conflicts || 0, 'conflict') + '. Check what I understood and add anything still missing; the conversation starts when you are ready.';
-        if (cp === 'context.questions' || cp === 'context.answered') return 'I have ' + plural(m.questions || 0, 'question') + ' to finish the context (' + (m.questionsRequired || 0) + ' needed, ' + (m.questionsOptional || 0) + ' optional). Ask me why I\'m asking any of them, or where a fact came from.';
+        if (cp === 'setup.created' || cp === 'context.analysing' || cp === 'context.ready') return contextFindings(ctx);
+        if (cp === 'context.questions' || cp === 'context.answered') return 'Your clarification answers and discussion stay together here. Remaining questions cover details not yet confirmed.';
         return 'I drafted the context package from your files and answers. Open each document to check it; ' + (approvers(ctx, 'context') || 'the Data Owner') + ' approves the package.';
       }),
       chips: ['What did you find in my files?', 'Which answers are still missing?', 'Why is there a conflict?', 'Who approves the context?'],
@@ -194,20 +200,24 @@
         {
           keywords: ['find', 'found', 'my files', 'facts', 'understand', 'read'],
           reply: function (ctx) {
-            var m = M(ctx);
-            return 'I read ' + plural(m.files || 0, 'file') + ' and took out ' + (m.facts || 0) + ' facts about lead sources, consent, channels, scoring and handoff. Each fact has its source. ' + plural(m.conflicts || 0, 'conflict') + ' needs your decision, and ' + plural(m.gaps || 0, 'gap') + ' became questions.';
+            return contextFindings(ctx);
           }
         },
         {
           keywords: ['missing', 'still need', 'gaps', 'left', 'remaining', 'unanswered'],
           reply: function (ctx) {
-            var m = M(ctx);
-            return 'I still need a few things to finish the context, for example the consent source for consultation requests and the handoff fields for ' + (isJP(ctx) ? 'Salesforce' : 'the sales destination') + '. In total I have ' + plural(m.questions || 0, 'question') + ', ' + (m.questionsOptional || 0) + ' of them optional. Skipped questions become open items, never silent assumptions.';
+            var c = sys(ctx).context || {};
+            var pending = (c.clarifications || []).concat(c.questions || []).filter(function (q) { return q.status === 'pending' || q.status === 'skipped'; });
+            return pending.length ? plural(pending.length, 'unresolved question') + ' remain in Clarification questions. Skipped answers stay recorded as unknown.' : 'There are no unanswered clarification questions. The context package may still need document review and approval.';
           }
         },
         {
           keywords: ['conflict', 'disagree', 'contradict'],
           reply: function (ctx) {
+            var s = sys(ctx), content = AIAE.content(s, 'context');
+            var def = (content.questions || []).filter(function (q) { return q.type === 'conflict'; })[0];
+            var answer = def && (s.context.questions || []).filter(function (q) { return q.id === def.id; })[0];
+            if (answer && answer.status === 'answered' && answer.answer !== 'ask') return 'Your recorded decision is: ' + answer.answerLabel + '. It remains a proposal until the required policy approval.';
             if (isJP(ctx)) return 'Two documents disagree about quiet hours: one says no emails after 21:00 JST, the other says 20:00 JST. I quote both and ask you to choose; until then the rule stays "(proposed)".';
             return 'Two documents disagree about late WhatsApp messages: the contact rules allow 09:00 to 21:00 IST, the workshop notes say no WhatsApp after 20:00. I quote both and ask you to choose; until then the rule stays "(proposed)".';
           }

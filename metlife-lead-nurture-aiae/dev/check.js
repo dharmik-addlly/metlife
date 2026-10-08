@@ -210,7 +210,8 @@ for (const k of PAGE_KEYS) {
   if (!exists(p)) { err('pages', `${k}.html is missing`); continue; }
   const s = read(p);
   if (!new RegExp(`<body[^>]*data-page="${k}"`).test(s)) err('pages', `${k}.html: <body data-page="${k}"> not found`);
-  if (!/<script src="assets\/js\/load\.js"><\/script>/.test(s)) err('pages', `${k}.html does not load assets/js/load.js`);
+  const guardedIndexLoader = k === 'index' && /MetLife access gate/.test(s) && /s\.src\s*=\s*['"]assets\/js\/load\.js['"]/.test(s);
+  if (!/<script src="assets\/js\/load\.js\?v=[^"]+"><\/script>/.test(s) && !guardedIndexLoader) err('pages', `${k}.html does not load a versioned assets/js/load.js`);
   if (!/id="app"/.test(s)) err('pages', `${k}.html has no #app root`);
   if (!exists(path.join(ROOT, 'assets/css/pages', k + '.css'))) err('pages', `assets/css/pages/${k}.css is missing`);
 }
@@ -240,7 +241,7 @@ const DENY = [
   [/LightGBM/i, 'LightGBM'], [/\bKorea/i, 'Korea'], [/Singapore/i, 'Singapore'], [/Hong Kong/i, 'Hong Kong'], [/\bAPAC\b/i, 'APAC'],
   [/United States/i, 'United States'], [/local simulation/i, 'local simulation'], [/synthetic/i, 'synthetic'], [/telemetry/i, 'telemetry']
 ];
-const PROJECT_OK = [/project brief/gi, /Azure DevOps project/gi, /DevOps project/gi];
+const PROJECT_OK = [/project brief/gi, /Azure DevOps project/gi, /DevOps project/gi, /Region and project separation/gi, /Keeps data in its region and project/gi];
 function checkGlyphs(file, text) {
   const lines = text.split('\n');
   lines.forEach((l, i) => { const g = l.match(GLYPH); if (g) err('glyphs', `${file}:${i + 1} emoji or glyph icon "${g[0]}" (use AIAE.ui.icon)`); });
@@ -312,7 +313,8 @@ for (const p of htmlFiles) {
   checkDeny(file, raw);
   checkUrls(file, s.replace(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi, (m, inner) => { const lx = lex(inner); return lx.code + '\n' + lx.strings.map((x) => x.text).join('\n'); }));
   const inline = s.match(/<script\b(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/gi) || [];
-  if (inline.length && !/^dev\//.test(file)) err('scripts', `${file} has an inline <script> block (pages load only assets/js/load.js)`);
+  const guardedIndex = file === 'index.html' && /MetLife access gate/.test(s) && /s\.src\s*=\s*['"]assets\/js\/load\.js['"]/.test(s);
+  if (inline.length && !/^dev\//.test(file) && !guardedIndex) err('scripts', `${file} has an inline <script> block (pages load only assets/js/load.js)`);
   inline.forEach((blk) => {
     const { code } = lex(blk.replace(/^<script\b[^>]*>|<\/script>$/gi, ''));
     if (/\bfetch\s*\(/.test(code) || /XMLHttpRequest/.test(code)) err('network', `${file} inline script uses the network`);
@@ -352,25 +354,25 @@ function keyFound(key, page) {
   return pat.test(pageSource(page)) || pat.test(shellSources);
 }
 const TOUR_KEYS = {
-  index: ['sso-button', 'workspace-cards'],
-  systems: ['how-it-works', 'prepare-checklist', 'welcome-cards', 'templates', 'system-card', 'continue-row', 'kpis'],
-  'new-system': ['start-checklist', 'market-select', 'system-type', 'setup-questions', 'flow-preview', 'channel-chips', 'approvers', 'repo-card'],
+  index: ['sso-button'],
+  systems: ['how-it-works', 'prepare-checklist', 'welcome-cards', 'system-card', 'continue-row', 'kpis'],
+  'new-system': ['start-checklist', 'setup-questions', 'flow-preview', 'channel-chips', 'approvers', 'repo-card'],
   system: ['next-step', 'story-timeline', 'inputs-cards', 'context-card', 'artifacts-cards', 'prototype-card', 'sessions-list', 'repo-settings'],
   prototype: ['prototype-app', 'prototype-banner'],
   approvals: ['approvals-list'],
   workspace: ['members'],
-  context: ['analysis-timeline', 'understanding', 'still-need', 'finish-uploading', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate'],
+  context: ['clarification-form', 'analysis-timeline', 'understanding', 'still-need', 'finish-uploading', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate'],
   requirements: ['req-card', 'open-questions', 'request-sheet', 'decision-bar'],
   data: ['source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection'],
   design: ['design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix'],
   plan: ['plan-inputs', 'agent-cards', 'capabilities', 'deliverables', 'timeline', 'needs-from-you', 'scenarios', 'decision-bar'],
-  build: ['safety-facts', 'provisioning', 'guardrails', 'task-timeline', 'change-cards', 'diff'],
+  build: ['safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff'],
   test: ['scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': ['readiness-ring', 'handover-package', 'golive-dialog'],
   operations: ['monitoring-list', 'health-banner', 'funnel', 'pipeline-map', 'campaign-funnel', 'suggestions', 'rec-drawer'],
-  change: ['change-chat', 'what-changes', 'change-results', 'release-panel'],
-  shell: ['lifecycle-rail', 'workspace-switcher', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
+  change: ['change-chat', 'change-design', 'change-uat-tech', 'change-uat-biz', 'what-changes', 'change-results', 'release-panel'],
+  shell: ['lifecycle-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
 };
 const SHELL_KEYS = new Set(TOUR_KEYS.shell);
 
@@ -424,7 +426,7 @@ else {
   });
   for (let n = 1; n <= 30; n++) if (!covered.has(n)) err('tour', `old screen ${n} is not covered by any tour step (oldScreens)`);
   tourSummary = `${steps.length} tour steps (${short} in the Short track), ${covered.size} of 30 old screens covered`;
-  if (short < 15 || short > 26) warn('tour', `Short track has ${short} steps (aim for about 20)`);
+  if (short < 12 || short > 15) warn('tour', `Short track has ${short} steps (aim for 12-15)`);
 
   /* coach marks */
   const coach = R.coach || {};

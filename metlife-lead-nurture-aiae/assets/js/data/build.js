@@ -5,6 +5,122 @@
 (function () {
   'use strict';
   var AIAE = window.AIAE;
+  AIAE.platformGuardrails = [
+    {
+      "id": "G01",
+      "name": "Input check",
+      "check": "File type, size, readable content and required information.",
+      "where": "API and Intake"
+    },
+    {
+      "id": "G02",
+      "name": "Unsafe instruction check",
+      "check": "Treats document and tool content as information, not instructions. Flags attempts to override instructions.",
+      "where": "Intake, saved context, tool replies"
+    },
+    {
+      "id": "G03",
+      "name": "Sensitive data protection",
+      "check": "Removes or blocks secrets and restricted data. Sends data only to approved destinations.",
+      "where": "MetIQ, files, logs, AI traces"
+    },
+    {
+      "id": "G04",
+      "name": "Region and project separation",
+      "check": "Keeps data in its region and project. Removes access when permission ends.",
+      "where": "Database, files, context, memory"
+    },
+    {
+      "id": "G05",
+      "name": "Source check",
+      "check": "Links facts and rules to sources. Marks unsupported details as questions or assumptions.",
+      "where": "Intake, Discovery, Data Mapping, Planning"
+    },
+    {
+      "id": "G06",
+      "name": "Agent access check",
+      "check": "Each agent gets only the tools and data its task needs. Supporting agents cannot add permissions.",
+      "where": "API, orchestrator, Tool Broker"
+    },
+    {
+      "id": "G07",
+      "name": "Tool action check",
+      "check": "Checks the action, its settings and destination, again on every retry.",
+      "where": "Tool Broker"
+    },
+    {
+      "id": "G08",
+      "name": "Human approval check",
+      "check": "Waits for the required human approval of the current version.",
+      "where": "All approval points"
+    },
+    {
+      "id": "G09",
+      "name": "Scope and version check",
+      "check": "Checks plan and settings versions. Scope changes pause affected work, and older work cannot replace newer results.",
+      "where": "Orchestrator, before coding and merge"
+    },
+    {
+      "id": "G10",
+      "name": "Design check",
+      "check": "Checks designs and technology choices against agreed standards.",
+      "where": "Architecture, Schema, Architecture Review"
+    },
+    {
+      "id": "G11",
+      "name": "Output check",
+      "check": "Required fields, results and files are present before a handoff.",
+      "where": "Orchestrator, between agents"
+    },
+    {
+      "id": "G12",
+      "name": "Code and package check",
+      "check": "Code, security, package and image checks pass. AI reviews cannot waive them or weaken tests.",
+      "where": "Code Review, before sandbox and merge"
+    },
+    {
+      "id": "G13",
+      "name": "Protected main branch",
+      "check": "Changes stay on a feature branch. Merging needs passing checks and human approval.",
+      "where": "Git and branch rules"
+    },
+    {
+      "id": "G14",
+      "name": "Sandbox separation",
+      "check": "Previews, builds, tests and UAT are isolated from AIAE Lead Nurturing and from each other.",
+      "where": "Previews, build workers, sandboxes"
+    },
+    {
+      "id": "G15",
+      "name": "Infrastructure access check",
+      "check": "Terraform templates and checks are allowed. Reading cloud details for a plan needs separate permission. Agents cannot apply or destroy infrastructure.",
+      "where": "DevOps tools, cloud permissions"
+    },
+    {
+      "id": "G16",
+      "name": "Time and cost limits",
+      "check": "Limits runtime, retries, model use and resources. Repeated failures go to a person.",
+      "where": "Orchestrator, MetIQ, workers"
+    },
+    {
+      "id": "G17",
+      "name": "Test evidence check",
+      "check": "Links results to the tested code and image. Evidence is saved before cleanup. Missing results or failed cleanup block UAT.",
+      "where": "Testing, cleanup, UAT, PR checks"
+    },
+    {
+      "id": "G18",
+      "name": "Action history",
+      "check": "Records who did what, decisions, approvals, versions and results. Agents cannot alter it. If recording fails, the affected action stops.",
+      "where": "Throughout the workflow"
+    },
+    {
+      "id": "G19",
+      "name": "Improvement approval check",
+      "check": "Monitoring findings stay suggestions until they are planned and approved.",
+      "where": "Monitoring, backlog, Planning"
+    }
+  ];
 
   function f(path, status, flow, lang, oldStart, newStart, lines, extra) {
     var hunks = Array.isArray(lines[0]) ? lines : [lines];
@@ -233,15 +349,14 @@
         { icon: 'lock', title: 'Only the system team can open it', body: 'Aiko Tanaka, Yuki Mori, Kenji Sato and Daichi Suzuki.' }
       ],
       access: ['u-aiko', 'p-yuki', 'p-kenji', 'p-daichi'],
-      expiresDays: 14,
       config: {
-        'sandbox.yaml': ['# Test sandbox · Japan (sample data only)', 'name: jp-newsletter-sandbox', 'market: JP', 'timezone: Asia/Tokyo', 'data:', '  source: sample_leads_jp_v1', '  leads: 500', 'channels:', '  email: simulated        # Adobe Campaign, no delivery', '  line: future', '  sms: future', 'salesforce:', '  mode: read-only', 'access:', '  group: aiae-jp-newsletter-team', 'expires_in_days: 14'],
+        'sandbox.yaml': ['# Isolated test workload · Japan (sample data only)', 'name: jp-newsletter-sandbox', 'capacity: approved-existing', 'market: JP', 'timezone: Asia/Tokyo', 'data:', '  source: sample_leads_jp_v1', '  leads: 500', 'channels:', '  email: simulated        # Adobe Campaign, no delivery', '  line: future', '  sms: future', 'salesforce:', '  mode: read-only', 'access:', '  group: aiae-jp-newsletter-team', 'cleanup: removed after evidence is saved'],
         'compose.yaml': ['services:', '  nurture-worker:', '    build: .', '    env_file: sandbox.env', '    depends_on: [lead-db]', '  advisor-web:', '    build: ./web', '    ports: ["8080"]', '  lead-db:', '    image: postgres:16', '    volumes: [sample-data:/var/lib/postgresql/data]', 'volumes:', '  sample-data: {}'],
         'sandbox.env': ['APP_ENV=sandbox', 'MARKET=JP', 'TZ=Asia/Tokyo', 'EMAIL_DELIVERY=simulated', 'SALESFORCE_MODE=read-only', 'QUIET_HOURS=21:00-08:00', 'MAX_FOLLOW_UPS=3', 'HANDOFF_THRESHOLD=80', 'OPT_IN_GATE=on']
       }
     },
     provisioning: [
-      { id: 'env', label: 'Create isolated environment', detail: 'Private network in the Japan AIAE instance', ms: 1100 },
+      { id: 'env', label: 'Start isolated test workload', detail: 'Approved existing capacity in the Japan AIAE instance', ms: 1100 },
       { id: 'data', label: 'Load 500 sample leads', detail: 'Shaped like T_YEC_QUOTE_MST, T_CONSULT_REQ and T_SEMINAR_CONSULT_REQ', ms: 1500 },
       { id: 'repo', label: 'Connect branch aiae/jp-newsletter', detail: 'Azure Repos · working branch for this system', ms: 900 },
       { id: 'rules', label: 'Apply safety rules', detail: 'Opt-in gate, follow-up cap, quiet hours, handoff threshold', ms: 1000 },
@@ -371,15 +486,14 @@
         { icon: 'lock', title: 'Only the system team can open it', body: 'Priya Sharma, Neha Iyer, Arjun Mehta and Rohan Gupta.' }
       ],
       access: ['p-priya', 'p-neha', 'p-arjun', 'p-rohan'],
-      expiresDays: 14,
       config: {
-        'sandbox.yaml': ['# Test sandbox · India (sample data only)', 'market: IN', 'timezone: Asia/Kolkata', 'data:', '  source: sample_leads_in_v1', '  leads: 400', 'channels:', '  email: simulated', '  sms: simulated', '  whatsapp: simulated   # template messages only', 'sales_destination:', '  mode: read-only', 'expires_in_days: 14'],
+        'sandbox.yaml': ['# Isolated test workload · India (sample data only)', 'capacity: approved-existing', 'market: IN', 'timezone: Asia/Kolkata', 'data:', '  source: sample_leads_in_v1', '  leads: 400', 'channels:', '  email: simulated', '  sms: simulated', '  whatsapp: simulated   # template messages only', 'sales_destination:', '  mode: read-only', 'cleanup: removed after evidence is saved'],
         'compose.yaml': ['services:', '  nurture-worker:', '    build: .', '    env_file: sandbox.env', '  sales-web:', '    build: ./web', '  lead-db:', '    image: postgres:16'],
         'sandbox.env': ['APP_ENV=sandbox', 'MARKET=IN', 'TZ=Asia/Kolkata', 'MESSAGE_DELIVERY=simulated', 'CONTACT_WINDOW=09:00-21:00', 'MAX_FOLLOW_UPS=3', 'HANDOFF_THRESHOLD=80', 'DND_CHECK=on']
       }
     },
     provisioning: [
-      { id: 'env', label: 'Create isolated environment', detail: 'Private network in the India AIAE instance', ms: 1100 },
+      { id: 'env', label: 'Start isolated test workload', detail: 'Approved existing capacity in the India AIAE instance', ms: 1100 },
       { id: 'data', label: 'Load 400 sample leads', detail: 'Shaped like the web and campaign lead forms', ms: 1500 },
       { id: 'repo', label: 'Connect the AIAE branch', detail: 'Azure Repos', ms: 900 },
       { id: 'rules', label: 'Apply safety rules', detail: 'Consent and do-not-contact, follow-up cap, contact window, handoff threshold', ms: 1000 },
@@ -428,7 +542,7 @@
   AIAE.defineStageInit('build', function (sys, content) {
     var r = rulesFrom(content);
     return {
-      sandbox: { status: 'none', readyAt: null, expiresAt: null },
+      sandbox: { status: 'none', readyAt: null },
       rules: r, saved: JSON.parse(JSON.stringify(r)), override: null, changelog: [], demoFailure: null,
       runs: [], files: [], viewed: {}, comments: {}, checklist: {}, revisions: 0
     };
@@ -436,7 +550,7 @@
 
   function L() { return AIAE.lifecycle; }
   function sandboxReady(sys, t) {
-    sys.build.sandbox = { status: 'ready', readyAt: t, expiresAt: t + 14 * 86400e3 };
+    sys.build.sandbox = { status: 'ready', readyAt: t, cleanup: 'after-evidence' };
     L().setMilestone(sys, 'build', 'sandboxReady', 1);
   }
   function finishBuild(sys, content, t) {

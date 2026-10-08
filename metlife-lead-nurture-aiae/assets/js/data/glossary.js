@@ -6,7 +6,7 @@
   function g(term, plain, group) { return { id: term.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), term: term, plain: plain, group: group }; }
 
   AIAE.defineGlossary([
-    g('AIAE', 'AI-first Adaptive Engineering. MetLife’s workspace for creating, changing and monitoring lead nurturing systems. AI agents do the groundwork; named people approve every step.', 'Basics'),
+    g('AIAE', 'AI-first Adaptive Engineering. MetLife’s workspace for creating, changing and monitoring lead nurturing systems. AI agents do the groundwork; named people approve key delivery gates.', 'Basics'),
     g('Lead nurturing system', 'An application that captures interested customers, checks they agreed to be contacted, follows up with helpful messages and passes ready ones to an advisor.', 'Basics'),
     g('Lead', 'A person who has shown interest, for example by signing up for a newsletter or asking for a consultation.', 'Basics'),
     g('Workspace', 'A department’s area that groups its systems, documents and people within one region.', 'Basics'),

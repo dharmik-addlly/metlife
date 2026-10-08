@@ -11,7 +11,7 @@
   AIAE.defineCoach({
     /* workspace pages */
     'systems': [
-      s('how-it-works', 'How AIAE works', 'Seven steps from your documents to a tested system. You approve every stage.'),
+      s('how-it-works', 'How AIAE works', 'Seven steps from your documents to a tested system. You approve key gates.'),
       s('prepare-checklist', 'Prepare before you start', 'Have these ready if you can. Anything missing can be described in words or added later.'),
       s('system-card', 'Your lead nurturing systems', 'Each card shows the stage, how far along it is and what is needed next.'),
       s('continue-row', 'Pick up where you left off', 'Go straight back to the exact step you were on.')
@@ -26,11 +26,6 @@
     /* new lead nurturing system */
     'new-system.start': [
       s('start-checklist', 'Add what you have', 'Upload or describe each item in a sentence. Nothing here blocks you; anything else can be added later.')
-    ],
-    'new-system.setup': [
-      s('setup-questions', 'Answer what you know', 'Pick chips, type your answer in your own words, or add a document. "Not sure" means AIAE asks later.'),
-      s('flow-preview', 'Watch your lead flow appear', 'The preview updates as you answer.'),
-      s('channel-chips', 'Channels follow market rules', 'Options marked Future are not available for this market yet.')
     ],
     'new-system.people': [
       s('approvers', 'Who approves each step', 'Filled in from your workspace. Change them only if this system needs different people.')
@@ -54,9 +49,9 @@
     'context.analysis': [
       s('understanding', 'Check what AIAE understood', 'Each fact shows where it came from. Mark it "Looks right" or correct it.'),
       s('still-need', 'What is still missing', 'Add these if you have them, or tell AIAE you don\'t.'),
-      s('finish-uploading', 'Start the conversation', 'When you have added what you can, AIAE asks about the rest, one question at a time.')
+      s('finish-uploading', 'Continue the conversation', 'Return to the same conversation for unresolved details. Earlier answers are retained.')
     ],
-    'context.questions': [
+    'context.conversation': [
       s('question-card', 'One question at a time', 'Pick a quick reply, type your own answer or skip. Skipped questions become open items.'),
       s('context-panel', 'Context so far', 'Fills in as you answer, with where each fact came from.'),
       s('explorer', 'Your files', 'Open Files to see your inputs and what AIAE has drafted.')

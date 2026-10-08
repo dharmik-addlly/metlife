@@ -1,9 +1,9 @@
 /* AIAE Lead Nurturing — data/golive.js. Owner: package B7.
  * Hand over (Japan POC) / Go live (India pilot): readiness items, hand-over package, comparison with the deployed Japan POC,
- * connections (credentials stay in the vault), compliance check, window and notification list, release steps.
+ * connections (credentials stay in the vault), compliance check, decision owners, window and release steps.
  * Registers: content 'golive' for 'jp-newsletter' (Japan base) and 'in-common' (India base), the 'golive' stage init,
- * checkpoint hooks golive.readiness / golive.confirm / golive.done, and the jobs golive.compare, golive.connect,
- * golive.compliance, golive.pilot and golive.release. AIAE.golive holds small pure helpers shared with pages/go-live.js.
+ * checkpoint hooks golive.readiness / golive.confirm / golive.done, and machine jobs for comparison, connection checks
+ * and release. Compliance and pilot decisions are always recorded by the assigned human.
  * Names in the text are filled from sys.approvers: {opsOwner} {deploymentOwner} {compliance} {businessOwner} {uatTech}
  * {uatBiz} {dataOwner} {system} {v} {tz}. No DOM access here. */
 (function () {
@@ -391,7 +391,7 @@
     g.released = true;
     g.releasedAt = t;
     artifactHandover(sys, t - 20 * 60e3, 'approved');
-    artifactReleaseRecord(sys, t);
+    if (!sys.fixture) artifactReleaseRecord(sys, t);
     if (sys.monitor) {
       sys.monitor.startedAt = sys.monitor.startedAt || t;
       sys.monitor.health = sys.monitor.health || { status: 'healthy' };
@@ -419,32 +419,6 @@
       var g = ensureSlice(sys);
       connectionsFor(sys, c).forEach(function (x) { g.connections[x.id] = 'connected'; });
       g.connectedAt = Date.now();
-      syncMilestone(sys, c);
-    }
-  });
-  AIAE.defineJob('golive.compliance', {
-    agent: 'Approvals', title: 'Compliance check',
-    steps: function (sys, c) { return steps((c.compliance && c.compliance.steps) || [], sys, 'Approvals'); },
-    complete: function (sys, c) {
-      var g = ensureSlice(sys);
-      var t = Date.now();
-      var by = firstId(sys.approvers && sys.approvers.compliance);
-      g.items.compliance = 'done';
-      g.compliance = { by: by, at: t };
-      audit(sys, t, by, 'checked compliance', 'Compliance check recorded by ' + personName(by) + ' for Version ' + ((sys.revision && sys.revision.working) || 1) + '.');
-      syncMilestone(sys, c);
-    }
-  });
-  AIAE.defineJob('golive.pilot', {
-    agent: 'Approvals', title: 'Pilot decision',
-    steps: function (sys, c) { return steps((c.pilot && c.pilot.steps) || [], sys, 'Approvals'); },
-    complete: function (sys, c) {
-      var g = ensureSlice(sys);
-      var t = Date.now();
-      var by = firstId(sys.approvers && sys.approvers.businessOwner);
-      g.items.pilot = 'done';
-      g.pilot = { by: by, at: t };
-      audit(sys, t, by, 'recorded pilot decision', 'Pilot decision recorded by ' + personName(by) + '.');
       syncMilestone(sys, c);
     }
   });

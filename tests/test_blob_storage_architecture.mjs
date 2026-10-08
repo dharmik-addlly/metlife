@@ -20,9 +20,9 @@ test('regional account, containers, paths, and database links are exact', () => 
     'ingress-quarantine', 'project-content', 'delivery-evidence', 'audit-archive'
   ]);
   assert.deepEqual(model.databaseLinks.map(link => link.table).sort(),
-    ['audits', 'file_links', 'file_versions', 'files', 'holds', 'jobs'].sort());
+    ['artifact_links', 'artifacts', 'audits', 'holds', 'pipeline_runs', 'workflow_runs'].sort());
   const paths = Object.fromEntries(model.containers.map(item => [item.id, item.objectPattern]));
-  assert.equal(paths['project-content'], '{project_id}/{file_type}/{file_id}/v{version_no}/{object_id}');
+  assert.equal(paths['project-content'], '{project_id}/{artifact_type}/{artifact_key}/v{version_no}/{object_id}');
   assert.equal(paths['delivery-evidence'], '{project_id}/{release_id}/{evidence_type}/{object_id}');
   assert.equal(paths['audit-archive'], '{year}/{month}/{project_id}/{object_id}');
   for (const [container, path] of Object.entries(paths)) {
@@ -43,7 +43,7 @@ test('flows cover authorization, integrity, evidence, retrieval, and deletion', 
     }
   }
   const text = id => JSON.stringify(model.flows.find(flow => flow.id === id)).toLowerCase();
-  for (const phrase of ['authorize', 'direct', 'quarantine', 'checksum', 'malware', 'file type', 'promot', 'immutable', 'extract', 'index']) assert(text('upload').includes(phrase), `upload includes ${phrase}`);
+  for (const phrase of ['authorize', 'direct', 'quarantine', 'checksum', 'malware', 'file type', 'promot', 'immutable', 'extract', 'artifact']) assert(text('upload').includes(phrase), `upload includes ${phrase}`);
   for (const phrase of ['session', 'region', 'membership', 'classification', 'purpose', 'audit', 'short-lived', 'read-only']) assert(text('retrieval').includes(phrase), `retrieval includes ${phrase}`);
   for (const phrase of ['pending', 'hold', 'dependency', 'background', 'delet', 'verif', 'tombstone', 'derived']) assert(text('deletion').includes(phrase), `deletion includes ${phrase}`);
 });

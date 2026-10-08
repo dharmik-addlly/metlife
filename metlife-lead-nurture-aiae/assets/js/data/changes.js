@@ -4,8 +4,8 @@
  * messages for Senior & Dormant Revival). Version 1 keeps running while the next version is built and tested.
  * Content: 'changes' for 'jp-newsletter', 'jp-consult', 'in-common', 'in-senior-dormant' — list[] keyed by recId (arrays
  * replace on merge). defaultChange.title is read by model.js when change.scope creates CHG-01.
- * Registers checkpoint hooks change.scope / change.building / change.ready / change.released and the jobs change.accept,
- * change.approve, change.build, change.test, change.usercheck and change.release.
+ * Registers checkpoint hooks change.scope / change.building / change.ready / change.released and machine jobs for
+ * build, automated test and release. Human decisions are never completed by a job.
  * AIAE.changeKit holds the change helpers used by pages/change.js and pages/operations.js. Placeholders in text:
  * {deploymentOwner} {opsOwner} {businessOwner} {compliance} {uatTech} {uatBiz} {v} {base} {existing} {total} {newFrom}
  * {newTo} {leads} {env}. No DOM access here. */
@@ -508,6 +508,10 @@
     chg.thread = chg.thread || [];
     chg.userCheck = chg.userCheck || {};
     chg.results = chg.results || null;
+    chg.reviews = chg.reviews || { design: 'not-started', code: 'not-started', uatTech: 'not-started', uatBiz: 'not-started' };
+    chg.reviewRequestedAt = chg.reviewRequestedAt || {};
+    chg.reviewedAt = chg.reviewedAt || {};
+    chg.reviewedBy = chg.reviewedBy || {};
     if (!chg.gates) chg.gates = { scope: newGate('scope'), release: newGate('release') };
     if (chg.gates.scope.status === 'locked') chg.gates.scope.status = 'not-ready';
     if (AIAE.lifecycle) {
@@ -636,6 +640,8 @@
     g.history = g.history || [];
     g.history.push({ status: 'approved', by: g.approvedBy, role: roles[0], at: t, version: chg.workingVersion });
     chg.status = 'building';
+    chg.reviews = chg.reviews || { design: 'approved', code: 'not-started', uatTech: 'not-started', uatBiz: 'not-started' };
+    chg.reviews.design = 'approved';
     chg.updatedAt = t;
     chg.approvalPending = false;
     if (AIAE.lifecycle) {
@@ -652,11 +658,7 @@
   function releaseChange(sys, chg, t) {
     var by = firstId(sys.approvers && sys.approvers.deploymentOwner);
     var g = chg.gates.release;
-    if (g.status !== 'approved') {
-      g.status = 'approved'; g.approvedBy = by; g.role = 'deploymentOwner'; g.approvedAt = t; g.version = chg.workingVersion;
-      g.history = g.history || [];
-      g.history.push({ status: 'approved', by: by, role: 'deploymentOwner', at: t, version: chg.workingVersion });
-    }
+    if (g.status !== 'approved') return false;
     chg.status = 'released';
     chg.releasedAt = chg.releasedAt || t;
     chg.updatedAt = t;
@@ -668,6 +670,7 @@
       AIAE.lifecycle.upsertArtifact(sys, { id: 'art-evidence-report-v' + chg.workingVersion, status: 'approved', approvedBy: by, approvedAt: t, at: t });
       AIAE.lifecycle.upsertArtifact(sys, { id: 'art-release-record-v' + chg.workingVersion, kind: 'release-record', title: 'Release record · Version ' + chg.workingVersion, stage: 'monitor', version: chg.workingVersion, status: 'approved', approvedBy: by, approvedAt: t, href: relHref(sys, chg, 'release'), builtFrom: ['art-evidence-report-v' + chg.workingVersion], at: t });
     }
+    return true;
   }
   function rollback(sys, chg, t, by) {
     chg.status = 'rolled-back';
@@ -715,6 +718,11 @@
     if (!d) return;
     answerAll(sys, chg, d, t);
     if (!chg.results) recordResults(sys, chg, t - 30 * 60e3);
+    chg.reviews = chg.reviews || {};
+    chg.reviews.design = 'approved';
+    chg.reviews.code = 'approved';
+    chg.reviews.uatTech = 'passed';
+    chg.reviews.uatBiz = 'passed';
     (d.userCheck || []).forEach(function (u) { chg.userCheck[u.id] = 'passed'; });
     chg.signedOffAt = chg.signedOffAt || t - 5 * 60e3;
     chg.signedOffBy = chg.signedOffBy || firstId(sys.approvers.businessOwner);
@@ -724,6 +732,11 @@
   AIAE.onCheckpoint('change.released', function (sys, c, market, t) {
     var chg = byId(sys, 'CHG-01');
     if (!chg) return;
+    var by = firstId(sys.approvers && sys.approvers.deploymentOwner);
+    chg.gates.release.status = 'approved';
+    chg.gates.release.approvedBy = by;
+    chg.gates.release.approvedAt = t;
+    chg.gates.release.version = chg.workingVersion;
     releaseChange(sys, chg, t);
   });
 
@@ -731,47 +744,6 @@
   function jobSteps(sys, chg, list, agent) {
     return (list || []).map(function (s) { return { id: s.id, label: fill(sys, chg, s.label), ms: s.ms || 1200, agent: agent }; });
   }
-  AIAE.defineJob('change.accept', {
-    agent: 'Approvals', title: 'Decision on the suggestion',
-    steps: function (sys) {
-      var recId = sys.monitor && sys.monitor.acceptingRec;
-      var d = defFor(sys, recId) || {};
-      var ids = approverIds(sys, d.approverRoles || ['businessOwner']);
-      return [
-        { id: 'send', label: 'Sent to ' + names(ids), ms: 900, agent: 'Approvals' },
-        { id: 'review', label: personName(ids[0]) + ' is reviewing the suggestion', ms: 1800, agent: 'Approvals' },
-        { id: 'record', label: 'Recording the decision and starting the change', ms: 800, agent: 'Approvals' }
-      ];
-    },
-    complete: function (sys) {
-      var recId = sys.monitor && sys.monitor.acceptingRec;
-      if (!recId) return;
-      var d = defFor(sys, recId) || {};
-      var by = approverIds(sys, d.approverRoles || ['businessOwner'])[0];
-      setRec(sys, recId, { status: 'accepted', decidedBy: by, decidedAt: Date.now() });
-      if (live(sys)) later(sys.id, function () {
-        AIAE.store.commit('Start change', function (st) { var s = st.systems[sys.id]; if (s) startChange(s, recId, Date.now(), by); });
-      });
-    }
-  });
-  AIAE.defineJob('change.approve', {
-    agent: 'Approvals', title: 'Scope approval',
-    steps: function (sys) {
-      var chg = withStatus(sys, ['scoping']);
-      var ids = approverIds(sys, (chg && chg.approverRoles) || ['businessOwner']);
-      return [
-        { id: 'send', label: 'Sent to ' + names(ids), ms: 900, agent: 'Approvals' },
-        { id: 'review', label: names(ids) + (ids.length > 1 ? ' are' : ' is') + ' checking the scope', ms: 1900, agent: 'Approvals' },
-        { id: 'record', label: 'Recording the decision', ms: 800, agent: 'Approvals' }
-      ];
-    },
-    complete: function (sys) {
-      var chg = withStatus(sys, ['scoping']);
-      if (!chg || !chg.approvalPending) return;
-      approveScope(sys, chg, Date.now(), null);
-      if (live(sys)) later(sys.id, function () { AIAE.jobs.start(sys.id, 'change.build'); });
-    }
-  });
   AIAE.defineJob('change.build', {
     agent: 'Coding', title: 'Building the next version',
     steps: function (sys) {
@@ -800,34 +772,12 @@
       if (!chg) return;
       var t = Date.now();
       recordResults(sys, chg, t);
+      chg.reviews = chg.reviews || {};
+      chg.reviews.code = 'ready';
       chg.status = 'user-check';
       chg.updatedAt = t;
       var d = defFor(sys, chg.recId) || {};
       (d.userCheck || []).forEach(function (u) { if (!chg.userCheck[u.id]) chg.userCheck[u.id] = 'todo'; });
-    }
-  });
-  AIAE.defineJob('change.usercheck', {
-    agent: 'Approvals', title: 'Quick user check',
-    steps: function (sys) {
-      var chg = withStatus(sys, ['user-check']) || latest(sys);
-      var d = chg ? defFor(sys, chg.recId) : null;
-      var uc = (d && d.userCheck) || [];
-      var testers = approverIds(sys, uc.map(function (u) { return u.tester; }));
-      var out = [{ id: 'send', label: 'Sent to ' + names(testers), ms: 900, agent: 'Approvals' }];
-      uc.forEach(function (u) { out.push({ id: u.id, label: personName(firstId(sys.approvers[u.tester])) + ' is trying: ' + u.text, ms: 1600, agent: 'Approvals' }); });
-      out.push({ id: 'record', label: 'Recording the results', ms: 700, agent: 'Approvals' });
-      return out;
-    },
-    onStep: function (sys, step) {
-      var chg = withStatus(sys, ['user-check']);
-      if (chg && /^UC-/.test(step.id)) chg.userCheck[step.id] = 'passed';
-    },
-    complete: function (sys) {
-      var chg = withStatus(sys, ['user-check']);
-      if (!chg) return;
-      var d = defFor(sys, chg.recId) || {};
-      (d.userCheck || []).forEach(function (u) { chg.userCheck[u.id] = 'passed'; });
-      chg.checkedAt = Date.now();
     }
   });
   AIAE.defineJob('change.release', {
@@ -835,13 +785,14 @@
     steps: function (sys) {
       var chg = withStatus(sys, ['ready']) || latest(sys);
       var d = chg ? defFor(sys, chg.recId) : null;
-      return jobSteps(sys, chg, d && d.release ? d.release.steps : [{ id: 'release', label: 'Releasing', ms: 1500 }], 'Release');
+      var steps = d && d.release ? d.release.steps : [{ id: 'release', label: 'Releasing', ms: 1500 }];
+      return jobSteps(sys, chg, steps.filter(function (s) { return ['send', 'approve'].indexOf(s.id) === -1; }), 'Release');
     },
     complete: function (sys) {
       var chg = withStatus(sys, ['ready']);
       if (!chg) return;
       var t = Date.now();
-      releaseChange(sys, chg, t);
+      if (!releaseChange(sys, chg, t)) return;
       audit(sys, t, firstId(sys.approvers && sys.approvers.deploymentOwner), 'released', 'Version ' + chg.workingVersion + ' released (' + chg.id + '). Version ' + chg.baseVersion + ' is kept for roll-back.');
       if (live(sys) && AIAE.model && AIAE.model.notify) AIAE.model.notify(sys, 'Version ' + chg.workingVersion + ' released. Version ' + chg.baseVersion + ' is kept for roll-back.', 'operations.html?sys=' + encodeURIComponent(sys.id) + '&view=overview');
     }

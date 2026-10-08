@@ -55,10 +55,7 @@
 
   /* ================================================================== S31 running */
   function etaText(j) {
-    var left = 0;
-    (j.steps || []).forEach(function (s, i) { if (i >= j.stepIndex) left += s.ms || 1000; });
-    var secs = Math.max(1, Math.round(left / 1000));
-    return 'about ' + secs + ' s left';
+    return 'Step ' + Math.min((j.stepIndex || 0) + 1, (j.steps || []).length) + ' of ' + (j.steps || []).length;
   }
   function scenarioRows(ctx, mode) {
     var c = C(ctx), s = st(ctx);
@@ -132,7 +129,7 @@
           <div class="p-test-progress__top"><div class="p-test-progress__tags">${versionTag(ctx)}${datasetTag(ctx)}</div></div>
           <div class="p-test-start">
             <span class="p-test-start__icon" aria-hidden="true">${icon('flask', { size: 24 })}</span>
-            <div class="p-test-start__text"><h2>Ready to test ${T.versionLabel(sys).split(' · ')[0]}</h2><p>AIAE runs ${total} scenarios from the approved plan on ${T.leads(sys, c)} ${c.datasetLabel} in the test sandbox. Each scenario is a plain question with a live count. It takes about a minute.</p></div>
+            <div class="p-test-start__text"><h2>Ready to test ${T.versionLabel(sys).split(' · ')[0]}</h2><p>AIAE runs ${total} scenarios from the approved plan on ${T.leads(sys, c)} ${c.datasetLabel} in the isolated test workload. Each scenario is a plain question with a live count and saved evidence.</p></div>
             ${ui().button({ label: stopped ? 'Run the tests again' : 'Start testing', variant: 'primary', size: 'lg', icon: 'play', action: 'test-start' })}
           </div>
         </section>
@@ -156,7 +153,7 @@
     var c = C(ctx), last = T.lastRun(ctx.sys);
     var tiles = [ui().kpiTile({ label: 'Scenarios passed', value: last.passed + '/' + last.total, hint: last.failed.length ? U.plural(last.failed.length, 'scenario') + ' failed' : 'Every scenario passed' }),
       ui().kpiTile({ label: 'Leads tested', value: String(last.leads), hint: 'Sample data only' })];
-    (c.kpis || []).forEach(function (k) { tiles.push(ui().kpiTile({ label: k.label, value: k.value, hint: k.hint })); });
+    (c.kpis || []).slice(0, 1).forEach(function (k) { tiles.push(ui().kpiTile({ label: k.label, value: k.value, hint: k.hint })); });
     return h`<div class="p-test-kpis">${tiles}</div>`;
   }
   function resultsTable(ctx) {
@@ -195,7 +192,7 @@
       ],
       rows: rows
     });
-    return h`<section class="p-test-card" data-tour="results-table" aria-labelledby="p-test-res-h"><header class="p-test-card__head"><h2 id="p-test-res-h">Results by scenario</h2><span class="u-subtle">Expected against observed, on the same sample leads</span></header>${tabs}${table}</section>`;
+    return h`<details class="p-test-card p-test-results-detail" data-tour="results-table"><summary><span id="p-test-res-h">Passing scenarios and evidence</span><span class="u-subtle">${counts.passed} passed</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-results-detail__body">${tabs}${table}</div></details>`;
   }
   function issuesPanel(ctx) {
     var s = st(ctx), c = C(ctx);
@@ -226,7 +223,7 @@
       var act = running(ctx, 'test.evidence') ? { label: 'Writing the evidence report…', variant: 'primary', loading: true } : (evidenceReady(s) ? { label: 'Open the evidence report', variant: 'primary', href: href(ctx, 'evidence'), iconRight: 'arrow-right' } : { label: 'Create evidence report', variant: 'primary', icon: 'file-text', action: 'test-create-evidence' });
       verdict = ui().banner({ tone: accepted ? 'info' : 'success', tour: 'verdict', title: title, body: (s.issue && s.issue.status === 'resolved' ? s.issue.id + ' was fixed and re-tested. ' : '') + 'No opt-in, quiet-hour or follow-up limit breaches. Next: the evidence report for approvers.', actions: [act] });
     }
-    return h`<div class="p-test-stack">${verdict}${kpis(ctx)}${issuesPanel(ctx)}${resultsTable(ctx)}</div>`;
+    return h`<div class="p-test-stack">${verdict}${issuesPanel(ctx)}${kpis(ctx)}${resultsTable(ctx)}</div>`;
   }
 
   /* ================================================================== S33 issue */
@@ -569,7 +566,7 @@
           if (issueOpen(s)) return last.passed + ' of ' + last.total + ' scenarios passed. One issue needs your decision before the evidence report.';
           return last.passed + ' of ' + last.total + ' scenarios passed on ' + last.leads + ' sample leads.';
         },
-        headerActions: function (ctx) { return T.lastRun(ctx.sys) && !running(ctx, 'test.run') ? ui().button({ label: 'Re-run tests', variant: 'secondary', icon: 'refresh', action: 'test-rerun' }) : null; },
+        headerActions: function (ctx) { return !AIAE.preview && T.lastRun(ctx.sys) && !running(ctx, 'test.run') ? ui().button({ label: 'Re-run tests', variant: 'secondary', icon: 'refresh', action: 'test-rerun' }) : null; },
         status: function (ctx) { return T.lastRun(ctx.sys) ? (issueOpen(st(ctx)) ? 'available' : 'done') : 'available'; },
         render: renderResults
       },

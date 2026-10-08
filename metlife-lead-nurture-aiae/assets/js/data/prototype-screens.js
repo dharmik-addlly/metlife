@@ -166,7 +166,7 @@
     totals: { leads: 2480, consented: 1870, nurture: 1720, handed: 188, converted: 61 },
     workflows: [
       { id: 'young', name: 'Young professional', audience: 'Age 22–32, first job or new job', trigger: 'Lead form: "New job" or age under 32', active: true, since: 1, leads: 640, handed: 41, conv: 7.8,
-        steps: flow('Lead form submitted · young professional', [{ title: 'Welcome message', channel: 'WhatsApp', template: 'yp-welcome' }, { wait: '2 days', title: 'Premium calculator', channel: 'Email', template: 'yp-calc' }, { wait: '3 days', title: 'Reminder', channel: 'SMS', template: 'gen-reminder' }]) },
+        steps: flow('Lead form submitted · young professional', [{ title: 'Welcome message', channel: 'WhatsApp', template: 'yp-welcome' }, { wait: '2 days', title: 'Approved external quote link', channel: 'Email', template: 'yp-calc' }, { wait: '3 days', title: 'Reminder', channel: 'SMS', template: 'gen-reminder' }]) },
       { id: 'life', name: 'Life event', audience: 'Marriage, new baby or new home', trigger: 'Survey answer: life event in the last 6 months', active: true, since: 1, leads: 410, handed: 52, conv: 12.4,
         steps: flow('Survey answer · life event', [{ title: 'Congratulations message', channel: 'WhatsApp', template: 'le-congrats' }, { wait: '1 day', title: 'Cover guide', channel: 'Email', template: 'le-guide' }, { wait: '4 days', title: 'Call-back offer', channel: 'WhatsApp', template: 'le-callback' }]) },
       { id: 'senior', name: 'Senior customer', audience: 'Age 55+, retirement and health', trigger: 'Lead form: age 55 or older', active: true, since: 2, leads: 230, handed: 14, conv: 6.1,
@@ -181,23 +181,23 @@
         steps: flow('"Call me back" pressed', [{ title: 'Call-back confirmation', channel: 'SMS', template: 'wc-confirm' }]) }
     ],
     templates: [
-      { id: 'yp-welcome', name: 'Young professional welcome', channel: 'WhatsApp', lang: 'en', status: 'Approved', since: 1, body: 'Hi {name}, a term plan can cost less than your monthly phone bill. See your premium in 1 minute: [link]. Reply STOP to opt out.' },
-      { id: 'yp-calc', name: 'Premium calculator', channel: 'Email', lang: 'en', status: 'Approved', since: 1, body: 'Subject: Your cover in 1 minute\nHi {name}, use our calculator to see a premium that fits your salary: [link]' },
-      { id: 'gen-reminder', name: 'General reminder', channel: 'SMS', lang: 'en', status: 'Approved', since: 1, body: 'PNB MetLife: Hi {name}, still thinking about cover? Reply 1 for a call back. STOP to opt out.' },
-      { id: 'le-congrats', name: 'Life event congratulations', channel: 'WhatsApp', lang: 'en', status: 'Approved', since: 1, body: 'Congratulations, {name}! New responsibilities deserve the right cover. Reply 1 for a call back.' },
-      { id: 'le-guide', name: 'Life event cover guide', channel: 'Email', lang: 'en', status: 'Approved', since: 1, body: 'Subject: A simple guide for your family\nHi {name}, here is how much cover families like yours usually choose: [link]' },
-      { id: 'le-callback', name: 'Call-back offer', channel: 'WhatsApp', lang: 'en', status: 'Approved', since: 1, body: 'Hi {name}, would a 10-minute call with an advisor help? Reply 1 and we will call between 09:00 and 21:00.' },
-      { id: 'ab-quote', name: 'Quote saved reminder', channel: 'WhatsApp', lang: 'en', status: 'Approved', since: 1, body: 'Hi {name}, your quote is saved. Finish it in 2 minutes: [link]. Need help? Reply 1.' },
-      { id: 'ab-help', name: 'Quote help offer', channel: 'Email', lang: 'en', status: 'Approved', since: 1, body: 'Subject: Need help finishing your quote?\nHi {name}, an advisor can finish it with you on a short call: [link]' },
-      { id: 'ff-confirm', name: 'Branch visit received', channel: 'WhatsApp', lang: 'en', status: 'Approved', since: 1, body: 'Hi {name}, we have your request to meet an advisor in {city}. Our team will call to fix a time.' },
-      { id: 'wc-confirm', name: 'Call-back confirmation', channel: 'SMS', lang: 'en', status: 'Approved', since: 1, body: 'PNB MetLife: thanks {name}. An advisor will call you within 30 minutes on this number.' },
-      { id: 'sr-guide', name: 'Retirement guide', channel: 'Email', lang: 'en', status: 'Approved', since: 2, body: 'Subject: Planning a comfortable retirement\nNamaste {name}, here is a short guide to retirement and health cover: [link]' },
-      { id: 'dr-revival', name: 'Revival and re-consent', channel: 'Email', lang: 'en', status: 'Approved', since: 2, body: 'Subject: Do you still want to hear from us?\nHi {name}, tap here to keep getting updates, or we will stop writing: [link]' },
+      { id: 'yp-welcome', name: 'Young professional welcome', channel: 'WhatsApp', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Hi {name}, learn more about term cover here: [approved link]. Reply STOP to opt out.' },
+      { id: 'yp-calc', name: 'External quote link', channel: 'Email', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Subject: Explore your cover options\nHi {name}, use the approved external quote experience: [approved external link]' },
+      { id: 'gen-reminder', name: 'General reminder', channel: 'SMS', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Hi {name}, would you like an approved call-back? Reply 1. STOP to opt out.' },
+      { id: 'le-congrats', name: 'Life event congratulations', channel: 'WhatsApp', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Congratulations, {name}. Reply 1 to request an approved call-back.' },
+      { id: 'le-guide', name: 'Life event cover guide', channel: 'Email', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Subject: A guide for your family\nHi {name}, here is an approved information link: [approved link]' },
+      { id: 'le-callback', name: 'Call-back offer', channel: 'WhatsApp', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Hi {name}, would a call with an advisor help? Reply 1 to request one.' },
+      { id: 'ab-quote', name: 'Quote saved reminder', channel: 'WhatsApp', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Hi {name}, your quote is saved: [approved external link]. Reply 1 for help.' },
+      { id: 'ab-help', name: 'Quote help offer', channel: 'Email', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Subject: Need help with your quote?\nHi {name}, request support here: [approved external link]' },
+      { id: 'ff-confirm', name: 'Branch visit received', channel: 'WhatsApp', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Hi {name}, we received your request to meet an advisor in {city}. Timing follows the approved process.' },
+      { id: 'wc-confirm', name: 'Call-back request received', channel: 'SMS', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: thanks {name}. Your call-back request was received. Timing is confirmed after queue acceptance.' },
+      { id: 'sr-guide', name: 'Retirement guide', channel: 'Email', lang: 'en', status: 'Sample · approval required', since: 2, body: 'Sample only: Subject: Planning for retirement\nNamaste {name}, here is an approved information link: [approved link]' },
+      { id: 'dr-revival', name: 'Revival and re-consent', channel: 'Email', lang: 'en', status: 'Sample · approval required', since: 2, body: 'Sample only: Subject: Do you still want to hear from us?\nHi {name}, confirm your preference here: [approved link]' },
       { id: 'dr-last', name: 'Revival last reminder', channel: 'WhatsApp', lang: 'en', status: 'Pending approval', since: 2, body: 'Hi {name}, this is our last message unless you reply. Reply 1 to stay in touch.' },
-      { id: 'yp-welcome-hi', name: 'Young professional welcome', channel: 'WhatsApp', lang: 'hi', status: 'Approved', since: 3, body: 'नमस्ते {name}, टर्म प्लान आपके मासिक फ़ोन बिल से भी कम में मिल सकता है। 1 मिनट में प्रीमियम देखें: [link]। बाहर निकलने के लिए STOP लिखें।' },
-      { id: 'le-congrats-hi', name: 'Life event congratulations', channel: 'WhatsApp', lang: 'hi', status: 'Approved', since: 3, body: 'बधाई हो, {name}! नई ज़िम्मेदारियों के लिए सही कवर ज़रूरी है। कॉल बैक के लिए 1 लिखें।' },
-      { id: 'ab-quote-hi', name: 'Quote saved reminder', channel: 'WhatsApp', lang: 'hi', status: 'Approved', since: 3, body: 'नमस्ते {name}, आपका कोटेशन सेव है। 2 मिनट में पूरा करें: [link]। मदद चाहिए? 1 लिखें।' },
-      { id: 'ff-confirm-hi', name: 'Branch visit received', channel: 'WhatsApp', lang: 'hi', status: 'Approved', since: 3, body: 'नमस्ते {name}, {city} में सलाहकार से मिलने का आपका अनुरोध मिल गया है। समय तय करने के लिए हमारी टीम कॉल करेगी।' },
+      { id: 'yp-welcome-hi', name: 'Young professional welcome', channel: 'WhatsApp', lang: 'hi', status: 'Sample · approval required', since: 3, body: 'नमस्ते {name}, स्वीकृत जानकारी यहाँ देखें: [approved external link]। बाहर निकलने के लिए STOP लिखें।' },
+      { id: 'le-congrats-hi', name: 'Life event congratulations', channel: 'WhatsApp', lang: 'hi', status: 'Sample · approval required', since: 3, body: 'नमूना: बधाई हो, {name}! कॉल बैक का अनुरोध करने के लिए 1 लिखें।' },
+      { id: 'ab-quote-hi', name: 'Quote saved reminder', channel: 'WhatsApp', lang: 'hi', status: 'Sample · approval required', since: 3, body: 'नमूना: नमस्ते {name}, आपका कोटेशन सेव है: [approved external link]। मदद के लिए 1 लिखें।' },
+      { id: 'ff-confirm-hi', name: 'Branch visit received', channel: 'WhatsApp', lang: 'hi', status: 'Sample · approval required', since: 3, body: 'नमूना: नमस्ते {name}, {city} में मिलने का अनुरोध मिला है। समय स्वीकृत प्रक्रिया के अनुसार तय होगा।' },
       { id: 'gen-reminder-hi', name: 'General reminder', channel: 'SMS', lang: 'hi', status: 'Pending approval', since: 3, body: 'पीएनबी मेटलाइफ़: नमस्ते {name}, कवर के बारे में सोच रहे हैं? कॉल बैक के लिए 1 लिखें। बाहर निकलने के लिए STOP।' }
     ],
     leads: [
@@ -262,11 +262,11 @@
         steps: flow('No opens for 90 days', [{ title: 'Revival email', channel: 'Email', template: 'jp-news' }], 'Hand off to advisor') }
     ],
     templates: [
-      { id: 'jp-welcome', name: 'Welcome email', channel: 'Email', lang: 'ja', status: 'Approved', since: 1, body: '件名：ご登録ありがとうございます\n{name} 様、メットライフ生命のニュースレターにご登録いただきありがとうございます。' },
-      { id: 'jp-news', name: 'Monthly newsletter', channel: 'Email', lang: 'ja', status: 'Approved', since: 1, body: '件名：今月のお金と保険のヒント\n{name} 様、今月の特集はこちらです：[link]' },
-      { id: 'jp-life', name: 'Life event guide', channel: 'Email', lang: 'ja', status: 'Approved', since: 1, body: '件名：新しい生活のための保障ガイド\n{name} 様、ご家族に合った保障の選び方をまとめました：[link]' },
+      { id: 'jp-welcome', name: 'Welcome email', channel: 'Email', lang: 'ja', status: 'Sample · approval required', since: 1, body: '件名：ご登録ありがとうございます\n{name} 様、これは承認前のサンプル文面です。' },
+      { id: 'jp-news', name: 'Monthly newsletter', channel: 'Email', lang: 'ja', status: 'Sample · approval required', since: 1, body: '件名：今月のお金と保険のヒント\n{name} 様、承認済みリンクはこちらです：[approved link]' },
+      { id: 'jp-life', name: 'Life event guide', channel: 'Email', lang: 'ja', status: 'Sample · approval required', since: 1, body: '件名：新しい生活のための保障ガイド\n{name} 様、承認済み情報はこちらです：[approved link]' },
       { id: 'jp-consult', name: 'Consultation offer', channel: 'Email', lang: 'ja', status: 'Pending approval', since: 1, body: '件名：無料相談のご案内\n{name} 様、担当者が保障の見直しをお手伝いします：[link]' },
-      { id: 'jp-welcome-en', name: 'Welcome email', channel: 'Email', lang: 'en', status: 'Approved', since: 1, body: 'Subject: Thank you for signing up\nDear {name}, thank you for joining the MetLife newsletter.' }
+      { id: 'jp-welcome-en', name: 'Welcome email', channel: 'Email', lang: 'en', status: 'Sample · approval required', since: 1, body: 'Sample only: Subject: Thank you for signing up\nDear {name}, this wording requires approval before use.' }
     ],
     leads: [
       { id: 'Q-26014', name: '佐藤 結衣', city: 'Tokyo', age: 33, wf: 'life', stage: 'Ready for sales', channel: 'Email', lang: 'Japanese', score: 84, callback: true, consent: { Email: true }, dnd: false,

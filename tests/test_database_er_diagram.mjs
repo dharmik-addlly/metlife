@@ -14,9 +14,9 @@ function loadSchema() {
 
 function loadEr() {
   const html = fs.readFileSync(new URL('../04_aiae_database_er_diagram.html', import.meta.url), 'utf8');
-  const start = html.indexOf('const erModel =');
+  const start = html.indexOf('const F =');
   const end = html.indexOf('const entityById =');
-  assert(start >= 0 && end > start, 'erModel is embedded before its lookup map');
+  assert(start >= 0 && end > start, 'schemaModel and erModel are embedded before the lookup map');
   const sandbox = {};
   vm.runInNewContext(`${html.slice(start, end)};globalThis.model=erModel;`, sandbox);
   return { html, model: structuredClone(sandbox.model) };
@@ -38,8 +38,8 @@ test('ER entities and relationship fields resolve against the schema', () => {
   const { model: er } = loadEr();
   const schemaNames = new Set(schema.tables.map(table => table.name));
   const tableByName = new Map(schema.tables.map(table => [table.name, table]));
-  assert.equal(er.entities.length, 57);
-  assert.equal(new Set(er.entities.map(entity => entity.id)).size, 57);
+  assert.equal(er.entities.length, 34);
+  assert.equal(new Set(er.entities.map(entity => entity.id)).size, 34);
   for (const entity of er.entities) assert(schemaNames.has(entity.id), `${entity.id} exists in schema`);
   for (const edge of er.relationships) {
     assert(schemaNames.has(edge.from), `${edge.from} endpoint exists`);
@@ -63,21 +63,24 @@ test('ER covers authentication, ownership, evidence, lifecycle, and operations',
   const { model: er } = loadEr();
   const has = (from, to, fromField = '') => er.relationships.some(edge => edge.from === from && edge.to === to && (!fromField || edge.fromField === fromField));
   for (const relationship of [
-    ['passwords', 'users', 'user_id'],
-    ['sso_links', 'users', 'user_id'],
+    ['user_auth', 'users', 'user_id'],
     ['projects', 'regions', 'region_id'],
     ['project_members', 'projects', 'project_id'],
-    ['file_versions', 'files', 'file_id'],
-    ['requirement_versions', 'project_versions', 'project_version_id'],
-    ['decisions', 'approvals', 'approval_id'],
+    ['artifacts', 'projects', 'project_id'],
+    ['requirements', 'project_versions', 'project_version_id'],
+    ['approvals', 'users', 'reviewer_user_id'],
     ['releases', 'project_versions', 'project_version_id'],
     ['releases', 'releases', 'rollback_release_id'],
-    ['monitor_contracts', 'monitor_connections', 'connection_id'],
+    ['monitor_configs', 'releases', 'release_id'],
     ['observations', 'metrics', 'metric_id'],
-    ['improvements', 'findings', 'finding_id'],
-    ['audits', 'policies', 'policy_id']
+    ['issues', 'observations', 'observation_id'],
+    ['audits', 'policies', 'policy_id'],
+    ['workflow_runs', 'checkpoints', 'thread_id'],
+    ['checkpoint_blobs', 'checkpoints', 'thread_id'],
+    ['checkpoint_writes', 'checkpoints', 'thread_id']
   ]) assert(has(...relationship), `Missing ${relationship.join(' -> ')}`);
   assert(er.relationships.some(edge => edge.label === 'evidence'), 'evidence lineage is represented');
+  assert.equal(er.entities.some(entity => ['events', 'guardrail_checks', 'store', 'store_migrations', 'store_vectors', 'vector_migrations'].includes(entity.id)), false);
 });
 
 test('application records remain outside the AIAE entity catalogue', () => {

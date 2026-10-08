@@ -13,22 +13,23 @@
   function base(stage) { return (AIAE.registry.content['in-common'] || {})[stage] || {}; }
 
   /* ================================================================ workflow catalogue (systems.html, wizard, explorer) */
+  /* Discovery candidates only. Segments, systems, service targets and release scope remain proposals until approved. */
   var WORKFLOWS = [
-    { id: 'wf-yp', label: 'Young professional', icon: 'user', who: 'Leads aged 22-35 who asked about term cover', what: 'Short explainers on term life, a premium calculator nudge and a survey reminder.', channels: 'Email · WhatsApp', version: 1 },
+    { id: 'wf-yp', label: 'Young professional', icon: 'user', who: 'Proposed: leads aged 22-35 who asked about term cover; confirm in discovery', what: 'Proposed short explainers, an approved external quote link and a survey reminder.', channels: 'Email · WhatsApp', version: 1 },
     { id: 'wf-le', label: 'Life event', icon: 'sparkles', who: 'Leads who reported marriage, a new child or a new job', what: 'Messages matched to the life event, sent in English or Hindi.', channels: 'Email · WhatsApp · SMS', version: 1 },
     { id: 'wf-senior', label: 'Senior customer', icon: 'users', who: 'Leads aged 55 and over', what: 'Slower cadence (5 days between messages), larger text and Hindi by default when chosen.', channels: 'Email · SMS', version: 2 },
     { id: 'wf-dormant', label: 'Dormant revival', icon: 'refresh', who: 'Leads with no activity for 180 days', what: 'Consent is rechecked first; at most one revival message a month, twice.', channels: 'Email · WhatsApp', version: 2 },
     { id: 'wf-active', label: 'Active buyer', icon: 'target', who: 'Leads who started a quote or premium calculation', what: 'A reminder to finish the quote and a fast route to sales at priority 80.', channels: 'Email · WhatsApp', version: 1 },
     { id: 'wf-f2f', label: 'Face-to-face consultation', icon: 'calendar', who: 'Leads who asked to meet an advisor at a branch', what: 'Branch appointment confirmation and a handoff to the call centre to fix the slot.', channels: 'SMS · WhatsApp', version: 1 },
-    { id: 'wf-w2c', label: 'Web-to-call', icon: 'phone', who: 'Leads who pressed "Call me back" on the website', what: 'Call-back within 30 minutes inside 09:00-21:00 IST; otherwise first slot next morning.', channels: 'SMS · WhatsApp', version: 1 }
+    { id: 'wf-w2c', label: 'Web-to-call', icon: 'phone', who: 'Leads who pressed "Call me back" on the website', what: 'Proposed 30-minute operating target inside the approved contact window; confirm capacity and next-slot handling in discovery.', channels: 'SMS · WhatsApp', version: 1 }
   ];
   AIAE.defineContent(REF, 'workflows', {
     title: 'Workflows you can include in your system',
-    intro: 'Your India Lead Nurturing System is one system. Each workflow below is a journey inside it. Pick the ones you need now; adding more later creates a new version.',
+    intro: 'Your India Lead Nurturing System is one system. These seven workflow candidates came from the supplied artifacts. Confirm scope, segments, channels and release sequencing during discovery.',
     list: WORKFLOWS,
     versions: [
-      { v: 1, label: 'Version 1', workflows: ['wf-yp', 'wf-le', 'wf-active', 'wf-f2f', 'wf-w2c'], note: 'First release: capture, consent, five workflows, sales and call-centre handoff.' },
-      { v: 2, label: 'Version 2 (planned)', workflows: ['wf-senior', 'wf-dormant'], note: 'Adds senior customer and dormant revival once Hindi SMS templates are approved.' }
+      { v: 1, label: 'Proposed Version 1', workflows: ['wf-yp', 'wf-le', 'wf-active', 'wf-f2f', 'wf-w2c'], note: 'Candidate first release; confirm integrations, templates and capacity in discovery.' },
+      { v: 2, label: 'Proposed later version', workflows: ['wf-senior', 'wf-dormant'], note: 'Candidate later scope after template and Compliance decisions.' }
     ]
   });
 
@@ -39,9 +40,9 @@
       sections: [
         { id: 's1', title: '1. Purpose', body: 'Build one lead nurturing system for PNB MetLife India digital leads. It should move more qualified leads to sales, faster, within the contact rules. Pilot in the India AIAE instance; all times in IST.' },
         { id: 's2', title: '2. Workflows in scope', body: 'The system holds seven workflows: young professional, life event, senior customer, dormant revival, active buyer, face-to-face consultation and web-to-call. Version 1 should cover the workflows with approved templates; the rest follow in later versions.' },
-        { id: 's3', title: '3. Lead sources', body: 'Leads arrive from the website term-plan and health landing pages, Google and Meta campaign forms, and the "Call me back" form. Earlier campaign leads are available as a lead history extract for dormant revival.' },
-        { id: 's4', title: '4. Handoff', body: 'Leads at a priority score of 80 go to the Salesforce sales queue. Web-to-call and face-to-face requests go straight to the call-centre queue, whatever the score.' },
-        { id: 's5', title: '5. Success measures', body: 'Survey completion, time from lead to first sales contact, call-backs completed within 30 minutes, and unsubscribe rate per channel.' }
+        { id: 's3', title: '3. Candidate lead sources', body: 'The brief proposes website landing pages, Google and Meta campaign forms, and the "Call me back" form. Confirm systems, owners and access in discovery.' },
+        { id: 's4', title: '4. Proposed handoff', body: 'The brief proposes a score threshold and Salesforce/call-centre destinations. Confirm queue names, ownership, fields and service targets in discovery.' },
+        { id: 's5', title: '5. Candidate success measures', body: 'Survey completion, time from lead to first sales contact, performance against the proposed 30-minute call-back target, and unsubscribe rate per channel. Baselines and targets require discovery approval.' }
       ]
     },
     {
@@ -49,7 +50,7 @@
       sections: [
         { id: 's1', title: 'Segments', body: 'Young professional: age 22-35 and product_interest term. Life event: survey_life_event is marriage, new child or new job. Senior customer: age 55 and over. Active buyer: quote started in the last 7 days.' },
         { id: 's2', title: 'Cadence', body: 'At most 3 follow-ups per workflow, at least 2 days apart. Senior customer: at least 5 days apart. The survey reminder goes only to leads with an incomplete survey.' },
-        { id: 's3', title: 'Web-to-call', body: 'Call-back requests are called back within 30 minutes during 09:00-21:00 IST. Requests outside the window get an SMS confirming the first slot the next morning.' },
+        { id: 's3', title: 'Web-to-call', body: 'The artifact proposes a 30-minute daytime call-back target. Queue capacity, approved contact hours and next-slot messaging must be confirmed in discovery.' },
         { id: 's4', title: 'Dormant revival', body: 'Leads with no activity for 180 days are dormant. Recheck consent before any revival message; at most one revival message a month, and stop after two.' }
       ]
     },
@@ -81,7 +82,7 @@
         { id: 's1', title: 'Attendees', body: 'Priya Sharma (Digital Marketing), Arjun Mehta (Customer Data), Kavya Reddy (Campaigns), Sanjay Kulkarni (Compliance). Mumbai, 18 Sep 2026.' },
         { id: 's2', title: 'WhatsApp timing', body: 'Kavya: customers complain about late messages; no WhatsApp after 20:00.' },
         { id: 's3', title: 'Duplicates', body: 'The same person often submits the term form and the call-back form with different emails. phone_e164 is the better match key.' },
-        { id: 's4', title: 'Versions', body: 'Agreed to start with five workflows and add senior customer and dormant revival as version 2.' }
+        { id: 's4', title: 'Version proposal', body: 'Workshop proposal: start with five workflows and consider senior customer and dormant revival later. Final scope requires approval.' }
       ]
     },
     {
@@ -129,7 +130,7 @@
         { id: 'other', label: 'Other destination', destination: 'Other sales destination (confirm in discovery)' }
       ],
       goals: ['More qualified leads reach sales, faster, within the contact rules', 'Higher survey completion', 'Faster call-backs', 'Re-engage dormant leads'],
-      kpis: ['Survey completion', 'Time to sales', 'Call-back within 30 minutes', 'Unsubscribe rate'],
+      kpis: ['Survey completion', 'Time to sales', 'Performance against proposed call-back target', 'Unsubscribe rate'],
       flowLabels: { capture: 'Web / campaign lead capture', consent: 'Consent + do-not-contact check', routing: 'Workflow routing', nurture: 'Email, SMS, WhatsApp nurture', priority: 'Priority score', handoff: 'Sales / call-centre handoff' }
     },
 
@@ -141,20 +142,20 @@
       { docId: 'doc-inl-templates', itemId: 'templates', facts: 4, steps: 'Reading 38 templates in 2 languages' },
       { docId: 'doc-inl-workshop', itemId: 'notes', facts: 4, steps: 'Reading 4 pages' }
     ],
-    lead: 'This is one lead nurturing system for PNB MetLife India with seven workflows inside it. It contacts leads only on channels they consented to (Email through Adobe Campaign, SMS, WhatsApp template messages), in English or Hindi, and hands ready leads to sales or the call centre.',
+    lead: 'The documents propose a lead nurturing system that moves consented leads from capture to sales or the call centre. Workflow scope and contact rules need confirmation.',
     topics: [
       { id: 'goal', title: 'Goal & measures', icon: 'target', facts: [
         { id: 'f-goal', text: 'Goal: more qualified leads reach sales, faster, within the contact rules.', cite: cite('doc-inl-brd', 's1', 'move more qualified leads to sales, faster, within the contact rules') },
-        { id: 'f-measures', text: 'Measures: survey completion, time to first sales contact, call-backs within 30 minutes, unsubscribe rate.', cite: cite('doc-inl-brd', 's5', 'call-backs completed within 30 minutes') }
+        { id: 'f-measures', text: 'Proposed measures: survey completion, time to first sales contact, performance against the call-back target and unsubscribe rate; confirm baselines in discovery.', cite: cite('doc-inl-brd', 's5', 'candidate success measures') }
       ] },
       { id: 'journeys', title: 'Workflows', icon: 'route', facts: [
-        { id: 'f-seven', text: '7 workflows in one system, from young professional to web-to-call.', cite: cite('doc-inl-brd', 's2', 'The system holds seven workflows') },
-        { id: 'f-v1', text: 'Version 1 covers five workflows; senior customer and dormant revival follow as version 2.', cite: cite('doc-inl-workshop', 's4', 'add senior customer and dormant revival as version 2') },
+        { id: 'f-seven', text: 'Seven candidate workflows are listed in the brief; they are not all confirmed for the first release.', cite: cite('doc-inl-brd', 's2', 'The system holds seven workflows') },
+        { id: 'f-v1', text: 'Proposed Version 1: young professional, life event, active buyer, branch consultation and web-to-call. Senior customer and dormant revival are later candidates.', cite: cite('doc-inl-workshop', 's4', 'version proposal') },
         { id: 'f-segments', text: 'Segments use age, product interest, life event and quote activity.', cite: cite('doc-inl-workflows', 's1', 'Young professional: age 22-35') },
         { id: 'f-dormant', text: 'Dormant after 180 days; consent rechecked before any revival message.', cite: cite('doc-inl-workflows', 's4', 'Recheck consent before any revival message') }
       ] },
       { id: 'data', title: 'Data sources', icon: 'database', facts: [
-        { id: 'f-sources', text: 'Leads come from landing pages, Google and Meta campaign forms and the "Call me back" form.', cite: cite('doc-inl-brd', 's3', 'Google and Meta campaign forms') },
+        { id: 'f-sources', text: 'Candidate sources are landing pages, Google and Meta campaign forms and the "Call me back" form; connections require discovery confirmation.', cite: cite('doc-inl-brd', 's3', 'candidate lead sources') },
         { id: 'f-flag', text: 'The web form has one consent_active flag; per-channel consent lives in the consent store.', cite: cite('doc-inl-fields', 's2', 'consent_active is a single flag on the web form'), gap: true },
         { id: 'f-match', text: 'phone_e164 is the better match key than email.', cite: cite('doc-inl-workshop', 's3', 'phone_e164 is the better match key') }
       ] },
@@ -166,11 +167,11 @@
         { id: 'f-perchannel', text: 'Consent is checked per channel before every message.', cite: cite('doc-inl-consent', 's1', 'Consent is recorded per channel') },
         { id: 'f-dnd', text: 'Every number is checked against the DND list before each message.', cite: cite('doc-inl-consent', 's2', 'checked against the do-not-contact (DND) list') },
         { id: 'f-window', text: 'Contact window 09:00-21:00 IST (proposed).', cite: cite('doc-inl-consent', 's3', 'between 09:00 and 21:00 IST'), conflict: true },
-        { id: 'f-cadence', text: 'At most 3 follow-ups per workflow, at least 2 days apart (5 for seniors).', cite: cite('doc-inl-workflows', 's2', 'At most 3 follow-ups per workflow') }
+        { id: 'f-cadence', text: 'At most 3 follow-ups per workflow, at least 2 days apart. The proposed senior workflow uses a 5-day interval.', cite: cite('doc-inl-workflows', 's2', 'At most 3 follow-ups per workflow') }
       ] },
       { id: 'handoff', title: 'Handoff', icon: 'hand-off', facts: [
-        { id: 'f-handoff80', text: 'Priority score 80 hands off to the Salesforce sales queue.', cite: cite('doc-inl-brd', 's4', 'priority score of 80 go to the Salesforce sales queue') },
-        { id: 'f-callback', text: 'Web-to-call is called back within 30 minutes inside the contact window.', cite: cite('doc-inl-workflows', 's3', 'called back within 30 minutes') }
+        { id: 'f-handoff80', text: 'The brief proposes score 80 and a Salesforce sales queue; confirm the threshold and destination in discovery.', cite: cite('doc-inl-brd', 's4', 'proposed handoff') },
+        { id: 'f-callback', text: 'Web-to-call has a proposed 30-minute daytime target; confirm queue capacity and service ownership in discovery.', cite: cite('doc-inl-workflows', 's3', '30-minute daytime call-back target') }
       ] },
       { id: 'tests', title: 'Tests', icon: 'flask', facts: [
         { id: 'f-tests', text: 'No existing test cases; AIAE proposes them from the requirements.', cite: { label: 'Not in your documents', kind: 'assumption' } }
@@ -196,7 +197,7 @@
     questions: [
       q('q1', 'Goal & measures', 'I read your 6 files. I understand the goal as: one system that moves more qualified leads to sales, faster, within the contact rules, using seven workflows. Is that right, and which result matters most?',
         'Every requirement and test traces back to this goal.', true,
-        [op('time', 'Yes, time to first sales contact', 'Time to first sales contact'), op('survey', 'Yes, survey completion', 'Survey completion'), op('callback', 'Yes, call-backs within 30 minutes', 'Call-backs within 30 minutes')],
+        [op('time', 'Yes, time to first sales contact', 'Time to first sales contact'), op('survey', 'Yes, survey completion', 'Survey completion'), op('callback', 'Yes, performance against the proposed call-back target', 'Proposed call-back target')],
         { type: 'choice', panel: 'goal', answer: 'time', reply: 'Got it. The goal is confirmed and measured by time to first sales contact.', cites: [cite('doc-inl-brd', 's1')] }),
       q('q2', 'Consent & contact rules', 'Your contact rules allow messages 09:00-21:00 IST, but the workshop notes say "no WhatsApp after 20:00". Which applies to WhatsApp?',
         'The contact window becomes a safety rule and a test. Late messages are a complaint and compliance risk.', true,
@@ -206,7 +207,7 @@
       q('q3', 'Workflows', 'Your system can hold seven workflows. Which should Version 1 include? The others stay ready for a later version.',
         'Sets the scope of Version 1. Each workflow you add later creates a new version.', true,
         [op('yp', 'Young professional'), op('le', 'Life event'), op('active', 'Active buyer'), op('f2f', 'Face-to-face consultation'), op('w2c', 'Web-to-call'), op('senior', 'Senior customer'), op('dormant', 'Dormant revival')],
-        { type: 'multi', panel: 'journeys', answer: 'yp|le|active|f2f|w2c', reply: 'Got it. Version 1 includes five workflows. Senior customer and dormant revival are planned for Version 2.', cites: [cite('doc-inl-workshop', 's4')] }),
+        { type: 'multi', panel: 'journeys', answer: 'yp|le|active|f2f|w2c', reply: 'Got it. The draft scope proposes five workflows. Senior customer and dormant revival remain later candidates until approved.', cites: [cite('doc-inl-workshop', 's4')] }),
       q('q4', 'Consent & contact rules', 'The web form has one consent_active flag, but your rules need consent per channel. Where should per-channel consent come from?',
         'No message on a channel without consent for that channel.', true,
         [op('store', 'The consent store, per channel (recommended)', 'Consent store, per channel'), op('form', 'The form flag for every channel', 'Form flag for all channels'), op('ask', 'Not sure, log it', 'Open question')],
@@ -219,8 +220,8 @@
         'Follow-up limits stay fixed even when monitoring suggests changes.', true,
         [op('3x2', '3 follow-ups, 2 days apart (5 for seniors)', '3 follow-ups, 2 days apart (5 for seniors)'), op('2x3', '2 follow-ups, 3 days apart', '2 follow-ups, 3 days apart')],
         { type: 'choice', panel: 'followups', answer: '3x2', reply: 'Got it. At most 3 follow-ups per workflow, 2 days apart, and 5 days apart for senior customers.', cites: [cite('doc-inl-workflows', 's2')] }),
-      q('q7', 'Workflows', 'Web-to-call requests are called back within 30 minutes inside the contact window. What happens to a request at 22:40 IST?',
-        'Decides the call-back promise customers see on the website.', true,
+      q('q7', 'Workflows', 'The source proposes a 30-minute daytime call-back target. What should happen to a request at 22:40 IST, subject to confirmed queue capacity and contact policy?',
+        'Records a discovery proposal; it does not create a customer promise.', true,
         [op('sms', 'SMS confirming the first slot next morning (09:30 IST)', 'SMS + first slot next morning'), op('queue', 'Queue silently for the morning', 'Queued for the morning')],
         { type: 'choice', panel: 'callback', answer: 'sms', reply: 'Got it. Late requests get an SMS confirming the 09:30 IST slot the next morning.', cites: [cite('doc-inl-workflows', 's3')] }),
       q('q8', 'Handoff', 'Leads at priority score 80 go to the Salesforce sales queue, and web-to-call and branch requests go straight to the call centre. Keep both?',
@@ -241,7 +242,7 @@
         { type: 'choice', panel: 'dormant', answer: 'keep', reply: 'Got it. Dormant revival: consent recheck, one message a month, stop after two.', cites: [cite('doc-inl-workflows', 's4')] }),
       q('q12', 'Success measures', 'Which measures should the pilot report?',
         'Monitoring compares results with a baseline.', false,
-        [op('time', 'Time to first sales contact'), op('callback', 'Call-backs within 30 minutes'), op('survey', 'Survey completion'), op('unsub', 'Unsubscribe rate per channel')],
+        [op('time', 'Time to first sales contact'), op('callback', 'Performance against proposed call-back target'), op('survey', 'Survey completion'), op('unsub', 'Unsubscribe rate per channel')],
         { type: 'multi', panel: 'measures', answer: 'time|callback|unsub', reply: 'Got it. I will report those measures against the pilot baseline.' })
     ],
     panel: [
@@ -251,7 +252,7 @@
         { id: 'goal', label: 'Goal measured by', value: null, q: 'q1' }
       ] },
       { id: 'journeys', title: 'Workflows', items: [
-        { id: 'journeys', label: 'Version 1 includes', value: null, q: 'q3' },
+        { id: 'journeys', label: 'Proposed Version 1', value: null, q: 'q3' },
         { id: 'callback', label: 'Late web-to-call', value: null, q: 'q7' },
         { id: 'dormant', label: 'Dormant revival', value: null, q: 'q11' }
       ] },
@@ -276,7 +277,7 @@
       { id: 'art-context-summary', kind: 'context-summary', title: 'Context summary', icon: 'file-text', approverRole: 'dataOwner',
         purpose: 'What AIAE understood, with a source for every fact and how the conflict was settled.', builtFrom: ['6 files', '12 answers'],
         sections: [
-          { title: 'Summary', paras: ['One lead nurturing system for PNB MetLife India. Version 1 runs five workflows (young professional, life event, active buyer, face-to-face consultation, web-to-call) on Email, SMS and WhatsApp template messages in English or Hindi, and hands ready leads to sales or the call centre. Pilot on sample data, times in IST.'] },
+          { title: 'Summary', paras: ['One proposed lead nurturing pilot for PNB MetLife India. The draft first version contains five workflow candidates. Channels, templates, source connections and handoff destinations remain subject to discovery and named approvals. Sample data only; times in IST.'] },
           { title: 'Key facts', bullets: ['Consent per channel from the consent store; DND checked before every message.', 'Contact window 09:00-21:00 IST; WhatsApp until 20:00 IST (proposed, confirm with Compliance).', 'At most 3 follow-ups per workflow, 2 days apart (5 for seniors).', 'Priority score 80 to the Salesforce sales queue; call-back and branch requests straight to the call centre.'], cites: ['doc-inl-consent', 'doc-inl-workflows'] },
           { title: 'Conflict settled', table: { columns: ['Topic', 'Sources', 'Decision'], rows: [['WhatsApp timing', 'Contact rules 21:00 · Workshop notes 20:00', 'WhatsApp 09:00-20:00 IST, others 09:00-21:00 (proposed)']] } }
         ] },
@@ -291,18 +292,8 @@
           nurture: 'At most 3 follow-ups, 2 days apart; 09:00-21:00 IST, WhatsApp until 20:00 (proposed); English or Hindi.',
           priority: 'Rule-based score from replies, clicks and quote activity.', handoff: 'Score 80+ to Salesforce sales; call-back and branch requests to the call centre.' } }] },
       { id: 'art-requirements-draft', kind: 'requirements-draft', title: 'Requirements draft', icon: 'list-check', approverRole: 'businessOwner',
-        purpose: 'REQ-01 to REQ-10, each with a check that proves it works.', builtFrom: ['All inputs'],
-        sections: [{ title: 'Requirements', table: { columns: ['ID', 'Requirement', 'Check'], rows: [
-          ['REQ-01', 'Capture and de-duplicate leads (phone_e164 or email)', 'Two forms from one phone number make one lead.'],
-          ['REQ-02', 'Respect per-channel consent, opt-out and do-not-contact', 'No message without consent for that channel or to a DND number.'],
-          ['REQ-03', 'Route each lead to one workflow', 'Each sample lead lands in exactly one workflow.'],
-          ['REQ-04', 'Contact window 09:00-21:00 IST (proposed) and at most 3 follow-ups', 'A message due at 22:00 IST waits until 09:00 IST.'],
-          ['REQ-05', 'Priority handoff to sales at a score of 80', 'A lead at 80+ reaches the sales queue within 5 minutes.'],
-          ['REQ-06', 'Messages in the preferred language (English or Hindi)', 'A Hindi-preferring lead gets Hindi templates.'],
-          ['REQ-07', 'Web-to-call: call back within 30 minutes', 'A request at 11:00 IST reaches the call centre at once.'],
-          ['REQ-08', 'Face-to-face: confirm the branch appointment', 'A branch request gets a confirmation and a call-centre task.'],
-          ['REQ-09', 'Active buyer: remind to finish the quote', 'One reminder 1 day after an unfinished quote.'],
-          ['REQ-10', 'Record every decision with its rule and version', 'Every send, hold and handoff names its rule.']] } }] },
+        purpose: 'Draft rules and expected test outcomes.', builtFrom: ['All inputs'],
+        sections: [{ title: 'Requirements', table: { columns: ['ID', 'Requirement', 'Expected result'], rows: [] } }] },
       { id: 'art-mapping-draft', kind: 'mapping-draft', title: 'Data mapping draft', icon: 'arrow-right-left', approverRole: 'dataOwner',
         purpose: 'Source fields, gaps and what needs a decision before mapping.', builtFrom: ['Lead intake fields', 'Answers 4 and 9'],
         sections: [
@@ -322,19 +313,30 @@
   var IN_REQ = base('requirements').items || [];
   function rq(id, title, flowStage, statement, acceptance, cites, rewrite) { return { id: id, title: title, flowStage: flowStage, statement: statement, acceptance: acceptance, cites: cites, rewrite: rewrite, workflow: true }; }
   function rcite(docId, label, quote) { return { docId: docId, label: label, quote: quote || null }; }
+  function currentRequirementSource(c) {
+    var ids = { 'doc-in-schema': 'doc-inl-fields', 'doc-in-consent': 'doc-inl-consent', 'doc-in-brd': 'doc-inl-brd', 'doc-in-journeys': 'doc-inl-workflows' };
+    return ids[c.docId] ? Object.assign({}, c, { docId: ids[c.docId] }) : c;
+  }
   var HERO_REQ = clone(IN_REQ).map(function (r) {
     if (r.id === 'REQ-03') { r.title = 'Route each lead to one workflow'; r.statement = 'Route each lead into one of the Version 1 workflows (young professional, life event, active buyer, face-to-face consultation, web-to-call) using age, product interest, life event, quote activity and requests.'; r.acceptance = 'Each sample lead lands in exactly one workflow that fits its data.'; r.flowStage = 'segment'; }
-    r.cites = (r.cites || []).map(function (c) { return c.docId === 'doc-in-schema' ? rcite('doc-inl-fields', 'Lead intake fields') : c.docId === 'doc-in-consent' ? rcite('doc-inl-consent', c.label) : c.docId === 'doc-in-brd' ? rcite('doc-inl-brd', 'Lead nurturing BRD') : c.docId === 'doc-in-journeys' ? rcite('doc-inl-workflows', 'Workflows sheet') : c; });
+    var titles = { 'REQ-01': 'Capture leads without duplicates', 'REQ-02': 'Check consent before every message', 'REQ-04': 'Respect contact times and follow-up limits', 'REQ-05': 'Send qualified leads to sales', 'REQ-06': 'Use approved messages in the preferred language' };
+    if (titles[r.id]) r.title = titles[r.id];
+    if (r.id === 'REQ-06') {
+      r.statement = 'Use an approved template in the selected language (English or Hindi). Hold the message if that template is unavailable; never send placeholder wording.';
+      r.acceptance = 'A Hindi-preferring lead receives an approved Hindi template. If it is missing or unapproved, the message is held and the reason is recorded.';
+      r.rewrite = { statement: r.statement, acceptance: r.acceptance };
+    }
+    r.cites = (r.cites || []).map(currentRequirementSource);
     return r;
   }).concat([
-    rq('REQ-07', 'Web-to-call: call back within 30 minutes', 'handoff',
-      'Send every "Call me back" request to the call-centre queue at once. Inside 09:00-21:00 IST the call-back happens within 30 minutes; outside it, an SMS confirms the 09:30 IST slot the next morning.',
-      'A request at 11:00 IST reaches the call-centre queue within 1 minute; a request at 22:40 IST gets the SMS and a 09:30 IST slot.',
-      [rcite('doc-inl-workflows', 'Workflows sheet · Web-to-call', 'called back within 30 minutes')],
-      { statement: 'Put every call-back request in the call-centre queue straight away. Call back within 30 minutes inside the contact window; outside it, confirm the next-morning slot by SMS.', acceptance: 'Daytime requests reach the queue in a minute; late requests get the SMS and a 09:30 IST slot.' }),
-    rq('REQ-08', 'Face-to-face: confirm the branch appointment', 'handoff',
-      'When a lead asks to meet an advisor, confirm the request by SMS or WhatsApp template and create a call-centre task to fix the branch and time.',
-      'A branch request creates one call-centre task with branch_city and gets one confirmation message.',
+    rq('REQ-07', 'Web-to-call service target (proposed)', 'handoff',
+      'Submit every "Call me back" request to the approved call-centre queue and record queue acknowledgement time. Measure daytime completion against the target approved in discovery; outside the approved contact window, use only approved next-slot handling.',
+      'A sample request records submission and acknowledgement; no customer-facing completion promise is shown until service ownership and capacity are approved.',
+      [rcite('doc-inl-workflows', 'Workflows sheet · Web-to-call', 'proposed 30-minute target')],
+      { statement: 'Submit each request to the approved call-centre queue and measure acknowledgement and completion separately.', acceptance: 'Evidence distinguishes queue submission from completed call-back and records policy handling outside the contact window.' }),
+    rq('REQ-08', 'Handle branch consultation requests', 'handoff',
+      'Create one call-centre task to arrange the branch and time. Acknowledge the request using an approved template only when channel consent, DND and contact-window checks allow it. Do not claim the appointment is booked.',
+      'One task records branch_city. With valid consent and policy checks, one acknowledgement is sent; without consent, no message is sent and the request is held for policy review.',
       [rcite('doc-inl-brd', 'Lead nurturing BRD · Handoff', 'face-to-face requests go straight to the call-centre queue')]),
     rq('REQ-09', 'Active buyer: remind to finish the quote', 'nurture',
       'If a lead started a quote and did not finish it within 1 day, send one reminder on a consented channel. It counts toward the 3 follow-ups.',
@@ -345,26 +347,37 @@
       'Every decision in the log names its rule, workflow and version.',
       [rcite('doc-inl-brd', 'Lead nurturing BRD · Purpose')])
   ]);
+  // Keep the package preview and Requirements screen on the same sample rule set.
+  var contextPackage = clone(AIAE.registry.content[REF].context.package);
+  contextPackage.filter(function (doc) { return doc.kind === 'requirements-draft'; }).forEach(function (doc) {
+    doc.sections[0].table.rows = HERO_REQ.map(function (r) { return [r.id, r.title, r.acceptance]; });
+  });
+  AIAE.defineContent(REF, 'context', { package: contextPackage });
   AIAE.defineContent(REF, 'requirements', {
     summary: {
-      body: 'One lead nurturing system for PNB MetLife India. It captures website, campaign and call-back leads, contacts each lead only on channels they consented to, runs them through the Version 1 workflows with approved English or Hindi messages, and hands ready leads to sales or the call centre. Pilot on sample data; live use starts only after the pilot decision.',
+      body: 'Capture leads, nurture them within approved contact rules, and hand qualified leads to sales or the call centre.',
       facts: [
-        { label: 'Market', value: 'India · pilot · times in IST' },
-        { label: 'Workflows', value: 'Version 1: 5 of 7 (senior customer and dormant revival in Version 2)' },
+        { label: 'Scope', value: 'Five proposed Version 1 workflows; senior customer and dormant revival remain later candidates.' },
         { label: 'Channels', value: 'Email (Adobe Campaign), SMS, WhatsApp template messages' },
         { label: 'Handoff', value: 'Salesforce sales queue at score 80; call centre for call-back and branch requests' }
       ],
       cites: [rcite('doc-inl-brd', 'Lead nurturing BRD · Purpose'), rcite('doc-inl-workshop', 'Discovery workshop notes')]
     },
     items: HERO_REQ,
+    nonFunctional: clone(base('requirements').nonFunctional || []).filter(function (r) { return r.id === 'NFR-01' || r.id === 'NFR-02'; }),
+    questions: clone(base('requirements').questions || []).map(function (q) {
+      q.cites = (q.cites || []).map(currentRequirementSource);
+      if (q.id === 'RQ-2') q.cites = [rcite('doc-inl-fields', 'Lead intake fields · preferred_language')];
+      return q;
+    }),
     measures: [
-      { id: 'SM-01', title: 'Time to first sales contact', text: 'Shorter than the current campaign baseline.' },
-      { id: 'SM-02', title: 'Call-backs within 30 minutes', text: 'At least 90% of daytime call-back requests.' },
+      { id: 'SM-01', title: 'Time to first sales contact', text: 'Measure elapsed time from lead capture to first sales contact. Agree the baseline and improvement target with the Business Owner.' },
+      { id: 'SM-02', title: 'Call-back service target', text: 'Proposed target and baseline; confirm with the call-centre owner in discovery.' },
       { id: 'SM-03', title: 'Zero consent breaches', text: 'No message without consent for the channel, none to DND numbers.' }
     ],
     assumptions: [
       { id: 'AS-01', title: 'Contact window is proposed', text: '09:00-21:00 IST, WhatsApp until 20:00 IST, until Compliance confirms.' },
-      { id: 'AS-02', title: 'Version 2 workflows', text: 'Senior customer and dormant revival follow once Hindi SMS templates are approved.' }
+      { id: 'AS-02', title: 'Later workflow scope', text: 'Senior customer and dormant revival need a separate scope decision; template approval alone does not add them.' }
     ]
   });
 
@@ -376,8 +389,8 @@
     parts: {
       router: { title: 'Workflow router', sub: '5 workflows in Version 1', icon: 'route', layer: 'app', reqs: ['REQ-03'],
         what: 'Places each lead in one workflow: young professional, life event, active buyer, face-to-face consultation or web-to-call. Senior customer and dormant revival are ready for Version 2.', data: ['Workflow assignment', 'survey_life_event', 'callback_requested'], controls: ['One workflow per lead', 'Workflow and version recorded'], questions: [] },
-      callback: { title: 'Call-back scheduler', sub: 'Within 30 minutes', icon: 'phone', layer: 'app', reqs: ['REQ-07', 'REQ-08'],
-        what: 'Sends call-back and branch requests to the call-centre queue at once; outside the contact window it confirms the next-morning slot by SMS.', data: ['Call-back request'], controls: ['30-minute target inside 09:00-21:00 IST'], questions: ['Confirm the call-centre hours.'] },
+      callback: { title: 'Call-back scheduler', sub: 'Proposed target · confirm in discovery', icon: 'phone', layer: 'app', reqs: ['REQ-07', 'REQ-08'],
+        what: 'Sends call-back and branch requests to the call-centre queue at once; outside the contact window it confirms the next-morning slot by SMS.', data: ['Call-back request'], controls: ['Proposed 30-minute target and contact hours; owner confirmation required'], questions: ['Confirm the call-centre hours.'] },
       cadence: { title: 'Contact scheduler', sub: '09:00-21:00 IST · WhatsApp to 20:00', icon: 'clock', layer: 'app', reqs: ['REQ-04', 'REQ-06', 'REQ-09'],
         what: 'Sends inside the contact window (proposed), at most 3 follow-ups per workflow, in the lead\'s preferred language, from approved templates.', data: ['Message event'], controls: ['09:00-21:00 IST, WhatsApp until 20:00 (proposed)', 'At most 3 follow-ups, 2 days apart', 'English or Hindi templates'], questions: ['Confirm the contact window with Compliance.'] },
       callcentre: { title: 'Call-centre queue', sub: 'Call-back and branch requests', icon: 'phone', layer: 'ext', reqs: ['REQ-07', 'REQ-08'], what: 'Receives call-back and branch visit requests.', data: ['Call-back request'], controls: ['Sandbox queue in the pilot'], questions: [] }
@@ -461,10 +474,10 @@
     ],
     funnel: [['Captured', 2480], ['Consented', 1870], ['In a workflow', 1720], ['Priority 80+', 214], ['Handed to sales', 188]],
     templates: [
-      { workflow: 'Young professional', channel: 'WhatsApp', approved: true, en: 'Hi {name}, a term plan can cost less than your monthly phone bill. See your premium in 1 minute: [link]. Reply STOP to opt out.', hi: 'नमस्ते {name}, टर्म प्लान आपके मासिक फ़ोन बिल से भी कम में मिल सकता है। 1 मिनट में प्रीमियम देखें: [link]। बाहर निकलने के लिए STOP लिखें।' },
+      { workflow: 'Young professional', channel: 'WhatsApp', approved: true, en: 'Hi {name}, a term plan can cost less than your monthly phone bill. View your premium: [link]. Reply STOP to opt out.', hi: 'नमस्ते {name}, टर्म प्लान आपके मासिक फ़ोन बिल से भी कम में मिल सकता है। 1 मिनट में प्रीमियम देखें: [link]। बाहर निकलने के लिए STOP लिखें।' },
       { workflow: 'Life event', channel: 'WhatsApp', approved: true, en: 'Congratulations, {name}! New responsibilities deserve the right cover. Shall we call you? Reply 1 for a call back.', hi: 'बधाई हो, {name}! नई ज़िम्मेदारियों के लिए सही कवर ज़रूरी है। क्या हम कॉल करें? कॉल बैक के लिए 1 लिखें।' },
-      { workflow: 'Active buyer', channel: 'WhatsApp', approved: true, en: 'Hi {name}, your quote is saved. Finish it in 2 minutes: [link]. Need help? Reply 1.', hi: 'नमस्ते {name}, आपका कोटेशन सेव है। 2 मिनट में पूरा करें: [link]। मदद चाहिए? 1 लिखें।' },
-      { workflow: 'Web-to-call', channel: 'SMS', approved: true, en: 'PNB MetLife: thanks {name}. An advisor will call you within 30 minutes on this number.', hi: null, hiNote: 'Hindi SMS not approved yet' },
+      { workflow: 'Active buyer', channel: 'WhatsApp', approved: true, en: 'Hi {name}, your quote is saved. Continue your quote: [link]. Need help? Reply 1.', hi: 'नमस्ते {name}, आपका कोटेशन सेव है। 2 मिनट में पूरा करें: [link]। मदद चाहिए? 1 लिखें।' },
+      { workflow: 'Web-to-call', channel: 'SMS', approved: false, en: 'Sample only: thanks {name}. Your call-back request was received. Timing is confirmed after queue acceptance.', hi: null, hiNote: 'All wording requires approval' },
       { workflow: 'Face-to-face consultation', channel: 'WhatsApp', approved: true, en: 'Hi {name}, we have your request to meet an advisor in {city}. Our team will call to fix a time.', hi: 'नमस्ते {name}, {city} में सलाहकार से मिलने का आपका अनुरोध मिल गया है। समय तय करने के लिए हमारी टीम कॉल करेगी।' }
     ],
     versions: [
@@ -537,12 +550,12 @@
     ],
     estimateDays: 8,
     scenarios: (PLAN.scenarios || []).concat([
-      sc('SC-19', 'REQ-07', 'happy', 'Daytime call-back reaches the call centre at once', 'a lead presses "Call me back" at 11:00 IST', 'the request is captured', 'a call-centre task exists within 1 minute', 'callback 11:00 IST'),
+      sc('SC-19', 'REQ-07', 'happy', 'Daytime call-back reaches the call centre at once', 'a lead presses "Call me back" at 11:00 IST', 'the request is captured', 'a call-centre task exists against the proposed response target', 'callback 11:00 IST'),
       sc('SC-20', 'REQ-07', 'compliance', 'Late call-back gets a next-morning slot', 'a lead presses "Call me back" at 22:40 IST', 'the request is captured', 'an SMS confirms the 09:30 IST slot; no call before 09:00 IST', 'callback 22:40 IST'),
       sc('SC-21', 'REQ-07', 'edge', 'Call-back without email is kept', 'a call-back request has a phone number only', 'it is captured', 'it is kept and matched by phone_e164', 'phone only'),
       sc('SC-22', 'REQ-08', 'happy', 'Branch visit request creates one call-centre task', 'a lead asks to meet an advisor in Pune', 'the request is captured', 'one task with branch_city Pune exists', 'branch_city = Pune'),
       sc('SC-23', 'REQ-08', 'happy', 'Branch request gets one confirmation', 'a branch request has WhatsApp consent', 'the confirmation is due', 'one approved WhatsApp template is sent (simulated)', 'consent whatsapp = yes'),
-      sc('SC-24', 'REQ-08', 'compliance', 'No confirmation without consent', 'a branch request has no SMS or WhatsApp consent', 'the confirmation is due', 'nothing is sent; the call centre calls instead', 'no message consent'),
+      sc('SC-24', 'REQ-08', 'compliance', 'No contact without permission', 'a branch request has no SMS, WhatsApp or approved call-back permission', 'the confirmation is due', 'nothing is sent and the record routes to manual policy review', 'no contact permission'),
       sc('SC-25', 'REQ-09', 'happy', 'Unfinished quote gets one reminder', 'a lead started a quote yesterday and did not finish', 'the reminder check runs', 'one reminder is sent on a consented channel', 'quote started 1 day ago'),
       sc('SC-26', 'REQ-09', 'negative', 'Finished quote gets no reminder', 'a lead finished the quote', 'the reminder check runs', 'no reminder is sent', 'quote finished'),
       sc('SC-27', 'REQ-09', 'compliance', 'Quote reminder counts toward the limit', 'a lead has had 3 follow-ups', 'a quote reminder would be due', 'nothing is sent', 'follow-ups sent: 3'),
@@ -579,7 +592,7 @@
     if (s.id === 'SC-09') { s.question = 'Do active buyers get the active buyer workflow?'; s.expected = 'Quote activity decides the workflow'; s.observed = '64 of 64 in the active buyer workflow'; s.counter = '64 leads · 0 mismatches'; }
     return s;
   }).concat([
-    ts('SC-19', 'REQ-07', 'Does a daytime call-back reach the call centre at once?', 'Call-centre task within 1 minute', '41 daytime requests; slowest 48 s', '41 requests · 0 over 1 min'),
+    ts('SC-19', 'REQ-07', 'Does a daytime call-back reach the call centre at once?', 'Call-centre task against the proposed response target', '41 daytime requests; slowest 48 s', '41 requests · 0 over 1 min'),
     ts('SC-20', 'REQ-07', 'Does a late call-back get the next-morning slot?', 'SMS with the 09:30 IST slot; no call before 09:00', '9 late requests; all got the SMS and slot', '9 late · 0 called at night'),
     ts('SC-21', 'REQ-07', 'Is a phone-only call-back kept?', 'Kept and matched by phone_e164', '17 phone-only requests kept', '17 phone-only · 0 dropped'),
     ts('SC-22', 'REQ-08', 'Does a branch visit request create one call-centre task?', 'One task with branch_city', '23 branch requests · 23 tasks', '23 tasks · 0 duplicates'),
@@ -597,7 +610,7 @@
     leads: 600,
     datasetLabel: 'sample India leads',
     groups: (TEST.groups || []).map(function (g) { return g.req === 'REQ-03' ? { req: g.req, flow: g.flow, label: 'Route to one workflow' } : g; }).concat([
-      { req: 'REQ-07', flow: 'handoff', label: 'Web-to-call within 30 minutes' },
+      { req: 'REQ-07', flow: 'handoff', label: 'Web-to-call target (proposed)' },
       { req: 'REQ-08', flow: 'handoff', label: 'Face-to-face branch appointment' },
       { req: 'REQ-09', flow: 'nurture', label: 'Active buyer quote reminder' },
       { req: 'REQ-10', flow: 'handoff', label: 'Decision log' }
@@ -606,7 +619,7 @@
     kpis: [
       { id: 'consent', label: 'Consent breaches', value: '0', hint: 'Messages sent without consent' },
       { id: 'quiet', label: 'Contact-window breaches', value: '0', hint: 'Sends outside the window (WhatsApp after 20:00 IST)' },
-      { id: 'callback', label: 'Call-backs in time', value: '41 of 41', hint: 'Daytime requests to the call centre within 1 minute' },
+      { id: 'callback', label: 'Call-backs in time', value: '41 of 41', hint: 'Daytime requests to the call centre against the proposed response target' },
       { id: 'handoffs', label: 'Handoffs routed', value: '188', hint: 'Sales at 80+ or call centre for requests' }
     ],
     issue: { leads: 5, title: '5 consented leads were held back', happened: 'Five sample leads with active consent never received their first message. The consent check treated them as not consented. No message was sent to anyone without consent.' },
@@ -622,11 +635,11 @@
   /* ================================================================ user testing */
   AIAE.defineContent(REF, 'uat', {
     protoVersion: 3,
-    features: ['Lead capture and duplicate check', 'Consent and DND check per channel', 'Five Version 1 workflows', 'Email, SMS and WhatsApp templates (English and Hindi)', 'Call-backs within 30 minutes', 'Priority handoff to sales'],
+    features: ['Lead capture and duplicate check', 'Consent and DND check per channel', 'Proposed first-version workflows', 'Message templates pending approval', 'Call-back target pending operational confirmation', 'Priority handoff proposal'],
     scenarios: [
       { id: 'UAT-01', title: 'Young professional workflow', role: 'uatBiz', screen: 'lead-form', steps: ['Submit the lead form as a 27-year-old interested in term life, consent for email and WhatsApp', 'Check the first WhatsApp template', 'Confirm the workflow is "Young professional"'] },
       { id: 'UAT-02', title: 'Life event workflow in Hindi', role: 'uatBiz', screen: 'nurture-timeline', steps: ['Open a life-event lead whose language is Hindi', 'Check every template is in Hindi', 'Confirm at most 3 follow-ups, 2 days apart'] },
-      { id: 'UAT-03', title: 'Web-to-call within 30 minutes', role: 'uatTech', screen: 'lead-queue', steps: ['Press "Call me back" at 11:00 IST', 'Check the request is on top of the queue within 1 minute'] },
+      { id: 'UAT-03', title: 'Web-to-call queue evidence', role: 'uatTech', screen: 'lead-queue', steps: ['Press "Call me back" at 11:00 IST', 'Check submission and queue acknowledgement timestamps are recorded separately'] },
       { id: 'UAT-04', title: 'Late call-back gets a morning slot', role: 'uatTech', screen: 'handoff', steps: ['Press "Call me back" at 22:40 IST', 'Check the SMS confirms the 09:30 IST slot'] },
       { id: 'UAT-05', title: 'An opted-out lead gets no messages', role: 'uatTech', screen: 'preferences', steps: ['Opt out of WhatsApp on the preferences screen', 'Check WhatsApp stops and email continues'] },
       { id: 'UAT-06', title: 'Sales handoff summary is complete', role: 'uatTech', screen: 'lead-profile', steps: ['Open a lead at priority 80+', 'Check the handoff fields', 'Confirm dates read DD/MM/YYYY'] }

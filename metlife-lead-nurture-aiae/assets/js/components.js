@@ -290,7 +290,7 @@
     'outdated': ['Source changed', 'warning'], 'stale': ['Out of date', 'warning'], 'waiting': ['Waiting', 'warning'], 'at-risk': ['At risk', 'warning'],
     'approved': ['Approved', 'success', 'check'], 'confirmed': ['Confirmed', 'success', 'check'], 'done': ['Done', 'success', 'check'],
     'passed': ['Passed', 'success', 'check'], 'complete': ['Complete', 'success', 'check'], 'reviewed': ['Reviewed', 'success', 'check'],
-    'signed-off': ['Signed off', 'success', 'check'], 'live': ['Live', 'success'], 'in-use': ['In use', 'success'], 'connected': ['Connected', 'success'],
+    'signed-off': ['Signed off', 'success', 'check'], 'live': ['Sample release', 'neutral'], 'in-use': ['Sample release', 'neutral'], 'connected': ['Simulated connection', 'neutral'],
     'healthy': ['Healthy', 'success'], 'resolved': ['Resolved', 'success', 'check'],
     'blocked': ['Blocked', 'danger'], 'failed': ['Failed', 'danger', 'x'], 'error': ['Error', 'danger'], 'unreadable': ["Couldn't read", 'danger'],
     'locked': ['Locked', 'locked', 'lock']
@@ -329,6 +329,7 @@
     o = o || {};
     var p = getPerson(personId) || { name: 'Unassigned' };
     var roleText = role ? (ROLE_LABELS[role] ? ui.roleLabel(role) : role) : (o.title ? p.title : (p.roleLabel || p.title || ''));
+    if (p.persona) roleText = 'Sample persona' + (roleText ? ' · ' + roleText : '');
     var you = o.you || (o.ctx && o.ctx.user && o.ctx.user.id === p.id);
     return h`<span class="${cx('c-person', o.inline && 'c-person--inline', o.className)}">${ui.avatar(p, { size: o.size || 24, decorative: true })}<span class="c-person__text"><span class="c-person__name">${p.name}${you ? h` <span class="c-you">You</span>` : ''}</span>${roleText ? h`<span class="c-person__role">${roleText}</span>` : ''}</span></span>`;
   };
@@ -1517,6 +1518,11 @@
     var summary, acts = [];
     function bar() { return h`<div${attrs(base)}><div class="c-gatebar__summary">${summary}</div><div class="c-gatebar__actions">${acts}</div></div>`; }
 
+    if (AIAE.preview || g.sample) {
+      summary = h`<span class="c-gatebar__tile">${icon('flask')}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Sample decision state: ${status}</span><span class="c-gatebar__sub">${def.label} · Version ${version}. No human approval was recorded by this preview.</span></div>`;
+      return bar();
+    }
+
     if (status === 'approved') {
       summary = h`<span class="c-gatebar__tile" aria-hidden="true">${icon('check-circle')}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Approved<span class="u-muted">· Version ${version}</span></span><span class="c-gatebar__sub">By ${personName(g.approvedBy, ctx)}${g.role ? ' · ' + ui.roleLabel(g.role) : ''}${g.approvedAt ? ' · ' + fmtWhen(g.approvedAt, market) : ''}</span></div>`;
       acts.push(ui.button({ label: 'View approval record', variant: 'secondary', icon: 'history', action: 'gate-record', data: { gate: gateKey } }));
@@ -1539,7 +1545,7 @@
     }
     if (status === 'awaiting' && !cap.ok) {
       var waitOn = ri.waiting[0];
-      summary = h`<span class="c-gatebar__tile" aria-hidden="true">${icon('clock')}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Waiting for ${waitOn && waitOn.name ? waitOn.name : 'the approver'}${waitOn ? h` <span class="u-muted">(${waitOn.label})</span>` : ''}</span><span class="c-gatebar__sub">${g.requestedAt ? 'Sent ' + U.relTime(g.requestedAt) + '. ' : ''}You'll get a notification when it's decided.</span></div>`;
+      summary = h`<span class="c-gatebar__tile" aria-hidden="true">${icon('clock')}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Waiting for ${waitOn && waitOn.name ? waitOn.name : 'the approver'}${waitOn ? h` <span class="u-muted">(${waitOn.label})</span>` : ''}</span><span class="c-gatebar__sub">${g.requestedAt ? 'Sent ' + U.relTime(g.requestedAt) + '. ' : ''}The request remains in the approvals inbox until a decision is recorded.</span></div>`;
       acts.push(ui.button({ label: 'Send a reminder', variant: 'secondary', icon: 'bell', action: 'gate-remind', data: { gate: gateKey } }));
       return bar();
     }

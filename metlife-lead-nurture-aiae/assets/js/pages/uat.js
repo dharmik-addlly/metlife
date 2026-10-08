@@ -79,7 +79,7 @@
     var stepper = h`<div class="p-uat-stepper" data-tour="release-stepper">${ui().stepper({ steps: steps, label: 'Release to user testing' })}<span class="p-uat-stepper__pct">${ui().progressRing(stagePct(ctx), { size: 32 })}<span><strong>${stagePct(ctx)}%</strong><span class="u-subtle"> of user testing</span></span></span></div>`;
     var summary = h`<div class="p-uat-release">
       <div class="p-uat-release__card">
-        <div class="p-uat-release__top">${ui().tag({ label: 'Version ' + versionNo(ctx), icon: 'git-branch', size: 'md' })}${ui().marketTag(sys.market)}${ui().tag({ label: 'Prototype v' + UL.protoVersion(sys), icon: 'smartphone', size: 'md' })}</div>
+        <div class="p-uat-release__top">${ui().tag({ label: 'Version ' + versionNo(ctx), icon: 'git-branch', size: 'md' })}${ui().tag({ label: 'Prototype v' + UL.protoVersion(sys), icon: 'smartphone', size: 'md' })}</div>
         <p class="p-uat-release__name">${sys.name}</p>
         <div class="p-uat-release__feat">${(c.features || []).map(function (f) { return ui().tag({ label: f }); })}</div>
         ${ui().flowStrip(sys.flow, { size: 'md' })}
@@ -134,13 +134,13 @@
     var cnt = UL.counts(ctx.sys), x = u(ctx);
     var testers = x.invited.length ? x.invited : UL.testers(ctx.sys);
     return h`<section class="p-uat-strip" aria-label="User testing progress">
-      <div class="p-uat-strip__id">${ui().tag({ label: 'Version ' + versionNo(ctx) + ' in user testing', icon: 'git-branch', size: 'md' })}${ui().marketTag(ctx.sys.market)}${ui().tag({ label: 'Sample data only', icon: 'database', size: 'md' })}</div>
+      <div class="p-uat-strip__id">${ui().tag({ label: 'Version ' + versionNo(ctx) + ' in user testing', icon: 'git-branch', size: 'md' })}${ui().tag({ label: 'Sample data only', icon: 'database', size: 'md' })}</div>
       <div class="p-uat-strip__prog"><span class="p-uat-strip__text"><strong>${cnt.accepted} of ${cnt.total} scenarios accepted</strong> · ${U.plural(cnt.open, 'open issue')} · ${cnt.pct}%</span>${ui().progressBar(cnt.pct, { size: 6, label: 'Scenarios accepted' })}</div>
       <div class="p-uat-strip__people" aria-label="Testers">${testers.map(function (id) { return ui().avatar(id, { size: 32 }); })}</div>
     </section>`;
   }
   function testerNote(ctx) {
-    if (u(ctx).noteDismissed || ctx.sys.gates.uat.status === 'approved') return '';
+    if (AIAE.preview || u(ctx).noteDismissed || ctx.sys.gates.uat.status === 'approved') return '';
     return h`<section class="p-uat-note" aria-label="New to user testing">
       <div class="p-uat-note__text"><strong>New to user testing?</strong> Three steps for testers:</div>
       <ol class="p-uat-note__steps"><li><span>1</span>Open the test app</li><li><span>2</span>Work through your scenarios</li><li><span>3</span>Report anything wrong on that screen</li></ol>
@@ -159,10 +159,10 @@
           <div class="p-uat-actions">${ui().button({ label: 'Open test app', variant: 'primary', iconRight: 'external', href: appHref(ctx), target: '_blank' })}${ui().button({ label: 'Report an issue', variant: 'secondary', icon: 'flag', action: 'uat-report', data: { screen: '' } })}</div>
         </div>
       </section>
-      <section class="p-uat-card"><header class="p-uat-card__head"><h2>Screens by journey stage</h2><span class="u-subtle">Open a screen, or report an issue on it</span></header>
+      <section class="p-uat-card"><header class="p-uat-card__head"><h2>Screens by journey stage</h2><span class="u-subtle">Open a screen to test it</span></header>
         <div class="p-uat-groups">${(c.screenGroups || []).map(function (g) {
           return h`<div class="p-uat-group"><p class="p-uat-group__label">${g.label}<span class="u-subtle"> · ${g.flow}</span></p><ul>${g.screens.map(function (s) {
-            return h`<li><span class="p-uat-group__name">${icon('smartphone', { size: 16 })}${s.label}</span><span class="p-uat-group__acts"><a class="c-link-btn" href="${appHref(ctx, s.id)}" target="_blank" rel="noopener">Open${icon('external', { size: 14 })}</a>${ui().button({ label: 'Report an issue on this screen', variant: 'tertiary', size: 'sm', icon: 'flag', action: 'uat-report', data: { screen: s.id }, ariaLabel: 'Report an issue on ' + s.label })}</span></li>`;
+            return h`<li><span class="p-uat-group__name">${icon('smartphone', { size: 16 })}${s.label}</span><span class="p-uat-group__acts"><a class="c-link-btn" href="${appHref(ctx, s.id)}" target="_blank" rel="noopener">Open${icon('external', { size: 14 })}</a></span></li>`;
           })}</ul></div>`;
         })}</div></section>
     </div>`;

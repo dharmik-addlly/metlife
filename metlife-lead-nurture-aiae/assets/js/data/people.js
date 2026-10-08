@@ -26,10 +26,10 @@
     { id: 'p-sora', name: 'Sora Watanabe', initials: 'SW', title: 'Platform Operations Lead', roleLabel: 'Operations Owner', market: 'JP', persona: true, tone: 3, roles: roles(JP, ['opsOwner']) },
     { id: 'p-emi', name: 'Emi Nakamura', initials: 'EN', title: 'Compliance Officer', roleLabel: 'Compliance', market: 'JP', persona: true, tone: 4, roles: roles(JP, ['compliance']) },
 
-    /* India · Digital Marketing (PNB MetLife) */
+    /* India · Lead Nurturing (PNB MetLife) */
     {
       id: 'p-priya', name: 'Priya Sharma', initials: 'PS', title: 'Head of Digital Marketing, PNB MetLife India', roleLabel: 'Business Owner',
-      market: 'IN', demoUser: true, persona: false, tone: 5,
+      market: 'IN', demoUser: true, persona: true, tone: 5,
       roles: (function () { var o = {}; o[IN] = ['requester', 'businessOwner', 'designReviewer', 'prReviewer']; o[JP] = ['viewer']; return o; })()
     },
     { id: 'p-arjun', name: 'Arjun Mehta', initials: 'AM', title: 'Customer Data Lead', roleLabel: 'Data Owner', market: 'IN', persona: true, tone: 6, roles: roles(IN, ['dataOwner']) },

@@ -180,19 +180,19 @@ try {
     document.querySelector('[data-domain="all"]').click();
     return { count: buttons.length, failures, visibleSearch, visibleDomains };
   })()`);
-  assert.equal(schemaContracts.count, 57);
+  assert.equal(schemaContracts.count, 34);
   assert.deepEqual(schemaContracts.failures, []);
-  assert(schemaContracts.visibleSearch.includes('passwords'));
+  assert(schemaContracts.visibleSearch.includes('user_auth'));
   assert.deepEqual(schemaContracts.visibleDomains, ['monitoring']);
 
-  await load(pages.schema, 390, 844, '?table=file_versions');
+  await load(pages.schema, 390, 844, '?table=artifacts');
   await capture('schema-mobile-modal.png');
   const schemaDeepLink = await evaluate(`(() => {
     const before = { open: document.getElementById('table-modal').open, title: document.getElementById('modal-title').textContent };
     document.querySelector('#table-modal .modal-close').click();
     return { ...before, after: new URL(location.href).searchParams.get('table') };
   })()`);
-  assert.deepEqual(schemaDeepLink, { open: true, title: 'file_versions', after: null });
+  assert.deepEqual(schemaDeepLink, { open: true, title: 'artifacts', after: null });
   await load(pages.schema, 390, 844, '?table=unknown_table');
   assert.equal(await evaluate(`document.getElementById('table-modal').open`), false);
 
@@ -222,10 +222,10 @@ try {
     const disconnected = [...entityById.values()].filter(entity => !entity.root && !connected.has(entity.id)).map(entity => entity.id);
     return { count: buttons.length, failures, fieldRows, expectedFields, searchMatches, zoomChanged: beforeZoom !== afterZoom, disconnected, paths: document.querySelectorAll('#relationship-layer path').length };
   })()`);
-  assert.equal(erContracts.count, 57);
+  assert.equal(erContracts.count, 34);
   assert.deepEqual(erContracts.failures, []);
   assert.equal(erContracts.fieldRows, erContracts.expectedFields);
-  assert(erContracts.searchMatches.includes('file_versions'));
+  assert(erContracts.searchMatches.includes('artifacts'));
   assert.equal(erContracts.zoomChanged, true);
   assert.deepEqual(erContracts.disconnected, []);
   assert(erContracts.paths > 40, 'ER renders the connected relationship graph');

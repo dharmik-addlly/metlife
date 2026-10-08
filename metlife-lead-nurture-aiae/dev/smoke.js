@@ -133,7 +133,7 @@ async function getWsUrl(port) {
       await send('Page.navigate', { url });
       await sleep(opt.wait);
       const evalJson = async expr => {
-        const r = await send('Runtime.evaluate', { expression: `(()=>{try{return JSON.stringify(${expr})}catch(e){return JSON.stringify({evalError:String(e)})}})()`, returnByValue: true });
+        const r = await send('Runtime.evaluate', { expression: `(async()=>{try{return JSON.stringify(await (${expr}))}catch(e){return JSON.stringify({evalError:String(e)})}})()`, returnByValue: true, awaitPromise: true });
         try { return JSON.parse(r.result.value); } catch (_) { return r.result.value; }
       };
       current.title = await evalJson('document.title');

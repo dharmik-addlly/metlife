@@ -189,3 +189,15 @@
     body[data-page="requirements"] .p-requirements-req.is-flash { animation: none; box-shadow: 0 0 0 3px var(--blue-100); }
   }
 }
+.p-requirements-summary-wrap,
+.p-requirements-support { border: 0; }
+.p-requirements-summary-toggle,
+.p-requirements-support > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--c-border, #d9e2ec); cursor: pointer; font-weight: 700; list-style: none; }
+.p-requirements-summary-toggle::-webkit-details-marker,
+.p-requirements-support > summary::-webkit-details-marker { display: none; }
+.p-requirements-summary-toggle .u-subtle,
+.p-requirements-support > summary .u-subtle { margin-left: auto; font-weight: 400; }
+.p-requirements-outline__link.is-active { background: #eef7fc; color: #0067a5; font-weight: 700; }
+.p-requirements-guidance { margin-top: 12px; border-top: 1px solid var(--c-border, #d9e2ec); }
+.p-requirements-guidance > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-weight: 700; list-style: none; }
+.p-requirements-guidance > summary::-webkit-details-marker { display: none; }

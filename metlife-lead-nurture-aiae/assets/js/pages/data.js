@@ -334,7 +334,7 @@
     var sp = flowSpec(ctx);
     return h`<div class="p-data-flow">
       <section class="p-data-panel p-data-flow__panel" aria-labelledby="p-data-flow-h">
-        <div class="p-data-panel__head"><h2 class="p-data-panel__title" id="p-data-flow-h">One lead, end to end</h2>${ui().marketTag(ctx.sys.market)}</div>
+        <div class="p-data-panel__head"><h2 class="p-data-panel__title" id="p-data-flow-h">One lead, end to end</h2></div>
         <p class="p-data-panel__lead">Which data each step of the lead flow reads and writes. ${sp.fl.everyStep || ''}</p>
         <div class="p-data-flow__host" data-flow-host data-tour="lead-flow"></div>
       </section>
@@ -386,7 +386,7 @@
   function protectionPanel(ctx) {
     var c = lib(ctx), s = slice(ctx), n = DM.counts(ctx.sys), ro = approved(ctx);
     return h`<section class="p-data-panel p-data-prot" data-tour="protection" aria-labelledby="p-data-prot-h">
-      <div class="p-data-panel__head"><h2 class="p-data-panel__title" id="p-data-prot-h">Data protection</h2>${ui().marketTag(ctx.sys.market)}<span class="p-data-prot__count">${n.protectionChecked} of ${n.protectionTotal} checked</span></div>
+      <div class="p-data-panel__head"><h2 class="p-data-panel__title" id="p-data-prot-h">Data protection</h2><span class="p-data-prot__count">${n.protectionChecked} of ${n.protectionTotal} checked</span></div>
       <ul class="p-data-prot__list">${arr(c.protection).map(function (p) {
         var on = !!s.protection[p.id];
         return h`<li class="${'p-data-prot__item' + (on ? ' is-on' : '')}">
@@ -490,7 +490,7 @@
       var n = DM.counts(ctx.sys);
       if (approved(ctx)) return 'The data design is approved and locked. Design is unlocked.';
       if (view === 'sources') return 'AIAE found ' + U.plural(n.sourcesTotal, 'system') + ' from your documents. Confirm what really exists before mapping.';
-      if (view === 'mapping') return n.mapped + ' of ' + n.total + ' fields mapped. Check the AI suggestions, resolve the conflict and decide what is left.';
+      if (view === 'mapping') return n.mapped + ' of ' + n.total + ' fields mapped. Review source fields, destinations and transformation rules.';
       if (view === 'flow') return 'Follow one lead from the form to sales and see which data each step uses.';
       return 'Every field has a source, a rule or a clear reason. Confirm the data protection items with Compliance.';
     },

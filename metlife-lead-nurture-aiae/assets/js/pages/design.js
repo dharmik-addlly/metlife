@@ -43,7 +43,7 @@
     return null;
   }
   function notReady(ctx, what) {
-    return ui().emptyState({ illustration: 'documents', boxed: true, title: what + ' not created yet', body: 'Start design and two AIAE agents draft the architecture and a clickable prototype from your approved inputs. It takes about 2 minutes.', actions: [{ label: 'Go to Start design', href: href(ctx, 'start'), variant: 'primary', iconRight: 'arrow-right' }] });
+    return ui().emptyState({ illustration: 'documents', boxed: true, title: what + ' not created yet', body: 'Start design and two AIAE agents draft the architecture and a clickable prototype from your approved inputs. Progress and evidence appear as each task completes.', actions: [{ label: 'Go to Start design', href: href(ctx, 'start'), variant: 'primary', iconRight: 'arrow-right' }] });
   }
 
   /* ================================================================ start (S20) */
@@ -59,11 +59,10 @@
   function inputsCard(ctx) {
     var c = C(ctx), sys = ctx.sys, inp = c.inputs || {};
     var reqs = c.requirements || [];
-    var docs = (sys.metrics && sys.metrics.files) || (sys.context && sys.context.sources ? sys.context.sources.length : 0);
+    var docs = sys.context && sys.context.sources ? sys.context.sources.length : 0;
     var row = function (ic, label, val) { return h`<div class="p-design-input"><span class="p-design-input__icon" aria-hidden="true">${icon(ic, { size: 16 })}</span><span class="p-design-input__label">${label}</span><span class="p-design-input__val">${val}</span></div>`; };
     return h`<section class="p-design-panel" data-tour="design-inputs" aria-labelledby="p-design-inputs-t">
       <div class="p-design-panel__head"><h2 class="p-design-h2" id="p-design-inputs-t">What the agents will use</h2><span class="p-design-muted">Only approved work</span></div>
-      ${row('globe', 'Market', ui().marketTag(sys.market))}
       ${row('mail', 'Channels', h`${(inp.channels || []).map(function (x) { return ui().tag({ kind: 'channel', label: x, icon: 'mail' }); })}${(inp.future || []).map(function (x) { return ui().tag({ kind: 'channel', label: x, tier: 'future' }); })}`)}
       ${row('workflow', 'Lead flow', ui().flowStrip(sys.flow || [], { interactive: true }))}
       ${row('list-check', 'Requirements', h`<span class="p-design-reqs">${reqs.map(function (r) { return ui().reqChip(r.id, { title: r.title, status: 'confirmed' }); })}</span><span class="p-design-muted">${reqs.length} approved</span>`)}
@@ -73,8 +72,8 @@
   }
   function outcomeTiles(ctx) {
     return h`<div class="p-design-tiles">
-      <div class="p-design-tile"><span class="p-design-tile__icon" aria-hidden="true">${icon('systems', { size: 20 })}</span><div><strong>System architecture</strong><span>5 views, from the lead journey to where it runs · about 1 min</span></div></div>
-      <div class="p-design-tile"><span class="p-design-tile__icon" aria-hidden="true">${icon('smartphone', { size: 20 })}</span><div><strong>Clickable prototype</strong><span>${(C(ctx).inputs || {}).screens || 9} screens for customers, advisors and managers · about 2 min</span></div></div>
+      <div class="p-design-tile"><span class="p-design-tile__icon" aria-hidden="true">${icon('systems', { size: 20 })}</span><div><strong>System architecture</strong><span>5 views, from the lead journey to where it runs</span></div></div>
+      <div class="p-design-tile"><span class="p-design-tile__icon" aria-hidden="true">${icon('smartphone', { size: 20 })}</span><div><strong>Clickable prototype</strong><span>${(C(ctx).inputs || {}).screens || 9} screens for customers, advisors and managers</span></div></div>
     </div>`;
   }
   function agentCards(ctx) {
@@ -135,7 +134,7 @@
     title: function (ctx) { return 'Design your lead nurturing system'; },
     subtitle: function (ctx) {
       var n = (C(ctx).requirements || []).length;
-      return 'Two AIAE agents draft the system architecture and a clickable prototype at the same time, from your ' + n + ' approved requirements and data design. You review both before anything is built. Takes about 2 minutes.';
+      return 'Two AIAE agents draft the system architecture and a clickable prototype at the same time, from your ' + n + ' approved requirements and data design. You review both before anything is built.';
     },
     headerActions: function (ctx) {
       if (!hasDesign(ctx) || ctx.sim) return null;
@@ -199,7 +198,7 @@
   var archView = {
     layout: 'canvas',
     title: function () { return 'System architecture'; },
-    subtitle: function (ctx) { return 'How the parts of your system handle a lead from sign-up to ' + (mk(ctx) === 'IN' ? 'sales' : 'advisor') + ' handoff. Choose a view; click any part to see what it does and which requirements it meets.'; },
+    subtitle: function (ctx) { return 'Components, data and controls from lead capture to ' + (mk(ctx) === 'IN' ? 'sales' : 'advisor') + ' handoff.'; },
     render: function (ctx) {
       var s = simView(ctx, 'canvas'); if (s) return s;
       if (!art(ctx, 'art-architecture')) return notReady(ctx, 'Architecture');
@@ -312,7 +311,7 @@
       })}</ol></nav>`;
   }
   function chatPane(ctx) {
-    var msgs = (ctx.sys.threads && ctx.sys.threads[THREAD]) || [];
+    var msgs = AIAE.chat.stageMessages(ctx, 'design');
     var revising = ctx.jobs.isRunning(ctx.sys, 'design.prototype-revise');
     var rj = job(ctx, 'design.prototype-revise');
     return h`<section class="p-design-chat" data-tour="prototype-chat" aria-label="Change requests">
@@ -346,7 +345,7 @@
   var protoView = {
     layout: 'dashboard',
     title: function () { return 'Prototype & versions'; },
-    subtitle: function (ctx) { return 'Your clickable HTML prototype opens in a new tab. Ask for changes in chat; each change becomes a new version you can compare and approve.'; },
+    subtitle: function () { return 'Prototype versions and requested changes.'; },
     render: function (ctx) {
       var s = simView(ctx); if (s) return s;
       if (!versions(ctx).length) return notReady(ctx, 'Prototype');

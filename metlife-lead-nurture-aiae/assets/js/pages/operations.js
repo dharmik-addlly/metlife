@@ -21,9 +21,17 @@
   function pname(id) { var p = id ? AIAE.person(id) : null; return p ? p.name : 'the approver'; }
   function liveV(sys) { return (sys.revision && (sys.revision.live || sys.revision.working)) || 1; }
   function inUse(sys) { return sys.status === 'in-use'; }
+  function evidenceState(sys, c) {
+    if (!c || !(c.pipeline || []).length || !(c.guardrailStats || []).length) return { key: 'not-configured', label: 'Not configured', tone: 'neutral', icon: 'settings', detail: 'Connect monitoring signals and guardrail evidence to calculate status.' };
+    if (!sys.monitor || !sys.monitor.lastRefreshAt) return { key: 'unknown', label: 'Unknown', tone: 'neutral', icon: 'help-circle', detail: 'No monitoring refresh has been recorded.' };
+    if (Date.now() - sys.monitor.lastRefreshAt > 24 * 60 * 60e3) return { key: 'stale', label: 'Stale', tone: 'warning', icon: 'clock', detail: 'Evidence is older than 24 hours. Refresh before making a decision.' };
+    if ((c.pipeline || []).some(function (n) { return ['failed', 'down'].indexOf(n.status) !== -1; })) return { key: 'failed', label: 'Action needed', tone: 'danger', icon: 'alert-triangle', detail: 'At least one monitored step has failed evidence.' };
+    if ((c.pipeline || []).some(function (n) { return n.status === 'watch'; })) return { key: 'watch', label: 'Watch', tone: 'warning', icon: 'alert-circle', detail: 'Current evidence includes a threshold breach or delayed step.' };
+    return { key: 'healthy', label: 'Healthy', tone: 'success', icon: 'check-circle', detail: 'Current monitoring signals and configured guardrail checks are within their recorded limits.' };
+  }
   function lastRefresh(sys) {
     var at = sys.monitor && sys.monitor.lastRefreshAt;
-    if (!at) return 'just now';
+    if (!at) return 'not refreshed';
     var sec = Math.max(0, Math.round((Date.now() - at) / 1000));
     if (sec < 10) return 'just now';
     if (sec < 60) return sec + 's ago';
@@ -39,10 +47,10 @@
 
   /* ---------------------------------------------------------------- shared pieces */
   function contextBar(ctx) {
-    var sys = ctx.sys;
+    var sys = ctx.sys, state = evidenceState(sys, C(ctx));
     return h`<div class="p-operations-bar">
-      <div class="p-operations-bar__left">${ui().icon('git-commit', { size: 16 })}<span><strong>Version ${liveV(sys)}</strong> · running since ${U.fmtDate(sys.liveAt || sys.updatedAt, sys.market)}</span>${ui().tag({ label: chip(sys), icon: 'activity', tone: 'success' })}</div>
-      <div class="p-operations-bar__right"><span class="u-subtle">Times in ${tz(sys)} · Updated ${lastRefresh(sys)}</span>${ui().button({ label: 'Refresh', variant: 'tertiary', size: 'sm', icon: 'refresh', action: 'ops-refresh' })}${ui().button({ label: 'Incidents', variant: 'tertiary', size: 'sm', icon: 'alert-triangle', action: 'ops-open-incidents' })}${ui().button({ label: 'Report', variant: 'tertiary', size: 'sm', icon: 'download', action: 'ops-download-report' })}${ui().segmented({ name: 'range', label: 'Time range', size: 'sm', active: range(ctx), action: 'ops-range', items: [{ key: '24h', label: '24h' }, { key: '7d', label: '7d' }, { key: '30d', label: '30d' }] })}</div>
+      <div class="p-operations-bar__left">${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}<span><strong>Version ${liveV(sys)}</strong> · refreshed ${lastRefresh(sys)}</span></div>
+      <div class="p-operations-bar__right">${ui().button({ label: 'Refresh', variant: 'tertiary', size: 'sm', icon: 'refresh', action: 'ops-refresh' })}${ui().button({ label: 'Incidents', variant: 'tertiary', size: 'sm', icon: 'alert-triangle', action: 'ops-open-incidents' })}${ui().segmented({ name: 'range', label: 'Time range', size: 'sm', active: range(ctx), action: 'ops-range', items: [{ key: '24h', label: '24h' }, { key: '7d', label: '7d' }, { key: '30d', label: '30d' }] })}</div>
     </div>`;
   }
   function changeBanner(ctx) {
@@ -62,7 +70,7 @@
       return h`<li><button type="button" class="p-operations-rec" data-action="ops-open-rec" data-rec="${r.id}">
         <span class="p-operations-rec__top">${ui().tag({ label: r.kind === 'technical' ? 'Technical' : 'Business', kind: 'neutral', icon: r.kind === 'technical' ? 'wrench' : 'target' })}<span class="p-operations-rec__id">${r.id}</span>${ui().statusChip({ label: label, tone: tone })}</span>
         <span class="p-operations-rec__title">${r.title}</span>
-        <span class="p-operations-rec__meta">${ui().icon('trend-up', { size: 14 })}${r.impact} · ${r.confidence}</span>
+        <span class="p-operations-rec__meta">${ui().icon('trend-up', { size: 14 })}${r.impact} · ${r.validation || r.sample}</span>
       </button></li>`;
     })}</ul>`;
   }
@@ -82,17 +90,17 @@
 
   /* ---------------------------------------------------------------- overview (S38) */
   function healthBanner(ctx) {
-    var c = C(ctx);
+    var c = C(ctx), state = evidenceState(ctx.sys, c);
     return h`<section class="p-operations-health" data-tour="health-banner">
-      <span class="p-operations-health__dot" aria-hidden="true">${ui().icon('check-circle', { size: 20 })}</span>
-      <div class="p-operations-health__text"><h2 class="p-operations-health__title">${c.healthTitle || 'Running normally'}</h2><p>${c.healthBody}</p>
-        <div class="p-operations-chips">${(c.guardrails || []).map(function (g) { return ui().tag({ label: g.label, icon: g.icon, tone: 'success' }); })}</div></div>
+      <span class="p-operations-health__dot" data-status="${state.key}" aria-hidden="true">${ui().icon(state.icon, { size: 20 })}</span>
+      <div class="p-operations-health__text"><h2 class="p-operations-health__title">${state.label}</h2><p>${state.detail} ${c.healthBody || ''}</p>
+        <div class="p-operations-chips">${(c.guardrails || []).map(function (g) { return ui().tag({ label: g.label, icon: g.icon, tone: state.tone }); })}</div></div>
       ${c.watch ? ui().button({ label: c.watch.label, variant: 'secondary', size: 'sm', iconRight: 'arrow-right', href: ctx.nav.href('operations', { sys: ctx.sys.id, view: c.watch.view }) }) : ''}
     </section>`;
   }
   function kpis(ctx) {
     var r = range(ctx);
-    return h`<div class="p-operations-kpis">${(C(ctx).kpis || []).map(function (k) {
+    return h`<div class="p-operations-kpis">${(C(ctx).kpis || []).slice(0, 3).map(function (k) {
       return ui().kpiTile({ label: k.label, value: k.values[r], unit: k.unit === '%' ? '%' : k.unit, delta: k.deltas ? k.deltas[r] : null, deltaTone: k.tones ? k.tones[r] : 'neutral', hint: k.hint, spark: k.spark });
     })}</div>`;
   }
@@ -110,12 +118,11 @@
     var c = C(ctx), r = range(ctx), st = M().funnel(ctx.sys, c, r);
     var last = st[st.length - 1] || { value: 0 };
     var sugg = c.suggestions || [];
-    return h`<div class="p-operations-stack">${contextBar(ctx)}${changeBanner(ctx)}${healthBanner(ctx)}${kpis(ctx)}
+    return h`<div class="p-operations-stack">${contextBar(ctx)}${changeBanner(ctx)}${kpis(ctx)}
       <div class="p-operations-grid">
         <section class="p-operations-card"><div class="p-operations-hero"><span class="p-operations-hero__n">${M().fmtN(last.value)}</span><span>${c.heroLabel} · ${M().RANGE[r].label}</span></div>${funnelChart(ctx, 'funnel')}</section>
         <section class="p-operations-card"><div class="p-operations-card__head"><h2>AIAE suggestions</h2><span class="u-subtle">${M().pendingCount(ctx.sys, c)} waiting</span></div><p class="p-operations-muted">Nothing changes until the right person approves.</p>${recRows(ctx, sugg, 'suggestions')}</section>
       </div>
-      <section class="p-operations-card"><div class="p-operations-card__head"><h2>Recent decisions</h2></div>${decisions(ctx)}</section>
     </div>`;
   }
 
@@ -136,12 +143,12 @@
     return h`${charts().line({ title: 'p95 send delay · daily', labels: dayLabels(vals.length), series: [{ label: 'p95 send delay', values: vals }], unit: p.unit, threshold: { value: p.limit, label: 'Limit ' + p.limit + ' ' + p.unit }, xTitle: 'Day (' + tz(sys) + ')', height: 220 })}<p class="p-operations-muted">${p.dailyNote}</p>`;
   }
   function health(ctx) {
-    var c = C(ctx), r = range(ctx), f = c.failures, sys = ctx.sys;
+    var c = C(ctx), r = range(ctx), f = c.failures, sys = ctx.sys, state = evidenceState(sys, c);
     var bars = r === '24h' ? f.hourly.map(function (v, i) { return { label: String(i).padStart(2, '0') + ':00', value: v }; }) : (r === '7d' ? f.daily7 : f.daily30).map(function (v, i, a) { return { label: dayLabels(a.length)[i], value: v }; });
     var findings = (c.suggestions || []).filter(function (s) { return s.kind === 'technical'; });
     return h`<div class="p-operations-stack">${contextBar(ctx)}${changeBanner(ctx)}
       <section class="p-operations-status">
-        <div class="p-operations-status__cell">${ui().statusChip('healthy')}<span class="p-operations-status__big">Healthy</span><span class="u-subtle">All guardrails on</span></div>
+        <div class="p-operations-status__cell">${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}<span class="p-operations-status__big">${state.label}</span><span class="u-subtle">${state.detail}</span></div>
         <div class="p-operations-status__cell">${charts().ring(c.uptime[r], { size: 64, valueLabel: c.uptime[r] + '%', tone: 'success', label: 'Uptime' })}<span class="u-subtle">Uptime · ${M().RANGE[r].label}</span></div>
         <div class="p-operations-status__cell"><span class="p-operations-status__big">${c.incidents}</span><span class="u-subtle">Open incidents</span>${ui().linkButton({ label: 'View incident history', action: 'ops-open-incidents' })}</div>
       </section>
@@ -198,10 +205,11 @@
       <section><h2 class="p-operations-h">In use · ${used.length}</h2>
       ${used.length ? h`<div class="p-operations-list">${used.map(function (sys) {
         var c = C(ctx, sys), f = M().funnel(sys, c, '30d'), last = f[f.length - 1] || { value: 0 }, first = f[0] || { value: 0 }, n = M().pendingCount(sys, c);
-        return h`<article class="p-operations-sys"><div class="p-operations-sys__head"><span class="p-operations-sys__dot" aria-hidden="true"></span><a class="p-operations-sys__name" href="${ctx.nav.href('operations', { sys: sys.id, view: 'overview' })}">${sys.name}</a></div>
+        var state = evidenceState(sys, c);
+        return h`<article class="p-operations-sys"><div class="p-operations-sys__head"><span class="p-operations-sys__dot" data-status="${state.key}" aria-hidden="true"></span><a class="p-operations-sys__name" href="${ctx.nav.href('operations', { sys: sys.id, view: 'overview' })}">${sys.name}</a></div>
           <div class="u-row">${ui().marketTag(sys.market)}${ui().tag({ label: chip(sys), tone: 'success' })}${ui().tag({ label: 'Version ' + liveV(sys) })}</div>
           <div class="p-operations-sys__nums"><div><strong>${M().fmtN(first.value)}</strong><span>${first.label}</span></div>${ui().icon('arrow-right', { size: 14 })}<div><strong>${M().fmtN(last.value)}</strong><span>${last.label}</span></div>${charts().sparkline(((c.kpis || [])[0] || {}).spark || [], { width: 120, height: 32 })}</div>
-          <div class="p-operations-sys__foot"><span>${ui().statusChip('healthy')}</span><span class="u-subtle">${n ? n + ' suggestion' + (n > 1 ? 's' : '') + ' waiting' : 'No open suggestions'}</span></div></article>`;
+          <div class="p-operations-sys__foot"><span>${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}</span><span class="u-subtle">${n ? n + ' suggestion' + (n > 1 ? 's' : '') + ' waiting' : 'No open suggestions'}</span></div></article>`;
       })}</div>` : ui().emptyState({ compact: true, illustration: 'not-live', title: 'No systems in use yet', body: 'A system appears here after its hand-over or pilot release.' })}</section>
       ${other.length ? h`<section><h2 class="p-operations-h">Not in use yet · ${other.length}</h2><ul class="p-operations-other">${other.map(function (sys) {
         var pr = ctx.lifecycle.progress(sys);
@@ -217,7 +225,7 @@
     return h`<div class="p-operations-drawer">
       <div class="u-row">${ui().tag({ label: r.kind === 'technical' ? 'Technical' : 'Business', icon: r.kind === 'technical' ? 'wrench' : 'target' })}${ui().tag({ kind: 'ai', label: 'Suggested by AIAE' })}</div>
       <p class="p-operations-drawer__summary">${r.summary}</p>
-      <section><h3>Evidence</h3><p>${r.evidence}</p><p class="u-row">${ui().tag({ label: r.sample, icon: 'users' })}${ui().tag({ label: r.confidence, tone: r.confidenceLevel === 'high' ? 'success' : 'warning' })}</p></section>
+      <section><h3>Evidence</h3><p>${r.evidence}</p><p class="u-row">${ui().tag({ label: r.sample, icon: 'users' })}${ui().tag({ label: r.validation || 'Needs validation', tone: 'warning' })}</p></section>
       <section><h3>Requirement affected</h3><p class="u-row">${r.reqs.map(function (x) { return ui().reqChip(x, { title: r.reqTitle }); })}<span>${r.reqTitle}</span></p></section>
       <section><h3>Expected effect</h3><p>${r.effect}</p></section>
       <section><h3>Who decides</h3><ul class="p-operations-drawer__ppl">${r.approverRoles.map(function (role) { return h`<li>${ui().personChip(firstId(sys.approvers[role]), role, { size: 28 })}</li>`; })}</ul><p class="u-subtle">${r.complianceNote}</p></section>
@@ -230,11 +238,10 @@
   function recFooter(ctx, r) {
     var sys = ctx.sys, st = M().recState(sys, r.id).status, open = CK().openChange(sys);
     var can = CK().canDecide(sys, r.approverRoles), names = CK().names(CK().approverIds(sys, r.approverRoles));
-    var acting = ctx.jobs.isRunning(sys, 'change.accept');
     var primary;
     if (st === 'in-change' || st === 'released') { var chg = CK().byId(sys, M().recState(sys, r.id).changeId) || CK().latest(sys); primary = ui().button({ label: 'Open the change', variant: 'primary', iconRight: 'arrow-right', href: chg ? ctx.nav.href('change', { sys: sys.id, change: chg.id, view: CK().viewFor(chg) }) : ctx.nav.href('change', { sys: sys.id }) }); }
     else if (open) primary = ui().button({ label: 'Start a change', variant: 'primary', disabled: true, disabledReason: 'One change at a time. Finish ' + open.id + ' first.' });
-    else if (acting || st === 'sent') primary = ui().button({ label: 'Waiting for ' + names, variant: 'primary', loading: true });
+    else if (st === 'sent') primary = ui().button({ label: 'Waiting for ' + names, variant: 'primary', disabled: true });
     else if (can) primary = ui().button({ label: 'Start a change', variant: 'primary', icon: 'git-branch', action: 'ops-start-change', data: { rec: r.id } });
     else primary = ui().button({ label: 'Send to ' + names, variant: 'primary', icon: 'send', action: 'ops-send-rec', data: { rec: r.id } });
     return h`${ui().button({ label: 'Ask AIAE', variant: 'tertiary', icon: 'sparkles', action: 'ops-ask' })}${st === 'pending' ? ui().button({ label: 'Decline', variant: 'secondary', action: 'ops-decline', data: { rec: r.id } }) : ''}${primary}`;
@@ -361,9 +368,8 @@
       },
       'ops-send-rec': function (ctx, el) {
         var id = el.getAttribute('data-rec'), sid = ctx.sys.id;
-        ctx.store.commit('Send suggestion', function (st) { var s = st.systems[sid]; s.monitor.acceptingRec = id; CK().setRec(s, id, { status: 'sent' }); });
-        ctx.jobs.start(sid, 'change.accept');
-        ui().toast({ tone: 'success', text: 'Sent. The change starts when it is accepted.' });
+        ctx.store.commit('Send suggestion', function (st) { var s = st.systems[sid]; s.monitor.acceptingRec = id; CK().setRec(s, id, { status: 'sent', requestedAt: Date.now(), requestedBy: ctx.user.id }); });
+        ui().toast({ tone: 'success', text: 'Request recorded. The change starts only when the named approver accepts it.' });
       },
       'ops-node': function (ctx, el) {
         var n = (C(ctx).pipeline || []).filter(function (x) { return x.id === el.getAttribute('data-node'); })[0]; if (!n) return;
@@ -376,7 +382,4 @@
   };
   Object.defineProperty(def, 'tabs', { get: function () { try { return !!AIAE.nav.params().sys; } catch (e) { return false; } }, enumerable: true });
   AIAE.page('operations', def);
-  AIAE.bus.on('job', function (e) {
-    if (e && e.key === 'change.accept' && e.type === 'done') setTimeout(function () { var s = AIAE.store.sys(e.sysId); var c = s && CK().openChange(s); if (c) ui().toast({ tone: 'success', title: 'Change ' + c.id + ' started', text: c.title, action: { label: 'Open the change', href: AIAE.nav.href('change', { sys: s.id, change: c.id, view: 'scope' }) } }); }, 120);
-  });
 })();

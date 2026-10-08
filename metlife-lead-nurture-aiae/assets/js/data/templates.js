@@ -60,7 +60,7 @@
     sourceIds: ['web', 'consentdb', 'campaign', 'smsprovider', 'salesforce'], channelIds: ['email', 'sms', 'whatsapp'],
     scenarios: ['Young professional', 'Life event', 'Senior customer', 'Dormant revival', 'Active buyer', 'Face-to-face consultation', 'Web-to-call'],
     products: ['Term life', 'Medical / health insurance', 'Retirement'], handoffId: 'salesforce',
-    goal: 'More qualified leads reach sales, faster, within the contact rules', kpis: ['Survey completion', 'Time to sales', 'Call-back within 30 minutes', 'Unsubscribe rate'],
+    goal: 'More qualified leads reach sales, faster, within the contact rules', kpis: ['Survey completion', 'Time to sales', 'Proposed call-back target; confirm in discovery', 'Unsubscribe rate'],
     docs: { brd: 'doc-inl-brd', journeys: 'doc-inl-workflows', consent: 'doc-inl-consent', fields: 'doc-inl-fields', templates: 'doc-inl-templates', notes: 'doc-inl-workshop' },
     contentRef: 'in-lead-nurturing'
   });

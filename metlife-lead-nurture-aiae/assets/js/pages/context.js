@@ -1,17 +1,17 @@
 /* AIAE Lead Nurturing — pages/context.js. Owner: package B2.
- * Context stage (FEEDBACK_ROUND2 §C): analysis = Understanding (reading timeline → "Here's what I understood" + "What I still
- * need"), questions = Conversation (chat centre stage, one question at a time, "Context so far" panel), documents = Context
+ * Context stage: clarify = dynamic questions generated from the uploaded files, analysis = Understanding (reading timeline →
+ * "Here's what I understood" + "What I still need"), questions = Conversation (one question at a time), documents = Context
  * package (6 AIAE documents + the Data Owner gate). Content and the slice live in data/context.js (AIAE.contextKit). */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
   var U = AIAE.util, h = U.html, raw = U.raw;
   var K = function () { return AIAE.contextKit; };
-  var page = { showAllFacts: false, focusQ: null, panelOpen: null, flash: null, flashAt: 0, lastQ: null, timers: [] };
+  var page = { showAllFacts: false, focusQ: null, panelOpen: null, composeMode: 'answer', clarifyDraft: null, clarifyErrors: {}, flash: null, flashAt: 0, lastQ: null, timers: [] };
 
   /* ------------------------------------------------------------------ helpers */
   function C(ctx) { return ctx.content('context'); }
-  function ctxSlice(ctx) { return (ctx.sys && ctx.sys.context) || { sources: [], questions: [], package: [], stillNeed: {}, facts: {}, described: [] }; }
+  function ctxSlice(ctx) { return (ctx.sys && ctx.sys.context) || { sources: [], clarifications: [], questions: [], package: [], stillNeed: {}, facts: {}, described: [] }; }
   function M(ctx) { return (ctx.sys && ctx.sys.metrics) || {}; }
   function job(ctx, key) { return ctx.sys && ctx.sys.jobs ? ctx.sys.jobs[key] || null : null; }
   function running(ctx, key) { var j = job(ctx, key); return !!(j && j.status === 'running'); }
@@ -36,8 +36,14 @@
     return recs.filter(function (x) { return x.status === 'pending'; })[0] || null;
   }
   function later(fn, ms) { page.timers.push(setTimeout(fn, ms)); }
-  function factsCount(ctx) { return M(ctx).facts || 0; }
-  function filesCount(ctx) { return ctxSlice(ctx).sources.filter(function (s) { return s.addedIn !== 'extra'; }).length; }
+  function factsCount(ctx) { return (C(ctx).topics || []).reduce(function (n, t) { return n + t.facts.length; }, 0); }
+  function filesCount(ctx) { return ctxSlice(ctx).sources.length; }
+  function conflictAnswer(ctx) {
+    var def = qDefs(ctx).filter(function (q) { return q.type === 'conflict'; })[0];
+    var answer = def && qRec(ctx, def.id);
+    return answer && answer.status === 'answered' && answer.answer !== 'ask' ? answer : null;
+  }
+  function conflictPending(ctx) { return !!C(ctx).conflict && !conflictAnswer(ctx); }
   function simView(ctx, kind) {
     var ui = ctx.ui;
     if (ctx.sim === 'loading') return kind === 'questions' ? h`<div class="p-context-loading">${ui.skeleton({ kind: 'text', count: 4 })}${ui.skeleton({ kind: 'card', count: 2 })}</div>` : ui.skeleton({ kind: 'card', count: 6 });
@@ -111,6 +117,56 @@
     page.flash = def && def.panel; page.flashAt = Date.now(); page.focusQ = null;
   }
 
+  /* ================================================================== VIEW: clarifications */
+  function pendingClarifications(ctx) {
+    return (ctxSlice(ctx).clarifications || []).filter(function (q) { return q.status === 'pending'; });
+  }
+  function clarifyValue(q, suffix) {
+    var key = 'clarify-' + q.id + (suffix || '');
+    if (page.clarifyDraft && Object.prototype.hasOwnProperty.call(page.clarifyDraft, key)) return page.clarifyDraft[key];
+    if (q.status === 'skipped') return ['__unsure'];
+    var value = suffix === '-secondary' ? q.secondaryAnswer : q.answer;
+    return value ? String(value).split('|') : [];
+  }
+  function clarifyChoices(q, secondary) {
+    var def = secondary || q;
+    return (def.options || []).concat([{ value: '__other', label: 'Other' }, { value: '__unsure', label: 'Not sure' }]);
+  }
+  function clarificationField(ctx, q, index) {
+    var ui = ctx.ui, name = 'clarify-' + q.id, err = page.clarifyErrors[q.id];
+    var main = ui.chipSelect({ name: name, label: q.text, hideLabel: true, options: clarifyChoices(q), value: clarifyValue(q), multiple: !!q.multiple });
+    var secondary = q.secondary ? h`<div class="p-context-clarification__secondary"><span class="p-context-clarification__sublabel">${q.secondary.label}</span>
+      ${ui.chipSelect({ name: name + '-secondary', label: q.secondary.label, hideLabel: true, options: clarifyChoices(q, q.secondary), value: clarifyValue(q, '-secondary'), multiple: q.secondary.multiple !== false })}
+      <div class="p-context-clarification__other">${ui.input({ name: name + '-secondary-other', label: 'Other success measure', value: page.clarifyDraft && page.clarifyDraft[name + '-secondary-other'] || '', placeholder: 'Type another measure' })}</div>
+    </div>` : '';
+    return h`<li class="p-context-clarification" data-clarification="${q.id}"${raw(err ? ' data-error="1"' : '')}>
+      <span class="p-context-clarification__num" aria-hidden="true">${index + 1}</span>
+      <div class="p-context-clarification__body"><div class="p-context-clarification__title"><h3>${q.text}</h3><span>${q.required ? 'Required' : 'Optional'}</span></div>
+        <p>${q.why}</p>${main}
+        <div class="p-context-clarification__other">${ui.input({ name: name + '-other', label: 'Other answer', value: page.clarifyDraft && page.clarifyDraft[name + '-other'] || '', placeholder: 'Type another answer' })}</div>
+        ${secondary}${err ? h`<p class="p-context-clarification__error" role="alert">${ui.icon('alert-circle', { size: 14 })}${err}</p>` : ''}
+      </div>
+    </li>`;
+  }
+  function viewClarify(ctx) {
+    var ui = ctx.ui, c = ctxSlice(ctx), all = c.clarifications || [];
+    if (ctx.sim === 'loading') return ui.skeleton({ kind: 'card', count: 2 });
+    if (ctx.sim === 'error') return ui.errorState({ title: 'Clarification questions did not load', body: 'Your uploaded files are safe. Try again.', retryAction: 'ctx-retry' });
+    if (!c.sources.length) return simView(Object.assign({}, ctx, { sim: 'empty' }), 'analysis');
+    return h`<div class="p-context-clarify">${inputsStrip(ctx)}
+      <form class="p-context-clarifyform" data-form="ctx-clarifications" data-tour="clarification-form" novalidate>
+        <ol class="p-context-clarifications">${all.map(function (q, i) { return clarificationField(ctx, q, i); })}</ol>
+        <footer class="p-context-clarifyform__foot"><span>${all.length} questions · answers save together</span>${ui.button({ label: 'Continue to Understanding', variant: 'primary', iconRight: 'arrow-right', type: 'submit' })}</footer>
+      </form>
+    </div>`;
+  }
+
+  function viewConversation(ctx) {
+    if (pendingClarifications(ctx).length) return viewClarify(ctx);
+    if (ctxSlice(ctx).conversation) return viewQuestions(ctx);
+    return h`<div class="p-context-conv__col"><p>${ctx.ui.icon('check-circle', { size: 18 })} Initial answers saved</p>${ctx.ui.button({ label: 'Review Understanding', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'analysis' }) })}${AIAE.chat.historyBody(ctx, AIAE.chat.history(ctx).filter(function (m) { return m.stage === 'context'; }))}</div>`;
+  }
+
   /* ================================================================== VIEW: analysis */
   function stepState(ctx, s) {
     if (s.status === 'read') return { status: 'done', text: 'Done · ' + U.plural(s.factsFound || 0, 'fact') };
@@ -143,7 +199,7 @@
         <section class="p-context-panelcard" data-tour="analysis-timeline" aria-labelledby="ctx-read-h">
           <header class="p-context-panelcard__head">
             <div><h2 class="p-context-h2" id="ctx-read-h">${started ? 'Reading ' + U.plural(c.sources.length, 'file') : 'Ready to read ' + U.plural(c.sources.length, 'file')}</h2>
-            <p class="p-context-sub">${done} of ${c.sources.length} read · ${facts} facts so far${started ? ' · about ' + Math.max(1, Math.round((c.sources.length - done) * 1.1 + 3)) + ' s left' : ''}</p></div>
+            <p class="p-context-sub">${done} of ${c.sources.length} read · ${facts} source-linked statements${started ? ' · Reading documents' : ''}</p></div>
             ${started ? ui.statusChip('analysing') : ui.button({ label: 'Start reading', variant: 'primary', icon: 'play', action: 'ctx-start-reading' })}
           </header>
           ${ui.progressBar(pct, { size: 4, tone: 'ai', label: 'Reading progress', autoTone: false })}
@@ -184,22 +240,23 @@
     var ui = ctx.ui;
     var st = ctxSlice(ctx).facts[f.id] || {};
     var confirmed = st.status === 'confirmed';
-    var text = st.value || f.text;
-    return h`<li class="p-context-fact" data-state="${confirmed ? 'confirmed' : 'verified'}">
+    var decision = f.conflict && conflictAnswer(ctx);
+    var text = st.value || (decision && decision.answerLabel) || f.text;
+    return h`<li class="p-context-fact" data-state="${confirmed ? 'confirmed' : 'source-linked'}">
       <div class="p-context-fact__text">${text}</div>
       <div class="p-context-fact__meta">
         ${f.cite && f.cite.docId ? ui.factChip('document', f.cite) : ui.factChip('assumption', f.cite)}
-        ${confirmed ? ui.factChip('confirmed', { label: st.value ? 'Corrected by you' : 'Confirmed by you' }) : (f.cite && f.cite.docId ? h`<span class="p-context-verified">${ui.icon('check', { size: 12 })}Verified</span>` : '')}
-        ${f.conflict ? ui.tag({ label: 'Conflict', tone: 'warning', icon: 'alert-triangle' }) : ''}${f.gap ? ui.tag({ label: 'Gap', tone: 'warning' }) : ''}
+        ${confirmed ? ui.factChip('confirmed', { label: st.value ? 'Corrected by you' : 'Confirmed by you' }) : decision ? ui.factChip('confirmed', { label: 'Your answer · pending policy approval' }) : ''}
+        ${f.conflict && conflictPending(ctx) ? ui.tag({ label: 'Needs a decision', tone: 'warning', icon: 'alert-triangle' }) : ''}${f.gap ? ui.tag({ label: 'Missing detail', tone: 'warning' }) : ''}
         <span class="p-context-fact__acts">${confirmed ? '' : ui.button({ label: 'Looks right', variant: 'tertiary', size: 'sm', icon: 'thumbs-up', action: 'ctx-fact-ok', data: { fact: f.id } })}${ui.button({ label: 'Correct this', variant: 'tertiary', size: 'sm', icon: 'edit', action: 'ctx-fact-fix', data: { fact: f.id } })}</span>
       </div>
     </li>`;
   }
   function conflictCard(ctx, content) {
     var ui = ctx.ui, cf = content.conflict;
-    if (!cf) return '';
+    if (!cf || !conflictPending(ctx)) return '';
     return h`<section class="p-context-conflict" aria-labelledby="ctx-cf-h">
-      <header class="p-context-conflict__head">${ui.icon('alert-triangle')}<h3 id="ctx-cf-h">${cf.title}</h3>${ui.tag({ label: 'AIAE will ask you about this', tone: 'warning' })}</header>
+      <header class="p-context-conflict__head">${ui.icon('alert-triangle')}<h3 id="ctx-cf-h">${cf.title}</h3></header>
       <div class="c-conflict">${ui.citation(cf.a)}${ui.citation(cf.b)}</div>
     </section>`;
   }
@@ -220,29 +277,29 @@
     });
     var added = content.stillNeed.filter(function (it) { var s = c.stillNeed[it.id]; return s === 'covered' || s === 'described'; }).length;
     return h`<section class="p-context-panelcard p-context-needcard" data-tour="still-need" aria-labelledby="ctx-need-h">
-      <header class="p-context-panelcard__head"><div><h2 class="p-context-h3" id="ctx-need-h">What I still need</h2><p class="p-context-sub">To build the whole system, these would help. Anything you don't add, I'll ask about.</p></div><span class="p-context-count">${added}/${content.stillNeed.length}</span></header>
+      <header class="p-context-panelcard__head"><div><h2 class="p-context-h3" id="ctx-need-h">Additional inputs</h2></div><span class="p-context-count">${added}/${content.stillNeed.length}</span></header>
       <ul class="p-context-needs">${rows}</ul>
     </section>`;
   }
   function analysisDoneView(ctx) {
     var ui = ctx.ui, c = ctxSlice(ctx), content = C(ctx);
-    var files = c.sources.filter(function (s) { return s.addedIn !== 'extra'; });
-    var topics = content.topics.map(function (t) {
-      return h`<section class="p-context-topic" aria-labelledby="ctx-t-${t.id}"><header class="p-context-topic__head"><span class="p-context-topic__icon" aria-hidden="true">${ui.icon(t.icon, { size: 16 })}</span><h3 id="ctx-t-${t.id}">${t.title}</h3><span class="p-context-topic__n">${U.plural(t.facts.length, 'fact')}</span></header><ul class="p-context-facts">${t.facts.map(function (f) { return factRow(ctx, f); })}</ul></section>`;
+    var files = c.sources;
+    var topics = content.topics.map(function (t, index) {
+      return h`<details class="p-context-topic"${raw(index === 0 ? ' open' : '')}><summary class="p-context-topic__head"><span class="p-context-topic__icon" aria-hidden="true">${ui.icon(t.icon, { size: 16 })}</span><h3 id="ctx-t-${t.id}">${t.title}</h3><span class="p-context-topic__n">${t.facts.length}</span>${ui.icon('chevron-down', { size: 14 })}</summary><ul class="p-context-facts">${t.facts.map(function (f) { return factRow(ctx, f); })}</ul></details>`;
     });
     var added = content.stillNeed.filter(function (it) { var s = c.stillNeed[it.id]; return s === 'covered' || s === 'described'; }).length;
     var genInput = 'ctx-more-files';
     return h`<div class="p-context-understood">
-      <div class="p-context-gavebar" aria-label="Files you gave AIAE">
-        <span class="p-context-label">You gave me</span>
+      <details class="p-context-gavebar" aria-label="Source files">
+        <summary>${ui.icon('folder', { size: 16 })}<span>Source files · ${files.length}</span>${ui.icon('chevron-down', { size: 14 })}</summary>
         <span class="c-tags">${files.map(function (s) { return s.docId ? ui.sourceChip({ docId: s.docId, label: s.name }) : ui.tag({ label: s.name, icon: ui.fileIcon(s.name) }); })}</span>
-      </div>
+      </details>
       <div class="p-context-split">
         <div class="p-context-maincol" data-tour="understanding">
           <div class="p-context-lead">
             <span class="p-context-lead__ai" aria-hidden="true">${ui.avatar('ai', { size: 32 })}</span>
             <div><p class="p-context-lead__text">${content.lead}</p>
-            <ul class="p-context-stats"><li><strong>${factsCount(ctx)}</strong> facts, each with its source</li><li><strong>${M(ctx).conflicts || 1}</strong> conflict</li><li><strong>${(content.gaps || []).length}</strong> gaps</li><li><strong>${files.length}</strong> files read</li></ul></div>
+            <ul class="p-context-stats"><li><strong>${factsCount(ctx)}</strong> statements</li>${conflictPending(ctx) ? h`<li><strong>1</strong> unresolved conflict</li>` : ''}<li><strong>${files.filter(function (s) { return s.status === 'read'; }).length}</strong> files read</li></ul></div>
           </div>
           ${conflictCard(ctx, content)}
           <div class="p-context-topics">${topics}</div>
@@ -253,7 +310,7 @@
       <div class="p-context-bottombar" role="region" aria-label="Finish uploading">
         <div class="p-context-bottombar__inner">
           <span class="p-context-bottombar__count">${ui.progressRing(added / content.stillNeed.length * 100, { size: 24, showValue: false, label: 'Extra items added' })}<span><strong>${added} of ${content.stillNeed.length}</strong> extra items added</span></span>
-          <span class="p-context-bottombar__end">${fileInput(genInput, 'multiple')}${pickBtn(ctx, genInput, 'Upload more', { size: 'md' })}${ui.button({ label: 'I\'ve finished uploading — start the conversation', variant: 'primary', iconRight: 'arrow-right', action: 'ctx-finish', tour: 'finish-uploading' })}</span>
+          <span class="p-context-bottombar__end">${fileInput(genInput, 'multiple')}${pickBtn(ctx, genInput, 'Upload more', { size: 'md' })}${ui.button({ label: 'Clarify remaining details', variant: 'primary', iconRight: 'arrow-right', action: 'ctx-finish', tour: 'finish-uploading' })}</span>
         </div>
       </div>
     </div>`;
@@ -268,15 +325,15 @@
   function inputsStrip(ctx) {
     var ui = ctx.ui, c = ctxSlice(ctx);
     var chips = c.sources.map(function (s) {
-      var st = s.status === 'read' ? ui.icon('check-circle', { size: 14 }) : s.status === 'unreadable' ? ui.icon('alert-circle', { size: 14 }) : ui.spinner({ ai: true });
+      var st = pendingClarifications(ctx).length ? '' : s.status === 'read' ? ui.icon('check-circle', { size: 14 }) : s.status === 'unreadable' ? ui.icon('alert-circle', { size: 14 }) : ui.spinner({ ai: true });
       var inner = h`${ui.icon(ui.fileIcon(s.name), { size: 16 })}<span class="p-context-chip__name">${s.name}</span><span class="p-context-chip__st">${st}</span>`;
       if (s.docId) return h`<button type="button" class="p-context-chip" data-action="open-cite" data-doc="${s.docId}" title="Open ${s.name}" data-extra="${s.addedIn === 'extra' ? '1' : ''}">${inner}</button>`;
       if (s.text) return h`<button type="button" class="p-context-chip" data-action="ctx-preview-source" data-src="${s.id}" title="Preview ${s.name}">${inner}</button>`;
       return h`<span class="p-context-chip" title="${s.name}">${inner}</span>`;
     });
     var id = 'ctx-strip-file';
-    var more = chips.length > 6 ? chips.length - 5 : 0;
-    if (more) chips = chips.slice(0, 5).concat([h`<button type="button" class="p-context-chip p-context-chip--more" data-action="shell-toggle-explorer" title="Show all your inputs in Files">+${more} more</button>`]);
+    var more = chips.length > 3 ? chips.length - 2 : 0;
+    if (more) chips = chips.slice(0, 2).concat([h`<button type="button" class="p-context-chip p-context-chip--more" data-action="shell-toggle-explorer" title="Show all your inputs in Files">+${more} more</button>`]);
     return h`<div class="p-context-strip" data-tour="inputs-strip" aria-label="Your inputs"><span class="p-context-strip__label">Your inputs</span>${chips}${fileInput(id, 'multiple')}${pickBtn(ctx, id, 'Add file', { variant: 'ghost', icon: 'plus' })}</div>`;
   }
   function foundCard(ctx) {
@@ -289,9 +346,9 @@
     var stillOpen = c.questions.length;
     return AIAE.chat.analysisCard({
       status: 'done', title: 'What I found', tour: 'what-i-found',
-      meta: factsCount(ctx) + ' facts across 10 topics · ' + U.plural(M(ctx).conflicts || 1, 'conflict') + ' · ' + U.plural((content.gaps || []).length, 'gap'),
+      meta: factsCount(ctx) + ' statements across ' + content.topics.length + ' topics',
       lead: content.lead, groups: shown,
-      conflicts: content.conflict ? [{ title: content.conflict.title, a: content.conflict.a, b: content.conflict.b }] : [],
+      conflicts: conflictPending(ctx) ? [{ title: content.conflict.title, a: content.conflict.a, b: content.conflict.b }] : [],
       moreAction: 'ctx-more-facts', moreLabel: page.showAllFacts ? 'Show fewer' : 'Show all topics and facts',
       gap: null
     });
@@ -313,13 +370,13 @@
     var cur = currentQ(ctx);
     var total = defs.length;
     var req = defs.filter(function (d) { return d.required; }).length;
-    var items = [];
-    items.push(aiMsg(ctx, 'I read your ' + U.plural(filesCount(ctx), 'file') + ' and what you added. Here is what I found. I have ' + U.plural(total, 'question') + ' to finish the context (' + req + ' needed, ' + (total - req) + ' optional), and I\'ll ask them one at a time.', foundCard(ctx)));
+    var items = [], previous = [];
     defs.forEach(function (d, i) {
       var rec = qRec(ctx, d.id);
       if (!rec || rec.status === 'pending' || (cur && cur.id === d.id)) return;
-      items.push(answeredRow(ctx, d, rec, i + 1));
+      previous.push(answeredRow(ctx, d, rec, i + 1));
     });
+    if (previous.length) items.push(h`<details class="p-context-previous"><summary>${ui.icon('check-circle', { size: 16 })}<span>Previous answers</span><span class="u-subtle">${previous.length}</span>${ui.icon('chevron-down', { size: 14 })}</summary><div class="p-context-previous__body">${previous}</div></details>`);
     if (cur) {
       var def = defs.filter(function (d) { return d.id === cur.id; })[0];
       var idx = defs.indexOf(def) + 1;
@@ -337,9 +394,11 @@
         items.push(h`<section class="p-context-complete" aria-labelledby="ctx-done-h">${ui.icon('check-circle', { size: 20 })}<div><h3 id="ctx-done-h">Context is complete: ${factsCount(ctx)} facts, ${U.plural(answered, 'answer')}, 0 blocking questions</h3><p>${open ? U.plural(open, 'skipped question') + ' will be listed as open items in the assumptions log. ' : ''}I'm ready to draft 6 documents for you to check.</p></div>${(c.package || []).length ? ui.button({ label: 'Open the context package', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'documents' }) }) : ui.button({ label: 'See what AIAE drafted', variant: 'primary', icon: 'sparkles', action: 'ctx-draft' })}</section>`);
       }
     }
-    (ctx.sys.threads && ctx.sys.threads.context || []).forEach(function (m) { items.push(AIAE.chat.message(ctx, m)); });
+    AIAE.chat.stageMessages(ctx, 'context').forEach(function (m) { items.push(AIAE.chat.message(ctx, m)); });
+    var mode = cur ? ui.segmented({ name: 'ctx-compose-mode', label: 'Composer mode', size: 'sm', active: page.composeMode, action: 'ctx-compose-mode', items: [{ key: 'answer', label: 'Answer' }, { key: 'ask', label: 'Ask AIAE' }] }) : '';
+    var placeholder = cur && page.composeMode === 'answer' ? 'Type your answer…' : 'Ask AIAE about the context…';
     return h`<div class="p-context-chat" role="log" aria-label="Conversation with AIAE">${items}</div>
-      <div class="p-context-composer">${AIAE.chat.composer({ action: 'ctx-compose', stageKey: 'context', placeholder: cur ? 'Answer the question in your own words, or ask AIAE anything…' : 'Ask AIAE about the context…', attach: cur ? 'ctx-q-upload-current' : null })}</div>`;
+      <div class="p-context-composer">${mode}${AIAE.chat.composer({ action: 'ctx-compose', stageKey: 'context', placeholder: placeholder, attach: cur && page.composeMode === 'answer' ? 'ctx-q-upload-current' : null, hint: false })}</div>`;
   }
   function panelValue(ctx, item) {
     if (!item.q) return { value: item.value, source: item.source, conf: item.conf, doc: item.doc };
@@ -352,7 +411,7 @@
     var ui = ctx.ui, content = C(ctx);
     var total = 0, known = 0;
     var flash = page.flash && Date.now() - page.flashAt < 4000 ? page.flash : null;
-    var secs = content.panel.map(function (sec) {
+    var secs = content.panel.map(function (sec, secIndex) {
       var items = sec.items.filter(function (it) { return !it.q || qRec(ctx, it.q); });
       if (!items.length) return '';
       var k = 0;
@@ -362,7 +421,7 @@
         var src = v.source === 'answer' ? ui.factChip('confirmed', { label: 'Your answer' }) : v.source === 'assumption' ? ui.factChip('assumption') : v.source === 'open' ? ui.factChip('open') : (v.doc ? ui.sourceChip({ docId: v.doc }) : '');
         return h`<li class="${'p-context-pi' + (flash === it.id ? ' is-flash' : '')}"><span class="p-context-pi__label">${it.label}</span>${v.value ? h`<span class="p-context-pi__value"><span class="p-context-dot" data-conf="${v.conf || 'high'}" aria-hidden="true"></span><span class="sr-only">${v.conf || 'high'} confidence: </span>${v.value}</span>` : h`<span class="p-context-pi__unknown">Not known yet${it.q && v.source !== 'open' ? h` · ${ui.linkButton({ label: 'Answer now', action: 'ctx-answer-now', data: { qid: it.q } })}` : ''}</span>`}<span class="p-context-pi__src">${src}${flash === it.id ? ui.tag({ kind: 'ai', label: 'Updated' }) : ''}</span></li>`;
       });
-      return h`<details class="p-context-psec" open><summary><span>${sec.title}</span><span class="p-context-psec__n">${k}/${items.length}</span>${ui.icon('chevron-down', { size: 14 })}</summary><ul>${rows}</ul></details>`;
+      return h`<details class="p-context-psec"${raw(secIndex === 0 ? ' open' : '')}><summary><span>${sec.title}</span><span class="p-context-psec__n">${k}/${items.length}</span>${ui.icon('chevron-down', { size: 14 })}</summary><ul>${rows}</ul></details>`;
     });
     var pct = total ? Math.round(known / total * 100) : 0;
     return h`<aside class="p-context-ctxpanel" data-tour="context-panel" aria-label="Context so far">
@@ -370,7 +429,7 @@
       <div class="p-context-ctxpanel__body" data-preserve-scroll="ctxpanel">${secs}</div>
     </aside>`;
   }
-  function panelOpen() { return page.panelOpen === null ? (window.innerWidth || 1440) >= 1280 : page.panelOpen; }
+  function panelOpen() { return page.panelOpen === null ? false : page.panelOpen; }
   function viewQuestions(ctx) {
     var sim = simView(ctx, 'questions'); if (sim) return sim;
     var c = ctxSlice(ctx), ui = ctx.ui;
@@ -379,7 +438,7 @@
     }
     var open = panelOpen();
     return h`<div class="${'p-context-conv' + (open ? '' : ' is-collapsed')}">
-      <div class="p-context-conv__col">${inputsStrip(ctx)}${viewQuestionsMain(ctx)}</div>
+      <div class="p-context-conv__col">${viewQuestionsMain(ctx)}</div>
       ${open ? contextPanel(ctx) : h`<aside class="p-context-ctxstrip" data-tour="context-panel" aria-label="Context so far">${ui.iconButton({ label: 'Show context so far', icon: 'panel-right', action: 'ctx-panel-toggle' })}<span class="p-context-ctxstrip__label">Context so far</span></aside>`}
     </div>`;
   }
@@ -439,13 +498,17 @@
     var reviewed = c.package.filter(function (d) { return d.reviewed; }).length;
     var sel = ctx.params.doc ? String(ctx.params.doc) : null;
     if (sel && sel.indexOf('art-') !== 0) sel = 'art-' + sel;
-    var banner = g.status === 'approved'
-      ? ui.banner({ tone: 'success', title: 'Context approved by ' + personName(g.approvedBy) + ' · ' + U.fmtDate(g.approvedAt, sys.market), body: 'The context package is locked as Version ' + g.version + '. Next, check the requirements AIAE drafted from it.', actions: [ui.button({ label: 'Continue to requirements', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(sys, 'requirements') })] })
-      : (g.status === 'awaiting' ? ui.banner({ tone: 'info', title: 'Waiting for ' + dataOwner(ctx) + ' (Data Owner)', body: 'You\'ll get a notification when the context is approved. Approving unlocks requirements.' }) : '');
-    var grid = h`<div class="p-context-docgrid" data-tour="ai-docs">${content.package.map(function (d) {
-      var rec = c.package.filter(function (x) { return x.id === d.id; })[0] || {};
-      return docCard(ctx, d, rec, sel ? sel === d.id : d.id === content.package[0].id);
-    })}</div>`;
+    var banner = g.status === 'approved' ? h`<div class="p-context-package__next">${ui.button({ label: 'Continue to requirements', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(sys, 'requirements') })}</div>` : '';
+    var selectedDef = content.package.filter(function (d) { return sel ? sel === d.id : d.id === content.package[0].id; })[0] || content.package[0];
+    var selectedRec = c.package.filter(function (x) { return x.id === selectedDef.id; })[0] || {};
+    var grid = h`<div class="p-context-package" data-tour="ai-docs">
+      <nav class="p-context-package__nav" aria-label="Context documents"><ul>${content.package.map(function (d) {
+        var rec = c.package.filter(function (x) { return x.id === d.id; })[0] || {};
+        var active = d.id === selectedDef.id;
+        return h`<li><a class="p-context-package__link${active ? ' is-active' : ''}" href="${ctx.nav.href('context', { sys: sys.id, view: 'documents', doc: d.id })}"${raw(active ? ' aria-current="page"' : '')}><span>${ui.icon(d.icon, { size: 16 })}<span>${d.title}</span></span>${g.status === 'approved' ? '' : ui.statusChip(rec.reviewed ? 'reviewed' : 'draft')}</a></li>`;
+      })}</ul></nav>
+      <div class="p-context-package__preview">${docCard(ctx, selectedDef, selectedRec, true)}</div>
+    </div>`;
     var gate = ui.gateBar(ctx, 'context', {
       tour: 'context-gate', sendLabel: 'Send for data approval',
       readiness: [
@@ -464,7 +527,7 @@
     var role = d.approverRole === 'dataOwner' ? 'dataOwner' : 'businessOwner';
     var gateApproved = ctx.sys.gates.context.status === 'approved';
     return h`<article class="${'p-context-doc' + (selected ? ' is-selected' : '')}" aria-labelledby="ctx-doc-${d.id}">
-      <header class="p-context-doc__head"><span class="p-context-doc__icon" aria-hidden="true">${ui.icon(d.icon)}</span>${ui.statusChip(gateApproved ? 'approved' : st)}</header>
+      <header class="p-context-doc__head"><span class="p-context-doc__icon" aria-hidden="true">${ui.icon(d.icon)}</span>${gateApproved ? '' : ui.statusChip(st)}</header>
       <h3 class="p-context-doc__title" id="ctx-doc-${d.id}">${d.title}</h3>
       <p class="p-context-doc__purpose">${d.purpose}</p>
       <div class="p-context-doc__built"><span class="u-subtle">Built from</span>${d.builtFrom.map(function (b) { return ui.tag({ label: b, icon: 'file-text' }); })}</div>
@@ -476,22 +539,27 @@
 
   /* ================================================================== page */
   function titleFor(ctx, view) {
-    if (view === 'analysis') return readDone(ctx) ? 'Here\'s what I understood from your documents' : 'AIAE is reading your documents';
-    if (view === 'questions') return 'Fill the gaps with AIAE';
-    return 'Documents AIAE drafted';
+    if (view === 'conversation') return 'Clarification questions';
+    if (view === 'analysis') return readDone(ctx) ? 'Understanding' : 'Reading documents';
+    return 'Context package';
   }
   function subFor(ctx, view) {
     var n = filesCount(ctx), m = M(ctx), defs = qDefs(ctx);
     var req = defs.filter(function (d) { return d.required; }).length;
-    if (view === 'analysis') return readDone(ctx) ? 'You gave me ' + U.plural(n, 'file') + '. This is what I understood, with a source for every fact and the points I verified. To build the whole system I also need a few more things.' : 'It reads each file, picks out what a lead nurturing system needs and links every fact to its source. Never code.';
-    if (view === 'questions') return 'AIAE found ' + (m.facts || 0) + ' facts in your ' + U.plural(n, 'file') + '. It has ' + U.plural(defs.length, 'question') + ' to finish the context (' + req + ' needed, ' + (defs.length - req) + ' optional), one at a time.';
-    return 'Written by AIAE from your ' + U.plural(n, 'file') + ' and ' + U.plural(defs.length, 'answer') + '. Open each one, ask for changes if something is off, then send it to ' + dataOwner(ctx) + ' (Data Owner) for approval.';
+    if (view === 'conversation') return pendingClarifications(ctx).length ? 'Confirm the starting details for your system.' : '';
+    if (view === 'analysis') return readDone(ctx) ? 'Draft findings from your inputs. Proposed rules still need approval.' : 'Extracting statements and checking sources.';
+    return 'Version ' + (ctx.sys.gates.context.version || 1) + ' · ' + U.plural(n, 'source file');
   }
   function statusOf(ctx, key) {
     var c = ctxSlice(ctx);
+    if (key === 'clarify') return pendingClarifications(ctx).length ? 'current' : 'done';
     if (key === 'analysis') return c.conversation ? 'done' : 'current';
     if (key === 'questions') return (c.package || []).length ? 'done' : (c.conversation ? 'current' : 'available');
     return ctx.sys.gates.context.status === 'approved' ? 'done' : ((c.package || []).length ? 'current' : 'available');
+  }
+  function lockedAnalysis(ctx) {
+    var n = pendingClarifications(ctx).length;
+    return n ? 'Answer ' + U.plural(n, 'clarification question') + ' before AIAE reads the files.' : null;
   }
   function lockedQuestions(ctx) { return null; }
   function lockedDocuments(ctx) {
@@ -505,7 +573,7 @@
     if (!p || p.type !== 'done') return;
     var ctx = AIAE.ctx();
     if (!ctx.sys || p.sysId !== ctx.sys.id || ctx.pageKey !== 'context') return;
-    if (p.key === 'context.package' && ctx.view === 'questions') { AIAE.nav.setView('documents', { doc: null }); AIAE.ui.toast({ tone: 'ai', title: 'Context package drafted', text: 'Open each document to check it.' }); }
+    if (p.key === 'context.package' && ctx.view === 'conversation') { AIAE.nav.setView('documents', { doc: null }); AIAE.ui.toast({ tone: 'ai', title: 'Context package drafted', text: 'Open each document to check it.' }); }
     if (p.key === 'context.analysis') AIAE.ui.toast({ tone: 'ai', title: 'Reading finished', text: 'Check what AIAE understood, then add anything still missing.' });
     if (p.key === 'context.revise') AIAE.ui.toast({ tone: 'ai', title: 'Document updated', text: 'Check the change, then mark it reviewed.' });
   });
@@ -515,21 +583,22 @@
     title: function (ctx, view) { return titleFor(ctx, view); },
     subtitle: function (ctx, view) { return ctx.sim ? null : subFor(ctx, view); },
     views: {
-      analysis: { label: 'Understanding', render: viewAnalysis, status: function (ctx) { return statusOf(ctx, 'analysis'); } },
-      questions: {
-        label: 'Conversation', render: viewQuestions, status: function (ctx) { return statusOf(ctx, 'questions'); }, locked: lockedQuestions,
+      conversation: {
+        label: 'Clarification questions', render: viewConversation, status: function (ctx) { return pendingClarifications(ctx).length ? 'current' : statusOf(ctx, 'questions'); },
         mount: function (ctx, el) {
           if (AIAE.shell && AIAE.shell.isExplorerOpen && AIAE.shell.isExplorerOpen() && !page.explorerClosed) { page.explorerClosed = true; AIAE.shell.openExplorer(false); }
           scrollToQuestion(el);
         },
         update: function (ctx, el) { scrollToQuestion(el); }
       },
+      analysis: { label: 'Understanding', render: viewAnalysis, status: function (ctx) { return statusOf(ctx, 'analysis'); }, locked: lockedAnalysis },
       documents: {
         label: 'Context package', render: viewDocuments, status: function (ctx) { return statusOf(ctx, 'documents'); }, locked: lockedDocuments,
         mount: function (ctx, el) { var s = el.querySelector('.p-context-doc.is-selected'); if (s && ctx.params.doc && s.scrollIntoView) s.scrollIntoView({ block: 'center' }); }
       }
     },
     actions: {
+      'ctx-compose-mode': function (ctx, el) { page.composeMode = el.getAttribute('data-key') || el.dataset.key || 'answer'; AIAE.rerender(); },
       'ctx-retry': function () { AIAE.nav.setView('', { sim: null }); },
       'ctx-pick': function (ctx, el) { var i = document.getElementById(el.dataset.input); if (i) i.click(); },
       'ctx-start-reading': function (ctx) {
@@ -561,6 +630,7 @@
       'ctx-need-undo': function (ctx, el) { commitSys(ctx, 'Undo', function (sys) { sys.context.stillNeed[el.dataset.need] = 'open'; }); },
       'ctx-finish': function (ctx) {
         commitSys(ctx, 'Start the conversation', function (sys) {
+          K().carryClarifications(sys, C(ctx));
           sys.context.conversation = true;
           K().ensureSession(sys);
           K().updateSessionCount(sys);
@@ -596,7 +666,15 @@
       'ctx-q-upload-current': function (ctx) { var q = currentQ(ctx); var i = q && document.getElementById('ctx-qfile-' + q.id); if (i) i.click(); },
       'ctx-edit': function (ctx, el) {
         var qid = el.dataset.qid;
-        commitSys(ctx, 'Edit answer', function (sys) { var r = sys.context.questions.filter(function (x) { return x.id === qid; })[0]; if (r) { r.status = 'pending'; } K().syncMilestones(sys); });
+        commitSys(ctx, 'Edit answer', function (sys) {
+          var r = sys.context.questions.filter(function (x) { return x.id === qid; })[0];
+          var def = qDefs(ctx).filter(function (x) { return x.id === qid; })[0];
+          if (r) {
+            if (!r.inheritedFrom && def) AIAE.chat.recordAnswer(sys, 'context', 'context-' + qid, def.text, r.answerLabel, r.at);
+            r.status = 'pending';
+          }
+          K().syncMilestones(sys);
+        });
         page.focusQ = qid;
       },
       'ctx-answer-now': function (ctx, el) {
@@ -626,6 +704,53 @@
       }
     },
     forms: {
+      'ctx-clarifications': function (ctx, form, data) {
+        var all = ctxSlice(ctx).clarifications || [], errors = {}, answers = {};
+        function arr(value) { return value === undefined || value === null || value === '' ? [] : (Array.isArray(value) ? value.slice() : [value]); }
+        function read(q, suffix, def) {
+          var key = 'clarify-' + q.id + (suffix || ''), values = arr(data[key]);
+          var unsure = values.indexOf('__unsure') !== -1;
+          var wantsOther = values.indexOf('__other') !== -1;
+          values = values.filter(function (value) { return value !== '__unsure' && value !== '__other'; });
+          var custom = String(data[key + '-other'] || '').trim();
+          if (wantsOther && custom) values.push(custom);
+          if (wantsOther && !custom) errors[q.id] = 'Type the Other answer, or choose a listed option.';
+          if (!values.length && !unsure && def.required) errors[q.id] = suffix ? 'Choose at least one success measure, or select Not sure.' : 'Choose an answer, or select Not sure.';
+          return { skipped: !values.length && unsure, values: values };
+        }
+        function label(def, values) {
+          return values.map(function (value) { var op = (def.options || []).filter(function (x) { return x.value === value; })[0]; return op ? op.label : value; }).join(', ');
+        }
+        all.forEach(function (q) {
+          var main = read(q, '', q), secondary = q.secondary && !main.skipped ? read(q, '-secondary', q.secondary) : null;
+          answers[q.id] = { main: main, secondary: secondary, label: label(q, main.values), secondaryLabel: secondary ? label(q.secondary, secondary.values) : null };
+        });
+        page.clarifyDraft = U.clone(data); page.clarifyErrors = errors;
+        if (Object.keys(errors).length) {
+          ctx.ui.toast({ tone: 'warning', text: 'Complete the highlighted clarification questions.' });
+          ctx.rerender();
+          return;
+        }
+        commitSys(ctx, 'Save clarifications', function (sys) {
+          (sys.context.clarifications || []).forEach(function (q) {
+            var answer = answers[q.id];
+            if (q.status === 'answered' || q.status === 'skipped') AIAE.chat.recordAnswer(sys, 'context', 'clarification-' + q.id, q.text, q.answerLabel + (q.secondaryAnswerLabel ? '\n' + q.secondaryAnswerLabel : ''), q.at);
+            q.status = answer.main.skipped ? 'skipped' : 'answered';
+            q.answer = answer.main.values.join('|') || null;
+            q.answerLabel = answer.main.skipped ? 'Not sure' : answer.label;
+            q.secondaryAnswer = answer.secondary ? answer.secondary.values.join('|') : null;
+            q.secondaryAnswerLabel = answer.secondary ? answer.secondaryLabel : null;
+            q.at = Date.now();
+            AIAE.chat.recordAnswer(sys, 'context', 'clarification-' + q.id, q.text, q.answerLabel + (q.secondaryAnswerLabel ? '\n' + q.secondaryAnswerLabel : ''), q.at);
+          });
+          K().applyClarifications(sys, C(ctx));
+          sys.context.sources.forEach(function (source) { if (source.status !== 'unreadable') source.status = 'queued'; });
+        });
+        page.clarifyDraft = null; page.clarifyErrors = {};
+        ctx.jobs.start(ctx.sys.id, 'context.analysis');
+        AIAE.nav.setView('analysis');
+        window.scrollTo(0, 0);
+      },
       'ctx-need-save': function (ctx, form, data) {
         var text = String(data.text || '').trim();
         if (!text) return;
@@ -636,7 +761,7 @@
         var text = String(data.message || '').trim();
         if (!text) return;
         var q = currentQ(ctx);
-        if (q) {
+        if (q && page.composeMode !== 'ask') {
           var def = qDefs(ctx).filter(function (x) { return x.id === q.id; })[0];
           commitSys(ctx, 'Answer in words', function (sys) { var rec = K().answer(sys, C(ctx), q.id, text); if (rec) { rec.custom = true; rec.answerLabel = text; } afterAnswer(sys, def); });
         } else AIAE.chat.send(ctx, 'context', text);

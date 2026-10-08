@@ -390,6 +390,7 @@
     q.answer = opt ? opt.value : 'text';
     q.answerLabel = opt ? opt.label : String(text || '').trim();
     q.at = t || Date.now();
+    if (AIAE.chat && AIAE.chat.recordAnswer) AIAE.chat.recordAnswer(sys, 'requirements', 'requirements-' + qid, qc.text, q.answerLabel, q.at);
     if (item) {
       item.notes = (item.notes || []).filter(function (n) { return n.q !== qid; });
       if (opt && opt.effect) {

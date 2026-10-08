@@ -102,10 +102,10 @@
     return h`<nav class="p-requirements-outline" aria-label="Requirements outline">
       <p class="p-requirements-outline__title">On this page</p>
       <ol class="p-requirements-outline__list">
-        ${link('p-req-sec-summary', 'Executive summary', '', 'info')}
+        ${link('p-req-sec-summary', 'Scope summary', '', 'info')}
         <li><a class="p-requirements-outline__link" href="#p-req-sec-functional"><span class="p-requirements-dot" data-state="${n.reviewed === n.total ? 'done' : 'draft'}" aria-hidden="true"></span><span class="p-requirements-outline__label">Functional</span><span class="p-requirements-outline__meta">${n.reviewed}/${n.total}</span></a>
           <ol class="p-requirements-outline__sub">${items.map(function (it) {
-            return h`<li><a class="p-requirements-outline__link is-sub" href="#p-req-${it.id}" title="${it.title}"><span class="p-requirements-dot" data-state="${dotState(it)}" aria-hidden="true"></span><span class="p-requirements-outline__id">${it.id}</span><span class="p-requirements-outline__label">${it.title}</span><span class="sr-only">, ${dotState(it) === 'done' ? 'reviewed' : (dotState(it) === 'changed' ? 'revised, needs a look' : 'drafted')}</span></a></li>`;
+            return h`<li><a class="p-requirements-outline__link is-sub${ctx.params.req === it.id ? ' is-active' : ''}" href="${ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'review', req: it.id })}" title="${it.title}"><span class="p-requirements-dot" data-state="${dotState(it)}" aria-hidden="true"></span><span class="p-requirements-outline__id">${it.id}</span><span class="p-requirements-outline__label">${it.title}</span><span class="sr-only">, ${dotState(it) === 'done' ? 'reviewed' : (dotState(it) === 'changed' ? 'revised, needs a look' : 'drafted')}</span></a></li>`;
           })}</ol></li>
         ${(c.nonFunctional || []).length ? link('p-req-sec-nfr', 'Non-functional', String(c.nonFunctional.length), 'info') : ''}
         ${(c.measures || []).length ? link('p-req-sec-measures', 'Success measures', String(c.measures.length), 'info') : ''}
@@ -122,17 +122,18 @@
     var c = content(ctx);
     var s = c.summary || {};
     var facts = (s.facts || []).map(function (f) { return f.label === 'Goal' && ctx.sys.goal ? { label: f.label, value: ctx.sys.goal } : f; });
-    return h`<section class="p-requirements-section" id="p-req-sec-summary" aria-labelledby="p-req-sec-summary-h">
+    return h`<details class="p-requirements-section p-requirements-summary-wrap" id="p-req-sec-summary">
+      <summary class="p-requirements-summary-toggle"><span>Scope summary</span>${icon('chevron-down', { size: 14 })}</summary>
       <div class="p-requirements-summary">
         <div class="p-requirements-summary__head">
-          <h2 class="p-requirements-section__title" id="p-req-sec-summary-h">Executive summary</h2>
+          <h2 class="p-requirements-section__title" id="p-req-sec-summary-h">Scope</h2>
           ${ui().tag({ kind: 'ai', label: 'Drafted by AIAE' })}
         </div>
         <p class="p-requirements-summary__body">${s.body}</p>
         <dl class="p-requirements-summary__facts">${facts.map(function (f) { return h`<div><dt>${f.label}</dt><dd>${f.value}</dd></div>`; })}</dl>
         <div class="p-requirements-cites"><span class="p-requirements-cites__label">Built from</span>${cites(s.cites)}</div>
       </div>
-    </section>`;
+    </details>`;
   }
   function reqCard(ctx, it, opts) {
     var ro = opts.readOnly;
@@ -168,7 +169,7 @@
         ${menu}
       </header>
       ${body}
-      <div class="p-requirements-req__meta">${flowKey ? flowTag(ctx, flowKey) : ''}${ui().marketTag(ctx.sys.market)}${cites(it.cites)}${it.origin === 'copy' ? ui().tag({ label: 'Copy', tone: 'outline' }) : ''}${it.origin === 'user' ? ui().tag({ label: 'Added by you', tone: 'outline' }) : ''}</div>
+      <div class="p-requirements-req__meta">${cites(it.cites)}${it.origin === 'copy' ? ui().tag({ label: 'Copy', tone: 'outline' }) : ''}${it.origin === 'user' ? ui().tag({ label: 'Added by you', tone: 'outline' }) : ''}</div>
       ${acts.length ? h`<footer class="p-requirements-req__foot">${acts}</footer>` : ''}
     </article>`;
   }
@@ -320,6 +321,7 @@
     var ro = readOnlyReason(ctx);
     var approved = isApproved(ctx);
     var tourId = ctx.params.req && RM.findItem(ctx.sys, ctx.params.req) ? ctx.params.req : (items[0] && items[0].id);
+    var selected = items.filter(function (it) { return it.id === tourId; })[0] || items[0];
     var n = RM.counts(ctx.sys);
     var opts = { readOnly: ro, approved: approved, tourId: tourId, highlight: ctx.params.req || null };
     return h`${banners(ctx)}
@@ -332,15 +334,17 @@
               <h2 class="p-requirements-section__title" id="p-req-sec-functional-h">Functional requirements<span class="p-requirements-section__count">${n.total}</span></h2>
               <div class="p-requirements-section__progress">${ui().progressBar(n.total ? n.reviewed / n.total * 100 : 0, { label: 'Requirements reviewed', size: 4 })}<span>${n.reviewed} of ${n.total} reviewed</span></div>
             </div>
-            <div class="p-requirements-cards">${items.map(function (it) { return reqCard(ctx, it, opts); })}</div>
+            <div class="p-requirements-cards">${selected ? reqCard(ctx, selected, opts) : ''}</div>
           </section>
-          ${listSection('p-req-sec-nfr', 'Non-functional requirements', c.nonFunctional, 'nfr', opts)}
-          ${listSection('p-req-sec-measures', 'Success measures', c.measures, 'measure', opts)}
-          ${listSection('p-req-sec-assumptions', 'Assumptions', c.assumptions, 'assumption', opts)}
+          <details class="p-requirements-support"><summary><span>Supporting requirements</span><span class="u-subtle">Non-functional, measures and assumptions</span>${icon('chevron-down', { size: 14 })}</summary>
+            ${listSection('p-req-sec-nfr', 'Non-functional requirements', c.nonFunctional, 'nfr', opts)}
+            ${listSection('p-req-sec-measures', 'Success measures', c.measures, 'measure', opts)}
+            ${listSection('p-req-sec-assumptions', 'Assumptions', c.assumptions, 'assumption', opts)}
+          </details>
         </div>
         <aside class="p-requirements-rail" aria-label="Questions and checks">
           ${questionsPanel(ctx, ro || (approved ? 'These requirements are approved.' : null))}
-          ${ui().whatToCheck(c.whatToCheck || [], { className: 'p-requirements-wtc' })}
+          <details class="p-requirements-guidance"><summary>${icon('list-check', { size: 16 })}<span>Review guidance</span>${icon('chevron-down', { size: 14 })}</summary>${ui().whatToCheck(c.whatToCheck || [], { className: 'p-requirements-wtc' })}</details>
         </aside>
       </div>
       ${gateBar(ctx)}`;
@@ -559,12 +563,12 @@
 
   AIAE.page('requirements', {
     stage: 'requirements', requiresSystem: true, layout: 'dashboard',
-    title: function () { return 'Check and approve your requirements'; },
+    title: function () { return 'Review requirements'; },
     subtitle: function (ctx) {
       if (!ctx.sys) return '';
       var n = RM.counts(ctx.sys);
       if (isApproved(ctx)) return 'These ' + n.total + ' requirements are approved and locked. Data design is unlocked.';
-      return 'AIAE turned your context into ' + n.total + ' requirements, each with a check that proves it works. Approving them unlocks data design.';
+      return n.total + ' draft requirements. Approval unlocks Data.';
     },
     headerActions: function (ctx) {
       if (!ctx.sys || ctx.sim) return '';

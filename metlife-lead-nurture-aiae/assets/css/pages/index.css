@@ -38,10 +38,6 @@
   body[data-page="index"] .p-index-step__n { font-size: var(--fs-12); line-height: var(--lh-12); color: var(--blue-300); font-weight: var(--fw-medium); }
   body[data-page="index"] .p-index-step__title { font-size: var(--fs-16); line-height: var(--lh-16); font-weight: var(--fw-semibold); color: #fff; }
   body[data-page="index"] .p-index-step__body { font-size: var(--fs-13); line-height: var(--lh-13); color: rgba(255, 255, 255, .75); }
-  body[data-page="index"] .p-index-brand__chips { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
-  body[data-page="index"] .p-index-chip { display: inline-flex; align-items: center; gap: var(--sp-1-5); height: 28px; padding: 0 var(--sp-3); border-radius: var(--r-full); background: rgba(255, 255, 255, .12); font-size: var(--fs-13); font-weight: var(--fw-medium); }
-  body[data-page="index"] .p-index-chip__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--market-jp); }
-  body[data-page="index"] .p-index-chip__dot[data-market="IN"] { background: var(--market-in); }
   body[data-page="index"] .p-index-brand__foot { position: relative; z-index: 1; font-size: var(--fs-12); line-height: var(--lh-12); color: rgba(255, 255, 255, .6); }
 
   /* auth side */

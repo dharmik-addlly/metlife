@@ -1,6 +1,6 @@
 /* AIAE Lead Nurturing — pages/change.js. Owner: package B7.
- * S42–S45 change workspace: scope (chat-first, 3 questions one at a time + "What changes") · build-test · user-check ·
- * release (release / roll back). URL: ?sys=&change=CHG-01&view=&sim=. Content and logic: data/changes.js (AIAE.changeKit). */
+ * Governed change workspace: scope · design · build/test · code review · technical UAT · business UAT · release.
+ * URL: ?sys=&change=CHG-01&view=&sim=. Content and logic: data/changes.js (AIAE.changeKit). */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
@@ -8,6 +8,7 @@
   var h = U.html;
   var typingUntil = 0;
   var lastCount = -1;
+  var composeMode = 'answer';
   function ui() { return AIAE.ui; }
   function CK() { return AIAE.changeKit; }
   function chg(ctx) { return ctx.params.change ? CK().byId(ctx.sys, ctx.params.change) : (CK().openChange(ctx.sys) || CK().latest(ctx.sys)); }
@@ -19,12 +20,25 @@
   function scopeOk(c) { return c && c.gates && c.gates.scope && c.gates.scope.status === 'approved'; }
   function tested(c) { return c && !!c.results; }
   function checked(c) { return c && ['ready', 'released', 'rolled-back'].indexOf(c.status) !== -1; }
+  function review(c, key) { return (c && c.reviews && c.reviews[key]) || 'not-started'; }
+  function roleIds(ctx, role) { var value = ctx.sys.approvers && ctx.sys.approvers[role]; return Array.isArray(value) ? value : (value ? [value] : []); }
+  function assigned(ctx, role) { return roleIds(ctx, role).indexOf(ctx.user.id) !== -1; }
+  function stageDone(c, key) { return ['approved', 'passed'].indexOf(review(c, key)) !== -1; }
 
   function progressStrip(ctx, c) {
     var p = CK().progress(ctx.sys, c);
-    var segs = [['Scope', p.parts.scope, 25], ['Build & test', p.parts.buildTest, 35], ['User check', p.parts.userCheck, 25], ['Release', p.parts.release, 15]];
+    var segs = [
+      ['Scope & requirements', scopeOk(c) ? 14 : Math.min(13, Math.round(p.parts.scope / 25 * 14)), 14],
+      ['Design & plan', stageDone(c, 'design') ? 14 : 0, 14],
+      ['Build & automated tests', tested(c) ? 15 : Math.min(14, Math.round(p.parts.buildTest / 35 * 15)), 15],
+      ['PR & code review', stageDone(c, 'code') ? 14 : 0, 14],
+      ['Technical UAT', stageDone(c, 'uatTech') ? 14 : 0, 14],
+      ['Business UAT', stageDone(c, 'uatBiz') ? 14 : 0, 14],
+      ['Release approval', c.status === 'released' ? 15 : (c.gates.release.status === 'approved' ? 14 : 0), 15]
+    ];
     return h`<div class="p-change-progress" aria-label="Change progress ${p.pct}%"><span class="p-change-progress__pct">${p.pct}%</span>
-      <div class="p-change-progress__bar">${segs.map(function (s) { return h`<div class="p-change-progress__seg" style="--w:${s[2]};--pct:${Math.round(s[1] / s[2] * 100)}%"><span class="p-change-progress__fill"></span><span class="p-change-progress__label">${s[0]} · ${s[2]}</span></div>`; })}</div></div>`;
+      <div class="p-change-progress__bar">${segs.map(function (s) { return h`<div class="p-change-progress__seg" style="--w:${s[2]};--pct:${Math.round(s[1] / s[2] * 100)}%"><span class="p-change-progress__fill"></span><span class="p-change-progress__label">${s[0]}</span></div>`; })}</div>
+      <p class="p-change-progress__note">Only affected reviews repeat. Unchanged evidence remains linked to Version ${c.baseVersion}.</p></div>`;
   }
   function decisionBar(status, icon, title, sub, actions) {
     return h`<div class="c-gatebar" data-status="${status}" role="region" aria-label="Decision"><div class="c-gatebar__summary"><span class="c-gatebar__tile" aria-hidden="true">${ui().icon(icon)}</span><div class="c-gatebar__text"><span class="c-gatebar__title">${title}</span><span class="c-gatebar__sub">${sub}</span></div></div><div class="c-gatebar__actions">${actions}</div></div>`;
@@ -61,6 +75,7 @@
     }
     if (CK().answeredCount(d, c) === d.questions.length) msgs.push({ id: 'done', at: c.answerAt[d.questions[d.questions.length - 1].id], role: 'assistant', text: f(ctx, c, d.closing) });
     (c.thread || []).forEach(function (m) { msgs.push(m); });
+    AIAE.chat.stageMessages(ctx, 'change').forEach(function (m) { if (!msgs.some(function (existing) { return existing.id === m.id; })) msgs.push(m); });
     if (typing) { var last = msgs[msgs.length - 1]; if (last.role === 'assistant' && last.id !== 'm0') msgs.pop(); }
     return { list: msgs, typing: typing };
   }
@@ -81,7 +96,7 @@
     var m = messages(ctx, c, d);
     var all = CK().answeredCount(d, c) === d.questions.length;
     var ok = scopeOk(c), can = CK().canDecide(ctx.sys, c.approverRoles || d.approverRoles), names = CK().names(CK().approverIds(ctx.sys, c.approverRoles || d.approverRoles));
-    var pending = c.approvalPending || ctx.jobs.isRunning(ctx.sys, 'change.approve');
+    var pending = c.approvalPending;
     var act;
     if (ok) act = ui().button({ label: 'Continue to build and test', variant: 'primary', iconRight: 'arrow-right', action: 'chg-view', data: { view: 'build-test' } });
     else if (pending) act = ui().button({ label: 'Waiting for ' + names, variant: 'primary', loading: true });
@@ -90,7 +105,8 @@
     return h`${frame(ctx, h`<div class="p-change-scope">
       <section class="p-change-chat" data-tour="change-chat" aria-label="Change scope conversation">
         <div class="p-change-chat__body" data-preserve-scroll="change-chat">${ctx.chat.thread(ctx, { stageKey: 'change', messages: m.list, typing: m.typing, chipAction: 'chg-answer', label: 'Change scope with AIAE' })}</div>
-        ${ctx.chat.composer({ action: 'chg-send', stageKey: 'change', placeholder: all ? 'Ask AIAE about this change…' : 'Pick an answer above, or type your own…', hint: false })}
+        ${all ? '' : ui().segmented({ name: 'chg-compose-mode', label: 'Composer mode', size: 'sm', active: composeMode, action: 'chg-compose-mode', items: [{ key: 'answer', label: 'Answer' }, { key: 'ask', label: 'Ask AIAE' }] })}
+        ${ctx.chat.composer({ action: 'chg-send', stageKey: 'change', placeholder: all || composeMode === 'ask' ? 'Ask AIAE about this change…' : 'Type your answer…', hint: false })}
       </section>
       ${whatChanges(ctx, c, d)}
     </div>`)}
@@ -103,32 +119,47 @@
   }
   function buildTest(ctx, c, d) {
     if (!scopeOk(c)) return ui().lockedState({ reason: 'Build and test start when the scope is approved.', href: ctx.nav.href('change', { sys: ctx.sys.id, change: c.id, view: 'scope' }), hrefLabel: 'Go to scope' });
+    if (!stageDone(c, 'design')) {
+      var designIds = roleIds(ctx, 'designReviewers');
+      var designAction = review(c, 'design') === 'awaiting'
+        ? ui().button({ label: 'Waiting for ' + CK().names(designIds), variant: 'primary', disabled: true })
+        : assigned(ctx, 'designReviewers')
+          ? ui().button({ label: 'Approve design & plan', variant: 'primary', icon: 'user-check', action: 'chg-approve-design' })
+          : ui().button({ label: 'Send to ' + CK().names(designIds), variant: 'primary', icon: 'send', action: 'chg-send-design' });
+      return h`${frame(ctx, h`<section class="p-change-card" data-tour="change-design"><div class="p-change-card__head"><h2>Design & plan review</h2>${ui().statusChip(review(c, 'design') === 'awaiting' ? 'awaiting' : 'ready')}</div><p>The affected architecture, data flow, scenarios and implementation plan are ready for the named reviewers. Approved Version ${c.baseVersion} evidence remains linked and is not repeated.</p>${ui().dl([{ label: 'Affected requirement', value: d.diff.reqId + ' · ' + d.diff.reqTitle }, { label: 'Affected flow', value: d.flow.join(', ') }, { label: 'Evidence', value: 'Change scope · Version ' + c.workingVersion }, { label: 'Reviewers', value: CK().names(designIds) }])}</section>`)}${decisionBar(review(c, 'design') === 'awaiting' ? 'awaiting' : 'ready', 'architecture', 'Design & plan approval required', 'Build starts only after a named reviewer records the decision.', designAction)}`;
+    }
     var jb = ctx.jobs.get(ctx.sys, 'change.build'), jt = ctx.jobs.get(ctx.sys, 'change.test');
     var r = c.results;
     var cards = h`<div class="p-change-agents">${ui().agentCard({ job: jb.status === 'idle' && r ? { status: 'done', steps: [] } : jb, status: r ? 'done' : jb.status, title: 'Build Version ' + c.workingVersion, agent: 'build', description: 'Coding agent · in the test sandbox', result: r || c.status === 'testing' ? 'Version ' + c.workingVersion + ' built' : null, retryAction: 'chg-retry-job', jobKey: 'change.build' })}${ui().agentCard({ job: jt, status: r ? 'done' : (c.status === 'testing' ? jt.status : 'idle'), title: 'Test and compare', agent: 'testing', description: 'Testing & Evidence agent · ' + CK().scenarioInfo(ctx.sys).total + ' scenarios', result: r ? r.passed + ' of ' + r.total + ' passed' : null, retryAction: 'chg-retry-job', jobKey: 'change.test' })}</div>`;
     var results = r ? h`<section class="p-change-results" data-tour="change-results">
         <div class="p-change-verdict">${ui().icon('check-circle', { size: 32 })}<div><p class="p-change-verdict__big">${r.passed} of ${r.total} passed</p><p class="p-change-muted">${r.existing} existing scenarios plus ${r.added} new ones, on ${ctx.sys.metrics.sampleLeads || 500} sample leads. No guardrail was broken.</p></div><div class="p-change-effect"><span>Expected effect</span><strong>${d.effect}</strong><span class="p-change-muted">${d.effectNote}</span></div></div>
         ${compareTable(ctx, c, d)}
-        <p class="p-change-code">${ui().linkButton({ label: 'View code changes', muted: true, icon: 'code', href: ctx.nav.href('build', { sys: ctx.sys.id, view: 'changes', tab: 'code' }) })}<span class="p-change-muted">For engineers. Reviewing the results above is enough to decide.</span></p>
+        <p class="p-change-code">${ui().linkButton({ label: 'View code changes', muted: true, icon: 'code', href: ctx.nav.href('build', { sys: ctx.sys.id, view: 'changes', tab: 'code' }) })}<span class="p-change-muted">For engineers. The reviewer must inspect the code diff and linked test evidence.</span></p>
       </section>` : h`<p class="p-change-muted" data-tour="change-results">Results appear here as soon as the tests finish. Version ${c.baseVersion} keeps running meanwhile.</p>`;
-    return h`${frame(ctx, h`${cards}${results}`)}${r ? decisionBar('approved', 'check-circle', 'Tests passed', 'Next, your testers try the changed step only.', ui().button({ label: 'Continue to user check', variant: 'primary', iconRight: 'arrow-right', action: 'chg-view', data: { view: 'user-check' } })) : ''}`;
+    var codeIds = roleIds(ctx, 'prReviewer');
+    var codeAction = stageDone(c, 'code') ? ui().button({ label: 'Continue to UAT', variant: 'primary', iconRight: 'arrow-right', action: 'chg-view', data: { view: 'user-check' } })
+      : review(c, 'code') === 'awaiting' ? ui().button({ label: 'Waiting for ' + CK().names(codeIds), variant: 'primary', disabled: true })
+      : assigned(ctx, 'prReviewer') ? ui().button({ label: 'Approve code review', variant: 'primary', icon: 'git-pull-request', action: 'chg-approve-code' })
+      : ui().button({ label: 'Send for code review', variant: 'primary', icon: 'send', action: 'chg-send-code' });
+    return h`${frame(ctx, h`${cards}${results}`)}${r ? decisionBar(stageDone(c, 'code') ? 'approved' : (review(c, 'code') === 'awaiting' ? 'awaiting' : 'ready'), stageDone(c, 'code') ? 'check-circle' : 'git-pull-request', stageDone(c, 'code') ? 'PR & code review approved' : 'Automated tests passed; code review required', 'The named reviewer checks the diff and linked evidence before UAT.', codeAction) : ''}`;
   }
 
   /* ---------------------------------------------------------------- user check */
   function userCheck(ctx, c, d) {
     if (!tested(c)) return ui().lockedState({ reason: 'The user check opens when build and test have passed.', href: ctx.nav.href('change', { sys: ctx.sys.id, change: c.id, view: 'build-test' }), hrefLabel: 'Go to build and test' });
-    var uc = d.userCheck, busy = ctx.jobs.isRunning(ctx.sys, 'change.usercheck');
+    if (!stageDone(c, 'code')) return ui().lockedState({ reason: 'UAT opens after PR & code review approval.', href: ctx.nav.href('change', { sys: ctx.sys.id, change: c.id, view: 'build-test' }), hrefLabel: 'Go to build and test' });
+    var uc = d.userCheck;
     var passed = uc.filter(function (u) { return c.userCheck[u.id] === 'passed'; }).length;
     var done = checked(c);
     var rows = uc.map(function (u) {
       var st = c.userCheck[u.id] || 'todo';
-      return h`<li class="p-change-check"><div class="p-change-check__main"><span class="p-change-check__id">${u.id}</span><span class="p-change-check__text">${u.text}</span><span class="p-change-muted">Expected: ${u.expected}</span></div>${ui().personChip(firstId(ctx.sys.approvers[u.tester]), u.tester, { size: 24 })}${st === 'passed' ? ui().statusChip('passed') : ui().statusChip(busy ? 'running' : 'not-started', busy ? { label: 'Trying now' } : {})}</li>`;
+      var canRecord = assigned(ctx, u.tester) && st !== 'passed';
+      return h`<li class="p-change-check" data-tour="${u.tester === 'uatTech' ? 'change-uat-tech' : 'change-uat-biz'}"><div class="p-change-check__main"><span class="p-change-check__id">${u.tester === 'uatTech' ? 'Technical UAT' : 'Business UAT'} · ${u.id}</span><span class="p-change-check__text">${u.text}</span><span class="p-change-muted">Expected: ${u.expected}</span></div>${ui().personChip(firstId(ctx.sys.approvers[u.tester]), u.tester, { size: 24 })}${st === 'passed' ? ui().statusChip('passed') : canRecord ? ui().button({ label: 'Record pass', variant: 'secondary', size: 'sm', action: 'chg-pass-check', data: { check: u.id, role: u.tester } }) : ui().statusChip(st === 'awaiting' ? 'awaiting' : 'not-started')}</li>`;
     });
     var act = done ? ui().button({ label: 'Continue to release', variant: 'primary', iconRight: 'arrow-right', action: 'chg-view', data: { view: 'release' } })
       : passed === uc.length ? ui().button({ label: 'Sign off change', variant: 'primary', icon: 'user-check', action: 'chg-signoff' })
-      : busy ? ui().button({ label: 'Testers are checking', variant: 'primary', loading: true })
-      : ui().button({ label: 'Ask testers to check', variant: 'primary', icon: 'send', action: 'chg-usercheck' });
-    return h`${frame(ctx, h`<section class="p-change-card"><div class="p-change-card__head"><h2>Changed step only · ${uc.length} checks</h2><span class="p-change-muted">${passed} of ${uc.length} passed</span></div><ul class="p-change-checks">${rows}</ul>${busy ? h`<p class="p-change-muted">${(ctx.jobs.get(ctx.sys, 'change.usercheck').steps[ctx.jobs.get(ctx.sys, 'change.usercheck').stepIndex] || {}).label || ''}</p>` : ''}</section>`)}
+      : ui().button({ label: 'Send to named UAT testers', variant: 'primary', icon: 'send', action: 'chg-usercheck' });
+    return h`${frame(ctx, h`<section class="p-change-card"><div class="p-change-card__head"><h2>Changed step only · ${uc.length} checks</h2><span class="p-change-muted">${passed} of ${uc.length} passed</span></div><ul class="p-change-checks">${rows}</ul></section>`)}
       ${decisionBar(done ? 'approved' : 'ready', done ? 'check-circle' : 'user-check', done ? 'Change signed off' : passed === uc.length ? 'Both checks passed' : 'Waiting for the testers', done ? 'Signed off by ' + pname(c.signedOffBy) + '.' : 'Sign off when the changed step works as agreed.', act)}`;
   }
 
@@ -140,7 +171,11 @@
     if (c.status === 'released') panel = h`<div class="p-change-rel__ok">${ui().icon('check-circle', { size: 24 })}<div><strong>Version ${c.workingVersion} is running</strong><span class="p-change-muted">Released ${U.fmtDateTime(c.releasedAt, ctx.sys.market)} · approved by ${pname(dep)}. Version ${c.baseVersion} is kept.</span></div></div>${ui().button({ label: 'Open monitoring', variant: 'primary', icon: 'activity', href: ctx.nav.href('operations', { sys: ctx.sys.id, view: 'overview' }) })}${ui().button({ label: 'Roll back to Version ' + c.baseVersion, variant: 'danger-ghost', icon: 'undo', action: 'chg-rollback' })}`;
     else if (c.status === 'rolled-back') panel = h`${ui().banner({ tone: 'warning', title: 'Rolled back to Version ' + c.baseVersion, body: 'Version ' + c.workingVersion + ' stopped ' + U.fmtDateTime(c.rolledBackAt, ctx.sys.market) + '. Records are kept.' })}${ui().button({ label: 'Open monitoring', variant: 'primary', href: ctx.nav.href('operations', { sys: ctx.sys.id, view: 'overview' }) })}`;
     else if (j.status === 'running') panel = ui().timeline(j.steps.map(function (s) { return { label: s.label, status: s.status === 'pending' ? 'waiting' : s.status }; }), { label: 'Release steps' });
-    else panel = h`${j.status === 'failed' ? ui().banner({ tone: 'danger', title: 'The release stopped', body: j.error || 'Nothing changed. Version ' + c.baseVersion + ' keeps running.' }) : ''}${ui().button({ label: 'Release Version ' + c.workingVersion, variant: 'primary', icon: 'rocket', action: 'chg-release' })}${ui().button({ label: 'Keep Version ' + c.baseVersion + ' for now', variant: 'tertiary', href: ctx.nav.href('operations', { sys: ctx.sys.id, view: 'overview' }) })}`;
+    else {
+      var releaseOwner = assigned(ctx, 'deploymentOwner');
+      var releaseLabel = c.gates.release.status === 'awaiting' ? 'Waiting for ' + pname(dep) : (releaseOwner ? 'Approve and release Version ' + c.workingVersion : 'Request release approval');
+      panel = h`${j.status === 'failed' ? ui().banner({ tone: 'danger', title: 'The release stopped', body: j.error || 'Nothing changed. Version ' + c.baseVersion + ' keeps running.' }) : ''}${ui().button({ label: releaseLabel, variant: 'primary', icon: releaseOwner ? 'rocket' : 'send', action: 'chg-release', disabled: c.gates.release.status === 'awaiting' })}${ui().button({ label: 'Keep Version ' + c.baseVersion + ' for now', variant: 'tertiary', href: ctx.nav.href('operations', { sys: ctx.sys.id, view: 'overview' }) })}`;
+    }
     return frame(ctx, h`<div class="p-change-scope">
       <div class="p-change-col">
         <section class="p-change-card"><div class="p-change-card__head"><h2>Release notes · Version ${c.workingVersion}</h2></div><ul class="p-change-notes">${d.release.notes.map(function (n) { return h`<li>${f(ctx, c, n)}</li>`; })}</ul></section>
@@ -168,6 +203,7 @@
     views: { scope: v(scope, 'scope'), 'build-test': v(buildTest, 'build-test'), 'user-check': v(userCheck, 'user-check'), release: v(release, 'release') },
     defaultView: function (ctx) { return CK().viewFor(chg(ctx)); },
     actions: {
+      'chg-compose-mode': function (ctx, el) { composeMode = el.getAttribute('data-key') || el.dataset.key || 'answer'; AIAE.rerender(); },
       'chg-retry': function (ctx) { ctx.nav.setView(null, { sim: null }); },
       'chg-view': function (ctx, el) { ctx.nav.setView(el.getAttribute('data-view'), { change: chg(ctx).id }); },
       'chg-answer': function (ctx, el) {
@@ -182,26 +218,66 @@
         var c = chg(ctx);
         ui().confirm({ title: 'Approve the scope of ' + c.id + '?', body: 'AIAE builds Version ' + c.workingVersion + ' in the test sandbox and runs every scenario plus 3 new ones. Version ' + c.baseVersion + ' keeps running.', confirmLabel: 'Approve scope', confirmIcon: 'user-check' }).then(function (ok) {
           if (!ok) return;
-          mutate(ctx, 'Approve scope', function (s, cc) { CK().approveScope(s, cc, Date.now(), [ctx.user.id]); });
-          ctx.jobs.start(ctx.sys.id, 'change.build');
+          mutate(ctx, 'Approve scope', function (s, cc) { CK().approveScope(s, cc, Date.now(), [ctx.user.id]); cc.reviews.design = 'ready'; });
           ctx.nav.setView('build-test', { change: c.id });
         });
       },
       'chg-send-scope': function (ctx) {
         mutate(ctx, 'Send scope for approval', function (s, cc) { cc.approvalPending = true; cc.gates.scope.status = 'awaiting'; });
-        ctx.jobs.start(ctx.sys.id, 'change.approve');
-        ui().toast({ tone: 'success', text: 'Sent for approval. Building starts when the scope is approved.' });
+        ui().toast({ tone: 'success', text: 'Request recorded. Building starts after the named approver decides.' });
+      },
+      'chg-send-design': function (ctx) {
+        mutate(ctx, 'Send design for approval', function (s, cc) { cc.reviews.design = 'awaiting'; cc.reviewRequestedAt.design = Date.now(); });
+        ui().toast({ tone: 'success', text: 'Design and plan sent to the named reviewers.' });
+      },
+      'chg-approve-design': function (ctx) {
+        var c = chg(ctx);
+        ui().confirm({ title: 'Approve design & plan?', body: 'This records your decision against the Version ' + c.workingVersion + ' architecture, data flow and implementation plan.', confirmLabel: 'Approve design & plan', confirmIcon: 'user-check' }).then(function (ok) {
+          if (!ok) return;
+          mutate(ctx, 'Approve design and plan', function (s, cc) { cc.reviews.design = 'approved'; cc.reviewedBy.design = ctx.user.id; cc.reviewedAt.design = Date.now(); cc.status = 'building'; });
+          ctx.jobs.start(ctx.sys.id, 'change.build');
+        });
       },
       'chg-retry-job': function (ctx, el) { var k = el.getAttribute('data-job'); if (k) ctx.jobs.start(ctx.sys.id, k); },
-      'chg-usercheck': function (ctx) { ctx.jobs.start(ctx.sys.id, 'change.usercheck'); },
+      'chg-send-code': function (ctx) {
+        mutate(ctx, 'Send for code review', function (s, cc) { cc.reviews.code = 'awaiting'; cc.reviewRequestedAt.code = Date.now(); });
+        ui().toast({ tone: 'success', text: 'PR and evidence sent to the named code reviewer.' });
+      },
+      'chg-approve-code': function (ctx) {
+        mutate(ctx, 'Approve code review', function (s, cc) { cc.reviews.code = 'approved'; cc.reviewedBy.code = ctx.user.id; cc.reviewedAt.code = Date.now(); });
+        ui().toast({ tone: 'success', text: 'Code review recorded. Technical and business UAT are next.' });
+      },
+      'chg-usercheck': function (ctx) {
+        mutate(ctx, 'Send UAT requests', function (s, cc) {
+          Object.keys(cc.userCheck || {}).forEach(function (id) { if (cc.userCheck[id] !== 'passed') cc.userCheck[id] = 'awaiting'; });
+          cc.reviews.uatTech = stageDone(cc, 'uatTech') ? 'passed' : 'awaiting';
+          cc.reviews.uatBiz = stageDone(cc, 'uatBiz') ? 'passed' : 'awaiting';
+        });
+        ui().toast({ tone: 'success', text: 'UAT requests recorded for the named testers.' });
+      },
+      'chg-pass-check': function (ctx, el) {
+        var id = el.getAttribute('data-check'), role = el.getAttribute('data-role');
+        if (!id || !role || !assigned(ctx, role)) return;
+        mutate(ctx, 'Record UAT result', function (s, cc) { cc.userCheck[id] = 'passed'; cc.reviews[role] = 'passed'; cc.reviewedBy[role] = ctx.user.id; cc.reviewedAt[role] = Date.now(); });
+      },
       'chg-signoff': function (ctx) {
-        mutate(ctx, 'Sign off change', function (s, cc) { cc.status = 'ready'; cc.signedOffAt = Date.now(); cc.signedOffBy = ctx.user.id; cc.gates.release.status = 'ready'; });
+        mutate(ctx, 'Complete UAT', function (s, cc) { cc.status = 'ready'; cc.signedOffAt = Date.now(); cc.signedOffBy = ctx.user.id; cc.gates.release.status = 'ready'; });
         ui().toast({ tone: 'success', text: 'Change signed off. Release is next.' });
         ctx.nav.setView('release', { change: chg(ctx).id });
       },
       'chg-release': function (ctx) {
         var c = chg(ctx), d = D(ctx, c);
-        ui().confirm({ title: 'Release Version ' + c.workingVersion + '?', body: pname(firstId(ctx.sys.approvers.deploymentOwner)) + ' (Deployment Owner) approves, then Version ' + c.workingVersion + ' starts running in the ' + d.release.rollout + '. You can roll back to Version ' + c.baseVersion + ' at any time.', confirmLabel: 'Release Version ' + c.workingVersion, confirmIcon: 'rocket' }).then(function (ok) { if (ok) ctx.jobs.start(ctx.sys.id, 'change.release'); });
+        var isOwner = assigned(ctx, 'deploymentOwner');
+        if (!isOwner) {
+          mutate(ctx, 'Request release approval', function (s, cc) { cc.gates.release.status = 'awaiting'; cc.gates.release.requestedAt = Date.now(); cc.gates.release.requestedBy = ctx.user.id; });
+          ui().toast({ tone: 'success', text: 'Release request recorded for ' + pname(firstId(ctx.sys.approvers.deploymentOwner)) + '.' });
+          return;
+        }
+        ui().confirm({ title: 'Approve and release Version ' + c.workingVersion + '?', body: 'Your Deployment Owner decision will be recorded before AIAE deploys Version ' + c.workingVersion + ' to the ' + d.release.rollout + '. Version ' + c.baseVersion + ' remains available for roll-back.', confirmLabel: 'Approve and release', confirmIcon: 'rocket' }).then(function (ok) {
+          if (!ok) return;
+          mutate(ctx, 'Approve release', function (s, cc) { cc.gates.release.status = 'approved'; cc.gates.release.approvedBy = ctx.user.id; cc.gates.release.approvedAt = Date.now(); cc.gates.release.version = cc.workingVersion; });
+          ctx.jobs.start(ctx.sys.id, 'change.release');
+        });
       },
       'chg-rollback': function (ctx) {
         var c = chg(ctx);
@@ -217,10 +293,17 @@
         var text = String(data.message || '').trim(); if (!text) return;
         var c = chg(ctx), d = D(ctx, c);
         var qn = d && d.questions.filter(function (x) { return !c.answers[x.id]; })[0];
-        if (qn) {
-          var low = text.toLowerCase();
-          var opt = qn.options.filter(function (o) { return low.indexOf(o.value.toLowerCase()) !== -1 || o.label.toLowerCase().split(/[ ,(]/).some(function (w) { return w.length > 3 && low.indexOf(w) !== -1; }); })[0] || qn.options.filter(function (o) { return o.recommended; })[0];
-          return AIAE.runAction('chg-answer', { dataset: { value: opt.value }, getAttribute: function () { return opt.value; } });
+        if (qn && composeMode !== 'ask') {
+          typingUntil = Date.now() + 700;
+          mutate(ctx, 'Answer change question', function (s, cc) {
+            cc.answers[qn.id] = text;
+            cc.answerAt[qn.id] = Date.now();
+            if (CK().answeredCount(d, cc) === d.questions.length && cc.gates.scope.status === 'not-ready') cc.gates.scope.status = 'ready';
+            var ses = (s.sessions || []).filter(function (x) { return x.id === CK().sessionId(cc); })[0];
+            if (ses) ses.messageCount += 2;
+          });
+          setTimeout(function () { AIAE.rerender(); }, 760);
+          return;
         }
         var reply = ctx.chat.reply(ctx, 'change', text);
         mutate(ctx, 'Change chat', function (s, cc) { cc.thread.push({ id: U.uid('m'), at: Date.now(), role: 'user', text: text }); cc.thread.push({ id: reply.id, at: Date.now() + 1, role: 'assistant', text: reply.text }); });

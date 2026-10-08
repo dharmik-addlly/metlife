@@ -5,6 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
+  var revision = '20261008-10';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   var files = [
     'core.js', 'a11y.js', 'widgets/icons.js',
@@ -27,7 +28,7 @@
   window.AIAE_LOAD = { base: base, page: page, files: files, loaded: [], failed: [] };
   files.forEach(function (f) {
     var s = document.createElement('script');
-    s.src = base + f;
+    s.src = base + f + '?v=' + revision;
     s.async = false;
     s.onload = function () { window.AIAE_LOAD.loaded.push(f); };
     s.onerror = function () { window.AIAE_LOAD.failed.push(f); console.error('AIAE: failed to load ' + f); };

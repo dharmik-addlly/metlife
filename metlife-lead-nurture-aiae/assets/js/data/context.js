@@ -5,7 +5,8 @@
  *
  * sys.context = {
  *   sources:[{id, docId, itemId, name, kind, bytes, status:'queued'|'reading'|'read'|'unreadable', factsFound, addedIn:'wizard'|'extra', text?}],
- *   described:[{itemId, label, text}], stillNeed:{[id]: 'open'|'reading'|'covered'|'described'|'none'}, stillNeedText:{[id]:text},
+ *   described:[{itemId, label, text}], clarifications:[{id,status,text,why,options,answer,answerLabel}],
+ *   stillNeed:{[id]: 'open'|'reading'|'covered'|'described'|'none'}, stillNeedText:{[id]:text},
  *   facts:{[factId]: {status:'verified'|'confirmed', value?}}, conversation:false, sessionId,
  *   questions:[{id, status:'pending'|'answered'|'skipped', answer, answerLabel}],
  *   package:[{id, kind, name, purpose, status:'drafting'|'draft'|'reviewed'|'updated', version, diff?}], revising:{docId, note} }
@@ -428,6 +429,128 @@
     return { id: 'src-' + docId, docId: docId, itemId: itemId || null, name: d.name, kind: d.kind, bytes: d.bytes, status: 'queued', factsFound: facts || 0, addedIn: addedIn || 'wizard' };
   };
   H.findSource = function (sys, id) { return ((sys.context && sys.context.sources) || []).filter(function (s) { return s.id === id; })[0] || null; };
+  H.clarificationsFor = function (sys, sources, content) {
+    sources = sources || [];
+    content = content || AIAE.content(sys, 'context') || {};
+    var setup = content.setup || {};
+    var names = sources.map(function (s) { return s.name; });
+    var sourceOptions = sources.slice(0, 3).map(function (s) { return { value: s.id, label: s.name }; });
+    sourceOptions.push({ value: 'ask-on-conflict', label: 'Ask me whenever sources conflict' });
+    var typed = sources.filter(function (s) { return /\.(csv|xls|xlsx)$/i.test(s.name); }).length;
+    function options(list, idKey, labelKey) {
+      return (list || []).filter(function (item) { return typeof item !== 'object' || item[idKey || 'id'] !== 'other'; }).map(function (item) {
+        return typeof item === 'object' ? { value: item[idKey || 'id'], label: item[labelKey || 'label'] } : { value: item, label: item };
+      });
+    }
+    return [
+      {
+        id: 'clarify-source', status: 'pending', topic: 'Source priority',
+        text: sources.length > 1 ? 'If the uploaded documents disagree, which source should AIAE treat as the current source of truth?' : 'Should AIAE treat ' + (names[0] || 'this document') + ' as the current source of truth?',
+        why: 'AIAE records this choice and still shows every conflict it finds.', required: true, options: sourceOptions
+      },
+      {
+        id: 'clarify-sources', status: 'pending', topic: 'Lead sources and data',
+        text: 'Where do your leads and their data come from?',
+        why: 'Each confirmed source becomes a node in the data mapping.', required: true, multiple: true,
+        options: options(setup.sources)
+      },
+      {
+        id: 'clarify-channels', status: 'pending', topic: 'Channels',
+        text: 'Which channels will contact your leads?',
+        why: 'Every channel needs consent, contact rules and approved wording.', required: true, multiple: true,
+        options: options(setup.channels)
+      },
+      {
+        id: 'clarify-workflows', status: 'pending', topic: 'Workflows and segments',
+        text: 'Which workflows or lead segments should this system cover?',
+        why: 'This defines the journeys included in the first version.', required: true, multiple: true,
+        options: options(setup.scenarios)
+      },
+      {
+        id: 'clarify-products', status: 'pending', topic: 'Products',
+        text: 'Which products are in scope?',
+        why: 'Messages may use only approved information for the selected products.', required: true, multiple: true,
+        options: options(setup.products)
+      },
+      {
+        id: 'clarify-handoff', status: 'pending', topic: 'Qualified lead handoff',
+        text: 'Where should qualified leads go?',
+        why: 'The destination receives the lead and the advisor summary.', required: true,
+        options: options(setup.handoff)
+      },
+      {
+        id: 'clarify-goal', status: 'pending', topic: 'Goal and measures',
+        text: 'What is the main goal and how will success be measured?',
+        why: 'AIAE traces requirements and monitoring back to this outcome.', required: true,
+        options: options(setup.goals),
+        secondary: { label: 'Success measures', required: true, multiple: true, options: options(setup.kpis) }
+      },
+      {
+        id: 'clarify-status', status: 'pending', topic: 'Document status',
+        text: 'Are the ' + sources.length + ' uploaded ' + (sources.length === 1 ? 'item' : 'items') + ' approved references, working drafts, or a mix?',
+        why: 'Working drafts are never presented as approved policy or approved message wording.', required: true,
+        options: [{ value: 'approved', label: 'Approved references' }, { value: 'drafts', label: 'Working drafts' }, { value: 'mixed', label: 'A mix of both' }]
+      },
+      {
+        id: 'clarify-data', status: 'pending', topic: 'Data interpretation',
+        text: typed ? 'I found ' + typed + ' spreadsheet or field-list ' + (typed === 1 ? 'file' : 'files') + '. Should AIAE use every column as a candidate field?' : 'I did not find a field list. Should AIAE infer candidate fields from the uploaded documents?',
+        why: 'This controls the first data-mapping draft; every mapped field is still reviewed later.', required: true,
+        options: typed ? [{ value: 'all', label: 'Use every column as a candidate' }, { value: 'selected', label: 'Use only fields confirmed later' }] : [{ value: 'infer', label: 'Infer candidate fields' }, { value: 'later', label: 'Wait for a field list' }]
+      }
+    ];
+  };
+  H.applyClarifications = function (sys, content) {
+    var setup = (content && content.setup) || {};
+    var records = (sys.context && sys.context.clarifications) || [];
+    function rec(id) { return records.filter(function (q) { return q.id === id && q.status === 'answered'; })[0] || null; }
+    function values(record, secondary) { return String(record && (secondary ? record.secondaryAnswer : record.answer) || '').split('|').filter(Boolean); }
+    function labels(record, secondary) {
+      var vals = values(record, secondary), opts = secondary ? ((record.secondary || {}).options || []) : (record.options || []);
+      return vals.map(function (value) { var op = opts.filter(function (x) { return x.value === value; })[0]; return op ? op.label : value; });
+    }
+    var sourceRec = rec('clarify-sources');
+    if (sourceRec) sys.leadSources = values(sourceRec).map(function (id, i) {
+      var item = (setup.sources || []).filter(function (x) { return x.id === id; })[0];
+      return item ? { id: item.id, label: item.label, system: item.system } : { id: 'other-' + i, label: id, system: 'To confirm' };
+    });
+    var channelRec = rec('clarify-channels');
+    if (channelRec) sys.channels = values(channelRec).map(function (id, i) {
+      var item = (setup.channels || []).filter(function (x) { return x.id === id; })[0];
+      return item ? { id: item.id, label: item.label, provider: item.provider, tier: item.tier } : { id: 'other-' + i, label: id, provider: 'To confirm', tier: 'active' };
+    });
+    var workflowRec = rec('clarify-workflows');
+    if (workflowRec) {
+      sys.journeys = labels(workflowRec);
+      sys.workflows = sys.journeys.map(function (label, i) { return { id: 'wf-' + (i + 1), label: label }; });
+    }
+    var productRec = rec('clarify-products');
+    if (productRec) sys.products = labels(productRec);
+    var handoffRec = rec('clarify-handoff');
+    if (handoffRec) {
+      var handoffId = values(handoffRec)[0];
+      var handoff = (setup.handoff || []).filter(function (x) { return x.id === handoffId; })[0];
+      sys.handoff = Object.assign({}, sys.handoff || {}, { destination: handoff ? handoff.destination : (labels(handoffRec)[0] || 'To confirm') });
+    }
+    var goalRec = rec('clarify-goal');
+    if (goalRec) { sys.goal = labels(goalRec)[0] || sys.goal; sys.successMeasures = labels(goalRec, true); }
+    H.carryClarifications(sys, content);
+  };
+  H.carryClarifications = function (sys, content) {
+    function rec(id) { return (sys.context.clarifications || []).filter(function (q) { return q.id === id && q.status === 'answered'; })[0]; }
+    var goalRec = rec('clarify-goal'), workflowRec = rec('clarify-workflows');
+    // Match semantic topics, since question IDs differ between regional content sets.
+    function carry(panel, from, answer, label) {
+      var definition = (content.questions || []).filter(function (q) { return q.panel === panel; })[0];
+      if (!definition) return;
+      var id = definition.id;
+      var target = (sys.context.questions || []).filter(function (q) { return q.id === id; })[0];
+      if (!from || !answer || !target || (target.status !== 'pending' && !target.inheritedFrom)) return;
+      Object.assign(target, { status: 'answered', answer: answer, answerLabel: label, at: from.at, inheritedFrom: from.id, custom: true });
+    }
+    carry('goal', goalRec, goalRec && goalRec.answer, goalRec && goalRec.answerLabel);
+    carry('journeys', workflowRec, workflowRec && workflowRec.answer, workflowRec && workflowRec.answerLabel);
+    carry('measures', goalRec, goalRec && goalRec.secondaryAnswer, goalRec && goalRec.secondaryAnswerLabel);
+  };
   H.factsFor = function (content, docId) { var f = (content.files || []).filter(function (x) { return x.docId === docId; })[0]; return f ? f.facts : 3; };
   H.answered = function (sys) { return ((sys.context && sys.context.questions) || []).filter(function (x) { return x.status === 'answered'; }).length; };
   H.resolved = function (sys) { return ((sys.context && sys.context.questions) || []).filter(function (x) { return x.status === 'answered' || x.status === 'skipped'; }).length; };
@@ -445,10 +568,13 @@
     var qdef = content.questions.filter(function (x) { return x.id === qid; })[0];
     var rec = (sys.context.questions || []).filter(function (x) { return x.id === qid; })[0];
     if (!qdef || !rec) return null;
+    if (AIAE.chat && AIAE.chat.recordAnswer && rec.status === 'answered' && !rec.inheritedFrom) AIAE.chat.recordAnswer(sys, 'context', 'context-' + qid, qdef.text, rec.answerLabel, rec.at);
+    delete rec.inheritedFrom;
     rec.status = 'answered';
     rec.answer = value;
     rec.answerLabel = H.optionLabel(qdef, value);
     rec.at = t || Date.now();
+    if (AIAE.chat && AIAE.chat.recordAnswer) AIAE.chat.recordAnswer(sys, 'context', 'context-' + qid, qdef.text, rec.answerLabel, rec.at);
     H.syncMilestones(sys);
     return rec;
   };
@@ -492,7 +618,7 @@
 
   /* ================================================================ stage slice */
   AIAE.defineStageInit('context', function (sys, content) {
-    var c = { sources: [], described: [], stillNeed: {}, stillNeedText: {}, facts: {}, conversation: false, sessionId: null, questions: [], package: [], revising: null };
+    var c = { sources: [], described: [], clarifications: [], stillNeed: {}, stillNeedText: {}, facts: {}, conversation: false, sessionId: null, questions: [], package: [], revising: null };
     if (!content || !content.files) return c;
     var intake = sys.intake;
     if (intake && Array.isArray(intake.docs)) {
@@ -505,6 +631,7 @@
       H.files(sys, content).forEach(function (f) { c.sources.push(H.sourceFromDoc(f.docId, f.itemId, 'wizard', f.facts)); });
     }
     (content.stillNeed || []).forEach(function (s) { c.stillNeed[s.id] = 'open'; });
+    c.clarifications = H.clarificationsFor(sys, c.sources, content);
     c.questions = H.questions(sys, content).map(function (x) { return { id: x.id, status: 'pending', answer: null, answerLabel: null }; });
     return c;
   });
@@ -514,15 +641,17 @@
     if (!sys.context) return;
     sys.context.sources.forEach(function (s) { s.status = 'queued'; });
   });
-  AIAE.onCheckpoint('context.analysing', function (sys) {
+  AIAE.onCheckpoint('context.analysing', function (sys, content) {
+    (sys.context.clarifications || []).forEach(function (q) { if (q.status === 'pending') { q.status = 'answered'; q.answer = q.options[0] && q.options[0].value; q.answerLabel = q.options[0] && q.options[0].label; if (q.secondary) { q.secondaryAnswer = q.secondary.options[0] && q.secondary.options[0].value; q.secondaryAnswerLabel = q.secondary.options[0] && q.secondary.options[0].label; } } });
     sys.context.sources.forEach(function (s, i) { s.status = i === 0 ? 'read' : (i === 1 ? 'reading' : 'queued'); });
   });
   AIAE.onCheckpoint('context.ready', function (sys, content, market, t) { H.markReady(sys, content, t); });
   AIAE.onCheckpoint('context.questions', function (sys, content, market, t) {
     sys.context.conversation = true;
     H.ensureSession(sys, t);
+    H.carryClarifications(sys, content);
     var qs = H.questions(sys, content);
-    if (qs[0]) H.answer(sys, content, qs[0].id, qs[0].answer, t);
+    if (qs[0] && !(sys.context.questions[0] || {}).inheritedFrom) H.answer(sys, content, qs[0].id, qs[0].answer, t);
     if (qs[1]) H.answer(sys, content, qs[1].id, qs[1].answer, t);
     H.updateSessionCount(sys);
   });
@@ -626,7 +755,7 @@
     if (!sys || !sys.context) return null;
     var c = sys.context;
     if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'documents';
-    if (c.conversation) return 'questions';
+    if ((c.clarifications || []).some(function (q) { return q.status === 'pending'; }) || c.conversation) return 'conversation';
     return 'analysis';
   });
   /* model.js (which defines AIAE.defineNextStep) loads after the data files: register as soon as it appears. */
@@ -648,13 +777,15 @@
   function nextStep(sys) {
     var c = sys.context;
     if (!c) return null;
+    var clarifications = (c.clarifications || []).filter(function (q) { return q.status === 'pending'; }).length;
+    if (clarifications) return { label: 'Continue the conversation (' + clarifications + ' questions)', view: 'conversation' };
     var running = sys.jobs && sys.jobs['context.analysis'] && sys.jobs['context.analysis'].status === 'running';
     if (running) return { label: 'AIAE is reading your documents', view: 'analysis', kind: 'wait' };
     if (!c.conversation) return { label: 'Check what AIAE understood', view: 'analysis' };
     if (!(c.package || []).length) {
       var left = (c.questions || []).filter(function (x) { return x.status === 'pending'; }).length;
-      if (left) return { label: 'Answer AIAE\'s questions (' + left + ')', view: 'questions' };
-      return { label: 'See what AIAE drafted', view: 'questions' };
+      if (left) return { label: 'Continue the conversation (' + left + ' questions)', view: 'conversation' };
+      return { label: 'See what AIAE drafted', view: 'conversation' };
     }
     return null;
   }

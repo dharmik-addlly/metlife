@@ -61,8 +61,8 @@
   function wsOf(ctx) { return AIAE.workspace(ctx.session.workspaceId) || ctx.ws || {}; }
   function marketOf(ctx) { return wsOf(ctx).market || 'JP'; }
   function systemsHere(ctx) { try { return L(ctx).systemsInWorkspace(ctx.state, ctx.session.workspaceId); } catch (e) { return []; } }
-  function ownerId(sys) { return sys.createdBy || sys.requesterId || (sys.approvers && sys.approvers.businessOwner) || null; }
-  function personName(id) { var p = AIAE.person(id); return p ? p.name : 'Unassigned'; }
+  function ownerId(sys) { return sys.ownerId || sys.ownerName || sys.createdBy || sys.requesterId || (sys.approvers && sys.approvers.businessOwner) || null; }
+  function personName(id) { var p = AIAE.person(id); return p ? p.name : (id || 'Unassigned'); }
   function firstTime(ctx) { return !(ctx.session.firstRun && ctx.session.firstRun.welcome === false); }
   function templatesFor(ctx) {
     var m = marketOf(ctx);
@@ -100,7 +100,7 @@
           <span class="p-systems-jstep__art"><svg viewBox="0 0 70 60" aria-hidden="true" focusable="false">${raw(ART[s.key])}</svg></span>
           <span class="p-systems-jstep__band">${s.band}</span>
           <span class="p-systems-jstep__head"><span class="p-systems-jstep__n" aria-hidden="true">${i + 1}</span><span class="p-systems-jstep__title"><span class="sr-only">Step ${i + 1}: </span>${s.title}</span></span>
-          <span class="p-systems-jstep__body">${s.body}</span>
+          ${opts.compact ? '' : h`<span class="p-systems-jstep__body">${s.body}</span>`}
           ${s.gate ? h`<span class="p-systems-gate">${ctx.ui.icon('user-check', { size: 14 })}<span>You approve</span><span class="sr-only">: ${s.gate}</span></span>` : ''}
         </li>`;
       })}</ol>
@@ -112,7 +112,8 @@
     var item = function (it, must) {
       return h`<li class="p-systems-prep__item"><span class="p-systems-prep__icon" data-must="${must ? '1' : '0'}" aria-hidden="true">${ui.icon(must ? 'check-circle' : 'circle-dashed', { size: 16 })}</span><span><span class="p-systems-prep__label">${it.label}</span>${it.detail ? h`<span class="p-systems-prep__detail">${it.detail}</span>` : ''}</span></li>`;
     };
-    return h`<section class="p-systems-panel p-systems-prep" data-tour="prepare-checklist" aria-labelledby="p-systems-prep-t">
+    return h`<details class="p-systems-panel p-systems-prep" data-tour="prepare-checklist">
+      <summary class="p-systems-prep__summary"><span>Prepare before you start</span><span class="u-subtle">Bring any documents you already have</span>${ui.icon('chevron-down', { size: 16 })}</summary>
       <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('list-check', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-prep-t">Prepare before you start</h2><p class="p-systems-panel__sub">Bring what you have. All of it or only some: anything missing can be added later, and AIAE asks about it.</p></div></div>
       <div class="p-systems-prep__cols">
         <div><h3 class="p-systems-prep__h">Most useful</h3><ul class="p-systems-prep__list">${PREPARE.must.map(function (x) { return item(x, true); })}</ul></div>
@@ -122,37 +123,7 @@
         <button type="button" class="c-btn c-btn--secondary" data-handled data-p-download>${ui.icon('download')}<span class="c-btn__label">Download checklist</span></button>
         ${ui.button({ label: 'Use sample documents', variant: 'tertiary', icon: 'file-text', href: ctx.nav.href('new-system', { step: 'start', template: sampleTpl }) })}
       </div>
-    </section>`;
-  }
-  function templatesCard(ctx) {
-    var ui = ctx.ui;
-    var list = templatesFor(ctx);
-    return h`<section class="p-systems-panel p-systems-tpl" data-tour="templates" aria-labelledby="p-systems-tpl-t">
-      <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('layers', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-tpl-t">Start from a template</h2><p class="p-systems-panel__sub">Templates for ${wsOf(ctx).name || 'this workspace'}. Each one pre-fills the setup questions.</p></div></div>
-      <ul class="p-systems-tpl__list">${list.map(function (t) {
-        return h`<li><a class="p-systems-tplcard" href="${ctx.nav.href('new-system', { step: 'start', template: t.id })}">
-          <span class="p-systems-tplcard__icon" aria-hidden="true">${ui.icon(t.icon || 'systems', { size: 18 })}</span>
-          <span class="p-systems-tplcard__text"><span class="p-systems-tplcard__name">${t.name || t.title}</span><span class="p-systems-tplcard__desc">${t.description || t.summary || ''}</span>
-          ${arr(t.journeys).length ? h`<span class="p-systems-tplcard__tags">${arr(t.journeys).slice(0, 2).map(function (j) { return ui.tag({ kind: 'journey', label: j }); })}</span>` : ''}</span>
-          <span class="p-systems-tplcard__go" aria-hidden="true">${ui.icon('arrow-right', { size: 16 })}</span></a></li>`;
-      })}</ul>
-    </section>`;
-  }
-  /* India (FEEDBACK_ROUND3 §2-3): the journeys are workflows inside one system, not separate systems or templates. */
-  function workflowsCard(ctx) {
-    var ui = ctx.ui;
-    var c = AIAE.content({ id: AIAE.HERO_ID, market: 'IN', contentRef: AIAE.HERO_ID }, 'workflows');
-    var list = arr(c.list);
-    if (!list.length) return templatesCard(ctx);
-    return h`<section class="p-systems-panel p-systems-wf" data-tour="templates" aria-labelledby="p-systems-wf-t">
-      <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('route', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-wf-t">${c.title}</h2><p class="p-systems-panel__sub">${c.intro}</p></div></div>
-      <ul class="p-systems-wf__list">${list.map(function (w) {
-        return h`<li class="p-systems-wf__item"><span class="p-systems-wf__icon" aria-hidden="true">${ui.icon(w.icon || 'route', { size: 16 })}</span>
-          <span class="p-systems-wf__text"><span class="p-systems-wf__name">${w.label}</span><span class="p-systems-wf__who">${w.who}</span></span>
-          <span class="p-systems-wf__ch">${w.channels}</span></li>`;
-      })}</ul>
-      <div class="p-systems-panel__foot">${ui.button({ label: 'Create the system and choose workflows', variant: 'secondary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</div>
-    </section>`;
+    </details>`;
   }
   function startHere(ctx, withPortfolio) {
     var ui = ctx.ui;
@@ -162,17 +133,16 @@
         <div class="p-systems-hero__text">
           <p class="p-systems-hero__eyebrow">${ui.marketTag(ws.market || 'JP')}<span>${withPortfolio ? 'Welcome to AIAE Lead Nurturing' : 'Start here'}</span></p>
           <h1 class="p-systems-hero__title" id="p-systems-hero-t">${ws.market === 'IN' ? 'Create your India lead nurturing system' : 'Create your first lead nurturing system'}</h1>
-          <p class="p-systems-hero__sub">${ws.market === 'IN' ? 'One system holds all your workflows, from young professional to web-to-call. AIAE turns what you already have (briefs, BRDs, meeting notes, data sources, templates) into a tested system, and you approve every step. Add workflows later and each addition becomes a new version.' : 'AIAE turns what you already have (briefs, BRDs, transcripts, data sources, your lead nurturing workflow) into a tested system, and you approve every step.'}</p>
+          <p class="p-systems-hero__sub">Design, deliver, and monitor lead nurturing systems with AI assistance and human approval.</p>
           <div class="p-systems-hero__actions">
             ${ui.button({ label: 'Create a lead nurturing system', variant: 'primary', size: 'lg', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}
-            ${ui.button({ label: 'Take the 2-minute tour', variant: 'secondary', size: 'lg', icon: 'play', action: 'shell-open-tour' })}
             ${withPortfolio ? ui.button({ label: 'Got it — hide this', variant: 'tertiary', action: 'p-systems-hide-welcome' }) : ''}
           </div>
         </div>
         <h2 class="p-systems-hero__how">How it works</h2>
-        ${journey(ctx)}
+        ${journey(ctx, { compact: true })}
       </div>
-      <div class="p-systems-start__cards">${prepareCard(ctx)}${marketOf(ctx) === 'IN' ? workflowsCard(ctx) : templatesCard(ctx)}</div>
+      <div class="p-systems-start__cards">${prepareCard(ctx)}</div>
     </section>`;
   }
 
@@ -222,9 +192,6 @@
     var next = L(ctx).nextStep(s, ctx.user);
     var needs = next.kind === 'approve';
     var stageKey = prog.currentStage;
-    var tags = arr(s.journeys).map(function (j) { return { kind: 'journey', label: j }; })
-      .concat(arr(s.channels).filter(function (c) { return c.tier !== 'future'; }).map(function (c) { return { kind: 'channel', label: c.label, icon: c.id === 'email' ? 'mail' : c.id === 'whatsapp' ? 'chat-phone' : 'sms' }; }));
-    var shown = tags.slice(0, 3), more = tags.length - shown.length;
     var m = AIAE.market(s.market) || {};
     var owner = ownerId(s);
     var body = inUse
@@ -235,15 +202,12 @@
         </div>`
       : h`<div class="p-systems-card__prog"><div class="p-systems-card__progrow"><span>${AIAE.stageLabel(stageKey, s.market)} · Stage ${AIAE.stages.map(function (x) { return x.key; }).indexOf(stageKey) + 1} of ${AIAE.stages.length - 1}</span><span class="p-systems-card__pct">${prog.overallPct}%</span></div>${ui.progressBar(prog.overallPct, { size: 4, label: 'Overall progress', autoTone: false })}</div>`;
     return h`<li class="p-systems-cell"${dataAttrsFor(ctx, s)}><article class="p-systems-card${needs ? ' is-needs' : ''}"${raw(i === 0 ? ' data-tour="system-card"' : '')} aria-labelledby="p-sc-${s.id}">
-      <div class="p-systems-card__top">${ui.marketTag(s.market)}${inUse ? ui.statusChip('in-use') : needs ? ui.statusChip('needs-you') : ui.statusChip({ label: 'Building', tone: 'neutral' })}</div>
-      <h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${s.name}</a></h3>
+      <div class="p-systems-card__top"><h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${s.name}</a></h3><span class="p-systems-card__state">${inUse ? 'Sample release' : needs ? 'Review needed' : 'In progress'}</span></div>
       <p class="p-systems-card__desc">${s.description}</p>
-      <div class="p-systems-card__tags">${shown.map(function (t) { return ui.tag(t); })}${more > 0 ? h`<span class="p-systems-card__more" title="${tags.slice(3).map(function (t) { return t.label; }).join(', ')}">+${more}</span>` : ''}</div>
-      ${ui.flowStrip(s.flow, { size: 'sm' })}
       ${body}
       <div class="p-systems-card__foot">
-        <a class="p-systems-card__next" href="${next.href}"><span class="p-systems-card__nextl">${inUse ? 'Next' : 'Your next step'}</span><span class="p-systems-card__nextv">${next.label}</span>${ui.icon('arrow-right', { size: 14 })}</a>
-        <span class="p-systems-card__meta">${ui.avatar(owner, { size: 20 })}<span>Updated ${U.relTime(s.updatedAt || s.createdAt)}</span></span>
+        <a class="p-systems-card__next" href="${next.href}"><span class="p-systems-card__nextv">${next.label}</span>${ui.icon('arrow-right', { size: 14 })}</a>
+        <span class="p-systems-card__meta">${s.fixture ? 'Sample state' : 'Updated ' + U.relTime(s.updatedAt || s.createdAt)}</span>
       </div>
     </article></li>`;
   }
@@ -382,7 +346,7 @@
         ctx.ui.toast({ tone: 'info', text: 'Hidden. "How AIAE works" at the top of this page brings it back.' });
       },
       'p-systems-how': function (ctx) {
-        ctx.ui.sheet.open({ title: 'How AIAE works', description: 'Seven steps from your documents to a tested lead nurturing system. You approve every stage.', width: 640, body: journey(ctx, { compact: true, tour: false }), secondary: 'Close' });
+        ctx.ui.sheet.open({ title: 'How AIAE works', description: 'Seven steps from your documents to a tested lead nurturing system. You approve key gates.', width: 640, body: journey(ctx, { compact: true, tour: false }), secondary: 'Close' });
       },
       'p-systems-layout': function (ctx, el) {
         layout = el.getAttribute('data-value') === 'table' ? 'table' : 'grid';

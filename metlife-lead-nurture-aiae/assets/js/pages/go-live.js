@@ -2,7 +2,7 @@
  * S37 Hand over the Japan POC / Go live (pilot) for India. One view, `readiness`, with these states:
  * checklist (in progress / ready with the review card) · sent for approval · handing over (release job) · done.
  * Readiness items, hand-over package (tabs + Blob download), comparison with the deployed Japan POC, operations owner,
- * connections (credentials stay in the vault), compliance check, window and notification list, roll-back plan.
+ * connections (credentials stay in the vault), compliance check, decision owners, window and roll-back plan.
  * The decision bar is ui.gateBar('golive'); its approve / send actions open the hand-over dialog (data-tour golive-dialog,
  * also opened by ?panel=confirm). Content: data/golive.js. URL: ?sys=&view=readiness&tab=knowledge|install|runbook&panel=confirm&sim= */
 (function () {
@@ -31,7 +31,7 @@
   }
   function items(ctx) { return (C(ctx).items || []); }
   function isDone(ctx, it) { return K().itemDone(ctx.sys, C(ctx), it); }
-  function itemJob(it) { return { comparison: 'golive.compare', connections: 'golive.connect', compliance: 'golive.compliance', pilot: 'golive.pilot' }[it.id] || null; }
+  function itemJob(it) { return { comparison: 'golive.compare', connections: 'golive.connect' }[it.id] || null; }
 
   /* ---------------------------------------------------------------- small pieces */
   function ownerChips(ctx, it) {
@@ -47,6 +47,8 @@
     if (jk && job(ctx, jk).status === 'failed') return ui().statusChip('failed', { label: 'Stopped' });
     if (it.id === 'signoff') return ui().statusChip({ label: 'Waiting for user testing', tone: 'warning' });
     if (it.id === 'handover') return ui().statusChip({ label: 'Drafted · check it', tone: 'ai' });
+    if (it.id === 'compliance' && G(ctx).compliance && G(ctx).compliance.requestedAt) return ui().statusChip({ label: 'Awaiting Compliance', tone: 'warning', icon: 'clock' });
+    if (it.id === 'pilot' && G(ctx).pilot && G(ctx).pilot.requestedAt) return ui().statusChip({ label: 'Awaiting Business Owner', tone: 'warning', icon: 'clock' });
     return ui().statusChip('needs-you', { label: 'To do' });
   }
   function jobLine(ctx, key) {
@@ -103,7 +105,7 @@
     var cases = cmp.cases || [];
     if (!done) {
       return h`<p class="p-go-live-note">${fill(ctx, cmp.lead)}</p>
-        ${running(ctx, 'golive.compare') || job(ctx, 'golive.compare').status === 'failed' ? jobLine(ctx, 'golive.compare') : h`<div class="p-go-live-item__actions">${ui().button({ label: 'Run the comparison', icon: 'play', variant: 'secondary', size: 'sm', action: 'golive-run-compare' })}<span class="u-subtle">${cases.length} cases · about 5 seconds</span></div>`}`;
+        ${running(ctx, 'golive.compare') || job(ctx, 'golive.compare').status === 'failed' ? jobLine(ctx, 'golive.compare') : h`<div class="p-go-live-item__actions">${ui().button({ label: 'Run the comparison', icon: 'play', variant: 'secondary', size: 'sm', action: 'golive-run-compare' })}<span class="u-subtle">${cases.length} cases · progress shown while running</span></div>`}`;
     }
     return h`<div class="p-go-live-match">${ui().icon('check-circle', { size: 16 })}<span><strong>All ${cases.length} match.</strong> Version ${version(ctx)} gives the same results as the deployed Japan POC.</span></div>
       ${ui().table({ caption: 'Comparison with the deployed Japan POC', captionHidden: true, compact: true, columns: [
@@ -118,15 +120,16 @@
     var p = C(ctx).pilot || {};
     var g = G(ctx).pilot || {};
     if (isDone(ctx, it)) return h`<div class="p-go-live-match">${ui().icon('check-circle', { size: 16 })}<span>${fill(ctx, p.doneText)}${g.at ? ' · ' + U.fmtDate(g.at, ctx.sys.market) : ''}</span></div>`;
+    var mine = ctx.user.id === appr(ctx, 'businessOwner');
     return h`<p class="p-go-live-note">${fill(ctx, p.lead)}</p>
-      ${running(ctx, 'golive.pilot') || job(ctx, 'golive.pilot').status === 'failed' ? jobLine(ctx, 'golive.pilot') : h`<div class="p-go-live-item__actions">${ui().button({ label: 'Ask ' + personName(appr(ctx, 'businessOwner')) + ' to record it', icon: 'send', variant: 'secondary', size: 'sm', action: 'golive-pilot' })}</div>`}`;
+      <div class="p-go-live-item__actions">${ui().button({ label: g.requestedAt ? 'Waiting for ' + personName(appr(ctx, 'businessOwner')) : (mine ? 'Record pilot decision' : 'Send to ' + personName(appr(ctx, 'businessOwner'))), icon: mine ? 'user-check' : 'send', variant: 'secondary', size: 'sm', action: 'golive-pilot', disabled: !!g.requestedAt && !mine })}</div>`;
   }
   function bodyOwner(ctx, it) {
     var cur = G(ctx).opsOwner || appr(ctx, 'opsOwner');
     var people = Object.keys(AIAE.registry.people).map(function (k) { return AIAE.registry.people[k]; }).filter(function (p) { return p.market === ctx.sys.market; });
     var done = isDone(ctx, it);
     return h`<div class="p-go-live-owner">
-      <div class="p-go-live-owner__pick">${ui().peoplePicker({ name: 'opsOwner', label: 'Operations owner', value: cur, people: people, action: 'golive-owner', help: 'Signs in with MetLife SSO. Gets health alerts and approves technical fixes.' })}</div>
+      <div class="p-go-live-owner__pick">${ui().peoplePicker({ name: 'opsOwner', label: 'Operations owner', value: cur, people: people, action: 'golive-owner', help: 'Signs in with MetLife SSO, reviews health evidence and approves technical fixes.' })}</div>
       <div class="p-go-live-owner__duties"><p class="p-go-live-owner__h">What ${personName(cur)} will do</p>${ui().checklist([
         { label: 'Checks System health and the guardrails every morning', ok: true },
         { label: 'Approves technical fixes suggested by AIAE', ok: true },
@@ -154,10 +157,11 @@
     var cc = C(ctx).compliance || {};
     var g = G(ctx).compliance || {};
     var done = isDone(ctx, it);
+    var mine = ctx.user.id === appr(ctx, 'compliance');
     return h`<p class="p-go-live-note">${fill(ctx, cc.lead)}</p>
       ${ui().checklist((cc.checks || []).map(function (t) { return { label: t, ok: done }; }), { compact: true })}
       ${done ? h`<div class="p-go-live-match">${ui().icon('check-circle', { size: 16 })}<span><strong>Checked by ${personName(g.by || appr(ctx, 'compliance'))}${g.at ? ' · ' + U.fmtDate(g.at, ctx.sys.market) : ''}.</strong> ${fill(ctx, cc.result)}</span></div>`
-        : (running(ctx, 'golive.compliance') || job(ctx, 'golive.compliance').status === 'failed' ? jobLine(ctx, 'golive.compliance') : h`<div class="p-go-live-item__actions">${ui().button({ label: 'Send to ' + personName(appr(ctx, 'compliance')), icon: 'send', variant: 'secondary', size: 'sm', action: 'golive-send-compliance' })}</div>`)}`;
+        : h`<div class="p-go-live-item__actions">${ui().button({ label: g.requestedAt ? 'Waiting for ' + personName(appr(ctx, 'compliance')) : (mine ? 'Record compliance decision' : 'Send to ' + personName(appr(ctx, 'compliance'))), icon: mine ? 'user-check' : 'send', variant: 'secondary', size: 'sm', action: 'golive-send-compliance', disabled: !!g.requestedAt && !mine })}</div>`}`;
   }
   var BODIES = { signoff: bodySignoff, handover: bodyHandover, comparison: bodyComparison, pilot: bodyPilot, owner: bodyOwner, connections: bodyConnections, compliance: bodyCompliance };
 
@@ -166,7 +170,7 @@
     var jk = itemJob(it);
     var busy = jk && running(ctx, jk);
     var open = compact ? false : (openItems[it.id] !== undefined ? openItems[it.id] : (!done || it.id === 'handover' || busy));
-    return h`<details class="p-go-live-item" data-item="${it.id}" data-done="${done ? 'true' : 'false'}"${U.raw(open ? ' open' : '')}${U.raw(it.tour ? ' data-tour="' + U.esc(it.tour) + '"' : '')}>
+    return h`<details class="p-go-live-item" data-item="${it.id}" data-done="${done ? 'true' : 'false'}"${U.raw(open ? ' open' : '')}${U.raw(it.id === 'handover' ? ' data-tour="handover-package"' : it.tour ? ' data-tour="' + U.esc(it.tour) + '"' : '')}>
       <summary class="p-go-live-item__head">
         <span class="p-go-live-item__mark" aria-hidden="true">${done ? ui().icon('check', { size: 14 }) : String(i + 1)}</span>
         <span class="p-go-live-item__text"><span class="p-go-live-item__title">${it.title}</span><span class="p-go-live-item__desc">${fill(ctx, it.desc)}</span></span>
@@ -190,16 +194,16 @@
     var notify = (c.notify && c.notify.roles) || [];
     var ids = [];
     notify.forEach(function (r) { var id = r === 'opsOwner' ? (G(ctx).opsOwner || appr(ctx, r)) : appr(ctx, r); if (id && ids.indexOf(id) === -1) ids.push(id); });
-    return h`<aside class="p-go-live-aside" aria-label="Window, notifications and roll-back">
+    return h`<aside class="p-go-live-aside" aria-label="Window, decision owners and roll-back">
       <section class="p-go-live-panel">
         <div class="p-go-live-panel__head"><h3 class="p-go-live-panel__title">${ui().icon('calendar', { size: 16 })}${c.mode === 'pilot' ? 'Go-live window' : 'Hand-over window'}</h3>${locked ? '' : ui().button({ label: 'Change', variant: 'tertiary', size: 'sm', action: 'golive-window' })}</div>
         <p class="p-go-live-window">${w.label}</p>
         <p class="p-go-live-panel__sub">${w.note ? w.note + ' · ' : ''}Proposed</p>
       </section>
       <section class="p-go-live-panel">
-        <div class="p-go-live-panel__head"><h3 class="p-go-live-panel__title">${ui().icon('bell', { size: 16 })}Who is told</h3></div>
+        <div class="p-go-live-panel__head"><h3 class="p-go-live-panel__title">${ui().icon('users', { size: 16 })}Decision owners</h3></div>
         <ul class="p-go-live-notify">${ids.map(function (id) { return h`<li>${ui().personChip(id, null, { size: 24 })}</li>`; })}${((c.notify && c.notify.extra) || []).map(function (x) { return h`<li class="p-go-live-notify__extra">${ui().icon('users', { size: 16 })}<span>${x}</span></li>`; })}</ul>
-        <p class="p-go-live-panel__sub">By email and in AIAE, when the ${c.mode === 'pilot' ? 'release' : 'hand-over'} is approved.</p>
+        <p class="p-go-live-panel__sub">These people own the recorded decisions and operational hand-over. AIAE does not manage their identity access.</p>
       </section>
       <section class="p-go-live-panel">
         <div class="p-go-live-panel__head"><h3 class="p-go-live-panel__title">${ui().icon('undo', { size: 16 })}Roll-back plan</h3></div>
@@ -266,13 +270,12 @@
     return h`<section class="p-go-live-summary" aria-label="Readiness">
       <div class="p-go-live-summary__ring" data-tour="readiness-ring">
         ${ui().progressRing(r.pct, { size: 64, valueLabel: r.pct + '%', checkAtFull: false, tone: r.done === r.total ? 'success' : null, label: 'Readiness' })}
-        <div class="p-go-live-summary__count"><span class="p-go-live-summary__big">${r.done} of ${r.total} ready</span><span class="p-go-live-summary__pct">${r.pct}% · readiness</span></div>
+        <div class="p-go-live-summary__count"><span class="p-go-live-summary__big">${r.done} of ${r.total} ready</span></div>
       </div>
       <p class="p-go-live-summary__lead">${lead}</p>
       <dl class="p-go-live-summary__meta">
         <div><dt>Version</dt><dd>Version ${version(ctx)}</dd></div>
         <div><dt>Where</dt><dd>${c.envLabel}${c.mode === 'poc' ? ' · sample traffic' : ''}</dd></div>
-        <div><dt>Window</dt><dd>${w.label}</dd></div>
         <div><dt>Approves</dt><dd>${personName(dep)} · Deployment Owner</dd></div>
       </dl>
     </section>`;
@@ -470,8 +473,24 @@
       },
       'golive-run-compare': function (ctx) { ctx.jobs.start(ctx.sys.id, 'golive.compare'); },
       'golive-connect': function (ctx) { ctx.jobs.start(ctx.sys.id, 'golive.connect'); },
-      'golive-send-compliance': function (ctx) { ctx.jobs.start(ctx.sys.id, 'golive.compliance'); ui().toast({ tone: 'success', text: 'Sent to ' + personName(appr(ctx, 'compliance')) + '.' }); },
-      'golive-pilot': function (ctx) { ctx.jobs.start(ctx.sys.id, 'golive.pilot'); ui().toast({ tone: 'success', text: 'Sent to ' + personName(appr(ctx, 'businessOwner')) + '.' }); },
+      'golive-send-compliance': function (ctx) {
+        var mine = ctx.user.id === appr(ctx, 'compliance');
+        mutate(ctx, mine ? 'Record compliance decision' : 'Request compliance decision', function (s) {
+          if (mine) { s.golive.items.compliance = 'done'; s.golive.compliance = { by: ctx.user.id, at: Date.now() }; }
+          else s.golive.compliance = { requestedBy: ctx.user.id, requestedAt: Date.now() };
+          K().syncMilestone(s, AIAE.content(s, 'golive'));
+        });
+        ui().toast({ tone: 'success', text: mine ? 'Compliance decision recorded.' : 'Request recorded for ' + personName(appr(ctx, 'compliance')) + '.' });
+      },
+      'golive-pilot': function (ctx) {
+        var mine = ctx.user.id === appr(ctx, 'businessOwner');
+        mutate(ctx, mine ? 'Record pilot decision' : 'Request pilot decision', function (s) {
+          if (mine) { s.golive.items.pilot = 'done'; s.golive.pilot = { by: ctx.user.id, at: Date.now() }; }
+          else s.golive.pilot = { requestedBy: ctx.user.id, requestedAt: Date.now() };
+          K().syncMilestone(s, AIAE.content(s, 'golive'));
+        });
+        ui().toast({ tone: 'success', text: mine ? 'Pilot decision recorded.' : 'Request recorded for ' + personName(appr(ctx, 'businessOwner')) + '.' });
+      },
       'golive-retry-job': function (ctx, el) { var k = el.getAttribute('data-job'); if (k) ctx.jobs.start(ctx.sys.id, k); },
       'golive-retry-release': function (ctx) { ctx.jobs.start(ctx.sys.id, 'golive.release'); },
       'golive-retry': function (ctx) { ctx.nav.setView(null, { sim: null }); },

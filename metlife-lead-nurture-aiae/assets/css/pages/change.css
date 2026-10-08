@@ -2,12 +2,20 @@
 @layer pages {
   body[data-page="change"] .p-change-stack { display: flex; flex-direction: column; gap: var(--sp-5); container-type: inline-size; min-width: 0; }
   body[data-page="change"] .p-change-muted { font-size: var(--fs-13); color: var(--text-2); }
-  body[data-page="change"] .p-change-progress { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+  body[data-page="change"] .p-change-progress { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); }
   body[data-page="change"] .p-change-progress__pct { font-size: var(--fs-20); font-weight: var(--fw-semibold); min-width: 52px; }
   body[data-page="change"] .p-change-progress__bar { display: flex; gap: var(--sp-1); flex: 1; min-width: 0; }
   body[data-page="change"] .p-change-progress__seg { flex: var(--w) 1 0; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
   body[data-page="change"] .p-change-progress__fill { height: 6px; border-radius: var(--r-full); background: linear-gradient(90deg, var(--primary) var(--pct), var(--n-100) var(--pct)); }
   body[data-page="change"] .p-change-progress__label { font-size: var(--fs-12); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body[data-page="change"] .p-change-progress__note { grid-column: 2; margin: 0; color: var(--text-3); font-size: var(--fs-12); }
+  @container (max-width: 640px) {
+    body[data-page="change"] .p-change-progress { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+    body[data-page="change"] .p-change-progress__bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+    body[data-page="change"] .p-change-progress__seg { min-height: 34px; }
+    body[data-page="change"] .p-change-progress__label { white-space: normal; overflow: visible; text-overflow: clip; line-height: 15px; }
+    body[data-page="change"] .p-change-progress__note { grid-column: 1 / -1; }
+  }
   body[data-page="change"] .p-change-scope { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--sp-5); align-items: start; }
   @container (max-width: 860px) { body[data-page="change"] .p-change-scope { grid-template-columns: minmax(0, 1fr); } }
   body[data-page="change"] .p-change-col { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }

@@ -225,18 +225,17 @@
     eq(c.ready, true, 'context is ready once every milestone is done');
     eq(sys.gates.context.status, 'ready', 'gate status refreshes to "ready" after a commit');
     eq(L.gateStatusText(sys, 'context', aiko), 'Ready for approval', 'gate status text: ready');
-    J.configure({ speed: 'instant' });
     S.commit('test', function () { L.requestApproval(sys, 'context'); });
-    J.configure({ speed: null });
-    eq(sys.gates.context.status, 'approved', 'requestApproval: the simulated Data Owner approves');
+    eq(sys.gates.context.status, 'awaiting', 'requestApproval leaves the decision with the named Data Owner');
+    eq(sys.gates.context.approvedBy, null, 'requestApproval never records a decision for the approver');
+    ok(!sys.jobs['approval.context'] || sys.jobs['approval.context'].status !== 'running', 'no approval simulation starts in the normal flow');
+    S.commit('test', function () { L.approveAsPersonas(sys, 'context'); });
+    eq(sys.gates.context.status, 'approved', 'the explicit demo helper can record the Data Owner decision');
     eq(sys.gates.context.approvedBy, 'p-kenji', 'approved by Kenji Sato');
     eq(sys.gates.context.role, 'dataOwner', 'approval recorded with the Data Owner role');
     ok(sys.audit.some(function (a) { return a.action === 'approved' && a.gate === 'context'; }), 'the approval is in the audit trail');
     ok(/^Approved by Kenji Sato/.test(L.gateStatusText(sys, 'context', aiko)), 'gate status text names the approver', L.gateStatusText(sys, 'context', aiko));
     ok(sys.gates.requirements.status !== 'locked', 'requirements unlock after the context approval', sys.gates.requirements.status);
-    eq(sys.jobs['approval.context'].status, 'done', 'the approval job finished');
-    var stepMs = sys.jobs['approval.context'].steps.reduce(function (t, s) { return t + s.ms; }, 0);
-    ok(stepMs >= 3000 && stepMs <= 5000, 'simulated approvals take 3-5 s at normal speed', stepMs);
 
     c = L.canApprove(sys, 'requirements', aiko);
     eq(c.roleOk, true, 'Aiko can approve requirements (Business Owner)');
@@ -250,12 +249,12 @@
     eq(sys.gates.requirements.version, 1, 'the approval applies to Version 1');
     eq(sys.gates.requirements.comment, 'Looks right', 'the approval keeps the comment');
 
-    J.configure({ speed: 'instant' });
     S.commit('test', function () { ['sourcesConfirmed', 'fieldsMapped', 'conflictsResolved', 'protectionChecked'].forEach(function (m) { L.setMilestone(sys, 'data', m, 1); }); });
     S.commit('test', function () { r = L.approve(sys, 'data', { by: 'u-aiko' }); });
-    J.configure({ speed: null });
     same(r.pending, ['dataOwner'], 'data needs the Business Owner and the Data Owner: one sign-off leaves it waiting');
-    eq(sys.gates.data.status, 'approved', 'the remaining Data Owner sign-off arrives through the simulated approver');
+    eq(sys.gates.data.status, 'awaiting', 'the remaining Data Owner sign-off stays pending');
+    S.commit('test', function () { L.approveAsPersonas(sys, 'data', 'dataOwner'); });
+    eq(sys.gates.data.status, 'approved', 'the explicit demo helper records the Data Owner sign-off');
     eq(sys.gates.data.signoffs.businessOwner.by, 'u-aiko', 'Business Owner sign-off: Aiko Tanaka');
     eq(sys.gates.data.signoffs.dataOwner.by, 'p-kenji', 'Data Owner sign-off: Kenji Sato');
 

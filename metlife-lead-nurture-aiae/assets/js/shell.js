@@ -117,7 +117,6 @@
     return null;
   }
   shell.askStage = askStage;
-  function askKey(stage) { return 'ask-' + (stage || 'system'); }
 
   /* ------------------------------------------------------------------ frame */
   function ensureFrame(app, kind) {
@@ -210,12 +209,12 @@
     return h`<div class="s-appbar__start">
         <button type="button" class="s-iconbtn" data-action="shell-toggle-sidebar" aria-label="${expanded ? 'Collapse navigation' : 'Expand navigation'}" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? 'Collapse navigation' : 'Expand navigation'}">${icon('panel-left', { size: 20 })}</button>
         <a class="s-brand" href="${href('systems')}" aria-label="AIAE Lead Nurturing, all systems">${raw(MARK)}<span class="s-brand__metlife">MetLife</span><span class="s-brand__divider" aria-hidden="true"></span><span class="s-brand__product">AIAE Lead Nurturing</span></a>
-        <button type="button" class="s-ws" data-action="shell-ws-menu" data-tour="workspace-switcher" aria-haspopup="dialog" aria-expanded="false" title="Switch workspace">
+        <div class="s-ws" data-tour="region-indicator" title="Region fixed by your sign-in">
           <span class="s-ws__tile" data-market="${ws.market || 'JP'}" aria-hidden="true">${ws.market || 'JP'}</span>
-          <span class="s-ws__name"><span class="sr-only">Workspace: </span>${ws.name || 'Choose a workspace'}</span>
+          <span class="s-ws__name"><span class="sr-only">Region workspace: </span>${ws.name || 'Assigned workspace'}</span>
           <span class="s-ws__short" aria-hidden="true">${ws.shortName || ws.name || ''}</span>
-          ${icon('chevron-down', { size: 16 })}
-        </button>
+          ${icon('lock', { size: 14 })}
+        </div>
       </div>
       <div class="s-appbar__center">
         <button type="button" class="s-search" data-action="shell-search" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+K" title="Search (Ctrl K)">
@@ -299,44 +298,31 @@
   function railRow(ctx, st, info, prog, running) {
     var sys = ctx.sys;
     var onStage = pageStage(ctx) === st.key;
-    var expand = onStage || (!pageStage(ctx) && prog && prog.currentStage === st.key && ctx.pageKey !== 'operations');
     var needs = false;
     try { needs = L().needsYou(sys, st.key, ctx.user); } catch (e) { needs = false; }
     var status = info.status;
+    var previewHref = AIAE.preview && AIAE.tour && AIAE.tour.stagePreviewHref ? AIAE.tour.stagePreviewHref(ctx, st.key) : null;
     var isRunning = !!running[st.key] && status !== 'done' && status !== 'locked';
     var meta = '';
     if (status === 'invalidated') meta = h`<span class="s-pill s-pill--warning">Needs redo</span>`;
+    else if (info.gateStatus === 'awaiting') meta = h`<span class="s-pill">In review</span>`;
     else if (needs && status !== 'locked') meta = h`<span class="s-pill">Needs you</span>`;
     else if (st.key === 'monitor') meta = '';
     else if (status === 'current' || status === 'available') meta = h`<span class="s-rail__pct${isRunning ? ' is-ai' : ''}">${info.pct || 0}%</span>`;
     var label = stageLabel(st.key, sys);
     var reasonId = 's-rail-why-' + st.key;
     var reason = status === 'locked' ? (info.blockers && info.blockers[0]) || 'Unlocks when the previous stage is approved.' : '';
-    var title = status === 'locked' ? label + ': ' + reason
+    var title = previewHref ? 'Preview ' + label
+      : status === 'locked' ? label + ': ' + reason
       : st.key === 'monitor' ? label + (L() ? ' · ' + L().stageStatusText(sys, 'monitor', ctx.user) : '')
       : label + ' · ' + (status === 'done' ? 'Done' : status === 'invalidated' ? 'Needs redo' : (isRunning ? 'AIAE is working · ' : '') + (info.pct || 0) + '%');
     var subs = '';
-    if (expand && status !== 'locked') {
-      var views = stageViewList(ctx, st);
-      if (views.length > 1) {
-        var best = nav().bestView(sys, st.key);
-        var bestIdx = views.map(function (v) { return v.key; }).indexOf(best);
-        subs = h`<ol class="s-rail__subs" aria-label="${label} steps">${views.map(function (v, i) {
-          var vs = viewStatus(ctx, st.key, v.key, i, info, bestIdx);
-          var active = onStage && ctx.view === v.key;
-          var dot = vs.status === 'locked' ? icon('lock', { size: 12 }) : vs.status === 'done' ? icon('check', { size: 12 }) : raw('<span class="s-rail__dot" aria-hidden="true"></span>');
-          var srs = { done: 'done', current: 'in progress', available: 'not started', locked: 'locked' }[vs.status] || vs.status;
-          return h`<li><a class="s-rail__sub" data-status="${vs.status}" href="${href(st.page, { sys: sys.id, view: v.key })}"${raw(active ? ' aria-current="page"' : '')} title="${vs.reason ? v.label + ': ' + vs.reason : v.label}"><span class="s-rail__subicon" aria-hidden="true">${dot}</span><span class="s-rail__sublabel">${v.label}</span><span class="sr-only">, ${srs}</span></a></li>`;
-        })}</ol>`;
-      }
-    }
     var srStatus = status === 'done' ? 'done' : status === 'locked' ? 'locked' : status === 'invalidated' ? 'needs redo' : (needs ? 'needs you, ' : '') + (st.key === 'monitor' ? '' : (info.pct || 0) + '%');
     return h`<li class="s-rail__item" data-status="${isRunning ? 'running' : status}"${raw(onStage ? ' data-active="1"' : '')}${raw(subs ? ' data-expanded="1"' : '')}>
-      <a class="s-rail__row" href="${nav().stageHref(sys, st.key)}" title="${title}"${raw(onStage ? ' aria-current="step"' : '')}${raw(status === 'locked' ? ' aria-disabled="true" aria-describedby="' + reasonId + '"' : '')}>
-        <span class="s-rail__icon" aria-hidden="true">${railRing(info, isRunning)}</span>
+      <a class="s-rail__row" href="${previewHref || nav().stageHref(sys, st.key)}" title="${title}" aria-label="${previewHref ? title : label + ', ' + (info.gateStatus === 'awaiting' ? 'in review' : srStatus)}"${raw(onStage ? ' aria-current="step"' : '')}${raw(status === 'locked' && !previewHref ? ' aria-describedby="' + reasonId + '"' : '')}>
+        <span class="s-rail__icon" aria-hidden="true">${previewHref && status === 'locked' ? icon('circle', { size: 22 }) : railRing(info, isRunning)}</span>
         <span class="s-rail__label">${label}</span>
-        <span class="sr-only">, ${srStatus}</span>
-        ${meta}
+        <span aria-hidden="true">${meta}</span>
         ${reason ? h`<span class="sr-only" id="${reasonId}">${reason}</span>` : ''}
       </a>${subs}</li>`;
   }
@@ -356,7 +342,7 @@
       return railRow(ctx, st, info, prog, running);
     });
     var m = AIAE.market(sys.market) || {};
-    var statusLine = inUse ? (m.goLiveMode === 'poc' ? 'POC · Version ' + (live || 1) : 'Pilot · Version ' + (live || 1) + ' live') : 'Overall progress';
+    var statusLine = inUse ? 'Sample release · Version ' + (live || 1) : 'Overall progress';
     var R = ui();
     var onSettings = ctx.pageKey === 'system' && ctx.view === 'settings';
     return h`<a class="s-back" href="${href('systems')}" title="All systems">${icon('arrow-left', { size: 16 })}<span class="s-nav__label">All systems</span></a>
@@ -370,12 +356,11 @@
         </span>
       </a>
       <nav class="s-rail" aria-label="Lifecycle" data-tour="lifecycle-rail">
-        <h2 class="s-nav__heading">Lifecycle</h2>
+        <h2 class="s-nav__heading">${AIAE.preview ? 'Lifecycle preview' : 'Lifecycle'}</h2>
         <ol class="s-rail__list">${rows}</ol>
       </nav>
       <div class="s-sidebar__foot">
         <ul class="s-nav__list">
-          <li><button type="button" class="s-nav__item" data-action="shell-toggle-explorer" aria-pressed="${S.explorer ? 'true' : 'false'}" title="Files">${icon('folder', { size: 18 })}<span class="s-nav__label">Files</span><span class="s-nav__meta">${filesCount(sys) || ''}</span></button></li>
           ${navItem({ href: nav().systemHref(sys, { view: 'settings' }), icon: 'settings', label: 'Settings', active: onSettings })}
         </ul>
         ${collapseButton(ctx)}
@@ -412,27 +397,17 @@
     var sys = ctx.sys;
     if (!sys) return '';
     var R = ui();
-    var tags = sysTags(sys);
-    var shown = tags.slice(0, 3);
-    var more = tags.length - shown.length;           /* fitTags() hides chips that don't fit and updates the count */
-    var flowN = arr(sys.flow).length;
     var ss = stageStatus(ctx);
     var onOverview = ctx.pageKey === 'system' && ctx.view === 'overview';
     var nameInner = h`<span class="s-sysheader__nametext">${sys.name}</span>`;
     var files = filesCount(sys);
     return h`<div class="s-sysheader__main">
         ${onOverview ? h`<span class="s-sysheader__name" title="${sys.name}">${nameInner}</span>` : h`<a class="s-sysheader__name" href="${nav().systemHref(sys, { view: 'overview' })}" title="${sys.name} (open system home)">${nameInner}</a>`}
-        <div class="s-sysheader__tags">
-          ${R.marketTag ? R.marketTag(sys.market) : ''}
-          <span class="s-sysheader__chips">${shown.map(function (t) { return R.tag ? R.tag(t) : ''; })}</span>
-          ${tags.length ? h`<button type="button" class="s-chipbtn s-sysheader__more" data-action="shell-tags-popover" data-total="${tags.length}" aria-haspopup="dialog" aria-expanded="false" aria-label="Show all ${tags.length} tags" title="All tags"${raw(more > 0 ? '' : ' hidden')}>+${more}</button>` : ''}
-          ${flowN ? h`<button type="button" class="s-chipbtn" data-action="shell-flow-popover" aria-haspopup="dialog" aria-expanded="false" title="Show the lead flow">${icon('workflow', { size: 14 })}<span>${flowN}-step flow</span></button>` : ''}
-        </div>
       </div>
       <div class="s-sysheader__end">
         <span class="s-stagestat" title="${ss.label}">${R.progressRing ? R.progressRing(ss.pct, { size: 24, tone: ss.tone, icon: ss.icon, spin: ss.spin, showValue: false, label: ss.label }) : ''}<span class="s-stagestat__label" aria-hidden="true"><span class="s-stagestat__name">${ss.name} · </span>${ss.value}</span></span>
-        <button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-pressed="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: your inputs, what AIAE created and conversations">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>
-        <button type="button" class="s-hbtn s-hbtn--ai" data-action="shell-toggle-ask" data-tour="ask-aiae" aria-pressed="${S.ask ? 'true' : 'false'}" aria-controls="s-ask" title="Ask AIAE about this stage">${icon('bot', { size: 16 })}<span class="s-hbtn__label">Ask AIAE</span></button>
+        <button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-pressed="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: inputs and generated documents">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>
+        <button type="button" class="s-hbtn s-hbtn--ai" data-action="shell-toggle-ask" data-tour="ask-aiae" aria-pressed="${S.ask ? 'true' : 'false'}" title="System conversation">${icon('chat', { size: 16 })}<span class="s-hbtn__label">Conversation</span></button>
         <button type="button" class="s-iconbtn" data-action="shell-sys-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for this system" title="More">${icon('more-horizontal', { size: 20 })}</button>
       </div>`;
   }
@@ -528,7 +503,8 @@
         out = R.emptyState ? R.emptyState({ illustration: 'documents', title: 'This screen is being built', body: 'It arrives in the next build step.', boxed: !isBare(ctx), headingLevel: isBare(ctx) ? 1 : 2 }) : '';
         if (isBare(ctx)) out = h`<div class="s-bareph"><p class="s-bareph__brand">${raw(MARK)}<span>AIAE Lead Nurturing</span></p>${out}</div>`;
       }
-      return out === undefined || out === null ? '' : out;
+      var notice = AIAE.preview ? h`<p class="s-sample-notice" role="note"><strong>Read-only tour preview</strong><a href="systems.html">Return to saved work</a></p>` : '';
+      return h`${notice}${out === undefined || out === null ? '' : out}`;
     } catch (e) {
       console.error('AIAE: view render failed (' + ctx.pageKey + ' / ' + ctx.view + ')', e);
       return R.errorState ? R.errorState({ title: "This view didn't load", body: 'Something went wrong while drawing this screen. Your work is saved. Reload the page to try again.' }) : '';
@@ -612,16 +588,6 @@
       return exRow({ icon: p.icon, title: (i === 0 ? 'Next: ' : '') + p.title, meta: 'Created in ' + stageLabel(p.stage, sys), muted: true, tip: p.title + ' appears here when AIAE creates it' });
     });
     var createdBody = h`${artRows.length ? h`<ul class="s-exlist">${artRows}</ul>` : h`<p class="s-exempty">Nothing yet. AIAE adds each document here as it creates it.</p>`}${upRows.length ? h`<p class="s-exsec__label">Coming next</p><ul class="s-exlist">${upRows}</ul>` : ''}`;
-    /* Conversations */
-    var sessions = arr(sys.sessions).slice().sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); });
-    var sesRows = sessions.map(function (s) {
-      var st = s.stage && AIAE.stage(s.stage);
-      var isAsk = String(s.id || '').indexOf('ses-ask-') === 0;
-      var target = st ? href(st.page, Object.assign({ sys: sys.id, view: s.view || undefined }, isAsk ? { ask: '1' } : {})) : nav().systemHref(sys, isAsk ? { ask: '1' } : {});
-      var meta = [st ? stageLabel(st.key, sys) : null, s.startedAt ? U.fmtDate(s.startedAt, mk) : null, s.messageCount ? U.plural(s.messageCount, 'message') : null].filter(Boolean).join(' · ');
-      return exRow({ icon: 'chat', title: s.title || 'Conversation with AIAE', meta: s.outcome ? meta + ' · ' + s.outcome : meta, href: target });
-    });
-    var convBody = sesRows.length ? h`<ul class="s-exlist">${sesRows}</ul>` : h`<p class="s-exempty">No conversations yet. They appear here when you chat with AIAE.</p>`;
     /* Decisions */
     var decisions = arr(sys.audit).filter(function (a) { return a.gate && /approv|request|clear|started version|sign/i.test(a.action || ''); }).slice(-8).reverse();
     var decRows = decisions.map(function (a) {
@@ -650,14 +616,13 @@
       <div class="s-explorer__body" data-preserve-scroll="explorer">
         ${explorerSection('inputs', 'Your inputs', sources.length, inputsBody, true)}
         ${explorerSection('created', 'Created by AIAE', upcoming.length ? arts.length + ' of ' + (arts.length + upcoming.length) : arts.length, createdBody, true)}
-        ${explorerSection('conversations', 'Conversations', sessions.length, convBody, true)}
         ${explorerSection('decisions', 'Decisions', decisions.length, decBody, false)}
         ${codeSec}
       </div>`;
   }
 
   /* ------------------------------------------------------------------ Ask AIAE drawer */
-  function askMessages(ctx, stage) { return (ctx.sys && ctx.sys.threads && arr(ctx.sys.threads[askKey(stage)])) || []; }
+  function askMessages(ctx, stage) { return AIAE.chat ? AIAE.chat.history(ctx) : []; }
   function renderAsk(ctx) {
     var sys = ctx.sys;
     if (!sys || !S.ask) return '';
@@ -672,13 +637,14 @@
     var greetMsg = { id: 's-greet', role: 'assistant', text: greeting, chips: chips };
     if (!msgs.length) thread = chat.message ? h`<div class="c-chat" aria-label="Conversation with AIAE">${chat.message(ctx, greetMsg, { showChips: true, chipAction: 'shell-ask-chip', stageKey: stage })}</div>` : '';
     else if (chat.thread) {
-      thread = h`<div class="s-ask__greet">${chat.message(ctx, { id: 's-greet', role: 'assistant', text: greeting }, {})}</div>${chat.thread(ctx, { stageKey: stage, messages: msgs, chipAction: 'shell-ask-chip', typing: S.askTyping, label: 'Conversation with AIAE' })}`;
+      thread = chat.historyBody(ctx, msgs);
     }
     return h`<div class="s-ask" id="s-ask">
       <div class="s-ask__head">
         ${ui().avatar ? ui().avatar('ai', { size: 28 }) : ''}
-        <div class="s-ask__headtext"><h2 class="s-ask__title">Ask AIAE</h2><p class="s-ask__sub">About ${about} · ${sys.shortName || sys.name}</p></div>
-        <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close Ask AIAE" title="Close (Esc)">${icon('x', { size: 18 })}</button>
+        <div class="s-ask__headtext"><h2 class="s-ask__title">Conversation</h2><p class="s-ask__sub">${about}</p></div>
+        <button type="button" class="s-iconbtn" data-action="conversation-history" aria-label="Search conversation history" title="Search conversation history">${icon('history', { size: 18 })}</button>
+        <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close conversation" title="Close (Esc)">${icon('x', { size: 18 })}</button>
       </div>
       <div class="s-ask__body" data-preserve-scroll="ask">${thread}</div>
       <div class="s-ask__foot">
@@ -690,7 +656,7 @@
   function askSend(ctx, stage, text) {
     var t = String(text || '').trim();
     if (!t || !ctx.sys || !AIAE.chat) return;
-    var sysId = ctx.sys.id, key = askKey(stage);
+    var sysId = ctx.sys.id, key = stage || 'system';
     var reply = AIAE.chat.reply(ctx, stage, t);
     var sesStage = AIAE.stage(stage) ? stage : null;
     function bump(sys, n) {
@@ -739,6 +705,7 @@
     } else {
       ensureFrame(app, 'full');
       if (!ctx.sys) { S.explorer = false; S.ask = false; }
+      if (nativeComposer(ctx)) S.ask = false;
       setRegion('appbar', renderAppbar(ctx), false);
       setRegion('sidebar', renderSidebar(ctx), false);
       setRegion('sysheader', renderSysHeader(ctx));
@@ -806,8 +773,8 @@
     var p = ctx.session.prefs || {};
     var w = width();
     S.explorer = !!(ctx.sys && p.explorerOpen && w >= 1280);
-    S.ask = !!(ctx.sys && p.askOpen && w >= 1440);
-    if (ctx.params.ask === '1' && ctx.sys) { S.ask = true; S.explorer = false; }
+    S.ask = false;
+    if (ctx.params.ask === '1' && ctx.sys && !nativeComposer(ctx)) { S.ask = true; S.explorer = false; }
     if (ctx.params.files === '1' && ctx.sys) { S.explorer = true; S.ask = false; }
     if (S.ask && S.explorer) S.explorer = false;          /* one drawer at a time */
     S.mounted = true;
@@ -825,6 +792,14 @@
   }
   function rerenderNow() { if (typeof AIAE.rerender === 'function') AIAE.rerender(); }
   function focusLater(sel) { setTimeout(function () { var el = document.querySelector(sel); if (el) { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } } }, 30); }
+  function nativeComposer(ctx) {
+    if (!ctx) return null;
+    if (ctx.pageKey === 'context' && ctx.view === 'conversation' && ctx.sys && ctx.sys.context && ctx.sys.context.conversation && !(ctx.sys.context.clarifications || []).some(function (q) { return q.status === 'pending'; })) return '.p-context-composer textarea';
+    if (ctx.pageKey === 'design' && ctx.view === 'prototype') return '#p-design-composer';
+    if (ctx.pageKey === 'change' && ctx.view === 'scope') return '.p-change-chat textarea';
+    if (ctx.pageKey === 'requirements' && ctx.sys && ctx.sys.requirements && (ctx.sys.requirements.questions || []).some(function (q) { return q.status === 'open'; })) return '.p-requirements-q__own input';
+    return null;
+  }
   shell.openExplorer = function (on) {
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
@@ -840,6 +815,16 @@
   shell.openAsk = function (on) {
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
+    var composer = nativeComposer(ctx);
+    if (on !== false && composer) {
+      S.ask = false;
+      S.explorer = false;
+      savePrefs();
+      rerenderNow();
+      focusLater(composer);
+      AIAE.bus.emit('shell:drawer', { name: 'ask', open: false, native: true });
+      return;
+    }
     S.ask = on === undefined ? true : !!on;
     if (S.ask) { S.explorer = false; S.askCount = -1; }
     savePrefs();
@@ -953,7 +938,7 @@
     var content = h`<div class="s-searchpop">
       <div class="s-searchpop__field">${icon('search', { size: 16 })}<label class="sr-only" for="s-search-input">Search ${ws.name || 'this workspace'}</label><input id="s-search-input" class="s-searchpop__input" type="search" autocomplete="off" spellcheck="false" placeholder="Search ${ws.name || 'this workspace'}"><kbd>Esc</kbd></div>
       <div class="s-searchpop__results" aria-live="polite">${searchResults(ctx, '')}</div>
-      <p class="s-searchpop__foot">Only systems in ${ws.name || 'this workspace'} are searched. Switch workspace to search the other region.</p>
+      <p class="s-searchpop__foot">Search is limited to the region workspace assigned through your sign-in.</p>
     </div>`;
     var p = pop(anchor, content, { pad: false, className: 's-pop s-pop--search', label: 'Search', focusFirst: true, placement: 'bottom-start' });
     if (!p) return;
@@ -981,11 +966,11 @@
     var anyGate = !!(sys && AIAE.GATE_ORDER.some(function (k) { return sys.gates[k] && sys.gates[k].status === 'approved'; }));
     return [
       { label: 'Sign in with MetLife SSO', ok: !!s.signedIn, detail: 'Your MetLife account. No separate password.' },
-      { label: 'Choose your workspace', ok: !!s.signedIn && !!s.workspaceId, detail: 'One department in one region.', href: href('index', { view: 'workspace' }) },
+      { label: 'Open your assigned region', ok: !!s.signedIn && !!s.workspaceId, detail: 'Fixed by this deployment and your Entra ID group.' },
       { label: 'Create your first lead nurturing system', ok: !!sys, detail: 'Pick a type, add what you have and connect a repository.', href: href('new-system', { step: 'start' }) },
-      { label: 'Check what AIAE understood from your documents', ok: ms('context', 'analysisDone'), detail: 'Verified facts, conflicts and what is still missing.', href: sys ? href('context', { sys: sys.id, view: 'analysis' }) : null },
+      { label: 'Check what AIAE understood from your documents', ok: ms('context', 'analysisDone'), detail: 'Source-linked facts, conflicts and what is still missing.', href: sys ? href('context', { sys: sys.id, view: 'analysis' }) : null },
       { label: "Answer AIAE's questions", ok: ms('context', 'questionsResolved'), detail: 'One question at a time; skip anything you are unsure about.', href: sys ? href('context', { sys: sys.id, view: 'questions' }) : null },
-      { label: 'Get your first approval', ok: anyGate, detail: 'A named person approves each stage in the decision bar.', href: sys ? nav().systemHref(sys, { view: 'overview' }) : null }
+      { label: 'Get your first approval', ok: anyGate, detail: 'A named person approves required gates in the decision bar.', href: sys ? nav().systemHref(sys, { view: 'overview' }) : null }
     ];
   }
   function openGettingStarted(ctx) {
@@ -1095,41 +1080,9 @@
       AIAE.store.commit('Toggle navigation', function (st) { st.session.prefs = st.session.prefs || {}; st.session.prefs.sidebarCollapsed = !st.session.prefs.sidebarCollapsed; });
     } else setSidebarOverlay(!S.sbOverlay);
   };
-  SA['shell-ws-menu'] = function (ctx, el) {
-    var cur = ctx.session.workspaceId;
-    var wss = Object.keys(AIAE.registry.workspaces).map(function (id) { return AIAE.workspace(id); });
-    var model = AIAE.model || {};
-    var content = h`<div class="s-wspop">
-      <p class="c-popover__title">Switch workspace</p>
-      <p class="s-wspop__hint">Each workspace is one department in one region. Japan and India data, rules and approvers never mix.</p>
-      <ul class="s-wspop__list">${wss.map(function (ws) {
-        var n = systemsHere({ state: ctx.state, session: { workspaceId: ws.id } }).length;
-        var role = model.primaryRoleLabel ? model.primaryRoleLabel(ctx.user, ws.id) : '';
-        var isCur = ws.id === cur;
-        return h`<li><button type="button" class="s-wsitem" data-action="shell-switch-ws" data-ws="${ws.id}"${raw(isCur ? ' aria-current="true"' : '')}>
-          <span class="s-ws__tile" data-market="${ws.market}" aria-hidden="true">${ws.market}</span>
-          <span class="s-wsitem__text"><span class="s-wsitem__name">${ws.name}</span><span class="s-wsitem__meta">${role} · ${U.plural(n, 'system')}</span><span class="s-wsitem__meta">${ws.instance}</span></span>
-          ${isCur ? h`<span class="s-wsitem__check">${icon('check', { size: 16 })}<span class="sr-only">Current workspace</span></span>` : ''}
-        </button></li>`;
-      })}</ul>
-      <div class="c-popover__foot"><a class="c-link-btn" href="${href('workspace')}">${icon('settings', { size: 14 })}<span>Workspace settings</span></a></div>
-    </div>`;
-    pop(el, content, { pad: false, className: 's-pop s-pop--ws', label: 'Switch workspace', focusFirst: true });
-  };
-  SA['shell-switch-ws'] = function (ctx, el) {
-    var id = el.dataset.ws;
-    var ws = AIAE.workspace(id);
-    if (!ws || id === ctx.session.workspaceId) return;
-    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    wsInterstitial(ws);
-    setTimeout(function () {
-      AIAE.store.commit('Switch workspace', function (st) { st.session.workspaceId = id; });
-      nav().go('systems', { ws: id });
-    }, reduce ? 300 : 600);
-  };
   SA['shell-search'] = function (ctx, el) { openSearch(el); };
   SA['shell-demo-info'] = function (ctx, el) {
-    pop(el, h`<div class="s-demopop"><p class="c-popover__title">${icon('flask', { size: 14 })} Demo environment</p><p>Sample data only. Nothing connects to MetLife systems or customers.</p><ul class="s-demopop__list"><li>People are fictional sample personas with role labels.</li><li>AI agents and approvals are simulated in this browser.</li><li>Times are shown in Japan (JST) or India (IST) time.</li></ul><div class="c-popover__foot">${ui().button({ label: 'Reset demo data', icon: 'refresh', variant: 'tertiary', size: 'sm', action: 'reset-demo' })}</div></div>`, { label: 'About the demo environment', placement: 'bottom-end', className: 's-pop' });
+    pop(el, h`<div class="s-demopop"><p class="c-popover__title">${icon('flask', { size: 14 })} Demo environment</p><p>Sample data only. Nothing connects to MetLife systems or customers.</p><ul class="s-demopop__list"><li>People are fictional sample personas with role labels.</li><li>The guided tour can load later checkpoints explicitly; normal approval requests remain pending for the named person.</li></ul><div class="c-popover__foot">${ui().button({ label: 'Reset demo data', icon: 'refresh', variant: 'tertiary', size: 'sm', action: 'reset-demo' })}</div></div>`, { label: 'About the demo environment', placement: 'bottom-end', className: 's-pop' });
   };
   SA['shell-approvals'] = function (ctx, el) {
     var items = pending(ctx);
@@ -1206,7 +1159,7 @@
       { label: 'Code repository', icon: 'git-branch', href: nav().systemHref(sys, { view: 'settings', section: 'repository' }) },
       '-',
       { label: S.explorer ? 'Hide files' : 'Show files', icon: 'folder', action: 'shell-toggle-explorer' },
-      { label: S.ask ? 'Close Ask AIAE' : 'Ask AIAE', icon: 'bot', action: 'shell-toggle-ask' }
+      { label: 'Conversation history', icon: 'history', action: 'conversation-history' }
     ], { label: 'System actions' });
   };
 

@@ -36,7 +36,7 @@
   }
   body[data-page="go-live"] .p-go-live-item[open] { box-shadow: var(--sh-sm); }
   body[data-page="go-live"] .p-go-live-item__head {
-    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto 16px; align-items: center; gap: var(--sp-3) var(--sp-4);
+    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto 16px; align-items: center; gap: var(--sp-3) var(--sp-4);
     padding: var(--sp-4) var(--sp-5); list-style: none; border-radius: var(--r-md); cursor: pointer;
   }
   body[data-page="go-live"] .p-go-live-item__head::-webkit-details-marker { display: none; }
@@ -50,9 +50,9 @@
   body[data-page="go-live"] .p-go-live-item__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   body[data-page="go-live"] .p-go-live-item__title { font-size: var(--fs-14); line-height: var(--lh-14); font-weight: var(--fw-semibold); color: var(--text); transition: color var(--dur-fast) var(--ease-standard); }
   body[data-page="go-live"] .p-go-live-item__desc { font-size: var(--fs-13); line-height: var(--lh-13); color: var(--text-2); }
-  body[data-page="go-live"] .p-go-live-item__owners { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
-  body[data-page="go-live"] .p-go-live-item__status { display: flex; justify-content: flex-end; }
-  body[data-page="go-live"] .p-go-live-item__chev { display: grid; place-items: center; color: var(--text-3); transition: transform var(--dur-base) var(--ease-standard); }
+  body[data-page="go-live"] .p-go-live-item__owners { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); min-width: 0; grid-column: 2 / -1; grid-row: 2; }
+  body[data-page="go-live"] .p-go-live-item__status { display: flex; justify-content: flex-end; grid-column: 3; grid-row: 1; }
+  body[data-page="go-live"] .p-go-live-item__chev { display: grid; place-items: center; grid-column: 4; grid-row: 1; color: var(--text-3); transition: transform var(--dur-base) var(--ease-standard); }
   body[data-page="go-live"] .p-go-live-item[open] > .p-go-live-item__head .p-go-live-item__chev { transform: rotate(180deg); }
   body[data-page="go-live"] .p-go-live-item__body {
     display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0;

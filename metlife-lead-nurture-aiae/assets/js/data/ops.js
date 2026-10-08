@@ -48,7 +48,7 @@
   AIAE.defineContent('jp-newsletter', 'monitor', {
     trafficNote: 'Sample traffic: the POC replays 30 days of sample leads. No live customers are contacted.',
     healthTitle: 'Running normally',
-    healthBody: 'All guardrails are on. One thing to watch: delivery events arrive late after the 08:00 JST morning sends.',
+    healthBody: 'Current sample evidence shows delayed delivery events after the 08:00 JST morning sends.',
     watch: { label: 'See the morning send spike', view: 'health' },
     guardrails: [
       { id: 'optin', label: 'Opt-in check on', icon: 'shield-check' },
@@ -119,7 +119,7 @@
         title: 'Hand off consultation-page visitors at a score of 70',
         summary: 'Leads who visit the consultation page often ask for a consultation on their own before they reach priority 80. Handing them to an advisor at 70 reaches them sooner. The threshold stays at 80 for everyone else.',
         evidence: 'In 30 days, 41 leads scored 70–79 and visited the consultation page; 22% later asked for a consultation themselves, versus 6% of others.',
-        sample: '41 leads in 30 days of sample traffic', confidence: 'Small sample, medium confidence', confidenceLevel: 'medium',
+        sample: '41 leads in 30 days of sample traffic', validation: 'Small sample · validate in pilot',
         reqs: ['REQ-06'], reqTitle: 'Hand off ready leads to advisors', flow: 'handoff',
         effect: '+6 advisor handoffs a month (estimate)', impact: '+6 handoffs a month',
         approverRoles: ['businessOwner'], compliance: false,
@@ -136,7 +136,7 @@
         title: 'Spread morning emails over 30 minutes after quiet hours end',
         summary: 'Emails held overnight all go out at 08:00 JST when quiet hours end. Adobe Campaign then reports delivery events late. Sending them in batches from 08:00 to 08:30 JST keeps the delay low.',
         evidence: 'A send spike at 08:00 JST delays Adobe Campaign delivery events: p95 send delay is 11 min at 08:00–08:15, against 4.2 min for the rest of the day.',
-        sample: '30 mornings of sample traffic', confidence: 'Large sample, high confidence', confidenceLevel: 'high',
+        sample: '30 mornings of sample traffic', validation: 'Observed pattern · validate after change',
         reqs: ['REQ-04'], reqTitle: 'Respect quiet hours and follow-up limits', flow: 'nurture',
         effect: 'p95 send delay at 08:00 JST under 5 min (estimate)', impact: 'Morning delay 11 → under 5 min',
         approverRoles: ['opsOwner'], compliance: false,
@@ -152,7 +152,7 @@
 
   /* ---------------------------------------------------------------- Japan: Consultation Fast-Track (seeded, in use) */
   AIAE.defineContent('jp-consult', 'monitor', {
-    healthBody: 'All guardrails are on. One thing to watch: confirmation emails queued overnight all send at 08:00 JST.',
+    healthBody: 'Current sample evidence shows confirmation emails queued overnight all send at 08:00 JST.',
     watch: { label: 'See the morning send spike', view: 'health' },
     guardrails: [
       { id: 'consent', label: 'Consent check on', icon: 'shield-check' },
@@ -212,7 +212,7 @@
         title: 'Spread morning confirmation emails over 30 minutes',
         summary: 'Confirmations queued overnight all send at 08:00 JST when quiet hours end, so Adobe Campaign reports delivery late. Sending them in batches from 08:00 to 08:30 JST keeps the delay low.',
         evidence: 'p95 send delay is 10.6 min at 08:00–08:15 JST, against 3.1 min for the rest of the day.',
-        sample: '30 mornings of sample traffic', confidence: 'Large sample, high confidence', confidenceLevel: 'high',
+        sample: '30 mornings of sample traffic', validation: 'Observed pattern · validate after change',
         reqs: ['REQ-04'], reqTitle: 'Respect quiet hours and follow-up limits', flow: 'handoff',
         effect: 'p95 send delay at 08:00 JST under 5 min (estimate)', impact: 'Morning delay 10.6 → under 5 min',
         approverRoles: ['opsOwner'], compliance: false,
@@ -229,7 +229,7 @@
   AIAE.defineContent('in-common', 'monitor', {
     trafficNote: 'Pilot: only leads with valid consent for a channel are contacted.',
     healthTitle: 'Running normally',
-    healthBody: 'All guardrails are on. Nothing needs your attention right now.',
+    healthBody: 'No breach appears in the latest configured sample evidence.',
     watch: null,
     guardrails: [
       { id: 'consent', label: 'Consent per channel checked', icon: 'shield-check' },
@@ -290,7 +290,7 @@
         title: 'Send the survey reminder after 2 days instead of 3',
         summary: 'Leads who have not finished the survey reply more often to an earlier reminder. Moving it from day 3 to day 2 keeps the 3-follow-up limit.',
         evidence: 'In 30 days, leads reminded on day 2 finished the survey 31% of the time, versus 24% on day 3.',
-        sample: '180 leads in 30 days', confidence: 'Small sample, medium confidence', confidenceLevel: 'medium',
+        sample: '180 leads in 30 days', validation: 'Pilot sample · more evidence required',
         reqs: ['REQ-04'], reqTitle: 'Contact window and at most 3 follow-ups', flow: 'nurture',
         effect: '+12 finished surveys a month (estimate)', impact: '+12 surveys a month',
         approverRoles: ['businessOwner'], compliance: false,
@@ -302,7 +302,7 @@
 
   /* ---------------------------------------------------------------- India: Senior & Dormant Revival (seeded, pilot) */
   AIAE.defineContent('in-senior-dormant', 'monitor', {
-    healthBody: 'All guardrails are on. AIAE has one suggestion about message language.',
+    healthBody: 'No breach appears in the latest configured sample evidence; one message-language suggestion needs review.',
     watch: null,
     heroLabel: 'leads handed to sales',
     kpis: [
@@ -320,7 +320,7 @@
       { id: 'segment', label: 'Language + segment', icon: 'language', status: 'healthy', p95: '0.4 s', errors: '0.0%', volume: '640 prefer Hindi', note: 'Revival messages go out in English today. See REC-IN-01.', base: 0.4, unit: 's', seed: 133, recId: 'REC-IN-01' },
       { id: 'scheduler', label: 'Message scheduler', icon: 'clock', status: 'healthy', p95: '1.6 min', errors: '0.0%', volume: 'Longer gaps for seniors', note: 'Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.', base: 1.6, unit: 'min', seed: 134, spikeAt: 9, spike: 2.9 },
       { id: 'channels', label: 'Channel providers', icon: 'send', status: 'healthy', p95: '5.0 min', errors: '0.6%', volume: '2,050 messaged', note: 'Email (Adobe Campaign), SMS and WhatsApp template messages.', base: 4.8, unit: 'min', seed: 135, spikeAt: 9, spike: 8.2 },
-      { id: 'replies', label: 'Replies + opt-outs', icon: 'message', status: 'healthy', p95: '0.5 s', errors: '0.0%', volume: '236 replied', note: 'Replies and unsubscribes are recorded within seconds.', base: 0.5, unit: 's', seed: 136 },
+      { id: 'replies', label: 'Replies + opt-outs', icon: 'message', status: 'healthy', p95: '0.5 s', errors: '0.0%', volume: '236 replied', note: 'Sample reply and unsubscribe timings; production targets require confirmation.', base: 0.5, unit: 's', seed: 136 },
       { id: 'sales', label: 'Sales handoff', icon: 'hand-off', status: 'healthy', p95: '2.4 min', errors: '0.0%', volume: '74 handed to sales', note: 'Handoff with preferred language and consent per channel.', base: 2.4, unit: 'min', seed: 137 }
     ],
     p95: { unit: 'min', limit: 10, quarter: quarterHours(4.6, 0.45, 141, 36, [8.2, 6.4, 5.3]), spikeAt: 36, windowLabel: '09:00–09:15 IST window opens', daily7: daily(7, 5.0, 0.5, 142), daily30: daily(30, 5.0, 0.6, 143), dailyNote: 'Daily p95. Sends rise briefly when the contact window opens at 09:00 IST.' },
@@ -357,7 +357,7 @@
         title: 'Send revival messages in Hindi to Hindi-preferring seniors',
         summary: 'Seniors who chose Hindi reply far less often to English revival messages. Sending the approved Hindi templates to them should bring replies close to the English-speaking group.',
         evidence: 'In 30 days, 640 seniors who chose Hindi replied to 4.1% of English revival messages, versus 9.8% for seniors who chose English.',
-        sample: '640 leads in 30 days', confidence: 'Medium sample, medium confidence', confidenceLevel: 'medium',
+        sample: '640 leads in 30 days', validation: 'Pilot sample · outcome not yet validated',
         reqs: ['REQ-06'], reqTitle: 'Messages in the lead’s preferred language (English or Hindi)', flow: 'segment',
         effect: '+40 replies a month (estimate)', impact: '+40 replies a month',
         approverRoles: ['businessOwner', 'compliance'], compliance: true,

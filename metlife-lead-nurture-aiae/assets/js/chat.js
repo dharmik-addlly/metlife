@@ -68,6 +68,108 @@
   }
   chat.formatText = formatText;
 
+  // Read legacy and current records together; opening history never rewrites saved work.
+  chat.history = function (ctx) {
+    var sys = ctx.sys || {}, result = [], seen = Object.create(null);
+    function add(message, stage, source, key) {
+      if (!message || (!message.text && !message.card && !message.cards)) return;
+      var id = message.id || key;
+      if (seen[id]) return;
+      seen[id] = true;
+      result.push(Object.assign({}, message, { id: id, stage: stage, source: source, order: result.length }));
+    }
+    Object.keys(sys.threads || {}).forEach(function (key) {
+      var stage = key.replace(/^ask-/, '').replace(/^design-prototype$/, 'design');
+      toArr(sys.threads[key]).forEach(function (m, i) { add(m, stage, 'message', key + '-' + i); });
+    });
+    var context = sys.context || {};
+    var content = AIAE.content ? AIAE.content(sys, 'context') || {} : {};
+    function answerPair(q, definition, source, prefix, stage) {
+      if (!q || (q.status !== 'answered' && q.status !== 'skipped') || q.inheritedFrom) return;
+      var reference = prefix + q.id;
+      if (result.some(function (m) { return m.answerRef === reference; })) return;
+      var text = q.answerLabel || q.answer || (q.status === 'skipped' ? 'Not sure' : '');
+      if (q.secondaryAnswerLabel) text += '\n' + q.secondaryAnswerLabel;
+      add({ id: reference + '-q', role: 'assistant', text: definition.text || definition.label || q.id, at: q.at, pair: reference }, stage || 'context', source);
+      add({ id: reference + '-a', role: 'user', text: text, at: q.at, pair: reference }, stage || 'context', source);
+    }
+    toArr(context.clarifications).forEach(function (q) { answerPair(q, q, 'clarification', 'clarification-'); });
+    toArr(context.questions).forEach(function (q) {
+      var definition = toArr(content.questions).filter(function (d) { return d.id === q.id; })[0] || q;
+      answerPair(q, definition, 'follow-up', 'context-');
+    });
+    var requirements = AIAE.content ? AIAE.content(sys, 'requirements') || {} : {};
+    toArr(sys.requirements && sys.requirements.questions).forEach(function (q) {
+      var definition = toArr(requirements.questions).filter(function (d) { return d.id === q.id; })[0] || q;
+      answerPair(q, definition, 'requirement-answer', 'requirements-', 'requirements');
+    });
+    toArr(sys.changes).forEach(function (change) {
+      var kit = AIAE.changeKit;
+      var def = kit && kit.defFor(sys, change.recId);
+      toArr(def && def.questions).forEach(function (q) {
+        var answer = change.answers && change.answers[q.id];
+        if (!answer) return;
+        var prefix = change.id + '-' + q.id;
+        var option = toArr(q.options).filter(function (o) { return o.value === answer; })[0];
+        var at = change.answerAt && change.answerAt[q.id];
+        add({ id: prefix + '-q', role: 'assistant', text: kit.fill(sys, change, q.text), at: at, pair: prefix }, 'change', change.id);
+        add({ id: prefix + '-a', role: 'user', text: option ? option.label : answer, at: at, pair: prefix }, 'change', change.id);
+      });
+      toArr(change.thread).forEach(function (m, i) { add(m, 'change', change.id, change.id + '-message-' + i); });
+    });
+    return result.sort(function (a, b) { return (a.at || 0) - (b.at || 0) || a.order - b.order; });
+  };
+
+  chat.stageMessages = function (ctx, stage) {
+    return chat.history(ctx).filter(function (m) { return m.stage === stage && m.source === 'message' && !m.answerRef; });
+  };
+  chat.recordAnswer = function (sys, stage, reference, question, answer, at) {
+    if (!answer) return;
+    sys.threads = sys.threads || {};
+    var list = sys.threads[stage] = sys.threads[stage] || [];
+    var prior = list.filter(function (m) { return m.answerRef === reference && m.role === 'user'; }).slice(-1)[0];
+    if (prior && prior.text === answer) return;
+    var pair = U.uid('answer');
+    list.push({ id: pair + '-q', pair: pair, answerRef: reference, at: at, role: 'assistant', text: question });
+    list.push({ id: pair + '-a', pair: pair, answerRef: reference, at: at, role: 'user', text: answer });
+  };
+  chat.historyLabel = function (ctx, stage) {
+    return stage === 'system' ? 'System' : stage === 'change' ? 'Changes' : stageLabel(ctx, stage);
+  };
+  chat.historyBody = function (ctx, messages) {
+    var lastStage = null;
+    return h`<div class="c-history-list">${messages.map(function (m) {
+      var heading = m.stage !== lastStage;
+      lastStage = m.stage;
+      // Historical messages have no actionable cards, retries or suggested answers.
+      return h`<section class="c-history-entry" data-stage="${m.stage}" data-pair="${m.pair || m.id}">${heading ? h`<h3>${chat.historyLabel(ctx, m.stage)}</h3>` : ''}${chat.message(ctx, { id: m.id, role: m.role, text: m.text || 'Artifact shared', at: m.at })}</section>`;
+    })}</div>`;
+  };
+  chat.openHistory = function (ctx) {
+    var messages = chat.history(ctx);
+    var stages = messages.map(function (m) { return m.stage; }).filter(function (s, i, a) { return a.indexOf(s) === i; });
+    var sheet = ui.sheet.open({
+      title: 'Conversation history', description: ctx.sys.name, width: 760, secondary: 'Close',
+      body: h`<div class="c-history-tools"><label for="conversation-search" class="sr-only">Search conversation history</label><input id="conversation-search" type="search" placeholder="Search conversations"><label for="conversation-stage" class="sr-only">Filter by stage</label><select id="conversation-stage"><option value="">All stages</option>${stages.map(function (s) { return h`<option value="${s}">${chat.historyLabel(ctx, s)}</option>`; })}</select></div>${chat.historyBody(ctx, messages)}<p class="c-history-empty"${raw(messages.length ? ' hidden' : '')}>${messages.length ? 'No matching messages.' : 'No conversation history yet.'}</p>`
+    });
+    var root = sheet.el;
+    if (!root) return;
+    function filter() {
+      var query = root.querySelector('#conversation-search').value.trim().toLowerCase();
+      var stage = root.querySelector('#conversation-stage').value;
+      var entries = Array.prototype.slice.call(root.querySelectorAll('.c-history-entry'));
+      var pairs = {};
+      entries.forEach(function (entry) {
+        if ((!stage || entry.dataset.stage === stage) && (!query || entry.textContent.toLowerCase().indexOf(query) !== -1)) pairs[entry.dataset.pair] = true;
+      });
+      entries.forEach(function (entry) { entry.hidden = !pairs[entry.dataset.pair]; });
+      root.querySelector('.c-history-empty').hidden = entries.some(function (e) { return !e.hidden; });
+    }
+    root.querySelector('#conversation-search').addEventListener('input', filter);
+    root.querySelector('#conversation-stage').addEventListener('change', filter);
+  };
+  actions['conversation-history'] = function (ctx) { chat.openHistory(ctx); };
+
   function timeTag(ts, ctx) {
     if (!ts) return '';
     var m = ctx && ctx.sys && ctx.sys.market;

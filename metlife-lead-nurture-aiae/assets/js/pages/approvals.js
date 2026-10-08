@@ -1,5 +1,5 @@
 /* AIAE Lead Nurturing — pages/approvals.js. Owner: package B1.
- * S13 approvals inbox: Waiting for you · Waiting for others · Done (?tab=you|others|done), grouped by workspace. */
+ * S13 approvals inbox: Waiting for you · Waiting for others · Done (?tab=you|others|done), scoped to the signed-in region. */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
@@ -7,6 +7,9 @@
   var TABS = [{ key: 'you', label: 'Waiting for you' }, { key: 'others', label: 'Waiting for others' }, { key: 'done', label: 'Done' }];
 
   function personName(id) { var p = AIAE.person(id); return p ? p.name : (id || 'Someone'); }
+  function inRegion(ctx, it) {
+    return (it.workspaceId || (ctx.state.systems[it.sysId] || {}).workspaceId) === ctx.session.workspaceId;
+  }
   function stageHref(ctx, sysId, gate) {
     var def = AIAE.GATES[gate];
     return ctx.nav.href(AIAE.stage(def.stage).page, { sys: sysId, view: AIAE.model.GATE_VIEW[gate] });
@@ -15,10 +18,9 @@
   function others(ctx) {
     var out = [];
     var me = ctx.user && ctx.user.id;
-    var myWs = ctx.user && ctx.user.roles ? Object.keys(ctx.user.roles) : [];
     Object.keys(ctx.state.systems).forEach(function (id) {
       var sys = ctx.state.systems[id];
-      if (myWs.indexOf(sys.workspaceId) === -1) return;
+      if (sys.workspaceId !== ctx.session.workspaceId) return;
       AIAE.GATE_ORDER.forEach(function (k, i) {
         var g = sys.gates[k];
         if (g.status !== 'awaiting' && g.status !== 'ready') return;
@@ -39,7 +41,11 @@
   function data(ctx) {
     var inbox = { waitingForYou: [], done: [] };
     try { inbox = ctx.lifecycle.approvalsInbox(ctx.state, ctx.user); } catch (e) { /* keep empty */ }
-    return { you: inbox.waitingForYou || [], others: others(ctx), done: inbox.done || [] };
+    return {
+      you: (inbox.waitingForYou || []).filter(function (it) { return inRegion(ctx, it); }),
+      others: others(ctx),
+      done: (inbox.done || []).filter(function (it) { return inRegion(ctx, it); })
+    };
   }
   function tabOf(ctx) { var t = ctx.params.tab; return t === 'others' || t === 'done' ? t : 'you'; }
 
@@ -71,19 +77,12 @@
     </li>`;
   }
   function groups(ctx, items, kind) {
-    var cur = ctx.session.workspaceId;
-    var wsIds = [cur].concat(Object.keys(AIAE.registry.workspaces).filter(function (w) { return w !== cur; }));
-    return wsIds.map(function (wsId) {
-      var list = items.filter(function (x) { return (x.workspaceId || (ctx.state.systems[x.sysId] || {}).workspaceId) === wsId; });
-      if (!list.length) return '';
-      var ws = AIAE.workspace(wsId) || {};
-      var isCur = wsId === cur;
-      return h`<section class="p-approvals-group" aria-label="${ws.name}">
-        <header class="p-approvals-group__head"><span class="p-approvals-group__tile" data-market="${ws.market}" aria-hidden="true">${ws.market}</span><h2 class="p-approvals-group__title">${ws.name}</h2><span class="p-approvals-group__n">${list.length}</span>
-          ${isCur ? h`<span class="p-approvals-group__cur">Current workspace</span>` : h`<button type="button" class="c-btn c-btn--tertiary c-btn--sm p-approvals-group__switch" data-action="switch-workspace" data-ws="${wsId}" data-page="approvals">${ctx.ui.icon('arrow-right-left')}<span class="c-btn__label">Switch</span></button>`}</header>
-        <ul class="p-approvals-list">${list.map(function (it) { return row(ctx, it, kind); })}</ul>
-      </section>`;
-    });
+    var ws = AIAE.workspace(ctx.session.workspaceId) || {};
+    return h`<section class="p-approvals-group" aria-label="${ws.name}">
+      <header class="p-approvals-group__head"><span class="p-approvals-group__tile" data-market="${ws.market}" aria-hidden="true">${ws.market}</span><h2 class="p-approvals-group__title">${ws.name}</h2><span class="p-approvals-group__n">${items.length}</span>
+        <span class="p-approvals-group__cur">Assigned region</span></header>
+      <ul class="p-approvals-list">${items.map(function (it) { return row(ctx, it, kind); })}</ul>
+    </section>`;
   }
   var EMPTY = {
     you: { title: 'Nothing is waiting for you', body: 'When a stage needs your approval it appears here, with what approving unlocks.' },

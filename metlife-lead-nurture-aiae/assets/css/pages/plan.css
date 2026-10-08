@@ -137,6 +137,7 @@
   body[data-page="plan"] .p-plan-filters { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-4); }
   body[data-page="plan"] .p-plan-frow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1-5); }
   body[data-page="plan"] .p-plan-flabel { width: 96px; font-size: var(--fs-12); color: var(--text-3); font-weight: var(--fw-medium); }
+  body[data-page="plan"] #plan-requirement-filter { flex: 1; min-width: 0; max-width: 100%; width: 260px; }
   body[data-page="plan"] .p-plan-fchip { display: inline-flex; align-items: center; gap: var(--sp-1-5); height: 28px; padding: 0 var(--sp-3); border-radius: var(--r-full); border: 1px solid var(--border-strong); background: var(--bg-surface); font: inherit; font-size: var(--fs-13); color: var(--text-2); cursor: pointer; }
   body[data-page="plan"] .p-plan-fchip span { font-size: var(--fs-12); color: var(--text-3); }
   body[data-page="plan"] .p-plan-fchip:hover { background: var(--n-50); }

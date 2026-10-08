@@ -17,6 +17,9 @@ Everything uses sample data. Nothing connects to MetLife systems or customers. T
 1. Double-click `index.html`. Use Microsoft Edge or Google Chrome. There is no server or install, and it works from `file://`.
 2. Click **Demo tour** (bottom-right of every page), or press **Alt+Shift+T**, to present it step by step.
 
+For localhost, run `python3 dev/serve.py --port 5175` and open `http://127.0.0.1:5175/`.
+This loopback-only preview server disables browser caching so reloads pick up edits.
+
 Each page URL holds its state, so any screen can be opened directly. For example:
 `context.html?sys=jp-newsletter&at=context.questions` opens the context conversation with the hero system fast-forwarded to that point.
 

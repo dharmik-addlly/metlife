@@ -242,6 +242,7 @@
     return { key: k, status: 'locked', version: 1, approvedBy: null, role: null, approvedAt: null, comment: '', signoffs: {}, history: [] };
   }
   function auditPush(sys, t, actor, action, gate, detail) {
+    if (sys.fixture || AIAE.preview) return;
     sys.audit = sys.audit || [];
     sys.audit.push({ id: U.uid('aud'), at: t || Date.now(), actor: actor, action: action, gate: gate || null, version: sys.revision ? sys.revision.working : 1, detail: detail || '' });
   }
@@ -340,7 +341,7 @@
   }
   /**
    * Records a sign-off. A gate is approved once every required role has signed. Partial sign-off leaves it 'awaiting'
-   * and (unless opts.requestOthers === false) sends it to the remaining approvers (simulated approval job).
+   * and (unless opts.requestOthers === false) sends it to the remaining named approvers.
    * @returns {{ok:boolean, approved:boolean, pending:string[], reason?:string}}
    */
   function approve(sys, gateKey, opts) {
@@ -351,6 +352,13 @@
     if (g.status === 'approved') return { ok: true, approved: true, pending: [] };
     var by = opts.by || demoUserId();
     var before = pendingRoles(sys, gateKey);
+    if (!opts.replay) {
+      var capability = canApprove(sys, gateKey, by);
+      if (!capability.ok) return { ok: false, approved: false, pending: before, reason: capability.reasons[0] || 'Only a named approver can record this decision.' };
+      if (opts.role && (before.indexOf(opts.role) === -1 || (approverIds(sys, opts.role).indexOf(by) === -1 && !(gateKey === 'code' && opts.role === 'prReviewer' && isDemoUser(by))))) {
+        return { ok: false, approved: false, pending: before, reason: 'You are not the pending approver for this role.' };
+      }
+    }
     var role = opts.role && before.indexOf(opts.role) !== -1 ? opts.role : inferRole(sys, gateKey, by, before);
     var t = opts.at || Date.now();
     g.signoffs = g.signoffs || {};
@@ -437,16 +445,20 @@
     res.ok = res.ready && res.roleOk;
     return res;
   }
-  /** Sends a gate to its approvers. Personas approve through the simulated job 'approval.<gate>' after 3–5 s. */
+  /** Sends a gate to its named approvers. The request remains pending until those people act. */
   function requestApproval(sys, gateKey, opts) {
     opts = opts || {};
     var g = sys && sys.gates ? sys.gates[gateKey] : null;
     var def = AIAE.GATES[gateKey];
     if (!g || !def) return { ok: false, reason: 'This approval does not exist.' };
     if (g.status === 'approved') return { ok: true, approved: true, approverIds: [] };
+    var capability = canApprove(sys, gateKey, opts.by || demoUserId());
+    if (!capability.ready) return { ok: false, reason: capability.reasons[0] };
     var pending = pendingRoles(sys, gateKey);
     var ids = [];
     pending.forEach(function (r) { approverIds(sys, r).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); }); });
+    if (!ids.length) return { ok: false, reason: 'Assign the required approvers before sending this request.' };
+    if (g.status === 'awaiting') return { ok: true, approved: false, approverIds: ids, pending: pending, job: null };
     var t = Date.now();
     var by = opts.by || demoUserId();
     g.status = 'awaiting';
@@ -456,12 +468,8 @@
       g.history.push({ status: 'awaiting', by: by, at: t, version: sys.revision.working, note: 'Sent for approval' });
       auditPush(sys, t, { type: 'human', id: by }, 'sent for approval', gateKey, def.label + ' sent to ' + ids.map(function (id) { return personName(id); }).join(', ') + '.');
     }
-    var jobKey = 'approval.' + gateKey;
-    var simulate = opts.simulate !== false && AIAE.jobs && R.jobDefs[jobKey] &&
-      pending.some(function (r) { return approverIds(sys, r).some(function (id) { return !isDemoUser(id); }); });
-    if (simulate) AIAE.jobs.start(sys.id, jobKey);
     refreshGates(sys);
-    return { ok: true, approved: false, approverIds: ids, pending: pending, job: simulate ? jobKey : null };
+    return { ok: true, approved: false, approverIds: ids, pending: pending, job: null };
   }
   /** Requests changes on a gate. If it (or a later gate) was approved, later approvals are invalidated first.
    *  Starts '<stage>.revise' if a page package defined it; its completion puts the gate back to not-ready/ready. */
@@ -1050,6 +1058,13 @@
     refreshGates(sys);
   }
   function approveAll(sys, gateKey, t) {
+    if (sys.fixture) {
+      var gate = sys.gates[gateKey];
+      gate.status = 'approved'; gate.sample = true;
+      gate.approvedBy = null; gate.approvedAt = null; gate.signoffs = {}; gate.history = [];
+      if (gateKey === 'golive') goLive(sys, t);
+      return;
+    }
     var roles = AIAE.GATES[gateKey].roles;
     roles.forEach(function (r, n) {
       var id = pickApprover(sys, r);
@@ -1094,6 +1109,7 @@
     if (endAt <= createdAt) endAt = Math.min(now, createdAt + (target + 1) * 60e3);
     var step = target > 0 ? (endAt - createdAt) / target : 0;
     var sys = baseline(spine, { createdAt: createdAt });
+    sys.fixture = !!opts.seed || target > 0 || !!AIAE.preview;
     auditPush(sys, createdAt, { type: 'human', id: spine.requesterId || sys.approvers.businessOwner || demoUserId(), role: 'requester' }, 'created', null, 'Created the lead nurturing system.');
     for (var i = 0; i <= target; i++) applyCheckpoint(sys, AIAE.CHECKPOINTS[i], Math.round(createdAt + step * i));
     var lastT = Math.round(createdAt + step * target);
@@ -1105,6 +1121,25 @@
       j.stepStartedAt = now;          // the remaining steps run in real time after load (or stay frozen)
     });
     sys.updatedAt = lastT;
+    if (sys.fixture) {
+      sys.audit = [];
+      if (sys.golive) {
+        sys.golive.sample = true;
+        if (sys.golive.compliance) sys.golive.compliance = { sample: true, by: null, at: null };
+        if (sys.golive.pilot) sys.golive.pilot = { sample: true, by: null, at: null };
+      }
+      Object.keys(sys.gates).forEach(function (key) {
+        var gate = sys.gates[key];
+        gate.sample = true; gate.approvedBy = null; gate.approvedAt = null; gate.signoffs = {}; gate.history = [];
+      });
+      (sys.changes || []).forEach(function (change) {
+        change.signedOffBy = null; change.signedOffAt = null; change.scopeApprovedAt = null;
+        Object.keys(change.gates || {}).forEach(function (key) {
+          var gate = change.gates[key];
+          gate.sample = true; gate.approvedBy = null; gate.approvedAt = null; gate.history = [];
+        });
+      });
+    }
     refreshGates(sys);
     return sys;
   }
@@ -1188,6 +1223,7 @@
    */
   function fastForward(sysId, at, opts) {
     opts = opts || {};
+    if (!AIAE.preview) return null;
     if (AIAE.CHECKPOINTS.indexOf(at) === -1) { console.warn('AIAE: unknown checkpoint "' + at + '"'); return null; }
     var st = store().get();
     var existing = st.systems[sysId] || null;
@@ -1201,6 +1237,19 @@
       bopts.createdAt = Math.min(existing.createdAt || stretch, stretch);
     }
     var sys = build(spine, at, bopts);
+    var change = (sys.changes || [])[0];
+    if (change && opts.phase) {
+      var phases = ['design', 'build', 'code', 'uatTech', 'uatBiz', 'release'];
+      var position = phases.indexOf(opts.phase);
+      if (position !== -1) {
+        change.reviews = { design: position > 0 ? 'approved' : 'ready', code: position > 2 ? 'approved' : 'ready', uatTech: position > 3 ? 'passed' : 'not-started', uatBiz: position > 4 ? 'passed' : 'not-started' };
+        change.status = position === 5 ? 'ready' : position < 2 ? 'building' : 'testing';
+        change.gates.release.status = position === 5 ? 'ready' : 'not-ready';
+        if (position < 2) change.results = null;
+        var definition = AIAE.changeKit.defFor(sys, change.recId);
+        (definition.userCheck || []).forEach(function (check) { change.userCheck[check.id] = change.reviews[check.tester] === 'passed' ? 'passed' : 'todo'; });
+      }
+    }
     if (existing && existing.origin) sys.origin = U.clone(existing.origin);
     if (existing && existing.createdBy) sys.createdBy = existing.createdBy;
     var put = function (s) { s.systems[sysId] = sys; };

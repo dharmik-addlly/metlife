@@ -19,26 +19,39 @@ function loadArtifact() {
 
 test('canonical schema catalogue is complete and intentionally scoped', () => {
   const { model } = loadArtifact();
-  assert.equal(model.tables.length, 57);
+  assert.equal(model.tables.length, 34);
   assert.deepEqual(model.domains.map(({ id }) => id), [
-    'access', 'projects', 'memory', 'files', 'requirements', 'design',
-    'agents', 'approvals', 'delivery', 'monitoring', 'operations'
+    'access', 'projects', 'collaboration', 'artifacts', 'definition',
+    'governance', 'delivery', 'monitoring', 'operations', 'langgraph'
   ]);
-  assert.deepEqual(model.tables.slice(0, 6).map(({ name }) => name), [
-    'regions', 'users', 'passwords', 'sso_links', 'sessions', 'project_members'
+  assert.deepEqual(model.tables.slice(0, 5).map(({ name }) => name), [
+    'regions', 'users', 'user_auth', 'sessions', 'project_members'
   ]);
 
   const tableByName = new Map(model.tables.map(table => [table.name, table]));
   assert.equal(tableByName.size, model.tables.length, 'table names are unique');
-  for (const required of ['projects', 'project_versions', 'project_state', 'files',
-    'file_versions', 'requirements', 'requirement_versions', 'approvals', 'decisions',
-    'builds', 'test_runs', 'releases', 'monitor_contracts', 'metrics', 'observations',
-    'incidents', 'improvements', 'jobs', 'outbox', 'audits']) {
+  for (const required of ['projects', 'project_versions', 'workflow_runs', 'artifacts',
+    'artifact_links', 'requirements', 'data_mappings', 'work_items', 'agents',
+    'approvals', 'pipeline_runs', 'uat_reviews', 'releases', 'monitor_configs',
+    'metrics', 'observations', 'issues', 'audits', 'checkpoint_migrations',
+    'checkpoints', 'checkpoint_blobs', 'checkpoint_writes']) {
     assert(tableByName.has(required), `Missing ${required}`);
   }
-  for (const forbidden of ['leads', 'consents', 'journeys', 'followups', 'handoffs_to_sales']) {
-    assert.equal(tableByName.has(forbidden), false, `Forbidden application table ${forbidden}`);
+  for (const forbidden of ['passwords', 'sso_links', 'project_state', 'files', 'file_versions',
+    'file_links', 'contexts', 'context_items', 'requirement_versions', 'mappings',
+    'mapping_fields', 'designs', 'plans', 'tasks', 'task_links', 'agent_versions',
+    'guardrails', 'decisions', 'builds', 'test_runs', 'test_results', 'uat_runs',
+    'feedback', 'handovers', 'monitor_connections', 'monitor_contracts', 'signals',
+    'signal_fields', 'findings', 'incidents', 'improvements', 'jobs', 'job_attempts',
+    'outbox', 'notifications', 'events', 'guardrail_checks', 'store', 'store_migrations',
+    'store_vectors', 'vector_migrations', 'leads', 'consents',
+    'journeys', 'followups', 'handoffs_to_sales']) {
+    assert.equal(tableByName.has(forbidden), false, `Removed or forbidden table ${forbidden}`);
   }
+
+  assert.equal(model.tables.filter(table => table.owner === 'AIAE').length, 30);
+  assert.equal(model.tables.filter(table => table.owner === 'LangGraph PostgresSaver').length, 4);
+  assert.equal(model.tables.filter(table => table.owner === 'LangGraph PostgresStore').length, 0);
 
   const domainIds = new Set(model.domains.map(domain => domain.id));
   for (const table of model.tables) {
@@ -60,22 +73,24 @@ test('canonical schema catalogue is complete and intentionally scoped', () => {
           `${table.name}.${field.name} target field resolves`);
       }
     }
-    assert(table.fields.some(field => field.key === 'PK'), `${table.name} has a primary key`);
+    assert(table.fields.some(field => field.key.includes('PK')), `${table.name} has a primary key`);
     if (table.scope === 'project') {
       const names = new Set(table.fields.map(field => field.name));
-      const directBoundary = names.has('region_id') && names.has('project_id');
-      assert(directBoundary || (table.parentBoundary && table.indexes.some(index => index.includes(table.parentBoundary))),
-        `${table.name} has an indexed project boundary`);
+      assert(names.has('project_id'), `${table.name} has a project boundary`);
+      assert.equal(names.has('region_id'), false, `${table.name} derives region through projects`);
+      assert(table.indexes.some(index => index.includes('project_id')), `${table.name} indexes project_id`);
     }
   }
 });
 
 test('authentication stores only hashes and limits local credentials', () => {
   const { html, model } = loadArtifact();
-  const passwords = model.tables.find(table => table.name === 'passwords');
-  const names = passwords.fields.map(field => field.name);
+  const userAuth = model.tables.find(table => table.name === 'user_auth');
+  const names = userAuth.fields.map(field => field.name);
+  assert(names.includes('auth_type'));
   assert(names.includes('password_hash'));
-  assert(names.includes('hash_method'));
+  assert(names.includes('tenant_id'));
+  assert(names.includes('subject_id'));
   assert(!names.includes('password'));
   assert(!names.includes('raw_password'));
   for (const table of model.tables) {
@@ -91,10 +106,9 @@ test('authentication stores only hashes and limits local credentials', () => {
   assert(localLoginCopy.every(copy => /development|break-glass/i.test(copy)), 'every local login mention is restricted');
 });
 
-test('guardrails, partitions, DDL, and performance contracts are explicit', () => {
+test('partitions, DDL, and performance contracts are explicit', () => {
   const { html, model } = loadArtifact();
-  assert.deepEqual(model.guardrails.map(item => item.id), Array.from({ length: 19 }, (_, index) => `G${String(index + 1).padStart(2, '0')}`));
-  assert.equal(new Set(model.guardrails.map(item => item.id)).size, 19);
+  assert.equal('guardrails' in model, false, 'guardrail rules are stored as versioned policies, not a duplicate catalogue');
   for (const tableName of ['observations', 'audits']) {
     const table = model.tables.find(item => item.name === tableName);
     assert.match(table.partition, /monthly/i);
@@ -108,7 +122,7 @@ test('guardrails, partitions, DDL, and performance contracts are explicit', () =
     /ENABLE ROW LEVEL SECURITY/i,
     /active project membership/i,
     /append-only audit/i,
-    /jobs_worker_claim_idx/i,
+    /workflow_runs_claim_idx/i,
     /approvals_pending_idx/i,
     /USING btree/i,
     /USING brin/i,
@@ -128,6 +142,46 @@ test('PostgreSQL 16 defaults and platform policy scope are executable', () => {
   assert.equal(policies.scope, 'regional');
   assert.equal(projectId.nullable, true);
   assert.match(policies.rls, /platform administrator|active project membership/i);
+});
+
+test('native LangGraph persistence is complete and isolated from AIAE workflow state', () => {
+  const { html, model } = loadArtifact();
+  const byName = new Map(model.tables.map(table => [table.name, table]));
+  const fields = name => byName.get(name).fields.map(field => field.name);
+  assert.deepEqual(fields('checkpoint_migrations'), ['v']);
+  assert.deepEqual(fields('checkpoints'), [
+    'thread_id', 'checkpoint_ns', 'checkpoint_id', 'parent_checkpoint_id', 'type', 'checkpoint', 'metadata'
+  ]);
+  assert.deepEqual(fields('checkpoint_blobs'), [
+    'thread_id', 'checkpoint_ns', 'channel', 'version', 'type', 'blob'
+  ]);
+  assert.deepEqual(fields('checkpoint_writes'), [
+    'thread_id', 'checkpoint_ns', 'checkpoint_id', 'task_id', 'task_path', 'idx', 'channel', 'type', 'blob'
+  ]);
+  assert(fields('workflow_runs').includes('thread_id'));
+  assert(fields('workflow_runs').includes('current_node'));
+  assert.match(byName.get('workflow_runs').purpose, /business-facing|AIAE-visible/i);
+  assert.match(html, /PostgresSaver\.setup\(\)/);
+  assert.match(html, /framework-managed/i);
+  assert.equal(byName.has('store_vectors'), false);
+  assert.equal(byName.has('vector_migrations'), false);
+  assert.equal(byName.has('store'), false);
+  assert.equal(byName.has('store_migrations'), false);
+});
+
+test('SSE is transient and policy outcomes reuse the append-only audit', () => {
+  const { html, model } = loadArtifact();
+  const byName = new Map(model.tables.map(table => [table.name, table]));
+  for (const removed of ['events', 'notifications', 'outbox', 'guardrails', 'guardrail_checks']) {
+    assert.equal(byName.has(removed), false);
+  }
+  const auditFields = byName.get('audits').fields.map(field => field.name);
+  assert(auditFields.includes('policy_id'));
+  assert.equal(auditFields.includes('guardrail_code'), false);
+  assert(auditFields.includes('details'));
+  assert.match(html, /Server-Sent Events|SSE/);
+  assert.match(html, /Redis/i);
+  assert.match(html, /REST/i);
 });
 
 test('page exposes compact interactions and safe deep links', () => {

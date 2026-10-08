@@ -33,7 +33,7 @@
   function session() { var st = AIAE.store && AIAE.store.get && AIAE.store.get(); return st ? st.session : null; }
   function tstate() {
     var s = session();
-    if (!s) return { active: false, index: 0, track: 'full', open: false, spot: true };
+    if (!s) return { active: false, index: 0, track: 'short', open: false, spot: true };
     s.tour = s.tour || {};
     var t = s.tour;
     if (typeof t.index !== 'number' || !steps()[t.index]) t.index = 0;
@@ -95,6 +95,18 @@
   }
 
   /* ------------------------------------------------------------------ navigation */
+  tour.stagePreviewHref = function (ctx, stageKey) {
+    var stage = AIAE.stage(stageKey);
+    if (!stage || !ctx.sys) return null;
+    var list = steps();
+    var index = list.findIndex(function (step) { return pageKey(step.page) === stage.page && step.params && step.params.at; });
+    if (index === -1) return null;
+    var current = Number(ctx.params.tour);
+    if (ctx.params.tour !== undefined && list[current] && pageKey(list[current].page) === stage.page) index = current;
+    var step = list[index];
+    var params = Object.assign({}, step.params, { sys: ctx.sys.id, tour: index, track: 'full', preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
+    return AIAE.nav.href(stage.page, params);
+  };
   function keepParams(c) {
     var out = {};
     var drop = ['reset', 'firstrun', 'returning', 'at', 'atsys', 'u', 'ws', 'tour', 'demo', 'track'];
@@ -107,7 +119,7 @@
     var t = tstate();
     t.active = true; t.index = i; t.open = true;
     save();
-    var params = Object.assign({}, s.params || {}, { tour: i, demo: '1' });
+    var params = Object.assign({}, s.params || {}, { tour: i, demo: '1', preview: '1', freeze: '1' });
     if (t.track === 'short') params.track = 'short';
     AIAE.nav.go(pageKey(s.page), params);
   };
@@ -285,20 +297,20 @@
         body = h`<div class="s-tour__body">
           <p class="s-tour__meta">${U.plural(chs.length, 'chapter')} · from sign-in to monitoring</p>
           <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">Walk through AIAE Lead Nurturing</h2>
-          <p class="s-tour__narration">Follow Priya Sharma, Head of Digital Marketing at PNB MetLife India, as she creates the India Lead Nurturing System: from sign-in to the context package, the design, the clickable prototype and the build. Each step opens the right screen and highlights what to look at. The Short track covers the main story in about 10 minutes.</p>
-          <div class="s-tour__box"><p class="s-tour__label">Presenter keys</p><ul class="s-tour__notes"><li>Page Down or → for the next step, Page Up or ← to go back</li><li>Alt+Shift+T shows or hides this panel</li><li>Alt+Shift+R resets the demo data</li></ul></div>
+          <p class="s-tour__narration">Follow Priya, a fictional Business Owner persona, through an India Lead Nurturing example. All screens use sample data. Checkpoints are read-only previews and do not record human approvals or releases.</p>
+
         </div>`;
       } else {
         var here = onStepPage(s, c);
         var demoActs = (s.actions || []).map(function (a, i) { return R.button({ label: a.label, variant: 'secondary', size: 'sm', icon: a.icon || 'user-check', action: 'tour-run', data: { index: i } }); });
         body = h`<div class="s-tour__body">
-          <p class="s-tour__meta"><span>${s.chapter || 'Tour'}</span><span aria-hidden="true">·</span><span>${oldLabel(s)}</span>${(s.track || []).indexOf('short') !== -1 ? h`<span aria-hidden="true">·</span><span>Short track</span>` : ''}</p>
+          <p class="s-tour__meta"><span>${s.chapter || 'Tour'}</span><span aria-hidden="true">·</span><span>Sample walkthrough</span>${(s.track || []).indexOf('short') !== -1 ? h`<span aria-hidden="true">·</span><span>Short track</span>` : ''}</p>
           <h2 class="s-tour__title" id="s-tour-title" tabindex="-1">${s.title}</h2>
           <p class="s-tour__narration">${s.narration}</p>
           ${here ? '' : h`<div class="s-tour__away"><span>This step is on another screen: <strong>${AIAE.routeTitle(pageKey(s.page), (s.params || {}).view || (s.params || {}).step, null)}</strong>.</span><div>${R.button({ label: 'Open this step', variant: 'primary', size: 'sm', iconRight: 'arrow-right', action: 'tour-open-step' })}</div></div>`}
-          ${(s.notes || []).length ? h`<div class="s-tour__box"><p class="s-tour__label">Presenter notes</p><ul class="s-tour__notes">${s.notes.map(function (n) { return h`<li>${n}</li>`; })}</ul></div>` : ''}
-          ${(s.feedback || []).length ? h`<div><p class="s-tour__label">Feedback this answers</p><div class="s-tour__feedback">${s.feedback.map(function (f) { return h`<span class="s-tour__fb">${icon('check', { size: 12 })}<span>${f}</span></span>`; })}</div></div>` : ''}
-          ${demoActs.length ? h`<div><p class="s-tour__label">Demo controls</p><div class="s-tour__demo">${demoActs}</div></div>` : ''}
+          ${c.params.presenter === '1' && (s.notes || []).length ? h`<div class="s-tour__box"><p class="s-tour__label">Presenter notes</p><ul class="s-tour__notes">${s.notes.map(function (n) { return h`<li>${n}</li>`; })}</ul></div>` : ''}
+          ${c.params.presenter === '1' && (s.feedback || []).length ? h`<div><p class="s-tour__label">Feedback this answers</p><div class="s-tour__feedback">${s.feedback.map(function (f) { return h`<span class="s-tour__fb">${icon('check', { size: 12 })}<span>${f}</span></span>`; })}</div></div>` : ''}
+          ${c.params.presenter === '1' && demoActs.length ? h`<div><p class="s-tour__label">Demo controls</p><div class="s-tour__demo">${demoActs}</div></div>` : ''}
           ${here && T.missing ? h`<p class="s-tour__missing">${icon('info', { size: 12 })}<span>The highlighted area is not on this screen yet, so the spotlight is off for this step.</span></p>` : ''}
         </div>`;
       }
@@ -369,9 +381,7 @@
       { label: 'View as first-time user', icon: 'user', action: 'tour-firsttime' },
       { label: 'Reset demo data', icon: 'refresh', action: 'tour-reset' },
       { label: t.spot === false ? 'Show spotlight' : 'Hide spotlight', icon: t.spot === false ? 'eye' : 'eye-off', action: 'tour-spot' },
-      { label: 'Keyboard shortcuts', icon: 'key', action: 'tour-shortcuts', meta: '?' },
-      '-',
-      { label: 'Design system (internal)', icon: 'grid', href: AIAE.nav.root() + 'dev/styleguide.html' }
+      { label: 'Keyboard shortcuts', icon: 'key', action: 'tour-shortcuts', meta: '?' }
     ], { label: 'Tour options' }), { pad: false, role: 'presentation', placement: 'top-end', focusFirst: true });
     if (p && AIAE.a11y) {
       var m = p.el.querySelector('.c-menu');

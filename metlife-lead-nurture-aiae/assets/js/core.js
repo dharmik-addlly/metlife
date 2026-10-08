@@ -45,9 +45,10 @@
       return { y: d.getFullYear(), m: d.getMonth(), d: d.getDate(), hh: String(d.getHours()).padStart(2, '0'), mm: String(d.getMinutes()).padStart(2, '0') };
     }
   }
-  function fmtDate(ts, market) { var p = partsIn(ts, market || 'JP'); return p.d + ' ' + MONTHS[p.m] + ' ' + p.y; }
-  function fmtTime(ts, market) { var m = market || 'JP'; var p = partsIn(ts, m); return p.hh + ':' + p.mm + ' ' + (TZ[m] ? TZ[m].label : ''); }
-  function fmtDateTime(ts, market) { return fmtDate(ts, market) + ' · ' + fmtTime(ts, market); }
+  function hasDate(ts) { return ts !== null && ts !== undefined && ts !== '' && Number.isFinite(new Date(ts).getTime()); }
+  function fmtDate(ts, market) { if (!hasDate(ts)) return ''; var p = partsIn(ts, market || 'JP'); return p.d + ' ' + MONTHS[p.m] + ' ' + p.y; }
+  function fmtTime(ts, market) { if (!hasDate(ts)) return ''; var m = market || 'JP'; var p = partsIn(ts, m); return p.hh + ':' + p.mm + ' ' + (TZ[m] ? TZ[m].label : ''); }
+  function fmtDateTime(ts, market) { return hasDate(ts) ? fmtDate(ts, market) + ' · ' + fmtTime(ts, market) : ''; }
   function relTime(ts) {
     var diff = Date.now() - ts;
     if (diff < 60e3) return 'just now';
@@ -134,7 +135,7 @@
   /* ---------------------------------------------------------------- 4. stage & route registry */
   AIAE.stages = [
     { key: 'context', label: 'Context', page: 'context', gate: 'context', group: 'Discover',
-      views: [{ key: 'analysis', label: 'Understanding' }, { key: 'questions', label: 'Conversation' }, { key: 'documents', label: 'Context package' }] },
+      views: [{ key: 'conversation', label: 'Clarification questions' }, { key: 'analysis', label: 'Understanding' }, { key: 'documents', label: 'Context package' }] },
     { key: 'requirements', label: 'Requirements', page: 'requirements', gate: 'requirements', group: 'Discover',
       views: [{ key: 'review', label: 'Requirements' }] },
     { key: 'data', label: 'Data', page: 'data', gate: 'data', group: 'Discover',
@@ -155,9 +156,9 @@
       views: [{ key: 'overview', label: 'Overview' }, { key: 'health', label: 'System health' }, { key: 'campaigns', label: 'Campaign performance' }] }
   ];
   AIAE.PAGES = {
-    index: { title: 'Sign in', views: [{ key: 'sign-in', label: 'Sign in' }, { key: 'workspace', label: 'Choose a workspace' }] },
+    index: { title: 'Sign in', views: [{ key: 'sign-in', label: 'Sign in' }] },
     systems: { title: 'Lead nurturing systems' },
-    'new-system': { title: 'New lead nurturing system', steps: [{ key: 'start', label: 'What do you have?' }, { key: 'setup', label: 'Your lead nurturing setup' }, { key: 'people', label: 'People and approvals' }, { key: 'repository', label: 'Code repository' }] },
+    'new-system': { title: 'New lead nurturing system', steps: [{ key: 'start', label: 'Inputs' }, { key: 'people', label: 'Approvers' }, { key: 'repository', label: 'Repository' }] },
     system: { title: 'System overview', views: [{ key: 'overview', label: 'Overview' }, { key: 'settings', label: 'Settings' }] },
     workspace: { title: 'Workspace settings' },
     approvals: { title: 'Approvals' },
@@ -264,7 +265,8 @@
   AIAE.SEED_VERSION = '2026-10-05-india1';
   /* Best view of a stage for a system whose replay checkpoint is X (used by nav.stageHref). */
   AIAE.STAGE_VIEW_AT = {
-    'context.analysing': 'analysis', 'context.ready': 'analysis', 'context.questions': 'questions', 'context.answered': 'questions',
+    'setup.created': 'conversation',
+    'context.analysing': 'analysis', 'context.ready': 'analysis', 'context.questions': 'conversation', 'context.answered': 'conversation',
     'context.documents': 'documents', 'context.approved': 'documents',
     'requirements.review': 'review', 'requirements.approved': 'review',
     'data.sources': 'sources', 'data.mapping': 'mapping', 'data.model': 'model', 'data.approved': 'model',
@@ -431,7 +433,7 @@
     return {
       signedIn: false, userId: defaultUserId(), workspaceId: defaultWorkspaceId(), rememberWorkspace: false,
       firstRun: { welcome: true, coach: {} }, lastVisited: null, lastSeenAt: null, seenAt: null,
-      prefs: { sidebarCollapsed: false }, tour: { active: false, index: 0, track: 'full' }, flash: null
+      prefs: { sidebarCollapsed: false }, tour: { active: false, index: 0, track: 'short' }, flash: null
     };
   }
   function freshState() {
@@ -450,6 +452,7 @@
     return !!(s && typeof s === 'object' && s.session && s.systems && typeof s.systems === 'object');
   }
   function persist() {
+    if (AIAE.preview) return;
     if (!state) return;
     var json;
     try { json = JSON.stringify(state); } catch (e) { console.error('AIAE: state could not be saved', e); return; }
@@ -505,10 +508,11 @@
   }
   function commit(label, fn) {
     if (!state) init({});
+    var originalSystems = AIAE.preview ? U.clone(state.systems) : null;
     var result;
     commitDepth += 1;
     try { result = typeof fn === 'function' ? fn(state) : undefined; }
-    finally { commitDepth -= 1; }
+    finally { commitDepth -= 1; if (originalSystems) state.systems = originalSystems; }
     if (commitDepth > 0) return result;        // nested commit: the outer one persists
     afterCommitHooks.forEach(function (h) {
       try { h(state, label); } catch (e) { console.error('AIAE: after-commit hook failed', e); }
@@ -520,6 +524,7 @@
     return result;
   }
   function reset(opts) {
+    if (AIAE.preview) return state;
     opts = opts || {};
     if (AIAE.jobs && typeof AIAE.jobs.stopTimers === 'function') AIAE.jobs.stopTimers();
     clearAll();
@@ -531,7 +536,7 @@
   }
   window.addEventListener('storage', function (e) {
     /* Two-tab presenting: another tab committed; adopt its state and rerender. */
-    if (e.key !== STORE_KEY || backendKind !== 'local' || !e.newValue) return;
+    if (AIAE.preview || e.key !== STORE_KEY || backendKind !== 'local' || !e.newValue) return;
     try {
       var next = JSON.parse(e.newValue);
       if (validState(next)) {
@@ -573,6 +578,13 @@
    * workspace, signed-in flag and the hero's checkpoint (atsys names it when the link targets another system). */
   function carryParams(p) {
     var out = {};
+    if (AIAE.preview) {
+      out.preview = '1'; out.freeze = '1';
+      var current = params();
+      ['at', 'atsys', 'ws', 'u', 'tour', 'track', 'phase'].forEach(function (key) {
+        if (!(key in p) && current[key] !== undefined) out[key] = current[key];
+      });
+    }
     if (forcedNostore && !('nostore' in p)) out.nostore = forcedNostore;
     if (backendKind !== 'memory' || !state) return out;
     var s = state.session || {};
@@ -587,6 +599,7 @@
   }
   function href(pageKey, p) {
     var q = Object.assign({}, p || {});
+    if (pageKey === 'context' && (q.view === 'clarify' || q.view === 'questions')) q.view = 'conversation';
     Object.assign(q, carryParams(q));
     var qs = buildQuery(q);
     return root() + pageFile(pageKey) + (qs ? '?' + qs : '');
@@ -601,6 +614,7 @@
     location.href = href(pageKey, p);
   }
   function setView(view, extra) {
+    if (currentPageKey === 'context' && (view === 'clarify' || view === 'questions')) view = 'conversation';
     var q = parseQuery(location.search);
     var next = Object.assign({}, q, parseHash(location.hash));
     if (view !== undefined && view !== null && view !== '') next.view = view;
@@ -713,6 +727,11 @@
   /* Run an action by name. el may be a real element or a plain object such as { dataset: { gate: 'context' } }
    * (the tour uses this to run page actions). */
   function runAction(name, el, ev) {
+    var previewDetail = ['plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
+    if (AIAE.preview && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
+      if (AIAE.ui) AIAE.ui.toast({ tone: 'info', text: 'Read-only preview. Use the lifecycle or tour to explore; return to saved work to make changes.' });
+      return false;
+    }
     var h = resolveHandler('action', name);
     if (!h) { console.warn('AIAE: no handler for action "' + name + '"'); return undefined; }
     var target = el || { dataset: {} };
@@ -746,6 +765,7 @@
     var form = ev.target;
     if (!form || form.tagName !== 'FORM' || !form.hasAttribute('data-form')) return;
     ev.preventDefault();
+    if (AIAE.preview) return;
     var name = form.getAttribute('data-form');
     var h = resolveHandler('form', name);
     if (!h) { console.warn('AIAE: no handler for form "' + name + '"'); return; }
@@ -758,6 +778,7 @@
     catch (e) { console.error('AIAE: form "' + name + '" failed', e); }
   }
   function applyBind(el) {
+    if (AIAE.preview) return;
     var path = el.getAttribute('data-bind');
     var type = el.getAttribute('data-type');
     var v = el.type === 'checkbox' ? el.checked : el.value;
@@ -843,13 +864,6 @@
       commit('Sign out', function (st) { st.session.signedIn = false; if (st.session.tour) st.session.tour.active = false; });
       go('index', { view: 'sign-in' });
     },
-    'switch-workspace': function (ctx, el) {
-      var d = (el && el.dataset) || {};
-      var id = d.ws || d.workspace;
-      if (!AIAE.workspace(id)) return;
-      commit('Switch workspace', function (st) { st.session.workspaceId = id; });
-      go(d.page || 'systems', {});
-    },
     'start-job': function (ctx, el) { var d = el.dataset || {}; var id = d.sys || (ctx.sys && ctx.sys.id); if (id && d.job && AIAE.jobs) AIAE.jobs.start(id, d.job); },
     'retry-job': function (ctx, el) { var d = el.dataset || {}; var id = d.sys || (ctx.sys && ctx.sys.id); if (id && d.job && AIAE.jobs) AIAE.jobs.start(id, d.job); },
     'cancel-job': function (ctx, el) { var d = el.dataset || {}; var id = d.sys || (ctx.sys && ctx.sys.id); if (id && d.job && AIAE.jobs) AIAE.jobs.cancel(id, d.job); },
@@ -898,6 +912,7 @@
   function resolveView(def, ctx) {
     var list = viewListFor(def, ctx.pageKey).map(function (v) { return v.key; });
     var p = ctx.params;
+    if (ctx.pageKey === 'context' && (p.view === 'clarify' || p.view === 'questions')) return 'conversation';
     if (p.view && list.indexOf(p.view) !== -1) return p.view;
     if (p.step && list.indexOf(p.step) !== -1) return p.step;
     if (def && typeof def.defaultView === 'function') {
@@ -1056,7 +1071,8 @@
   function applyParams(p) {
     var s = state.session;
     if (p.u === '1') s.signedIn = true;
-    if (p.ws && AIAE.workspace(p.ws)) s.workspaceId = p.ws;
+    // This deployment has one workspace; old sessions and demo links cannot switch it.
+    s.workspaceId = defaultWorkspaceId();
     if (p.firstrun === '1') { s.firstRun = { welcome: true, coach: {} }; s.lastVisited = null; s.lastSeenAt = null; }
     if (p.returning === '1') {
       s.signedIn = true;
@@ -1069,13 +1085,14 @@
       if (AIAE.CHECKPOINTS.indexOf(p.at) === -1) console.warn('AIAE: unknown checkpoint "' + p.at + '"');
       else if (!(R.systemSeeds[target] || state.systems[target])) console.warn('AIAE: unknown system "' + target + '" for ?at=');
       else if (AIAE.model && typeof AIAE.model.fastForward === 'function') {
-        AIAE.model.fastForward(target, p.at, { silent: true });
+        AIAE.model.fastForward(target, p.at, { silent: true, phase: p.phase });
         s.signedIn = true;
       }
     }
     persist();
   }
   function stripOneShotParams() {
+    if (AIAE.preview) return;
     if (backendKind === 'memory') return;
     var q = parseQuery(location.search);
     var paramHash = isParamHash(location.hash);
@@ -1117,8 +1134,9 @@
       currentPageKey = (document.body && document.body.getAttribute('data-page')) || 'index';
       installDelegation();
       var p = params();
+      AIAE.preview = !!(p.at || p.tour !== undefined || p.preview === '1');
       forcedNostore = p.nostore === '1' || p.nostore === '2' ? p.nostore : null;
-      init({ reset: p.reset === '1', nostore: p.nostore });
+      init({ reset: !AIAE.preview && p.reset === '1', nostore: p.nostore });
       applyParams(p);
       stripOneShotParams();
 
@@ -1143,10 +1161,12 @@
           }
         }
         var resolved = params().sys;
-        if (!resolved || !store.sys(resolved)) {
+        var targetSystem = resolved && store.sys(resolved);
+        var outsideWorkspace = targetSystem && targetSystem.workspaceId !== state.session.workspaceId;
+        if (!targetSystem || outsideWorkspace) {
           state.session.flash = {
             tone: 'info',
-            text: resolved ? 'That lead nurturing system is not in this demo yet. Choose one below or create it.' : 'Choose a lead nurturing system to continue.'
+            text: outsideWorkspace ? 'That system is not in your assigned workspace.' : resolved ? 'That lead nurturing system is not in this demo yet. Choose one below or create it.' : 'Choose a lead nurturing system to continue.'
           };
           persist();
           suppressRerender -= 1;
@@ -1157,7 +1177,6 @@
 
       var ctx = AIAE.ctx();
       var s = state.session;
-      if (ctx.sys && ctx.sys.workspaceId !== s.workspaceId && AIAE.workspace(ctx.sys.workspaceId)) s.workspaceId = ctx.sys.workspaceId;
       var now = Date.now();
       if (!s.seenAt || now - s.seenAt > 30 * 60e3) s.lastSeenAt = s.seenAt || null;   // a "visit" = 30+ min gap
       s.seenAt = now;

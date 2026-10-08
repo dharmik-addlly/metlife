@@ -37,7 +37,7 @@
     var speed = mode.speed || overrides.speed || p.speed || 'normal';
     var freeze = mode.freeze !== undefined && mode.freeze !== null ? !!mode.freeze : (overrides.freeze !== null ? !!overrides.freeze : p.freeze === '1');
     var fail = mode.fail !== undefined ? mode.fail : (overrides.fail !== null ? overrides.fail : (p.sim && String(p.sim).indexOf('fail:') === 0 ? String(p.sim).slice(5) : null));
-    return { speed: speed, factor: Object.prototype.hasOwnProperty.call(SPEEDS, speed) ? SPEEDS[speed] : 1, freeze: freeze, fail: fail || null };
+    return { speed: speed, factor: Object.prototype.hasOwnProperty.call(SPEEDS, speed) ? SPEEDS[speed] : 1, freeze: freeze || !!AIAE.preview, fail: fail || null };
   }
   function failMatches(fail, key) {
     if (!fail) return false;
@@ -268,7 +268,7 @@
         var names = people.map(function (p) { return model().personName(p.id); });
         var first = names[0] || 'The approver';
         return [
-          { id: 'notify', label: 'Sent to ' + (names.join(' and ') || 'the approvers'), ms: 900, detail: 'Notified by email and in AIAE' },
+          { id: 'record', label: 'Request recorded for ' + (names.join(' and ') || 'the approvers'), ms: 900, detail: 'Visible in the approvals inbox' },
           { id: 'review', label: first + ' is reviewing', ms: 1900, detail: 'Checking the readiness items and the version' },
           { id: 'decide', label: 'Recording the decision', ms: 800, detail: 'Linked to Version ' + sys.revision.working }
         ];
