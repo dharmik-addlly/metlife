@@ -98,3 +98,8 @@ test('stops failed delivery guardrails before deployment', () => {
   assert.match(html, /releaseguardrails[^\n]*guardrail_policy_version project_policy_version guardrail_result evidence_link audit_event_id/);
   assert.match(html, /monitoringhandoff[^\n]*guardrail_policy_version project_policy_version guardrail_result evidence_link audit_event_id/);
 });
+
+test('shows field validation and required state in delivery modals', () => {
+  assert.match(html, /field\.required/);
+  assert.match(html, /Validation: /);
+});

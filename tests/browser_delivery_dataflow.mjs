@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const documentHtml = readFileSync(join(root, '01_aiae_delivery_dataflow.html'));
 const chromePath = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const screenshotDir = process.env.AIAE_SCREENSHOT_DIR;
 
 if (!existsSync(chromePath)) {
   console.log('SKIP: Chrome not found; set CHROME_PATH to run browser QA.');
@@ -96,6 +97,11 @@ try {
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
     return response.result.value;
   };
+  const capture = async name => {
+    if (!screenshotDir) return;
+    const result = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    writeFileSync(join(screenshotDir, name), Buffer.from(result.data, 'base64'));
+  };
   const load = async (width, height, query = '') => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width <= 500 });
     await send('Page.navigate', { url: `http://127.0.0.1:${webPort}/01_aiae_delivery_dataflow.html${query}` });
@@ -117,6 +123,7 @@ try {
   await send('Runtime.enable');
 
   const desktop = await load(1440, 1000);
+  await capture('aiae-delivery-desktop.png');
   assert.deepEqual(desktop, { steps: 81, phases: 10, modes: 2, overflow: false, clippedTitles: 0 });
 
   const modalFailures = await evaluate(`(async () => {
@@ -154,12 +161,14 @@ try {
 
   for (const [width, height] of [[1024, 768], [768, 900], [390, 844], [320, 700]]) {
     const result = await load(width, height);
+    if (width === 390) await capture('aiae-delivery-mobile.png');
     assert.equal(result.steps, 81);
     assert.equal(result.overflow, false);
     assert.equal(result.clippedTitles, 0);
   }
 
   await load(390, 844, '?step=mapping&view=focus');
+  await capture('aiae-delivery-modal-mobile.png');
   const deepLink = await evaluate(`(async () => {
     const before = {
       open: document.getElementById('step-modal').open,
