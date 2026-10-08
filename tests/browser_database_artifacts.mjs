@@ -206,30 +206,41 @@ try {
       if (!document.getElementById('entity-modal').open) failures.push(button.dataset.entity);
       document.querySelector('#entity-modal .modal-close').click();
     }
-    document.querySelector('[data-domain="monitoring"]').click();
-    await new Promise(resolve => requestAnimationFrame(() => resolve()));
-    const focused = [...document.querySelectorAll('.domain-section:not([hidden])')].map(section => section.dataset.domain);
-    document.getElementById('view-all').click();
+    const fieldRows = document.querySelectorAll('[data-field]').length;
+    const expectedFields = schemaModel.tables.reduce((total, table) => total + table.fields.length, 0);
+    document.getElementById('er-search').value = 'checksum';
+    document.getElementById('er-search').dispatchEvent(new Event('input', { bubbles: true }));
+    const searchMatches = [...document.querySelectorAll('[data-entity]:not(.dimmed)')].map(card => card.dataset.entity);
+    document.getElementById('er-search').value = '';
+    document.getElementById('er-search').dispatchEvent(new Event('input', { bubbles: true }));
+    const beforeZoom = document.getElementById('zoom-value').textContent;
+    document.getElementById('zoom-in').click();
+    const afterZoom = document.getElementById('zoom-value').textContent;
+    document.getElementById('zoom-reset').click();
     await new Promise(resolve => requestAnimationFrame(() => resolve()));
     const connected = new Set([...document.querySelectorAll('#relationship-layer [data-from]')].flatMap(path => [path.dataset.from, path.dataset.to]));
     const disconnected = [...entityById.values()].filter(entity => !entity.root && !connected.has(entity.id)).map(entity => entity.id);
-    return { count: buttons.length, failures, focused, all: document.querySelectorAll('.domain-section:not([hidden])').length, disconnected, paths: document.querySelectorAll('#relationship-layer path').length };
+    return { count: buttons.length, failures, fieldRows, expectedFields, searchMatches, zoomChanged: beforeZoom !== afterZoom, disconnected, paths: document.querySelectorAll('#relationship-layer path').length };
   })()`);
   assert.equal(erContracts.count, 57);
   assert.deepEqual(erContracts.failures, []);
-  assert.deepEqual(erContracts.focused, ['monitoring']);
-  assert.equal(erContracts.all, 11);
+  assert.equal(erContracts.fieldRows, erContracts.expectedFields);
+  assert(erContracts.searchMatches.includes('file_versions'));
+  assert.equal(erContracts.zoomChanged, true);
   assert.deepEqual(erContracts.disconnected, []);
   assert(erContracts.paths > 40, 'ER renders the connected relationship graph');
 
-  await load(pages.er, 390, 844, '?entity=releases&domain=delivery&view=focus');
+  await load(pages.er, 390, 844, '?entity=releases');
   await capture('er-mobile-modal.png');
   const erDeepLink = await evaluate(`(() => {
-    const before = { open: document.getElementById('entity-modal').open, title: document.getElementById('entity-title').textContent, domains: [...document.querySelectorAll('.domain-section:not([hidden])')].map(item => item.dataset.domain) };
+    const before = { open: document.getElementById('entity-modal').open, title: document.getElementById('entity-title').textContent, fields: document.querySelectorAll('#entity-body tbody tr').length, expectedFields: schemaTableByName.get('releases').fields.length };
     document.querySelector('#entity-modal .modal-close').click();
     return { ...before, after: new URL(location.href).searchParams.get('entity') };
   })()`);
-  assert.deepEqual(erDeepLink, { open: true, title: 'releases', domains: ['delivery'], after: null });
+  assert.equal(erDeepLink.open, true);
+  assert.equal(erDeepLink.title, 'releases');
+  assert.equal(erDeepLink.fields, erDeepLink.expectedFields);
+  assert.equal(erDeepLink.after, null);
   await load(pages.er, 390, 844, '?entity=unknown_entity');
   assert.equal(await evaluate(`document.getElementById('entity-modal').open`), false);
 
@@ -288,11 +299,10 @@ try {
     assert.deepEqual(interaction, { opened: true, focusInside: true, closed: true, param: null }, `${pageName} modal keyboard behavior`);
 
     if (pageName === 'schema') await evaluate(`filterTables('', 'monitoring')`);
-    if (pageName === 'er') await evaluate(`setDomainMode('focus', 'monitoring')`);
     await send('Emulation.setEmulatedMedia', { media: 'print' });
     const printContract = await evaluate(`(() => ({
       hiddenDomains: [...document.querySelectorAll('.domain-section')].filter(section => getComputedStyle(section).display === 'none').length,
-      visibleSections: [...document.querySelectorAll('main > section, .domain-section')].filter(section => getComputedStyle(section).display !== 'none').length
+      visibleSections: [...document.querySelectorAll('main > section, .domain-section, #graph-canvas')].filter(section => getComputedStyle(section).display !== 'none').length
     }))()`);
     if (pageName !== 'blob') assert.equal(printContract.hiddenDomains, 0, `${pageName} prints all domains`);
     assert(printContract.visibleSections >= 1, `${pageName} print sections remain visible`);

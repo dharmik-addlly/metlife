@@ -22,8 +22,19 @@ function loadEr() {
   return { html, model: structuredClone(sandbox.model) };
 }
 
+function loadEmbeddedSchema() {
+  const html = fs.readFileSync(new URL('../04_aiae_database_er_diagram.html', import.meta.url), 'utf8');
+  const start = html.indexOf('const F =');
+  const end = html.indexOf('const erModel =');
+  assert(start >= 0 && end > start, 'ER page embeds its complete field catalogue');
+  const sandbox = {};
+  vm.runInNewContext(`${html.slice(start, end)};globalThis.model=schemaModel;`, sandbox);
+  return structuredClone(sandbox.model);
+}
+
 test('ER entities and relationship fields resolve against the schema', () => {
   const schema = loadSchema();
+  const embedded = loadEmbeddedSchema();
   const { model: er } = loadEr();
   const schemaNames = new Set(schema.tables.map(table => table.name));
   const tableByName = new Map(schema.tables.map(table => [table.name, table]));
@@ -38,6 +49,14 @@ test('ER entities and relationship fields resolve against the schema', () => {
     assert(edge.cardinality && edge.label, 'edge cardinality and label are documented');
   }
   assert.deepEqual(er.domains.map(domain => domain.id), schema.domains.map(domain => domain.id));
+  assert.deepEqual(embedded.tables.map(table => table.name), schema.tables.map(table => table.name));
+  for (const table of embedded.tables) {
+    const canonical = tableByName.get(table.name);
+    assert.equal(table.fields.length, canonical.fields.length, `${table.name} includes every field`);
+    for (const field of table.fields) {
+      assert(field.type && field.purpose && field.validation, `${table.name}.${field.name} has complete detail`);
+    }
+  }
 });
 
 test('ER covers authentication, ownership, evidence, lifecycle, and operations', () => {
@@ -61,28 +80,27 @@ test('ER covers authentication, ownership, evidence, lifecycle, and operations',
   assert(er.relationships.some(edge => edge.label === 'evidence'), 'evidence lineage is represented');
 });
 
-test('external application boundary remains outside AIAE entities', () => {
-  const { html, model: er } = loadEr();
+test('application records remain outside the AIAE entity catalogue', () => {
+  const { model: er } = loadEr();
   assert.equal(er.entities.some(entity => /lead|customer|consent|journey/i.test(entity.id)), false);
-  assert.equal((html.match(/Application customer data \(external\)/g) || []).length, 1);
-  assert.match(html, /data-external-boundary=["']application-data["']/);
-  assert.match(html, /data-external-boundary=["']blob-storage["']/);
-  assert.match(html, /file_versions/);
 });
 
-test('diagram exposes focus, modal, relationship, deep-link, and print contracts', () => {
+test('diagram exposes classic table boxes, field details, search, zoom, and safe deep links', () => {
   const { html } = loadEr();
-  for (const id of ['view-all', 'view-focus', 'er-domain-links', 'entity-modal', 'relationship-layer']) {
+  for (const id of ['er-search', 'zoom-out', 'zoom-reset', 'zoom-in', 'diagram-viewport', 'entity-modal', 'relationship-layer']) {
     assert.match(html, new RegExp(`id=["']${id}["']`));
   }
-  for (const signature of ['function openEntity(id, initial = false)', 'function setDomainMode(mode, domainId)', 'function layoutRelationships()']) {
+  for (const signature of ['function openEntity(id, initial = false)', 'function filterEntities(query)', 'function setZoom(nextZoom)', 'function layoutRelationships()']) {
     assert(html.includes(signature), `${signature} exists`);
   }
-  for (const attribute of ['data-entity', 'data-domain', 'data-from', 'data-to']) assert(html.includes(attribute));
+  for (const attribute of ['data-entity', 'data-field', 'data-domain', 'data-from', 'data-to']) assert(html.includes(attribute));
+  for (const label of ['PostgreSQL type', 'Nullability', 'Purpose', 'Validation']) assert(html.includes(label));
+  assert.equal(html.includes('id="view-focus"'), false);
+  assert.equal(html.includes('id="er-domain-links"'), false);
+  assert.equal(html.includes('data-external-boundary='), false);
   assert(html.includes('URLSearchParams'));
   assert(html.includes('history.replaceState'));
   assert.match(html, /entityById\.has\(requestedEntity\)/);
   assert.match(html, /event\.key !== 'Tab'/);
   assert.match(html, /@media print/);
-  assert.match(html, /04_aiae_database_er_diagram\.html|03_aiae_database_schema\.html/);
 });
