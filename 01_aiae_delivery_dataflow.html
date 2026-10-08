@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIAE user &amp; data flow</title>
+<style>
+:root{--ink:#27363d;--muted:#68777f;--line:#dbe2e5;--blue:#006ea8;--paper:#f7f9fa}
+*{box-sizing:border-box;letter-spacing:0}body{margin:0;background:var(--paper);color:var(--ink);font:13px/1.5 Arial,"Segoe UI",sans-serif}button{font:inherit;color:inherit;cursor:pointer}button:disabled{opacity:.35;cursor:default}button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid #007db7;outline-offset:3px}
+.page{max-width:1250px;margin:auto;padding:26px 38px 20px}.brand{color:var(--blue);font-size:18px;font-weight:700}.masthead{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:11px;margin-bottom:14px}.masthead span:last-child{font-weight:400;color:var(--muted);font-size:11px}h1{font-size:26px;line-height:1.25;margin:0 0 7px}p{margin:0}.intro{color:var(--muted);max-width:760px}.flow-bar{display:flex;justify-content:space-between;gap:14px;margin-top:21px;padding:11px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);color:var(--muted);font-size:11px}.legend{display:flex;gap:15px}.legend span::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--blue);margin-right:5px}.legend span:nth-child(2)::before{background:#257855}.legend span:nth-child(3)::before{background:#a2701c}.phase-nav{position:sticky;top:0;z-index:4;margin:0 -1px;background:#f7f9faf2;backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}.phase-nav-inner{display:flex;align-items:center;gap:8px}.phase-links{display:flex;flex:1;min-width:0;gap:2px;overflow-x:auto;padding:7px 0;scrollbar-width:thin}.phase-link{flex:0 0 auto;border:0;border-bottom:2px solid transparent;background:transparent;padding:5px 8px;color:var(--muted);font-size:10px;white-space:nowrap}.phase-link:hover,.phase-link[aria-current=true]{color:var(--blue);border-bottom-color:var(--blue)}.view-mode{display:flex;flex:0 0 auto;border:1px solid var(--line);border-radius:4px;overflow:hidden;background:white}.view-mode button{height:26px;border:0;border-right:1px solid var(--line);padding:0 8px;background:white;color:var(--muted);font-size:10px}.view-mode button:last-child{border-right:0}.view-mode button[aria-pressed=true]{background:#e8f3f8;color:var(--blue);font-weight:600}
+#flow{position:relative;isolation:isolate;padding:0 26px 16px}.graph-edges{position:absolute;left:0;top:0;overflow:visible;z-index:-1;pointer-events:none}.graph-edges path{fill:none;stroke:#a0afb7;stroke-width:1.2}.graph-edges path.branch{stroke:#538b9b}.graph-edges path.loop{stroke:#418269;stroke-dasharray:4 4}.graph-edges text{font:10px Arial,sans-serif;fill:#55747f;paint-order:stroke;stroke:var(--paper);stroke-width:5px;stroke-linejoin:round}
+.phase{position:relative;padding-top:22px;scroll-margin-top:54px}.phase-heading-row{position:relative;display:flex;align-items:center;justify-content:center;margin:0 0 25px}.phase-heading{display:flex;gap:8px;align-items:center;justify-content:center;margin:0;font-size:12px;font-weight:600}.phase-heading span{color:var(--muted);font-size:10px;font-weight:400}.phase-heading strong{background:var(--paper);padding:0 8px;font-weight:600}.phase-toggle{position:absolute;right:0;display:grid;place-items:center;width:28px;height:28px;border:1px solid var(--line);border-radius:4px;background:white;color:var(--muted);font-size:16px;line-height:1}.phase-toggle:hover{color:var(--blue);border-color:#8ab3c7}.phase-nodes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:76px;gap:42px 27px;list-style:none;margin:0;padding:0}.phase-nodes li{min-width:0}
+.step-button{display:flex;flex-direction:column;width:100%;height:76px;text-align:left;border:1px solid #d1dce1;border-left:3px solid var(--accent);border-radius:4px;background:white;padding:8px 10px;transition:border-color .15s,box-shadow .15s}.step-button:hover,.step-button[aria-expanded=true]{border-color:var(--accent);box-shadow:0 2px 8px #23323b12}.step-top{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10px;color:var(--muted);margin-bottom:4px;line-height:1}.step-number{font-weight:700;color:var(--accent)}.step-title{font-size:12px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}.step-type{white-space:nowrap}.page-footer{padding:13px 0 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;color:var(--muted);font-size:11px}
+dialog{padding:0;border:1px solid #cbd6da;border-radius:7px;width:min(880px,calc(100% - 40px));max-width:none;max-height:calc(100dvh - 48px);background:white;color:var(--ink);overflow:hidden;box-shadow:0 24px 100px #172b3540}dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#172b3480}body.modal-open{overflow:hidden}
+.modal-header{padding:18px 22px 14px;display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);flex-shrink:0}.modal-kicker{font-size:10px;color:var(--blue);font-weight:700;margin-bottom:4px}.modal-header h2{font-size:21px;line-height:1.25;margin:0 0 6px}.modal-description{font-size:12px;color:var(--muted);max-width:710px}.icon-button{display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border:1px solid var(--line);border-radius:4px;background:white;font-size:21px;line-height:1}.icon-button:hover:not(:disabled){background:var(--paper)}
+.modal-body{padding:18px 22px;overflow-y:auto;overscroll-behavior:contain;min-height:0}.route{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:11px;padding-bottom:14px;border-bottom:1px solid var(--line)}.route strong{color:var(--ink);font-weight:600}.io{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:16px 0}.io h3,.modal-body h3{font-size:12px;margin:0 0 6px}.io p{font-size:12px}.field-note{font-size:10px;color:var(--muted);margin:4px 0 10px}.field-table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}.field-table th{text-align:left;font-size:10px;font-weight:600;color:var(--muted);background:var(--paper)}.field-table td,.field-table th{padding:9px 10px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.field-table th:first-child{width:27%}.field-table th:last-child{width:31%}.field-table code{font-size:11px}.direction{display:block;font-size:10px;font-weight:600;color:var(--blue);margin-top:3px}.field-route{font-size:11px;color:var(--muted)}.field-route span{display:block}.guardrail-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:6px 0 0;padding:0;list-style:none}.guardrail-list li{border-left:3px solid #257855;background:#f2f7f4;padding:8px 10px;font-size:11px}.guardrail-list strong{display:block;color:#1d6648;margin-bottom:2px}.guardrail-meta{display:block;color:var(--muted);margin-top:3px}.gate-note{margin-top:14px;padding:10px 12px;border-left:3px solid #a2701c;background:#fcf8ef;font-size:12px}.gate-note strong{display:block;margin-bottom:3px}.next-routes{display:flex;gap:8px 18px;flex-wrap:wrap;margin-top:14px;font-size:11px}.next-routes button{border:0;padding:4px 0;color:var(--blue);background:transparent;text-align:left;text-decoration:underline;text-underline-offset:3px}.modal-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 22px;border-top:1px solid var(--line);background:#fafbfc;font-size:11px;flex-shrink:0}.modal-nav{display:flex;align-items:center;gap:8px}.modal-counter{min-width:52px;text-align:center}.footer-context{color:var(--muted)}[hidden]{display:none!important}
+@media(max-width:1050px){.page{padding:24px}.phase-nodes{grid-template-columns:repeat(4,minmax(0,1fr));gap:42px 26px}}
+@media(max-width:760px){.page{padding:20px 16px}.masthead{margin-bottom:15px}h1{font-size:23px}.intro{font-size:12px}.flow-bar{flex-wrap:wrap;gap:8px}.legend{gap:12px}.phase-nav-inner{gap:5px}.phase-link{padding:5px 7px}.view-mode button{padding:0 6px}#flow{padding:0 16px 16px}.phase-nodes{grid-template-columns:repeat(3,minmax(0,1fr));gap:42px 24px}.step-button{padding:8px}.step-type{font-size:9px}.page-footer{flex-direction:column;gap:5px}dialog{width:calc(100% - 16px);max-height:calc(100dvh - 24px)}.modal-header{padding:16px;gap:10px}.modal-header h2{font-size:19px}.modal-body{padding:15px}.modal-footer{padding:10px 15px}.field-table td,.field-table th{padding:8px 5px}.field-table{font-size:11px}.field-table th:first-child{width:30%}.field-table th:last-child{width:29%}.field-table code{font-size:10px}.field-route{font-size:10px}.io{gap:14px}.footer-context{max-width:48%}}
+@media(max-width:500px){.phase-nodes{grid-template-columns:repeat(2,minmax(0,1fr));gap:42px 28px}.phase-heading{font-size:12px}.step-title{font-size:12px}.step-type{font-size:10px}.io,.guardrail-list{grid-template-columns:1fr;gap:14px}.route{gap:6px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{body{background:white}.page{max-width:none;padding:0}.phase{break-inside:avoid}.phase[hidden]{display:block!important}.phase-nav,.phase-toggle{display:none}.phase-nodes[hidden]{display:grid!important}dialog[open]{position:relative;max-height:none;width:100%;box-shadow:none;break-before:page}.modal-body{overflow:visible}.modal-footer,.icon-button{display:none}}
+</style>
+</head>
+<body>
+<div class="page">
+<header><div class="masthead"><span class="brand">MetLife</span><span>AIAE · REGIONAL PILOT</span></div><h1>AIAE user &amp; data flow</h1><p class="intro">Sign in, create or update a system, review it, and deliver the approved application.</p></header>
+<div class="flow-bar"><span id="flow-count"></span><div class="legend"><span>User / system</span><span>AIAE</span><span>Approval</span></div></div>
+<nav class="phase-nav" aria-label="Flow phases"><div class="phase-nav-inner"><div class="phase-links" id="phase-links"></div><div class="view-mode" role="group" aria-label="Flow view"><button type="button" data-view-mode="all" aria-pressed="true">All</button><button type="button" data-view-mode="focus" aria-pressed="false">Focus</button></div></div></nav>
+<main id="flow" aria-label="Connected user and data flow"><svg class="graph-edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" style="stroke:none;fill:#91a5af"/></marker></defs><g id="edge-lines"></g></svg></main>
+<footer class="page-footer"><span>Regional data stays within its own instance.</span><span>Process reference · proposed field names</span></footer>
+</div>
+<dialog id="step-modal" aria-labelledby="modal-title" aria-describedby="modal-description">
+<header class="modal-header"><div><p class="modal-kicker" id="modal-kicker"></p><h2 id="modal-title"></h2><p class="modal-description" id="modal-description"></p></div><button type="button" class="icon-button" data-close aria-label="Close step details" title="Close">×</button></header>
+<div class="modal-body" id="modal-body" tabindex="0"></div>
+<footer class="modal-footer"><span class="footer-context" id="footer-context"></span><div class="modal-nav"><button type="button" class="icon-button" id="previous-step" aria-label="Previous step" title="Previous step">←</button><span class="modal-counter" id="modal-counter"></span><button type="button" class="icon-button" id="next-step" aria-label="Next step" title="Next step">→</button></div></footer>
+</dialog>
+<noscript><p>JavaScript is required for the interactive flow.</p></noscript>
+<script>
+(() => {
+'use strict';
+  const groups={
+    request:['Requester / request form','Platform DB / request record','Business Owner','Regional project metadata; role-based access.','Business Owner confirms scope and purpose.'],
+    identity:['Entra ID / regional configuration','AIAE interface / Platform DB','Platform Owner','Identity and membership restricted to this regional project.','Platform Owner authorizes membership and roles.'],
+    source:['Source owner / context upload','Regional Blob storage / source register','Data Owner','Classify, minimize and retain only for the approved purpose.','Data Owner approves the exact source version before agent use.'],
+    lead:['CRM / approved API or database view','Application DB / lead record','Regional Data Owner','Customer data; use synthetic or approved masked samples for design and tests.','Source-use and mapping approval; production access separately authorized.'],
+    consent:['CRM / consent service / Adobe Campaign','Application DB / contact eligibility','Consent / Data Owner','Validate channel permission and opt-out before every contact.','Data and Business Owners approve contact rules.'],
+    intent:['Survey / approved journey events / CRM','Application DB / qualification and handoff','Business / Sales Owner','Purpose-limited behavior data and approved evidence retention.','Business Owner approves qualification and advisor handoff rules.'],
+    technical:['System owner / access request','Tool Broker / environment configuration','API / Platform Owner','Secret references only; credentials remain in Key Vault.','Relevant system, Platform and Security Owners authorize access.'],
+    delivery:['Approved artifacts / repository / pipeline','Platform DB / delivery record','Delivery Owner','Restrict source, artifacts and logs to project roles.','Relevant reviewer approves the exact artifact version.'],
+    context:['Conversation + approved artifacts','Platform DB / context package','Requester / Business Owner','Keep every extracted fact linked to an approved regional source.','Source use must be approved; the requester reviews the package before mapping.'],
+    evidence:['Authenticated reviewer / workflow','Platform DB / audit record','Accountable approver','Decision metadata and evidence links retain access restrictions.','Only the authorized role can record its decision.'],
+    guardrail:['Current policy registry + workflow state','Guardrail service / immutable audit','Policy / Operations Owner','Platform controls cannot be weakened by project rules; failures stop affected work.','Current policy versions and evidence are required before progression.']
+  };
+  const guardrailCatalog={
+    G01:{name:'Input check',check:'Validate file type, size, readability and required information.',where:'API and Intake',failure:'Reject the input and return it for correction.',owner:'Source Owner'},
+    G02:{name:'Unsafe instruction check',check:'Treat documents and tool replies as information, not instructions.',where:'Intake, saved context and tool replies',failure:'Quarantine the content and require review.',owner:'Security Owner'},
+    G03:{name:'Sensitive data protection',check:'Remove or block secrets and restricted data and use approved destinations only.',where:'MetIQ, files, logs and AI traces',failure:'Stop transfer, redact evidence and notify the Data Owner.',owner:'Data Owner'},
+    G04:{name:'Region and project separation',check:'Keep data inside its authorized region and project.',where:'Database, files, context and memory',failure:'Deny access and remove expired permission.',owner:'Platform Owner'},
+    G05:{name:'Source check',check:'Link facts and rules to sources and label unsupported content.',where:'Intake, Discovery, Mapping and Planning',failure:'Record a question or assumption instead of a fact.',owner:'Business Owner'},
+    G06:{name:'Agent access check',check:'Give each agent only the tools and data required for its task.',where:'API, orchestrator and Tool Broker',failure:'Deny the operation and route permission changes to an owner.',owner:'Platform Owner'},
+    G07:{name:'Tool action check',check:'Recheck action, settings and destination on every call and retry.',where:'Tool Broker',failure:'Block the action and record the attempted operation.',owner:'Tool Owner'},
+    G08:{name:'Human approval check',check:'Require an authorized human decision for the current version.',where:'All approval points',failure:'Keep the gate blocked until a valid decision exists.',owner:'Accountable Approver'},
+    G09:{name:'Scope and version check',check:'Prevent stale scope, plans and settings from replacing current work.',where:'Orchestrator, before coding and merge',failure:'Pause affected work and return to the current baseline.',owner:'Business Owner'},
+    G10:{name:'Design check',check:'Check designs and technology choices against approved standards.',where:'Architecture, Schema and Design Review',failure:'Return the design for correction.',owner:'Design Reviewer'},
+    G11:{name:'Output check',check:'Require expected fields, results and files before handoff.',where:'Between agents and stages',failure:'Block the handoff and identify missing output.',owner:'Orchestrator'},
+    G12:{name:'Code and package check',check:'Require code, security, package and image checks without AI waivers.',where:'Code Review, sandbox and merge',failure:'Block candidate progression and preserve findings.',owner:'Technical Approver'},
+    G13:{name:'Protected main branch',check:'Keep changes on a feature branch until checks and human approval pass.',where:'Git and branch rules',failure:'Reject direct or unapproved merge.',owner:'Repository Owner'},
+    G14:{name:'Sandbox separation',check:'Isolate previews, builds, tests and UAT from the platform and each other.',where:'Previews, workers and sandboxes',failure:'Stop the environment and recreate an isolated one.',owner:'Platform Owner'},
+    G15:{name:'Infrastructure access check',check:'Limit agents to templates and checks; administrators apply infrastructure.',where:'DevOps tools and cloud permissions',failure:'Deny apply or destroy operations and notify Infrastructure.',owner:'Infrastructure Administrator'},
+    G16:{name:'Time and cost limits',check:'Bound runtime, retries, model use and resources.',where:'Orchestrator, MetIQ and workers',failure:'Stop repeated execution and escalate to a person.',owner:'Operations Owner'},
+    G17:{name:'Test evidence check',check:'Link results to exact code and image and save evidence before cleanup.',where:'Testing, cleanup, UAT and PR checks',failure:'Block UAT or merge until evidence and cleanup are complete.',owner:'Technical Approver'},
+    G18:{name:'Action history',check:'Record actors, actions, approvals, versions and results immutably.',where:'Throughout the workflow',failure:'Stop the affected action when audit recording fails.',owner:'Operations Owner'},
+    G19:{name:'Improvement approval check',check:'Keep monitoring findings as suggestions until planned and approved.',where:'Monitoring, backlog and Planning',failure:'Prevent suggestion execution or release.',owner:'Business Owner'}
+  };
+  const fields={};
+  function add(group,rows){rows.forEach(([name,description,validation,required='Required'])=>{fields[name]={group,name,description,validation,required};});}
+  const names=group=>Object.keys(fields).filter(k=>fields[k].group===group);
+  add('request',[
+    ['request_id','Unique identifier for the request.','Generated once; unique and immutable.'],
+    ['project_id','Project owning artifacts and decisions.','Must belong to the authenticated regional instance.'],
+    ['requester','Person submitting the request.','Resolve from authenticated sign-in.'],
+    ['business_owner','Accountable owner of the business outcome.','Assigned person with approval authority.'],
+    ['data_owner','Accountable owner of data use.','Named before source approval.'],
+    ['request_type','New application or change to a managed application.','Allowed: new_build or managed_change.'],
+    ['priority','Business priority used to sequence work.','Regional priority list; urgency does not skip gates.'],
+    ['objective','Business problem and intended outcome.','State current problem and desired behavior.'],
+    ['success_metric','Measure used to assess the outcome.','Specify unit, baseline, target, window and owner.'],
+    ['affected_journey','Journey affected by the request.','Reference the current managed version for changes.'],
+    ['channels','Contact channels in scope.','Define consent and contact rules for each channel.'],
+    ['deadline','Requested delivery date.','Validate feasibility against dependencies.','Optional until confirmed']
+  ]);
+  add('identity',[
+    ['region','Region assigned to this deployment.','Derived by the platform; never a client-side regional override.'],
+    ['regional_instance_id','Regional AIAE instance assigned by deployment.','Derived automatically after sign-in; the user does not select it.'],
+    ['user_roles','Actions authorized for the signed-in user.','Resolve approved SSO groups; enforce per request.']
+  ]);
+  add('source',[
+    ['source_artifact_id','Immutable identifier for an uploaded source artifact.','Unique within the project; retain the content hash and source register link.'],
+    ['source_id','Source register identifier.','Unique within the regional source register.'],
+    ['file_name','Uploaded document name.','Allowed type; scan before parsing.'],
+    ['source_type','Document, spreadsheet, API spec or sample.','Use an allowed supported type.'],
+    ['source_owner','Accountable source owner.','Named person or group with authority to approve use.'],
+    ['source_version','Exact source revision used.','Retain immutable revision or content hash.'],
+    ['date','Source effective or last-updated date.','Check freshness and conflicting effective periods.'],
+    ['permission_status','Permission to use this source version.','Pending, approved, rejected or revoked.'],
+    ['classification','Regional data sensitivity classification.','Use the approved classification vocabulary.'],
+    ['retention_rule','Retention, deletion and hold instructions.','Owner-defined period and approved hold exceptions.'],
+    ['requested_use','Requested purpose, fields, agents, consumers and environments.','State the exact processing request before the Data Owner decides.'],
+    ['approved_use','Permitted purpose, fields and consumers.','Must cover the requested processing and environment.']
+  ]);
+  add('context',[
+    ['conversation_id','Conversation used to collect and refine project context.','Unique within the regional project.'],
+    ['message_id','Saved user or AIAE message in the context conversation.','Retain author, timestamp and conversation reference.'],
+    ['context_fact_id','Extracted business or technical fact.','Must link to an approved source or a named user answer.'],
+    ['source_reference','Exact source location supporting an extracted fact.','Include source ID, version and page, sheet or section where available.'],
+    ['gap_id','Missing, unclear or conflicting item identified by AIAE.','Assign an owner and blocking/non-blocking status.'],
+    ['response_id','User answer resolving a context gap.','Link to the question, responder and timestamp.'],
+    ['context_package_id','Stable identifier for the AIAE-created context package.','Unique within the project.'],
+    ['context_package_version','Version of the compiled context package.','Increment when artifacts, answers or confirmed facts change.'],
+    ['context_status','Readiness of the context package.','Draft, needs_input, ready_for_review or confirmed.']
+  ]);
+  add('lead',[
+    ['lead_id','Stable source identifier for a lead.','Non-empty; unique within source; apply approved deduplication.'],
+    ['customer_id','Customer linked to the lead.','Validate relationship; do not invent missing IDs.','Conditional on journey'],
+    ['name','Customer display name.','Use only when required by the approved journey.','Conditional on journey'],
+    ['phone','Contact phone number.','Validate country code; verify contact permission separately.','Conditional on channel'],
+    ['email','Contact email address.','Validate syntax; verify contact permission separately.','Conditional on channel'],
+    ['campaign_source','Originating campaign reference.','Match registered campaign or an agreed unknown value.'],
+    ['source_timestamp','Time the source created the lead or event.','Valid timestamp and timezone; detect late records.'],
+    ['product_interest','Product of expressed interest.','Map to the approved regional product catalog.','Conditional on journey'],
+    ['language','Preferred contact language.','Supported language or approved fallback.','Conditional on journey'],
+    ['advisor_id','Assigned advisor reference.','Validate active advisor and routing eligibility.','Required at assigned handoff']
+  ]);
+  add('consent',[
+    ['consent_active','Active permission for intended contact.','Current evidence required; missing or unknown blocks outreach.'],
+    ['consent_channel','Channel covered by permission.','Must match the proposed contact channel.'],
+    ['consent_timestamp','Time the consent evidence became effective.','Valid timestamp and timezone; compare freshness before every contact.'],
+    ['opt_out','Withdrawal of contact permission.','Current opt-out suppresses contact.'],
+    ['do_not_contact','Customer or lead suppression flag.','True or unresolved flag blocks contact pending the agreed rule.'],
+    ['contact_window','Permitted local contact hours.','Apply customer timezone and regional rule.'],
+    ['followup_count','Follow-ups within the defined journey period.','Non-negative count; enforce approved cap.'],
+    ['last_contact_at','Most recent contact time.','Valid timestamp; apply agreed event ordering.'],
+    ['cooldown_until','Earliest eligible next contact time.','Derive from last contact and approved cooldown.']
+  ]);
+  add('intent',[
+    ['intent_signal','Observed expression of interest.','Use approved taxonomy; distinguish observed from inferred.'],
+    ['intent_evidence','Event or answer supporting intent.','Resolvable permitted source and timestamp.'],
+    ['intent_score_raw','Unmodified source score used as an intent signal.','Preserve source scale and timestamp; do not treat it as a decision without an approved rule.','Conditional on scored source'],
+    ['survey_answer','Customer answer to a survey question.','Validate question version, allowed values and permission.','Conditional on survey journey'],
+    ['qualification_status','Result of the qualification rule.','Allowed transition; record rule version.'],
+    ['handoff_status','Progress of sales referral.','Pending, sent, accepted or rejected with timestamp.'],
+    ['advisor_review_required','Human review needed before handoff.','Apply approved exception and confidence rules.'],
+    ['handoff_reason','Reason for referral.','Explainable from approved rules and evidence.'],
+    ['accepted_by_sales','Sales acknowledgement of a referral.','Authenticated acknowledgement; not an inferred conversion.']
+  ]);
+  add('technical',[
+    ['api_owner','Team responsible for an endpoint.','Named owner and escalation contact.'],
+    ['api_name','Approved service or endpoint.','Allowlisted endpoint and environment.'],
+    ['api_operation_scope','Required API operations and resource scope.','List approved read/write actions, resource paths and least-privilege boundaries.'],
+    ['auth_method','Integration authentication method.','Approved service identity and scoped permissions.'],
+    ['rate_limit','Permitted request rate and burst.','Specify units, throttling and bounded retries.'],
+    ['sandbox_available','Approved test endpoint availability.','Verify connectivity with permitted sample data.'],
+    ['failure_behavior','Response to timeout or partial failure.','Define retries, idempotency and escalation.'],
+    ['secret_owner','Team responsible for secret rotation.','Key Vault references only; no credentials in prompts or files.'],
+    ['environment','Sandbox, UAT or production target.','Authorized regional environment only.'],
+    ['rollback_owner','Person accountable for recovery.','Named owner with access and a verified runbook.'],
+    ['recovery_status','Result of rollback and service restoration.','Record restored version, checks, owner and unresolved impact.'],
+    ['provisioning_request_id','Access or infrastructure request reference.','Link dependency, owner, scope, decision, expiry and connectivity proof.']
+  ]);
+  add('delivery',[
+    ['requirements_version','Business rules and acceptance baseline.','Immutable version with blocking questions resolved.'],
+    ['mapping_version','Source-to-target mapping revision.','Every required target has an approved source or resolved scope gap.'],
+    ['mapping_entry_id','Stable identifier for one source-to-target mapping entry.','Unique within the mapping version.'],
+    ['source_field_reference','Exact source field and source version used by a mapping entry.','Resolve to an approved source dictionary field.'],
+    ['target_field','Application field receiving the mapped value.','Must exist in the proposed application schema.'],
+    ['transformation_rule','Approved conversion, normalization or derivation rule.','Deterministic, testable and traceable to a requirement.'],
+    ['missing_value_rule','Behavior when the source value is absent, invalid or late.','Explicitly block, default, omit or escalate; never invent customer data.'],
+    ['design_version','Prototype, architecture and schema baseline.','References matching requirements and mapping.'],
+    ['plan_version','Ordered tasks and dependencies.','Each task links to approved scope and acceptance tests.'],
+    ['commit_sha','Exact source commit reviewed or tested.','Immutable commit in the managed repository.'],
+    ['image_digest','Immutable packaged application identity.','Match tested, accepted and released artifacts.'],
+    ['test_run_id','Executed test suite identifier.','Link candidate, cases, environment and expected/actual results.'],
+    ['uat_result','Technical and business acceptance results.','Identify candidate, decisions and both approvers.'],
+    ['release_id','Deployment and approval record identifier.','Trace to artifact, region and deployment outcome.'],
+    ['handover_package','Operational package for the application.','Runbook, source/config references, recovery and support ownership.']
+  ]);
+  add('evidence',[
+    ['approval_id','Unique human decision reference.','Immutable decision identifier.'],
+    ['approver_role','Role authorized for the decision.','Check role against gate, project and region.'],
+    ['approver_name','Authenticated decision maker.','Resolve from sign-in; an agent cannot impersonate the approver.'],
+    ['approved_version','Exact request, artifact, package, candidate or agent version reviewed.','Must match current gate input; stale approval cannot unlock work.'],
+    ['decision','Approve, reject, revise or defer.','Explicit authorized decision and reason.'],
+    ['timestamp','Time of decision or evidence.','Server-generated time with timezone.'],
+    ['evidence_link','Reference to retained evidence.','Enforce access and retention; no public customer-data links.'],
+    ['next_review_date','Date the decision, access or approved artifact must be reviewed again.','Required when policy or expiry applies; otherwise record not_applicable with rationale.']
+  ]);
+  add('guardrail',[
+    ['guardrail_policy_id','Identifier for the platform guardrail policy.','Resolve from the verified regional policy registry.'],
+    ['guardrail_policy_version','Exact platform guardrail version applied.','Must be current and immutable for the action.'],
+    ['project_policy_version','Exact project rule version applied in addition to platform controls.','Must be current and cannot weaken the platform policy.'],
+    ['guardrail_result','Outcome of the applicable guardrail checks.','Pass, warning, blocked or not_applicable with evidence.'],
+    ['guardrail_evidence_id','Immutable evidence record for guardrail execution.','Link to action, policy versions and evaluated data.'],
+    ['audit_event_id','Immutable action-history event.','Recording must succeed before the affected action continues.'],
+    ['failure_route','Owner and workflow destination used when a control fails.','Must resolve to a permitted correction, approval or incident route.'],
+    ['policy_owner','Accountable owner of the active platform or project rule.','Verified owner; agents cannot activate policy changes.']
+  ]);
+add('identity',[
+ ['auth_request_id','Reference for the company sign-in attempt.','Generated before identity verification.'],
+ ['user_id','Identity returned by company sign-in.','Verified Entra ID identity.'],
+ ['session_id','Reference to the authenticated server session.','Valid session; expire on sign-out.'],
+ ['access_status','Whether project access is allowed.','Evaluate current membership and role.']
+]);
+add('request',[
+ ['project_name','Display name of the regional delivery project.','Required project label.'],
+ ['repository_id','Approved managed source repository.','Check regional project access.'],
+ ['system_id','Managed application selected for creation or change.','Must belong to this regional instance.'],
+ ['request_status','Current state of the submitted request.','Draft, submitted, paused, blocked or awaiting review.'],
+ ['checkpoint_id','Saved workflow checkpoint for resumable work.','Bound to the project, request and latest completed step.'],
+ ['checkpoint_step_id','Next incomplete workflow step.','Must resolve to a permitted step in the current workflow version.']
+]);
+add('delivery',[
+ ['base_branch','Protected repository branch used as the implementation baseline.','Must match the selected managed release and repository policy.'],
+ ['branch_name','Feature branch for this change.','Owned by the managed project.'],
+ ['generated_artifact_id','Versioned design or delivery artifact reference created by AIAE.','Immutable reference linked to its inputs and generating agent version.'],
+ ['job_id','Saved workflow task reference.','Bound to project and working version.'],
+ ['connection_status','Outcome of the permitted connectivity check.','Pass only with saved evidence.'],
+ ['deployment_status','Recorded result of deployment.','Success requires the agreed health checks.']
+]);
+// Entry: ID, title, actor, source, destination, action, input, output,
+// input field names, output field names, optional approval and revision target.
+const phases=[
+ ['01','Sign in & get access',[
+  ['signin','Sign in','You','User','Entra ID','Start company single sign-on.','Company sign-in request.','Identity verification request.','requester','auth_request_id'],
+  ['sso','Verify identity','System','Entra ID','AIAE API','Validate company identity and required sign-in checks.','Sign-in attempt and identity-provider response.','Verified user identity; failed sign-in stays at the identity provider.','auth_request_id','user_id'],
+  ['session','Load regional context','System','Entra ID + deployment','AIAE API','Automatically resolve the regional AIAE instance and the user’s permitted roles.','Verified identity and trusted deployment configuration.','Regional session; no workspace selection is required.','user_id','session_id user_roles region regional_instance_id'],
+  ['access','Check regional access','System','Regional membership','AIAE API','Check whether the signed-in user can use this regional AIAE instance.','Regional instance, identity and effective roles.','Allow access or route to a regional access request.','regional_instance_id user_id user_roles','access_status'],
+  ['accessrequest','Request regional access','You','AIAE sign-in','Platform Owner','Request access to this regional instance and the required role.','Regional instance, requester and requested role.','Owner-assigned regional access request.','regional_instance_id requester user_roles','provisioning_request_id'],
+  ['grant','Grant regional access','Approval','Platform Owner','Entra ID / Platform DB','Approve the role assignment and verify effective regional membership.','Access request and intended role.','Granted membership, or a declined request.','provisioning_request_id user_roles','access_status approval_id approver_role approver_name approved_version decision timestamp evidence_link next_review_date','Platform Owner approves the requested regional role. Declined requests stay blocked.','accessrequest'],
+  ['dashboard','Open dashboard','You','Platform DB','AIAE interface','View systems, requests, approvals and saved work for the assigned region.','Authorized regional session.','Regional dashboard, available actions and resumable checkpoints.','regional_instance_id access_status','system_id request_status checkpoint_id checkpoint_step_id']
+ ]],
+ ['02','Create or update a system',[
+  ['mode','Choose an action','You','Dashboard','Request setup','Choose a new application, update a managed application or continue saved work.','Regional dashboard and permitted actions.','New-build, managed-change or saved-checkpoint route.','regional_instance_id user_roles checkpoint_id','request_type'],
+  ['new','Create project','You','Request setup','Platform DB','Register a project for the new application.','New-build selection and regional instance.','Project and draft managed-system record.','regional_instance_id request_type','project_id system_id'],
+  ['existing','Select existing system','You','Managed system list','Request setup','Select the application and released version to change.','Authorized managed systems in this regional instance.','Selected system and baseline release.','regional_instance_id system_id','project_id release_id'],
+  ['resume','Resume saved work','You','Saved projects','AIAE workflow','Open the selected project at its next incomplete checkpoint with prior artifacts, decisions and conversation restored.','Authorized saved project and checkpoint.','Resumed workflow at the exact saved step.','project_id checkpoint_id','checkpoint_step_id request_status'],
+  ['restorecheckpoint','Restore saved checkpoint','System','AIAE workflow checkpoint','Saved checkpoint step','Validate project access and workflow version, restore prior state, then redirect to the step named by checkpoint_step_id.','Selected checkpoint and authenticated regional session.','Exact next incomplete step opened with prior work restored; this dynamic destination can be in any later phase.','project_id checkpoint_id checkpoint_step_id regional_instance_id','checkpoint_step_id request_status job_id'],
+  ['settings','Set project details','You','Project settings','Platform DB','Set the project name and permitted regional configuration.','Selected project or application.','Saved project settings; region remains tied to the signed-in instance.','project_id region','project_name'],
+  ['repository','Select repository','You','Approved repository list','Project configuration','Choose the managed repository and protected baseline branch. New repositories follow the approved creation process.','Project and authorized repository access.','Repository and baseline used for design and code generation.','project_id user_roles','repository_id base_branch'],
+  ['brief','Describe the request','You','Request form','Platform DB','Record the required behavior, business outcome and affected journey.','Project and selected creation/change route.','Saved request scope and success measure.','project_id system_id','objective affected_journey channels success_metric'],
+  ['owners','Assign owners','You','Project setup','Platform DB','Name the business and data owners for review and decisions.','Draft project and requested scope.','Accountable business and data owners.','project_id objective','business_owner data_owner'],
+  ['submit','Submit request','You','Request form','AIAE workflow','Submit the request and create its traceable workflow record.','Scope, project, owners and priority.','Request ID and submitted state.','project_id objective business_owner data_owner priority','request_id request_status']
+ ]],
+ ['03','Supply & approve context',[
+  ['contextchat','Start context conversation','You','Submitted request','AIAE conversation','Describe the current process and attach artifacts in the same guided conversation.','Submitted request and regional project.','Saved context conversation ready for artifacts and follow-up answers.','request_id project_id','conversation_id message_id'],
+  ['upload','Upload artifacts in conversation','You','AIAE conversation','Regional Blob storage','Attach BRDs, process notes, spreadsheets, data dictionaries, API specifications and approved sample proposals.','Conversation, files and source-owner information.','Stored source artifacts linked to the conversation and project.','conversation_id message_id file_name source_type source_owner requested_use','source_artifact_id source_id source_version'],
+  ['register','Validate & register artifacts','System','Regional Blob storage','Platform DB source register','Scan supported files and record owner, version, classification and current permission status.','Uploaded artifacts and source metadata.','Validated source inventory awaiting a use decision.','source_artifact_id source_id source_version source_owner requested_use','classification permission_status evidence_link'],
+  ['intakeguardrails','Check intake guardrails','System','Source register + policy registry','Guardrail service','Apply G01-G07 before any agent reads uploaded content: validate inputs, unsafe instructions, sensitive data, regional separation, source lineage, agent access and each tool action.','Registered artifact, project boundary and current policy versions.','Passing evidence or a blocked input returned to the conversation.','source_artifact_id project_id regional_instance_id guardrail_policy_version project_policy_version','guardrail_result guardrail_evidence_id evidence_link audit_event_id failure_route'],
+  ['sourceapproval','Approve artifact use','Approval','Source inventory','Data Owner / Platform DB','Authorize the exact artifacts, purpose, fields, agents, environment and retention before AIAE reads their content.','Validated source versions and explicit requested use.','Approved artifact scope or a revision request.','source_artifact_id source_id classification source_version requested_use','approved_use retention_rule approval_id approver_role approver_name approved_version decision timestamp evidence_link next_review_date','Data Owner approves the exact source version and requested use before retrieval or agent processing.','upload'],
+  ['agentready','Verify agent readiness','System','Agent approval registry','AIAE orchestrator','Verify Agent Governance, Responsible AI and Explainable AI approvals for the agent version, plus the approved MetIQ model route.','Agent version and governance decisions.','Authorized agent execution; missing approvals block the task.','approved_version approval_id','job_id'],
+  ['extract','Read & extract approved content','AIAE','Approved Blob content','Regional search index + project memory','Read only approved source artifact versions, extract relevant facts and preserve exact source references.','Approved artifacts and their permitted use.','Source-linked business, data and technical facts.','source_artifact_id source_id source_version approved_use','context_fact_id source_reference'],
+  ['draftcontext','Create draft context package','AIAE','Request + extracted facts','Platform DB context package','Combine the business objective, current process, users, journeys, rules, data, integrations, constraints and acceptance information.','Submitted request and source-linked facts.','Versioned draft context package.','request_id context_fact_id source_reference','context_package_id context_package_version context_status'],
+  ['contextgaps','Show understanding & gaps','AIAE','Draft context package','AIAE conversation','Present what AIAE understood and ask only for missing, unclear or conflicting information.','Draft package and source-linked conflicts or omissions.','Focused conversational gaps assigned to the relevant user or owner.','conversation_id context_package_version','gap_id message_id context_status'],
+  ['confirm','Answer missing details','You','AIAE conversation','Project context','Answer the focused gaps, correct misunderstandings or attach another artifact in the same conversation.','AIAE gaps and the current package version.','Saved answers and corrections linked to each gap.','conversation_id gap_id context_package_version','response_id message_id'],
+  ['updatecontext','Update context package','AIAE','User answers + approved artifacts','Platform DB context package','Apply confirmed answers, preserve source lineage and create the next package version.','Current package, answers and approved source references.','Updated package marked ready for review or returned with remaining gaps.','context_package_id context_package_version response_id source_reference','context_package_version context_status'],
+  ['reviewcontext','Review context package','You','Context package review','Platform DB project memory','Review AIAE’s compiled context, source links and remaining assumptions before data mapping begins.','Updated context package and its source references.','Confirmed context package used as the delivery baseline.','context_package_id context_package_version context_status','decision context_status']
+ ]],
+ ['04','Map data & agree requirements',[
+  ['connectspec','Identify data sources','You','System / Data Owners','Project integration register','Identify required APIs, operation scopes, database views, owners, limits, failure behavior, secret custody, environments and available sample data.','Confirmed context package and approved sources.','Owned integration specification and access dependencies.','context_package_version source_id','api_name api_owner api_operation_scope auth_method sandbox_available rate_limit failure_behavior secret_owner environment'],
+  ['requirements','Draft scope requirements','AIAE','Confirmed context package + integrations','Platform DB','Assemble journeys, business rules, integration behavior and acceptance criteria before detailed mapping.','Confirmed context package and owned integration specification.','Versioned scope requirements ready for business review.','context_package_version objective affected_journey success_metric api_name failure_behavior','requirements_version'],
+  ['reqapproval','Approve scope requirements','Approval','Scope requirements','Business Owner / Platform DB','Confirm expected business behavior, boundaries and acceptance outcomes before detailed data work.','Versioned scope requirements and agreed outcomes.','Approved scope baseline for mapping.','requirements_version success_metric','approved_version approval_id approver_role approver_name decision timestamp evidence_link next_review_date','Business Owner approves this scope requirements version.','requirements'],
+  ['mapping','Map source fields','AIAE','Approved API / DB dictionaries','Application schema proposal','Map every required lead, consent, intent, qualification and handoff field, including transformations and missing-value behavior.','Approved scope, source field definitions and business rules.','Complete versioned source-to-target field map with one traceable entry per target.','requirements_version lead_id customer_id name phone email campaign_source source_timestamp product_interest language advisor_id consent_active consent_channel consent_timestamp opt_out do_not_contact contact_window followup_count last_contact_at cooldown_until intent_signal intent_evidence intent_score_raw survey_answer qualification_status handoff_status advisor_review_required handoff_reason accepted_by_sales','mapping_entry_id source_field_reference target_field transformation_rule missing_value_rule mapping_version'],
+  ['validatesample','Validate sample data','AIAE','Approved samples + field map','Mapping validation','Check every mapping entry, type, required value, transformation, duplicate, consent timestamp, timing, intent, qualification and handoff rule.','Masked or synthetic samples and complete source-to-target mappings.','Field-level validation results and identified data gaps.','mapping_version mapping_entry_id source_field_reference target_field transformation_rule missing_value_rule lead_id customer_id name phone email campaign_source source_timestamp product_interest language advisor_id consent_active consent_channel consent_timestamp opt_out do_not_contact contact_window followup_count last_contact_at cooldown_until intent_signal intent_evidence intent_score_raw survey_answer qualification_status handoff_status advisor_review_required handoff_reason accepted_by_sales','evidence_link'],
+  ['mapapproval','Approve mapping','Approval','Field map + validation','Data Owner / Platform DB','Confirm the complete source-to-target mapping and permitted transformations.','Mapping revision and field-level validation evidence.','Approved mapping baseline.','mapping_version evidence_link','approved_version approval_id approver_role approver_name decision timestamp evidence_link next_review_date','Data Owner approves the complete mapping; rejected fields return for correction.','mapping'],
+  ['finalrequirements','Reconcile requirements','AIAE','Approved scope + mapping','Platform DB','Update data-dependent rules, assumptions and acceptance criteria using the approved mapping and validation evidence.','Approved scope and approved field mapping.','Final versioned requirements ready for design.','requirements_version mapping_version evidence_link','requirements_version'],
+  ['finalreqapproval','Approve final requirements','Approval','Final requirements baseline','Business Owner / Platform DB','Confirm the feasible business behavior and acceptance results after mapping.','Final requirements and approved mapping.','Approved requirements baseline for design.','requirements_version mapping_version success_metric','approved_version approval_id approver_role approver_name decision timestamp evidence_link next_review_date','Business Owner approves the final requirements version used by design.','finalrequirements']
+ ]],
+ ['05','Design the solution',[
+  ['prototype','Create screen prototype','AIAE','Approved requirements','Isolated preview','Prepare screens, user journeys and error states with sample data.','Approved requirements and user roles.','Versioned screen prototype.','requirements_version user_roles','generated_artifact_id design_version'],
+  ['preview','Review screen prototype','You','Isolated preview','Design feedback','Review the generated screens and submit corrections against the displayed version.','Sample-data prototype and agreed journeys.','Reviewed prototype or a revision for the Prototype Agent.','generated_artifact_id design_version','decision'],
+  ['architecture','Design APIs & services','AIAE','Requirements + integrations','Architecture artifact','Define components, APIs, permitted operations and the connections between systems.','Approved journeys and API specifications.','Architecture and API contracts.','requirements_version api_name api_operation_scope auth_method','generated_artifact_id design_version'],
+  ['architecturereview','Review architecture','You','Architecture artifact','Design review','Review services, API boundaries and integration behavior; record required revisions.','Architecture and API contracts.','Reviewed architecture with resolved blocking comments.','generated_artifact_id design_version api_name','decision'],
+  ['schema','Design application DB','AIAE','Approved field mapping','Schema artifact','Define application tables, relationships and any migrations.','Approved mappings and consent/journey rules.','Versioned schema and migration proposal.','mapping_version lead_id consent_active','generated_artifact_id design_version'],
+  ['schemareview','Review database design','You','Schema artifact','Data / design review','Check fields, relationships, consent storage and migration behavior.','Application schema and approved mapping.','Reviewed schema or a requested correction.','design_version mapping_version','decision'],
+  ['plan','Prepare delivery plan','AIAE','Prototype + architecture + schema','Platform DB','Order build tasks, tests, environment needs and recovery steps.','Design artifacts and source requirements.','Versioned build/test plan with dependencies.','design_version requirements_version','plan_version environment rollback_owner'],
+  ['policyguardrails','Validate policy, scope & design','System','Design package + policy registry','Guardrail service','Apply G08-G11 to the current requirements, mappings, designs, plan, required approvals and complete handoff outputs.','Current design, plan, approval and policy versions.','Current policy/scope evidence or a blocked package returned to its owner.','requirements_version mapping_version design_version plan_version guardrail_policy_version project_policy_version','guardrail_result guardrail_evidence_id evidence_link audit_event_id failure_route'],
+  ['testscenarios','Review test scenarios','You','Test design artifact','Approved plan package','Review expected outcomes for normal, invalid, consent, integration and recovery cases.','Requirements and proposed test cases.','Reviewed acceptance tests linked to the plan.','requirements_version plan_version','generated_artifact_id'],
+  ['designapproval','Approve design & plan','Approval','Design package','Design Reviewers / Platform DB','Review the prototype, architecture, schema and delivery plan together.','Versioned design and plan.','Accepted baseline for provisioning and build.','design_version plan_version','approved_version approval_id approver_role approver_name decision timestamp evidence_link next_review_date','Design Reviewers approve the exact package before coding.','prototype']
+ ]],
+ ['06','Provision access & environments',[
+  ['raiserequest','Raise resource requests','AIAE','Plan dependencies','Regional request process','Request needed API/DB, storage, identity, network, build and sandbox resources with least-privilege operations.','Plan, target environment and required permissions.','Tracked provisioning requests; these can start as soon as a dependency is known.','plan_version environment api_name api_operation_scope auth_method','provisioning_request_id'],
+  ['assign','Assign resource owners','System','Request queue','Resource owners','Assign each access or infrastructure request to its fulfiller.','Provisioning request and required resource.','Owned requests with fulfillment responsibility.','provisioning_request_id api_name','api_owner secret_owner'],
+  ['accessreview','Approve resource access','Approval','Resource request','Data / Security / Platform Owners','Review purpose, API operation scope, permission scope and regional access conditions.','Owned request and requested access scope.','Approved scope or rejected request.','provisioning_request_id api_operation_scope environment requested_use','approved_use approval_id approver_role approver_name approved_version decision timestamp evidence_link next_review_date','Relevant resource, Data, Security and Platform Owners approve the exact request version.','raiserequest'],
+  ['provision','Provision resources','System','Approved request','Regional infrastructure','Infrastructure Administrators create approved resources through MetLife’s change process. AIAE prepares and checks templates; administrators apply infrastructure changes.','Approved resource scope.','Fulfilled access and regional resources.','provisioning_request_id approval_id','environment auth_method sandbox_available'],
+  ['connecttest','Test connectivity','AIAE','Tool Broker','Approved resource endpoints','Verify authentication, network reachability and every approved scoped operation.','Provisioned resource and permitted service identity.','Connection and operation-scope pass/fail evidence.','environment api_name api_operation_scope auth_method','connection_status evidence_link'],
+  ['savedependency','Save readiness evidence','System','Connectivity results','Platform DB','Attach fulfillment and connection results to each dependency.','Connectivity proof and request ID.','Traceable ready or blocked dependency state.','provisioning_request_id connection_status evidence_link','job_id'],
+  ['authorizebuild','Authorize build sandbox','Approval','Dependency readiness','Platform Owner / workflow','Confirm required build dependencies and sandbox authorization.','Approved design and verified build environment.','Build tasks unblocked.','plan_version environment connection_status','approval_id approver_role approver_name approved_version decision timestamp evidence_link next_review_date job_id','Platform Owner authorizes the exact build environment version; missing dependencies remain blocked.','raiserequest']
+ ]],
+ ['07','Build & test the application',[
+  ['branch','Create feature branch','AIAE','Approved plan','Azure Repos / Git','Start a separate feature branch from the selected protected baseline.','Approved plan and current repository state.','Tracked feature branch.','plan_version repository_id base_branch system_id release_id','branch_name'],
+  ['implement','Implement the change','AIAE','Plan + branch','Managed source repository','Coding specialists implement screens, APIs, integrations and tests.','Approved tasks, schema and API contracts.','Committed implementation and configuration.','branch_name plan_version design_version','commit_sha'],
+  ['review','Review code','AIAE','Candidate source','Review results','Check correctness and approved scope; return blocking findings to Coding.','Candidate commit and expected behavior.','Code review outcome and fixes, if required.','commit_sha plan_version','evidence_link'],
+  ['package','Build application image','AIAE','Source + JFrog packages','Azure Pipelines / ACR','Build the candidate using approved packages and record its immutable image.','Reviewed code and build configuration.','Packaged application image and build results.','commit_sha environment','image_digest job_id'],
+  ['tests','Run automated tests','AIAE','ACR + approved samples','Test sandbox / evidence store','Run unit, integration, journey and regression checks. For changes, compare current and proposed versions against the same cases.','Built image and expected results.','Retained test evidence linked to the candidate.','image_digest requirements_version','test_run_id evidence_link']
+ ]],
+ ['08','Validate & accept',[
+  ['security','Check security & packages','AIAE','Source + candidate image','Security scan results','Check code, image, dependencies and configuration before UAT.','Candidate commit/image and regional policies.','Scan evidence with blocking findings resolved before progression.','commit_sha image_digest','evidence_link'],
+  ['evidence','Save test evidence','System','Test and scan results','Regional evidence storage','Retain results, expected/actual outcomes and candidate identities before cleanup.','Completed tests and security scans.','Version-linked evidence pack or a defect requiring a fix.','test_run_id commit_sha image_digest','evidence_link'],
+  ['candidateguardrails','Check candidate guardrails','System','Candidate + evidence + policy registry','Guardrail service','Apply G12-G18 to code, packages, protected branches, sandbox separation, infrastructure limits, time/cost limits, evidence and immutable action history.','Candidate identities, test evidence, environment and current policies.','Passing candidate evidence or a blocked candidate returned to implementation.','commit_sha image_digest test_run_id environment guardrail_policy_version project_policy_version','guardrail_result guardrail_evidence_id evidence_link audit_event_id failure_route'],
+  ['cleanup','Close test sandbox','System','Temporary test environment','Regional sandbox capacity','Remove the temporary test sandbox after evidence is saved, whether tests passed or failed.','Saved evidence and completed test task.','Temporary resources released; accepted candidates may proceed to retained UAT.','environment evidence_link','job_id'],
+  ['uatdeploy','Open UAT environment','AIAE','Accepted test image','Regional UAT sandbox','Deploy the tested image into the retained user acceptance environment.','Passing test/scan evidence and candidate image.','UAT environment running the exact candidate.','image_digest test_run_id','environment deployment_status'],
+  ['uat','Run user acceptance','You','UAT scenarios + sandbox','UAT evidence store','Exercise agreed user journeys and record actual results and defects.','Working UAT candidate and acceptance criteria.','Scenario results and defect evidence.','environment requirements_version image_digest','uat_result evidence_link'],
+  ['techsignoff','Technical sign-off','Approval','Readiness + test evidence','Technical Approver','Confirm technical readiness, recovery and support arrangements.','Candidate-linked testing and operational checks.','Technical acceptance decision.','image_digest test_run_id uat_result','approved_version approval_id approver_role approver_name decision timestamp evidence_link next_review_date','Technical Approver signs off on this candidate; failures return to implementation.','implement'],
+  ['businesssignoff','Business sign-off','Approval','UAT results','Business Approver','Confirm that the tested journeys meet agreed business outcomes.','UAT results and acceptance criteria.','Business acceptance of the exact candidate.','image_digest uat_result requirements_version','approved_version approval_id approver_role approver_name decision timestamp evidence_link next_review_date','Business Approver accepts this candidate; defects require correction and affected retesting.','implement']
+ ]],
+ ['09','Approve & release',[
+  ['pr','Prepare pull request','AIAE','Accepted feature branch','Azure Repos / Git PR','Package the diff with requirements, tests and UAT evidence.','Accepted code and candidate evidence.','Review-ready pull request.','branch_name commit_sha test_run_id uat_result','generated_artifact_id'],
+  ['prapproval','Approve & merge PR','Approval','Pull request','PR Reviewer / repository','Review and merge the accepted change under branch policy.','Diff and current candidate evidence.','Authorized merge with verified artifact provenance.','commit_sha generated_artifact_id','approval_id approver_role approver_name approved_version decision timestamp evidence_link next_review_date commit_sha','PR Reviewer approves the exact pull request version. Changed artifacts require affected tests and UAT again.','implement'],
+  ['releaseapproval','Approve release','Approval','Accepted candidate + runbook','Deployment Owner','Confirm exact image, environment, release window and recovery owner.','Merged/verified candidate and acceptance decisions.','Version-specific deployment authorization.','image_digest environment rollback_owner','release_id approval_id approver_role approver_name approved_version decision timestamp evidence_link next_review_date','Deployment Owner approves this exact release; a deferred or rejected release is not deployed.','pr'],
+  ['releaseguardrails','Authorize guarded release','System','Release authorization + policy registry','Authorized deployment gate','Re-run current-version approval, scope, output, code/package, evidence and audit checks immediately before deployment.','Approved release, immutable candidate and active policies.','Deploy authorization only when every required control passes.','release_id image_digest guardrail_policy_version project_policy_version','guardrail_policy_version project_policy_version guardrail_result evidence_link audit_event_id'],
+  ['releasecorrection','Resolve release guardrail block','You','Blocked release gate','Accountable control owner','Review the failed control, preserve evidence and send the affected artifact, approval or policy to its accountable owner.','Blocked guardrail result and failure route.','Tracked correction returned to release approval; deployment remains blocked.','guardrail_result evidence_link audit_event_id failure_route','job_id'],
+  ['deploy','Deploy application','System','ACR + authorized pipeline','Regional application runtime','Deploy the approved image and approved configuration.','Release authorization and immutable image.','Application deployment record.','release_id image_digest environment','deployment_status'],
+  ['smoke','Verify live application','System','Application health endpoints','Release record','Run the agreed health checks and confirm the deployed version.','Deployment result and smoke-test expectations.','Healthy release or a recovery trigger with evidence.','release_id deployment_status','evidence_link deployment_status'],
+  ['rollback','Execute rollback','System','Approved recovery runbook','Authorized deployment pipeline','Stop progression and restore the last approved working image and configuration under the rollback owner.','Failed live checks, release identity and approved runbook.','Recorded restoration attempt and restored candidate identity.','release_id image_digest deployment_status rollback_owner','recovery_status deployment_status evidence_link'],
+  ['verifyrecovery','Verify recovery','System','Restored application','Release record','Run health and critical-journey checks against the restored version, then record any unresolved impact.','Rollback result and recovery expectations.','Verified working version or an escalated recovery incident.','release_id recovery_status deployment_status','recovery_status evidence_link deployment_status']
+ ]],
+ ['10','Handover & finish',[
+  ['handover','Prepare handover','AIAE','Release + repository','Operations package','Assemble source/configuration references, runbook, recovery and support ownership.','Released version and operational artifacts.','Versioned handover package.','release_id rollback_owner','handover_package'],
+  ['accept','Accept handover','Approval','Handover package','Operations Owner','Confirm support ownership, required access and the recovery procedure.','Runbook, known limitations and operational access.','Accepted handover and named support team.','handover_package release_id','approval_id approver_role approver_name approved_version decision timestamp evidence_link next_review_date','Operations Owner accepts the exact handover package version.','handover'],
+  ['monitoringhandoff','Register monitoring guardrails','System','Accepted operations package','Regional monitoring service','Transfer active policy versions, release identity, permitted signals, guardrail results, evidence and improvement-approval rules to operations.','Accepted handover and current guarded release.','Monitoring-ready record; G19 keeps future findings as suggestions until approved.','handover_package release_id guardrail_policy_version project_policy_version','guardrail_policy_version project_policy_version guardrail_result evidence_link audit_event_id'],
+  ['complete','Open delivered system','You','Release record','Regional application','Open the authorized application and its delivery record.','Accepted handover and verified released version.','Usable application with linked source, tests and approval records.','release_id handover_package approval_id','system_id deployment_status'],
+  ['signout','Sign out','You','Active session','Entra ID / AIAE interface','End the session and clear local session state. Sign-out is also available earlier; saved work remains in the regional platform.','Active authenticated session.','Signed-out user; the delivered application remains independently available.','session_id','access_status']
+ ]]
+];
+
+const guardrailAssignments={
+ signin:['G04'],sso:['G04','G18'],session:['G04','G18'],access:['G04','G08'],
+ upload:['G01','G03','G04'],register:['G01','G03','G04'],intakeguardrails:['G01','G02','G03','G04','G05','G06','G07'],
+ sourceapproval:['G08'],agentready:['G06','G08','G09'],extract:['G02','G03','G04','G05','G06','G07'],draftcontext:['G03','G04','G05','G11'],
+ requirements:['G05','G09','G11'],mapping:['G03','G04','G05','G11'],validatesample:['G01','G03','G11'],
+ prototype:['G10','G14'],architecture:['G10'],schema:['G10'],plan:['G09','G11','G16'],policyguardrails:['G08','G09','G10','G11','G18'],designapproval:['G08','G09','G10'],
+ raiserequest:['G06','G15'],accessreview:['G06','G08','G15'],provision:['G15','G18'],connecttest:['G07','G16','G18'],authorizebuild:['G08','G14','G15'],
+ branch:['G09','G13'],implement:['G06','G07','G09','G13','G16'],review:['G09','G12'],package:['G12','G14','G16'],tests:['G12','G14','G16','G17'],
+ security:['G12'],evidence:['G11','G17','G18'],candidateguardrails:['G12','G13','G14','G15','G16','G17','G18'],cleanup:['G14','G17','G18'],uatdeploy:['G12','G14','G17'],uat:['G08','G14','G17'],
+ techsignoff:['G08','G09','G17'],businesssignoff:['G08','G09','G17'],pr:['G11','G12','G13','G17'],prapproval:['G08','G09','G12','G13','G17'],releaseapproval:['G08','G09','G17'],
+ releaseguardrails:['G08','G09','G11','G12','G13','G17','G18'],releasecorrection:['G18'],deploy:['G07','G09','G12','G18'],smoke:['G11','G17','G18'],rollback:['G07','G18'],verifyrecovery:['G11','G17','G18'],
+ handover:['G11','G17','G18'],accept:['G08','G18'],monitoringhandoff:['G03','G04','G09','G11','G18','G19'],complete:['G04','G18']
+};
+
+const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const agentNames={agentready:'Orchestrator',extract:'Intake & Understanding Agent',draftcontext:'Discovery Agent',contextgaps:'Discovery Agent',updatecontext:'Discovery Agent',requirements:'Discovery Agent',finalrequirements:'Discovery Agent',mapping:'Data Mapping & Feasibility Agent',validatesample:'Data Mapping & Feasibility Agent',prototype:'HTML Prototype Agent',architecture:'Architecture Agent',schema:'Database / Schema Design Agent',plan:'Planning Agent',raiserequest:'Planning / DevOps Agent',connecttest:'Tool Broker',branch:'Coding Agent / Tool Broker',implement:'Coding Agent + Frontend, Backend/API, Data/Integration, AI/LLM and DevOps specialists',review:'Code Review Agent',package:'DevOps Agent / Azure Pipelines',tests:'Testing & Evidence Agent',security:'Security / dependency review agents',evidence:'Testing & Evidence Agent',cleanup:'Sandbox Environment Agent',uatdeploy:'Sandbox Environment Agent',pr:'Coding / Documentation Agent',handover:'Documentation Agent'};
+agentNames.provision='Infrastructure Administrators';
+agentNames.deploy='Authorized deployment pipeline';
+agentNames.smoke='Deployment Owner / health checks';
+agentNames.rollback='Authorized deployment pipeline';
+agentNames.verifyrecovery='Deployment Owner / health checks';
+const steps=phases.flatMap(([number,title,items])=>items.map(row=>{
+ const [id,label,actor,from,to,action,input,output,inputKeys,outputKeys,approval,revision]=row;
+ const guardrailIds=guardrailAssignments[id]||[];
+ return {id,title:label,actor,from,to,action,input,output,inputFields:inputKeys.split(' ').filter(Boolean),outputFields:outputKeys.split(' ').filter(Boolean),approval,revision,guardrailIds,phase:title,phaseNumber:number,processor:agentNames[id]||(actor==='You'?'User in AIAE interface':actor==='Approval'?to.split(' / ')[0]:'Regional platform service')};
+}));
+const byId=new Map(steps.map((step,index)=>[step.id,{...step,index}]));
+const pageUrl=new URL(location.href);
+const checkpointParam=pageUrl.searchParams.get('checkpoint_step_id');
+const initialStepId=pageUrl.searchParams.get('step');
+const initialPhaseNumber=pageUrl.searchParams.get('phase');
+const runtimeValues={checkpoint_step_id:checkpointParam&&byId.has(checkpointParam)?checkpointParam:null};
+const routes=new Map();
+steps.forEach((step,index)=>routes.set(step.id,index<steps.length-1?[{to:steps[index+1].id,label:''}]:[]));
+routes.set('access',[{to:'dashboard',label:'Allowed'},{to:'accessrequest',label:'Access needed'}]);
+routes.set('mode',[{to:'new',label:'New'},{to:'existing',label:'Update'},{to:'resume',label:'Resume saved'}]);
+routes.set('new',[{to:'settings',label:''}]);
+routes.set('existing',[{to:'settings',label:''}]);
+routes.set('resume',[{to:'restorecheckpoint',label:'Open saved checkpoint'}]);
+routes.set('restorecheckpoint',[{toField:'checkpoint_step_id',label:'Open exact saved step'}]);
+routes.set('contextgaps',[{to:'confirm',label:'Gaps found'},{to:'reviewcontext',label:'No blocking gaps'}]);
+routes.set('updatecontext',[{to:'contextgaps',label:'Gaps remain'},{to:'reviewcontext',label:'Ready for review'}]);
+routes.set('intakeguardrails',[{to:'sourceapproval',label:'Pass'},{to:'upload',label:'Blocked'}]);
+routes.set('policyguardrails',[{to:'testscenarios',label:'Pass'},{to:'requirements',label:'Blocked'}]);
+routes.set('candidateguardrails',[{to:'cleanup',label:'Pass'},{to:'implement',label:'Blocked'}]);
+routes.set('cleanup',[{to:'uatdeploy',label:'Checks passed'}]);
+routes.set('releaseguardrails',[{to:'deploy',label:'Pass'},{to:'releasecorrection',label:'Blocked'}]);
+routes.set('releasecorrection',[{to:'releaseapproval',label:'Correct and reapprove'}]);
+routes.set('smoke',[{to:'handover',label:'Healthy'},{to:'rollback',label:'Checks failed'}]);
+routes.set('rollback',[{to:'verifyrecovery',label:''}]);
+routes.set('verifyrecovery',[{to:'handover',label:'Recovered'}]);
+// Revision routes remain in the step detail to avoid crossing the main user journey.
+const revisions={
+ preview:['prototype','Request screen changes'],architecturereview:['architecture','Request architecture changes'],schemareview:['schema','Request schema changes'],
+ testscenarios:['plan','Revise plan or test cases'],connecttest:['provision','Connection failed: correct setup'],
+ confirm:['upload','Add another artifact in the conversation'],reviewcontext:['contextgaps','Request context corrections'],
+ review:['implement','Blocking findings: fix code'],package:['implement','Build failed: fix implementation'],
+ tests:['implement','Tests failed: fix and rerun'],security:['implement','Scan failed: fix and recheck'],
+ evidence:['implement','Evidence contains failures: fix candidate'],cleanup:['implement','Checks failed: fix and rerun'],uat:['implement','UAT defects: fix and retest'],
+ verifyrecovery:['rollback','Recovery check failed: escalate and continue the runbook']
+};
+const flow=document.getElementById('flow');
+document.getElementById('flow-count').textContent=steps.length+' steps · Sign-in → delivery → sign-out';
+const phaseLinks=document.getElementById('phase-links');
+phaseLinks.innerHTML=phases.map(([number,title])=>'<button type="button" class="phase-link" data-phase-link="'+number+'" aria-current="false">'+number+' '+esc(title)+'</button>').join('');
+phases.forEach(([number,title,items])=>{
+ const phase=document.createElement('section');phase.className='phase';phase.setAttribute('aria-labelledby','phase-'+number);
+ phase.dataset.phase=number;
+ phase.innerHTML='<div class="phase-heading-row"><h2 class="phase-heading" id="phase-'+number+'"><strong><span>'+number+'</span> '+esc(title)+'</strong></h2><button type="button" class="phase-toggle" data-phase-toggle="'+number+'" aria-expanded="true" aria-controls="phase-nodes-'+number+'" aria-label="Collapse '+esc(title)+'" title="Collapse phase">−</button></div><ol class="phase-nodes" id="phase-nodes-'+number+'">'+items.map(([id])=>{
+  const step=byId.get(id),color=step.actor==='AIAE'?'#257855':step.actor==='Approval'?'#a2701c':'#0075aa';
+  return '<li><button type="button" class="step-button" id="step-'+id+'" data-step="'+step.index+'" data-node="'+id+'" aria-haspopup="dialog" aria-controls="step-modal" aria-expanded="false" style="--accent:'+color+'"><span class="step-top"><span class="step-number">'+String(step.index+1).padStart(2,'0')+'</span><span class="step-type">'+esc(step.actor)+'</span></span><span class="step-title">'+esc(step.title)+'</span></button></li>';
+ }).join('')+'</ol>';flow.append(phase);
+});
+const svg=flow.querySelector('svg'),edgeLines=document.getElementById('edge-lines');
+function layoutGraph(){
+ let rowOffset=0;
+ const columns=innerWidth<=500?2:innerWidth<=760?3:innerWidth<=1050?4:6;
+ for(const phase of flow.querySelectorAll('.phase')){
+  if(phase.hidden||phase.querySelector('.phase-nodes').hidden)continue;
+  const items=[...phase.querySelectorAll('li')];
+  items.forEach((li,index)=>{const row=Math.floor(index/columns),position=index%columns;li.style.gridRow=String(row+1);li.style.gridColumn=String((rowOffset+row)%2===0?position+1:columns-position);});
+  rowOffset+=Math.ceil(items.length/columns);
+ }
+ const root=flow.getBoundingClientRect();
+ svg.setAttribute('width',String(root.width));svg.setAttribute('height',String(root.height));svg.setAttribute('viewBox','0 0 '+root.width+' '+root.height);
+ const boxes=new Map(steps.flatMap(step=>{const element=document.getElementById('step-'+step.id);if(!element.getClientRects().length)return [];const r=element.getBoundingClientRect();return [[step.id,{left:r.left-root.left,right:r.right-root.left,top:r.top-root.top,bottom:r.bottom-root.top,cx:r.left-root.left+r.width/2,cy:r.top-root.top+r.height/2}]];}));
+ const drawn=[],arcLanes=new Map();
+ for(const [from,links]of routes){
+  for(const link of links){
+   if(!link.to)continue;
+   const a=boxes.get(from),b=boxes.get(link.to);if(!a||!b)continue;
+   const adjacent=byId.get(link.to).index-byId.get(from).index===1;
+   let d,labelX,labelY;
+   if(Math.abs(a.top-b.top)<2){
+    const forward=b.cx>a.cx;
+    if(adjacent){
+     const start=forward?a.right:a.left,end=forward?b.left:b.right;
+     d='M '+start+' '+a.cy+' H '+end;labelX=(start+end)/2;labelY=a.cy-7;
+    }else{
+     const laneIndex=arcLanes.get(a.top)||0;arcLanes.set(a.top,laneIndex+1);
+     const above=from==='mode',y=above?a.top-14:a.bottom+14+laneIndex*8;
+     d='M '+a.cx+' '+(above?a.top:a.bottom)+' V '+y+' H '+b.cx+' V '+(above?b.top:b.bottom);
+     labelX=(a.cx+b.cx)/2;labelY=y-5;
+    }
+   }else if(adjacent){
+    const y=(a.bottom+b.top)/2;
+    d='M '+a.cx+' '+a.bottom+' V '+y+' H '+b.cx+' V '+b.top;
+    labelX=(a.cx+b.cx)/2;labelY=y-5;
+   }else{
+    const lane=root.width-5;
+    d='M '+a.cx+' '+a.bottom+' V '+(a.bottom+16)+' H '+lane+' V '+(b.top-14)+' H '+b.cx+' V '+b.top;
+    labelX=lane-5;labelY=a.bottom+12;
+   }
+   const label=link.label&&(!(adjacent&&Math.abs(a.top-b.top)<2)||link.label.length<=4)?'<text x="'+labelX+'" y="'+labelY+'" text-anchor="'+(!adjacent&&a.top!==b.top?'end':'middle')+'">'+esc(link.label)+'</text>':'';
+   drawn.push('<path data-from="'+from+'" data-to="'+link.to+'" class="'+(adjacent?'':'branch')+'" d="'+d+'" marker-end="url(#arrow)"><title>'+esc(byId.get(from).title+' → '+byId.get(link.to).title+(link.label?' ('+link.label+')':''))+'</title></path>'+label);
+  }
+ }
+ edgeLines.innerHTML=drawn.join('');
+}
+let resizeFrame;
+const scheduleLayout=()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(layoutGraph);};
+new ResizeObserver(scheduleLayout).observe(flow);
+window.addEventListener('resize',scheduleLayout);
+layoutGraph();
+let viewMode='all',focusedPhase='01';
+function setActivePhase(number){
+ focusedPhase=number;
+ phaseLinks.querySelectorAll('[data-phase-link]').forEach(link=>link.setAttribute('aria-current',String(link.dataset.phaseLink===number)));
+ phaseLinks.querySelector('[data-phase-link="'+number+'"]')?.scrollIntoView({block:'nearest',inline:'center'});
+}
+function setViewMode(mode,phaseNumber=focusedPhase,syncUrl=true){
+ viewMode=mode==='focus'?'focus':'all';
+ focusedPhase=phases.some(([number])=>number===phaseNumber)?phaseNumber:'01';
+ flow.querySelectorAll('.phase').forEach(phase=>{phase.hidden=viewMode==='focus'&&phase.dataset.phase!==focusedPhase;});
+ if(viewMode==='focus'){
+  const activePhase=flow.querySelector('[data-phase="'+focusedPhase+'"]'),list=activePhase.querySelector('.phase-nodes'),toggle=activePhase.querySelector('.phase-toggle');
+  list.hidden=false;toggle.setAttribute('aria-expanded','true');toggle.textContent='−';toggle.title='Collapse phase';
+ }
+ document.querySelectorAll('[data-view-mode]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.viewMode===viewMode)));
+ setActivePhase(focusedPhase);
+ if(syncUrl){
+  const url=new URL(location.href);
+  if(viewMode==='focus'){url.searchParams.set('view','focus');url.searchParams.set('phase',focusedPhase);}else{url.searchParams.delete('view');url.searchParams.delete('phase');}
+  history.replaceState(null,'',url);
+ }
+ scheduleLayout();
+}
+function setStepInUrl(id){const url=new URL(location.href);url.searchParams.set('step',id);url.searchParams.set('phase',byId.get(id).phaseNumber);history.replaceState(null,'',url);}
+function clearStepInUrl(){const url=new URL(location.href);url.searchParams.delete('step');history.replaceState(null,'',url);}
+flow.addEventListener('click',event=>{
+ const toggle=event.target.closest('[data-phase-toggle]');
+ if(!toggle)return;
+ const list=document.getElementById(toggle.getAttribute('aria-controls'));
+ list.hidden=!list.hidden;
+ toggle.setAttribute('aria-expanded',String(!list.hidden));
+ toggle.textContent=list.hidden?'+':'−';
+ toggle.title=list.hidden?'Expand phase':'Collapse phase';
+ toggle.setAttribute('aria-label',(list.hidden?'Expand ':'Collapse ')+document.getElementById('phase-'+toggle.dataset.phaseToggle).textContent.trim());
+ scheduleLayout();
+});
+phaseLinks.addEventListener('click',event=>{
+ const link=event.target.closest('[data-phase-link]');
+ if(!link)return;
+ const phase=flow.querySelector('[data-phase="'+link.dataset.phaseLink+'"]'),list=phase.querySelector('.phase-nodes'),toggle=phase.querySelector('.phase-toggle');
+ if(viewMode==='focus'){setViewMode('focus',link.dataset.phaseLink);phase.scrollIntoView({behavior:'auto',block:'start'});return;}
+ if(list.hidden){list.hidden=false;toggle.setAttribute('aria-expanded','true');toggle.textContent='−';toggle.title='Collapse phase';toggle.setAttribute('aria-label','Collapse '+phase.querySelector('.phase-heading').textContent.trim());scheduleLayout();}
+ setActivePhase(link.dataset.phaseLink);
+ phase.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+});
+document.querySelector('.view-mode').addEventListener('click',event=>{const button=event.target.closest('[data-view-mode]');if(button)setViewMode(button.dataset.viewMode,focusedPhase);});
+const phaseObserver=new IntersectionObserver(entries=>{
+ if(viewMode==='focus')return;
+ const visible=entries.filter(entry=>entry.isIntersecting).sort((a,b)=>b.intersectionRatio-a.intersectionRatio)[0];
+ if(!visible)return;
+ setActivePhase(visible.target.dataset.phase);
+},{rootMargin:'-48px 0px -55% 0px',threshold:[0,.25,.5]});
+flow.querySelectorAll('.phase').forEach(phase=>phaseObserver.observe(phase));
+const modal=document.getElementById('step-modal'),body=document.getElementById('modal-body');
+const previous=document.getElementById('previous-step'),next=document.getElementById('next-step');
+let active=0,opener=null,trail=[];
+function fieldRow(name,direction,step){
+ const field=fields[name];
+ if(!field)throw new Error('Missing field definition: '+name);
+ const from=direction==='Input'?step.from:step.processor,to=direction==='Input'?step.processor:step.to;
+ return '<tr><td><code>'+esc(name)+'</code><span class="direction">'+direction+'</span></td><td>'+esc(field.description)+'</td><td class="field-route"><span>'+esc(from)+'</span><span>→ '+esc(to)+'</span></td></tr>';
+}
+function guardrailSection(step){
+ if(!step.guardrailIds.length)return '';
+ return '<h3>Guardrails</h3><p class="field-note">Blueprint controls enforced at this step. A failed required control stops the affected action.</p><ul class="guardrail-list">'+step.guardrailIds.map(id=>{
+  const guardrail=guardrailCatalog[id];
+  return '<li><strong>'+esc(id+' · '+guardrail.name)+'</strong>'+esc(guardrail.check)+'<span class="guardrail-meta">'+esc(guardrail.where+' · Owner: '+guardrail.owner+' · Failure: '+guardrail.failure)+'</span></li>';
+ }).join('')+'</ul>';
+}
+const routeTarget=link=>link.to||(link.toField?runtimeValues[link.toField]:null);
+function routeButton(link){
+ const target=routeTarget(link),targetStep=target?byId.get(target):null;
+ const text=(link.label?link.label+': ':'Next: ')+(targetStep?targetStep.title:link.toField);
+ const attribute=link.toField?'data-go-field="'+link.toField+'"':'data-go="'+link.to+'"';
+ return '<button type="button" '+attribute+(targetStep?'':' disabled')+'>'+esc(text)+' →</button>';
+}
+function openStep(index,initial=false){
+ active=index;const step=steps[index],links=routes.get(step.id);
+ if(viewMode==='focus'&&focusedPhase!==step.phaseNumber)setViewMode('focus',step.phaseNumber);
+ if(initial)trail=[];
+ document.querySelectorAll('[data-step]').forEach(button=>button.setAttribute('aria-expanded',String(Number(button.dataset.step)===active)));
+ document.getElementById('modal-kicker').textContent='STEP '+String(index+1).padStart(2,'0')+' · '+step.phase.toUpperCase();
+ document.getElementById('modal-title').textContent=step.title;
+ document.getElementById('modal-description').textContent=step.action;
+ document.getElementById('modal-counter').textContent=(index+1)+' / '+steps.length;
+ document.getElementById('footer-context').textContent=step.actor==='AIAE'?'AIAE agent task':step.actor==='Approval'?'Human decision':step.actor==='You'?'User action':'System action';
+ previous.disabled=!trail.length&&index===0;
+ const nextTarget=links.length===1?routeTarget(links[0]):null;
+ next.disabled=!nextTarget;
+ next.title=nextTarget?'Next: '+byId.get(nextTarget).title:links.length>1?'Choose the next route below':links[0]?.toField?'System opens the step stored in '+links[0].toField:'End of flow';
+ const revision=step.revision?[step.revision,'Needs revision: '+byId.get(step.revision).title]:revisions[step.id];
+ body.innerHTML='<div class="route"><span>'+esc(step.actor)+'</span><span aria-hidden="true">·</span><strong>'+esc(step.processor)+'</strong></div>'+
+ '<div class="io"><section><h3>Input</h3><p>'+esc(step.input)+'</p></section><section><h3>Output</h3><p>'+esc(step.output)+'</p></section></div>'+
+ '<h3>Data fields</h3><p class="field-note">Proposed names; regional mapping confirms the exact schema.</p>'+
+ '<table class="field-table"><thead><tr><th scope="col">Field</th><th scope="col">Description</th><th scope="col">Data movement</th></tr></thead><tbody>'+
+ step.inputFields.map(name=>fieldRow(name,'Input',step)).join('')+step.outputFields.map(name=>fieldRow(name,'Output',step)).join('')+'</tbody></table>'+
+ guardrailSection(step)+
+ (step.approval?'<div class="gate-note"><strong>Approval</strong>'+esc(step.approval)+'</div>':'')+
+ '<div class="next-routes" aria-label="Next actions">'+links.map(routeButton).join('')+
+ (revision?'<button type="button" data-go="'+revision[0]+'">'+esc(revision[1])+' →</button>':'')+'</div>';
+ body.scrollTop=0;
+ setStepInUrl(step.id);
+ if(!modal.open){document.body.classList.add('modal-open');modal.showModal();}
+}
+function navigate(id){trail.push(active);openStep(byId.get(id).index);}
+flow.addEventListener('click',event=>{const button=event.target.closest('[data-step]');if(!button)return;opener=button;openStep(Number(button.dataset.step),true);});
+body.addEventListener('click',event=>{const button=event.target.closest('[data-go],[data-go-field]');if(!button)return;const target=button.dataset.go||runtimeValues[button.dataset.goField];if(target){navigate(target);body.focus();}});
+document.querySelector('[data-close]').addEventListener('click',()=>modal.close());
+previous.addEventListener('click',()=>{if(trail.length)openStep(trail.pop());else if(active>0)openStep(active-1);if(previous.disabled)body.focus();});
+next.addEventListener('click',()=>{const links=routes.get(steps[active].id),target=links.length===1?routeTarget(links[0]):null;if(target){navigate(target);if(next.disabled)body.focus();}});
+// Native dialog supplies Escape dismissal and background inertness; wrap Tab at either end.
+modal.addEventListener('keydown',event=>{
+ if(event.key!=='Tab')return;
+ const controls=[...modal.querySelectorAll('button,[href],[tabindex]')].filter(el=>el.tabIndex>=0&&!el.disabled&&el.getClientRects().length);
+ const first=controls[0],last=controls[controls.length-1];
+ if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+ else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+});
+modal.addEventListener('close',()=>{document.body.classList.remove('modal-open');document.querySelectorAll('[data-step]').forEach(b=>b.setAttribute('aria-expanded','false'));clearStepInUrl();opener?.focus({preventScroll:true});});
+let backdropStart=false;
+const outside=event=>{const r=modal.getBoundingClientRect();return event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom;};
+modal.addEventListener('pointerdown',event=>{backdropStart=event.target===modal&&outside(event);});
+modal.addEventListener('click',event=>{if(backdropStart&&event.target===modal&&outside(event))modal.close();backdropStart=false;});
+const linkedStep=initialStepId&&byId.get(initialStepId);
+const linkedPhase=phases.some(([number])=>number===initialPhaseNumber)?initialPhaseNumber:linkedStep?.phaseNumber||'01';
+setViewMode(pageUrl.searchParams.get('view')==='focus'?'focus':'all',linkedPhase,false);
+if(linkedStep){opener=document.getElementById('step-'+linkedStep.id);openStep(linkedStep.index,true);}
+else if(initialPhaseNumber&&viewMode==='all')requestAnimationFrame(()=>flow.querySelector('[data-phase="'+linkedPhase+'"]').scrollIntoView({block:'start'}));
+})();
+</script>
+</body>
+</html>
