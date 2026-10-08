@@ -98,6 +98,7 @@ test('guardrails, partitions, DDL, and performance contracts are explicit', () =
   for (const tableName of ['observations', 'audits']) {
     const table = model.tables.find(item => item.name === tableName);
     assert.match(table.partition, /monthly/i);
+    assert(table.partitionKey, `${tableName} declares its parent partition key`);
   }
   assert(model.latencyTargets.length >= 6);
   assert(model.latencyTargets.every(item => /target/i.test(item.qualifier)));
@@ -115,6 +116,18 @@ test('guardrails, partitions, DDL, and performance contracts are explicit', () =
   ]) assert.match(ddl, pattern);
   assert.match(html, /initial engineering targets/i);
   assert.match(html, /not (?:an )?externally committed service level/i);
+  assert.match(html, /PARTITION BY RANGE \(\$\{table\.partitionKey\}\)/);
+});
+
+test('PostgreSQL 16 defaults and platform policy scope are executable', () => {
+  const { html, model } = loadArtifact();
+  assert(html.includes("'gen_random_uuid()'"));
+  assert.equal(html.includes('uuid_generate_v7()'), false);
+  const policies = model.tables.find(table => table.name === 'policies');
+  const projectId = policies.fields.find(field => field.name === 'project_id');
+  assert.equal(policies.scope, 'regional');
+  assert.equal(projectId.nullable, true);
+  assert.match(policies.rls, /platform administrator|active project membership/i);
 });
 
 test('page exposes compact interactions and safe deep links', () => {
