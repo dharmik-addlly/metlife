@@ -70,7 +70,7 @@ test('routes access, eligibility, telemetry, incidents and improvements explicit
   assert.match(html, /routes\.set\('checkaccess',[^;]*monitoringhome[^;]*requestaccess/);
   assert.match(html, /routes\.set\('checkrelease',[^;]*loadcontext[^;]*deliveryreadiness/);
   assert.match(html, /routes\.set\('connectiondecision',[^;]*resumeconnection[^;]*requestconnection/);
-  assert.match(html, /routes\.set\('telemetrydecision',[^;]*baselinewindow[^;]*repairtelemetry/);
+  assert.match(html, /routes\.set\('telemetrydecision',[^;]*approvetelemetry[^;]*repairtelemetry/);
   assert.match(html, /routes\.set\('confidencegate',[^;]*approvebaseline[^;]*extendbaseline/);
   assert.match(html, /routes\.set\('classify',[^;]*recordnormal[^;]*createwatch[^;]*createincident[^;]*createinconclusive/);
   assert.match(html, /routes\.set\('proposaldecision',[^;]*createchange[^;]*deferproposal[^;]*declineproposal/);
@@ -86,6 +86,15 @@ test('preserves evidence and returns resolved work to observation', () => {
   assert.match(html, /routes\.set\('updatebaseline',[^;]*savereport/);
   assert.match(html, /routes\.set\('savereport',[^;]*schedulechecks/);
   assert.match(html, /monitoring remains active after the user session ends/i);
+});
+
+test('governs policy changes through separate proposal, test, approval and activation', () => {
+  for (const id of ['proposepolicychange', 'testpolicychange', 'approvepolicychange', 'activatepolicychange']) {
+    assert(rowById.has(id), `Missing controlled policy step ${id}`);
+  }
+  assert.equal(rowById.get('approvepolicychange')[2], 'Approval');
+  assert.match(html, /routes\.set\('activatepolicychange',[^;]*schedulechecks/);
+  assert.match(html, /Project rules cannot weaken platform rules/);
 });
 
 test('keeps the compact graph and accessible modal interaction model', () => {
