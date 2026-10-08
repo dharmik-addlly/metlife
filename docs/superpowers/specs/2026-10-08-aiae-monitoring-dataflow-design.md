@@ -17,7 +17,7 @@ This work also strengthens the existing delivery flow so that the same guardrail
 
 ## Chosen Approach
 
-Use the interaction and visual architecture already established by the delivery dataflow: a single connected graph, phase navigation, All and Focus views, collapsible phases, shareable step links, and one reusable details dialog.
+Use `01_aiae_delivery_dataflow.html` as the direct visual and interaction reference for `02_aiae_monitoring_dataflow.html`: the same compact connected graph, phase navigation, All and Focus views, collapsible phases, shareable step links, and one reusable details dialog. The monitoring file remains independently usable and contains its own monitoring-specific data model and routes.
 
 This is preferred to separate technical and business diagrams because a single lifecycle makes ownership and handoffs visible without duplicating sign-in, access, approval, change, release, and measurement steps. Technical incident handling and business improvement remain explicit branches inside the same graph.
 
@@ -68,20 +68,9 @@ Business monitoring evaluates lead capture, consent eligibility, engagement, qua
 
 ### 07. Enforce Guardrails
 
-Evaluate every monitored run against approved controls:
+Evaluate every monitored run against the blueprint's G01-G19 controls and application-specific consent, contact, data-retention, and escalation rules. Monitoring must make the active policy version, enforcement point, result, and evidence visible. A guardrail pass returns to observation. A warning creates a watch finding. A breach stops the affected automation when policy requires, records evidence, notifies the accountable owner, and routes to incident handling.
 
-- regional data isolation and approved source boundaries;
-- purpose and field-level data minimization;
-- consent, opt-out, contact-window, and channel eligibility;
-- PII masking and evidence redaction;
-- agent tool and action allowlists;
-- human approval requirements for consequential actions;
-- rate, volume, retry, and duplicate limits;
-- model and agent version restrictions;
-- confidence and escalation thresholds;
-- retention, deletion, and audit requirements.
-
-A guardrail pass returns to observation. A warning creates a watch finding. A breach stops the affected automation when policy requires, records evidence, notifies the accountable owner, and routes to incident handling. Monitoring agents can explain and recommend, but cannot restart services, increase capacity, modify rules, or deploy repairs.
+Monitoring agents can read approved signals, explain evidence and uncertainty, suggest a reproduction test, and propose an improvement. They cannot restart services, change capacity, grant access, modify policy or business rules, combine regional data, apply repairs, merge code, or release changes.
 
 ### 08. Handle Incidents
 
@@ -190,13 +179,56 @@ Every human approval records `approval_id`, `approver_role`, `approver_name`, `a
 
 The existing delivery flow must be extended without changing its overall interaction model.
 
-1. Define guardrail requirements while confirming scope and requirements.
-2. Record guardrail policies for regional isolation, data minimization, consent, channel eligibility, contact windows, PII handling, tool permissions, human approvals, rate limits, retries, confidence, escalation, retention, and audit.
-3. Require accountable owner approval of the exact guardrail policy version.
-4. Include guardrails in design, threat and privacy review, implementation, automated tests, evaluation, UAT, release approval, smoke checks, and rollback validation.
-5. Block release when any required guardrail is missing, unapproved, untested, or failing.
-6. Include the approved guardrail version and enforcement results in the release manifest and monitoring handoff.
-7. Route production guardrail warnings and breaches into the monitoring lifecycle.
+1. Define project guardrail requirements while confirming scope and requirements.
+2. Apply all blueprint guardrails G01-G19. Project rules may add restrictions but cannot weaken platform rules.
+3. Record application rules for consent, opt-out, channel eligibility, contact windows, data minimization, retention, confidence, and business escalation.
+4. Require accountable owner approval of the exact platform-policy and project-policy versions.
+5. Include guardrails in intake, context creation, design, threat and privacy review, implementation, automated tests, evaluation, UAT, release approval, smoke checks, rollback validation, and monitoring handoff.
+6. Block affected work when a required guardrail is missing, conflicting, unapproved, untested, stale, or failing.
+7. Include approved policy versions and enforcement results in test evidence, the release manifest, action history, and monitoring handoff.
+8. Route production guardrail warnings and breaches into the monitoring lifecycle.
+
+## Blueprint Guardrail Contract
+
+Both HTML files must represent the following controls from Appendix B of the blueprint. Each control appears either as a visible graph checkpoint or in the relevant step modal with its enforcement location and failure route.
+
+### Inputs, Data, and Access
+
+- **G01 Input check:** validate file type, size, readability, and required information at the API and intake boundary.
+- **G02 Unsafe instruction check:** treat documents and tool responses as untrusted information, detect attempts to override instructions, and apply the check during intake, saved-context use, and tool replies.
+- **G03 Sensitive data protection:** remove or block secrets and restricted data in MetIQ, uploaded files, logs, and AI traces; send data only to approved destinations.
+- **G04 Region and project separation:** keep data inside its approved region and project, and remove access when permission ends.
+- **G05 Source check:** link facts and rules to approved sources and mark unsupported details as questions or assumptions.
+- **G06 Agent access check:** give every agent only the tools and data required for its current task; supporting agents cannot extend permission.
+- **G07 Tool action check:** revalidate the action, settings, and destination on every tool call and retry.
+
+### Approvals, Scope, and Code
+
+- **G08 Human approval check:** wait for the required authorized human decision on the current version at every approval point.
+- **G09 Scope and version check:** verify plan and setting versions, pause affected work when scope changes, and prevent older work from replacing newer results.
+- **G10 Design check:** verify architecture, schema, and technology choices against approved standards.
+- **G11 Output check:** require all expected fields, results, and files before handoff between agents or stages.
+- **G12 Code and package check:** require code, security, dependency, package, and image checks; AI review cannot waive checks or weaken tests.
+- **G13 Protected main branch:** keep work on a feature branch and require passing checks plus human approval before merge.
+
+### Execution, Evidence, and Monitoring
+
+- **G14 Sandbox separation:** isolate previews, builds, tests, and UAT from the platform and from one another.
+- **G15 Infrastructure access check:** allow agents to prepare and validate Terraform templates only; separate permission is needed to read cloud details, and authorized administrators apply or destroy infrastructure.
+- **G16 Time and cost limits:** cap runtime, retries, model use, and resources; repeated failures escalate to a person.
+- **G17 Test evidence check:** link evidence to the exact code and image, save it before cleanup, and block UAT when evidence is missing or cleanup fails.
+- **G18 Action history:** immutably record actors, actions, decisions, approvals, versions, and results; stop an affected action when audit recording fails.
+- **G19 Improvement approval check:** keep monitoring findings as suggestions until the change is planned and approved.
+
+### Policy Decisions and Rule Changes
+
+- Scanners and validation tools check content and code; review agents assess quality. Neither grants access.
+- Identity and approval records are the source of truth, never AI output.
+- A Policy Owner proposes and tests a policy change, a separate reviewer approves it, and the Operations Owner activates it.
+- Project policies cannot weaken platform policies.
+- Missing or conflicting rules stop affected work.
+- Every action records the policy version used.
+- Evidence capture and cleanup still run after failed, cancelled, or timed-out tests; unresolved failures route to the Operations Owner.
 
 ## Visual Design
 
