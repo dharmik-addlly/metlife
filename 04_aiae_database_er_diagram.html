@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AIAE Platform ER Diagram</title>
+  <style>
+    :root {
+      --ink: #182126;
+      --muted: #637078;
+      --line: #d7dde0;
+      --paper: #fff;
+      --soft: #f4f7f6;
+      --header: #183642;
+      --green: #087f5b;
+      --green-soft: #e9f7f1;
+      --blue: #176b87;
+      --coral: #b24b3f;
+      --amber: #8a6516;
+      --focus: #ffbf47;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font: 13px/1.4 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0; }
+    button, a { font: inherit; letter-spacing: 0; }
+    button { cursor: pointer; }
+    button:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    .topbar { color: #fff; background: var(--header); border-bottom: 4px solid #55b999; }
+    .topbar-inner { width: min(1240px, calc(100% - 32px)); margin: auto; padding: 17px 0 15px; display: flex; justify-content: space-between; align-items: end; gap: 20px; }
+    .eyebrow { margin: 0 0 3px; color: #a3ddcd; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(22px, 3vw, 34px); line-height: 1.08; letter-spacing: 0; }
+    .subtitle { max-width: 620px; margin: 6px 0 0; color: #dce8eb; }
+    .legend { display: flex; gap: 12px; align-items: center; color: #dae7ea; font-size: 11px; }
+    .legend span::before { content: ''; width: 17px; height: 3px; display: inline-block; margin-right: 5px; vertical-align: middle; background: #8eb9c5; }
+    .legend .version::before { background: #55b999; }
+    .legend .evidence::before { background: #ef9c75; }
+    main { width: min(1240px, calc(100% - 32px)); margin: auto; padding: 14px 0 54px; }
+    .controls { position: sticky; top: 0; z-index: 8; display: flex; gap: 12px; align-items: center; padding: 10px 0; background: rgba(255,255,255,.97); border-bottom: 1px solid var(--line); }
+    .segmented { display: inline-grid; grid-template-columns: 1fr 1fr; border: 1px solid #9facb2; border-radius: 5px; overflow: hidden; }
+    .segmented button { min-width: 70px; height: 32px; border: 0; border-right: 1px solid #9facb2; color: #34434a; background: #fff; }
+    .segmented button:last-child { border-right: 0; }
+    .segmented button[aria-pressed="true"] { color: #fff; background: var(--green); }
+    #er-domain-links { min-width: 0; display: flex; gap: 5px; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
+    .domain-link { flex: 0 0 auto; min-height: 30px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 4px; color: #34434a; background: white; }
+    .domain-link[aria-current="true"] { color: #fff; border-color: var(--blue); background: var(--blue); }
+    .boundary-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 11px 0 14px; }
+    .boundary { min-height: 45px; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px dashed #8d9aa0; border-radius: 5px; background: var(--soft); }
+    .boundary b { color: var(--coral); }
+    .boundary span { color: var(--muted); font-size: 11px; }
+    #graph-canvas { position: relative; min-height: 300px; }
+    #relationship-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; overflow: visible; pointer-events: none; }
+    .rel { fill: none; stroke: #a4b3b9; stroke-width: 1.25; opacity: .48; }
+    .rel.version { stroke: var(--green); stroke-width: 1.65; }
+    .rel.evidence { stroke: #d4734c; stroke-width: 1.6; stroke-dasharray: 4 3; }
+    .rel.ownership { stroke: var(--blue); }
+    .domain-section { position: relative; z-index: 1; margin-bottom: 13px; scroll-margin-top: 65px; }
+    .domain-head { width: 100%; min-height: 38px; display: flex; align-items: center; gap: 8px; padding: 5px 2px; border: 0; border-bottom: 2px solid var(--line); color: var(--ink); text-align: left; background: rgba(255,255,255,.94); }
+    .domain-head strong { font-size: 15px; }
+    .domain-head span { color: var(--muted); font-size: 11px; }
+    .domain-head i { margin-left: auto; color: var(--blue); font-style: normal; }
+    .entity-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 8px 0 3px; }
+    .entity { min-width: 0; min-height: 94px; padding: 9px; border: 1px solid #bec8cc; border-top: 3px solid var(--green); border-radius: 5px; color: var(--ink); text-align: left; background: #fff; box-shadow: 0 1px 2px rgba(24,33,38,.06); }
+    .entity:hover { border-color: var(--green); background: var(--green-soft); }
+    .entity-name { display: block; margin-bottom: 5px; color: #075f46; font-weight: 800; overflow-wrap: anywhere; }
+    .entity-key { display: block; padding: 2px 0; color: #425159; font: 10px/1.25 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+    .entity-key.pk { color: var(--coral); }
+    .domain-section.collapsed .entity-grid { display: none; }
+    .domain-section.collapsed { margin-bottom: 5px; }
+    dialog { width: min(760px, calc(100% - 26px)); max-height: 88vh; padding: 0; border: 0; border-radius: 7px; color: var(--ink); box-shadow: 0 18px 50px rgba(23,32,42,.25); }
+    dialog::backdrop { background: rgba(12,26,31,.72); }
+    .modal-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; color: #fff; background: var(--header); }
+    .modal-head h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+    .modal-close { width: 34px; height: 34px; border: 1px solid rgba(255,255,255,.45); border-radius: 4px; color: #fff; background: transparent; font-size: 22px; line-height: 1; }
+    .modal-body { max-height: calc(88vh - 60px); overflow: auto; padding: 16px; }
+    .entity-facts { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 1px; margin: 13px 0; border: 1px solid var(--line); background: var(--line); }
+    .entity-facts div { min-width: 0; padding: 9px; background: var(--soft); }
+    .entity-facts b { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; }
+    .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .modal-grid h3 { margin: 0 0 6px; color: var(--green); font-size: 13px; }
+    .modal-grid ul { margin: 0; padding-left: 18px; }
+    .modal-grid li { margin: 5px 0; overflow-wrap: anywhere; }
+    .schema-link { display: inline-block; margin-top: 16px; color: var(--blue); font-weight: 700; }
+    [hidden] { display: none !important; }
+    @media (max-width: 1060px) { .entity-grid { grid-template-columns: repeat(4, minmax(0,1fr)); } }
+    @media (max-width: 760px) {
+      .topbar-inner { align-items: start; }
+      .legend { display: none; }
+      .controls { align-items: start; flex-direction: column; }
+      #er-domain-links { width: 100%; }
+      .boundary-row { grid-template-columns: 1fr; }
+      .entity-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+    }
+    @media (max-width: 520px) {
+      main, .topbar-inner { width: calc(100% - 20px); }
+      .subtitle { font-size: 12px; }
+      .entity-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+      .entity { min-height: 89px; padding: 8px; }
+      .entity-facts, .modal-grid { grid-template-columns: 1fr; }
+      dialog { width: calc(100% - 12px); max-height: 96vh; }
+      .modal-body { max-height: calc(96vh - 60px); padding: 12px; }
+    }
+    @media (max-width: 340px) { .entity-grid { grid-template-columns: 1fr; } }
+    @media print {
+      .topbar { color: #000; background: #fff; border-color: #000; }
+      .eyebrow, .subtitle { color: #333; }
+      .controls, dialog, #relationship-layer { display: none !important; }
+      main, .topbar-inner { width: 100%; }
+      .domain-section[hidden], .domain-section.collapsed .entity-grid { display: block !important; }
+      .entity-grid { display: grid !important; grid-template-columns: repeat(4, 1fr); }
+      .domain-section, .entity { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <p class="eyebrow">AIAE regional platform architecture</p>
+        <h1>Entity relationship map</h1>
+        <p class="subtitle">One connected control plane from identity and project context through approval, delivery, monitoring, improvement, and audit.</p>
+      </div>
+      <div class="legend" aria-label="Relationship legend"><span>reference</span><span class="version">version</span><span class="evidence">evidence</span></div>
+    </div>
+  </header>
+
+  <main>
+    <div class="controls">
+      <div class="segmented" aria-label="Diagram view">
+        <button id="view-all" type="button" aria-pressed="true">All</button>
+        <button id="view-focus" type="button" aria-pressed="false">Focus</button>
+      </div>
+      <nav id="er-domain-links" aria-label="ER domains"></nav>
+    </div>
+
+    <div class="boundary-row">
+      <div class="boundary" data-external-boundary="application-data"><b>Application customer data (external)</b><span>Read only through approved monitoring contracts; never copied into AIAE tables.</span></div>
+      <div class="boundary" data-external-boundary="blob-storage"><b>Regional Blob Storage</b><span><code>file_versions</code> stores opaque object location, version, checksum, scan, and retention metadata.</span></div>
+    </div>
+
+    <div id="graph-canvas">
+      <svg id="relationship-layer" aria-hidden="true"></svg>
+      <div id="domain-bands"></div>
+    </div>
+  </main>
+
+  <dialog id="entity-modal" aria-labelledby="entity-title">
+    <div class="modal-head"><h2 id="entity-title"></h2><button class="modal-close" type="button" aria-label="Close entity details">&times;</button></div>
+    <div class="modal-body" id="entity-body"></div>
+  </dialog>
+
+  <script>
+    const erModel = {
+      domains: [
+        { id: 'access', name: 'Access', color: '#087f5b' },
+        { id: 'projects', name: 'Projects', color: '#176b87' },
+        { id: 'memory', name: 'Memory', color: '#8a6516' },
+        { id: 'files', name: 'Files', color: '#b24b3f' },
+        { id: 'requirements', name: 'Requirements', color: '#546e3d' },
+        { id: 'design', name: 'Design', color: '#4f638c' },
+        { id: 'agents', name: 'Agents', color: '#7b5b83' },
+        { id: 'approvals', name: 'Approvals', color: '#ad5a31' },
+        { id: 'delivery', name: 'Delivery', color: '#167d83' },
+        { id: 'monitoring', name: 'Monitoring', color: '#496b32' },
+        { id: 'operations', name: 'Operations', color: '#725d48' }
+      ],
+      entities: [
+        { id: 'regions', domain: 'access', purpose: 'Approved deployment and residency regions.', keys: ['id PK'], root: true },
+        { id: 'users', domain: 'access', purpose: 'Regional human identities.', keys: ['id PK', 'region_id FK'] },
+        { id: 'passwords', domain: 'access', purpose: 'Development and break-glass local credential hashes.', keys: ['id PK', 'user_id FK', 'region_id FK'] },
+        { id: 'sso_links', domain: 'access', purpose: 'Microsoft Entra tenant and immutable subject links.', keys: ['id PK', 'user_id FK', 'region_id FK'] },
+        { id: 'sessions', domain: 'access', purpose: 'Revocable hashed sessions.', keys: ['id PK', 'user_id FK', 'region_id FK'] },
+        { id: 'project_members', domain: 'access', purpose: 'Active project roles used by RLS.', keys: ['id PK', 'project_id FK', 'user_id FK'] },
+        { id: 'projects', domain: 'projects', purpose: 'Stable regional project boundary.', keys: ['id PK', 'region_id FK', 'owner_user_id FK'] },
+        { id: 'project_versions', domain: 'projects', purpose: 'Immutable project scope snapshots.', keys: ['id PK', 'project_id FK', 'source_version_id FK'] },
+        { id: 'project_state', domain: 'projects', purpose: 'Fast rebuildable project overview.', keys: ['id PK', 'project_id FK', 'active_release_id FK'] },
+        { id: 'conversations', domain: 'memory', purpose: 'Project conversation threads.', keys: ['id PK', 'project_id FK', 'created_by FK'] },
+        { id: 'messages', domain: 'memory', purpose: 'Immutable human and agent messages.', keys: ['id PK', 'conversation_id FK', 'source_version_id FK'] },
+        { id: 'checkpoints', domain: 'memory', purpose: 'Resumable orchestration progress.', keys: ['id PK', 'project_version_id FK', 'state_file_version_id FK'] },
+        { id: 'files', domain: 'files', purpose: 'Stable logical artifact identity.', keys: ['id PK', 'project_id FK', 'current_version_id FK'] },
+        { id: 'file_versions', domain: 'files', purpose: 'Immutable regional Blob object metadata.', keys: ['id PK', 'file_id FK', 'source_version_id FK'] },
+        { id: 'file_links', domain: 'files', purpose: 'Typed evidence links to governed records.', keys: ['id PK', 'file_version_id FK', 'project_id FK'] },
+        { id: 'holds', domain: 'files', purpose: 'Legal and regulatory deletion holds.', keys: ['id PK', 'file_version_id FK', 'project_id FK'] },
+        { id: 'contexts', domain: 'files', purpose: 'Approved versioned context packages.', keys: ['id PK', 'project_version_id FK', 'approval_id FK'] },
+        { id: 'context_items', domain: 'files', purpose: 'Context facts, assumptions, questions, and citations.', keys: ['id PK', 'context_id FK', 'file_version_id FK'] },
+        { id: 'requirements', domain: 'requirements', purpose: 'Stable governed requirements.', keys: ['id PK', 'project_id FK', 'current_version_id FK'] },
+        { id: 'requirement_versions', domain: 'requirements', purpose: 'Immutable requirement and acceptance text.', keys: ['id PK', 'requirement_id FK', 'project_version_id FK'] },
+        { id: 'mappings', domain: 'requirements', purpose: 'Versioned source-to-contract mapping sets.', keys: ['id PK', 'project_version_id FK', 'project_id FK'] },
+        { id: 'mapping_fields', domain: 'requirements', purpose: 'Field transformations, validation, and purpose.', keys: ['id PK', 'mapping_id FK', 'project_id FK'] },
+        { id: 'designs', domain: 'design', purpose: 'Versioned architecture and design artifacts.', keys: ['id PK', 'project_version_id FK', 'file_version_id FK'] },
+        { id: 'plans', domain: 'design', purpose: 'Versioned implementation and change plans.', keys: ['id PK', 'base_version_id FK', 'approval_id FK'] },
+        { id: 'tasks', domain: 'design', purpose: 'Bounded executable plan steps.', keys: ['id PK', 'plan_id FK', 'agent_version_id FK'] },
+        { id: 'task_links', domain: 'design', purpose: 'Task dependencies and invalidation links.', keys: ['id PK', 'task_id FK', 'depends_on_task_id FK'] },
+        { id: 'agents', domain: 'agents', purpose: 'Stable governed agent identity.', keys: ['id PK', 'project_id FK', 'current_version_id FK'] },
+        { id: 'agent_versions', domain: 'agents', purpose: 'Immutable agent configuration and limits.', keys: ['id PK', 'agent_id FK', 'approval_id FK'] },
+        { id: 'policies', domain: 'agents', purpose: 'Immutable platform and project policy versions.', keys: ['id PK', 'project_id FK', 'parent_policy_id FK'] },
+        { id: 'guardrails', domain: 'agents', purpose: 'Canonical G01-G19 control catalogue.', keys: ['id PK', 'code UQ'], root: true },
+        { id: 'guardrail_checks', domain: 'agents', purpose: 'Immutable guardrail execution evidence.', keys: ['id PK', 'guardrail_id FK', 'policy_id FK'] },
+        { id: 'approvals', domain: 'approvals', purpose: 'Version-bound approval requests.', keys: ['id PK', 'policy_id FK', 'requested_by FK'] },
+        { id: 'decisions', domain: 'approvals', purpose: 'Immutable authenticated human decisions.', keys: ['id PK', 'approval_id FK', 'reviewer_user_id FK'] },
+        { id: 'repositories', domain: 'delivery', purpose: 'Credential-free repository connection metadata.', keys: ['id PK', 'project_id FK'] },
+        { id: 'changes', domain: 'delivery', purpose: 'Managed change and commit lineage.', keys: ['id PK', 'repository_id FK', 'project_version_id FK'] },
+        { id: 'builds', domain: 'delivery', purpose: 'Build, image digest, and scan evidence.', keys: ['id PK', 'change_id FK', 'evidence_file_version_id FK'] },
+        { id: 'test_runs', domain: 'delivery', purpose: 'Test execution against exact build images.', keys: ['id PK', 'build_id FK', 'evidence_file_version_id FK'] },
+        { id: 'test_results', domain: 'delivery', purpose: 'Scenario results linked to requirements.', keys: ['id PK', 'test_run_id FK', 'requirement_version_id FK'] },
+        { id: 'uat_runs', domain: 'delivery', purpose: 'Business validation of release candidates.', keys: ['id PK', 'build_id FK', 'project_version_id FK'] },
+        { id: 'feedback', domain: 'delivery', purpose: 'Version-bound review and UAT feedback.', keys: ['id PK', 'uat_run_id FK', 'affected_version_id FK'] },
+        { id: 'handovers', domain: 'delivery', purpose: 'Operational handover and acceptance package.', keys: ['id PK', 'receiving_owner_id FK', 'runbook_file_version_id FK'] },
+        { id: 'releases', domain: 'delivery', purpose: 'Immutable approved release and rollback lineage.', keys: ['id PK', 'project_version_id FK', 'approval_id FK'] },
+        { id: 'deployments', domain: 'delivery', purpose: 'Regional deployment and rollback attempts.', keys: ['id PK', 'release_id FK', 'evidence_file_version_id FK'] },
+        { id: 'monitor_connections', domain: 'monitoring', purpose: 'Approved read-only application connections.', keys: ['id PK', 'release_id FK', 'owner_user_id FK'] },
+        { id: 'monitor_contracts', domain: 'monitoring', purpose: 'Versioned monitoring agreement.', keys: ['id PK', 'connection_id FK', 'approval_id FK'] },
+        { id: 'signals', domain: 'monitoring', purpose: 'Approved read-only source metadata.', keys: ['id PK', 'contract_id FK', 'source_owner_id FK'] },
+        { id: 'signal_fields', domain: 'monitoring', purpose: 'Permitted monitoring field allowlist.', keys: ['id PK', 'signal_id FK', 'approval_id FK'] },
+        { id: 'metrics', domain: 'monitoring', purpose: 'Versioned measure definitions and thresholds.', keys: ['id PK', 'contract_id FK', 'owner_user_id FK'] },
+        { id: 'observations', domain: 'monitoring', purpose: 'Partitioned permitted aggregate metric values.', keys: ['id PK', 'metric_id FK', 'release_id FK'] },
+        { id: 'findings', domain: 'monitoring', purpose: 'Evidence-backed variance interpretation.', keys: ['id PK', 'observation_id FK', 'requirement_version_id FK'] },
+        { id: 'incidents', domain: 'monitoring', purpose: 'Incident, containment, and recovery record.', keys: ['id PK', 'release_id FK', 'evidence_file_version_id FK'] },
+        { id: 'improvements', domain: 'monitoring', purpose: 'Governed evidence-backed improvement proposal.', keys: ['id PK', 'finding_id FK', 'change_id FK'] },
+        { id: 'jobs', domain: 'operations', purpose: 'Idempotent asynchronous operations.', keys: ['id PK', 'project_id FK', 'payload_file_version_id FK'] },
+        { id: 'job_attempts', domain: 'operations', purpose: 'Immutable bounded worker attempts.', keys: ['id PK', 'job_id FK', 'evidence_file_version_id FK'] },
+        { id: 'outbox', domain: 'operations', purpose: 'Transactional external delivery queue.', keys: ['id PK', 'project_id FK'] },
+        { id: 'notifications', domain: 'operations', purpose: 'Minimized notification delivery status.', keys: ['id PK', 'recipient_user_id FK', 'approval_id FK'] },
+        { id: 'audits', domain: 'operations', purpose: 'Append-only partitioned governed action history.', keys: ['id PK', 'project_id FK', 'policy_id FK'] }
+      ],
+      relationships: [
+        { from: 'users', to: 'regions', fromField: 'region_id', toField: 'id', cardinality: 'many-to-one', label: 'regional identity' },
+        { from: 'passwords', to: 'users', fromField: 'user_id', toField: 'id', cardinality: 'one-to-one', label: 'local credential' },
+        { from: 'sso_links', to: 'users', fromField: 'user_id', toField: 'id', cardinality: 'many-to-one', label: 'federated identity' },
+        { from: 'sessions', to: 'users', fromField: 'user_id', toField: 'id', cardinality: 'many-to-one', label: 'authenticated session' },
+        { from: 'project_members', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'project_members', to: 'users', fromField: 'user_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'projects', to: 'regions', fromField: 'region_id', toField: 'id', cardinality: 'many-to-one', label: 'regional ownership' },
+        { from: 'project_versions', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'version' },
+        { from: 'project_versions', to: 'project_versions', fromField: 'source_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'version' },
+        { from: 'project_state', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'one-to-one', label: 'current state' },
+        { from: 'project_state', to: 'releases', fromField: 'active_release_id', toField: 'id', cardinality: 'many-to-one optional', label: 'live release' },
+        { from: 'conversations', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'messages', to: 'conversations', fromField: 'conversation_id', toField: 'id', cardinality: 'many-to-one', label: 'thread message' },
+        { from: 'messages', to: 'project_versions', fromField: 'source_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'version' },
+        { from: 'checkpoints', to: 'project_versions', fromField: 'project_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version' },
+        { from: 'checkpoints', to: 'file_versions', fromField: 'state_file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'files', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'file_versions', to: 'files', fromField: 'file_id', toField: 'id', cardinality: 'many-to-one', label: 'version' },
+        { from: 'file_versions', to: 'file_versions', fromField: 'source_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'derived version' },
+        { from: 'file_links', to: 'file_versions', fromField: 'file_version_id', toField: 'id', cardinality: 'many-to-one', label: 'evidence' },
+        { from: 'holds', to: 'file_versions', fromField: 'file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'retention hold' },
+        { from: 'contexts', to: 'project_versions', fromField: 'project_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version' },
+        { from: 'contexts', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one optional', label: 'approval' },
+        { from: 'context_items', to: 'contexts', fromField: 'context_id', toField: 'id', cardinality: 'many-to-one', label: 'context item' },
+        { from: 'context_items', to: 'file_versions', fromField: 'file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'requirements', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'requirement_versions', to: 'requirements', fromField: 'requirement_id', toField: 'id', cardinality: 'many-to-one', label: 'version' },
+        { from: 'requirement_versions', to: 'project_versions', fromField: 'project_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version anchor' },
+        { from: 'mappings', to: 'project_versions', fromField: 'project_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version anchor' },
+        { from: 'mapping_fields', to: 'mappings', fromField: 'mapping_id', toField: 'id', cardinality: 'many-to-one', label: 'mapping field' },
+        { from: 'designs', to: 'project_versions', fromField: 'project_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version anchor' },
+        { from: 'designs', to: 'file_versions', fromField: 'file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'plans', to: 'project_versions', fromField: 'base_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version anchor' },
+        { from: 'plans', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one optional', label: 'approval' },
+        { from: 'tasks', to: 'plans', fromField: 'plan_id', toField: 'id', cardinality: 'many-to-one', label: 'plan task' },
+        { from: 'tasks', to: 'agent_versions', fromField: 'agent_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'executor version' },
+        { from: 'task_links', to: 'tasks', fromField: 'task_id', toField: 'id', cardinality: 'many-to-one', label: 'dependency' },
+        { from: 'task_links', to: 'tasks', fromField: 'depends_on_task_id', toField: 'id', cardinality: 'many-to-one', label: 'dependency' },
+        { from: 'agents', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'agent_versions', to: 'agents', fromField: 'agent_id', toField: 'id', cardinality: 'many-to-one', label: 'version' },
+        { from: 'agent_versions', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one optional', label: 'approval' },
+        { from: 'policies', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'policies', to: 'policies', fromField: 'parent_policy_id', toField: 'id', cardinality: 'many-to-one optional', label: 'policy inheritance' },
+        { from: 'guardrail_checks', to: 'guardrails', fromField: 'guardrail_id', toField: 'id', cardinality: 'many-to-one', label: 'control result' },
+        { from: 'guardrail_checks', to: 'policies', fromField: 'policy_id', toField: 'id', cardinality: 'many-to-one', label: 'policy version' },
+        { from: 'guardrail_checks', to: 'file_versions', fromField: 'evidence_file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'approvals', to: 'policies', fromField: 'policy_id', toField: 'id', cardinality: 'many-to-one', label: 'governed by' },
+        { from: 'approvals', to: 'users', fromField: 'requested_by', toField: 'id', cardinality: 'many-to-one', label: 'requested by' },
+        { from: 'decisions', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one', label: 'human decision' },
+        { from: 'decisions', to: 'users', fromField: 'reviewer_user_id', toField: 'id', cardinality: 'many-to-one', label: 'reviewer' },
+        { from: 'repositories', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'changes', to: 'repositories', fromField: 'repository_id', toField: 'id', cardinality: 'many-to-one', label: 'repository change' },
+        { from: 'changes', to: 'project_versions', fromField: 'project_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version anchor' },
+        { from: 'builds', to: 'changes', fromField: 'change_id', toField: 'id', cardinality: 'many-to-one', label: 'build lineage' },
+        { from: 'builds', to: 'file_versions', fromField: 'evidence_file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'test_runs', to: 'builds', fromField: 'build_id', toField: 'id', cardinality: 'many-to-one', label: 'tested build' },
+        { from: 'test_runs', to: 'file_versions', fromField: 'evidence_file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'test_results', to: 'test_runs', fromField: 'test_run_id', toField: 'id', cardinality: 'many-to-one', label: 'test scenario' },
+        { from: 'test_results', to: 'requirement_versions', fromField: 'requirement_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'acceptance evidence' },
+        { from: 'uat_runs', to: 'builds', fromField: 'build_id', toField: 'id', cardinality: 'many-to-one', label: 'validated build' },
+        { from: 'uat_runs', to: 'project_versions', fromField: 'project_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version anchor' },
+        { from: 'feedback', to: 'uat_runs', fromField: 'uat_run_id', toField: 'id', cardinality: 'many-to-one optional', label: 'review feedback' },
+        { from: 'feedback', to: 'project_versions', fromField: 'affected_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version anchor' },
+        { from: 'handovers', to: 'users', fromField: 'receiving_owner_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'handovers', to: 'file_versions', fromField: 'evidence_file_version_id', toField: 'id', cardinality: 'many-to-one', label: 'evidence' },
+        { from: 'releases', to: 'project_versions', fromField: 'project_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version anchor' },
+        { from: 'releases', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one', label: 'release approval' },
+        { from: 'releases', to: 'releases', fromField: 'rollback_release_id', toField: 'id', cardinality: 'many-to-one optional', label: 'release lineage' },
+        { from: 'deployments', to: 'releases', fromField: 'release_id', toField: 'id', cardinality: 'many-to-one', label: 'deployed release' },
+        { from: 'deployments', to: 'file_versions', fromField: 'evidence_file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'monitor_connections', to: 'releases', fromField: 'release_id', toField: 'id', cardinality: 'many-to-one', label: 'observed release' },
+        { from: 'monitor_connections', to: 'users', fromField: 'owner_user_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'monitor_contracts', to: 'monitor_connections', fromField: 'connection_id', toField: 'id', cardinality: 'many-to-one', label: 'monitoring contract' },
+        { from: 'monitor_contracts', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one', label: 'approval' },
+        { from: 'signals', to: 'monitor_contracts', fromField: 'contract_id', toField: 'id', cardinality: 'many-to-one', label: 'approved signal' },
+        { from: 'signal_fields', to: 'signals', fromField: 'signal_id', toField: 'id', cardinality: 'many-to-one', label: 'field allowlist' },
+        { from: 'signal_fields', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one', label: 'approval' },
+        { from: 'metrics', to: 'monitor_contracts', fromField: 'contract_id', toField: 'id', cardinality: 'many-to-one', label: 'metric contract' },
+        { from: 'observations', to: 'metrics', fromField: 'metric_id', toField: 'id', cardinality: 'many-to-one', label: 'measured metric' },
+        { from: 'observations', to: 'monitor_contracts', fromField: 'contract_id', toField: 'id', cardinality: 'many-to-one', label: 'contract version' },
+        { from: 'observations', to: 'releases', fromField: 'release_id', toField: 'id', cardinality: 'many-to-one', label: 'affected release' },
+        { from: 'findings', to: 'observations', fromField: 'observation_id', toField: 'id', cardinality: 'many-to-one', label: 'finding evidence' },
+        { from: 'findings', to: 'requirement_versions', fromField: 'requirement_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'affected requirement' },
+        { from: 'incidents', to: 'releases', fromField: 'release_id', toField: 'id', cardinality: 'many-to-one', label: 'affected release' },
+        { from: 'incidents', to: 'file_versions', fromField: 'evidence_file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'improvements', to: 'findings', fromField: 'finding_id', toField: 'id', cardinality: 'many-to-one', label: 'evidence source' },
+        { from: 'improvements', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one optional', label: 'approval' },
+        { from: 'improvements', to: 'changes', fromField: 'change_id', toField: 'id', cardinality: 'one-to-one optional', label: 'managed change' },
+        { from: 'jobs', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'jobs', to: 'file_versions', fromField: 'payload_file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'job_attempts', to: 'jobs', fromField: 'job_id', toField: 'id', cardinality: 'many-to-one', label: 'job attempt' },
+        { from: 'job_attempts', to: 'file_versions', fromField: 'evidence_file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'outbox', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'notifications', to: 'users', fromField: 'recipient_user_id', toField: 'id', cardinality: 'many-to-one', label: 'recipient' },
+        { from: 'notifications', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one optional', label: 'approval notice' },
+        { from: 'notifications', to: 'incidents', fromField: 'incident_id', toField: 'id', cardinality: 'many-to-one optional', label: 'incident notice' },
+        { from: 'audits', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
+        { from: 'audits', to: 'policies', fromField: 'policy_id', toField: 'id', cardinality: 'many-to-one optional', label: 'policy version' },
+        { from: 'audits', to: 'file_versions', fromField: 'evidence_file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' }
+      ]
+    };
+
+    const entityById = new Map(erModel.entities.map(entity => [entity.id, entity]));
+    const modal = document.getElementById('entity-modal');
+    const graph = document.getElementById('graph-canvas');
+    const layer = document.getElementById('relationship-layer');
+    let currentMode = 'all';
+    let currentDomain = 'access';
+    let lastFocus = null;
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]);
+
+    function renderDiagram() {
+      document.getElementById('er-domain-links').innerHTML = erModel.domains.map(domain => `<button type="button" class="domain-link" data-domain="${domain.id}" aria-current="false">${escapeHtml(domain.name)}</button>`).join('');
+      document.getElementById('domain-bands').innerHTML = erModel.domains.map(domain => {
+        const entities = erModel.entities.filter(entity => entity.domain === domain.id);
+        return `<section class="domain-section" id="domain-${domain.id}" data-domain="${domain.id}"><button class="domain-head" type="button" aria-expanded="true"><strong>${escapeHtml(domain.name)}</strong><span>${entities.length} entities</span><i aria-hidden="true">&minus;</i></button><div class="entity-grid">${entities.map(entity => `<button type="button" class="entity" data-entity="${entity.id}" data-domain="${entity.domain}" style="border-top-color:${domain.color}"><span class="entity-name">${entity.id}</span>${entity.keys.slice(0, 4).map((key, index) => `<span class="entity-key ${index === 0 ? 'pk' : ''}">${escapeHtml(key)}</span>`).join('')}</button>`).join('')}</div></section>`;
+      }).join('');
+    }
+
+    function relationshipClass(edge) {
+      if (/evidence/.test(edge.label)) return 'evidence';
+      if (/version|lineage|digest/.test(edge.label)) return 'version';
+      if (/ownership|regional|member/.test(edge.label)) return 'ownership';
+      return '';
+    }
+
+    function layoutRelationships() {
+      layer.innerHTML = '';
+      const graphRect = graph.getBoundingClientRect();
+      layer.setAttribute('viewBox', `0 0 ${graph.scrollWidth} ${graph.scrollHeight}`);
+      layer.setAttribute('width', graph.scrollWidth);
+      layer.setAttribute('height', graph.scrollHeight);
+      for (const edge of erModel.relationships) {
+        const from = graph.querySelector(`[data-entity="${edge.from}"]`);
+        const to = graph.querySelector(`[data-entity="${edge.to}"]`);
+        if (!from || !to || from.offsetParent === null || to.offsetParent === null || from === to) continue;
+        const a = from.getBoundingClientRect();
+        const b = to.getBoundingClientRect();
+        const x1 = a.left - graphRect.left + a.width / 2;
+        const y1 = a.bottom - graphRect.top;
+        const x2 = b.left - graphRect.left + b.width / 2;
+        const y2 = b.top - graphRect.top;
+        const bend = Math.max(20, Math.abs(y2 - y1) * .35);
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`);
+        path.setAttribute('class', `rel ${relationshipClass(edge)}`);
+        path.setAttribute('data-from', edge.from);
+        path.setAttribute('data-to', edge.to);
+        layer.appendChild(path);
+      }
+      const blob = document.querySelector('[data-external-boundary="blob-storage"]');
+      const fileVersions = graph.querySelector('[data-entity="file_versions"]');
+      if (blob && fileVersions && fileVersions.offsetParent !== null) {
+        const a = fileVersions.getBoundingClientRect();
+        const b = blob.getBoundingClientRect();
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', `M ${a.left - graphRect.left + a.width / 2} ${a.top - graphRect.top} L ${b.left - graphRect.left + b.width / 2} ${Math.max(0, b.bottom - graphRect.top)}`);
+        path.setAttribute('class', 'rel evidence');
+        path.setAttribute('data-from', 'file_versions');
+        path.setAttribute('data-to', 'blob-storage');
+        layer.appendChild(path);
+      }
+    }
+
+    function setDomainMode(mode, domainId) {
+      currentMode = mode === 'focus' ? 'focus' : 'all';
+      if (erModel.domains.some(domain => domain.id === domainId)) currentDomain = domainId;
+      document.getElementById('view-all').setAttribute('aria-pressed', String(currentMode === 'all'));
+      document.getElementById('view-focus').setAttribute('aria-pressed', String(currentMode === 'focus'));
+      document.querySelectorAll('.domain-section').forEach(section => { section.hidden = currentMode === 'focus' && section.dataset.domain !== currentDomain; });
+      document.querySelectorAll('.domain-link').forEach(button => button.setAttribute('aria-current', String(currentMode === 'focus' && button.dataset.domain === currentDomain)));
+      const url = new URL(location.href);
+      if (currentMode === 'focus') { url.searchParams.set('view', 'focus'); url.searchParams.set('domain', currentDomain); }
+      else { url.searchParams.delete('view'); url.searchParams.delete('domain'); }
+      history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      requestAnimationFrame(layoutRelationships);
+    }
+
+    function openEntity(id, initial = false) {
+      if (!entityById.has(id)) return;
+      const entity = entityById.get(id);
+      lastFocus = initial ? null : document.activeElement;
+      const outgoing = erModel.relationships.filter(edge => edge.from === id);
+      const incoming = erModel.relationships.filter(edge => edge.to === id);
+      const versionLinks = [...outgoing, ...incoming].filter(edge => /version|lineage|approval|evidence/.test(edge.label));
+      document.getElementById('entity-title').textContent = entity.id;
+      document.getElementById('entity-body').innerHTML = `
+        <p>${escapeHtml(entity.purpose)}</p>
+        <div class="entity-facts"><div><b>Domain</b>${escapeHtml(entity.domain)}</div><div><b>Key fields</b>${entity.keys.map(escapeHtml).join(', ')}</div><div><b>Governing lineage</b>${versionLinks.length ? versionLinks.map(edge => escapeHtml(edge.label)).join(', ') : 'Stable root record'}</div></div>
+        <div class="modal-grid">
+          <section><h3>Outgoing relationships</h3><ul>${outgoing.length ? outgoing.map(edge => `<li><b>${escapeHtml(edge.fromField)}</b> &rarr; ${escapeHtml(edge.to)}.${escapeHtml(edge.toField)}<br>${escapeHtml(edge.cardinality)} / ${escapeHtml(edge.label)}</li>`).join('') : '<li>Root entity; no outgoing reference.</li>'}</ul></section>
+          <section><h3>Incoming relationships</h3><ul>${incoming.length ? incoming.map(edge => `<li>${escapeHtml(edge.from)}.${escapeHtml(edge.fromField)} &rarr; <b>${escapeHtml(edge.toField)}</b><br>${escapeHtml(edge.cardinality)} / ${escapeHtml(edge.label)}</li>`).join('') : '<li>No incoming AIAE relationship.</li>'}</ul></section>
+        </div>
+        <a class="schema-link" href="03_aiae_database_schema.html?table=${encodeURIComponent(entity.id)}">Open complete schema and DDL &rsaquo;</a>`;
+      if (!modal.open) modal.showModal();
+      if (!initial) {
+        const url = new URL(location.href);
+        url.searchParams.set('entity', id);
+        history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+      modal.querySelector('.modal-close').focus();
+    }
+
+    function closeEntity() {
+      if (modal.open) modal.close();
+      const url = new URL(location.href);
+      url.searchParams.delete('entity');
+      history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    }
+
+    renderDiagram();
+    document.getElementById('view-all').addEventListener('click', () => setDomainMode('all', currentDomain));
+    document.getElementById('view-focus').addEventListener('click', () => setDomainMode('focus', currentDomain));
+    document.getElementById('er-domain-links').addEventListener('click', event => {
+      const button = event.target.closest('[data-domain]');
+      if (button) setDomainMode('focus', button.dataset.domain);
+    });
+    document.getElementById('domain-bands').addEventListener('click', event => {
+      const entity = event.target.closest('[data-entity]');
+      if (entity) { openEntity(entity.dataset.entity); return; }
+      const heading = event.target.closest('.domain-head');
+      if (heading) {
+        const section = heading.closest('.domain-section');
+        section.classList.toggle('collapsed');
+        const expanded = !section.classList.contains('collapsed');
+        heading.setAttribute('aria-expanded', String(expanded));
+        heading.querySelector('i').innerHTML = expanded ? '&minus;' : '+';
+        requestAnimationFrame(layoutRelationships);
+      }
+    });
+    modal.querySelector('.modal-close').addEventListener('click', closeEntity);
+    modal.addEventListener('click', event => { if (event.target === modal) closeEntity(); });
+    modal.addEventListener('cancel', event => { event.preventDefault(); closeEntity(); });
+    modal.addEventListener('keydown', event => {
+      if (event.key !== 'Tab') return;
+      const focusable = [...modal.querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])')].filter(item => !item.disabled);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    });
+    addEventListener('resize', () => requestAnimationFrame(layoutRelationships));
+    addEventListener('load', () => requestAnimationFrame(layoutRelationships));
+
+    const params = new URLSearchParams(location.search);
+    const requestedDomain = params.get('domain');
+    const requestedView = params.get('view');
+    if (requestedView === 'focus' && erModel.domains.some(domain => domain.id === requestedDomain)) setDomainMode('focus', requestedDomain);
+    const requestedEntity = params.get('entity');
+    if (requestedEntity && entityById.has(requestedEntity)) openEntity(requestedEntity, true);
+  </script>
+</body>
+</html>

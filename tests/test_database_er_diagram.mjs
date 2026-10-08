@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+function loadSchema() {
+  const html = fs.readFileSync(new URL('../03_aiae_database_schema.html', import.meta.url), 'utf8');
+  const start = html.indexOf('const F =');
+  const end = html.indexOf('const tableByName =');
+  const sandbox = {};
+  vm.runInNewContext(`${html.slice(start, end)};globalThis.model=schemaModel;`, sandbox);
+  return structuredClone(sandbox.model);
+}
+
+function loadEr() {
+  const html = fs.readFileSync(new URL('../04_aiae_database_er_diagram.html', import.meta.url), 'utf8');
+  const start = html.indexOf('const erModel =');
+  const end = html.indexOf('const entityById =');
+  assert(start >= 0 && end > start, 'erModel is embedded before its lookup map');
+  const sandbox = {};
+  vm.runInNewContext(`${html.slice(start, end)};globalThis.model=erModel;`, sandbox);
+  return { html, model: structuredClone(sandbox.model) };
+}
+
+test('ER entities and relationship fields resolve against the schema', () => {
+  const schema = loadSchema();
+  const { model: er } = loadEr();
+  const schemaNames = new Set(schema.tables.map(table => table.name));
+  const tableByName = new Map(schema.tables.map(table => [table.name, table]));
+  assert.equal(er.entities.length, 57);
+  assert.equal(new Set(er.entities.map(entity => entity.id)).size, 57);
+  for (const entity of er.entities) assert(schemaNames.has(entity.id), `${entity.id} exists in schema`);
+  for (const edge of er.relationships) {
+    assert(schemaNames.has(edge.from), `${edge.from} endpoint exists`);
+    assert(schemaNames.has(edge.to), `${edge.to} endpoint exists`);
+    assert(tableByName.get(edge.from).fields.some(field => field.name === edge.fromField), `${edge.from}.${edge.fromField} exists`);
+    assert(tableByName.get(edge.to).fields.some(field => field.name === edge.toField), `${edge.to}.${edge.toField} exists`);
+    assert(edge.cardinality && edge.label, 'edge cardinality and label are documented');
+  }
+  assert.deepEqual(er.domains.map(domain => domain.id), schema.domains.map(domain => domain.id));
+});
+
+test('ER covers authentication, ownership, evidence, lifecycle, and operations', () => {
+  const { model: er } = loadEr();
+  const has = (from, to, fromField = '') => er.relationships.some(edge => edge.from === from && edge.to === to && (!fromField || edge.fromField === fromField));
+  for (const relationship of [
+    ['passwords', 'users', 'user_id'],
+    ['sso_links', 'users', 'user_id'],
+    ['projects', 'regions', 'region_id'],
+    ['project_members', 'projects', 'project_id'],
+    ['file_versions', 'files', 'file_id'],
+    ['requirement_versions', 'project_versions', 'project_version_id'],
+    ['decisions', 'approvals', 'approval_id'],
+    ['releases', 'project_versions', 'project_version_id'],
+    ['releases', 'releases', 'rollback_release_id'],
+    ['monitor_contracts', 'monitor_connections', 'connection_id'],
+    ['observations', 'metrics', 'metric_id'],
+    ['improvements', 'findings', 'finding_id'],
+    ['audits', 'policies', 'policy_id']
+  ]) assert(has(...relationship), `Missing ${relationship.join(' -> ')}`);
+  assert(er.relationships.some(edge => edge.label === 'evidence'), 'evidence lineage is represented');
+});
+
+test('external application boundary remains outside AIAE entities', () => {
+  const { html, model: er } = loadEr();
+  assert.equal(er.entities.some(entity => /lead|customer|consent|journey/i.test(entity.id)), false);
+  assert.equal((html.match(/Application customer data \(external\)/g) || []).length, 1);
+  assert.match(html, /data-external-boundary=["']application-data["']/);
+  assert.match(html, /data-external-boundary=["']blob-storage["']/);
+  assert.match(html, /file_versions/);
+});
+
+test('diagram exposes focus, modal, relationship, deep-link, and print contracts', () => {
+  const { html } = loadEr();
+  for (const id of ['view-all', 'view-focus', 'er-domain-links', 'entity-modal', 'relationship-layer']) {
+    assert.match(html, new RegExp(`id=["']${id}["']`));
+  }
+  for (const signature of ['function openEntity(id, initial = false)', 'function setDomainMode(mode, domainId)', 'function layoutRelationships()']) {
+    assert(html.includes(signature), `${signature} exists`);
+  }
+  for (const attribute of ['data-entity', 'data-domain', 'data-from', 'data-to']) assert(html.includes(attribute));
+  assert(html.includes('URLSearchParams'));
+  assert(html.includes('history.replaceState'));
+  assert.match(html, /entityById\.has\(requestedEntity\)/);
+  assert.match(html, /event\.key !== 'Tab'/);
+  assert.match(html, /@media print/);
+  assert.match(html, /04_aiae_database_er_diagram\.html|03_aiae_database_schema\.html/);
+});
