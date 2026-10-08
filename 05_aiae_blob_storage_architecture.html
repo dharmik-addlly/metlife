@@ -152,7 +152,7 @@
       </div>
       <div class="architecture-arrow" aria-hidden="true">&rarr;</div>
       <div class="lane account">
-        <div class="lane-head">Regional account · aiae-{region}-{environment}</div>
+        <div class="lane-head">Regional account &middot; aiae-{region}-{environment}</div>
         <div id="container-grid"></div>
       </div>
       <div class="architecture-arrow" aria-hidden="true">&rarr;</div>
@@ -293,7 +293,7 @@
       if (!flow) return;
       activeFlow = flowId;
       document.querySelectorAll('[data-flow]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.flow === flowId)));
-      document.getElementById('flow-steps').innerHTML = flow.steps.map((step, index) => `<button class="flow-step" type="button" data-storage-node="${flow.id}:${step.id}"><span class="step-no">${index + 1}</span><b>${escapeHtml(step.title)}</b><small>${escapeHtml(step.actor)} · ${escapeHtml(step.latency.replace(/\.$/, ''))}</small></button>`).join('');
+      document.getElementById('flow-steps').innerHTML = flow.steps.map((step, index) => `<button class="flow-step" type="button" data-storage-node="${flow.id}:${step.id}"><span class="step-no">${index + 1}</span><b>${escapeHtml(step.title)}</b><small>${escapeHtml(step.actor)} &middot; ${escapeHtml(step.latency.replace(/\.$/, ''))}</small></button>`).join('');
       const url = new URL(location.href);
       if (flowId === 'upload') url.searchParams.delete('flow'); else url.searchParams.set('flow', flowId);
       history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
@@ -336,6 +336,9 @@
       if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
     }
 
+    const params = new URLSearchParams(location.search);
+    const requestedFlow = params.get('flow');
+    if (storageModel.flows.some(flow => flow.id === requestedFlow)) activeFlow = requestedFlow;
     renderArchitecture();
     document.getElementById('flow-tabs').addEventListener('click', event => {
       const tab = event.target.closest('[data-flow]');
@@ -358,9 +361,6 @@
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
 
-    const params = new URLSearchParams(location.search);
-    const requestedFlow = params.get('flow');
-    if (storageModel.flows.some(flow => flow.id === requestedFlow)) renderFlow(requestedFlow);
     const requestedNode = params.get('node');
     if (requestedNode && storageNodeById.has(requestedNode)) openStorageNode(requestedNode, true);
   </script>

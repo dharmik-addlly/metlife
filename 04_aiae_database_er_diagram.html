@@ -88,6 +88,7 @@
       #er-domain-links { width: 100%; }
       .boundary-row { grid-template-columns: 1fr; }
       .entity-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+      #relationship-layer { display: none; }
     }
     @media (max-width: 520px) {
       main, .topbar-inner { width: calc(100% - 20px); }
@@ -247,6 +248,7 @@
         { from: 'contexts', to: 'approvals', fromField: 'approval_id', toField: 'id', cardinality: 'many-to-one optional', label: 'approval' },
         { from: 'context_items', to: 'contexts', fromField: 'context_id', toField: 'id', cardinality: 'many-to-one', label: 'context item' },
         { from: 'context_items', to: 'file_versions', fromField: 'file_version_id', toField: 'id', cardinality: 'many-to-one optional', label: 'evidence' },
+        { from: 'context_items', to: 'requirements', fromField: 'requirement_id', toField: 'id', cardinality: 'many-to-one optional', label: 'requirement citation' },
         { from: 'requirements', to: 'projects', fromField: 'project_id', toField: 'id', cardinality: 'many-to-one', label: 'ownership' },
         { from: 'requirement_versions', to: 'requirements', fromField: 'requirement_id', toField: 'id', cardinality: 'many-to-one', label: 'version' },
         { from: 'requirement_versions', to: 'project_versions', fromField: 'project_version_id', toField: 'id', cardinality: 'many-to-one', label: 'version anchor' },
@@ -331,6 +333,12 @@
     let currentMode = 'all';
     let currentDomain = 'access';
     let lastFocus = null;
+    const overviewBridgeKeys = new Set([
+      'designs:project_versions:project_version_id',
+      'handovers:file_versions:evidence_file_version_id',
+      'outbox:projects:project_id',
+      'audits:policies:policy_id'
+    ]);
     const escapeHtml = value => String(value ?? '').replace(/[&<>"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]);
 
     function renderDiagram() {
@@ -350,11 +358,18 @@
 
     function layoutRelationships() {
       layer.innerHTML = '';
+      if (innerWidth <= 760) return;
       const graphRect = graph.getBoundingClientRect();
       layer.setAttribute('viewBox', `0 0 ${graph.scrollWidth} ${graph.scrollHeight}`);
       layer.setAttribute('width', graph.scrollWidth);
       layer.setAttribute('height', graph.scrollHeight);
       for (const edge of erModel.relationships) {
+        const fromEntity = entityById.get(edge.from);
+        const toEntity = entityById.get(edge.to);
+        const fromDomain = erModel.domains.findIndex(domain => domain.id === fromEntity.domain);
+        const toDomain = erModel.domains.findIndex(domain => domain.id === toEntity.domain);
+        const bridgeKey = `${edge.from}:${edge.to}:${edge.fromField}`;
+        if (currentMode === 'all' && Math.abs(fromDomain - toDomain) > 1 && !overviewBridgeKeys.has(bridgeKey)) continue;
         const from = graph.querySelector(`[data-entity="${edge.from}"]`);
         const to = graph.querySelector(`[data-entity="${edge.to}"]`);
         if (!from || !to || from.offsetParent === null || to.offsetParent === null || from === to) continue;

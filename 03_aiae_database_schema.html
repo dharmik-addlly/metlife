@@ -162,7 +162,7 @@
     </section>
 
     <div class="toolbar">
-      <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="schema-search" type="search" autocomplete="off" placeholder="Search tables, fields, or purpose" aria-label="Search schema"></label>
+      <label class="search-wrap"><span aria-hidden="true">&#128269;</span><input id="schema-search" type="search" autocomplete="off" placeholder="Search tables, fields, or purpose" aria-label="Search schema"></label>
       <nav id="domain-links" aria-label="Schema domains"></nav>
     </div>
 
@@ -436,7 +436,7 @@
       nav.innerHTML = [{ id: 'all', name: 'All' }, ...schemaModel.domains].map(domain => `<button type="button" class="domain-link" data-domain="${domain.id}" aria-pressed="${domain.id === 'all'}">${escapeHtml(domain.name)}</button>`).join('');
       document.getElementById('schema-domains').innerHTML = schemaModel.domains.map(domain => {
         const tables = schemaModel.tables.filter(table => table.domain === domain.id);
-        return `<section class="domain-section" id="domain-${domain.id}" data-domain-section="${domain.id}"><div class="domain-heading"><h2>${escapeHtml(domain.name)}</h2><span>${tables.length} tables · ${escapeHtml(domain.note)}</span></div><div class="table-list">${tables.map(table => `<button type="button" class="table-row" data-table="${table.name}"><span class="table-name">${table.name}</span><span class="table-purpose">${escapeHtml(table.purpose)}</span><span class="table-meta">${escapeHtml(table.scope)} · ${escapeHtml(table.mutability)}</span><span class="arrow" aria-hidden="true">&rsaquo;</span></button>`).join('')}</div></section>`;
+        return `<section class="domain-section" id="domain-${domain.id}" data-domain-section="${domain.id}"><div class="domain-heading"><h2>${escapeHtml(domain.name)}</h2><span>${tables.length} tables &middot; ${escapeHtml(domain.note)}</span></div><div class="table-list">${tables.map(table => `<button type="button" class="table-row" data-table="${table.name}"><span class="table-name">${table.name}</span><span class="table-purpose">${escapeHtml(table.purpose)}</span><span class="table-meta">${escapeHtml(table.scope)} &middot; ${escapeHtml(table.mutability)}</span><span class="arrow" aria-hidden="true">&rsaquo;</span></button>`).join('')}</div></section>`;
       }).join('');
       document.getElementById('latency-targets').innerHTML = schemaModel.latencyTargets.map(target => `<div class="target"><strong>${escapeHtml(target.value)}</strong><span>${escapeHtml(target.name)}</span></div>`).join('');
     }
