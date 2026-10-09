@@ -289,4 +289,26 @@
       lib.syncMilestones(sys);
     }
   });
+  /* Requesting changes on the uat gate starts this job (model.js requestChanges). Without it the gate stays
+     'changes-requested' forever and sign-off stays disabled. Recorded results describe the previous build, so
+     every case goes back to "Not recorded" and the tester re-runs them against the revised test app. */
+  AIAE.defineJob('uat.revise', {
+    agent: 'uat', title: 'AIAE: preparing the revised test app',
+    steps: function (sys) {
+      var n = lib.caseList(sys).length;
+      return [
+        { id: 'read', label: 'Reading your change request', ms: 900 },
+        { id: 'apply', label: 'Applying the change to the test app', ms: 1400 },
+        { id: 'reload', label: 'Reloading the sample data', ms: 1100 },
+        { id: 'reset', label: 'Clearing ' + (n === 1 ? '1 recorded test result' : n + ' recorded test results'), ms: 700 },
+        { id: 'ready', label: 'Revised test app ready to test again', ms: 600 }
+      ];
+    },
+    complete: function (sys) {
+      var u = slice(sys);
+      u.cases = {};
+      u.revisedAt = Date.now();
+      lib.syncMilestones(sys);
+    }
+  });
 })();

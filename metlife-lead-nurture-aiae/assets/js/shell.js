@@ -135,10 +135,12 @@
         '<header class="s-appbar" data-region="appbar"></header>' +
         '<div class="s-frame">' +
           '<aside class="s-sidebar" data-region="sidebar" aria-label="Navigation"></aside>' +
+          '<div data-region="sbcollapse"></div>' +
           '<aside class="s-explorer" data-region="explorer" aria-label="Files" hidden></aside>' +
           '<div class="s-col">' +
             '<div class="s-sysheader" data-region="sysheader" hidden></div>' +
             '<div class="s-viewtabs" data-region="tabs" hidden></div>' +
+            '<div class="s-subhead" data-region="subhead" hidden></div>' +
             '<main id="main" class="s-main" tabindex="-1" aria-labelledby="s-page-title">' +
               '<div class="s-content"><div data-region="pagehead"></div><div class="s-view" data-region="view"></div></div>' +
             '</main>' +
@@ -186,6 +188,11 @@
     var sb = sidebarMode(ctx);
     var w = width();
     var hasSys = isSystemMode(ctx);
+    var sub = S.regions.subhead;
+    var subOn = !!(sub && !sub.hidden && sub.offsetHeight);
+    /* The sub head is sticky, so --s-top must include its measured height or content hides under it. */
+    if (subOn) { root.setAttribute('data-subhead', '1'); root.style.setProperty('--subhead-h', sub.offsetHeight + 'px'); }
+    else { root.setAttribute('data-subhead', ''); root.style.removeProperty('--subhead-h'); }
     root.setAttribute('data-sb', sb.mode);
     root.setAttribute('data-sbcol', sb.col);
     root.setAttribute('data-explorer', hasSys && S.explorer ? (w >= 1280 ? 'push' : 'overlay') : '');
@@ -398,7 +405,6 @@
       <a class="s-mini" href="${nav().systemHref(sys, { view: 'overview' })}" title="${sys.name}"${raw(ctx.pageKey === 'system' && ctx.view === 'overview' ? ' aria-current="page"' : '')}>
         <span class="s-mini__ring" aria-hidden="true">${R.progressRing ? R.progressRing(inUse ? 100 : prog.overallPct, { size: 32, tone: inUse ? 'success' : null, valueLabel: inUse ? '' : String(prog.overallPct), checkAtFull: true }) : ''}</span>
         <span class="s-mini__body">
-          <span class="s-mini__top">${R.marketTag ? R.marketTag(sys.market) : sys.market}</span>
           <span class="s-mini__name">${sys.name}</span>
           <span class="s-mini__progress"><span>${statusLine}</span>${inUse ? '' : h`<span class="s-mini__pct">${prog.overallPct}%</span>`}</span>
           ${inUse ? '' : (R.progressBar ? R.progressBar(prog.overallPct, { size: 4, label: 'Overall progress', autoTone: false }) : '')}
@@ -420,7 +426,7 @@
     var label = collapsed ? 'Expand navigation' : 'Collapse navigation';
     return h`<button type="button" class="s-sidebar__toggle" data-action="shell-toggle-sidebar-collapse" aria-label="${label}" title="${label}">${icon(collapsed ? 'chevron-right' : 'chevron-left', { size: 16 })}</button>`;
   }
-  function renderSidebar(ctx) { return (isSystemMode(ctx) ? renderSystemNav(ctx) : renderWorkspaceNav(ctx)) + sidebarCollapseControl(); }
+  function renderSidebar(ctx) { return isSystemMode(ctx) ? renderSystemNav(ctx) : renderWorkspaceNav(ctx); }
 
   /* ------------------------------------------------------------------ system header */
   function sysTags(sys) {
@@ -473,6 +479,11 @@
     if (def.tabs === true) return true;
     return !!(AIAE.stageByPage(ctx.pageKey) || ctx.pageKey === 'system' || ctx.pageKey === 'change');
   }
+  /* The tab bar only renders when the page has 2+ views (see renderTabs). That is the exact
+     condition under which the tab already names the view, so it is also when the big h1 is
+     redundant. Pages with a single view keep their full heading. Pages can force either way
+     with compactHead: true / false. */
+  function hasTabs(ctx) { return wantsTabs(ctx) && pageViews(ctx).length >= 2; }
   function renderTabs(ctx) {
     if (!wantsTabs(ctx)) return '';
     var views = pageViews(ctx);
@@ -518,9 +529,8 @@
       hrefLabel: cur && cur !== key ? 'Go to ' + stageLabel(cur, ctx.sys) : 'Open system home'
     };
   }
-  function renderPageHead(ctx) {
+  function pageHeadParts(ctx) {
     var def = ctx.page || {}, v = viewDef(ctx);
-    if (def.header === false || (v && v.header === false)) return '';
     var title = call(v && v.title, [ctx], null) || call(def.title, [ctx, ctx.view], null) || AIAE.routeTitle(ctx.pageKey, ctx.view, ctx.sys);
     var sub = call(v && v.subtitle, [ctx], null) || call(def.subtitle, [ctx, ctx.view], null);
     var actions = call(v && v.headerActions, [ctx], null) || call(def.headerActions, [ctx, ctx.view], null);
@@ -531,13 +541,36 @@
       var idx = AIAE.stages.indexOf(st);
       eyebrow = key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + (AIAE.stages.length - 1) + ' · ' + stageLabel(key, ctx.sys);
     }
+    /* Compact head: when the tab bar is visible it already names the view, so the big h1 is
+       dropped and only the stage + "what happens next" line is shown, in the subhead slot
+       (sibling of the tabs) so it spans the full column and can be sticky. The h1 stays for
+       screen readers because <main> is labelled by it. Without tabs the h1 is the only label. */
+    var compact = v && v.compactHead !== undefined ? !!call(v.compactHead, [ctx], v.compactHead)
+      : def.compactHead !== undefined ? !!def.compactHead : hasTabs(ctx);
+    return { title: title, sub: sub, actions: actions, eyebrow: eyebrow, compact: compact, tabs: hasTabs(ctx) };
+  }
+  function renderSubHead(ctx) {
+    var p = pageHeadParts(ctx);
+    if (!p.compact) return '';
+    return h`<header class="s-subhead__inner">
+      <h1 class="sr-only" id="s-page-title">${p.title}</h1>
+      <p class="s-subhead__stage">${p.eyebrow}</p>
+      ${p.sub ? h`<p class="s-subhead__sub">${p.sub}</p>` : ''}
+      ${p.actions ? h`<div class="s-subhead__actions">${p.actions}</div>` : ''}
+    </header>`;
+  }
+  function renderPageHead(ctx) {
+    var def = ctx.page || {}, v = viewDef(ctx);
+    if (def.header === false || (v && v.header === false)) return '';
+    var p = pageHeadParts(ctx);
+    if (p.compact) return '';   /* rendered by renderSubHead, outside the max-width content column */
     return h`<header class="s-pagehead">
       <div class="s-pagehead__text">
-        ${eyebrow ? h`<p class="s-pagehead__eyebrow">${eyebrow}</p>` : ''}
-        <h1 class="s-pagehead__title" id="s-page-title">${title}</h1>
-        ${sub ? h`<p class="s-pagehead__sub">${sub}</p>` : ''}
+        ${p.eyebrow ? h`<p class="s-pagehead__eyebrow">${p.eyebrow}</p>` : ''}
+        <h1 class="s-pagehead__title" id="s-page-title">${p.title}</h1>
+        ${p.sub ? h`<p class="s-pagehead__sub">${p.sub}</p>` : ''}
       </div>
-      ${actions ? h`<div class="s-pagehead__actions">${actions}</div>` : ''}
+      ${p.actions ? h`<div class="s-pagehead__actions">${p.actions}</div>` : ''}
     </header>`;
   }
   function renderViewBody(ctx) {
@@ -993,9 +1026,11 @@
       if (!ctx.sys) { S.explorer = false; S.ask = false; }
       setRegion('appbar', renderAppbar(ctx), false);
       setRegion('sidebar', renderSidebar(ctx), false);
+      setRegion('sbcollapse', sidebarCollapseControl(), false);
       setRegion('sysheader', renderSysHeader(ctx));
       setRegion('tabs', renderTabs(ctx));
       setRegion('pagehead', renderPageHead(ctx), false);
+      setRegion('subhead', renderSubHead(ctx));
       setRegion('explorer', renderExplorer(ctx));
       setRegion('drawer', renderAsk(ctx));
       var viewKey = ctx.pageKey + '|' + (ctx.view || '');

@@ -657,12 +657,14 @@
               <p class="p-proto-showcase__sub">Preview every customer, advisor, and manager screen. Request changes or approve the complete version below.</p>
             </div>
             <div class="p-proto-showcase__head-right">
+            <!----
               <div class="p-proto-showcase__versions" data-tour="prototype-versions">
                 <span class="p-proto-showcase__vlabel">Version:</span>
                 ${vers.map(function (x) {
                   return h`<button type="button" class="c-btn c-btn--sm ${x.v === curV ? 'c-btn--primary' : 'c-btn--secondary'}" data-action="proto-select" data-v="${x.v}"><span>v${x.v}</span>${x.v === ap ? icon('check', { size: 12 }) : ''}</button>`;
                 })}
               </div>
+              ---->
               <a class="c-btn c-btn--secondary" href="${protoHref(ctx, curV)}" target="_blank" rel="noopener" data-tour="open-prototype">
                 ${icon('external', { size: 14 })}<span>Open full prototype</span>
               </a>

@@ -383,6 +383,16 @@
       { id: 'screens', flow: 'handoff', label: 'Advisor screens', detail: 'Lead queue and lead profile from prototype v2', ms: 1300 },
       { id: 'tests', flow: 'audit', label: 'Tests', detail: 'J-01 to J-04 and unit checks', ms: 1200 }
     ],
+    sandboxBuildSteps: [
+      { id: 'create', flow: 'build', label: 'Create sandbox', detail: 'Create isolated test sandbox (no production access)', ms: 1200 },
+      { id: 'schema', flow: 'build', label: 'Apply database schema', detail: 'Apply DDL/migrations to isolated schema', ms: 1400 }
+    ],
+    sampleDataSteps: [
+      { id: 'seed', flow: 'build', label: 'Seed sample data', detail: 'Generate and load only made-up records', ms: 1500 },
+      { id: 'validate', flow: 'build', label: 'Validate records', detail: 'Referential integrity, constraints, counts', ms: 1000 },
+      { id: 'coverage', flow: 'build', label: 'Confirm test coverage', detail: 'Smoke checks and required scenario coverage', ms: 900 },
+      { id: 'ready', flow: 'build', label: 'Ready', detail: 'Sandbox ready with sample data', ms: 600 }
+    ],
     files: JP_FILES,
     changes: JP_CHANGES,
     checklist: [
@@ -517,6 +527,16 @@
       { id: 'handoff', flow: 'handoff', label: 'Sales handoff', detail: 'Priority 80, complete record', ms: 1100 },
       { id: 'tests', flow: 'consent', label: 'Tests', detail: 'Consent, window and handoff checks', ms: 1100 }
     ],
+    sandboxBuildSteps: [
+      { id: 'create', flow: 'build', label: 'Create sandbox', detail: 'Create isolated test sandbox (no production access)', ms: 1200 },
+      { id: 'schema', flow: 'build', label: 'Apply database schema', detail: 'Apply DDL/migrations to isolated schema', ms: 1400 }
+    ],
+    sampleDataSteps: [
+      { id: 'seed', flow: 'build', label: 'Seed sample data', detail: 'Generate and load only made-up records', ms: 1500 },
+      { id: 'validate', flow: 'build', label: 'Validate records', detail: 'Referential integrity, constraints, counts', ms: 1000 },
+      { id: 'coverage', flow: 'build', label: 'Confirm test coverage', detail: 'Smoke checks and required scenario coverage', ms: 900 },
+      { id: 'ready', flow: 'build', label: 'Ready', detail: 'Sandbox ready with sample data', ms: 600 }
+    ],
     files: IN_FILES,
     changes: [
       { id: 'chg-capture', flow: 'capture', title: 'Each lead is stored once', body: 'Web and campaign leads are matched by phone_e164 or email.', reqs: ['REQ-01'], files: ['src/capture/lead_capture.py'], risk: 'low' },
@@ -543,6 +563,8 @@
     var r = rulesFrom(content);
     return {
       sandbox: { status: 'none', readyAt: null },
+      sandboxBuild: { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false },
+      sampleData:    { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false },
       rules: r, saved: JSON.parse(JSON.stringify(r)), override: null, changelog: [], demoFailure: null,
       runs: [], files: [], viewed: {}, comments: {}, checklist: {}, revisions: 0
     };
@@ -604,6 +626,24 @@
       var run = sys.build.runs[0];
       if (run) run.revisedAt = Date.now();
     }
+  });
+
+  AIAE.defineJob('build.sandboxBuild', {
+    agent: 'sandbox',
+    title: 'Build Sandbox',
+    steps: function (sys, c) { return (c.sandboxBuildSteps || []).map(function (s){ return { id:s.id, label:s.label, detail:s.detail, ms:s.ms }; }); },
+    onStart: function (sys){ sys.build.sandboxBuild = sys.build.sandboxBuild || {}; sys.build.sandboxBuild.status='running'; sys.build.sandboxBuild.startedAt=Date.now(); sys.build.sandboxBuild.error=null; },
+    fail: function (sys, err){ sys.build.sandboxBuild.status='failed'; sys.build.sandboxBuild.error=(err&&err.message)||err||'Sandbox build failed'; },
+    complete: function (sys){ sys.build.sandboxBuild = sys.build.sandboxBuild || {}; sys.build.sandboxBuild.status='ready'; sys.build.sandboxBuild.ready=true; sys.build.sandboxBuild.finishedAt=Date.now(); }
+  });
+
+  AIAE.defineJob('build.sampleData', {
+    agent: 'data',
+    title: 'Sample data generator',
+    steps: function (sys, c) { return (c.sampleDataSteps || []).map(function (s){ return { id:s.id, label:s.label, detail:s.detail, ms:s.ms }; }); },
+    onStart: function (sys){ sys.build.sampleData = sys.build.sampleData || {}; sys.build.sampleData.status='running'; sys.build.sampleData.startedAt=Date.now(); sys.build.sampleData.error=null; },
+    fail: function (sys, err){ sys.build.sampleData.status='failed'; sys.build.sampleData.error=(err&&err.message)||err||'Sample data generation failed'; },
+    complete: function (sys){ sys.build.sampleData = sys.build.sampleData || {}; sys.build.sampleData.status='ready'; sys.build.sampleData.ready=true; sys.build.sampleData.finishedAt=Date.now(); }
   });
 
   /* ================================================================ checkpoints */

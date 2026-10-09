@@ -29,6 +29,12 @@
   function flowTag(ctx, id) { return h`<span class="p-build-flow">${ui().tag({ kind: 'flow', n: flowN(ctx, id), label: flowLabel(ctx, id) })}</span>`; }
   function repoLabel(ctx) { var r = ctx.sys.repo || {}; return (r.org ? r.org + '/' : '') + (r.name || ''); }
   function branch(ctx) { return (ctx.sys.repo && ctx.sys.repo.workBranch) || 'aiae/' + ctx.sys.id; }
+  function sbBuildState(ctx){ return (B(ctx).sandboxBuild)||{}; }
+  function synState(ctx){ return (B(ctx).sampleData)||{}; }
+  function safetyBanner(){
+    var R=ui();
+    return R.banner({ tone:'info', title:'Sample data only', body:'Only generated sample data is used and production access is blocked. No production systems or production records are accessed.' });
+  }
   function simState(ctx, title) {
     var R = ui();
     if (ctx.sim === 'loading') return h`<div class="p-build-stack">${R.skeleton({ kind: 'tiles', count: 4 })}${R.skeleton({ kind: 'card', count: 3 })}</div>`;
@@ -221,6 +227,40 @@
       ${renderTaskTable(steps)}
     </section>`;
   }
+  function stepTimeline(ctx, key, rawSteps, heading, sub) {
+    var R = ui(), j = job(ctx, key);
+    var steps = (rawSteps || []).map(function (s, i) {
+      var js = (j.steps || [])[i] || {};
+      var st = j.status === 'done' ? 'done' : (js.status === 'pending' || !js.status || js.status === 'cancelled') ? 'waiting' : js.status;
+      return { step: s, status: st, index: i };
+    });
+    var nDone = steps.filter(function (x) { return x.status === 'done'; }).length;
+    var nRunning = steps.filter(function (x) { return x.status === 'running'; }).length;
+    var nNotStarted = steps.filter(function (x) { return x.status === 'waiting'; }).length;
+    return h`<section class="p-build-tasks" aria-labelledby="p-build-${key}-h">
+      <div class="p-build-tasks__header">
+        <div class="p-build-agentrow">${R.avatar('ai', { size: 28 })}<div><h3 id="p-build-${key}-h" class="p-build-tasks__heading">${heading}</h3><span class="p-build-muted">${sub}</span></div></div>
+        <div class="p-build-tasks__counts" role="status" aria-label="${heading} progress">
+          ${R.statusChip('done', { label: nDone + ' Done' })}
+          ${nRunning ? R.statusChip({ label: nRunning + ' In progress', tone: 'ai', spin: true }) : ''}
+          ${nNotStarted ? R.statusChip('not-started', { label: nNotStarted + ' Not started' }) : ''}
+        </div>
+      </div>
+      ${renderTaskTable(steps)}
+    </section>`;
+  }
+  function stepTechLog(ctx, key, tag) {
+    var R = ui(), j = job(ctx, key);
+    var lines = [];
+    (j.steps || []).forEach(function (s, i) {
+      if (s.status === 'done' || s.status === 'running' || s.status === 'failed') {
+        var t = '00:' + String(i * 19 % 60).padStart(2, '0');
+        lines.push(t + '  [' + tag + '] ' + (s.status === 'done' ? 'done   ' : s.status === 'failed' ? 'FAILED ' : 'start  ') + String(s.label || '').toLowerCase() + (s.detail ? ' · ' + s.detail : ''));
+      }
+    });
+    if (!lines.length) return '';
+    return h`<details class="p-build-tech"><summary>${R.icon('terminal', { size: 16 })}<span>Show technical log</span><span class="p-build-muted">${U.plural(lines.length, 'line')}</span>${R.icon('chevron-down', { size: 16 })}</summary><div class="p-build-tech__body"><pre class="p-build-code"><code>${lines.map(function (l, i) { return h`<span class="p-build-code__line"><span class="p-build-code__no">${i + 1}</span><span>${l}</span></span>`; })}</code></pre></div></details>`;
+  }
   function techLog(ctx, j) {
     var R = ui();
     var lines = [];
@@ -311,7 +351,7 @@
     var g = ctx.sys.gates.code;
     var rev = job(ctx, 'build.revise');
     var top = '';
-    if (g.status === 'approved') top = R.banner({ tone: 'success', title: 'Code changes approved', body: 'Approved by ' + person(g.approvedBy).name + ' · ' + U.fmtDate(g.approvedAt, mk(ctx)) + '. Testing runs all scenarios on sample data in the test sandbox.', actions: [{ label: 'Open testing', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'test', 'running') }] });
+    if (g.status === 'approved') top = R.banner({ tone: 'success', title: 'Code changes approved', body: 'Approved by ' + person(g.approvedBy).name + ' · ' + U.fmtDate(g.approvedAt, mk(ctx)) + '. Next, create the test sandbox and seed the sample data testing runs on.', actions: [{ label: 'Open Build Sandbox', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sandbox-build') }] });
     else if (g.status === 'changes-requested') top = R.banner({ tone: 'ai', title: rev.status === 'running' ? 'The coding agent is applying your comments' : 'Updated changes are ready', body: rev.status === 'running' ? ((rev.steps[rev.stepIndex] || {}).label || 'Working') + ' · ' + rev.progress + '%' : 'Check the code again, then approve.' });
     return h`<div class="p-build-review">
       ${top}
@@ -325,13 +365,66 @@
       <footer class="u-pkg-footer" data-tour="decision-bar">
         <div>
           <strong>${g.status === 'approved' ? 'Code changes approved · Version v' + ((ctx.sys.revision && ctx.sys.revision.working) || 1) + ' signed off' : 'Review code changes · Version v' + ((ctx.sys.revision && ctx.sys.revision.working) || 1)}</strong>
-          <span>${g.status === 'approved' ? 'Approved by ' + person(g.approvedBy).name + '. Next stage runs all test scenarios on sample leads in the test sandbox.' : (C(ctx).files || []).length + ' files changed. Review code diffs and sign off to start sandbox testing.'}</span>
+          <span>${g.status === 'approved' ? 'Approved by ' + person(g.approvedBy).name + '. Next, create the test sandbox and seed the sample data testing runs on.' : (C(ctx).files || []).length + ' files changed. Review code diffs and sign off to build the test sandbox.'}</span>
         </div>
         <div class="u-pkg-actions">
           ${g.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--secondary" data-action="build-request-changes">${R.icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-          ${g.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="build-approve-code">${R.icon('check', { size: 16 })}<span>Approve changes and start testing</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'test', 'running')}"><span>Start testing</span>${R.icon('arrow-right', { size: 14 })}</a>`}
+          ${g.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="build-approve-code">${R.icon('check', { size: 16 })}<span>Approve changes and build sandbox</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'build', 'sandbox-build')}"><span>Build Sandbox</span>${R.icon('arrow-right', { size: 14 })}</a>`}
         </div>
       </footer>
+    </div>`;
+  }
+
+  /* ================================================================ sandbox build (S31) */
+  function sandboxBuildHead(ctx, j, st) {
+    var R = ui();
+    var head = st.status === 'ready' ? R.statusChip('done', { label: 'Ready' })
+      : j.status === 'running' ? h`<span class="p-build-pct">${j.progress || 0}%</span>`
+      : j.status === 'failed' ? R.statusChip('failed') : R.statusChip('not-started', { label: 'Not started' });
+    return h`<div class="p-build-sechead"><h2>Create sandbox and apply schema</h2>${head}</div>
+      ${j.status === 'running' ? R.progressBar(j.progress || 0, { tone: 'ai', label: 'Sandbox build progress', autoTone: false }) : ''}`;
+  }
+  function renderSandboxBuild(ctx) {
+    var s = simState(ctx, 'Sandbox not built'); if (s) return s;
+    var R = ui(), j = job(ctx, 'build.sandboxBuild'), st = sbBuildState(ctx);
+    return h`<div class="p-build-sandbox">
+      ${safetyBanner()}
+      <section class="p-build-prov" aria-labelledby="p-build-sb-h">
+        <h2 id="p-build-sb-h" class="sr-only">Build Sandbox</h2>
+        ${sandboxBuildHead(ctx, j, st)}
+        ${stepTimeline(ctx, 'build.sandboxBuild', C(ctx).sandboxBuildSteps || [], 'Sandbox steps', 'Environment agent · isolated from production')}
+        ${j.status === 'failed' ? R.banner({ tone: 'danger', title: 'Sandbox build stopped', body: (st.error || 'A step failed.') + ' Nothing was left half-created.', actions: [{ label: 'Try again', icon: 'refresh', variant: 'secondary', action: 'build-sb-retry' }, { label: 'Reset', icon: 'rotate-ccw', variant: 'tertiary', action: 'build-sb-reset' }] }) : ''}
+        ${st.status === 'ready' ? R.banner({ tone: 'success', title: 'Sandbox created and schema applied', body: 'The schema is applied on approved existing capacity. No production systems are touched. Next, generate the sample data.', actions: [{ label: 'Go to sample data generator', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sample-data') }] }) : ''}
+        ${st.status !== 'ready' && j.status !== 'running' && j.status !== 'failed' ? h`<div class="p-build-ready__actions">${R.button({ label: 'Create sandbox', variant: 'primary', icon: 'play', action: 'build-sb-start' })}</div>` : ''}
+      </section>
+      ${stepTechLog(ctx, 'build.sandboxBuild', 'sandbox')}
+    </div>`;
+  }
+
+  /* ================================================================ sample data (S32) */
+  function renderSampleData(ctx) {
+    var s = simState(ctx, 'Sample data not generated'); if (s) return s;
+    var R = ui(), j = job(ctx, 'build.sampleData'), st = synState(ctx), sb = sbBuildState(ctx);
+    if (sb.status !== 'ready') {
+      return h`<div class="p-build-sandbox">${safetyBanner()}
+        ${R.emptyState({ illustration: 'locked', boxed: true, title: 'Build the sandbox first', body: 'Sample data can only be seeded once the sandbox exists and the database schema is applied.', actions: [{ label: 'Go to Build Sandbox', variant: 'primary', href: href(ctx, 'build', 'sandbox-build') }] })}
+      </div>`;
+    }
+    var head = st.status === 'ready' ? R.statusChip('done', { label: 'Ready' })
+      : j.status === 'running' ? h`<span class="p-build-pct">${j.progress || 0}%</span>`
+      : j.status === 'failed' ? R.statusChip('failed') : R.statusChip('not-started', { label: 'Not started' });
+    return h`<div class="p-build-sandbox">
+      ${safetyBanner()}
+      <section class="p-build-prov" aria-labelledby="p-build-syn-h">
+        <h2 id="p-build-syn-h" class="sr-only">Sample data generator</h2>
+        <div class="p-build-sechead"><h2>Seed and validate the sample data</h2>${head}</div>
+        ${j.status === 'running' ? R.progressBar(j.progress || 0, { tone: 'ai', label: 'Sample data progress', autoTone: false }) : ''}
+        ${stepTimeline(ctx, 'build.sampleData', C(ctx).sampleDataSteps || [], 'Data steps', 'Made-up records only · production records are never read')}
+        ${j.status === 'failed' ? R.banner({ tone: 'danger', title: 'Sample data generation stopped', body: (st.error || 'A step failed.') + ' The sandbox was left unchanged.', actions: [{ label: 'Try again', icon: 'refresh', variant: 'secondary', action: 'build-syn-retry' }, { label: 'Reset', icon: 'rotate-ccw', variant: 'tertiary', action: 'build-syn-reset' }] }) : ''}
+        ${st.status === 'ready' ? R.banner({ tone: 'success', title: 'Sample data is seeded, validated and covered', body: 'Records passed validation and every approved test scenario has the data it needs. Only sample data is used and production access is blocked.', actions: [{ label: 'Start testing', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'test', 'running') }] }) : ''}
+        ${st.status !== 'ready' && j.status !== 'running' && j.status !== 'failed' ? h`<div class="p-build-ready__actions">${R.button({ label: 'Generate sample data', variant: 'primary', icon: 'play', action: 'build-syn-start' })}</div>` : ''}
+      </section>
+      ${stepTechLog(ctx, 'build.sampleData', 'sample-data')}
     </div>`;
   }
 
@@ -357,9 +450,26 @@
         subtitle: function (ctx) { return U.plural((C(ctx).files || []).length, 'file') + ' changed. Review code diffs and sign off for testing.'; },
         status: function (ctx) { return ctx.sys.gates.code.status === 'approved' ? 'done' : (built(ctx) ? 'current' : 'available'); },
         render: renderChanges
+      },
+      'sandbox-build': {
+        title: function () { return 'Build Sandbox'; },
+        subtitle: function () { return 'Create an isolated test sandbox and apply the database schema. Production access is blocked.'; },
+        status: function (ctx) { var s = sbBuildState(ctx); return s.status === 'ready' ? 'done' : (built(ctx) ? 'current' : 'available'); },
+        render: renderSandboxBuild
+      },
+      'sample-data': {
+        title: function () { return 'Sample data generator'; },
+        subtitle: function () { return 'Seed, validate and cover test data. Only sample data is used and production access is blocked.'; },
+        status: function (ctx) { var s = synState(ctx); return s.status === 'ready' ? 'done' : (sbBuildState(ctx).status === 'ready' ? 'current' : 'available'); },
+        render: renderSampleData
       }
     },
-    defaultView: function (ctx) { return built(ctx) ? 'changes' : 'build'; },
+    defaultView: function (ctx) {
+      if (!built(ctx)) return 'build';
+      if (sbBuildState(ctx).status !== 'ready') return 'sandbox-build';
+      if (synState(ctx).status !== 'ready') return 'sample-data';
+      return 'changes';
+    },
     actions: {
       'build-retry-view': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
       'build-provision': function (ctx) {
@@ -420,6 +530,28 @@
         var on = !!el.dataset.on;
         mutate(ctx, 'Demo failure', function (sys) { sys.build.demoFailure = on ? 'consent' : null; });
         ui().toast({ tone: 'info', text: on ? 'Demo failure switched on for the next test run.' : 'Demo failure switched off.' });
+      },
+      'build-sb-start': function (ctx) { ctx.jobs.start(ctx.sys.id, 'build.sandboxBuild'); },
+      'build-sb-retry': function (ctx) { mutate(ctx, 'Retry sandbox build', function (sys) { sys.build.sandboxBuild.status = 'running'; sys.build.sandboxBuild.error = null; }); ctx.jobs.start(ctx.sys.id, 'build.sandboxBuild'); },
+      'build-sb-reset': function (ctx) {
+        ui().confirm({ title: 'Reset the sandbox build?', body: 'The sandbox and schema are removed so the build can start again from scratch. Your code changes are not affected.', confirmLabel: 'Reset sandbox', tone: 'danger' }).then(function (ok) {
+          if (!ok) return;
+          mutate(ctx, 'Reset sandbox build', function (sys) {
+            sys.build.sandboxBuild = { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false };
+            sys.build.sampleData = { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false };
+            if (sys.jobs) { delete sys.jobs['build.sandboxBuild']; delete sys.jobs['build.sampleData']; }
+          });
+          ui().toast({ tone: 'info', text: 'Sandbox build reset. Start again when you are ready.' });
+        });
+      },
+      'build-syn-start': function (ctx) { ctx.jobs.start(ctx.sys.id, 'build.sampleData'); },
+      'build-syn-retry': function (ctx) { mutate(ctx, 'Retry sample data', function (sys) { sys.build.sampleData.status = 'running'; sys.build.sampleData.error = null; }); ctx.jobs.start(ctx.sys.id, 'build.sampleData'); },
+      'build-syn-reset': function (ctx) {
+        ui().confirm({ title: 'Reset the sample data?', body: 'All generated sample records are removed. The sandbox and schema stay in place, so data can be generated again.', confirmLabel: 'Reset data', tone: 'danger' }).then(function (ok) {
+          if (!ok) return;
+          mutate(ctx, 'Reset sample data', function (sys) { sys.build.sampleData = { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false }; if (sys.jobs) delete sys.jobs['build.sampleData']; });
+          ui().toast({ tone: 'info', text: 'Sample data reset.' });
+        });
       },
       'build-start': function (ctx) { ctx.jobs.start(ctx.sys.id, 'build.run'); },
       'build-cancel': function (ctx) {
@@ -500,14 +632,13 @@
             a.approvedAt = Date.now();
           }
           });
-          if (ctx.jobs && ctx.jobs.defined('test.run')) ctx.jobs.start(ctx.sys.id, 'test.run');
           R.toast({
             tone: 'success',
             title: 'Code changes approved',
-            text: 'Starting test sandbox preparation and running all test scenarios...'
+            text: 'Next, create the test sandbox and seed sample data for testing.'
           });
           setTimeout(function () {
-            window.location.href = href(ctx, 'test', 'running');
+            ctx.nav.setView('sandbox-build');
           }, 350);
           return true;
         });
@@ -546,6 +677,10 @@
       setTimeout(function () {
         ctx.nav.setView('changes');
       }, 400);
+    } else if (p.key === 'build.sandboxBuild') {
+      ui().toast({ tone: 'success', title: 'Sandbox ready', text: 'The schema is applied. Generate the sample data next.' });
+    } else if (p.key === 'build.sampleData') {
+      ui().toast({ tone: 'success', title: 'Sample data ready', text: 'Records are seeded, validated and covered. Testing can start.' });
     }
   });
 

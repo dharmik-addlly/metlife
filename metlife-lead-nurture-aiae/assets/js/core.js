@@ -145,7 +145,7 @@
     { key: 'plan', label: 'Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
       views: [{ key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Test scenarios' }] },
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
-      views: [{ key: 'build', label: 'Coding' }, { key: 'changes', label: 'Review & approve' }] },
+      views: [{ key: 'build', label: 'Coding' }, { key: 'changes', label: 'Review & approve' }, { key: 'sandbox-build', label: 'Build Sandbox' }, { key: 'sample-data', label: 'Sample data generator' }] },
     { key: 'test', label: 'Test', page: 'test', gate: 'uatRelease', group: 'Build & test',
       views: [{ key: 'running', label: 'Testing' }, { key: 'evidence', label: 'Evidence report' }] },
     { key: 'uat', label: 'User testing', page: 'uat', gate: 'uat', group: 'Release',
@@ -272,7 +272,7 @@
     'data.sources': 'sources', 'data.mapping': 'mapping', 'data.model': 'model', 'data.approved': 'model',
     'design.ready': 'architecture', 'design.running': 'architecture', 'design.done': 'architecture', 'design.approved': 'prototype',
     'plan.ready': 'generate', 'plan.running': 'generate', 'plan.review': 'plan', 'plan.approved': 'tests',
-    'build.provisioning': 'sandbox', 'build.sandboxReady': 'sandbox', 'build.running': 'build', 'build.review': 'changes', 'build.approved': 'changes',
+    'build.provisioning': 'sandbox', 'build.sandboxReady': 'sandbox', 'build.running': 'build', 'build.review': 'changes', 'build.approved': 'sandbox-build',
     'test.running': 'running', 'test.issue': 'running', 'test.fixed': 'running', 'test.evidence': 'evidence', 'test.approved': 'evidence',
     'uat.release': 'testing', 'uat.deploying': 'testing', 'uat.testing': 'testing', 'uat.ready': 'testing', 'uat.signedoff': 'testing',
     'golive.readiness': 'readiness', 'golive.confirm': 'readiness', 'golive.done': 'readiness'
@@ -1025,7 +1025,12 @@
     snap.scroll.forEach(function (s) {
       var el = null;
       if (s.key === '#main') el = document.getElementById('main');
-      else preserved.forEach(function (p, i) { if (!el && preserveKey(p, i) === s.key) el = p; });
+      else preserved.forEach(function (p, i) {
+      /* A chat that flagged itself wants to stay pinned to the newest message; restoring the
+         captured offset here would undo the scroll its mount hook just did. */
+      if (p.hasAttribute('data-scroll-bottom')) return;
+      if (!el && preserveKey(p, i) === s.key) el = p;
+    });
       if (el) { el.scrollTop = s.top; el.scrollLeft = s.left; }
     });
     if (snap.win && (window.scrollX !== snap.win.x || window.scrollY !== snap.win.y)) window.scrollTo(snap.win.x, snap.win.y);

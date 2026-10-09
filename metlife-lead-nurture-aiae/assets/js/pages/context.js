@@ -687,12 +687,17 @@
       if (s.bullets) parts.push(h`<ul>${s.bullets.map(function (b) { return h`<li>${b}</li>`; })}</ul>`);
       if (s.table) parts.push(ui.table({ columns: s.table.columns.map(function (c, i) { return { key: 'c' + i, label: c }; }), rows: s.table.rows.map(function (r) { var o = {}; r.forEach(function (v, i) { o['c' + i] = v; }); return o; }), compact: true }));
       if (s.register) {
-        parts.push(ui.table({ compact: true, columns: [{ key: 'name', label: 'Input' }, { key: 'owner', label: 'Owner' }, { key: 'version', label: 'Version' }, { key: 'date', label: 'Added' }, { key: 'perm', label: 'Permission' }, { key: 'st', label: 'Status' }],
-          rows: (sys.context.sources || []).map(function (src) { return { name: src.name, owner: dataOwner(ctx), version: (src.name.match(/v\d+(\.\d+)?/) || ['1.0'])[0], date: U.fmtDate(sys.createdAt, sys.market), perm: 'Internal · sample data', st: src.status === 'read' ? 'Read · ' + U.plural(src.factsFound || 0, 'fact') : (src.status === 'unreadable' ? 'Couldn\'t read' : 'Reading') }; }) }));
+        parts.push(h`<div class="p-context-regwrap">${ui.table({ compact: true, columns: [{ key: 'name', label: 'Input' }, { key: 'owner', label: 'Owner' }, { key: 'version', label: 'Version' }, { key: 'date', label: 'Added' }, { key: 'perm', label: 'Permission' }, { key: 'st', label: 'Status' }],
+          rows: (sys.context.sources || []).map(function (src) { return { name: src.name, owner: dataOwner(ctx), version: (src.name.match(/v\d+(\.\d+)?/) || ['1.0'])[0], date: U.fmtDate(sys.createdAt, sys.market), perm: 'Internal · sample data', st: src.status === 'read' ? 'Read · ' + U.plural(src.factsFound || 0, 'fact') : (src.status === 'unreadable' ? 'Couldn\'t read' : 'Reading') }; }) })}</div>`);
       }
       if (s.flow) {
-        parts.push(ui.flowStrip(sys.flow, { size: 'md' }));
-        parts.push(h`<ol class="p-context-rules">${sys.flow.map(function (f, i) { return h`<li><span class="c-flow-num" data-n="${Math.min(i + 1, 6)}" aria-hidden="true">${i + 1}</span><div><strong>${f.label}</strong><span>${(s.rules || {})[f.id] || 'Rule taken from your answers; confirmed in the requirements.'}</span></div></li>`; })}</ol>`);
+        parts.push(h`<div class="p-context-journey" role="group" aria-label="Lead journey map">
+          <div class="p-context-journey__summary"><strong>${U.plural(sys.flow.length, 'step')}</strong><span>from sign-up to advisor handoff</span></div>
+          <ol class="p-context-journey__list">${sys.flow.map(function (f, i) {
+            var last = i === sys.flow.length - 1;
+            return h`<li class="${'p-context-journey__step' + (last ? ' is-last' : '')}"><span class="p-context-journey__num" aria-hidden="true">${i + 1}</span><div class="p-context-journey__card"><div class="p-context-journey__title">${f.label}</div><div class="p-context-journey__rule"><span class="p-context-journey__tag">Rule</span><span class="p-context-journey__text">${(s.rules || {})[f.id] || 'Rule taken from your answers; confirmed in the requirements.'}</span></div></div></li>`;
+          })}</ol>
+        </div>`);
       }
       if (s.cites) parts.push(h`<p class="p-context-doccites">${s.cites.map(function (c) { return ui.sourceChip(c); })}</p>`);
       return h`<section class="p-context-docsec"><h3>${s.title}</h3>${parts}</section>`;
@@ -778,6 +783,8 @@
     if (view === 'package') return packagePending(ctx) ? 'Drafting Context Package' : 'Context package';
     return 'Context package';
   }
+  /* The page head already names the stage and the view, so no stage bar: the one useful
+   * sentence ("what happens next") is returned as the view subtitle instead. */
   function subFor(ctx, view) {
     var n = filesCount(ctx), m = M(ctx), defs = qDefs(ctx);
     var req = defs.filter(function (d) { return d.required; }).length;
@@ -825,19 +832,19 @@
 
   AIAE.page('context', {
     stage: 'context', requiresSystem: true, layout: 'dashboard',
-    title: function (ctx, view) { return titleFor(ctx, view); },
-    subtitle: function (ctx, view) { return ctx.sim ? null : subFor(ctx, view); },
+    title: function () { return ''; },
+    subtitle: function () { return null; },
     views: {
       conversation: {
-        label: 'Clarification questions', render: viewConversation, status: function (ctx) { return pendingClarifications(ctx).length ? 'current' : statusOf(ctx, 'questions'); },
+        label: 'Clarification questions', subtitle: function (ctx) { return ctx.sim ? null : subFor(ctx, 'conversation'); }, render: viewConversation, status: function (ctx) { return pendingClarifications(ctx).length ? 'current' : statusOf(ctx, 'questions'); },
         mount: function (ctx, el) {
           if (AIAE.shell && AIAE.shell.isExplorerOpen && AIAE.shell.isExplorerOpen() && !page.explorerClosed) { page.explorerClosed = true; AIAE.shell.openExplorer(false); }
           scrollToQuestion(el);
         },
         update: function (ctx, el) { scrollToQuestion(el); }
       },
-      analysis: { label: 'Understanding', render: viewAnalysis, status: function (ctx) { return statusOf(ctx, 'analysis'); }, locked: lockedAnalysis },
-      package: { label: 'Context package', render: viewPackage, status: function (ctx) { return statusOf(ctx, 'package'); }, locked: lockedPackage,
+      analysis: { label: 'Understanding', subtitle: function (ctx) { return ctx.sim ? null : subFor(ctx, 'analysis'); }, render: viewAnalysis, status: function (ctx) { return statusOf(ctx, 'analysis'); }, locked: lockedAnalysis },
+      package: { label: 'Context package', subtitle: function (ctx) { return ctx.sim ? null : subFor(ctx, 'package'); }, render: viewPackage, status: function (ctx) { return statusOf(ctx, 'package'); }, locked: lockedPackage,
         mount: function (ctx, el) {
           if (startPackagePreparation(ctx)) return;
           var id = ctx.params.doc ? packageSectionId(ctx.params.doc) : null;

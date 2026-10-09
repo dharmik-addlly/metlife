@@ -171,7 +171,9 @@
     font-weight: var(--fw-semibold);
     text-transform: uppercase;
   }
-  body[data-page="go-live"] .p-golive-complete span { color: var(--text-2); font-size: var(--fs-13); }
+  /* Scope to the copy, not every span: the primary button's label is a span too and was being
+     repainted grey on the blue background. */
+  body[data-page="go-live"] .p-golive-complete > div span { color: var(--text-2); font-size: var(--fs-13); }
 
   @media (max-width: 760px) {
     body[data-page="go-live"] .p-golive-summary { grid-template-columns: 40px minmax(0, 1fr); padding: var(--sp-4); }
@@ -202,4 +204,13 @@
     body[data-page="go-live"] .p-golive-document__review { grid-column: 2; grid-row: auto; }
     body[data-page="go-live"] .p-golive-summary__meta { grid-template-columns: 1fr; }
   }
+
+  /* ---- release document reader (opens in a sheet, no file download) ---- */
+  .p-golive-reader__meta { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-4); }
+  .p-golive-reader__stamp { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); color: var(--success-700); font-size: var(--fs-13); font-weight: var(--fw-semibold); }
+  .p-golive-reader__sec + .p-golive-reader__sec { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
+  .p-golive-reader__sec h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-15, 15px); line-height: 22px; }
+  .p-golive-reader__sec p { margin: 0 0 var(--sp-2); color: var(--text-2); line-height: 1.6; }
+  .p-golive-reader__sec ul { margin: 0; padding-left: 20px; color: var(--text-2); line-height: 1.6; }
+  .p-golive-reader__sec li { margin-bottom: var(--sp-1); }
 }

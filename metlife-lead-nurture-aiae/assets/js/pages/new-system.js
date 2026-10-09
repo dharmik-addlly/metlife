@@ -269,7 +269,7 @@
     return h`<div class="p-new-system p-new-system--${cur}${cur === 'start' || cur === 'people' ? ' p-new-system--compact' : ''}">
       ${stepper(ctx, cur, w)}
       <div class="p-new-system-grid">
-        <div class="p-new-system-main">${main}</div>
+        <div class="p-new-system-main${cur === 'start' || cur === 'people' || cur === 'repository' ? ' p-new-system-formcard' : ''}">${main}</div>
         ${rail ? h`<aside class="p-new-system-rail" aria-label="Summary">${rail}</aside>` : ''}
       </div>
       ${footer(ctx, w, cur)}
@@ -417,7 +417,7 @@
     var advanced = ROLES.slice(3).map(roleRow);
     var main = section({ id: 'wz-people', tour: 'approvers', title: 'Approvers', sub: 'Workspace defaults are already selected. Change only the people who are different for this system.', actions: ui.button({ label: 'Reset defaults', variant: 'tertiary', size: 'sm', icon: 'undo', action: 'wz-approvers-reset' }), body: h`
       <ul class="p-new-system-people">${primary}</ul>
-      <details class="p-new-system-advanced"><summary>${ui.icon('chevron-down', { size: 16 })}<span>Advanced roles</span><span class="u-subtle">${advanced.length}</span></summary><ul class="p-new-system-people">${advanced}</ul></details>
+      <section class="p-new-system-advanced" aria-labelledby="wz-adv-h"><div class="p-new-system-advanced__head"><h3 id="wz-adv-h">Advanced roles</h3><span class="u-subtle">${advanced.length}</span></div><ul class="p-new-system-people">${advanced}</ul></section>
       <p class="p-new-system-note">${ui.icon('shield-check', { size: 14 })}<span>AIAE prepares evidence. Named people make and record every approval.</span></p>` });
     return frame(ctx, w, 'people', main, '');
   }

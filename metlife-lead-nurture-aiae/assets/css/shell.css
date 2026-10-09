@@ -22,9 +22,12 @@
   }
   .s-shell[data-sbcol="56"] { --s-sb: var(--sidebar-w-rail); }
   .s-shell[data-sbcol="0"] { --s-sb: 0px; }
-  .s-shell[data-sys="1"] { --s-top: calc(var(--appbar-h) + var(--sysheader-h)); }
-  .s-shell[data-sys="1"][data-tabs="1"] { --s-top: calc(var(--appbar-h) + var(--sysheader-h) + var(--tabs-h)); }
-  .s-shell[data-sys=""][data-tabs="1"] { --s-top: calc(var(--appbar-h) + var(--tabs-h)); }
+  /* --s-tabsbot: where a sticky element under the tab bar must stop. The sub head adds its own height. */
+  .s-shell { --s-tabsbot: var(--appbar-h); }
+  .s-shell[data-sys="1"] { --s-top: calc(var(--appbar-h) + var(--sysheader-h)); --s-tabsbot: calc(var(--appbar-h) + var(--sysheader-h)); }
+  .s-shell[data-sys="1"][data-tabs="1"] { --s-top: calc(var(--appbar-h) + var(--sysheader-h) + var(--tabs-h)); --s-tabsbot: calc(var(--appbar-h) + var(--sysheader-h) + var(--tabs-h)); }
+  .s-shell[data-sys=""][data-tabs="1"] { --s-top: calc(var(--appbar-h) + var(--tabs-h)); --s-tabsbot: calc(var(--appbar-h) + var(--tabs-h)); }
+  .s-shell[data-subhead="1"] { --s-top: calc(var(--s-top) + var(--subhead-h)); }
   .s-shell[data-layout="reading"] { --s-maxw: var(--w-reading); }
   .s-shell[data-layout="form"] { --s-maxw: calc(var(--w-form) + var(--w-context) + var(--sp-8)); }
   .s-shell[data-layout="dashboard"] { --s-maxw: var(--w-page); }
@@ -151,8 +154,10 @@
     background: var(--bg-sidebar); border-right: 1px solid var(--border);
     scrollbar-width: thin;
   }
+  /* Collapse control lives outside .s-sidebar so it is not trapped in that stacking context. */
+  .s-frame [data-region="sbcollapse"] { display: contents; }
   .s-sidebar__toggle {
-    position: fixed; top: calc(var(--appbar-h) + 14px); left: calc(var(--s-sb) - 13px); z-index: calc(var(--z-shell) - 1);
+    position: fixed; top: calc(var(--appbar-h) + 14px); left: calc(var(--s-sb) - 13px); z-index: calc(var(--z-drawer) + 1);
     display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--border-strong); border-radius: 50%;
     color: var(--n-600); background: var(--bg-surface); box-shadow: var(--sh-sm);
     transition: color var(--dur-fast) var(--ease-standard), background-color var(--dur-fast) var(--ease-standard), left var(--dur-slow) var(--ease-standard);
@@ -412,6 +417,22 @@
   .s-pagehead__sub { margin-top: var(--sp-1-5); max-width: 760px; font-size: var(--fs-14); line-height: 22px; color: var(--text-2); }
   .s-pagehead__actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 
+  /* Sub head: a compact page head rendered as a sibling of the view tabs, so it spans the full
+     content column edge to edge (the normal page head is capped by .s-content max-width). */
+  .s-subhead {
+    position: sticky; top: var(--s-tabsbot); z-index: calc(var(--z-shell) - 1);
+    padding: 0 var(--s-pad) var(--sp-2); background: linear-gradient(180deg, var(--bg-surface) 0%, var(--n-50, #f8fafc) 100%); border-bottom: 1px solid var(--border);
+  }
+  .s-shell[data-sys=""] .s-subhead { top: calc(var(--appbar-h) + var(--tabs-h)); }
+  /* Mirrors .s-viewtabs__inner / .c-tab so the first line lands exactly under the tab labels. */
+  .s-subhead__inner {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 0;
+    margin-left: calc(-1 * var(--sp-4)); padding-left: var(--sp-5); padding-top: var(--sp-2);
+  }
+  .s-subhead__stage { font-size: var(--fs-14); line-height: var(--lh-14); font-weight: var(--fw-bold, 700); color: var(--text); }
+  .s-subhead__sub { max-width: none; margin: 0; font-size: var(--fs-14); line-height: var(--lh-14); color: var(--text-2); }
+  .s-subhead__actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+
   /* ================================================================ explorer drawer (left, 300) */
   .s-explorer {
     grid-column: 2; grid-row: 1; position: sticky; top: var(--appbar-h); z-index: calc(var(--z-shell) - 2);
@@ -492,7 +513,7 @@
     margin-top: 1px;
   }
   .s-ask__body {
-    flex: 1; overflow: auto; padding: var(--sp-4) var(--sp-4) var(--sp-2);
+    flex: 1; overflow-y: auto; overflow-x: hidden; padding: var(--sp-4) var(--sp-4) var(--sp-3);
     overscroll-behavior: contain;
     background: var(--bg-page);
   }

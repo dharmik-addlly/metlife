@@ -22,7 +22,12 @@
   function checked(c) { return c && ['ready', 'released', 'rolled-back'].indexOf(c.status) !== -1; }
   function review(c, key) { return (c && c.reviews && c.reviews[key]) || 'not-started'; }
   function roleIds(ctx, role) { var value = ctx.sys.approvers && ctx.sys.approvers[role]; return Array.isArray(value) ? value : (value ? [value] : []); }
-  function assigned(ctx, role) { return roleIds(ctx, role).indexOf(ctx.user.id) !== -1; }
+  /* Mirrors lifecycle canApprove (model.js): the demo user may act for any reviewer role, otherwise the
+     named UAT testers are sample personas nobody can ever sign off as and the flow dead-ends. */
+  function assigned(ctx, role) {
+    if (AIAE.model && AIAE.model.isDemoUser && AIAE.model.isDemoUser(ctx.user.id)) return true;
+    return roleIds(ctx, role).indexOf(ctx.user.id) !== -1;
+  }
   function stageDone(c, key) { return ['approved', 'passed'].indexOf(review(c, key)) !== -1; }
 
   function progressStrip(ctx, c) {
@@ -193,7 +198,14 @@
   function mount(ctx, el) {
     var b = el.querySelector('.p-change-chat__body');
     var n = el.querySelectorAll('.c-msg').length;
-    if (b && n !== lastCount) { b.scrollTop = b.scrollHeight; lastCount = n; }
+    if (!b) return;
+    /* Keep the newest message in view. restoreUi runs after this hook, so the flag tells it to
+       leave the offset alone instead of snapping back to the top. */
+    if (n !== lastCount) {
+      b.setAttribute('data-scroll-bottom', '');
+      requestAnimationFrame(function () { if (b.isConnected) b.scrollTop = b.scrollHeight; });
+      lastCount = n;
+    }
   }
   function lock(view) { return function (ctx) { var c = chg(ctx); if (!c) return null; if (view === 'build-test' && !scopeOk(c)) return 'Opens when the scope is approved.'; if (view === 'user-check' && !tested(c)) return 'Opens when the tests pass.'; if (view === 'release' && !checked(c)) return 'Opens after the user check.'; return null; }; }
   function status(view) { return function (ctx) { var c = chg(ctx); if (!c) return 'available'; var done = { scope: scopeOk(c), 'build-test': tested(c), 'user-check': checked(c), release: c.status === 'released' }[view]; return done ? 'done' : 'available'; }; }

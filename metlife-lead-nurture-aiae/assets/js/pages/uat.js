@@ -334,16 +334,51 @@
     </aside>`;
   }
   var manualErrors = {};
+  var CASE_FILTERS = ['all', 'pending', 'failed', 'passed'];
+  /* A case is "needs feedback" when it failed but has no comment yet, which is what blocks sign-off. */
+  function caseState(testCase) {
+    var r = testCase.record || {};
+    if (r.outcome === 'passed') return 'passed';
+    if (r.outcome === 'failed') return String(r.comment || '').trim() ? 'failed' : 'needs-feedback';
+    return 'pending';
+  }
+  function manualTally(ctx) {
+    var t = { all: 0, pending: 0, failed: 0, passed: 0, needsFeedback: 0 };
+    UL.caseList(ctx.sys).forEach(function (testCase) {
+      t.all++;
+      var s = caseState(testCase);
+      if (s === 'passed') t.passed++;
+      else if (s === 'failed') t.failed++;
+      else if (s === 'needs-feedback') { t.failed++; t.needsFeedback++; t.pending++; }
+      else t.pending++;
+    });
+    return t;
+  }
+  function caseFilter(ctx) {
+    var f = ctx.params.filter;
+    return CASE_FILTERS.indexOf(f) !== -1 ? f : 'all';
+  }
+  function caseMatches(state, filter) {
+    if (filter === 'pending') return state === 'pending' || state === 'needs-feedback';
+    if (filter === 'failed') return state === 'failed' || state === 'needs-feedback';
+    if (filter === 'passed') return state === 'passed';
+    return true;
+  }
   function manualCase(ctx, testCase) {
     var record = testCase.record || {};
     var complete = record.outcome === 'passed' || record.outcome === 'failed';
     var outcomeName = 'outcome';
-    return h`<details class="p-uat-manual-case" data-uat-case="${testCase.id}" data-case-type="${testCase.caseType}"${complete || manualErrors[testCase.id] ? U.raw(' open') : ''}>
+    var state = caseState(testCase);
+    var chip = state === 'passed' ? ui().statusChip('passed')
+      : state === 'failed' ? ui().statusChip('failed')
+      : state === 'needs-feedback' ? ui().statusChip({ label: 'Needs feedback', tone: 'warning' })
+      : ui().statusChip('not-started', { label: 'Not recorded' });
+    return h`<details class="p-uat-manual-case" data-uat-case="${testCase.id}" data-case-type="${testCase.caseType}" data-state="${state}"${complete || manualErrors[testCase.id] ? U.raw(' open') : ''}>
       <summary>
         <span class="p-uat-manual-case__type" data-type="${testCase.caseType}">${testCase.caseLabel}</span>
         <code>${testCase.id}</code>
         <strong>${testCase.title}</strong>
-        ${complete ? ui().statusChip(record.outcome === 'passed' ? 'passed' : 'failed') : ui().statusChip('not-started')}
+        ${chip}
         ${icon('chevron-down', { size: 16 })}
       </summary>
       <form class="p-uat-manual-form" data-form="uat-save-case" data-case-id="${testCase.id}" novalidate>
@@ -367,25 +402,77 @@
       </form>
     </details>`;
   }
+  /* Scenario header keeps a visible status rail (one tick per case) so progress is readable
+     without expanding anything. Groups with no matching case are dropped when a filter is on. */
+  function scenarioRail(scenario, filter) {
+    return h`<span class="p-uat-manual-rail" aria-hidden="true">${scenario.cases.map(function (testCase) {
+      var s = caseState(testCase);
+      return h`<span class="p-uat-manual-rail__tick" data-state="${s}"${caseMatches(s, filter) ? '' : U.raw(' data-dim="1"')}></span>`;
+    })}</span>`;
+  }
   function manualScenarios(ctx) {
+    var filter = caseFilter(ctx);
     var grouped = {};
+    var order = [];
     UL.caseList(ctx.sys).forEach(function (testCase) {
-      if (!grouped[testCase.scenarioId]) grouped[testCase.scenarioId] = { id: testCase.scenarioId, title: testCase.scenarioTitle, req: testCase.req, cases: [] };
+      if (!grouped[testCase.scenarioId]) { grouped[testCase.scenarioId] = { id: testCase.scenarioId, title: testCase.scenarioTitle, req: testCase.req, cases: [] }; order.push(testCase.scenarioId); }
       grouped[testCase.scenarioId].cases.push(testCase);
     });
-    return Object.keys(grouped).map(function (key, index) {
+    var openFirst = true;
+    return order.map(function (key) {
       var scenario = grouped[key];
-      var completed = scenario.cases.filter(function (testCase) { return testCase.record && testCase.record.outcome; }).length;
-      return h`<details class="p-uat-manual-scenario" data-uat-scenario="${scenario.id}"${index === 0 ? U.raw(' open') : ''}>
-        <summary><span class="p-uat-manual-scenario__number">${index + 1}</span><div><strong>${scenario.id} · ${scenario.title}</strong><small>${scenario.req} · ${completed} of ${scenario.cases.length} cases completed</small></div>${icon('chevron-down', { size: 18 })}</summary>
-        <div class="p-uat-manual-cases">${scenario.cases.map(function (testCase) { return manualCase(ctx, testCase); })}</div>
-      </details>`;
-    });
+      var shown = scenario.cases.filter(function (testCase) { return caseMatches(caseState(testCase), filter); });
+      if (!shown.length) return '';
+      var completed = scenario.cases.filter(function (testCase) { return caseState(testCase) === 'passed' || caseState(testCase) === 'failed' || caseState(testCase) === 'needs-feedback'; }).length;
+      var pending = scenario.cases.length - completed;
+      /* Keep the first group with outstanding work open so the tester can start straight away. */
+      var open = pending > 0 && openFirst;
+      if (open) openFirst = false;
+      return h`<section class="p-uat-manual-scenario" data-uat-scenario="${scenario.id}"${open ? U.raw(' data-open="1"') : ''}>
+        <header class="p-uat-manual-scenario__head">
+          <div class="p-uat-manual-scenario__main">
+            <strong>${scenario.id} · ${scenario.title}</strong>
+            <small>${scenario.req}${pending ? ' · ' + U.plural(pending, 'case') + ' left' : ' · all ' + U.plural(completed, 'case') + ' recorded'}</small>
+          </div>
+          ${scenarioRail(scenario, filter)}
+          ${ui().statusChip(pending ? { label: U.plural(pending, 'case') + ' left', tone: 'warning' } : 'passed', { label: 'Complete' })}
+        </header>
+        <div class="p-uat-manual-cases">${shown.map(function (testCase) { return manualCase(ctx, testCase); })}</div>
+      </section>`;
+    }).filter(Boolean);
   }
   function golivePreparation(ctx) {
     var j = job(ctx, 'golive.prepare');
     var step = (j.steps || [])[j.stepIndex] || {};
     return h`<section class="p-uat-next-loader" aria-live="polite" aria-busy="true"><span class="p-uat-next-loader__spinner" aria-hidden="true"></span><div><h2>Preparing go live documents</h2><p>${step.label || 'Creating the readiness documents for review.'}</p></div><strong>${Math.round(j.progress || 0)}%</strong></section>`;
+  }
+  /* Filter bar + progress. The tester arrives here wanting one question answered: what is left? */
+  function manualTallyBar(ctx) {
+    var t = manualTally(ctx);
+    var filter = caseFilter(ctx);
+    var pct = t.all ? Math.round((t.all - t.pending) / t.all * 100) : 0;
+    var items = [
+      { key: 'pending', label: 'To do', count: t.pending },
+      { key: 'failed', label: 'Failed', count: t.failed },
+      { key: 'passed', label: 'Passed', count: t.passed },
+      { key: 'all', label: 'All cases', count: t.all }
+    ];
+    var tabs = ui().tabs({
+      id: 'p-uat-case-filter', label: 'Filter test cases', active: filter,
+      items: items.map(function (it) { return { key: it.key, label: it.label, count: it.count, href: href(ctx, 'testing', { filter: it.key === 'all' ? null : it.key }) }; })
+    });
+    var blockers = t.needsFeedback;
+    return h`<section class="p-uat-manual-progress" aria-labelledby="p-uat-progress-h">
+      <div class="p-uat-manual-progress__top">
+        <div>
+          <h2 id="p-uat-progress-h">Test cases</h2>
+          <p>${t.all - t.pending} of ${t.all} recorded · ${t.passed} passed · ${t.failed} failed</p>
+        </div>
+        ${ui().progressBar(pct, { size: 6, label: 'User testing progress' })}
+      </div>
+      ${blockers ? h`<p class="p-uat-manual-blockers">${icon('alert-triangle', { size: 14 })}<span>${U.plural(blockers, 'failed case')} still ${blockers === 1 ? 'needs' : 'need'} feedback before sign-off.</span></p>` : ''}
+      ${tabs}
+    </section>`;
   }
   function renderManualTesting(ctx) {
     var sim = simState(ctx, { emptyTitle: 'No user testing cases yet', emptyBody: 'Cases appear after the Evidence report is approved.', emptyActions: [{ label: 'Open Evidence report', href: ctx.nav.href('test', { sys: ctx.sys.id, view: 'evidence' }), variant: 'primary' }] });
@@ -413,13 +500,16 @@
         if (typeof approvalCtx.rerender === 'function') approvalCtx.rerender();
       }
     });
+    var filter = caseFilter(ctx);
+    var groups = manualScenarios(ctx);
     return h`<div class="p-uat-manual">
       <section class="p-uat-manual-url">
         <div><span>User testing system</span><strong data-uat-url>${liveUrl}</strong></div>
         <a class="c-btn c-btn--primary" data-uat-open-system href="${liveUrl}" target="_blank" rel="noopener"><span>Open test system</span>${icon('external', { size: 16 })}</a>
       </section>
-      <section class="p-uat-manual-progress"><div><h2>Manual test cases</h2><p>${counts.completed} of ${counts.total} completed · ${counts.passed} passed · ${counts.failed} failed</p></div>${ui().progressBar(counts.total ? counts.completed / counts.total * 100 : 0, { size: 6, label: 'User testing progress' })}</section>
-      <div class="p-uat-manual-list">${manualScenarios(ctx)}</div>
+      ${manualTallyBar(ctx)}
+      ${groups.length ? h`<div class="p-uat-manual-list" data-filter="${filter}">${groups}</div>`
+        : ui().emptyState({ illustration: 'check-circle', boxed: true, title: filter === 'pending' ? 'Every test case is recorded' : 'No test cases match this filter', body: filter === 'pending' ? 'Sign-off is ready when no failed case is missing feedback.' : 'Choose another filter to see the rest of the cases.' })}
       ${decision}
     </div>`;
   }

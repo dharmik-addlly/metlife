@@ -253,13 +253,70 @@
 
   /* ---------------------------------------------------------------- helpers (pure; shared with pages/go-live.js) */
   var ROLE_NAMES = ['opsOwner', 'deploymentOwner', 'compliance', 'businessOwner', 'uatTech', 'uatBiz', 'dataOwner'];
+  /* Each release document opens in an in-app reader, so it carries its own content. Placeholders
+     ({system}, {v}, {branch}, role names) are substituted by fill() when the document is opened. */
   var REQUIRED_DOCUMENTS = [
-    { id: 'handover', name: 'Handover document', role: 'deploymentOwner' },
-    { id: 'kt', name: 'Knowledge-transfer guide and session record', role: 'businessOwner' },
-    { id: 'operations', name: 'Operations runbook', role: 'opsOwner' },
-    { id: 'monitoring', name: 'Monitoring and alert guide', role: 'opsOwner' },
-    { id: 'deployment', name: 'Deployment and rollback guide', role: 'deploymentOwner' },
-    { id: 'support', name: 'Support contacts and escalation path', role: 'opsOwner' }
+    {
+      id: 'handover', name: 'Handover document', role: 'deploymentOwner', icon: 'package',
+      lead: 'What {system} does, who owns what, and the decisions behind it.',
+      sections: [
+        { title: 'What the system does', body: 'It captures web and campaign leads, matches the same person by phone_e164 or email, and contacts only people who consented for that channel.\nEach lead is routed into one of four journeys: Young professional, Life event, Senior customer or Dormant revival.\nLeads at priority 80 or more, or who ask for a consultation, go to the sales queue with a complete record.' },
+        { title: 'Who owns what', body: '- {businessOwner} (Business Owner): journeys, message content and decisions on AIAE suggestions\n- {opsOwner} (Operations Owner): daily health checks and technical fixes\n- {dataOwner} (Data Owner): lead data sources and field mapping\n- {compliance} (Compliance): consent and contact rules\n- {deploymentOwner} (Deployment Owner): releases and roll-back' },
+        { title: 'Decisions and why', body: '- Contact window 09:00–21:00 IST (proposed). Confirm with Compliance.\n- At most 3 follow-ups.\n- Handoff to sales at priority 80. The priority score is rule-based and lists the events behind it.\n- Consultation requests without a phone number are kept for sales follow-up.' },
+        { title: 'Where to find things', body: '- The approved requirements and their test scenarios, in AIAE\n- Evidence report · Version {v}, with the results on sample leads\n- The code, on the working branch {branch}' }
+      ]
+    },
+    {
+      id: 'kt', name: 'Knowledge-transfer guide and session record', role: 'businessOwner', icon: 'book',
+      lead: 'The session plan and what the receiving team can do unaided afterwards.',
+      sections: [
+        { title: 'Session plan (90 minutes)', body: '- 0–15 min: what the system does and the four journeys\n- 15–40 min: walk a lead end to end, from capture to handoff\n- 40–60 min: the guardrails — consent, contact window, follow-up cap, handoff score\n- 60–80 min: reading System health and the open suggestions\n- 80–90 min: questions and the handover checklist' },
+        { title: 'What the receiving team can do unaided', body: '- Pause sending and resume it, and see why it was paused\n- Add a lead by hand and find it in the advisor queue\n- Read the decision log for any message and see the rule behind it\n- Change the contact window or the follow-up cap, and re-run the affected tests' },
+        { title: 'Session record', body: '- Attendees: {opsOwner}, {businessOwner}, {deploymentOwner}\n- Recording and slides stored with the release record for Version {v}\n- Open questions are tracked as suggestions; nothing changes until a Policy Owner approves it' }
+      ]
+    },
+    {
+      id: 'operations', name: 'Operations runbook', role: 'opsOwner', icon: 'list-check',
+      lead: 'Daily checks, what to do when something looks wrong, and how to roll back.',
+      sections: [
+        { title: 'Every morning (09:00 IST)', body: '- Open System health. Every step of the lead flow should be green.\n- Check the guardrails: consent on, no 4th message, contact-window holds released from 09:00 IST.\n- Read any new AIAE suggestions. Nothing changes until the right person approves.' },
+        { title: 'Every week', body: 'Review the lead funnel with {businessOwner} and decide on open suggestions.' },
+        { title: 'If something looks wrong', body: '- Messages stop sending: check the campaign step in System health. AIAE shows the last successful send.\n- A lead was contacted without consent: pause sending in one step, then contact {compliance} the same day.\n- Handoffs stop arriving: check the sales queue connection.' },
+        { title: 'Roll back', body: '{deploymentOwner} can return to the previous version at any time. Rolling back pauses sending. No records are deleted.' },
+        { title: 'Contacts', body: '- {opsOwner}: first contact for anything technical\n- {deploymentOwner}: releases and roll-back\n- {compliance}: consent and contact questions\n- {businessOwner}: business decisions' }
+      ]
+    },
+    {
+      id: 'monitoring', name: 'Monitoring and alert guide', role: 'opsOwner', icon: 'activity',
+      lead: 'The checks AIAE runs, what raises an alert, and who is told.',
+      sections: [
+        { title: 'What is checked', body: '- Each step of the lead flow, every 15 minutes\n- Connection health for the campaign tool and the sales queue\n- Volume anomalies against the usual range for the day of week' },
+        { title: 'What raises an alert', body: '- A step fails twice in a row\n- A connection stops responding for 15 minutes\n- Message volume is outside the usual range for that hour\n- A guardrail check reports a breach' },
+        { title: 'Who is told', body: '- Technical alerts go to {opsOwner}\n- Consent or contact-rule alerts also go to {compliance}\n- Release alerts go to {deploymentOwner}' },
+        { title: 'What an alert does not do', body: 'Monitoring only suggests. It never changes a rule, sends a message, or contacts a lead on its own.' }
+      ]
+    },
+    {
+      id: 'deployment', name: 'Deployment and rollback guide', role: 'deploymentOwner', icon: 'download',
+      lead: 'How Version {v} is released, and how to return to the previous version.',
+      sections: [
+        { title: '1. Before you start', body: '- The release is approved and every release document is reviewed\n- The evidence report for this exact version is saved\n- The working branch checks passed' },
+        { title: '2. Release', body: 'AIAE releases the approved build of Version {v} from branch {branch} into the production environment. The guardrails are part of the build: consent check on, follow-up cap 3, contact window 09:00–21:00 IST.' },
+        { title: '3. Connect', body: '- Campaign tool: sends the approved messages and returns delivery events\n- Sales queue: receives handoffs. Nothing is written back to the source tables.' },
+        { title: '4. Verify', body: '- Run the agreed cases and compare with the last release\n- Send sample leads end to end\n- Confirm a message due outside the contact window is held until 09:00 IST' },
+        { title: '5. Roll back', body: 'Return to the previous version at any time. Rolling back pauses sending; no lead records are deleted. {deploymentOwner} confirms the checks after a roll-back.' }
+      ]
+    },
+    {
+      id: 'support', name: 'Support contacts and escalation path', role: 'opsOwner', icon: 'life-buoy',
+      lead: 'Who to contact first, and how a problem escalates.',
+      sections: [
+        { title: 'First contact', body: '- Anything technical or a lead not appearing as expected: {opsOwner}\n- A message that should not have been sent: {compliance}, the same day\n- A release or roll-back: {deploymentOwner}' },
+        { title: 'Escalation', body: '1. Raise it with the first contact above and note the lead ID.\n2. If not resolved within one working day, {businessOwner} decides whether work stops.\n3. Any consent breach is escalated to {compliance} immediately and the sending step stays paused until they confirm.' },
+        { title: 'What to include', body: '- The lead ID and the time in {tz}\n- What was expected and what happened\n- The decision-log rule shown in AIAE, if the screen offers it' },
+        { title: 'Out of hours', body: 'Pause sending first, then contact {opsOwner}. Never send a message to a lead to check whether the system is working.' }
+      ]
+    }
   ];
   function firstId(v) { return Array.isArray(v) ? v[0] : v; }
   function personName(id) { var p = id ? AIAE.person(id) : null; return p ? p.name : 'the owner'; }
@@ -311,6 +368,9 @@
       return {
         id: definition.id,
         name: definition.name,
+        icon: definition.icon || 'file-text',
+        lead: definition.lead || '',
+        sections: definition.sections || [],
         owner: firstId(sys.approvers && sys.approvers[definition.role]) || null,
         file: record.file || null,
         reviewed: !!record.reviewed,

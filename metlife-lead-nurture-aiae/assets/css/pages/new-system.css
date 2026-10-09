@@ -234,10 +234,36 @@
     body[data-page="new-system"]:has(.p-new-system--compact) .s-tour { display: none; }
   }
 }
-/* Compact secondary roles: the three common decisions stay visible. */
-.p-new-system-advanced { margin-top: 12px; border-top: 1px solid var(--c-border, #d9e2ec); }
-.p-new-system-advanced > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-weight: 650; list-style: none; }
-.p-new-system-advanced > summary::-webkit-details-marker { display: none; }
-.p-new-system-advanced[open] > summary svg { transform: rotate(180deg); }
-.p-new-system-advanced > summary .u-subtle { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--n-100, #eef1f6); text-align: center; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--text-2, #5d6877); }
-.p-new-system-advanced[open] > .p-new-system-people { padding: 4px 0 12px; }
+/* ---- White form card for Inputs, Approvers and Repository ---- */
+body[data-page="new-system"] .p-new-system-formcard { background: var(--bg-surface, #fff); border: 1px solid var(--border); border-radius: var(--r-lg, 12px); box-shadow: var(--sh-xs); padding: 32px; gap: 28px; }
+body[data-page="new-system"] .p-new-system--compact .p-new-system-main { gap: 28px; }
+body[data-page="new-system"] .s-content:has(.p-new-system--repository) { max-width: 1080px; }
+
+/* Inputs: details, divider, then documents */
+body[data-page="new-system"] .p-new-system-formcard .p-new-system-basics { gap: 20px; padding-bottom: 28px; border-bottom: 1px solid var(--border); }
+body[data-page="new-system"] .p-new-system-formcard .p-new-system-row2 { gap: 24px; }
+body[data-page="new-system"] .p-new-system-formcard .p-new-system-docsection { background: var(--bg-surface, #fff); }
+body[data-page="new-system"] .p-new-system-formcard .p-new-system-filehint { margin-top: 0; }
+
+/* Approvers: always-open advanced roles */
+body[data-page="new-system"] .p-new-system--people .p-new-system-card { gap: 24px; }
+body[data-page="new-system"] .p-new-system--people .p-new-system-card__head { align-items: flex-start; }
+body[data-page="new-system"] .p-new-system-advanced { display: flex; flex-direction: column; gap: 20px; padding-top: 24px; border-top: 1px solid var(--border); }
+body[data-page="new-system"] .p-new-system-advanced__head { display: flex; align-items: center; gap: 8px; }
+body[data-page="new-system"] .p-new-system-advanced__head h3 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 0; }
+body[data-page="new-system"] .p-new-system-advanced .u-subtle { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--n-100, #eef1f6); text-align: center; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--text-2, #5d6877); }
+body[data-page="new-system"] .p-new-system--people .p-new-system-note { padding: 20px 0 0; border-top: 1px solid var(--border); }
+
+/* Repository: form card + separate white side cards */
+body[data-page="new-system"] .p-new-system--repository .p-new-system-card { gap: 24px; }
+body[data-page="new-system"] .p-new-system--repository .p-new-system-grid { gap: 24px; }
+body[data-page="new-system"] .p-new-system--repository .p-new-system-rail { padding: 0; border: 0; gap: 16px; }
+body[data-page="new-system"] .p-new-system--repository .p-new-system-railcard { background: var(--bg-surface, #fff); border: 1px solid var(--border); border-radius: var(--r-lg, 12px); box-shadow: var(--sh-xs); padding: 24px; gap: 16px; }
+body[data-page="new-system"] .p-new-system--repository .p-new-system-conn { background: var(--n-25); }
+body[data-page="new-system"] .p-new-system--repository .p-new-system-repoform { gap: 20px; }
+body[data-page="new-system"] .p-new-system--repository .p-new-system-perms { padding-top: 24px; gap: 14px; }
+body[data-page="new-system"] .p-new-system--repository input[readonly] { background: var(--n-25); }
+
+@media (max-width: 760px) {
+  body[data-page="new-system"] .p-new-system-formcard { padding: 20px 16px; }
+}

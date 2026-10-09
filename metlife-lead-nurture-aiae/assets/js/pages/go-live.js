@@ -22,9 +22,37 @@
     });
   }
 
+  /* Release documents have no downloadable file in this prototype (the URLs never existed and 404'd),
+     so "Open" shows the document in an in-app reader instead of opening a dead tab. */
+  function openDocument(ctx, doc) {
+    var filled = function (text) { return K().fill(ctx.sys, text); };
+    var sections = (doc.sections || []).map(function (s) {
+      var lines = filled(s.body).split('\n').filter(function (line) { return line.length; });
+      var isList = lines.every(function (line) { return line.indexOf('- ') === 0; });
+      return h`<section class="p-golive-reader__sec">
+        <h3>${filled(s.title)}</h3>
+        ${isList
+          ? h`<ul>${lines.map(function (line) { return h`<li>${line.replace('- ', '')}</li>`; })}</ul>`
+          : lines.map(function (line) { return h`<p>${line}</p>`; })}
+      </section>`;
+    });
+    ui().sheet.open({
+      title: doc.name, description: doc.lead ? filled(doc.lead) : '', width: 640, className: 'p-golive-reader',
+      body: h`<div class="p-golive-reader__meta">${ui().personChip(doc.owner, null, { size: 20 })}<span class="u-subtle">${doc.file ? doc.file.name : ''}</span></div>
+        ${doc.reviewed ? h`<p class="p-golive-reader__stamp">${ui().icon('check-circle', { size: 14 })}<span>Reviewed</span></p>` : ''}
+        ${sections.length ? sections : h`<p class="u-muted">This document has no content yet.</p>`}`,
+      secondary: 'Close',
+      primary: doc.reviewed ? null : { label: 'Mark reviewed', icon: 'check' },
+      onPrimary: function () {
+        mutate(ctx, 'Review go live document', function (system) { K().setDocumentReviewed(system, doc.id, true, ctx.user && ctx.user.id, Date.now()); });
+        return true;
+      }
+    });
+  }
+
   function documentRow(ctx, doc) {
     var fileAction = doc.file
-      ? h`<a class="c-btn c-btn--secondary c-btn--sm" data-document-file-action href="${doc.file.url}" target="_blank" rel="noopener">${ui().icon('external', { size: 14 })}<span>Open</span></a>`
+      ? h`<button type="button" class="c-btn c-btn--secondary c-btn--sm" data-document-file-action data-action="golive-open-document" data-document="${doc.id}">${ui().icon('file-text', { size: 14 })}<span>Open</span></button>`
       : h`<label class="c-btn c-btn--secondary c-btn--sm p-golive-upload" data-document-file-action>${ui().icon('upload', { size: 14 })}<span>Upload</span><input type="file" data-action="golive-upload-document" data-document="${doc.id}" accept=".pdf,.doc,.docx,.txt"></label>`;
     return h`<div class="p-golive-document" data-golive-document="${doc.id}">
       <span class="p-golive-document__icon" aria-hidden="true">${ui().icon('file-text', { size: 18 })}</span>
@@ -160,6 +188,11 @@
         K().setDocument(system, documentId, { name: file.name, url: 'files/' + encodeURIComponent(file.name) }, ctx.user && ctx.user.id, Date.now());
       });
       element.value = '';
+    },
+    'golive-open-document': function (ctx, element) {
+      var documentId = element.getAttribute('data-document');
+      var doc = K().requiredDocuments(ctx.sys).filter(function (d) { return d.id === documentId; })[0];
+      if (doc) openDocument(ctx, doc);
     },
     'golive-toggle-reviewed': function (ctx, element) {
       var documentId = element.getAttribute('data-document');

@@ -7,7 +7,9 @@
   body[data-page="operations"] .p-operations-environment { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 20px 0; border-bottom: 1px solid var(--border); }
   body[data-page="operations"] .p-operations-environment h2 { font-size: 16px; }
   body[data-page="operations"] .p-operations-environment p { margin: 6px 0; overflow-wrap: anywhere; }
-  body[data-page="operations"] .p-operations-environment span { font-size: 13px; color: var(--text-2); }
+  /* Scope to the meta line only: a bare descendant `span` also caught the button label and
+     repainted it dark grey on the primary background. */
+  body[data-page="operations"] .p-operations-environment > div > span { font-size: 13px; color: var(--text-2); }
   body[data-page="operations"] .p-operations-setup { max-width: 960px; margin-inline: auto; }
   body[data-page="operations"] .p-operations-setup__steps { display: flex; gap: 24px; padding: 0 0 24px; border-bottom: 1px solid var(--border); }
   body[data-page="operations"] .p-operations-setup__steps li { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; }

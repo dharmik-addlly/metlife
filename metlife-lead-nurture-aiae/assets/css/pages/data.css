@@ -42,11 +42,13 @@
     flex-direction: column;
     min-width: 0;
   }
+  /* The approved banner sits directly above the document, so it must be exactly as wide as the
+     document it introduces. Each data view caps its document differently (see below), so the
+     banner tracks whichever one follows it rather than carrying a width of its own. */
   body[data-page="data"] .u-pkg-approved-banner {
     display: flex;
     align-items: center;
     gap: var(--sp-3);
-    max-width: 960px;
     width: 100%;
     margin: 0 auto var(--sp-4) auto;
     padding: 14px 20px;
@@ -55,6 +57,10 @@
     border-radius: var(--r-lg);
     box-shadow: var(--sh-xs);
   }
+  body[data-page="data"] .p-data-sources-page:has(> .p-data-model-doc) > .u-pkg-approved-banner,
+  body[data-page="data"] .p-data-sources-page:has(> .p-data-mapping-doc) > .u-pkg-approved-banner { max-width: 1260px; }
+  body[data-page="data"] .p-data-sources-page:has(> .p-data-flow-doc) > .u-pkg-approved-banner { max-width: 1120px; }
+  body[data-page="data"] .p-data-sources-page:has(> .p-data-sources-doc) > .u-pkg-approved-banner { max-width: 960px; }
   body[data-page="data"] .u-pkg-approved-banner svg { color: #16a34a; flex-shrink: 0; }
   body[data-page="data"] .u-pkg-approved-banner div { flex: 1; }
   body[data-page="data"] .u-pkg-approved-banner strong { font-size: var(--fs-14); color: #15803d; display: block; }
