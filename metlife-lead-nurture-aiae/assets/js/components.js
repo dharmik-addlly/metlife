@@ -1413,6 +1413,24 @@
 
   /* ============================================================ gates: gateBar, requestChangesSheet, editGuard */
   var gateOpts = {};
+  var approvalLocks = Object.create(null);
+  function approvalLockKey(ctx, gateKey) {
+    return ((ctx && ctx.sys && ctx.sys.id) || 'global') + ':' + String(gateKey || 'approval');
+  }
+  ui.withApprovalLock = function (ctx, gateKey, action) {
+    ctx = getCtx(ctx);
+    var key = approvalLockKey(ctx, gateKey);
+    if (approvalLocks[key]) return approvalLocks[key];
+    var run = Promise.resolve().then(function () { return typeof action === 'function' ? action() : action; });
+    approvalLocks[key] = run.then(function (value) {
+      delete approvalLocks[key];
+      return value;
+    }, function (error) {
+      delete approvalLocks[key];
+      throw error;
+    });
+    return approvalLocks[key];
+  };
   function L(ctx) { return (ctx && ctx.lifecycle) || AIAE.lifecycle || null; }
   function gateDef(key) { return (AIAE.GATES && AIAE.GATES[key]) || { label: capFirst(key || 'Step'), roles: [] }; }
   function gateState(ctx, key) { return (ctx && ctx.sys && ctx.sys.gates && ctx.sys.gates[key]) || { status: 'not-ready' }; }
@@ -1514,12 +1532,15 @@
     var market = ctx.sys && ctx.sys.market;
     var version = g.version || (ctx.sys && ctx.sys.revision && ctx.sys.revision.working) || 1;
     var cls = cx('c-gatebar', opts.inline && 'c-gatebar--static', opts.className);
-    var base = { class: cls, 'data-status': status, 'data-gate': gateKey, role: 'region', 'aria-label': 'Decision: ' + def.label, 'data-tour': opts.tour || 'decision-bar' };
+    var busy = !!approvalLocks[approvalLockKey(ctx, gateKey)];
+    var base = { class: cls, 'data-status': status, 'data-gate': gateKey, 'data-busy': busy ? 'true' : null, role: 'region', 'aria-label': 'Decision: ' + def.label, 'data-tour': opts.tour || 'decision-bar' };
     var summary, acts = [];
     function bar() { return h`<div${attrs(base)}><div class="c-gatebar__summary">${summary}</div><div class="c-gatebar__actions">${acts}</div></div>`; }
 
     if (AIAE.preview || g.sample) {
       summary = h`<span class="c-gatebar__tile">${icon('flask')}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Sample decision state: ${status}</span><span class="c-gatebar__sub">${def.label} · Version ${version}. No human approval was recorded by this preview.</span></div>`;
+      if (opts.secondaryLabel !== false) acts.push(ui.button({ label: opts.secondaryLabel || 'Request changes', variant: 'secondary', icon: 'edit', disabled: true, disabledReason: 'Read-only demo preview' }));
+      acts.push(ui.button({ label: primaryLabel, variant: 'primary', icon: 'user-check', disabled: true, disabledReason: 'Read-only demo preview' }));
       return bar();
     }
 
@@ -1563,10 +1584,10 @@
     var blockLink = blockers.length ? h`<button type="button" class="c-link-btn c-gatebar__blockers" data-action="popover-blockers" data-gate="${gateKey}" aria-haspopup="dialog">What's blocking?</button>` : '';
     var cleared = status === 'invalidated' ? (g.invalidatedReason || g.comment) : null;
     summary = h`${ring}<div class="c-gatebar__text"><span class="c-gatebar__title">${title}${note}${blockLink}</span><span class="c-gatebar__sub">${cleared ? h`<span>Approval cleared: ${cleared}.</span>` : ''}${roleText}</span></div>`;
-    if (opts.secondaryLabel !== false) acts.push(ui.button({ label: opts.secondaryLabel || 'Request changes', variant: 'secondary', icon: 'edit', action: 'gate-request-changes', data: { gate: gateKey } }));
+    if (opts.secondaryLabel !== false) acts.push(ui.button({ label: opts.secondaryLabel || 'Request changes', variant: 'secondary', icon: 'chat', action: 'gate-request-changes', data: { gate: gateKey } }));
     if (ri.mine) {
-      if (cap.ok && !blockers.length) acts.push(ui.button({ label: primaryLabel, variant: 'primary', icon: 'user-check', action: 'gate-approve', data: { gate: gateKey } }));
-      else acts.push(h`<button type="button" class="c-btn c-btn--primary" aria-disabled="true" data-action="popover-blockers" data-gate="${gateKey}" title="${'Not ready yet: ' + (blockers.join('; ') || 'checks not passed')}">${icon('user-check')}<span class="c-btn__label">${primaryLabel}</span></button>`);
+      if (cap.ok && !blockers.length) acts.push(ui.button({ label: busy ? 'Approving…' : primaryLabel, variant: 'approve', icon: busy ? 'loader' : 'check', action: 'gate-approve', data: { gate: gateKey }, disabled: busy, disabledReason: busy ? 'Approval is being recorded.' : null }));
+      else acts.push(h`<button type="button" class="c-btn c-btn--approve" aria-disabled="true" data-action="popover-blockers" data-gate="${gateKey}" title="${'Not ready yet: ' + (blockers.join('; ') || 'checks not passed')}">${icon('check')}<span class="c-btn__label">${primaryLabel}</span></button>`);
     } else {
       var target = ri.waiting.length > 1 ? ri.waiting.length + ' approvers' : (ri.waiting[0] && ri.waiting[0].name ? ri.waiting[0].name : (ri.waiting[0] ? ri.waiting[0].label : 'the approver'));
       var sendLabel = opts.sendLabel || ('Send for approval to ' + target);
@@ -1577,6 +1598,9 @@
   };
 
   function approveFlow(ctx, key) {
+    return ui.withApprovalLock(ctx, key, function () { return approveFlowUnlocked(ctx, key); });
+  }
+  function approveFlowUnlocked(ctx, key) {
     var def = gateDef(key);
     var o = gateOpts[key] || {};
     var cap = canApprove(ctx, key);
@@ -1594,29 +1618,18 @@
     var ac = o.approveConfirm || {};
     var m = ctx.sys ? marketInfo(ctx.sys.market) : null;
     var nexts = toArr(ac.startsNext);
-    var body = h`<p>${ac.body || ('Check that ' + lowerFirst(def.label) + ' Version ' + version + ' is right. After you approve, any change needs a new approval.')}</p>
-      <div class="c-next"><span class="c-next__title">What happens next</span>
-        <div class="c-next__item">${icon('lock', { className: 'is-lock' })}<span>${ac.locks || (def.label + ' Version ' + version + ' is locked and your decision is recorded.')}</span></div>
-        ${(nexts.length ? nexts : ['The next stage unlocks.']).map(function (n) { return h`<div class="c-next__item">${icon('arrow-right')}<span>${n}</span></div>`; })}
-      </div>
-      ${ri.waiting.length ? h`<div class="c-next__item">${icon('users')}<span>${ri.waiting.map(who).join(', ')} also approves before this is complete.</span></div>` : ''}
-      <div class="c-record">${ui.avatar(user, { size: 32, decorative: true })}<span>Approving as <strong>${user.name}</strong> · ${mine.label || 'Approver'}${m ? ', ' + m.name : ''} · recorded with Version ${version}</span></div>
-      ${ui.textarea({ name: 'comment', label: 'Comment', optional: true, rows: 2, placeholder: 'Add a note for the approval record' })}`;
-    return ui.modal.open({
-      title: label + '?', body: body, size: 'sm', icon: 'user-check', primary: { label: label, icon: 'user-check' }, secondary: 'Cancel',
-      onPrimary: function () { return true; }
-    }).then(function (v) {
-      if (v !== 'primary') return false;
-      var data = ui.modal.lastData || {};
+    function recordApproval(comment) {
       var lc = L(ctx);
       var res = mutate(ctx, 'Approve ' + def.label, function (sys) {
-        return lc && lc.approve ? lc.approve(sys, key, { by: user.id, role: mine.role || cap.role, comment: data.comment || '' }) : null;
+        return lc && lc.approve ? lc.approve(sys, key, { by: user.id, role: mine.role || cap.role, comment: comment || '' }) : null;
       }) || {};
       if (res.pending && res.pending.length) ui.toast({ tone: 'success', title: 'Your sign-off is recorded', text: 'Waiting for ' + ri.waiting.map(who).join(' and ') + '.' });
       else ui.toast({ tone: 'success', title: def.label + ' approved', text: nexts[0] || 'Your approval is recorded with Version ' + version + '.' });
       if (AIAE.bus) AIAE.bus.emit('gate:approved', { sysId: ctx.sys && ctx.sys.id, gate: key });
+      if (typeof o.afterApprove === 'function') o.afterApprove(ctx, res);
       return true;
-    });
+    }
+    return Promise.resolve(recordApproval(''));
   }
   ui.approveGate = function (ctx, key) { return approveFlow(getCtx(ctx), key); };
   actions['gate-approve'] = function (ctx, el) { approveFlow(getCtx(ctx), el.getAttribute('data-gate')); };
@@ -1640,7 +1653,7 @@
   actions['gate-request-changes'] = function (ctx, el) {
     var key = el.getAttribute('data-gate');
     var o = gateOpts[key] || {};
-    ui.requestChangesSheet(getCtx(ctx), key, { targets: o.targets, prefill: o.prefill });
+    ui.requestChangesSheet(getCtx(ctx), key, { targets: o.targets, prefill: o.prefill, chips: o.chips });
   };
   actions['gate-record'] = function (ctx, el) {
     ctx = getCtx(ctx);
@@ -1668,54 +1681,46 @@
     ctx = getCtx(ctx);
     opts = opts || {};
     var def = gateDef(gateKey);
-    var pre = opts.prefill || {};
+    var st = (def && def.stage) || (AIAE.stageByGate && AIAE.stageByGate(gateKey) ? AIAE.stageByGate(gateKey).key : gateKey) || 'system';
     var targets = toArr(opts.targets).map(function (t) { return typeof t === 'string' ? { value: t, label: t } : t; });
-    var preTargets = toArr(pre.targets || pre.target);
-    var body = h`<div class="c-form-stack">
-      ${targets.length
-        ? ui.chipSelect({ name: 'targets', label: 'What should change?', options: targets, value: preTargets, help: 'Pick everything this request covers.' })
-        : ui.input({ name: 'targets', label: 'What should change?', value: preTargets.join(', '), placeholder: 'For example: REQ-03 follow-up timing', help: 'Name the item, section or screen.' })}
-      ${ui.textarea({ name: 'problem', label: "What's wrong?", value: pre.problem, rows: 3, placeholder: 'Describe what is incorrect or missing', data: { required: '' } })}
-      ${ui.textarea({ name: 'outcome', label: 'What should it be instead?', optional: true, value: pre.outcome, rows: 3, placeholder: 'Describe the result you expect' })}
-      <div class="c-impact" data-tone="ai"><span class="c-impact__title">${icon('sparkles')}What happens next</span><ul class="c-impact__list"><li>${icon('corner-down-right', { size: 14 })}<span>AIAE drafts a revised version based on your request.</span></li><li>${icon('corner-down-right', { size: 14 })}<span>You review the changes side by side before anything is approved.</span></li></ul></div>
-    </div>`;
-    return ui.sheet.open({
-      title: 'Request changes', description: 'To ' + lowerFirst(def.label) + '. Be specific so AIAE can revise it in one pass.', body: body, width: 480,
-      primary: { label: 'Send change request', icon: 'send' }, secondary: 'Cancel', tour: opts.tour || 'request-sheet',
-      onPrimary: function (data, d) {
-        var problem = String(data.problem || '').trim();
-        var ta = d.querySelector('textarea[name="problem"]');
-        var field = ta && ta.closest('.c-field');
-        var old = field && field.querySelector('.c-field-error');
-        if (old) old.remove();
-        if (!problem) {
-          if (ta) {
-            ta.setAttribute('aria-invalid', 'true');
-            var err = document.createElement('span');
-            err.className = 'c-field-error';
-            err.id = ta.id + '-err';
-            err.innerHTML = String(h`${icon('alert-circle', { size: 14 })}<span>Describe what's wrong so AIAE knows what to fix.</span>`);
-            field.appendChild(err);
-            ta.setAttribute('aria-describedby', err.id);
-            ta.focus();
-          }
-          return false;
-        }
-        var tlist = toArr(data.targets).filter(Boolean);
-        if (!targets.length && tlist.length === 1) tlist = String(tlist[0]).split(/\s*,\s*/).filter(Boolean);
-        var user = ctx.user || {};
-        var now = U.now();
-        var items = (tlist.length ? tlist : [null]).map(function (t) {
-          var lab = targets.filter(function (x) { return x.value === t; })[0];
-          return { target: t, targetLabel: lab ? lab.label : t, problem: problem, outcome: String(data.outcome || '').trim(), by: user.id, at: now };
-        });
-        var lc = L(ctx);
-        mutate(ctx, 'Request changes', function (sys) { if (lc && lc.requestChanges) lc.requestChanges(sys, gateKey, items); });
-        ui.toast({ tone: 'success', title: 'Change request sent', text: "AIAE is preparing a revised version. You'll review it here." });
-        if (AIAE.bus) AIAE.bus.emit('gate:changes-requested', { sysId: ctx.sys && ctx.sys.id, gate: gateKey, items: items });
-        return true;
+    var targetLabels = targets.map(function (t) { return t.label || t.value; });
+
+    var chips = targetLabels.length ? targetLabels.slice(0, 4) : [];
+    if (!chips.length) {
+      if (gateKey === 'code' || st === 'build') {
+        chips = ['Change contact window to 09:00–18:00', 'Update deduplication logic', 'Add Hindi greeting to SMS template', 'Adjust priority scoring threshold'];
+      } else if (gateKey === 'architecture' || st === 'design') {
+        chips = ['Update quiet hours to 09:00–21:00 IST', 'Add DPDP PII guardrails', 'Add Azure Application Gateway WAF v2', 'Clarify advisor queue routing'];
+      } else if (gateKey === 'data' || st === 'data') {
+        chips = ['Add phone normalization rule', 'Update data retention to 3 years', 'Map WhatsApp opt-in timestamp', 'Add webhook data source'];
+      } else if (gateKey === 'requirements' || st === 'requirements') {
+        chips = ['Revise REQ-03 follow-up timing', 'Add bilingual SMS/WhatsApp requirement', 'Update DPDP consent rule', 'Clarify advisor queue SLA'];
+      } else if (gateKey === 'uatRelease' || st === 'test') {
+        chips = ['Only accept Y and 1, reject lowercase y', 'Strict boolean 1 and 0 only', 'Log audit warning for legacy Y format', 'Preserve original opt-in timestamps'];
+      } else if (gateKey === 'plan' || st === 'plan') {
+        chips = ['Reorder build task dependencies', 'Add task for WhatsApp sandbox prep', 'Adjust test scenario coverage for boundary cases', 'Update task priority and owners'];
+      } else {
+        chips = ['Update quiet hours rule', 'Clarify advisor handoff SLA', 'Add consent compliance rule'];
       }
-    });
+    }
+
+    if (ui.sheet && typeof ui.sheet.close === 'function') {
+      try { ui.sheet.close(); } catch (e) {}
+    }
+
+    if (AIAE.shell && typeof AIAE.shell.openAsk === 'function') {
+      AIAE.shell.openAsk(true, {
+        mode: 'request-changes',
+        gate: gateKey,
+        stage: st,
+        title: opts.title || 'Request changes',
+        topic: opts.topic || def.label || stageLabel(ctx, st),
+        placeholder: opts.placeholder || 'Describe what you would like to change…',
+        initialMessage: opts.initialMessage || ('What changes would you like to request for ' + lowerFirst(def.label || 'this stage') + '? Describe any adjustment, fix, or requirement below, or pick a suggested topic.'),
+        chips: opts.chips || chips
+      });
+      return { close: function () { if (AIAE.shell) AIAE.shell.openAsk(false); } };
+    }
   };
 
   ui.editGuard = function (ctx, gateKey, opts) {

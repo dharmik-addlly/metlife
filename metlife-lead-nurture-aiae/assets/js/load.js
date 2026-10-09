@@ -5,7 +5,7 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261008-10';
+  var revision = '20261009-36';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   var files = [
     'core.js', 'a11y.js', 'widgets/icons.js',

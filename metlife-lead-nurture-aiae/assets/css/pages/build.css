@@ -85,7 +85,7 @@
   body[data-page="build"] .p-build-summary__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
   body[data-page="build"] .p-build-summary__text h2 { font-size: var(--fs-18); font-weight: var(--fw-semibold); }
   body[data-page="build"] .p-build-summary__text p:first-of-type { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-14); }
-  body[data-page="build"] .p-build-foot { display: flex; justify-content: flex-end; }
+  body[data-page="build"] .p-build-foot { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-3); }
 
   /* changes */
   body[data-page="build"] .p-build-segrow { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
@@ -247,7 +247,20 @@
   body[data-page="build"] .p-build-cap__icon { width: 32px; height: 32px; border-radius: var(--r-md); align-items: center; justify-content: center; background: var(--blue-50); flex: none; }
   body[data-page="build"] .p-build-cap .p-build-chips { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
   body[data-page="build"] .p-build-progress { padding: var(--sp-5); }
-  body[data-page="build"] .p-build-tasks { padding: var(--sp-5); }
+  body[data-page="build"] .p-build-tasks { padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
+  body[data-page="build"] .p-build-tasks__header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border); }
+  body[data-page="build"] .p-build-tasks__heading { font-size: var(--fs-15, var(--fs-14)); font-weight: var(--fw-semibold); margin: 0; }
+  body[data-page="build"] .p-build-tasks__counts { display: inline-flex; align-items: center; gap: var(--sp-2); }
+  body[data-page="build"] .p-build-tasktable { width: 100%; border-collapse: separate; border-spacing: 0; }
+  body[data-page="build"] .p-build-th-id,
+  body[data-page="build"] .p-build-td-id { width: 130px; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-12); }
+  body[data-page="build"] .p-build-th-name,
+  body[data-page="build"] .p-build-td-name { font-size: var(--fs-14); }
+  body[data-page="build"] .p-build-th-status,
+  body[data-page="build"] .p-build-td-status { width: 150px; text-align: right; white-space: nowrap; }
+  body[data-page="build"] .p-build-task-row[data-status="running"] td { background: var(--ai-50, #eff6ff); font-weight: var(--fw-semibold); }
+  body[data-page="build"] .p-build-task-row[data-status="running"] td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
+  body[data-page="build"] .p-build-task-row[data-status="waiting"] td { opacity: 0.85; }
 
   /* ---------- Review changes ---------- */
   body[data-page="build"] .p-build-segrow { padding: var(--sp-1) 0; }
@@ -321,3 +334,55 @@ body[data-page="build"] #overlays :is([role="dialog"], [aria-modal="true"], [cla
 body[data-page="build"] #overlays :is([role="dialog"], [aria-modal="true"], [class*="drawer"]) :has(> :is(button, label, [role="checkbox"])[aria-pressed], > label:has(input[type="checkbox"]), > [role="checkbox"]) { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); min-width: 0; max-width: 100%; }
 body[data-page="build"] #overlays :is([role="dialog"], [aria-modal="true"], [class*="drawer"]) :has(> :is(button, label, [role="checkbox"])[aria-pressed], > label:has(input[type="checkbox"]), > [role="checkbox"]) > * { max-width: 100%; height: auto; min-height: 32px; padding-top: 6px; padding-bottom: 6px; white-space: normal; text-align: left; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.4; border-radius: var(--r-lg); }
 body[data-page="build"] #overlays :is([role="dialog"], [aria-modal="true"], [class*="drawer"]) :has(> :is(button, label, [role="checkbox"])[aria-pressed], > label:has(input[type="checkbox"]), > [role="checkbox"]) > * * { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* 5. In-page review & approval footer (matching architecture screen) */
+body[data-page="build"] .u-pkg-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 20px 36px;
+  background: #ffffff;
+  border-top: 2px solid var(--border);
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.04);
+  flex-wrap: wrap;
+  margin-top: var(--sp-4);
+  border-radius: var(--r-lg);
+}
+body[data-page="build"] .u-pkg-footer > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+body[data-page="build"] .u-pkg-footer > div:first-child strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+body[data-page="build"] .u-pkg-footer > div:first-child span {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+body[data-page="build"] .u-pkg-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-shrink: 0;
+}
+body[data-page="build"] .u-pkg-actions .c-btn {
+  white-space: nowrap;
+}
+body[data-page="build"] .u-pkg-actions .c-btn--primary,
+body[data-page="build"] .u-pkg-actions .c-btn--primary span,
+body[data-page="build"] .u-pkg-actions .c-btn--primary .c-icon,
+body[data-page="build"] .u-pkg-actions .c-btn--approve,
+body[data-page="build"] .u-pkg-actions .c-btn--approve span,
+body[data-page="build"] .u-pkg-actions .c-btn--approve .c-icon {
+  color: #ffffff;
+}
+@media (max-width: 820px) {
+  body[data-page="build"] .u-pkg-footer { flex-direction: column; align-items: stretch; padding: 20px; }
+  body[data-page="build"] .u-pkg-actions { flex-direction: column; width: 100%; }
+  body[data-page="build"] .u-pkg-actions .c-btn { width: 100%; justify-content: center; white-space: normal; text-align: center; }
+}

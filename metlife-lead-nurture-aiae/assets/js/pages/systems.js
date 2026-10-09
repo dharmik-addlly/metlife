@@ -131,7 +131,7 @@
           <p class="p-systems-hero__sub">Design, deliver, and monitor lead nurturing systems with AI assistance and human approval.</p>
           <div class="p-systems-hero__actions">
             ${ui.button({ label: 'Create a lead nurturing system', variant: 'primary', size: 'lg', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}
-           
+
           </div>
         </div>
         <h2 class="p-systems-hero__how">How it works</h2>

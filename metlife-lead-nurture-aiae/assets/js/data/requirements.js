@@ -29,6 +29,7 @@
     items: [
       {
         id: 'REQ-01', title: 'Capture and de-duplicate sign-ups', flowStage: 'capture',
+        dependencies: [],
         statement: 'Capture newsletter, quote, consultation and seminar sign-ups, and match the same person across the three tables by email.',
         acceptance: 'A person who signs up twice is stored once, with both sources recorded.',
         cites: [cite('doc-jp-schema', 'Schema · 3 lead tables', 'T_YEC_QUOTE_MST, T_CONSULT_REQ, T_SEMINAR_CONSULT_REQ'), cite('doc-jp-brd', 'BRD v1.2 · §2 Lead capture')],
@@ -36,6 +37,7 @@
       },
       {
         id: 'REQ-02', title: 'Email only people who opted in', flowStage: 'consent',
+        dependencies: ['REQ-01'],
         statement: 'Send nurture email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.',
         acceptance: 'No email is queued for a lead whose opt-in is 0, missing or withdrawn.',
         cites: [cite('doc-jp-consent', 'Consent rules · §1 Opt-in', 'Marketing email requires OPT_IN = 1'), cite('doc-jp-schema', 'Schema · OPT_IN')],
@@ -43,6 +45,7 @@
       },
       {
         id: 'REQ-03', title: 'Route each lead to the right journey', flowStage: 'routing',
+        dependencies: ['REQ-01'],
         statement: 'Route each lead using survey answers (consideration status ANS3, life event ANS4, asset formation ANS5) and age (from POWN_DOB) into four journeys: Email newsletter subscriber, Brochure requester, OLB applicant, Seminar applicant.',
         acceptance: 'Each sample lead lands in exactly one journey that matches its answers and age band.',
         cites: [cite('doc-jp-journeys', 'Journeys deck · Survey routing'), cite('doc-jp-schema', 'Schema · ANS3–ANS5')],
@@ -50,6 +53,7 @@
       },
       {
         id: 'REQ-04', title: 'Respect quiet hours and follow-up limits', flowStage: 'nurture',
+        dependencies: ['REQ-02', 'REQ-03'],
         statement: 'No email 21:00–08:00 JST (proposed). At most 3 follow-ups, the first after 1 day. Skip the survey reminder if the survey is already complete.',
         acceptance: 'Email due during quiet hours is held until 08:00 JST, and a 4th follow-up is never sent.',
         cites: [cite('doc-jp-consent', 'Consent rules · §3 Quiet hours', 'No marketing email between 21:00 and 08:00'), cite('doc-jp-workshop', 'Workshop notes · follow-ups')],
@@ -57,6 +61,7 @@
       },
       {
         id: 'REQ-05', title: 'Rule-based priority score', flowStage: 'priority',
+        dependencies: ['REQ-03', 'REQ-04'],
         statement: 'Score priority from email opens and clicks and consultation-page visits. Every score change is explainable.',
         acceptance: 'Each score change lists the events that caused it.',
         cites: [cite('doc-jp-brd', 'BRD v1.2 · §5 Priority score')],
@@ -64,6 +69,7 @@
       },
       {
         id: 'REQ-06', title: 'Hand off ready leads to advisors', flowStage: 'handoff',
+        dependencies: ['REQ-05'],
         statement: 'Leads at priority 80+, or who request a consultation, go to the Salesforce advisor queue with an 8-field summary.',
         acceptance: 'Leads at 80+ reach the advisor queue within 5 minutes with all 8 fields.',
         cites: [cite('doc-jp-brd', 'BRD v1.2 · §6 Advisor handoff'), { kind: 'answer', label: 'Your answer · handoff fields' }],
@@ -71,6 +77,7 @@
       },
       {
         id: 'REQ-07', title: 'Slow down dormant leads', flowStage: 'nurture',
+        dependencies: ['REQ-02', 'REQ-03'],
         statement: 'Leads with no activity for 180 days move to a monthly revival email (reference rule).',
         acceptance: 'An inactive lead gets at most one email a month.',
         cites: [cite('doc-jp-journeys', 'Journeys deck · Dormant leads')],
@@ -78,6 +85,7 @@
       },
       {
         id: 'REQ-08', title: 'Record decisions and match the deployed Japan POC', flowStage: 'audit',
+        dependencies: ['REQ-02', 'REQ-04', 'REQ-06'],
         statement: 'Keep an audit trail of every send, hold and handoff decision with its rule and version. Outputs match the deployed Japan POC for J-01–J-04.',
         acceptance: 'J-01–J-04 pass, and each decision shows its rule and version.',
         cites: [cite('doc-jp-uat', 'UAT cases · J-01–J-04')],
@@ -163,6 +171,7 @@
     items: [
       {
         id: 'REQ-01', title: 'Capture and de-duplicate leads (phone_e164 or email)', flowStage: 'capture',
+        dependencies: [],
         statement: 'Capture website and campaign form leads and keep one record per person, matched by phone number (E.164) or email.',
         acceptance: 'A person who submits two forms with the same phone number is stored once, with both sources recorded.',
         cites: [cite('doc-in-schema', 'Lead form fields · phone_e164')],
@@ -170,6 +179,7 @@
       },
       {
         id: 'REQ-02', title: 'Respect per-channel consent, opt-out and do-not-contact', flowStage: 'consent',
+        dependencies: ['REQ-01'],
         statement: 'Contact a lead on a channel only with valid consent for that channel. Opt-outs and the do-not-contact list are checked before every message.',
         acceptance: 'No email, SMS or WhatsApp message goes to a lead without consent for that channel, or to a lead on the do-not-contact list.',
         cites: [cite('doc-in-consent', 'Consent policy · per channel')],
@@ -177,6 +187,7 @@
       },
       {
         id: 'REQ-03', title: 'Segment by journey (young professional / life event / senior / dormant revival)', flowStage: 'routing',
+        dependencies: ['REQ-01'],
         statement: 'Put each lead into one journey using survey answers and age: young professional, life event, senior customer or dormant revival.',
         acceptance: 'Each sample lead lands in exactly one journey that matches its answers.',
         cites: [cite('doc-in-journeys', 'Journeys · segments')],
@@ -184,6 +195,7 @@
       },
       {
         id: 'REQ-04', title: 'Contact window 09:00–21:00 IST (proposed) and at most 3 follow-ups', flowStage: 'nurture',
+        dependencies: ['REQ-02', 'REQ-03'],
         statement: 'Send messages only between 09:00 and 21:00 IST (proposed), with at most 3 follow-ups per journey.',
         acceptance: 'A message due at 22:00 IST waits until 09:00 IST, and a 4th follow-up is never sent.',
         cites: [cite('doc-in-consent', 'Consent policy · contact window')],
@@ -191,6 +203,7 @@
       },
       {
         id: 'REQ-05', title: 'Priority handoff to sales at a score of 80', flowStage: 'handoff',
+        dependencies: ['REQ-03', 'REQ-04'],
         statement: 'Score priority (rule-based) from message opens, clicks and replies. Leads at 80+ go to sales with a handoff summary.',
         acceptance: 'A lead at 80+ reaches the sales destination with its summary and the reasons for its score.',
         cites: [cite('doc-in-brd', 'India BRD · Sales handoff')],
@@ -198,6 +211,7 @@
       },
       {
         id: 'REQ-06', title: 'Messages in the lead’s preferred language (English or Hindi)', flowStage: 'nurture',
+        dependencies: ['REQ-02', 'REQ-03'],
         statement: 'Use the lead’s preferred language for every message, English or Hindi, from approved templates. WhatsApp uses template messages only.',
         acceptance: 'A lead who chose Hindi gets every message in Hindi from an approved template.',
         cites: [cite('doc-in-brd', 'India BRD · Languages')],
@@ -205,26 +219,77 @@
       }
     ],
     nonFunctional: [
-      { id: 'NFR-01', title: 'Times in India time', text: 'Every schedule, hold and report uses IST.' },
-      { id: 'NFR-02', title: 'Data stays in India', text: 'Lead data is stored and processed only in the India AIAE instance (confirm with Compliance).' },
-      { id: 'NFR-03', title: 'Approved templates only', text: 'Every SMS and WhatsApp message uses an approved template.' },
-      { id: 'NFR-04', title: 'Explainable decisions', text: 'Every message, hold and handoff can be traced to its rule and version.' }
+      {
+        id: 'NFR-01', title: 'Use India time consistently',
+        text: 'Evaluate contact windows, schedule messages and show business reports in IST.',
+        verification: 'Test messages due at 08:59, 09:00, 21:00 and 21:01 IST. The system must send or hold each message at the correct boundary.',
+        status: 'Ready to test'
+      },
+      {
+        id: 'NFR-02', title: 'Keep lead data in India',
+        text: 'Store and process lead data, uploaded files, backups and operational logs only in the approved India hosting boundary.',
+        verification: 'Review the deployment, storage, backup and logging locations before release and confirm that customer data is not sent outside the approved boundary.',
+        status: 'Compliance confirmation required'
+      },
+      {
+        id: 'NFR-03', title: 'Send approved message versions only',
+        text: 'SMS and WhatsApp can use only the active version of a template approved for the selected channel and language.',
+        verification: 'An active approved template sends successfully. A missing, retired or unapproved template is blocked and the reason is recorded.',
+        status: 'Template owner confirmation required'
+      },
+      {
+        id: 'NFR-04', title: 'Make every automated decision traceable',
+        text: 'Record each send, hold, block and sales handoff with the lead, outcome, rule, rule version and time of the decision.',
+        verification: 'Choose a sample outcome and trace it back to the exact rule version and source information that produced it.',
+        status: 'Ready to test'
+      }
     ],
     measures: [
-      { id: 'SM-01', title: 'Survey completion', text: 'More leads finish the survey than in the current campaign baseline.' },
-      { id: 'SM-02', title: 'Zero consent breaches', text: 'No message on a channel without consent, and none to the do-not-contact list.' },
-      { id: 'SM-03', title: 'Handoff to sales', text: 'Leads at 80+ reach the sales destination on the same day.' }
+      {
+        id: 'SM-01', title: 'Survey completion rate',
+        text: 'Compare the share of eligible nurtured leads who complete the survey with the approved current-campaign baseline.',
+        target: 'Improve on the approved baseline; the Business Owner confirms the numeric target before the pilot starts.',
+        calculation: 'Completed surveys divided by eligible nurtured leads during the same reporting period.'
+      },
+      {
+        id: 'SM-02', title: 'Consent breaches',
+        text: 'Measure confirmed outbound messages sent without valid channel consent or sent to a do-not-contact lead.',
+        target: '0 confirmed consent breaches.',
+        calculation: 'Count confirmed invalid sends. Report messages blocked by the consent check separately as prevented sends.'
+      },
+      {
+        id: 'SM-03', title: 'Timely sales handoff',
+        text: 'Measure how quickly a lead with a priority score of 80 or more reaches the selected sales destination with its handoff summary.',
+        target: 'Every eligible lead reaches sales on the same business day.',
+        calculation: 'Time the handoff from the first qualifying score to confirmed receipt by the sales destination, and report any failures.'
+      }
     ],
     assumptions: [
-      { id: 'AS-01', title: 'Contact window is proposed', text: 'The 09:00–21:00 IST contact window stays proposed until Compliance confirms it.' },
-      { id: 'AS-02', title: 'Providers confirmed in discovery', text: 'The SMS and WhatsApp providers are confirmed during India discovery.' },
-      { id: 'AS-03', title: 'Tamil later', text: 'Tamil templates follow after the pilot.' }
+      {
+        id: 'AS-01', title: 'The contact window is 09:00–21:00 IST',
+        text: 'AIAE uses this proposed window for the draft journeys until Compliance confirms or changes it.',
+        impact: 'Message schedules and contact-window tests cannot be finalized until the window is confirmed.',
+        confirmedBy: 'Compliance'
+      },
+      {
+        id: 'AS-02', title: 'SMS and WhatsApp providers will be available',
+        text: 'The selected providers, sandbox access, credentials and webhook documentation will be available before channel integration starts.',
+        impact: 'SMS and WhatsApp integration and end-to-end testing cannot finish without provider access.',
+        confirmedBy: 'Integration Owner'
+      },
+      {
+        id: 'AS-03', title: 'Version 1 supports English and Hindi',
+        text: 'Tamil message templates are outside the pilot and will be added in a later approved version.',
+        impact: 'The pilot needs an agreed fallback for a lead who requests Tamil.',
+        confirmedBy: 'Business Owner'
+      }
     ],
     questions: [
       {
         id: 'RQ-1', affects: 'REQ-02', topic: 'Consent',
         text: 'If a lead replies STOP to an SMS, should email stop too?',
         why: 'REQ-02 checks consent per channel. A STOP reply is clear for SMS, but the policy does not say whether it covers email.',
+        impact: 'This decision controls whether an SMS opt-out also blocks email. Until it is confirmed, AIAE cannot finalize or test the cross-channel suppression rule in REQ-02.',
         cites: [cite('doc-in-consent', 'Consent policy · opt-out')],
         options: [
           { value: 'sms', label: 'No, SMS only', effect: { field: 'statement', append: 'A STOP reply to an SMS stops SMS only.' } },
@@ -236,6 +301,7 @@
         id: 'RQ-2', affects: 'REQ-06', topic: 'Language',
         text: 'Which language should the first message use when a lead hasn’t chosen one?',
         why: 'REQ-06 uses the preferred language, but some campaign forms do not ask for it.',
+        impact: 'This decision sets the default first-message language. Until it is confirmed, AIAE cannot fully test the language fallback in REQ-06.',
         cites: [cite('doc-in-schema', 'Lead form fields · channel_pref')],
         options: [
           { value: 'en', label: 'English', effect: { field: 'statement', append: 'Without a preference, the first message is in English.' } },
@@ -268,6 +334,7 @@
     items: IN_ITEMS.concat([
       {
         id: 'REQ-07', title: 'Remind leads who haven’t finished the survey', flowStage: 'nurture',
+        dependencies: ['REQ-02', 'REQ-03', 'REQ-04'],
         statement: 'Send one survey reminder by email or SMS if the survey is not finished within 2 days. It counts toward the 3 follow-ups.',
         acceptance: 'A lead who finishes the survey gets no reminder, and nobody gets more than one.',
         cites: [cite('doc-in-journeys', 'Journeys · survey reminder')],
@@ -275,6 +342,7 @@
       },
       {
         id: 'REQ-08', title: 'Record every decision', flowStage: 'audit',
+        dependencies: ['REQ-02', 'REQ-04', 'REQ-05'],
         statement: 'Keep an audit trail of every message, hold and handoff with its rule and version.',
         acceptance: 'Each decision shows its rule and version.',
         cites: [cite('doc-in-brd', 'India BRD · Audit')],
@@ -359,6 +427,8 @@
   function freshItem(src) {
     return {
       id: src.id, title: src.title, statement: src.statement, acceptance: src.acceptance, flowStage: src.flowStage,
+      dependencies: U.clone(src.dependencies || []),
+      businessReason: src.businessReason || null, dependencyNote: src.dependencyNote || null,
       markets: src.markets || null, cites: U.clone(src.cites || []), status: 'drafted', pendingReview: false,
       revisedFrom: null, revisedBy: null, revisionNote: null, removed: false, notes: [], origin: 'ai'
     };
@@ -488,6 +558,26 @@
     var g = sys.gates.requirements || {};
     artifact(sys, { status: 'approved', approvedBy: g.approvedBy || sys.approvers.businessOwner, approvedAt: g.approvedAt || t, at: t });
     sync(sys);
+  });
+
+  AIAE.defineJob('requirements.generate', {
+    agent: 'discovery', title: 'Preparing requirements',
+    steps: function (sys, content) {
+      return [
+        { id: 'context', label: 'Reading the approved Context Package', ms: 850 },
+        { id: 'draft', label: 'Drafting requirements and acceptance checks', ms: 1150 },
+        { id: 'ambiguities', label: 'Finding ambiguities that need a decision', ms: 900 },
+        { id: 'dependencies', label: 'Linking requirement dependencies', ms: 800 }
+      ];
+    },
+    complete: function (sys, content) {
+      var t = Date.now();
+      ensure(sys, content);
+      sys.checkpoint = 'requirements.review';
+      artifact(sys, { status: 'draft', at: t });
+      sync(sys);
+      AIAE.model.refreshGates(sys);
+    }
   });
 
   AIAE.defineJob('requirements.revise', {

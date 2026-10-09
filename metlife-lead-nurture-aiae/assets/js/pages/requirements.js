@@ -1,5 +1,5 @@
 /* AIAE Lead Nurturing — pages/requirements.js. Owner: package B3.
- * S15 "Check and approve your requirements": outline · requirement cards · open questions rail · sticky decision bar.
+ * S15 "Check and approve your requirements": generation · document review · inline ambiguities and dependencies · in-document decision.
  * States: normal, sim=loading|empty|error, locked (shell), revising (requirements.revise running), revised (compare),
  * changes requested, approved (banner + Continue to data design + Reopen via editGuard), awaiting another approver, read-only viewer.
  * Params: ?req=REQ-02 (highlight + data-tour="req-card"), ?sheet=request-changes (opens the request-changes sheet once).
@@ -32,6 +32,14 @@
   }
   function reviseJob(ctx) { return AIAE.jobs.get(ctx.sys, 'requirements.revise'); }
   function revising(ctx) { return reviseJob(ctx).status === 'running'; }
+  function generationJob(ctx) { return AIAE.jobs.get(ctx.sys, 'requirements.generate'); }
+  function hasDraft(ctx) { return !!(ctx.sys.requirements && Array.isArray(ctx.sys.requirements.items)); }
+  function generationPending(ctx) {
+    var job = generationJob(ctx);
+    if (job.status === 'running' || job.status === 'failed') return true;
+    var current = AIAE.CHECKPOINTS.indexOf(ctx.sys.checkpoint);
+    return current >= AIAE.CHECKPOINTS.indexOf('context.approved') && current < AIAE.CHECKPOINTS.indexOf('requirements.review') && job.status !== 'done';
+  }
   function docCite(c) {
     if (!c) return null;
     if (c.kind) return c;
@@ -91,6 +99,76 @@
     return h`<dl class="p-requirements-diff">${rows.map(function (r) { return h`<dt>${r[0]}</dt><dd>${diffHtml(before[r[1]], after[r[1]])}</dd>`; })}</dl>`;
   }
 
+  function requirementQuestion(ctx, id) {
+    var def = (content(ctx).questions || []).filter(function (q) { return q.affects === id; })[0] || null;
+    if (!def) return null;
+    var rec = ((ctx.sys.requirements && ctx.sys.requirements.questions) || []).filter(function (q) { return q.id === def.id; })[0] || null;
+    return { definition: def, record: rec || { id: def.id, status: 'open' } };
+  }
+
+  function dependencyBlock(ctx, it) {
+    var deps = it.dependencies || [];
+    return h`<div class="p-requirements-req__dependencies">
+      <span class="p-requirements-req__detail-label">${icon('git-branch', { size: 14 })}<span>Needs first</span></span>
+      <div class="p-requirements-req__dependency-copy"><div>${deps.length ? deps.map(function (id) {
+        var linked = RM.findItem(ctx.sys, id);
+        return ui().reqChip(id, { title: linked ? linked.title : id, action: linked ? 'req-goto' : null, data: linked ? { req: id } : null });
+      }) : h`<span class="u-subtle">No earlier requirement</span>`}</div><p>${it.dependencyNote || (deps.length ? (deps.length === 1 ? 'This requirement provides' : 'These requirements provide') + ' the data or rule needed before this one can run.' : 'This requirement can run without another requirement being completed first.')}</p></div>
+    </div>`;
+  }
+
+  function businessReason(ctx, it) {
+    var source = (content(ctx).items || []).filter(function (item) { return item.id === it.id; })[0] || {};
+    var reasons = {
+      capture: 'Creates one trusted lead record before routing, messaging or sales handoff begins.',
+      match: 'Prevents the same person from being treated as separate leads in later steps.',
+      consent: 'Prevents contact on a channel the lead has not approved and protects do-not-contact choices.',
+      routing: 'Ensures each lead follows one relevant journey instead of receiving conflicting messages.',
+      nurture: 'Controls when and how often the lead is contacted so the journey stays consistent and compliant.',
+      priority: 'Makes lead priority explainable and gives sales a consistent definition of readiness.',
+      handoff: 'Ensures sales receives ready leads with enough context to take the next action.',
+      audit: 'Provides evidence of which rule and version produced every message, hold or handoff.'
+    };
+    return it.businessReason || source.businessReason || reasons[it.flowStage] || 'Defines a business rule that the system must apply consistently and that reviewers must be able to verify.';
+  }
+
+  function ambiguityBlock(ctx, it, opts) {
+    var ambiguity = requirementQuestion(ctx, it.id);
+    if (!ambiguity) return '';
+    var def = ambiguity.definition, rec = ambiguity.record;
+    var resolved = rec.status === 'answered';
+    var impact = def.impact || ('This decision changes how ' + it.id + ' behaves. AIAE cannot treat the requirement as complete until the rule is confirmed.');
+    return h`<div class="p-requirements-req__ambiguity" data-status="${resolved ? 'resolved' : 'open'}">
+      <span class="p-requirements-req__ambiguity-icon" aria-hidden="true">${icon(resolved ? 'check-circle' : 'help-circle', { size: 16 })}</span>
+      <div class="p-requirements-req__ambiguity-copy">
+        <span class="p-requirements-req__detail-label">${resolved ? 'Decision confirmed' : 'Decision needed: the rule is unclear'}</span>
+        <p class="p-requirements-req__ambiguity-question">${def.text}</p>
+        ${resolved ? h`<p class="p-requirements-req__ambiguity-answer"><strong>Selected rule:</strong> ${rec.answerLabel}</p>` : ''}
+        <p class="p-requirements-req__ambiguity-why"><strong>Why it is unclear:</strong> ${def.why || 'The approved sources do not define one clear rule.'}</p>
+        <p class="p-requirements-req__ambiguity-impact"><strong>What this affects:</strong> ${impact}</p>
+      </div>
+      ${resolved || opts.readOnly || opts.approved ? '' : ui().button({ label: 'Make this decision', icon: 'chat', variant: 'tertiary', size: 'sm', action: 'req-resolve-ambiguity', data: { q: def.id, req: it.id } })}
+    </div>`;
+  }
+
+  function generationView(ctx) {
+    var job = generationJob(ctx);
+    if (job.status === 'failed') return ui().errorState({
+      title: 'Requirements could not be prepared',
+      body: job.error || 'Your approved Context Package is safe. Try preparing the requirements again.',
+      actions: [ui().button({ label: 'Try again', icon: 'refresh', variant: 'primary', action: 'retry-job', data: { job: 'requirements.generate' } })]
+    });
+    var pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
+    return h`<section class="p-requirements-generation" aria-live="polite" aria-busy="true">
+      <span class="p-requirements-generation__spinner" aria-hidden="true"></span>
+      <div class="p-requirements-generation__copy">
+        <h2 class="p-requirements-generation__title">Preparing requirements</h2>
+        <p>${job.steps.length ? Math.min(job.stepIndex + 1, job.steps.length) + ' of ' + job.steps.length + ' steps' : 'Starting from the approved Context Package'}</p>
+      </div>
+      <strong class="p-requirements-generation__percent">${pct}%</strong>
+    </section>`;
+  }
+
   /* ------------------------------------------------------------ pieces */
   function outline(ctx) {
     var c = content(ctx);
@@ -122,7 +200,7 @@
     var c = content(ctx);
     var s = c.summary || {};
     var facts = (s.facts || []).map(function (f) { return f.label === 'Goal' && ctx.sys.goal ? { label: f.label, value: ctx.sys.goal } : f; });
-    return h`<details class="p-requirements-section p-requirements-summary-wrap" id="p-req-sec-summary">
+    return h`<details class="p-requirements-section p-requirements-summary-wrap" id="p-req-sec-summary" open>
       <summary class="p-requirements-summary-toggle"><span>Scope summary</span>${icon('chevron-down', { size: 14 })}</summary>
       <div class="p-requirements-summary">
         <div class="p-requirements-summary__head">
@@ -158,8 +236,11 @@
     });
     var revised = it.pendingReview && it.revisionNote ? h`<p class="p-requirements-req__revnote">${icon('sparkles', { size: 14 })}<span>${it.revisionNote}</span></p>` : '';
     var body = editing ? editor(ctx, it) : h`
-      <p class="p-requirements-req__statement">${it.statement}</p>
-      <div class="p-requirements-req__check"><span class="p-requirements-req__checkicon" aria-hidden="true">${icon('check-square', { size: 16 })}</span><div><span class="p-requirements-req__checklabel">Acceptance check</span><p>${it.acceptance}</p></div></div>
+      <div class="p-requirements-req__rule"><span class="p-requirements-req__detail-label">Business rule</span><p class="p-requirements-req__statement">${it.statement}</p></div>
+      <div class="p-requirements-req__reason"><span class="p-requirements-req__detail-label">Why it matters</span><p>${businessReason(ctx, it)}</p></div>
+      <div class="p-requirements-req__check"><span class="p-requirements-req__checkicon" aria-hidden="true">${icon('check-square', { size: 16 })}</span><div><span class="p-requirements-req__checklabel">How this will be verified</span><p>${it.acceptance}</p></div></div>
+      ${dependencyBlock(ctx, it)}
+      ${ambiguityBlock(ctx, it, opts)}
       ${revised}${notes}`;
     return h`<article class="${'p-requirements-req' + (ui$.flash === it.id ? ' is-flash' : '') + (editing ? ' is-editing' : '') + (opts.highlight === it.id ? ' is-target' : '')}" id="p-req-${it.id}" data-req="${it.id}" data-status="${dotState(it)}"${raw(tourHere ? ' data-tour="req-card"' : '')} aria-labelledby="p-req-${it.id}-t">
       <header class="p-requirements-req__head">
@@ -193,15 +274,32 @@
       </div>
     </form>`;
   }
+  function supportingDetails(x, kind) {
+    var rows = kind === 'nfr'
+      ? [['How verified', x.verification], ['Status', x.status]]
+      : (kind === 'measure'
+        ? [['Target', x.target], ['Calculation', x.calculation]]
+        : [['Impact if wrong', x.impact], ['Confirmed by', x.confirmedBy]]);
+    rows = rows.filter(function (row) { return !!row[1]; });
+    if (!rows.length) return '';
+    return h`<dl class="p-requirements-list__details">${rows.map(function (row) {
+      return h`<div><dt>${row[0]}</dt><dd>${row[1]}</dd></div>`;
+    })}</dl>`;
+  }
   function listSection(id, title, items, kind, opts) {
     if (!items || !items.length) return '';
+    var description = kind === 'nfr'
+      ? 'How the system must operate, with a clear check for each requirement.'
+      : (kind === 'measure'
+        ? 'How the pilot result will be measured and what success means.'
+        : 'Working assumptions that must be confirmed before the affected work is finalized.');
     return h`<section class="p-requirements-section" id="${id}" aria-labelledby="${id}-h">
       <div class="p-requirements-section__head">
-        <h2 class="p-requirements-section__title" id="${id}-h">${title}<span class="p-requirements-section__count">${items.length}</span></h2>
+        <div><h2 class="p-requirements-section__title" id="${id}-h">${title}<span class="p-requirements-section__count">${items.length}</span></h2><p class="p-requirements-section__intro">${description}</p></div>
         ${opts.readOnly ? '' : ui().button({ label: 'Suggest a change', icon: 'edit', variant: 'tertiary', size: 'sm', action: 'req-section-change', data: { section: title } })}
       </div>
       <ul class="p-requirements-list">${items.map(function (x) {
-        return h`<li class="p-requirements-list__item"><span class="p-requirements-list__icon" data-kind="${kind}" aria-hidden="true">${icon(kind === 'assumption' ? 'alert-triangle' : (kind === 'measure' ? 'target' : 'shield-check'), { size: 16 })}</span><div class="p-requirements-list__text"><span class="p-requirements-list__title">${x.title}</span><span class="p-requirements-list__body">${x.text}</span></div>${kind === 'assumption' ? ui().factChip('assumption') : ''}</li>`;
+        return h`<li class="p-requirements-list__item" data-kind="${kind}"><span class="p-requirements-list__icon" data-kind="${kind}" aria-hidden="true">${icon(kind === 'assumption' ? 'alert-triangle' : (kind === 'measure' ? 'target' : 'shield-check'), { size: 16 })}</span><div class="p-requirements-list__text"><div class="p-requirements-list__heading"><span class="p-requirements-list__id">${x.id}</span><span class="p-requirements-list__title">${x.title}</span></div><span class="p-requirements-list__body">${x.text}</span>${supportingDetails(x, kind)}</div></li>`;
       })}</ul>
     </section>`;
   }
@@ -276,14 +374,26 @@
     }
     return out;
   }
-  function gateBar(ctx) {
+  function gateBar(ctx, inline) {
     var n = RM.counts(ctx.sys);
     var c = content(ctx);
     var summary = n.pending === 0 && n.open === 0
       ? 'Ready for approval · approving unlocks data design'
       : n.reviewed + ' of ' + U.plural(n.total, 'requirement') + ' reviewed' + (n.open ? ' · ' + U.plural(n.open, 'open question') : '');
     return ui().gateBar(ctx, GATE, {
+      inline: !!inline,
+      className: inline ? 'p-requirements-approval' : '',
       summary: summary,
+      primaryLabel: 'Approve & continue to Data',
+      secondaryLabel: 'Request changes',
+      directApprove: true,
+      afterApprove: function (approvalCtx, result) {
+        if (!result || !result.approved) return;
+        AIAE.jobs.start(approvalCtx.sys.id, 'data.prepare');
+        setTimeout(function () {
+          window.location.href = approvalCtx.nav.href('data', { sys: approvalCtx.sys.id, view: 'sources' });
+        }, 180);
+      },
       readiness: [
         { label: n.pending === 0 ? 'All ' + n.total + ' requirements reviewed' : n.reviewed + ' of ' + n.total + ' requirements reviewed', ok: n.pending === 0 },
         { label: n.open === 0 ? 'Open questions resolved' : U.plural(n.open, 'open question') + ' to resolve', ok: n.open === 0 }
@@ -316,41 +426,39 @@
     if (ctx.sim === 'error') {
       return ui().errorState({ title: 'The requirements didn’t load', body: 'Something went wrong while loading this page. Your reviews and answers are saved. Try again.', retryAction: 'req-retry' });
     }
+    if (generationPending(ctx) || !hasDraft(ctx)) return generationView(ctx);
     var c = content(ctx);
     var items = RM.active(ctx.sys);
     var ro = readOnlyReason(ctx);
     var approved = isApproved(ctx);
     var tourId = ctx.params.req && RM.findItem(ctx.sys, ctx.params.req) ? ctx.params.req : (items[0] && items[0].id);
-    var selected = items.filter(function (it) { return it.id === tourId; })[0] || items[0];
     var n = RM.counts(ctx.sys);
     var opts = { readOnly: ro, approved: approved, tourId: tourId, highlight: ctx.params.req || null };
     return h`${banners(ctx)}
-      <div class="p-requirements-layout">
-        ${outline(ctx)}
-        <div class="p-requirements-main">
-          ${summaryCard(ctx)}
-          <section class="p-requirements-section" id="p-req-sec-functional" aria-labelledby="p-req-sec-functional-h">
-            <div class="p-requirements-section__head">
-              <h2 class="p-requirements-section__title" id="p-req-sec-functional-h">Functional requirements<span class="p-requirements-section__count">${n.total}</span></h2>
-              <div class="p-requirements-section__progress">${ui().progressBar(n.total ? n.reviewed / n.total * 100 : 0, { label: 'Requirements reviewed', size: 4 })}<span>${n.reviewed} of ${n.total} reviewed</span></div>
-            </div>
-            <div class="p-requirements-cards">${selected ? reqCard(ctx, selected, opts) : ''}</div>
-          </section>
-          <details class="p-requirements-support"><summary><span>Supporting requirements</span><span class="u-subtle">Non-functional, measures and assumptions</span>${icon('chevron-down', { size: 14 })}</summary>
-            ${listSection('p-req-sec-nfr', 'Non-functional requirements', c.nonFunctional, 'nfr', opts)}
-            ${listSection('p-req-sec-measures', 'Success measures', c.measures, 'measure', opts)}
-            ${listSection('p-req-sec-assumptions', 'Assumptions', c.assumptions, 'assumption', opts)}
-          </details>
-        </div>
-        <aside class="p-requirements-rail" aria-label="Questions and checks">
-          ${questionsPanel(ctx, ro || (approved ? 'These requirements are approved.' : null))}
-          <details class="p-requirements-guidance"><summary>${icon('list-check', { size: 16 })}<span>Review guidance</span>${icon('chevron-down', { size: 14 })}</summary>${ui().whatToCheck(c.whatToCheck || [], { className: 'p-requirements-wtc' })}</details>
-        </aside>
-      </div>
-      ${gateBar(ctx)}`;
+      <article class="p-requirements-document">
+        ${summaryCard(ctx)}
+        <section class="p-requirements-section" id="p-req-sec-functional" aria-labelledby="p-req-sec-functional-h">
+          <div class="p-requirements-section__head">
+            <div><h2 class="p-requirements-section__title" id="p-req-sec-functional-h">Requirements<span class="p-requirements-section__count">${n.total}</span></h2><p class="p-requirements-section__meta">${n.reviewed} reviewed · ${n.open ? U.plural(n.open, 'decision') + ' needed' : 'No unresolved decisions'}</p>${n.open ? h`<p class="p-requirements-section__explain">A decision is needed when the approved sources do not define one clear rule. Resolve it before approval so AIAE knows exactly what to build and test.</p>` : ''}</div>
+            <div class="p-requirements-section__progress">${ui().progressBar(n.total ? n.reviewed / n.total * 100 : 0, { label: 'Requirements reviewed', size: 4 })}<span>${n.reviewed} of ${n.total}</span></div>
+          </div>
+          <div class="p-requirements-cards">${items.map(function (it) { return reqCard(ctx, it, opts); })}</div>
+        </section>
+        <details class="p-requirements-support"><summary><span>Supporting requirements</span><span class="u-subtle">Non-functional, measures and assumptions</span>${icon('chevron-down', { size: 14 })}</summary>
+          ${listSection('p-req-sec-nfr', 'Non-functional requirements', c.nonFunctional, 'nfr', opts)}
+          ${listSection('p-req-sec-measures', 'Success measures', c.measures, 'measure', opts)}
+          ${listSection('p-req-sec-assumptions', 'Assumptions to confirm', c.assumptions, 'assumption', opts)}
+        </details>
+        ${gateBar(ctx, true)}
+      </article>`;
   }
   function mount(ctx, el) {
     if (ctx.sim) return;
+    if (generationPending(ctx) || !hasDraft(ctx)) {
+      var generate = generationJob(ctx);
+      if (generate.status === 'idle') AIAE.jobs.start(ctx.sys.id, 'requirements.generate');
+      return;
+    }
     /* live before/after preview while editing (the view element persists between renders: bind once) */
     if (!el.__pReqInput) { el.__pReqInput = true; el.addEventListener('input', function (ev) {
       var t = ev.target;
@@ -380,7 +488,20 @@
     if (ctx.params.sheet === 'request-changes' && !ui$.sheetDone && !isApproved(ctx) && !readOnlyReason(ctx)) {
       ui$.sheetDone = true;
       setTimeout(function () {
-        ui().requestChangesSheet(AIAE.ctx(), GATE, { targets: targetOptions(ctx), prefill: { targets: ctx.params.req ? [ctx.params.req] : [] } });
+        if (AIAE.shell && AIAE.shell.openAsk) {
+          AIAE.shell.openAsk(true, {
+            mode: 'request-changes',
+            gate: GATE,
+            stage: 'requirements',
+            title: 'Request changes',
+            topic: 'Requirements',
+            placeholder: 'Describe what to change in Requirements…',
+            initialMessage: 'What changes would you like to request for Requirements? Describe the requirement, acceptance criteria, or rule to adjust below.',
+            chips: ['Revise REQ-03 follow-up timing', 'Add bilingual SMS/WhatsApp requirement', 'Update DPDP consent rule', 'Clarify advisor queue SLA']
+          });
+        } else {
+          ui().requestChangesSheet(AIAE.ctx(), GATE, { targets: targetOptions(ctx), prefill: { targets: ctx.params.req ? [ctx.params.req] : [] } });
+        }
       }, 120);
     }
   }
@@ -444,6 +565,14 @@
       void card.offsetWidth;
       card.classList.add('is-flash');
       setTimeout(function () { card.classList.remove('is-flash'); }, 1800);
+    },
+    'req-resolve-ambiguity': function (ctx, el) {
+      var qid = el.dataset.q;
+      commit(ctx, 'Open requirement ambiguity', function (sys, requirements) {
+        var q = (requirements.questions || []).filter(function (item) { return item.id === qid && item.status === 'open'; })[0];
+        requirements.activeAmbiguity = q ? qid : null;
+      });
+      if (AIAE.shell && AIAE.shell.openAsk) AIAE.shell.openAsk(true);
     },
     'req-menu': function (ctx, el) {
       var id = el.dataset.req;
@@ -524,6 +653,20 @@
       });
     },
     'req-section-change': function (ctx, el) {
+      var sec = el && el.dataset ? el.dataset.section : null;
+      if (AIAE.shell && AIAE.shell.openAsk) {
+        AIAE.shell.openAsk(true, {
+          mode: 'request-changes',
+          gate: GATE,
+          stage: 'requirements',
+          title: 'Request changes',
+          topic: sec ? 'Section: ' + sec : 'Requirements',
+          placeholder: 'Describe what to change in ' + (sec || 'requirements') + '…',
+          initialMessage: 'What changes would you like to request for ' + (sec ? 'section ' + sec : 'requirements') + '? Describe any statement, rule, or acceptance check to adjust.',
+          chips: ['Revise REQ-03 follow-up timing', 'Add bilingual SMS/WhatsApp requirement', 'Update DPDP consent rule', 'Clarify advisor queue SLA']
+        });
+        return;
+      }
       ui().requestChangesSheet(ctx, GATE, { targets: targetOptions(ctx), prefill: { targets: [el.dataset.section] } });
     }
   };
@@ -566,6 +709,7 @@
     title: function () { return 'Review requirements'; },
     subtitle: function (ctx) {
       if (!ctx.sys) return '';
+      if (generationPending(ctx)) return 'Preparing requirements from the approved Context Package.';
       var n = RM.counts(ctx.sys);
       if (isApproved(ctx)) return 'These ' + n.total + ' requirements are approved and locked. Data design is unlocked.';
       return n.total + ' draft requirements. Approval unlocks Data.';

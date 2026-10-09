@@ -10,6 +10,7 @@ test('policy requests never disable consent or increase the active follow-up cap
   const A = {
     util: { html: () => '' }, person: () => ({ name: 'Sample compliance role' }),
     page: (key, definition) => { page = definition; },
+    bus: { on: () => {} },
     ui: { icon: () => '', textarea: () => '', confirm: () => Promise.resolve(true),
       modal: { open: () => Promise.resolve('primary'), lastData: { reason: 'Test proposal' } } }
   };
@@ -66,9 +67,9 @@ test('tour previews preserve saved work and cannot create approval records', () 
   })()`;
   const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9323', '--wait', '700', '--eval', expression,
     'systems.html?returning=1',
-    'go-live.html?sys=in-lead-nurturing&at=golive.confirm&u=1',
+    'go-live.html?sys=in-lead-nurturing&at=golive.readiness&view=readiness&u=1',
     'operations.html?sys=in-lead-nurturing&at=golive.done&u=1',
-    'build.html?sys=in-lead-nurturing&at=build.sandboxReady&view=guardrails&u=1',
+    'build.html?sys=in-lead-nurturing&at=build.running&view=build&u=1',
     'change.html?sys=in-lead-nurturing&at=change.ready&view=user-check&phase=uatTech&u=1'
   ], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -84,7 +85,7 @@ test('tour previews preserve saved work and cannot create approval records', () 
     assert.equal(report.eval.pilotBy, null, report.page);
     assert.equal(report.eval.platformControls, 19);
     assert.equal(report.eval.shortSteps, 0);
-    assert.equal(report.eval.fullSteps, 41);
+    assert.equal(report.eval.fullSteps, 44);
     assert.equal(report.eval.tourTrack, 'full');
     assert.equal(report.eval.trackControl, false);
     assert.equal(report.eval.shortLabel, false);
@@ -107,8 +108,8 @@ test('legacy short-tour links open the single complete demo flow', () => {
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const report = JSON.parse(run.stdout)[0].eval;
   assert.equal(report.track, 'full');
-  assert.equal(report.steps, 41);
-  assert.equal(report.progress, 'Step 1 of 41');
+  assert.equal(report.steps, 44);
+  assert.equal(report.progress, 'Step 1 of 44');
   assert.equal(report.hasTrackControl, false);
   assert.equal(report.hasShortCopy, false);
 });

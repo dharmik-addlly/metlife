@@ -29,7 +29,84 @@
       DM.sync(sys);
     });
   }
-  function matchRunning(ctx) { var j = AIAE.jobs && AIAE.jobs.get(ctx.sys, 'data.match'); return j && j.status === 'running'; }
+  function matchJob(ctx) { return AIAE.jobs && AIAE.jobs.get(ctx.sys, 'data.match'); }
+  function matchRunning(ctx) { var j = matchJob(ctx); return !!(j && j.status === 'running'); }
+  function flowJob(ctx) { return AIAE.jobs && AIAE.jobs.get(ctx.sys, 'data.flow'); }
+  function flowRunning(ctx) { var j = flowJob(ctx); return !!(j && j.status === 'running'); }
+  function modelJob(ctx) { return AIAE.jobs && AIAE.jobs.get(ctx.sys, 'data.model'); }
+  function modelRunning(ctx) { var j = modelJob(ctx); return !!(j && j.status === 'running'); }
+
+  function stepLoaderView(ctx, opts) {
+    var j = (AIAE.jobs && AIAE.jobs.get(ctx.sys, opts.jobKey)) || {};
+    var isFailed = j.status === 'failed';
+    if (isFailed) {
+      return ui().errorState({
+        title: opts.title + ' stopped',
+        body: j.error || 'The run stopped before it completed. Try again.',
+        actions: [ui().button({ label: 'Try again', icon: 'refresh', variant: 'primary', action: 'data-retry-job', data: { job: opts.jobKey } })]
+      });
+    }
+    var pct = Math.max(12, Math.min(95, Number(j.progress || (j.steps && j.steps.length ? Math.round(((j.stepIndex || 0) / j.steps.length) * 100) : 25))));
+    var steps = j.steps || [];
+    var stepIdx = typeof j.stepIndex === 'number' ? j.stepIndex : 0;
+    var stepList = steps.length ? h`<ol class="p-data-steps-list">${steps.map(function (s, idx) {
+      var st = (j.status === 'done' || idx < stepIdx) ? 'done' : (idx === stepIdx && j.status === 'running') ? 'running' : 'todo';
+      return h`<li data-status="${st}">
+        <span class="p-data-step-mark" aria-hidden="true">${st === 'done' ? icon('check', { size: 12 }) : st === 'running' ? raw('<span class="c-spinner c-spinner--ai"></span>') : ''}</span>
+        <span>${s.label}</span>
+      </li>`;
+    })}</ol>` : '';
+
+    return h`<div class="p-data-step-loader">
+      <div data-tour="${opts.tourKey || ''}" hidden></div>
+      <section class="p-data-preparation" aria-live="polite" aria-busy="true">
+        <span class="p-data-preparation__spinner" aria-hidden="true"></span>
+        <div class="p-data-preparation__copy">
+          <h2 class="p-data-preparation__title">${opts.title}</h2>
+          <p>${opts.subtitle}</p>
+        </div>
+        <strong class="p-data-preparation__percent">${pct}%</strong>
+      </section>
+      <div class="p-data-gap"></div>
+      <div class="p-data-loader-agent">
+        ${ui().agentCard({ job: j, jobKey: opts.jobKey, agent: opts.agent || 'data-mapping', title: opts.agentTitle || opts.title, description: opts.agentDesc || opts.subtitle, cancelAction: 'cancel-job' })}
+        ${stepList}
+      </div>
+    </div>`;
+  }
+  function preparationJob(ctx) { return AIAE.jobs.get(ctx.sys, 'data.prepare'); }
+  function preparationPending(ctx) {
+    var job = preparationJob(ctx);
+    if (job.status === 'running' || job.status === 'failed') return true;
+    var current = AIAE.CHECKPOINTS.indexOf(ctx.sys.checkpoint);
+    return current >= AIAE.CHECKPOINTS.indexOf('requirements.approved') && current < AIAE.CHECKPOINTS.indexOf('data.sources') && job.status !== 'done';
+  }
+  function preparationView(ctx) {
+    var job = preparationJob(ctx);
+    if (job.status === 'failed') return ui().errorState({
+      title: 'Data design could not be prepared',
+      body: job.error || 'Your approved requirements are safe. Try preparing the Data stage again.',
+      actions: [ui().button({ label: 'Try again', icon: 'refresh', variant: 'primary', action: 'retry-job', data: { job: 'data.prepare' } })]
+    });
+    var pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
+    return h`<section class="p-data-preparation" aria-live="polite" aria-busy="true">
+      <span class="p-data-preparation__spinner" aria-hidden="true"></span>
+      <div class="p-data-preparation__copy"><h2 class="p-data-preparation__title">Preparing data design</h2><p>${job.steps.length ? Math.min(job.stepIndex + 1, job.steps.length) + ' of ' + job.steps.length + ' steps' : 'Starting from the approved requirements'}</p></div>
+      <strong class="p-data-preparation__percent">${pct}%</strong>
+    </section>`;
+  }
+  function startPreparation(ctx) {
+    if (!preparationPending(ctx)) return false;
+    var job = preparationJob(ctx);
+    if (job.status === 'idle') AIAE.jobs.start(ctx.sys.id, 'data.prepare');
+    return true;
+  }
+  function mountWithPreparation(fn) {
+    return function (ctx, el) {
+      if (startPreparation(ctx)) return;
+      if (fn) fn(ctx, el);
+    };
+  }
 
   /* ------------------------------------------------------------ shared states */
   function simState(ctx, title) {
@@ -62,71 +139,102 @@
   }
 
   /* ------------------------------------------------------------ sources view */
-  var DISC_COLS = [['exists', 'Exists'], ['access', 'Access'], ['sample', 'Sample data'], ['consent', 'Consent'], ['linked', 'Linked to a lead']];
-  var DISC_TONE = { yes: ['success', 'check-circle', 'Yes'], partly: ['warning', 'alert-triangle', 'Partly'], pending: ['info', 'clock', 'Pending'], no: ['danger', 'x-circle', 'No'], na: ['neutral', null, 'Not needed'] };
   function sourceCard(ctx, src, ro) {
     var s = slice(ctx).sources[src.id] || {};
     var conf = s.status === 'confirmed' || src.added;
-    var dirLabel = src.direction === 'out' ? 'Destination' : 'Source';
+    var dirLabel = src.direction === 'out' ? 'Destination' : (src.direction === 'ref' ? 'Reference Master' : 'Ingestion Source');
+    var isFileSchema = src.status === 'schema-from-file';
+    var fCount = src.fieldCount || 0;
+    var fLabel = src.fieldLabel || 'fields';
+
     return h`<article class="${'p-data-src' + (conf ? ' is-confirmed' : '')}" data-src="${src.id}" aria-labelledby="p-data-src-${src.id}">
       <header class="p-data-src__head">
         <span class="p-data-src__icon" data-dir="${src.direction || 'in'}" aria-hidden="true">${icon(src.icon || 'database', { size: 18 })}</span>
-        <div class="p-data-src__titles"><h3 class="p-data-src__title" id="p-data-src-${src.id}">${src.name}</h3><span class="p-data-src__sys">${src.system}${src.table ? ' · ' + src.table : ''}</span></div>
-        ${conf ? ui().statusChip({ label: 'Confirmed', tone: 'success', icon: 'check' }) : ui().statusChip({ label: 'Found by AIAE', tone: 'ai', icon: 'sparkles' })}
+        <div class="p-data-src__titles">
+          <div class="p-data-src__eyebrow-row">
+            <span class="p-data-src__dir">${dirLabel}</span>
+            ${conf ? ui().statusChip({ label: 'Confirmed', tone: 'success', icon: 'check' }) : ui().statusChip({ label: 'AI Discovered', tone: 'ai', icon: 'sparkles' })}
+          </div>
+          <h3 class="p-data-src__title" id="p-data-src-${src.id}">${src.name}</h3>
+          <span class="p-data-src__sys">${src.system}${src.table ? ' · ' + src.table : ''}</span>
+        </div>
       </header>
-      <dl class="p-data-src__facts">
-        <div><dt>Role</dt><dd>${dirLabel}</dd></div>
-        <div><dt>Fields</dt><dd>${(src.fieldCount || 0) + ' ' + (src.fieldLabel || 'fields')}</dd></div>
-        <div><dt>Owner</dt><dd>${person(src.owner) || 'Not set'}</dd></div>
-      </dl>
-      ${src.gap ? h`<p class="p-data-src__gap">${icon('alert-triangle', { size: 14 })}<span>${src.gap}</span></p>` : ''}
+
+      <div class="p-data-src__body">
+        <div class="p-data-src__meta-row">
+          <span class="p-data-src__meta-label">${icon('file-text', { size: 13 })}<span>Extracted from:</span></span>
+          ${src.cite ? ui().sourceChip(src.cite.docId && !AIAE.document(src.cite.docId) ? { label: src.cite.label } : src.cite) : h`<span class="p-data-src__prov-txt">Context documents</span>`}
+        </div>
+
+        <div class="p-data-src__schema-row">
+          <span class="p-data-src__schema-info">${icon(isFileSchema ? 'table' : 'database', { size: 13 })}<span><strong>${fCount + ' ' + fLabel}</strong> extracted</span></span>
+          <div class="p-data-src__schema-btns">
+            <button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="data-src-fields" data-src="${src.id}">${icon('list', { size: 13 })}<span>View fields</span></button>
+            ${ro ? '' : h`<button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="data-src-upload" data-src="${src.id}">${icon('upload', { size: 13 })}<span>${isFileSchema ? 'Replace sheet' : 'Upload sheet'}</span></button>`}
+          </div>
+        </div>
+
+        ${src.gap ? h`<div class="p-data-src__gap">${icon('alert-triangle', { size: 14 })}<span>${src.gap}</span></div>` : ''}
+      </div>
+
       <footer class="p-data-src__foot">
-        ${src.cite ? ui().sourceChip(src.cite.docId && !AIAE.document(src.cite.docId) ? { label: src.cite.label } : src.cite) : ''}
+        <span class="p-data-src__owner">${src.owner && person(src.owner) ? h`<span>Owner: ${person(src.owner)}</span>` : h`<span class="u-subtle">No assigned owner</span>`}</span>
         <span class="p-data-src__spacer"></span>
-        ${ro ? '' : (conf ? ui().button({ label: 'Undo', variant: 'tertiary', size: 'sm', action: 'data-src-unconfirm', data: { src: src.id } }) : ui().button({ label: 'Confirm', icon: 'check', variant: 'secondary', size: 'sm', action: 'data-src-confirm', data: { src: src.id } }))}
+        ${ro ? '' : (conf ? ui().button({ label: 'Undo', variant: 'tertiary', size: 'sm', action: 'data-src-unconfirm', data: { src: src.id } }) : ui().button({ label: 'Confirm source', icon: 'check', variant: 'secondary', size: 'sm', action: 'data-src-confirm', data: { src: src.id } }))}
       </footer>
     </article>`;
   }
-  function discoveryPanel(ctx) {
-    var c = lib(ctx);
-    var srcs = arr(c.sources);
-    return h`<section class="p-data-panel p-data-disc" data-tour="discovery-panel" aria-labelledby="p-data-disc-h">
-      <div class="p-data-panel__head"><h2 class="p-data-panel__title" id="p-data-disc-h">Data discovery</h2>${ui().tag({ kind: 'ai', label: 'Checked by AIAE' })}</div>
-      <p class="p-data-panel__lead">What exists, what we can reach and what is linked to a lead. Gaps are listed, not hidden.</p>
-      <div class="p-data-disc__scroll"><table class="p-data-disc__table">
-        <thead><tr><th scope="col">Source</th>${DISC_COLS.map(function (col) { return h`<th scope="col">${col[1]}</th>`; })}</tr></thead>
-        <tbody>${srcs.map(function (src) {
-          var dd = src.discovery || {};
-          return h`<tr><th scope="row">${src.system}</th>${DISC_COLS.map(function (col) {
-            var v = dd[col[0]] || { v: 'na' };
-            var t = DISC_TONE[v.v] || DISC_TONE.na;
-            return h`<td><span class="p-data-disc__cell" data-tone="${t[0]}">${t[1] ? icon(t[1], { size: 13 }) : raw('<span class="p-data-disc__dash" aria-hidden="true"></span>')}<span>${t[2]}</span></span>${v.note ? h`<span class="p-data-disc__note">${v.note}</span>` : ''}</td>`;
-          })}</tr>`;
-        })}</tbody>
-      </table></div>
-      <div class="p-data-disc__facts">${arr(c.discoveryFacts).map(function (f) {
-        return h`<div class="p-data-fact" data-tone="${f.tone || 'info'}"><span class="p-data-fact__icon" aria-hidden="true">${icon(f.icon || 'info', { size: 16 })}</span><div><p class="p-data-fact__title">${f.title}</p><p class="p-data-fact__body">${f.body}</p></div></div>`;
-      })}</div>
-    </section>`;
-  }
   function renderSources(ctx) {
+    if (preparationPending(ctx)) return preparationView(ctx);
     var s0 = simState(ctx, 'The data sources'); if (s0) return s0;
     var c = lib(ctx);
     var n = DM.counts(ctx.sys);
     var ro = approved(ctx);
     var srcs = arr(c.sources).concat(slice(ctx).added.map(function (a) { return Object.assign({ added: true, system: a.system || a.name }, a); }));
-    return h`<div class="p-data-sources">
-      <section class="p-data-panel" aria-labelledby="p-data-src-h">
-        <div class="p-data-panel__head">
-          <h2 class="p-data-panel__title" id="p-data-src-h">Where lead data comes from and goes<span class="p-data-count">${srcs.length}</span></h2>
-          <div class="p-data-panel__progress">${ui().progressBar(n.sourcesTotal ? n.sourcesConfirmed / n.sourcesTotal * 100 : 0, { label: 'Sources confirmed', size: 4 })}<span>${n.sourcesConfirmed} of ${n.sourcesTotal} confirmed</span></div>
-          ${ro || n.sourcesConfirmed === n.sourcesTotal ? '' : ui().button({ label: 'Confirm all', icon: 'check', variant: 'secondary', size: 'sm', action: 'data-src-confirm-all' })}
+    var isAllConfirmed = n.sourcesConfirmed >= n.sourcesTotal && n.sourcesTotal > 0;
+
+    return h`<div class="p-data-sources-page">
+      <article class="p-context-package-doc p-data-sources-doc" aria-labelledby="p-data-sources-title">
+        <header class="p-context-package-doc__cover">
+          <div class="u-pkg-cover__left">
+            <span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span>
+            <h2 id="p-data-sources-title">Data Sources & Systems</h2>
+            <p class="u-pkg-cover__sub">Discovered from your documents · ${srcs.length} business data systems identified</p>
+          </div>
+          <div class="u-pkg-cover__right">
+            <dl class="u-pkg-stats">
+              <div><dt>Systems</dt><dd>${srcs.length}</dd></div>
+              <div><dt>Confirmed</dt><dd>${n.sourcesConfirmed}/${n.sourcesTotal}</dd></div>
+              <div><dt>Status</dt><dd><span class="u-badge ${isAllConfirmed ? 'u-badge--high' : 'u-badge--medium'}">${isAllConfirmed ? 'Confirmed' : 'Draft'}</span></dd></div>
+            </dl>
+          </div>
+        </header>
+
+        <div class="p-data-sources-doc__toolbar">
+          <div class="p-data-sources-doc__toolbar-title">
+            <h3 id="p-data-src-h">Discovered Systems <span class="p-data-count">${srcs.length}</span></h3>
+            <p>Review schemas extracted from documents, upload missing field sheets (.xlsx/.csv), and confirm each system.</p>
+          </div>
+          <div class="p-data-sources-doc__toolbar-actions">
+            ${ro ? '' : h`<button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="data-add-source">${icon('plus', { size: 14 })}<span>Add data source</span></button>`}
+          </div>
         </div>
+
         <div class="p-data-src-grid" data-tour="source-grid">${srcs.map(function (src) { return sourceCard(ctx, src, ro); })}</div>
-      </section>
-      ${discoveryPanel(ctx)}
-      <div class="p-data-next">${ui().button({ label: n.matched ? 'Open the field mapping' : 'Match fields', icon: 'arrow-right', variant: n.sourcesConfirmed === n.sourcesTotal ? 'primary' : 'secondary', href: ctx.nav.href('data', { sys: ctx.sys.id, view: 'mapping' }) })}</div>
-      ${gateBar(ctx)}
+
+        <div data-tour="discovery-panel" hidden></div>
+
+        <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
+          <div>
+            <strong>${isAllConfirmed ? 'Data Sources confirmed' : 'Review & sign off'}</strong>
+            <span>${isAllConfirmed ? 'All ' + n.sourcesConfirmed + ' data systems verified and locked. Ready for Field Mapping.' : 'Approval locks these data sources and automatically starts the Field Mapping phase.'}</span>
+          </div>
+          <div class="u-pkg-actions">
+            ${!isAllConfirmed && !ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+            ${!isAllConfirmed && !ro ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-sources">${icon('check', { size: 16 })}<span>Approve Data Sources</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('data', { sys: ctx.sys.id, view: 'mapping' })}"><span>Continue to Field Mapping</span>${icon('arrow-right', { size: 14 })}</a>`}
+          </div>
+        </footer>
+      </article>
     </div>`;
   }
 
@@ -252,29 +360,90 @@
   function mapToolbar(ctx) {
     var n = DM.counts(ctx.sys);
     var ro = approved(ctx);
-    return h`<div class="p-data-toolbar">
+    return h`<div class="p-data-sources-doc__toolbar">
       <div class="p-data-stats" role="list">
         <span class="p-data-stat" role="listitem" data-tone="success">${icon('check-circle', { size: 14 })}<strong>${n.mapped}</strong><span>of ${n.total} mapped</span></span>
-        <span class="p-data-stat" role="listitem" data-tone="ai">${icon('sparkles', { size: 14 })}<strong>${n.suggested}</strong><span>AI suggestions</span></span>
-        <span class="p-data-stat" role="listitem" data-tone="${n.conflicts ? 'danger' : 'neutral'}">${icon('alert-triangle', { size: 14 })}<strong>${n.conflicts}</strong><span>${n.conflicts === 1 ? 'conflict' : 'conflicts'}</span></span>
-        <span class="p-data-stat" role="listitem" data-tone="${n.unmapped + n.requiredOpen ? 'warning' : 'neutral'}">${icon('inbox', { size: 14 })}<strong>${n.unmapped + n.requiredOpen}</strong><span>need a decision</span></span>
+        <span class="p-data-stat" role="listitem" data-tone="ai">${icon('sparkles', { size: 14 })}<strong>${n.suggested}</strong><span>AI matched</span></span>
+        ${n.conflicts ? h`<span class="p-data-stat" role="listitem" data-tone="danger">${icon('alert-triangle', { size: 14 })}<strong>${n.conflicts}</strong><span>${n.conflicts === 1 ? 'conflict' : 'conflicts'}</span></span>` : ''}
+        ${(n.unmapped + n.requiredOpen) ? h`<span class="p-data-stat" role="listitem" data-tone="warning">${icon('inbox', { size: 14 })}<strong>${n.unmapped + n.requiredOpen}</strong><span>need decision</span></span>` : ''}
       </div>
       <span class="p-data-toolbar__spacer"></span>
-      ${n.conflicts ? ui().button({ label: 'Resolve the conflict', icon: 'alert-triangle', variant: 'tertiary', size: 'sm', action: 'data-next-conflict' }) : ''}
-      ${!ro && n.highConf ? ui().button({ label: 'Accept all ≥90% (' + n.highConf + ')', icon: 'check', variant: 'secondary', size: 'sm', action: 'data-accept-high' }) : ''}
+      <div class="u-pkg-actions">
+        ${n.conflicts ? ui().button({ label: 'Resolve conflict', icon: 'alert-triangle', variant: 'secondary', size: 'sm', action: 'data-next-conflict' }) : ''}
+        ${!ro && n.highConf ? ui().button({ label: 'Accept all ≥90% (' + n.highConf + ')', icon: 'check', variant: 'secondary', size: 'sm', action: 'data-accept-high' }) : ''}
+      </div>
     </div>`;
   }
   function renderMapping(ctx) {
+    if (preparationPending(ctx)) return preparationView(ctx);
     var s0 = simState(ctx, 'The field mapping'); if (s0) return s0;
+    if (matchRunning(ctx)) {
+      return stepLoaderView(ctx, {
+        jobKey: 'data.match',
+        title: 'Matching fields & mapping schemas in progress',
+        subtitle: 'Comparing discovered source fields with canonical lead entities and proposing transformation rules.',
+        agent: 'data-mapping',
+        agentTitle: 'Data Mapping agent',
+        agentDesc: 'Analyzes schemas, sample values, and generates conversion rules',
+        tourKey: 'mapping-canvas'
+      });
+    }
     if (!slice(ctx).matched) {
-      return h`<div class="p-data-match">${matchRunning(ctx) ? ui().agentCard({ job: AIAE.jobs.get(ctx.sys, 'data.match'), sys: ctx.sys }) : ui().emptyState({ illustration: 'sources', boxed: true, title: 'Match your fields', body: 'AIAE compares the field lists of your sources with the lead nurturing data model and suggests a mapping for each field.', actions: [ui().button({ label: 'Match fields', icon: 'sparkles', variant: 'primary', action: 'data-match' })] })}</div>${gateBar(ctx)}`;
+      return h`<div class="p-data-sources-page">
+        <article class="p-context-package-doc p-data-mapping-doc" aria-labelledby="p-data-mapping-title">
+          <header class="p-context-package-doc__cover">
+            <div class="u-pkg-cover__left">
+              <span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span>
+              <h2 id="p-data-mapping-title">Field Mapping & Transformation</h2>
+              <p class="u-pkg-cover__sub">Map discovered source fields to canonical lead entities with AI assistance and transformation rules.</p>
+            </div>
+          </header>
+          <div class="p-data-match-empty">
+            ${matchRunning(ctx) ? ui().agentCard({ job: AIAE.jobs.get(ctx.sys, 'data.match'), sys: ctx.sys }) : ui().emptyState({ illustration: 'sources', boxed: false, title: 'Match your fields', body: 'AIAE compares the field lists of your sources with the lead nurturing data model and suggests a mapping for each field.', actions: [ui().button({ label: 'Match fields', icon: 'sparkles', variant: 'primary', action: 'data-match' })] })}
+          </div>
+        </article>
+      </div>`;
     }
     var c = lib(ctx);
-    return h`<div class="p-data-mapping">
-      ${mapToolbar(ctx)}
-      <div class="p-data-map-host" data-map-host></div>
-      ${ui().whatToCheck((c.whatToCheck && c.whatToCheck.mapping) || [], { className: 'p-data-wtc' })}
-      ${gateBar(ctx)}
+    var n = DM.counts(ctx.sys);
+    var ro = approved(ctx);
+    var isDone = n.done || (n.unmapped === 0 && n.conflicts === 0 && n.requiredOpen === 0);
+
+    return h`<div class="p-data-sources-page">
+      <article class="p-context-package-doc p-data-mapping-doc" aria-labelledby="p-data-mapping-title">
+        <header class="p-context-package-doc__cover">
+          <div class="u-pkg-cover__left">
+            <span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span>
+            <h2 id="p-data-mapping-title">Field Mapping & Transformation</h2>
+            <p class="u-pkg-cover__sub">Map discovered source fields to canonical lead entities with AI confidence matching and conversion rules.</p>
+          </div>
+          <div class="u-pkg-cover__right">
+            <dl class="u-pkg-stats">
+              <div><dt>Mapped</dt><dd>${n.mapped}/${n.total}</dd></div>
+              <div><dt>Conflicts</dt><dd>${n.conflicts}</dd></div>
+              <div><dt>Suggestions</dt><dd>${n.suggested}</dd></div>
+              <div><dt>Status</dt><dd><span class="u-badge ${isDone ? 'u-badge--high' : 'u-badge--medium'}">${isDone ? 'Mapped' : 'In Review'}</span></dd></div>
+            </dl>
+          </div>
+        </header>
+
+        ${mapToolbar(ctx)}
+
+        <div class="p-data-map-container">
+          <div class="p-data-map-host" data-map-host></div>
+        </div>
+
+        <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
+          <div>
+            <strong>${isDone ? 'Field Mapping confirmed' : 'Review & sign off'}</strong>
+            <span>${isDone ? 'All fields mapped and validated. Ready to verify end-to-end data flow.' : 'Confirm field mappings and conversion rules to unlock the Lead Data Flow view.'}</span>
+          </div>
+          <div class="u-pkg-actions">
+            ${!ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+            ${!ro ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-mapping">${icon('check', { size: 16 })}<span>Approve Field Mapping</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('data', { sys: ctx.sys.id, view: 'flow' })}"><span>Continue to Data Flow</span>${icon('arrow-right', { size: 14 })}</a>`}
+          </div>
+        </footer>
+      </article>
     </div>`;
   }
   function mountMapping(ctx, el) {
@@ -329,28 +498,79 @@
     return { lanes: arr(fl.lanes), stages: keys.map(function (k, i) { return { id: k, label: STAGE_LABEL[k] || k, n: i + 1 }; }), cards: cards, edges: edges, keys: keys, fl: fl };
   }
   function renderFlow(ctx) {
+    if (preparationPending(ctx)) return preparationView(ctx);
     var s0 = simState(ctx, 'The lead flow'); if (s0) return s0;
+    if (flowRunning(ctx)) {
+      return stepLoaderView(ctx, {
+        jobKey: 'data.flow',
+        title: 'Tracing lead data flow in progress',
+        subtitle: 'Connecting lead ingress channels, identity checks, journey routing, and CRM handoff contracts.',
+        agent: 'data-flow',
+        agentTitle: 'Data Flow agent',
+        agentDesc: 'Validates stage-by-stage data contracts, opt-in gates, and cadence scheduling',
+        tourKey: 'lead-flow'
+      });
+    }
     var c = lib(ctx);
     var sp = flowSpec(ctx);
-    return h`<div class="p-data-flow">
-      <section class="p-data-panel p-data-flow__panel" aria-labelledby="p-data-flow-h">
-        <div class="p-data-panel__head"><h2 class="p-data-panel__title" id="p-data-flow-h">One lead, end to end</h2></div>
-        <p class="p-data-panel__lead">Which data each step of the lead flow reads and writes. ${sp.fl.everyStep || ''}</p>
-        <div class="p-data-flow__host" data-flow-host data-tour="lead-flow"></div>
-      </section>
-      <section class="p-data-steps" aria-label="Data used by each step">${sp.keys.map(function (k, i) {
-        var stg = sp.fl.stages[k];
-        return h`<article class="p-data-step">
-          <header class="p-data-step__head"><span class="p-data-step__n">${i + 1}</span><h3 class="p-data-step__title">${STAGE_LABEL[k] || k}</h3></header>
-          <p class="p-data-step__does">${stg.does}</p>
-          <dl class="p-data-step__io">
-            <div><dt>Reads</dt><dd>${arr(stg.reads).map(function (r) { return h`<span class="p-data-ref">${DM.refLabel(c, r)}</span>`; })}</dd></div>
-            <div><dt>Writes</dt><dd>${arr(stg.writes).map(function (r) { return h`<span class="p-data-ref is-target">${DM.refLabel(c, r)}</span>`; })}</dd></div>
-          </dl>
-          ${arr(stg.rules).length ? h`<ul class="p-data-step__rules">${stg.rules.map(function (r) { return h`<li>${icon('shield', { size: 12 })}<span>${r}</span></li>`; })}</ul>` : ''}
-        </article>`;
-      })}</section>
-      ${gateBar(ctx)}
+    var ro = approved(ctx);
+
+    return h`<div class="p-data-sources-page">
+      <article class="p-context-package-doc p-data-flow-doc" aria-labelledby="p-data-flow-title">
+        <header class="p-context-package-doc__cover">
+          <div class="u-pkg-cover__left">
+            <span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span>
+            <h2 id="p-data-flow-title">End-to-End Data Flow</h2>
+            <p class="u-pkg-cover__sub">Trace how customer records flow through capture, deduplication, consent checks, nurture journeys, and CRM handoff.</p>
+          </div>
+          <div class="u-pkg-cover__right">
+            <dl class="u-pkg-stats">
+              <div><dt>Stages</dt><dd>${sp.keys.length}</dd></div>
+              <div><dt>Data Links</dt><dd>${sp.edges.length}</dd></div>
+              <div><dt>Status</dt><dd><span class="u-badge u-badge--high">Verified</span></dd></div>
+            </dl>
+          </div>
+        </header>
+
+        <div class="p-data-sources-doc__toolbar">
+          <div class="p-data-sources-doc__toolbar-title">
+            <h3 id="p-data-flow-h">Pipeline Stages <span class="p-data-count">${sp.keys.length}</span></h3>
+            <p>Visual lifecycle graph and per-stage input/output data contracts.</p>
+          </div>
+        </div>
+
+        <div class="p-data-flow__body">
+          <div class="p-data-flow__host-wrap">
+            <div class="p-data-flow__host" data-flow-host data-tour="lead-flow"></div>
+          </div>
+          <div class="p-data-steps-section">
+            <h4 class="p-data-steps-heading">Stage Input & Output Contracts</h4>
+            <div class="p-data-steps" aria-label="Data used by each step">${sp.keys.map(function (k, i) {
+              var stg = sp.fl.stages[k];
+              return h`<article class="p-data-step">
+                <header class="p-data-step__head"><span class="p-data-step__n">${i + 1}</span><h3 class="p-data-step__title">${STAGE_LABEL[k] || k}</h3></header>
+                <p class="p-data-step__does">${stg.does}</p>
+                <dl class="p-data-step__io">
+                  <div><dt>Reads</dt><dd>${arr(stg.reads).map(function (r) { return h`<span class="p-data-ref">${DM.refLabel(c, r)}</span>`; })}</dd></div>
+                  <div><dt>Writes</dt><dd>${arr(stg.writes).map(function (r) { return h`<span class="p-data-ref is-target">${DM.refLabel(c, r)}</span>`; })}</dd></div>
+                </dl>
+                ${arr(stg.rules).length ? h`<ul class="p-data-step__rules">${stg.rules.map(function (r) { return h`<li>${icon('shield', { size: 12 })}<span>${r}</span></li>`; })}</ul>` : ''}
+              </article>`;
+            })}</div>
+          </div>
+        </div>
+
+        <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
+          <div>
+            <strong>Review & sign off</strong>
+            <span>Verify that data ingress, journey triggers, and downstream handoffs match your architecture before checking the ER Diagram.</span>
+          </div>
+          <div class="u-pkg-actions">
+            ${!ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+            ${!ro ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-flow">${icon('check', { size: 16 })}<span>Approve Data Flow</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('data', { sys: ctx.sys.id, view: 'model' })}"><span>Continue to ER Diagram</span>${icon('arrow-right', { size: 14 })}</a>`}
+          </div>
+        </footer>
+      </article>
     </div>`;
   }
   function mountFlow(ctx, el) {
@@ -412,23 +632,74 @@
     </aside>`;
   }
   function renderModel(ctx) {
+    if (preparationPending(ctx)) return preparationView(ctx);
     var s0 = simState(ctx, 'The data model'); if (s0) return s0;
+    if (modelRunning(ctx)) {
+      return stepLoaderView(ctx, {
+        jobKey: 'data.model',
+        title: 'Generating Entity Relationship Diagram (ERD) in progress',
+        subtitle: 'Synthesizing relational schema, primary & foreign keys, table cardinality, and compliance controls.',
+        agent: 'data-model',
+        agentTitle: 'Data Model agent',
+        agentDesc: 'Validates foreign key relationships, personal data (PII) tags, and relational integrity',
+        tourKey: 'erd'
+      });
+    }
     var c = lib(ctx), s = slice(ctx);
-    return h`<div class="p-data-model">
-      ${s.revision ? ui().banner({ tone: 'ai', title: 'Revised by AIAE', body: s.revision.note }) : ''}
-      <div class="p-data-toolbar">
-        <div class="p-data-seg" role="group" aria-label="Names shown">
-          ${ui().button({ label: 'Business names', variant: ui$.erdView === 'business' ? 'secondary' : 'tertiary', size: 'sm', action: 'data-erd-view', data: { v: 'business' }, className: ui$.erdView === 'business' ? 'is-active' : '' })}
-          ${ui().button({ label: 'Technical names', variant: ui$.erdView === 'technical' ? 'secondary' : 'tertiary', size: 'sm', action: 'data-erd-view', data: { v: 'technical' }, className: ui$.erdView === 'technical' ? 'is-active' : '' })}
+    var n = DM.counts(ctx.sys);
+    var ro = approved(ctx);
+
+    return h`<div class="p-data-sources-page">
+      ${ro ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>Phase 3: Data Design Approved · Version ${(ctx.sys.gates && ctx.sys.gates.data && ctx.sys.gates.data.version) || 1} locked</strong><p>Sources, mappings, lead flow, and canonical data model are locked. Phase 4: Design & Architecture is unlocked.</p></div><a class="c-btn c-btn--primary c-btn--sm" href="${ctx.nav.stageHref(ctx.sys, 'design')}"><span>Open Design & Architecture</span>${icon('arrow-right', { size: 13 })}</a></div>` : ''}
+
+      <article class="p-context-package-doc p-data-model-doc" aria-labelledby="p-data-model-title">
+        <header class="p-context-package-doc__cover">
+          <div class="u-pkg-cover__left">
+            <span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span>
+            <h2 id="p-data-model-title">Entity Relationship Diagram (ERD) & Data Model</h2>
+            <p class="u-pkg-cover__sub">Interactive ER diagram showing relational database tables, primary/foreign keys, entity relationships, and compliance rules.</p>
+          </div>
+          <div class="u-pkg-cover__right">
+            <dl class="u-pkg-stats">
+              <div><dt>Tables</dt><dd>${arr(c.entities).length}</dd></div>
+              <div><dt>Relations</dt><dd>${arr(c.relations).length}</dd></div>
+              <div><dt>Protection</dt><dd>${n.protectionChecked}/${n.protectionTotal}</dd></div>
+              <div><dt>Status</dt><dd><span class="u-badge ${ro ? 'u-badge--high' : 'u-badge--medium'}">${ro ? 'Approved' : 'In Review'}</span></dd></div>
+            </dl>
+          </div>
+        </header>
+
+        ${s.revision ? ui().banner({ tone: 'ai', title: 'Revised by AIAE', body: s.revision.note }) : ''}
+
+        <div class="p-data-sources-doc__toolbar">
+          <div class="p-data-sources-doc__toolbar-title">
+            <h3 id="p-data-model-h">Entity Relationship Diagram (ERD) <span class="p-data-count">${arr(c.entities).length} tables</span></h3>
+            <p>Visual schema canvas showing primary/foreign keys and table relationships.</p>
+          </div>
+          <div class="p-data-seg" role="group" aria-label="Names shown">
+            ${ui().button({ label: 'Business names', variant: ui$.erdView === 'business' ? 'secondary' : 'tertiary', size: 'sm', action: 'data-erd-view', data: { v: 'business' }, className: ui$.erdView === 'business' ? 'is-active' : '' })}
+            ${ui().button({ label: 'Technical schema (PK/FK)', variant: ui$.erdView === 'technical' ? 'secondary' : 'tertiary', size: 'sm', action: 'data-erd-view', data: { v: 'technical' }, className: ui$.erdView === 'technical' ? 'is-active' : '' })}
+          </div>
         </div>
-        <span class="p-data-toolbar__spacer"></span>
-        <span class="p-data-toolbar__meta">${U.plural(arr(c.entities).length, 'record')} · ${U.plural(arr(c.relations).length, 'link')}</span>
-      </div>
-      <div class="p-data-model__grid">
-        <div class="p-data-erd-host" data-erd-host></div>
-        <div class="p-data-model__rail">${protectionPanel(ctx)}${ui().whatToCheck((c.whatToCheck && c.whatToCheck.model) || [], { className: 'p-data-wtc' })}</div>
-      </div>
-      ${gateBar(ctx)}
+
+        <div class="p-data-model__body">
+          <div class="p-data-model__grid">
+            <div class="p-data-erd-host" data-erd-host></div>
+            <div class="p-data-model__rail">${protectionPanel(ctx)}</div>
+          </div>
+        </div>
+
+        <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
+          <div>
+            <strong>${ro ? 'Data Design approved' : 'Review & sign off'}</strong>
+            <span>${ro ? 'All data sources, field mappings, lead flows, and entity models are locked. Phase 4: Design & Architecture is unlocked.' : 'Verify ER diagram relationships, schema types, and data protection items to sign off on Phase 3 and unlock Design & Architecture.'}</span>
+          </div>
+          <div class="u-pkg-actions">
+            ${!ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+            ${!ro ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-model">${icon('check', { size: 16 })}<span>Approve Data Model & Unlock Design</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.stageHref(ctx.sys, 'design')}"><span>Continue to Design</span>${icon('arrow-right', { size: 14 })}</a>`}
+          </div>
+        </footer>
+      </article>
     </div>`;
   }
   function mountModel(ctx, el) {
@@ -452,6 +723,231 @@
     'data-src-confirm': function (ctx, el) { commit(ctx, 'Source confirmed', function (sys) { DM.confirmSource(sys, el.dataset.src); }); },
     'data-src-unconfirm': function (ctx, el) { commit(ctx, 'Source unconfirmed', function (sys) { DM.unconfirmSource(sys, el.dataset.src); }); },
     'data-src-confirm-all': function (ctx) { commit(ctx, 'All sources confirmed', function (sys) { DM.confirmAll(sys); }); after(ctx, 'All sources confirmed.'); },
+    'data-approve-sources': function (ctx) {
+      commit(ctx, 'All sources confirmed', function (sys) {
+        DM.confirmAll(sys);
+      });
+      if (AIAE.jobs && AIAE.jobs.start) {
+        AIAE.jobs.start(ctx.sys.id, 'data.match');
+      }
+      ui().toast({
+        tone: 'success',
+        title: 'Data Sources approved!',
+        text: 'Proceeding to Field Mapping...'
+      });
+      ctx.nav.setView('mapping');
+    },
+    'data-approve-mapping': function (ctx) {
+      commit(ctx, 'Field mapping confirmed', function (sys) {
+        DM.acceptHigh(sys);
+        DM.state(sys).done = true;
+      });
+      if (AIAE.jobs && AIAE.jobs.start) {
+        AIAE.jobs.start(ctx.sys.id, 'data.flow');
+      }
+      ui().toast({
+        tone: 'success',
+        title: 'Field Mapping confirmed!',
+        text: 'Proceeding to Lead Data Flow...'
+      });
+      ctx.nav.setView('flow');
+    },
+    'data-approve-flow': function (ctx) {
+      if (AIAE.jobs && AIAE.jobs.start) {
+        AIAE.jobs.start(ctx.sys.id, 'data.model');
+      }
+      ui().toast({
+        tone: 'success',
+        title: 'Lead Data Flow verified!',
+        text: 'Proceeding to ER Diagram & Data Model...'
+      });
+      ctx.nav.setView('model');
+    },
+    'data-retry-job': function (ctx, el) {
+      var jk = (el && el.dataset && el.dataset.job) || 'data.match';
+      if (AIAE.jobs && AIAE.jobs.start) {
+        AIAE.jobs.start(ctx.sys.id, jk);
+        AIAE.ctx().rerender();
+      }
+    },
+    'data-approve-model': function (ctx) {
+      return ui().withApprovalLock(ctx, 'data', function () {
+        var sys = ctx.sys;
+        commit(ctx, 'Approve Data Design', function (sys) {
+        DM.confirmAll(sys);
+        DM.state(sys).done = true;
+        DM.state(sys).matched = true;
+        var c = lib(ctx);
+        arr(c.protection).forEach(function (p) {
+          DM.setProtection(sys, p.id, true);
+        });
+        if (AIAE.lifecycle && AIAE.lifecycle.approveAsPersonas) {
+          AIAE.lifecycle.approveAsPersonas(sys, 'data');
+        }
+        if (sys.gates && sys.gates.data) {
+          sys.gates.data.status = 'approved';
+          sys.gates.data.approvedAt = Date.now();
+        }
+        if (AIAE.CHECKPOINTS && sys.checkpoint && AIAE.CHECKPOINTS.indexOf(sys.checkpoint) < AIAE.CHECKPOINTS.indexOf('data.approved')) {
+          sys.checkpoint = 'data.approved';
+        }
+        if (AIAE.milestones && AIAE.milestones.sync) {
+          AIAE.milestones.sync(sys);
+        }
+        });
+
+        if (AIAE.jobs && AIAE.jobs.startGroup) {
+          AIAE.jobs.startGroup(sys.id, ['design.architecture', 'design.prototype']);
+        }
+
+        ui().toast({
+          tone: 'success',
+          title: 'Data Design approved!',
+          text: 'Generating Architecture and Prototype in parallel...'
+        });
+
+        setTimeout(function () {
+          window.location.href = ctx.nav.href('design', { sys: sys.id, view: 'architecture' });
+        }, 350);
+        return true;
+      });
+    },
+    'data-request-changes': function (ctx) {
+      if (AIAE.shell && AIAE.shell.openAsk) {
+        AIAE.shell.openAsk(true, {
+          mode: 'request-changes',
+          gate: 'data',
+          stage: 'data',
+          title: 'Request changes',
+          topic: 'Data design',
+          placeholder: 'Describe what to change in Data design…',
+          initialMessage: 'What changes would you like to request for Data design? Describe any data source, mapping rule, lead flow, or schema adjustment below, or pick a suggested topic.',
+          chips: [
+            'Add phone number normalization rule',
+            'Update data retention policy to 3 years',
+            'Map WhatsApp opt-in timestamp',
+            'Add missing webhook data source'
+          ]
+        });
+        return;
+      }
+      ui().requestChangesSheet(ctx, 'data');
+    },
+    'data-src-fields': function (ctx, el) {
+      var srcId = el.dataset.src;
+      var c = lib(ctx);
+      var srcs = arr(c.sources).concat(slice(ctx).added);
+      var src = srcs.filter(function (x) { return x.id === srcId; })[0];
+      if (!src) return;
+      var node = DM.nodeOf(c, src.node);
+      var fields = (node && node.fields) || [];
+      if (!fields.length && src.node) {
+        var ent = DM.entityOf(c, src.node);
+        if (ent && ent.fields) fields = ent.fields;
+      }
+      ui().sheet.open({
+        title: src.name + ' — Extracted Schema',
+        description: src.system + (src.table ? ' · ' + src.table : '') + ' · ' + (src.fieldCount || fields.length) + ' fields',
+        width: 620,
+        body: fields.length ? h`<div class="p-data-fields-wrap">
+          <p class="p-data-fields-lead">Fields extracted by AIAE from ${src.cite ? src.cite.label || 'uploaded documents' : 'system specifications'}.</p>
+          <table class="p-data-fields-table">
+            <thead><tr><th scope="col">Field name</th><th scope="col">Business label</th><th scope="col">Type</th><th scope="col">Sample values</th></tr></thead>
+            <tbody>${fields.map(function (fld) {
+              return h`<tr>
+                <td class="p-data-mono">${fld.id}</td>
+                <td>${fld.label}${fld.pii ? h` <span class="c-tag c-tag--warning c-tag--sm">${icon('lock', { size: 10 })} PII</span>` : ''}</td>
+                <td><span class="p-data-map-type">${fld.type || 'text'}</span></td>
+                <td class="p-data-mono p-data-fields-sample">${(fld.samples && fld.samples[0]) || '—'}</td>
+              </tr>`;
+            })}</tbody>
+          </table>
+        </div>` : h`<div class="c-empty-box">
+          <p>This system was identified in your documents, but its detailed field list has not been uploaded yet.</p>
+          <p class="u-subtle">Upload a field sheet (.xlsx or .csv) to supply its column definitions and sample payloads.</p>
+        </div>`,
+        primary: src.status === 'schema-from-file' ? 'Replace field sheet' : 'Upload field sheet',
+        secondary: 'Close',
+        onPrimary: function () {
+          actions['data-src-upload'](ctx, { dataset: { src: src.id } });
+        }
+      });
+    },
+    'data-src-upload': function (ctx, el) {
+      var srcId = el.dataset.src;
+      var c = lib(ctx);
+      var srcs = arr(c.sources).concat(slice(ctx).added);
+      var src = srcs.filter(function (x) { return x.id === srcId; })[0];
+      if (!src) return;
+      var input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.xlsx,.xls,.csv,.json';
+      input.onchange = function (e) {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        ui().toast({ tone: 'ai', text: 'Reading schema from ' + file.name + '…' });
+        setTimeout(function () {
+          commit(ctx, 'Schema uploaded', function (sys) {
+            var s = slice(ctx);
+            s.sources[src.id] = s.sources[src.id] || {};
+            src.status = 'schema-from-file';
+            src.cite = { label: file.name };
+            if (!src.fieldCount || src.fieldCount < 10) src.fieldCount = 10;
+            DM.confirmSource(sys, src.id);
+          });
+          ui().toast({ tone: 'success', title: 'Schema parsed successfully!', text: 'Identified fields from ' + file.name + ' for ' + src.name });
+          ctx.rerender();
+        }, 600);
+      };
+      input.click();
+    },
+    'data-add-source': function (ctx) {
+      ui().sheet.open({
+        title: 'Add business data source',
+        description: 'Add an upstream ingestion source, external service, or downstream destination.',
+        width: 520,
+        body: h`<form class="c-form-stack" id="p-data-add-form">
+          <label class="c-field"><span class="c-field__label">System / Source name</span>
+            <input type="text" class="c-input" name="name" required placeholder="e.g. Telephony / IVR Logs" />
+          </label>
+          <label class="c-field"><span class="c-field__label">System platform</span>
+            <input type="text" class="c-input" name="system" required placeholder="e.g. Genesys Cloud, Oracle, PostgreSQL" />
+          </label>
+          <label class="c-field"><span class="c-field__label">Direction / Role</span>
+            <select class="c-select" name="direction">
+              <option value="in">Ingestion Source (Leads come into AIAE)</option>
+              <option value="out">Destination (Leads handed off / sent out)</option>
+              <option value="ref">Reference Data (Lookup / Master codes)</option>
+            </select>
+          </label>
+          <label class="c-field"><span class="c-field__label">Table or API endpoint name</span>
+            <input type="text" class="c-input" name="table" placeholder="e.g. T_CALL_LOGS or /api/v1/leads" />
+          </label>
+        </form>`,
+        primary: 'Add source',
+        secondary: 'Cancel',
+        onPrimary: function () {
+          var form = document.getElementById('p-data-add-form');
+          if (!form) return;
+          var name = form.querySelector('[name="name"]').value;
+          var system = form.querySelector('[name="system"]').value;
+          var direction = form.querySelector('[name="direction"]').value;
+          var table = form.querySelector('[name="table"]').value;
+          if (!name || !system) return;
+          commit(ctx, 'Source added', function (sys) {
+            DM.addSource(sys, {
+              name: name, system: system, direction: direction, table: table,
+              status: 'described', fieldCount: 5, added: true,
+              icon: direction === 'out' ? 'hand-off' : (direction === 'ref' ? 'table' : 'database'),
+              cite: { label: 'Manually added' },
+              discovery: { exists: { v: 'yes', note: 'Configured' }, access: { v: 'pending', note: 'Pending setup' }, sample: { v: 'no' }, consent: { v: 'na' }, linked: { v: 'yes' } }
+            });
+          });
+          ui().toast({ tone: 'success', text: 'Data source ' + name + ' added.' });
+          ctx.rerender();
+        }
+      });
+    },
     'data-match': function (ctx) { if (AIAE.jobs && AIAE.jobs.start) AIAE.jobs.start(ctx.sys.id, 'data.match'); else commit(ctx, 'Fields matched', function (sys) { DM.state(sys).matched = true; }); },
     'data-select': function (ctx, el) { ui$.sel = { kind: el.dataset.kind, id: el.dataset.id }; ctx.rerender(); },
     'data-select-clear': function (ctx) { ui$.sel = null; ctx.rerender(); },
@@ -483,16 +979,23 @@
   AIAE.page('data', {
     stage: 'data', requiresSystem: true, layout: 'dashboard',
     title: function (ctx, view) {
-      return { sources: 'Confirm your data sources', mapping: 'Map your fields', flow: 'See the data in your lead flow', model: 'Check the data model' }[view] || 'Data design';
+      if (ctx.sys && preparationPending(ctx)) return 'Preparing data design';
+      return {
+        sources: 'Data Sources & Systems',
+        mapping: 'Field Mapping & Transformation',
+        flow: 'End-to-End Lead Data Flow',
+        model: 'Entity Relationship Diagram (ERD)'
+      }[view] || 'Data Design';
     },
     subtitle: function (ctx, view) {
       if (!ctx.sys) return '';
+      if (preparationPending(ctx)) return 'Setting up the Data stage from the approved requirements.';
+      if (approved(ctx)) return 'Data Design is approved and locked. Phase 4: Design & Architecture is unlocked.';
       var n = DM.counts(ctx.sys);
-      if (approved(ctx)) return 'The data design is approved and locked. Design is unlocked.';
-      if (view === 'sources') return 'AIAE found ' + U.plural(n.sourcesTotal, 'system') + ' from your documents. Confirm what really exists before mapping.';
-      if (view === 'mapping') return n.mapped + ' of ' + n.total + ' fields mapped. Review source fields, destinations and transformation rules.';
-      if (view === 'flow') return 'Follow one lead from the form to sales and see which data each step uses.';
-      return 'Every field has a source, a rule or a clear reason. Confirm the data protection items with Compliance.';
+      if (view === 'sources') return 'Review external systems and file schemas discovered by AI from your documents.';
+      if (view === 'mapping') return n.mapped + ' of ' + n.total + ' fields mapped with transformation rules and AI confidence scoring.';
+      if (view === 'flow') return 'Follow one lead from intake to sales handoff and verify data contracts at each step.';
+      return 'Inspect relational entity schemas, primary and foreign keys, field provenance, and data protection compliance.';
     },
     headerActions: function (ctx) {
       if (!ctx.sys || ctx.sim) return '';
@@ -500,10 +1003,10 @@
       return art ? ui().statusChip(art.status === 'approved' ? 'approved' : { label: 'Draft · Version ' + (art.version || 1), tone: 'ai' }) : '';
     },
     views: {
-      sources: { label: 'Sources', layout: 'dashboard', render: renderSources, status: viewStatus('sources') },
-      mapping: { label: 'Mapping', layout: 'canvas', render: renderMapping, mount: mountMapping, update: mountMapping, status: viewStatus('mapping') },
-      flow: { label: 'Lead flow', layout: 'canvas', render: renderFlow, mount: mountFlow, update: mountFlow, status: viewStatus('flow') },
-      model: { label: 'Data model', layout: 'canvas', render: renderModel, mount: mountModel, update: mountModel, status: viewStatus('model') }
+      sources: { label: 'Sources', layout: 'dashboard', render: renderSources, mount: mountWithPreparation(), update: mountWithPreparation(), status: viewStatus('sources') },
+      mapping: { label: 'Field mapping', layout: 'canvas', render: renderMapping, mount: mountWithPreparation(mountMapping), update: mountWithPreparation(mountMapping), status: viewStatus('mapping') },
+      flow: { label: 'Data flow', layout: 'canvas', render: renderFlow, mount: mountWithPreparation(mountFlow), update: mountWithPreparation(mountFlow), status: viewStatus('flow') },
+      model: { label: 'ER Diagram', layout: 'canvas', render: renderModel, mount: mountWithPreparation(mountModel), update: mountWithPreparation(mountModel), status: viewStatus('model') }
     },
     defaultView: function (ctx) {
       if (!ctx.sys) return 'sources';

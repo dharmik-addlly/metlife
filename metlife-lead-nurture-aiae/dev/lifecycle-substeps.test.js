@@ -23,7 +23,7 @@ test('the active lifecycle stage exposes its real sub-steps without expanding ot
     'design.html?sys=in-lead-nurturing&view=architecture&at=design.done&u=1',
     'plan.html?sys=in-lead-nurturing&view=plan&at=plan.review&u=1',
     'build.html?sys=in-lead-nurturing&view=build&at=build.running&u=1',
-    'test.html?sys=in-lead-nurturing&view=results&at=test.fixed&u=1',
+    'test.html?sys=in-lead-nurturing&view=running&at=test.fixed&u=1',
     'uat.html?sys=in-lead-nurturing&view=testing&at=uat.testing&u=1',
     'go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.readiness&u=1',
     'operations.html?sys=in-lead-nurturing&view=health&at=golive.done&u=1'
@@ -31,13 +31,13 @@ test('the active lifecycle stage exposes its real sub-steps without expanding ot
   const expected = [
     ['Clarification questions', 'Understanding', 'Context package'],
     ['Review & approve'],
-    ['Sources', 'Field mapping', 'Lead flow', 'Data model'],
-    ['Start design', 'Architecture', 'Prototype & versions'],
-    ['Create plan', 'Build plan', 'Tests & approval'],
-    ['Sandbox', 'Build', 'Review changes'],
-    ['Testing', 'Results', 'Evidence report'],
-    ['Release', 'User testing'],
-    ['Readiness'],
+    ['Sources', 'Field mapping', 'Data flow', 'ER Diagram'],
+    ['Architecture', 'Prototype & versions'],
+    ['Build plan', 'Test scenarios'],
+    ['Coding', 'Review & approve'],
+    ['Testing', 'Evidence report'],
+    ['User testing'],
+    ['Handover'],
     ['Connections', 'Overview', 'System health', 'Campaign performance']
   ];
   const results = browser(`(() => ({
@@ -63,6 +63,9 @@ test('Understanding uses one combined analysis loader and replaces it with a det
     heading:document.querySelector('h1')?.textContent || '',
     loader:document.querySelectorAll('.p-context-analysis-loader').length,
     loaderText:document.querySelector('.p-context-analysis-loader')?.textContent || '',
+    animatedRing:document.querySelectorAll('.p-context-analysis-loader__spinner').length,
+    percent:document.querySelector('.p-context-analysis-loader__percent')?.textContent.trim() || '',
+    extraSections:document.querySelectorAll('.p-context-analysis-loader__progress,.p-context-analysis-loader__note,.p-context-analysis-loader__file,.p-context-analysis-loader__steps').length,
     fileRows:document.querySelectorAll('.p-context-readrow').length,
     processLists:document.querySelectorAll('.p-context-after').length,
     packageDocs:document.querySelectorAll('.p-context-package-doc').length,
@@ -79,8 +82,11 @@ test('Understanding uses one combined analysis loader and replaces it with a det
 
   assert.equal(results[0].loader, 1);
   assert.equal(results[0].heading, 'Understanding');
-  assert.match(results[0].loaderText, /Analysing all 6 files/i);
-  assert.match(results[0].loaderText, /combined understanding/i);
+  assert.match(results[0].loaderText, /Analysing your files/i);
+  assert.match(results[0].loaderText, /\d+ of 6 files read/i);
+  assert.equal(results[0].animatedRing, 1);
+  assert.match(results[0].percent, /^\d+%$/);
+  assert.equal(results[0].extraSections, 0);
   assert.equal(results[0].fileRows, 0);
   assert.equal(results[0].processLists, 0);
 
@@ -90,15 +96,19 @@ test('Understanding uses one combined analysis loader and replaces it with a det
   assert.ok(results[1].paragraphs >= 4);
 });
 
-test('Test keeps failed-scenario review inside Results without an Issues tab or screen', () => {
-  const [result] = browser(`(() => ({
-    views:AIAE.stages.find(s=>s.key==='test').views.map(v=>v.label),
-    filters:[...document.querySelectorAll('#p-test-filter a, #p-test-filter button')].map(x=>x.textContent.trim()),
-    failedScenario:!!document.querySelector('#test-issue-review'),
-    heading:document.querySelector('h1')?.textContent.trim()
-  }))()`, ['test.html?sys=in-lead-nurturing&view=issue&at=test.issue&u=1'], 9452);
-  assert.deepEqual(result.views, ['Testing', 'Results', 'Evidence report']);
+test('Test keeps failed-scenario review inside Testing without Results or Issues screens', () => {
+  const [result] = browser(`(() => {
+    const sys=AIAE.ctx().sys;
+    const scenarios=AIAE.testLib.scenarios(sys);
+    return {
+      views:AIAE.stages.find(s=>s.key==='test').views.map(v=>v.label),
+      filters:[...document.querySelectorAll('#p-test-filter a, #p-test-filter button')].map(x=>x.textContent.trim()),
+      failedScenario:scenarios.some(s=>s.cases.some(c=>AIAE.testLib.caseResult(sys,s,c).outcome==='failed')),
+      heading:document.querySelector('h1')?.textContent.trim()
+    };
+  })()`, ['test.html?sys=in-lead-nurturing&view=running&at=test.issue&u=1'], 9452);
+  assert.deepEqual(result.views, ['Testing', 'Evidence report']);
   assert.ok(result.filters.every(label => !/^Issues\b/i.test(label)));
   assert.equal(result.failedScenario, true);
-  assert.equal(result.heading, 'Test results');
+  assert.match(result.heading, /^Testing/);
 });

@@ -77,6 +77,7 @@ test('Requirements keeps one answer surface and preserves revised answers in sha
   const [result] = browser(`(() => {
     const A = AIAE, ctx = A.ctx(), sys = ctx.sys;
     const own = document.querySelector('.p-requirements-q__own input');
+    const ambiguityActions = document.querySelectorAll('[data-action="req-resolve-ambiguity"]').length;
     const header = document.querySelector('.s-sysheader').textContent;
     A.shell.openAsk(true);
     const conversationComposers = document.querySelectorAll('.s-ask textarea').length;
@@ -86,28 +87,29 @@ test('Requirements keeps one answer surface and preserves revised answers in sha
     A.requirementsModel.reopenQuestion(copy,q.id);
     A.requirementsModel.answer(copy,content,q.id,null,'Revised decision');
     const answers = A.chat.history({...ctx,sys:copy}).filter(m=>m.stage==='requirements' && m.role==='user').map(m=>m.text);
-    return {hasAnswer:!!own,hasConversation:header.includes('Conversation'),conversationComposers,answers};
+    return {hasAnswer:!!own,ambiguityActions,hasConversation:header.includes('Conversation'),conversationComposers,answers};
   })()`, ['requirements.html?sys=in-lead-nurturing&view=review&at=requirements.review&u=1'], 9377);
-  assert.equal(result.hasAnswer, true);
+  assert.equal(result.hasAnswer, false);
+  assert.equal(result.ambiguityActions, 2);
   assert.equal(result.hasConversation, true);
   assert.equal(result.conversationComposers, 1);
   assert.equal(result.answers.filter(x=>x==='First decision').length, 1);
   assert.equal(result.answers.filter(x=>x==='Revised decision').length, 1);
 });
 
-test('Go-live checklist stays readable and Plan filters work in preview', () => {
+test('Go-live checklist stays readable and Plan requirement tiles open in preview', () => {
   const results = browser(`(async () => {
-    if (AIAE.ctx().pageKey==='go-live') return {widths:[...document.querySelectorAll('.p-go-live-item__text')].map(e=>e.getBoundingClientRect().width)};
-    const select = document.querySelector('#plan-requirement-filter'), value = select.options[1].value;
-    select.value = value;
-    select.dispatchEvent(new Event('change',{bubbles:true}));
+    if (AIAE.ctx().pageKey==='go-live') return {widths:[...document.querySelectorAll('[data-golive-document] .p-golive-document__name')].map(e=>e.getBoundingClientRect().width)};
+    const tile = document.querySelector('.p-plan-testtile');
+    const value = tile.dataset.req;
+    tile.click();
     await new Promise(r=>setTimeout(r,100));
-    return {selected:AIAE.ctx().params.req,value,heading:document.querySelector('h1')?.textContent};
-  })()`, ['go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.readiness&u=1', 'plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1'], 9378);
+    return {title:document.querySelector('.c-sheet h2')?.textContent,value,heading:document.querySelector('h1')?.textContent};
+  })()`, ['go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.readiness&u=1', 'plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1'], 9568);
   assert.ok(results[0].widths.length > 0);
   assert.ok(results[0].widths.every(width=>width>=200), JSON.stringify(results[0]));
-  assert.equal(results[1].selected, results[1].value);
-  assert.equal(results[1].heading, 'Review plan and tests');
+  assert.match(results[1].title, new RegExp(results[1].value));
+  assert.equal(results[1].heading, 'Test scenarios');
 });
 
 test('Design and User testing controls fit narrow screens', () => {

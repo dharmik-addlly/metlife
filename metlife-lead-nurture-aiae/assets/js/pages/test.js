@@ -6,6 +6,7 @@
   var AIAE = window.AIAE;
   var U = AIAE.util;
   var h = U.html;
+  var raw = U.raw;
   var T = AIAE.testLib;
 
   function ui() { return AIAE.ui; }
@@ -20,6 +21,43 @@
   function evidenceReady(s) { return !!(s.evidence && s.evidence.status === 'ready'); }
   function marketTz(ctx) { return U.tzLabel(ctx.sys.market); }
 
+  function testLoaderSection(ctx, j, opts) {
+    opts = opts || {};
+    var steps = j.steps || [];
+    var stepIdx = typeof j.stepIndex === 'number' ? j.stepIndex : 0;
+    var pct = Math.max(0, Math.min(100, Number(j.progress !== undefined ? j.progress : (opts.pct !== undefined ? opts.pct : 0))));
+    var stepList = steps.length ? h`<ol class="p-test-steps-list">${steps.map(function (s, idx) {
+      var st = (j.status === 'done' || idx < stepIdx) ? 'done' : (idx === stepIdx && j.status === 'running') ? 'running' : 'todo';
+      return h`<li data-status="${st}">
+        <span class="p-test-step-mark" aria-hidden="true">${st === 'done' ? icon('check', { size: 12 }) : st === 'running' ? raw('<span class="c-spinner c-spinner--ai"></span>') : ''}</span>
+        <span>${s.label}</span>
+      </li>`;
+    })}</ol>` : '';
+
+    return h`<div class="p-test-step-loader">
+      <section class="p-test-preparation" aria-live="polite" aria-busy="true">
+        <span class="p-test-preparation__spinner" aria-hidden="true"></span>
+        <div class="p-test-preparation__copy">
+          <div class="p-test-progress__tags">${versionTag(ctx)}${datasetTag(ctx)}</div>
+          <h2 class="p-test-preparation__title">${opts.title || 'Testing in the sandbox'}</h2>
+          <p class="p-test-preparation__sub">${opts.subtitle || 'Executing test scenarios in the isolated test workload'}</p>
+        </div>
+        <strong class="p-test-preparation__percent">${pct}%</strong>
+      </section>
+      <div class="p-test-loader-agent">
+        ${ui().agentCard({
+          job: j,
+          jobKey: opts.jobKey || 'test.run',
+          agent: opts.agent || 'testing',
+          title: opts.agentTitle || 'Testing & Verification Agent',
+          description: opts.agentDesc || ('Running in isolated sandbox · ' + T.leads(ctx.sys, C(ctx)) + ' sample leads · No emails sent'),
+          cancelAction: opts.cancelAction || 'cancel-job'
+        })}
+        ${stepList}
+      </div>
+    </div>`;
+  }
+
   /* ------------------------------------------------------------------ shared states */
   function simState(ctx, o) {
     if (ctx.sim === 'loading') return h`<div class="p-test-stack">${ui().skeleton({ kind: 'tiles', count: 4 })}${ui().skeleton({ kind: 'table', count: 6 })}</div>`;
@@ -28,10 +66,21 @@
     return null;
   }
   function scStatusChip(status) {
-    if (status === 'running') return ui().statusChip({ label: 'Running', tone: 'ai', spin: true });
-    if (status === 'passed' || status === 'passed-live') return ui().statusChip('passed');
-    if (status === 'failed') return ui().statusChip('failed');
-    return ui().statusChip('queued');
+    if (status === 'running') return ui().statusChip({ label: 'In progress', tone: 'ai', spin: true });
+    if (status === 'passed' || status === 'passed-live') return ui().statusChip({ label: 'Tested · Passed', tone: 'success', icon: 'check' });
+    if (status === 'failed') return ui().statusChip({ label: 'Tested · Failed', tone: 'danger', icon: 'x' });
+    return ui().statusChip({ label: 'Not tested', tone: 'neutral' });
+  }
+  function caseSummaryText(sc, status) {
+    var cases = sc.cases || [];
+    var total = cases.length || 4;
+    if (status === 'running') return 'Running ' + total + ' cases…';
+    if (status === 'queued') return total + ' cases ready';
+    if (status === 'failed') {
+      var nFailed = cases.filter(function (tc) { return T.caseStatus(sc, tc, status) === 'failed'; }).length || 1;
+      return (total - nFailed) + ' passed · ' + nFailed + ' failed';
+    }
+    return total + ' of ' + total + ' passed';
   }
   function versionTag(ctx) { return ui().tag({ label: T.versionLabel(ctx.sys), icon: 'git-branch', size: 'md' }); }
   function datasetTag(ctx) {
@@ -61,62 +110,80 @@
     var c = C(ctx), s = st(ctx);
     var list = T.scenarios(ctx.sys, c);
     var lastGroup = -1;
-    return h`<ol class="p-test-rows" aria-label="Scenarios in lead-journey order">${list.map(function (sc) {
+    var rows = [];
+    rows.push(h`<li class="p-test-task-head" aria-hidden="true">
+      <span class="p-test-task-th p-test-task-th--status">Status</span>
+      <span class="p-test-task-th p-test-task-th--req">Requirement</span>
+      <span class="p-test-task-th p-test-task-th--scenario">Scenario</span>
+      <span class="p-test-task-th p-test-task-th--cases">All Tests (Plan cases)</span>
+      <span class="p-test-task-th p-test-task-th--evidence">Evidence / Verified</span>
+    </li>`);
+    list.forEach(function (sc) {
       var status = mode === 'live' ? (T.liveStatus(ctx.sys, sc) || 'queued') : (s.results[sc.id] || 'queued');
-      var groupHead = '';
       if (sc.group !== lastGroup) {
         lastGroup = sc.group;
-        groupHead = h`<li class="p-test-rows__group"><span class="c-flow-num" data-n="${Math.min(sc.group + 1, 6)}" aria-hidden="true">${sc.group + 1}</span><span>${flowLabel(ctx, sc.flow)}</span><span class="u-subtle">· ${sc.groupLabel}</span></li>`;
+        rows.push(h`<li class="p-test-rows__group"><span class="c-flow-num" data-n="${Math.min(sc.group + 1, 6)}" aria-hidden="true">${sc.group + 1}</span><span>${flowLabel(ctx, sc.flow)}</span><span class="u-subtle">· ${sc.groupLabel}</span></li>`);
       }
-      var counter = status === 'queued' ? 'Waiting to run' : (status === 'running' ? 'Checking ' + T.leads(ctx.sys, c) + ' leads…' : counterOf(ctx, sc, status));
-      return h`${groupHead}<li class="p-test-row" data-status="${status}">
-        <span class="p-test-row__status">${scStatusChip(status)}</span>
-        <span class="p-test-row__main"><span class="p-test-row__q">${sc.question}</span><span class="p-test-row__counter">${counter}</span></span>
-        <span class="p-test-row__meta">${ui().reqChip(sc.req)}<span class="p-test-row__id">${sc.id}</span></span>
-      </li>`;
-    })}</ol>`;
-  }
-  function techLog(ctx, j) {
-    var lines = [];
-    var t0 = j.startedAt || Date.now();
-    (j.steps || []).forEach(function (s, i) {
-      if (s.status === 'pending') return;
-      lines.push(U.fmtTime(t0 + i * 1000, ctx.sys.market).replace(' ' + marketTz(ctx), '') + '  ' + (s.status === 'done' ? 'OK   ' : s.status === 'running' ? 'RUN  ' : 'STOP ') + s.label + (s.detail ? ' (' + s.detail + ')' : ''));
+      var counter = status === 'queued' ? 'Waiting to run · 4 cases' : (status === 'running' ? 'Checking ' + T.leads(ctx.sys, c) + ' leads · running 4 cases…' : counterOf(ctx, sc, status));
+      rows.push(h`<li class="p-test-row p-test-task-row" data-status="${status}">
+        <div class="p-test-task-col p-test-task-col--status">
+          ${scStatusChip(status)}
+        </div>
+        <div class="p-test-task-col p-test-task-col--req">
+          ${ui().reqChip(sc.req)}
+          <span class="p-test-task-flow">${flowLabel(ctx, sc.flow)}</span>
+        </div>
+        <div class="p-test-task-col p-test-task-col--scenario">
+          <div class="p-test-task-topline">
+            <span class="p-test-task-id">${sc.id}</span>
+            <strong class="p-test-task-title">${sc.planTitle || sc.title}</strong>
+            ${ui().tag({ label: sc.type ? (sc.type.charAt(0).toUpperCase() + sc.type.slice(1) + ' path') : 'Happy path', size: 'sm' })}
+          </div>
+          <div class="p-test-task-q">${sc.question}</div>
+        </div>
+        <div class="p-test-task-col p-test-task-col--cases">
+          <div class="p-test-casetypes" aria-label="4 test cases">
+            ${(sc.cases || []).map(function (tc) {
+              var tcStat = T.caseStatus(sc, tc, status);
+              return h`<span class="p-test-case-chip" data-type="${tc.caseType}" data-status="${tcStat}" title="${tc.testId}: ${tc.caseLabel} (${tc.title}) · ${tcStat}">${tc.caseLabel}</span>`;
+            })}
+          </div>
+          <span class="p-test-task-cases-summary">${caseSummaryText(sc, status)}</span>
+        </div>
+        <div class="p-test-task-col p-test-task-col--evidence">
+          <span class="p-test-task-counter">${counter}</span>
+        </div>
+      </li>`);
     });
-    if (!lines.length) lines.push('No log yet.');
-    return h`<details class="p-test-log"><summary>${icon('terminal', { size: 16 })}<span>Technical log</span><span class="u-subtle">for engineers</span>${icon('chevron-down', { size: 14 })}</summary><pre class="p-test-log__pre">${lines.join('\n')}</pre></details>`;
+    return h`<ol class="p-test-rows p-test-task-list" aria-label="Scenarios in lead-journey order">${rows}</ol>`;
   }
   function renderRunning(ctx) {
     var sim = simState(ctx, { emptyTitle: 'No scenarios to run yet', emptyBody: 'Test scenarios come from the approved build plan.', emptyActions: [{ label: 'Open the build plan', href: ctx.nav.href('plan', { sys: ctx.sys.id, view: 'tests' }), variant: 'secondary' }] });
     if (sim) return sim;
     var sys = ctx.sys, c = C(ctx), s = st(ctx);
     var total = T.total(sys, c);
+    var totalCases = total * 4;
     if (sys.gates.code.status !== 'approved') {
       return ui().emptyState({ illustration: 'locked', boxed: true, tour: 'scenario-progress', title: 'Build the system before testing', body: 'Testing starts after the code changes are reviewed and approved in the Build stage.', actions: [{ label: 'Go to Build', href: ctx.nav.stageHref(sys, 'build'), variant: 'primary', iconRight: 'arrow-right' }] });
     }
     var j = job(ctx, 'test.run');
     if (j.status === 'running') {
       var done = T.scenarios(sys, c).filter(function (x) { return T.liveStatus(sys, x) === 'passed-live'; }).length;
+      var doneCases = done * 4;
       var pct = total ? Math.round(done / total * 100) : 0;
       var cur = j.steps[j.stepIndex] || {};
       return h`<div class="p-test-stack">
-        <section class="p-test-progress" data-tour="scenario-progress" aria-live="polite">
-          <div class="p-test-progress__top">
-            <div class="p-test-progress__tags">${versionTag(ctx)}${datasetTag(ctx)}</div>
-            ${ui().button({ label: 'Cancel testing', variant: 'secondary', size: 'sm', icon: 'stop', action: 'cancel-job', data: { job: 'test.run' } })}
-          </div>
-          <div class="p-test-progress__body">
-            <div class="p-test-progress__pct u-tabular">${pct}<small>%</small></div>
-            <div class="p-test-progress__text">
-              <span class="p-test-progress__count">${done} of ${total} scenarios done</span>
-              <span class="p-test-progress__eta">${etaText(j)} · ${T.leads(sys, c)} leads per scenario</span>
-            </div>
-          </div>
-          ${ui().progressBar(pct, { size: 8, tone: 'ai', label: 'Testing progress', autoTone: false })}
-          <p class="p-test-progress__step">${ui().spinner({ ai: true })}<span>${cur.label || 'Starting…'}</span></p>
-        </section>
-        <section class="p-test-card" aria-labelledby="p-test-sc-h"><header class="p-test-card__head"><h2 id="p-test-sc-h">Scenarios</h2><span class="u-subtle">In lead-journey order · each one a plain question</span></header>${scenarioRows(ctx, 'live')}</section>
-        ${techLog(ctx, j)}
+        ${testLoaderSection(ctx, j, {
+          title: 'Testing in the sandbox',
+          subtitle: done + ' of ' + total + ' scenarios verified (' + doneCases + ' of ' + totalCases + ' test cases) · ' + (cur.label || 'Running tests'),
+          pct: pct,
+          jobKey: 'test.run',
+          agent: 'testing',
+          agentTitle: 'Testing & Verification Agent',
+          agentDesc: 'Running ' + total + ' test scenarios (' + totalCases + ' cases) on ' + T.leads(sys, c) + ' ' + c.datasetLabel + ' in the sandbox',
+          cancelAction: 'cancel-job'
+        })}
+        <section class="p-test-card" aria-labelledby="p-test-sc-h"><header class="p-test-card__head"><h2 id="p-test-sc-h">Scenarios from approved plan</h2><span class="u-subtle">In lead-journey order · ${total} scenarios · ${totalCases} test cases</span></header>${scenarioRows(ctx, 'live')}</section>
       </div>`;
     }
     var last = T.lastRun(sys);
@@ -129,30 +196,185 @@
           <div class="p-test-progress__top"><div class="p-test-progress__tags">${versionTag(ctx)}${datasetTag(ctx)}</div></div>
           <div class="p-test-start">
             <span class="p-test-start__icon" aria-hidden="true">${icon('flask', { size: 24 })}</span>
-            <div class="p-test-start__text"><h2>Ready to test ${T.versionLabel(sys).split(' · ')[0]}</h2><p>AIAE runs ${total} scenarios from the approved plan on ${T.leads(sys, c)} ${c.datasetLabel} in the isolated test workload. Each scenario is a plain question with a live count and saved evidence.</p></div>
+            <div class="p-test-start__text"><h2>Ready to test ${T.versionLabel(sys).split(' · ')[0]}</h2><p>AIAE runs all ${total} test scenarios (${totalCases} test cases: Positive, Negative, Boundary, Edge) from the approved plan on ${T.leads(sys, c)} ${c.datasetLabel} in the isolated test workload. Each scenario includes 4 test cases with verified sandbox evidence.</p></div>
             ${ui().button({ label: stopped ? 'Run the tests again' : 'Start testing', variant: 'primary', size: 'lg', icon: 'play', action: 'test-start' })}
           </div>
         </section>
-        <section class="p-test-card"><header class="p-test-card__head"><h2>Scenarios to run</h2><span class="u-subtle">${total} scenarios · ${(c.groups || []).length} requirements</span></header>${scenarioRows(ctx, 'idle')}</section>
+        <section class="p-test-card"><header class="p-test-card__head"><h2>Scenarios to run</h2><span class="u-subtle">${total} scenarios · ${totalCases} test cases · ${(c.groups || []).length} requirements</span></header>${scenarioRows(ctx, 'idle')}</section>
       </div>`;
     }
+    var lastCases = last.totalCases || (last.total * 4);
+    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
     return h`<div class="p-test-stack">
-      ${ui().banner({ tone: last.failed.length ? 'warning' : 'success', title: 'Testing finished: ' + last.passed + ' of ' + last.total + ' passed', body: 'Run ' + last.n + ' · ' + U.fmtDateTime(last.at, sys.market) + ' · ' + last.leads + ' ' + c.datasetLabel + '.', actions: [{ label: 'See results', variant: 'primary', href: href(ctx, 'results'), iconRight: 'arrow-right' }] })}
+      ${ui().banner({ tone: last.failed.length ? 'warning' : 'success', title: 'Testing finished: ' + last.passed + ' of ' + last.total + ' passed (' + passedCases + ' of ' + lastCases + ' test cases)', body: 'Run ' + last.n + ' · ' + U.fmtDateTime(last.at, sys.market) + ' · ' + last.leads + ' ' + c.datasetLabel + ' · all test scenarios and test cases from the approved plan executed.', actions: [{ label: 'See results', variant: 'primary', href: href(ctx, 'results'), iconRight: 'arrow-right' }] })}
       <section class="p-test-progress p-test-progress--done" data-tour="scenario-progress">
         <div class="p-test-progress__top"><div class="p-test-progress__tags">${versionTag(ctx)}${datasetTag(ctx)}</div>${ui().button({ label: 'Re-run tests', variant: 'secondary', size: 'sm', icon: 'refresh', action: 'test-rerun' })}</div>
-        <div class="p-test-progress__body"><div class="p-test-progress__pct u-tabular">100<small>%</small></div><div class="p-test-progress__text"><span class="p-test-progress__count">${last.total} of ${last.total} scenarios run</span><span class="p-test-progress__eta">${last.passed} passed · ${last.failed.length} failed</span></div></div>
+        <div class="p-test-progress__body"><div class="p-test-progress__pct u-tabular">100<small>%</small></div><div class="p-test-progress__text"><span class="p-test-progress__count">${last.total} of ${last.total} scenarios run · ${lastCases} test cases verified</span><span class="p-test-progress__eta">${last.passed} scenarios passed · ${passedCases} test cases passed · ${last.failed.length} failed</span></div></div>
         ${ui().progressBar(100, { size: 8, label: 'Testing progress' })}
       </section>
-      <section class="p-test-card"><header class="p-test-card__head"><h2>Scenarios</h2><span class="u-subtle">Latest run</span></header>${scenarioRows(ctx, 'final')}</section>
-      ${techLog(ctx, j.steps && j.steps.length ? j : { steps: [], startedAt: last.at })}
+      <section class="p-test-card"><header class="p-test-card__head"><h2>Scenarios from approved plan</h2><span class="u-subtle">${last.total} scenarios · ${lastCases} test cases · latest run</span></header>${scenarioRows(ctx, 'final')}</section>
+    </div>`;
+  }
+
+  /* One testing workspace: requirement-linked scenarios, cases and results stay together. */
+  function workspaceStatusLabel(status) {
+    if (status === 'in-progress') return 'In progress';
+    if (status === 'done') return 'Done';
+    return 'Not started';
+  }
+  function workspaceCase(ctx, scenario, testCase) {
+    var result = T.caseResult(ctx.sys, scenario, testCase);
+    var isDone = result.status === 'done';
+    var isFailed = result.outcome === 'failed';
+    var resolution = result.resolution;
+    return h`<details class="p-testing-case" data-test-case="${testCase.id}" data-case-type="${testCase.caseType}"${isFailed || resolution ? raw(' open') : ''}>
+      <summary class="p-testing-case__summary">
+        <span class="p-testing-case__type" data-type="${testCase.caseType}">${testCase.caseLabel}</span>
+        <code class="p-testing-case__id">${testCase.testId}</code>
+        <strong class="p-testing-case__title">${testCase.title}</strong>
+        ${isDone ? h`<span class="p-testing-case__outcome" data-outcome="${result.outcome}" data-case-outcome>${result.outcome === 'passed' ? 'Passed' : 'Failed'}</span>` : h`<span class="p-testing-case__state">${workspaceStatusLabel(result.status)}</span>`}
+        ${icon('chevron-down', { size: 16 })}
+      </summary>
+      <div class="p-testing-case__body">
+        <section class="p-testing-case__section">
+          <h4>Steps to follow</h4>
+          <ol data-case-steps>${(testCase.steps || []).map(function (step) { return h`<li>${step}</li>`; })}</ol>
+        </section>
+        <section class="p-testing-case__section">
+          <h4>Expected result</h4>
+          <p data-case-expected>${testCase.expected}</p>
+        </section>
+        ${isDone ? h`<section class="p-testing-case__section p-testing-case__section--actual" data-outcome="${result.outcome}">
+          <h4>Actual result</h4>
+          <p data-case-actual>${result.actual}</p>
+        </section>` : ''}
+        ${resolution ? h`<div class="p-testing-case__resolution">${icon('check-circle', { size: 18 })}<div><strong>Resolved and re-tested</strong><p>${resolution.note}</p></div></div>` : ''}
+        ${isFailed && !resolution ? h`<div class="p-testing-case__failure">
+          <div><strong>This case needs a fix</strong><p>The result did not match the approved requirement. Apply the proposed fix and run this case again.</p></div>
+          ${ui().button({ label: 'Apply fix and re-test', variant: 'primary', size: 'sm', icon: 'refresh', action: 'test-issue-approve' })}
+        </div>` : ''}
+      </div>
+    </details>`;
+  }
+  function workspaceScenario(ctx, scenario, index) {
+    var status = T.scenarioStatus(ctx.sys, scenario);
+    var cases = scenario.cases || T.casesForScenario(scenario);
+    var hasFailed = cases.some(function (testCase) { return T.caseResult(ctx.sys, scenario, testCase).outcome === 'failed'; });
+    return h`<details class="p-testing-scenario" data-test-scenario="${scenario.id}" data-requirement="${scenario.req}" data-status="${status}"${index === 0 || status === 'in-progress' || hasFailed ? raw(' open') : ''}>
+      <summary class="p-testing-scenario__summary">
+        <span class="p-testing-scenario__number">${index + 1}</span>
+        <div class="p-testing-scenario__name"><span><strong>${scenario.id}</strong> · ${scenario.planTitle || scenario.title}</span><small>${scenario.req} · 4 cases</small></div>
+        <span class="p-testing-scenario__status" data-scenario-status data-status="${status}">${workspaceStatusLabel(status)}</span>
+        ${icon('chevron-down', { size: 18 })}
+      </summary>
+      <div class="p-testing-scenario__cases">${cases.map(function (testCase) { return workspaceCase(ctx, scenario, testCase); })}</div>
+    </details>`;
+  }
+  function testingDecisionFooter(ctx, options) {
+    var sys = ctx.sys, s = st(ctx), done = options.done, total = options.total, failedCases = options.failedCases;
+    var ver = (sys.revision && sys.revision.working) || 1;
+    var evReady = evidenceReady(s);
+    var gate = sys.gates && sys.gates.uatRelease;
+    var approved = gate && gate.status === 'approved';
+    var apprName = (gate && (gate.approvedBy || sys.approvers.uatBiz)) ? person(gate.approvedBy || sys.approvers.uatBiz) : 'Business Owner';
+
+    var title, subtitle, actionsHtml;
+
+    if (approved) {
+      title = 'Testing approved · Version v' + ver;
+      subtitle = 'Approved by ' + apprName + '. Evidence report generated and released to User Testing.';
+      actionsHtml = h`<a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'evidence')}"><span>View Evidence Report</span>${icon('arrow-right', { size: 14 })}</a>`;
+    } else if (evReady) {
+      title = 'Test results verified · Evidence report ready';
+      subtitle = 'Evidence report has been generated for Version v' + ver + '. Review and sign off before releasing to User Testing.';
+      actionsHtml = h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>
+        <a class="c-btn c-btn--approve c-btn--lg" href="${href(ctx, 'evidence')}">${icon('file-text', { size: 16 })}<span>Review Evidence Report</span></a>`;
+    } else if (failedCases > 0) {
+      title = 'Testing complete with ' + failedCases + ' failed ' + (failedCases === 1 ? 'case' : 'cases') + ' · Needs attention';
+      subtitle = 'Review failed test cases or request changes before generating the Evidence report.';
+      actionsHtml = h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>
+        <button type="button" class="c-btn c-btn--approve c-btn--lg" disabled aria-disabled="true" title="Resolve failed cases before approving">${icon('check', { size: 16 })}<span>Approve &amp; View Evidence Report</span></button>`;
+    } else {
+      title = 'Testing complete · ' + done + ' of ' + total + ' scenarios passed';
+      subtitle = 'All ' + total + ' scenarios and ' + (total * 4) + ' test cases passed in sandbox. Review results and approve to generate the Evidence report.';
+      actionsHtml = h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>
+        <button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="test-approve-testing">${icon('check', { size: 16 })}<span>Approve &amp; View Evidence Report</span></button>`;
+    }
+
+    return h`<footer class="u-pkg-footer p-testing-footer" data-tour="testing-approval-footer">
+      <div>
+        <strong>${title}</strong>
+        <span>${subtitle}</span>
+      </div>
+      <div class="u-pkg-actions">
+        ${actionsHtml}
+      </div>
+    </footer>`;
+  }
+  function renderTestingWorkspace(ctx) {
+    var sim = simState(ctx, { emptyTitle: 'No scenarios to run yet', emptyBody: 'Test scenarios come from the approved build plan.', emptyActions: [{ label: 'Open the build plan', href: ctx.nav.href('plan', { sys: ctx.sys.id, view: 'tests' }), variant: 'secondary' }] });
+    if (sim) return sim;
+    var sys = ctx.sys, c = C(ctx), scenarios = T.scenarios(sys, c), j = job(ctx, 'test.run');
+    if (sys.gates.code.status !== 'approved') {
+      return ui().emptyState({ illustration: 'locked', boxed: true, title: 'Build the system before testing', body: 'Testing starts after the code changes are reviewed and approved in Build.', actions: [{ label: 'Go to Build', href: ctx.nav.stageHref(sys, 'build'), variant: 'primary', iconRight: 'arrow-right' }] });
+    }
+    var statuses = scenarios.map(function (scenario) { return T.scenarioStatus(sys, scenario); });
+    var done = statuses.filter(function (status) { return status === 'done'; }).length;
+    var active = statuses.filter(function (status) { return status === 'in-progress'; }).length;
+    var pct = scenarios.length ? Math.round((done + (active ? .5 : 0)) / scenarios.length * 100) : 0;
+    var last = T.lastRun(sys);
+    var failedCases = 0;
+    scenarios.forEach(function (scenario) {
+      (scenario.cases || []).forEach(function (testCase) {
+        if (T.caseResult(sys, scenario, testCase).outcome === 'failed') failedCases++;
+      });
+    });
+    var action = '';
+    if (j.status !== 'running') action = ui().button({ label: last ? 'Re-run tests' : 'Start testing', variant: 'primary', icon: last ? 'refresh' : 'play', action: last ? 'test-rerun' : 'test-start' });
+    var footer = '';
+    if (j.status !== 'running' && (last || done === scenarios.length)) {
+      footer = testingDecisionFooter(ctx, { done: done, total: scenarios.length, failedCases: failedCases, last: last });
+    }
+    var topBanner = '';
+    if (sys.gates.uatRelease && sys.gates.uatRelease.status === 'approved') {
+      topBanner = ui().banner({
+        tone: 'success',
+        title: 'Test release approved',
+        body: 'Approved by ' + person(sys.gates.uatRelease.approvedBy || sys.approvers.uatBiz) + ' · Version v' + ((sys.revision && sys.revision.working) || 1) + ' released to User Testing.',
+        actions: [
+          { label: 'View Evidence report', variant: 'secondary', href: href(ctx, 'evidence') },
+          { label: 'Go to User Testing', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('uat', { sys: sys.id, view: 'testing' }) }
+        ]
+      });
+    }
+    return h`<div class="p-testing-workspace">
+      ${topBanner}
+      <section class="p-testing-progress" aria-live="polite"${j.status === 'running' ? raw(' aria-busy="true"') : ''}>
+        <span class="p-testing-progress__ring" style="--progress:${pct}" aria-hidden="true"></span>
+        <div class="p-testing-progress__copy">
+          <h2>${j.status === 'running' ? 'Testing is in progress' : (last ? 'Testing complete' : 'Ready to test')}</h2>
+          <p>${done} of ${scenarios.length} scenarios done${failedCases ? ' · ' + failedCases + ' failed case needs attention' : ''}</p>
+        </div>
+        <strong class="p-testing-progress__percent">${pct}%</strong>
+        ${action}
+      </section>
+      <div class="p-testing-list" aria-label="Test scenarios in requirement order">
+        ${scenarios.map(function (scenario, index) { return workspaceScenario(ctx, scenario, index); })}
+      </div>
+      ${footer}
     </div>`;
   }
 
   /* ================================================================== S32 results */
   function kpis(ctx) {
     var c = C(ctx), last = T.lastRun(ctx.sys);
-    var tiles = [ui().kpiTile({ label: 'Scenarios passed', value: last.passed + '/' + last.total, hint: last.failed.length ? U.plural(last.failed.length, 'scenario') + ' failed' : 'Every scenario passed' }),
-      ui().kpiTile({ label: 'Leads tested', value: String(last.leads), hint: 'Sample data only' })];
+    var totalCases = last.totalCases || (last.total * 4);
+    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
+    var tiles = [
+      ui().kpiTile({ label: 'Scenarios passed', value: last.passed + '/' + last.total, hint: last.failed.length ? U.plural(last.failed.length, 'scenario') + ' failed' : 'From approved plan' }),
+      ui().kpiTile({ label: 'Plan test cases', value: passedCases + '/' + totalCases, hint: 'Positive, Negative, Boundary & Edge' }),
+      ui().kpiTile({ label: 'Leads tested', value: String(last.leads), hint: 'Sample data only' })
+    ];
     (c.kpis || []).slice(0, 1).forEach(function (k) { tiles.push(ui().kpiTile({ label: k.label, value: k.value, hint: k.hint })); });
     return h`<div class="p-test-kpis">${tiles}</div>`;
   }
@@ -180,36 +402,198 @@
       caption: 'Results by scenario', captionHidden: true, rowKey: 'id', className: 'p-test-table',
       empty: filter === 'failed' ? 'No failed scenarios in the latest run.' : 'Nothing matches this filter.',
       columns: [
-        { key: 'question', label: 'Scenario', render: function (r) { return h`<span class="p-test-table__q">${r.question}</span><span class="p-test-table__id">${r.id}${r.groupLabel ? ' · ' + r.groupLabel : ''}</span>`; } },
-        { key: 'req', label: 'Requirement', render: function (r) { return ui().reqChip(r.req); } },
-        { key: 'expected', label: 'Expected', className: 'p-test-table__muted' },
-        { key: 'observed', label: 'Observed', render: function (r) { return observedOf(ctx, r, s.results[r.id]); } },
-        { key: 'ev', label: 'Evidence', render: function (r) { return ui().button({ label: 'View', variant: 'tertiary', size: 'sm', icon: 'eye', action: 'test-evidence-drawer', data: { sc: r.id }, ariaLabel: 'View evidence for ' + r.id }); } },
-        { key: 'status', label: 'Status', render: function (r) { return scStatusChip(s.results[r.id]); } }
+        { key: 'status', label: 'Status', render: function (r) { return scStatusChip(s.results[r.id]); } },
+        { key: 'req', label: 'Requirement', render: function (r) {
+          return h`<div class="p-test-table__req-cell">${ui().reqChip(r.req)}<span class="p-test-table__flow-tag">${flowLabel(ctx, r.flow)}</span></div>`;
+        } },
+        { key: 'question', label: 'Scenario', render: function (r) {
+          return h`<span class="p-test-table__title"><strong>${r.planTitle || r.title}</strong></span>
+            <span class="p-test-table__q">${r.question}</span>
+            <span class="p-test-table__id">${r.id} · ${ui().tag({ label: r.type ? (r.type.charAt(0).toUpperCase() + r.type.slice(1) + ' path') : 'Happy path', size: 'sm' })}</span>`;
+        } },
+        { key: 'cases', label: 'All Tests (Plan cases)', render: function (r) {
+          var scStat = s.results[r.id];
+          return h`<div class="p-test-table__cases-cell">
+            <span class="p-test-casetypes" aria-label="4 test cases">
+              ${(r.cases || []).map(function (tc) {
+                var tcStat = T.caseStatus(r, tc, scStat);
+                return h`<span class="p-test-case-chip" data-type="${tc.caseType}" data-status="${tcStat}" title="${tc.testId}: ${tc.caseLabel} (${tc.title}) · ${tcStat}">${tc.caseLabel.charAt(0)}</span>`;
+              })}
+            </span>
+            <span class="p-test-table__cases-sub">${caseSummaryText(r, scStat)}</span>
+          </div>`;
+        } },
+        { key: 'expected', label: 'Expected result', render: function (r) {
+          return h`<div class="p-test-res-cell p-test-res-cell--expected">
+            <span class="p-test-res-cell__text">${r.expected}</span>
+          </div>`;
+        } },
+        { key: 'observed', label: 'Actual result', render: function (r) {
+          var isFailed = s.results[r.id] === 'failed';
+          var obs = observedOf(ctx, r, s.results[r.id]);
+          return h`<div class="p-test-res-cell p-test-res-cell--actual${isFailed ? ' is-failed' : ' is-passed'}">
+            <span class="p-test-res-cell__badge">${isFailed ? icon('x', { size: 12 }) + ' Mismatch' : icon('check', { size: 12 }) + ' Matched'}</span>
+            <span class="p-test-res-cell__text">${obs}</span>
+          </div>`;
+        } },
+        { key: 'ev', label: 'Evidence', render: function (r) { return ui().button({ label: 'View', variant: 'tertiary', size: 'sm', icon: 'eye', action: 'test-evidence-drawer', data: { sc: r.id }, ariaLabel: 'View evidence for ' + r.id }); } }
       ],
       rows: rows
     });
-    return h`<details class="p-test-card p-test-results-detail" data-tour="results-table"><summary><span id="p-test-res-h">Passing scenarios and evidence</span><span class="u-subtle">${counts.passed} passed</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-results-detail__body">${tabs}${table}</div></details>`;
+    var totalCases = list.length * 4;
+    var passedCases = (counts.passed * 4) - (counts.failed ? 1 : 0);
+    return h`<details class="p-test-card p-test-results-detail" data-tour="results-table" open><summary><span id="p-test-res-h">Test scenarios: Expected vs Actual results</span><span class="u-subtle">${counts.passed} of ${list.length} scenarios passed · ${passedCases} of ${totalCases} test cases verified</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-results-detail__body">${tabs}${table}</div></details>`;
   }
   function issuesPanel(ctx) {
     var s = st(ctx), c = C(ctx);
     if (!s.issue) return '';
     var iss = c.issue || {};
-    var stat = s.issue.status === 'resolved' ? ui().statusChip('resolved') : s.issue.status === 'accepted' ? ui().statusChip({ label: 'Accepted', tone: 'neutral' }) : s.issue.status === 'fixing' && running(ctx, 'test.fix') ? ui().statusChip({ label: 'Re-testing', tone: 'ai', spin: true }) : ui().statusChip({ label: 'Needs your decision', tone: 'warning' });
-    return h`<section class="p-test-card p-test-issues" id="test-issue-review" aria-labelledby="p-test-iss-h"><header class="p-test-card__head"><h2 id="p-test-iss-h">Failed scenario</h2>${stat}</header>
-      <div class="p-test-issue-row">
-        <span class="p-test-issue-row__icon" aria-hidden="true">${icon(s.issue.status === 'resolved' ? 'check-circle' : 'alert-triangle', { size: 18 })}</span>
-        <span class="p-test-issue-row__main"><span class="p-test-issue-row__title">${s.issue.id} · ${iss.title}</span><span class="p-test-issue-row__meta">${iss.severity} · ${U.plural(iss.leads, 'lead')} · ${iss.scenario} · ${iss.source}</span></span>
-        ${ui().reqChip(iss.req)}
+    var i = s.issue;
+    var isResolved = i.status === 'resolved';
+    var isAccepted = i.status === 'accepted';
+    var isFixing = i.status === 'fixing' && running(ctx, 'test.fix');
+    var isOpen = issueOpen(s);
+
+    var stat = isResolved
+      ? ui().statusChip('resolved')
+      : isAccepted
+      ? ui().statusChip({ label: 'Accepted', tone: 'neutral' })
+      : isFixing
+      ? ui().statusChip({ label: 'Re-testing…', tone: 'ai', spin: true })
+      : ui().statusChip({ label: 'Needs your decision', tone: 'warning' });
+
+    var lastReq = i.requests && i.requests.length ? i.requests[i.requests.length - 1] : null;
+    var fixVersion = i.fixVersion || 1;
+    var fixDesc = (i && i.fixDescription) || iss.fix;
+
+    var scList = T.scenarios(ctx.sys, c);
+    var scObj = scList.filter(function (x) { return x.id === iss.scenario; })[0];
+    var scTitle = scObj ? (scObj.planTitle || scObj.title) : 'First message consent check';
+
+    return h`<section class="p-test-card p-test-issues" id="test-issue-review" aria-labelledby="p-test-iss-h">
+      <header class="p-test-card__head p-test-issue-header">
+        <div class="p-test-issue-header__main">
+          <div class="p-test-issue-header__badge" data-status="${i.status}" aria-hidden="true">
+            ${icon(isResolved ? 'check-circle' : isAccepted ? 'flag' : 'alert-triangle', { size: 20 })}
+          </div>
+          <div class="p-test-issue-header__titles">
+            <div class="p-test-issue-header__topline">
+              <span class="p-test-issue-header__tag">${i.id}</span>
+              <h2 id="p-test-iss-h" class="p-test-issue-header__title">${iss.title}</h2>
+            </div>
+            <p class="p-test-issue-header__sub">
+              ${isResolved
+                ? 'Fixed and verified across all test scenarios. Added to the audit trail for Version ' + T.versionLabel(ctx.sys) + '.'
+                : isAccepted
+                ? 'Accepted without code changes. Reason logged for the evidence report.'
+                : 'AIAE detected 1 behavioral mismatch during automated test execution. Review the diagnosis and proposed patch.'}
+            </p>
+          </div>
+        </div>
+        <div class="p-test-issue-header__chips">
+          ${ui().statusChip({ label: iss.severity + ' severity', tone: iss.severity === 'High' ? 'danger' : 'warning' })}
+          ${ui().tag({ label: U.plural(iss.leads, 'lead') + ' affected', icon: 'database', size: 'sm' })}
+          ${ui().reqChip(iss.req, { title: (c.reqTitles || {})[iss.req] })}
+          ${stat}
+        </div>
+      </header>
+
+      <div class="p-test-issue-facts">
+        <div class="p-test-issue-fact">
+          <span class="p-test-issue-fact__label">Failed Scenario</span>
+          <span class="p-test-issue-fact__val"><strong>${iss.scenario}</strong> · ${scTitle}</span>
+        </div>
+        <div class="p-test-issue-fact">
+          <span class="p-test-issue-fact__label">Data Origin</span>
+          <span class="p-test-issue-fact__val">${iss.source}</span>
+        </div>
+        <div class="p-test-issue-fact">
+          <span class="p-test-issue-fact__label">Safety Perimeter</span>
+          <span class="p-test-issue-fact__val p-test-issue-fact__val--safe">
+            ${icon('shield-check', { size: 14 })} 0 messages sent without consent (No breach)
+          </span>
+        </div>
       </div>
-      <details class="p-test-acc p-test-issue-inline"${issueOpen(s) ? U.raw(' open') : ''}><summary><span class="p-test-acc__title">What happened and proposed fix</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-acc__body">
-        <h3>What happened</h3><p>${iss.happened}</p>
-        <h3>Why it happened</h3><p>${iss.why}</p>
-        <h3>Proposed fix</h3><p>${iss.fix}</p>${diffBlock(iss)}
-        <h3>Checks kept in place</h3>${ui().checklist((iss.safety || []).map(function (x) { return { label: x, ok: true }; }), { compact: true })}
-        <h3>Re-test</h3><p>${(iss.retest || []).join(' ')}</p>
-      </div></details>
-      ${issueOpen(s) ? decisionBar(ctx) : ''}
+
+      <div class="p-test-diag-grid">
+        <div class="p-test-diag-card p-test-diag-card--symptom">
+          <div class="p-test-diag-card__head">
+            <span class="p-test-diag-card__icon p-test-diag-card__icon--warn" aria-hidden="true">${icon('alert-circle', { size: 16 })}</span>
+            <h3 class="p-test-diag-card__title">What happened</h3>
+            <span class="p-test-diag-card__pill">Observed symptom</span>
+          </div>
+          <div class="p-test-diag-card__body">
+            <p>${iss.happened}</p>
+          </div>
+        </div>
+
+        <div class="p-test-diag-card p-test-diag-card--cause">
+          <div class="p-test-diag-card__head">
+            <span class="p-test-diag-card__icon p-test-diag-card__icon--ai" aria-hidden="true">${icon('sparkles', { size: 16 })}</span>
+            <h3 class="p-test-diag-card__title">Why it happened</h3>
+            ${ui().tag({ kind: 'ai', label: 'Root cause found by AIAE' })}
+          </div>
+          <div class="p-test-diag-card__body">
+            <p>${iss.why}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-test-fix-card">
+        <div class="p-test-fix-card__head">
+          <div class="p-test-fix-card__title-group">
+            <span class="p-test-fix-card__icon" aria-hidden="true">${icon('code', { size: 16 })}</span>
+            <h3 class="p-test-fix-card__title">Proposed fix${fixVersion > 1 ? ' · Option ' + fixVersion : ''}</h3>
+            ${ui().tag({ kind: 'ai', label: 'AIAE patch' })}
+          </div>
+          ${isOpen ? h`<div class="p-test-fix-card__tools">
+            ${ui().button({ label: 'Ask for a different fix', variant: 'secondary', size: 'sm', icon: 'chat', action: 'test-issue-different' })}
+          </div>` : ''}
+        </div>
+
+        <p class="p-test-fix-card__desc">${fixDesc}</p>
+
+        ${lastReq ? h`<div class="p-test-fix-note">
+          <span class="p-test-fix-note__icon" aria-hidden="true">${icon('chat', { size: 14 })}</span>
+          <span class="p-test-fix-note__text"><strong>You requested:</strong> “${lastReq.text}”. AIAE revised the fix logic to match your criteria while preserving all security guardrails.</span>
+        </div>` : ''}
+
+        ${renderDiffViewer(iss, i)}
+      </div>
+
+      <div class="p-test-safety-grid">
+        <div class="p-test-safety-box">
+          <div class="p-test-safety-box__head">
+            <span class="p-test-safety-box__icon p-test-safety-box__icon--ok" aria-hidden="true">${icon('shield-check', { size: 16 })}</span>
+            <h4 class="p-test-safety-box__title">Checks kept in place</h4>
+          </div>
+          <ul class="p-test-safety-list">
+            ${(iss.safety || []).map(function (x) {
+              return h`<li class="p-test-safety-list__item">
+                <span class="p-test-safety-list__bullet" aria-hidden="true">${icon('check-circle', { size: 14 })}</span>
+                <span class="p-test-safety-list__text">${x}</span>
+              </li>`;
+            })}
+          </ul>
+        </div>
+
+        <div class="p-test-safety-box">
+          <div class="p-test-safety-box__head">
+            <span class="p-test-safety-box__icon p-test-safety-box__icon--plan" aria-hidden="true">${icon('refresh', { size: 16 })}</span>
+            <h4 class="p-test-safety-box__title">Re-test verification</h4>
+          </div>
+          <ol class="p-test-retest-list">
+            ${(iss.retest || []).map(function (x, idx) {
+              return h`<li class="p-test-retest-list__item">
+                <span class="p-test-retest-list__step">${idx + 1}</span>
+                <span class="p-test-retest-list__text">${x}</span>
+              </li>`;
+            })}
+          </ol>
+        </div>
+      </div>
+
+      ${decisionBar(ctx)}
     </section>`;
   }
   function renderResults(ctx) {
@@ -219,17 +603,30 @@
     if (!last) {
       return ui().emptyState({ illustration: 'search', boxed: true, tour: 'verdict', title: 'No results yet', body: running(ctx, 'test.run') ? 'Testing is running. Results appear here when it finishes.' : 'Run the tests to see results for ' + T.versionLabel(ctx.sys) + '.', actions: [{ label: running(ctx, 'test.run') ? 'Watch testing' : 'Go to testing', href: href(ctx, 'running'), variant: 'primary' }] });
     }
+    var totalCases = last.totalCases || (last.total * 4);
+    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
     var verdict;
     if (issueOpen(s)) {
       var fixing = running(ctx, 'test.fix');
-      verdict = ui().banner({ tone: 'warning', tour: 'verdict', title: '1 scenario needs your decision', body: last.passed + ' of ' + last.total + ' scenarios passed. ' + (fixing ? 'AIAE is applying the approved fix and re-testing.' : 'Review ' + s.issue.id + ' below before the evidence report is created.'), actions: [{ label: 'Review failed scenario', variant: 'primary', href: href(ctx, 'results') + '#test-issue-review', iconRight: 'arrow-down' }] });
+      verdict = ui().banner({ tone: 'warning', tour: 'verdict', title: '1 scenario needs your decision', body: last.passed + ' of ' + last.total + ' scenarios passed (' + passedCases + ' of ' + totalCases + ' test cases from the approved plan verified). ' + (fixing ? 'AIAE is applying the approved fix and re-testing.' : 'Review ' + s.issue.id + ' below before the evidence report is created.'), actions: [{ label: 'Review failed scenario', variant: 'primary', href: href(ctx, 'results') + '#test-issue-review', iconRight: 'arrow-down' }] });
     } else {
       var accepted = s.issue && s.issue.status === 'accepted';
-      var title = last.failed.length ? (last.passed + ' of ' + last.total + ' passed · failed scenario accepted') : 'All ' + last.total + ' scenarios passed';
+      var title = last.failed.length ? (last.passed + ' of ' + last.total + ' passed · failed scenario accepted') : 'All ' + last.total + ' scenarios passed (' + totalCases + ' test cases)';
       var act = running(ctx, 'test.evidence') ? { label: 'Writing the evidence report…', variant: 'primary', loading: true } : (evidenceReady(s) ? { label: 'Open the evidence report', variant: 'primary', href: href(ctx, 'evidence'), iconRight: 'arrow-right' } : { label: 'Create evidence report', variant: 'primary', icon: 'file-text', action: 'test-create-evidence' });
-      verdict = ui().banner({ tone: accepted ? 'info' : 'success', tour: 'verdict', title: title, body: (s.issue && s.issue.status === 'resolved' ? s.issue.id + ' was fixed and re-tested. ' : '') + 'No opt-in, quiet-hour or follow-up limit breaches. Next: the evidence report for approvers.', actions: [act] });
+      verdict = ui().banner({ tone: accepted ? 'info' : 'success', tour: 'verdict', title: title, body: (s.issue && s.issue.status === 'resolved' ? s.issue.id + ' was fixed and re-tested. ' : '') + 'All ' + last.total + ' scenarios and ' + totalCases + ' test cases from the approved plan verified in the sandbox. No opt-in, quiet-hour or follow-up limit breaches. Next: the evidence report for approvers.', actions: [act] });
     }
-    return h`<div class="p-test-stack">${verdict}${issuesPanel(ctx)}${kpis(ctx)}${resultsTable(ctx)}</div>`;
+    var fixRunning = running(ctx, 'test.fix');
+    var fixJob = fixRunning ? job(ctx, 'test.fix') : null;
+    var fixLoader = fixRunning ? testLoaderSection(ctx, fixJob, {
+      title: 'Applying the fix and re-testing',
+      subtitle: 'Testing agent is applying the fix to consent logic and re-running all test scenarios',
+      pct: fixJob.progress,
+      jobKey: 'test.fix',
+      agent: 'testing',
+      agentTitle: 'Automated Fix & Re-test Agent',
+      agentDesc: 'Patching code, validating targeted cases on affected leads, and re-executing all test scenarios'
+    }) : '';
+    return h`<div class="p-test-stack">${fixLoader}${verdict}${issuesPanel(ctx)}${kpis(ctx)}${resultsTable(ctx)}</div>`;
   }
 
   /* ================================================================== S33 issue */
@@ -257,9 +654,73 @@
     return h`<aside class="p-test-rail" aria-label="Issue timeline"><div class="p-test-card"><header class="p-test-card__head"><h2>Timeline</h2></header>${timelineList(items)}</div>
       <div class="p-test-card p-test-rail__facts">${ui().dl([{ label: 'Version', value: T.versionLabel(ctx.sys) }, { label: 'Found in', value: 'Sandbox · ' + T.leads(ctx.sys, C(ctx)) + ' sample leads' }, { label: 'Affected leads', value: String((C(ctx).issue || {}).leads) }], { stacked: true })}</div></aside>`;
   }
-  function diffBlock(iss) {
-    return h`<details class="p-test-diff"><summary>${icon('code', { size: 16 })}<span>Show the code change</span><span class="p-test-diff__file">${iss.file}</span>${icon('chevron-down', { size: 14 })}</summary>
-      <pre class="p-test-diff__pre">${(iss.diff || []).map(function (l) { return h`<span class="p-test-diff__line" data-op="${l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : 'ctx'}"><span class="p-test-diff__op" aria-hidden="true">${l[0]}</span>${l[1]}${'\n'}</span>`; })}</pre></details>`;
+  function renderDiffViewer(iss, currentIssue) {
+    var diff = (currentIssue && currentIssue.diff) || iss.diff || [];
+    var adds = 0, dels = 0;
+    diff.forEach(function (l) {
+      if (l[0] === '+') adds++;
+      else if (l[0] === '-') dels++;
+    });
+
+    var oldNo = 12, newNo = 10;
+    var rows = diff.map(function (l) {
+      var op = l[0], text = l[1];
+      var oNum = '', nNum = '', type = 'ctx';
+      if (op === '+') {
+        type = 'add';
+        nNum = newNo++;
+      } else if (op === '-') {
+        type = 'del';
+        oNum = oldNo++;
+      } else {
+        type = 'ctx';
+        oNum = oldNo++;
+        nNum = newNo++;
+      }
+      var highlighted = (AIAE.widgets && AIAE.widgets.diff && AIAE.widgets.diff.highlight)
+        ? AIAE.widgets.diff.highlight(text, 'python')
+        : U.esc(text);
+      return { op: op, type: type, oNum: oNum, nNum: nNum, html: highlighted };
+    });
+
+    var file = iss.file || 'src/consent/consent_check.py';
+    return h`<div class="p-test-codeview">
+      <div class="p-test-codeview__head">
+        <div class="p-test-codeview__file">
+          <span class="p-test-codeview__fileicon" aria-hidden="true">${icon('code', { size: 14 })}</span>
+          <code class="p-test-codeview__filepath">${file}</code>
+          <span class="p-test-codeview__lang">Python</span>
+        </div>
+        <div class="p-test-codeview__stats">
+          <span class="p-test-codeview__add">+${adds}</span>
+          <span class="p-test-codeview__del">−${dels}</span>
+          <span class="p-test-codeview__statlabel">${U.plural(adds + dels, 'line')} changed</span>
+        </div>
+      </div>
+      <div class="p-test-codeview__body">
+        <table class="p-test-codeview__table" aria-label="Code diff for ${file}">
+          <colgroup>
+            <col class="p-test-codeview__col-num">
+            <col class="p-test-codeview__col-num">
+            <col class="p-test-codeview__col-op">
+            <col class="p-test-codeview__col-code">
+          </colgroup>
+          <tbody>
+            ${rows.map(function (r) {
+              return h`<tr class="p-test-codeview__row" data-type="${r.type}">
+                <td class="p-test-codeview__cell p-test-codeview__cell--num">${r.oNum}</td>
+                <td class="p-test-codeview__cell p-test-codeview__cell--num">${r.nNum}</td>
+                <td class="p-test-codeview__cell p-test-codeview__cell--op" aria-hidden="true">${r.op}</td>
+                <td class="p-test-codeview__cell p-test-codeview__cell--code"><pre class="p-test-codeview__pre">${U.raw(r.html)}</pre></td>
+              </tr>`;
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+  }
+  function diffBlock(iss, currentIssue) {
+    return renderDiffViewer(iss, currentIssue);
   }
   function decisionBar(ctx) {
     var s = st(ctx), i = s.issue;
@@ -267,10 +728,18 @@
     var summary, acts = [];
     if (i.status === 'resolved') {
       summary = h`<span class="c-gatebar__tile p-test-tile--ok" aria-hidden="true">${icon('check-circle')}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Resolved: all ${T.total(ctx.sys, C(ctx))} scenarios passed</span><span class="c-gatebar__sub">Fix approved by ${ctx.user ? ctx.user.name : 'you'} · re-tested ${U.fmtDateTime(i.retestedAt, ctx.sys.market)}</span></div>`;
-      acts.push(ui().button({ label: 'Back to results', variant: 'primary', href: href(ctx, 'results'), iconRight: 'arrow-right' }));
+      if (evidenceReady(s)) {
+        acts.push(ui().button({ label: 'Open evidence report', variant: 'primary', href: href(ctx, 'evidence'), iconRight: 'arrow-right' }));
+      } else {
+        acts.push(ui().button({ label: 'Create evidence report', variant: 'primary', icon: 'file-text', action: 'test-create-evidence' }));
+      }
     } else if (i.status === 'accepted') {
       summary = h`<span class="c-gatebar__tile" aria-hidden="true">${icon('flag')}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Accepted without a fix</span><span class="c-gatebar__sub">Your reason is logged and shown in the evidence report.</span></div>`;
-      acts.push(ui().button({ label: 'Back to results', variant: 'primary', href: href(ctx, 'results'), iconRight: 'arrow-right' }));
+      if (evidenceReady(s)) {
+        acts.push(ui().button({ label: 'Open evidence report', variant: 'primary', href: href(ctx, 'evidence'), iconRight: 'arrow-right' }));
+      } else {
+        acts.push(ui().button({ label: 'Create evidence report', variant: 'primary', icon: 'file-text', action: 'test-create-evidence' }));
+      }
     } else if (fixing) {
       var j = job(ctx, 'test.fix');
       summary = h`<span class="c-gatebar__tile p-test-tile--ai" aria-hidden="true">${ui().spinner({ ai: true })}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Re-testing after your approval · ${j.progress}%</span><span class="c-gatebar__sub">${(j.steps[j.stepIndex] || {}).label}</span></div>`;
@@ -278,7 +747,7 @@
     } else {
       summary = h`<span class="c-gatebar__tile" aria-hidden="true">${icon('user-check')}</span><div class="c-gatebar__text"><span class="c-gatebar__title">Your decision</span><span class="c-gatebar__sub">Approving applies the fix and re-runs every scenario. Nothing changes until you decide.</span></div>`;
       acts.push(ui().button({ label: 'Accept and continue', variant: 'tertiary', action: 'test-issue-accept' }));
-      acts.push(ui().button({ label: 'Ask for a different fix', variant: 'secondary', icon: 'comment', action: 'test-issue-different' }));
+      acts.push(ui().button({ label: 'Ask for a different fix', variant: 'secondary', icon: 'chat', action: 'test-issue-different' }));
       acts.push(ui().button({ label: 'Approve fix and re-test', variant: 'primary', icon: 'check', action: 'test-issue-approve' }));
     }
     return h`<div class="c-gatebar p-test-decision" data-tour="issue-decision" role="region" aria-label="Decision: ${i.id}"><div class="c-gatebar__summary">${summary}</div><div class="c-gatebar__actions">${acts}</div></div>`;
@@ -300,9 +769,9 @@
         <div class="p-test-issue__chips">${ui().tag({ label: i.id, icon: 'flag', size: 'md' })}${ui().statusChip({ label: 'Severity: ' + iss.severity + ' · ' + U.plural(iss.leads, 'lead') + ' affected', tone: 'warning' })}${ui().reqChip(iss.req, { title: (c.reqTitles || {})[iss.req] })}${ui().tag({ label: iss.source, icon: 'database', size: 'md' })}${stat}</div>
         <section class="p-test-card p-test-sec"><h2>What happened</h2><p>${iss.happened}</p></section>
         <section class="p-test-card p-test-sec"><h2>Why it happened</h2><p>${iss.why}</p>${ui().tag({ kind: 'ai', label: 'Root cause found by AIAE' })}</section>
-        <section class="p-test-card p-test-sec p-test-sec--ai"><h2>Proposed fix${i.fixVersion > 1 ? h` <span class="u-subtle">· option ${i.fixVersion}</span>` : ''}</h2><p>${iss.fix}</p>
-          ${lastReq ? h`<p class="p-test-note">${icon('comment', { size: 14 })}<span>You asked: “${lastReq.text}”. AIAE revised the proposal to keep the same safety checks.</span></p>` : ''}
-          ${diffBlock(iss)}</section>
+        <section class="p-test-card p-test-sec p-test-sec--ai"><h2>Proposed fix${i.fixVersion > 1 ? h` <span class="u-subtle">· option ${i.fixVersion}</span>` : ''}</h2><p>${i.fixDescription || iss.fix}</p>
+          ${lastReq ? h`<p class="p-test-note">${icon('chat', { size: 14 })}<span>You asked: “${lastReq.text}”. AIAE revised the proposal to keep the same safety checks.</span></p>` : ''}
+          ${diffBlock(iss, i)}</section>
         <section class="p-test-card p-test-sec"><h2>Impact and safety</h2>${ui().checklist((iss.safety || []).map(function (x) { return { label: x, ok: true }; }), { compact: true })}</section>
         <section class="p-test-card p-test-sec"><h2>Re-test plan</h2><ol class="p-test-plan">${(iss.retest || []).map(function (x) { return h`<li>${x}</li>`; })}</ol></section>
       </div>
@@ -325,8 +794,8 @@
     var s = st(ctx), last = T.lastRun(ctx.sys);
     return [
       { label: 'Tests have run on ' + T.versionLabel(ctx.sys), ok: !!last, href: href(ctx, 'running') },
-      { label: 'Every scenario passed or was accepted', ok: !!last && (!last.failed.length || (s.issue && s.issue.status === 'accepted')), href: href(ctx, 'results') },
-      { label: 'No open failed scenarios', ok: !issueOpen(s), href: href(ctx, 'results') }
+      { label: 'Every scenario passed or was accepted', ok: !!last && (!last.failed.length || (s.issue && s.issue.status === 'accepted')), href: href(ctx, 'running') },
+      { label: 'No open failed scenarios', ok: !issueOpen(s), href: href(ctx, 'running') }
     ];
   }
   function toc() {
@@ -337,9 +806,11 @@
     var sys = ctx.sys, c = C(ctx), s = st(ctx), last = T.lastRun(sys), iss = c.issue || {};
     var reqs = reqsOf(ctx);
     var covered = reqs.filter(function (r) { return r.scenarios.every(function (x) { return x.status === 'passed'; }); }).length;
+    var totalCases = last.totalCases || (last.total * 4);
+    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
     var reasons = [
-      last.passed + ' of ' + last.total + ' scenarios passed on ' + last.leads + ' ' + c.datasetLabel + '.',
-      covered + ' of ' + reqs.length + ' requirements are covered by passing scenarios.',
+      last.passed + ' of ' + last.total + ' scenarios (' + passedCases + ' of ' + totalCases + ' test cases) from the approved plan passed on ' + last.leads + ' ' + c.datasetLabel + '.',
+      covered + ' of ' + reqs.length + ' requirements are covered by passing test scenarios and cases.',
       s.issue ? (s.issue.status === 'resolved' ? s.issue.id + ' was fixed and re-tested; no failed scenarios remain.' : s.issue.id + ' was accepted without a fix; the reason is logged.') : 'No scenarios failed.'
     ];
     var gate = sys.gates.uatRelease;
@@ -354,21 +825,49 @@
       <header class="p-test-doc__head"><p class="p-test-doc__kicker">${T.versionLabel(sys)} · created ${U.fmtDateTime(s.evidence.at, sys.market)}</p><h2 class="p-test-doc__title">Evidence report · Version ${s.evidence.version || 1}</h2><p class="u-muted">${sys.name}</p></header>
       <section id="ev-summary" class="p-test-doc__sec"><h3>Summary</h3>
         <div class="p-test-reco"><span class="p-test-reco__icon" aria-hidden="true">${icon('shield-check', { size: 24 })}</span><div><p class="p-test-reco__title">Recommendation: ready for user testing</p><ul class="p-test-reco__list">${reasons.map(function (r) { return h`<li>${icon('check', { size: 14 })}<span>${r}</span></li>`; })}</ul></div></div>
-        <div class="p-test-kpis p-test-kpis--4">${ui().kpiTile({ label: 'Scenarios passed', value: last.passed + '/' + last.total, hint: 'Latest run' })}${ui().kpiTile({ label: 'Requirements', value: covered + '/' + reqs.length, hint: 'Covered by passing scenarios' })}${ui().kpiTile({ label: 'Open decisions', value: String(issueOpen(s) ? 1 : 0), hint: issueOpen(s) ? 'Failed scenario' : 'Nothing waiting' })}${ui().kpiTile({ label: 'Leads tested', value: String(last.leads), hint: 'Sample data only' })}</div>
+        <div class="p-test-kpis p-test-kpis--4">
+          ${ui().kpiTile({ label: 'Scenarios passed', value: last.passed + '/' + last.total, hint: 'From approved plan' })}
+          ${ui().kpiTile({ label: 'Plan test cases', value: passedCases + '/' + totalCases, hint: 'Positive, Negative, Boundary & Edge' })}
+          ${ui().kpiTile({ label: 'Requirements', value: covered + '/' + reqs.length, hint: 'Covered by passing scenarios' })}
+          ${ui().kpiTile({ label: 'Leads tested', value: String(last.leads), hint: 'Sample data only' })}
+        </div>
         <p class="p-test-note">${icon('info', { size: 14 })}<span>${c.rules}</span></p>
       </section>
-      <section id="ev-coverage" class="p-test-doc__sec"><h3>Coverage</h3><p class="u-muted">Every requirement, the scenarios that prove it and the result.</p>
+      <section id="ev-coverage" class="p-test-doc__sec"><h3>Coverage</h3><p class="u-muted">Every requirement, the plan test scenarios and cases that prove it and the result.</p>
         ${ui().table({ caption: 'Requirement coverage', captionHidden: true, className: 'p-test-cov', columns: [
           { key: 'id', label: 'Requirement', render: function (r) { return h`${ui().reqChip(r.id)}<span class="p-test-cov__title">${r.title}</span>`; } },
-          { key: 'sc', label: 'Scenarios', render: function (r) { return h`<span class="p-test-cov__scs">${r.scenarios.map(function (x) { return h`<span class="p-test-sc" data-status="${x.status}">${x.id}</span>`; })}</span>`; } },
+          { key: 'sc', label: 'Plan Scenarios & Test Cases', render: function (r) {
+            var totalReqCases = r.scenarios.length * 4;
+            return h`<div class="p-test-cov__group"><span class="p-test-cov__scs">${r.scenarios.map(function (x) { return h`<span class="p-test-sc" data-status="${x.status}">${x.id}</span>`; })}</span><span class="u-subtle">(${r.scenarios.length} scenarios · ${totalReqCases} cases)</span></div>`;
+          } },
           { key: 'res', label: 'Result', render: function (r) { return r.scenarios.every(function (x) { return x.status === 'passed'; }) ? ui().statusChip('passed') : ui().statusChip({ label: 'Accepted risk', tone: 'warning' }); } }
         ], rows: reqs })}
       </section>
-      <section id="ev-evidence" class="p-test-doc__sec"><h3>Evidence</h3><p class="u-muted">What each scenario expected and what the sandbox recorded.</p>
+      <section id="ev-evidence" class="p-test-doc__sec"><h3>Evidence</h3><p class="u-muted">Plan specifications, 4 test cases per scenario and recorded sandbox results.</p>
         ${reqs.map(function (r, i) {
           var list = T.scenarios(sys, c).filter(function (x) { return x.req === r.id; });
-          return h`<details class="p-test-acc"${i === 0 ? U.raw(' open') : ''}><summary>${ui().reqChip(r.id)}<span class="p-test-acc__title">${r.title}</span><span class="u-subtle">${U.plural(list.length, 'scenario')}</span>${icon('chevron-down', { size: 14 })}</summary>
-            <ul class="p-test-acc__list">${list.map(function (x) { return h`<li><span class="p-test-acc__q"><strong>${x.id}</strong> ${x.question}</span><span class="p-test-acc__row"><span class="u-subtle">Expected</span>${x.expected}</span><span class="p-test-acc__row"><span class="u-subtle">Observed</span>${observedOf(ctx, x, s.results[x.id])}</span></li>`; })}</ul></details>`;
+          var reqCases = list.length * 4;
+          return h`<details class="p-test-acc"${i === 0 ? U.raw(' open') : ''}><summary>${ui().reqChip(r.id)}<span class="p-test-acc__title">${r.title}</span><span class="u-subtle">${U.plural(list.length, 'scenario')} · ${reqCases} test cases</span>${icon('chevron-down', { size: 14 })}</summary>
+            <ul class="p-test-acc__list">${list.map(function (x) {
+              return h`<li>
+                <span class="p-test-acc__q">
+                  <strong>${x.id}</strong> ${x.planTitle || x.title}
+                  ${ui().tag({ label: x.type ? (x.type.charAt(0).toUpperCase() + x.type.slice(1) + ' path') : 'Happy path', size: 'sm' })}
+                </span>
+                <span class="p-test-acc__sub">${x.question}</span>
+                ${x.given ? h`<span class="p-test-acc__spec"><span class="u-subtle">Given:</span> ${x.given} <span class="u-subtle">When:</span> ${x.when} <span class="u-subtle">Then:</span> ${x.then}</span>` : ''}
+                <span class="p-test-acc__casetypes">
+                  <span class="p-test-casetypes">
+                    ${(x.cases || []).map(function (tc) {
+                      var tcStat = T.caseStatus(x, tc, s.results[x.id]);
+                      return h`<span class="p-test-case-chip" data-type="${tc.caseType}" data-status="${tcStat}">${tc.caseLabel}: ${tcStat}</span>`;
+                    })}
+                  </span>
+                </span>
+                <span class="p-test-acc__row"><span class="u-subtle">Expected</span>${x.expected}</span>
+                <span class="p-test-acc__row"><span class="u-subtle">Observed</span>${observedOf(ctx, x, s.results[x.id])}</span>
+              </li>`;
+            })}</ul></details>`;
         })}
       </section>
       <section id="ev-failures" class="p-test-doc__sec"><h3>Failed scenarios</h3>
@@ -378,7 +877,16 @@
       <section id="ev-signoff" class="p-test-doc__sec"><h3>Sign-off</h3><p class="u-muted">The test release needs both approvals before user testing starts.</p><ul class="p-test-signs">${signoff}</ul></section>
       <section id="ev-environment" class="p-test-doc__sec"><h3>Environment</h3>
         <details class="p-test-acc"><summary>${icon('server', { size: 16 })}<span class="p-test-acc__title">Sandbox, data and controls</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-acc__body">${ui().dl((c.environment || []).concat([{ label: 'Approved controls', value: (c.safety || []).join(' · ') }]))}</div></details>
-      </section>
+      <footer class="p-context-package-doc__review u-pkg-footer" data-tour="evidence-approval-footer">
+        <div>
+          <strong>${sys.gates.uatRelease.status === 'approved' ? 'Evidence report approved · Version v' + ((s.evidence && s.evidence.version) || 1) + ' released to User Testing' : 'Evidence report approval · Version v' + ((s.evidence && s.evidence.version) || 1)}</strong>
+          <span>${sys.gates.uatRelease.status === 'approved' ? 'Approved by ' + person(sys.gates.uatRelease.approvedBy || sys.approvers.uatBiz) + '. Test application is unlocked for user testing.' : 'Review requirement coverage, test scenarios, and sandbox evidence, then approve to release to User Testing.'}</span>
+        </div>
+        <div class="u-pkg-actions">
+          ${sys.gates.uatRelease.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+          ${sys.gates.uatRelease.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="test-approve-evidence">${icon('check', { size: 16 })}<span>Approve &amp; Release to User Testing</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('uat', { sys: sys.id, view: 'testing' })}"><span>Go to User Testing</span>${icon('arrow-right', { size: 14 })}</a>`}
+        </div>
+      </footer>
     </article>`;
   }
   function evidenceRail(ctx) {
@@ -399,27 +907,131 @@
       <div class="p-test-card"><header class="p-test-card__head"><h2>Approval</h2></header>
         <p class="u-muted p-test-evrail__lead">${approved ? 'The test release is approved. User testing is unlocked.' : 'Business Owner and Technical UAT approver approve the test release.'}</p>
         ${bar}
-        ${approved ? ui().button({ label: 'Release to user testing', variant: 'primary', block: true, href: ctx.nav.href('uat', { sys: sys.id, view: 'release' }), iconRight: 'arrow-right' }) : ''}
+        ${approved ? ui().button({ label: 'Open user testing', variant: 'primary', block: true, href: ctx.nav.href('uat', { sys: sys.id, view: 'testing' }), iconRight: 'arrow-right' }) : ''}
       </div>
       <div class="p-test-card">${ui().button({ label: 'Download summary (.txt)', variant: 'secondary', block: true, icon: 'download', action: 'test-download' })}<p class="u-subtle p-test-evrail__meta">Version ${s.evidence.version || 1} · ${T.leads(sys, C(ctx))} sample leads</p></div>
     </aside>`;
   }
+  function compactEvidenceDoc(ctx) {
+    var sys = ctx.sys, c = C(ctx), s = st(ctx), last = T.lastRun(sys), reqs = reqsOf(ctx);
+    var totalCases = last.totalCases || (last.total * 4);
+    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
+    var issue = s.issue;
+    return h`<article class="p-evidence-doc">
+      <header class="p-evidence-doc__head">
+        <div><p>Evidence report</p><h2>${sys.name}</h2></div>
+        ${ui().button({ label: 'Download', variant: 'secondary', icon: 'download', action: 'test-download' })}
+      </header>
+      <section class="p-evidence-section" data-evidence-section="tested-version">
+        <h3>Tested version</h3>
+        <p><strong>${T.versionLabel(sys)}</strong> · tested ${U.fmtDateTime(last.at, sys.market)} using ${last.leads} sample leads.</p>
+      </section>
+      <section class="p-evidence-section" data-evidence-section="overall-outcome">
+        <h3>Overall outcome</h3>
+        <p><strong>${last.passed} of ${last.total} scenarios passed</strong> · ${passedCases} of ${totalCases} test cases passed.</p>
+      </section>
+      <section class="p-evidence-section" data-evidence-section="requirement-coverage">
+        <h3>Requirement coverage</h3>
+        <div class="p-evidence-coverage">${reqs.map(function (req) {
+          var passed = req.scenarios.every(function (scenario) { return scenario.status === 'passed'; });
+          return h`<div class="p-evidence-coverage__row">${ui().reqChip(req.id)}<span>${req.title}</span><strong>${req.scenarios.length} scenarios</strong>${ui().statusChip(passed ? 'passed' : { label: 'Review needed', tone: 'warning' })}</div>`;
+        })}</div>
+      </section>
+      <section class="p-evidence-section" data-evidence-section="resolved-failures">
+        <h3>Resolved failures</h3>
+        ${issue ? h`<div class="p-evidence-resolution">${icon('check-circle', { size: 20 })}<div><strong>${issue.id} · ${issue.status === 'resolved' ? 'Resolved and re-tested' : 'Accepted with a recorded decision'}</strong><p>${issue.status === 'resolved' ? 'The failed case passed after the fix and its resolution is included in the test record.' : issue.acceptReason}</p></div></div>` : h`<p>No test cases failed.</p>`}
+      </section>
+      <section class="p-evidence-section" data-evidence-section="evidence-links">
+        <h3>Evidence links</h3>
+        <div class="p-evidence-links">${T.scenarios(sys, c).map(function (scenario) {
+          return h`<button type="button" class="p-evidence-link" data-action="test-evidence-drawer" data-sc="${scenario.id}"><span><strong>${scenario.id}</strong> · ${scenario.planTitle || scenario.title}</span>${icon('chevron-right', { size: 16 })}</button>`;
+        })}</div>
+      </section>
+    </article>`;
+  }
+  function compactEvidenceDecision(ctx) {
+    var sys = ctx.sys, s = st(ctx), last = T.lastRun(sys);
+    var g = sys.gates && sys.gates.uatRelease;
+    var approved = g && g.status === 'approved';
+    var bar = ui().gateBar(ctx, 'uatRelease', {
+      inline: true,
+      tour: 'evidence-gate',
+      primaryLabel: 'Approve evidence report',
+      secondaryLabel: 'Request changes',
+      summary: 'Evidence report ready for approval',
+      readiness: [
+        { label: 'All scenarios passed or have a recorded resolution', ok: !!last && !issueOpen(s) },
+        { label: 'Evidence report created', ok: evidenceReady(s) }
+      ],
+      afterApprove: function (approvalCtx, result) {
+        if (!result || !result.approved) return;
+        var deploy = job(approvalCtx, 'uat.deploy');
+        if (deploy.status !== 'running' && deploy.status !== 'done') AIAE.jobs.start(approvalCtx.sys.id, 'uat.deploy');
+        if (typeof approvalCtx.rerender === 'function') approvalCtx.rerender();
+      }
+    });
+    if (approved) {
+      return h`<div class="p-evidence-decision-wrap">
+        ${bar}
+        <div class="p-evidence-approved-next">
+          ${ui().button({
+            label: 'Go to User Testing',
+            variant: 'primary',
+            iconRight: 'arrow-right',
+            href: ctx.nav.href('uat', { sys: sys.id, view: 'testing' })
+          })}
+        </div>
+      </div>`;
+    }
+    return bar;
+  }
+  function uatPreparation(ctx) {
+    var j = job(ctx, 'uat.deploy');
+    var step = (j.steps || [])[j.stepIndex] || {};
+    return h`<section class="p-test-uat-preparation" aria-live="polite" aria-busy="true">
+      <span class="p-test-uat-preparation__spinner" aria-hidden="true"></span>
+      <div><h2>Preparing the user testing system</h2><p>${step.label || 'Creating the test system and loading sample data.'}</p></div>
+      <strong>${Math.round(j.progress || 0)}%</strong>
+    </section>`;
+  }
   function renderEvidence(ctx) {
-    var sim = simState(ctx, { illus: 'documents', emptyTitle: 'No evidence report yet', emptyBody: 'AIAE writes it after every scenario passes.', emptyActions: [{ label: 'Go to results', href: href(ctx, 'results'), variant: 'primary' }] });
+    var sim = simState(ctx, { illus: 'documents', emptyTitle: 'No evidence report yet', emptyBody: 'AIAE writes it after every scenario passes.', emptyActions: [{ label: 'Go to testing', href: href(ctx, 'running'), variant: 'primary' }] });
     if (sim) return sim;
-    var s = st(ctx);
+    var sys = ctx.sys, s = st(ctx);
+    if (running(ctx, 'uat.deploy')) return uatPreparation(ctx);
     if (running(ctx, 'test.evidence')) {
-      return h`<div class="p-test-narrow">${ui().agentCard({ job: job(ctx, 'test.evidence'), agent: 'testing', description: 'Writing the evidence report for ' + T.versionLabel(ctx.sys), cancelAction: 'cancel-job', jobKey: 'test.evidence' })}</div>`;
+      var ej = job(ctx, 'test.evidence');
+      return h`<div class="p-test-stack">
+        ${testLoaderSection(ctx, ej, {
+          title: 'Writing the evidence report',
+          subtitle: 'Collecting results, linking requirements, and preparing formal approval document for ' + T.versionLabel(ctx.sys),
+          pct: ej.progress,
+          jobKey: 'test.evidence',
+          agent: 'testing',
+          agentTitle: 'Evidence & Traceability Agent',
+          agentDesc: 'Documenting requirement coverage, scenario test cases, and sandbox verification evidence for sign-off'
+        })}
+      </div>`;
     }
     if (!evidenceReady(s)) {
       var missing = missingForEvidence(ctx);
       var ready = missing.every(function (m) { return m.ok; });
       if (!ready) {
-        return ui().emptyState({ illustration: 'documents', boxed: true, title: 'The evidence report is not ready yet', body: 'AIAE writes it when these are done:', list: missing.map(function (m) { return { label: m.label, ok: m.ok }; }), actions: [{ label: issueOpen(s) ? 'Review failed scenario' : 'Go to results', variant: 'primary', href: href(ctx, 'results') + (issueOpen(s) ? '#test-issue-review' : '') }] });
+        return ui().emptyState({ illustration: 'documents', boxed: true, title: 'The evidence report is not ready yet', body: 'AIAE writes it when these are done:', list: missing.map(function (m) { return { label: m.label, ok: m.ok }; }), actions: [{ label: issueOpen(s) ? 'Review failed case' : 'Go to testing', variant: 'primary', href: href(ctx, 'running') }] });
       }
       return ui().emptyState({ illustration: 'documents', boxed: true, title: 'Create the evidence report', body: 'Everything approvers need before user testing: requirement coverage, results, failed scenarios and fixes for ' + T.versionLabel(ctx.sys) + '.', list: missing.map(function (m) { return { label: m.label, ok: m.ok }; }), actions: [{ label: 'Create evidence report', variant: 'primary', icon: 'file-text', action: 'test-create-evidence' }] });
     }
-    return h`<div class="p-test-evidence">${toc()}${evidenceDoc(ctx)}${evidenceRail(ctx)}</div>`;
+    var top = '';
+    var g = sys.gates && sys.gates.uatRelease;
+    if (g && g.status === 'approved') {
+      top = ui().banner({
+        tone: 'success',
+        title: 'Evidence report approved',
+        body: 'Approved by ' + person(g.approvedBy || sys.approvers.uatBiz) + ' · Version v' + ((s.evidence && s.evidence.version) || (sys.revision && sys.revision.working) || 1) + ' released to User Testing.',
+        actions: [{ label: 'Go to User Testing', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('uat', { sys: sys.id, view: 'testing' }) }]
+      });
+    }
+    return h`<div class="p-evidence-page">${top}${compactEvidenceDoc(ctx)}${compactEvidenceDecision(ctx)}</div>`;
   }
 
   /* ================================================================== actions */
@@ -437,17 +1049,69 @@
     var at = last ? last.at : Date.now();
     var log = [
       U.fmtTime(at, ctx.sys.market) + '  run ' + (last ? last.n : 1) + '  ' + sc.id + '  start  leads=' + T.leads(ctx.sys, c),
+      U.fmtTime(at + 1000, ctx.sys.market) + '  ' + sc.id + '  plan_scenario=' + (sc.planTitle || sc.title),
+      U.fmtTime(at + 2000, ctx.sys.market) + '  ' + sc.id + '  test_cases=4 (Positive, Negative, Boundary, Edge)',
       U.fmtTime(at + 4000, ctx.sys.market) + '  ' + sc.id + '  rule=' + sc.req + '  version=1  ' + counterOf(ctx, sc, status),
       U.fmtTime(at + 6000, ctx.sys.market) + '  ' + sc.id + '  result=' + (failed ? 'FAILED' : 'PASSED')
     ];
+    var cases = sc.cases || T.casesForScenario(sc);
     ui().sheet.open({
-      title: sc.id + ' evidence', description: sc.question, width: 560,
+      title: sc.id + ' · ' + (sc.planTitle || sc.title),
+      description: sc.question,
+      width: 640,
       body: h`<div class="p-test-drawer">
-        <div class="p-test-drawer__chips">${ui().reqChip(sc.req)}${scStatusChip(status)}</div>
-        ${ui().dl([{ label: 'Expected', value: sc.expected }, { label: 'Observed', value: observedOf(ctx, sc, status) }, { label: 'Count', value: counterOf(ctx, sc, status) }])}
-        <h3 class="p-test-drawer__h">Sample leads</h3>
+        <div class="p-test-drawer__chips">
+          ${ui().reqChip(sc.req)}
+          ${ui().tag({ label: sc.type ? (sc.type.charAt(0).toUpperCase() + sc.type.slice(1) + ' path') : 'Happy path', size: 'sm' })}
+          ${scStatusChip(status)}
+        </div>
+
+        <div class="p-test-gwt">
+          <h3 class="p-test-drawer__h">Plan specification</h3>
+          ${sc.given ? h`<div class="p-test-gwt__row"><span class="p-test-gwt__lbl">Given</span><span class="p-test-gwt__val">${sc.given}</span></div>` : ''}
+          ${sc.when ? h`<div class="p-test-gwt__row"><span class="p-test-gwt__lbl">When</span><span class="p-test-gwt__val">${sc.when}</span></div>` : ''}
+          ${sc.then ? h`<div class="p-test-gwt__row"><span class="p-test-gwt__lbl">Then</span><span class="p-test-gwt__val">${sc.then}</span></div>` : ''}
+          ${sc.data ? h`<div class="p-test-gwt__row"><span class="p-test-gwt__lbl">Data</span><span class="p-test-gwt__val u-subtle">${sc.data}</span></div>` : ''}
+        </div>
+
+        <h3 class="p-test-drawer__h">Executed test cases from approved plan (${cases.length} cases)</h3>
+        <div class="p-test-drawer__cases">
+          ${cases.map(function (tc) {
+            var tcStat = T.caseStatus(sc, tc, status);
+            return h`<details class="p-test-drawer__case" data-type="${tc.caseType}" open>
+              <summary>
+                <span class="p-test-case-chip" data-type="${tc.caseType}">${tc.caseLabel}</span>
+                <code>${tc.testId}</code>
+                <strong>${tc.title}</strong>
+                ${scStatusChip(tcStat)}
+                ${icon('chevron-down', { size: 14 })}
+              </summary>
+              <div class="p-test-drawer__case-body">
+                <div class="p-test-drawer__case-steps">
+                  <h5>Steps followed in sandbox</h5>
+                  <ol>${(tc.steps || []).map(function (step) { return h`<li>${step}</li>`; })}</ol>
+                </div>
+                <div class="p-test-drawer__case-expected">
+                  <h5>Expected outcome</h5>
+                  <p>${tc.expected}</p>
+                </div>
+              </div>
+            </details>`;
+          })}
+        </div>
+
+        <h3 class="p-test-drawer__h">Sandbox verification</h3>
+        ${ui().dl([
+          { label: 'Expected', value: sc.expected },
+          { label: 'Observed', value: observedOf(ctx, sc, status) },
+          { label: 'Count', value: counterOf(ctx, sc, status) }
+        ])}
+
+        <h3 class="p-test-drawer__h">Sample leads verified</h3>
         ${ui().table({ caption: 'Sample leads', captionHidden: true, compact: true, columns: [{ key: 'id', label: 'Lead', mono: true }, { key: 'name', label: 'Name' }, { key: 'decision', label: 'Decision' }, { key: 'status', label: 'Result', render: function (r) { return scStatusChip(r.status); } }], rows: leads })}
-        <h3 class="p-test-drawer__h">Log excerpt</h3><pre class="p-test-log__pre">${log.join('\n')}</pre>
+
+        <h3 class="p-test-drawer__h">Sandbox execution log</h3>
+        <pre class="p-test-log__pre">${log.join('\n')}</pre>
       </div>`,
       secondary: 'Close'
     });
@@ -455,10 +1119,21 @@
   function downloadText(ctx) {
     var sys = ctx.sys, c = C(ctx), s = st(ctx), last = T.lastRun(sys);
     var lines = ['AIAE Lead Nurturing · Evidence report · Version ' + ((s.evidence && s.evidence.version) || 1), sys.name, 'Sample data only. Nothing connects to MetLife systems or customers.', ''];
-    if (last) lines.push('Result: ' + last.passed + ' of ' + last.total + ' scenarios passed on ' + last.leads + ' ' + c.datasetLabel + '.');
+    if (last) {
+      var totalCases = last.totalCases || (last.total * 4);
+      var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
+      lines.push('Result: ' + last.passed + ' of ' + last.total + ' scenarios (' + passedCases + ' of ' + totalCases + ' test cases) passed on ' + last.leads + ' ' + c.datasetLabel + '.');
+    }
     if (s.issue) lines.push(s.issue.id + ' (' + (c.issue || {}).title + '): ' + s.issue.status + '.');
-    lines.push('', 'Scenarios:');
-    T.scenarios(sys, c).forEach(function (x) { lines.push(x.id + '  ' + x.req + '  ' + (s.results[x.id] || 'not run') + '  ' + x.question); });
+    lines.push('', 'Test scenarios from approved plan:');
+    T.scenarios(sys, c).forEach(function (x) {
+      lines.push(x.id + ' [' + x.req + '] (' + (x.type || 'happy') + ') ' + (x.planTitle || x.title) + ' -> ' + (s.results[x.id] || 'not run'));
+      lines.push('  Question: ' + x.question);
+      if (x.given) lines.push('  Given: ' + x.given + ' | When: ' + x.when + ' | Then: ' + x.then);
+      (x.cases || []).forEach(function (tc) {
+        lines.push('    * ' + tc.testId + ' (' + tc.caseLabel + '): ' + tc.title + ' -> ' + T.caseStatus(x, tc, s.results[x.id]));
+      });
+    });
     lines.push('', c.rules);
     try {
       var blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' });
@@ -475,47 +1150,123 @@
     'test-retry-sim': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
     'test-start': function (ctx) { startRun(ctx); },
     'test-rerun': function (ctx) {
-      return ui().confirm({ title: 'Re-run all tests?', body: 'AIAE runs every scenario again on the same sample leads. The current results stay until the new run finishes.', confirmLabel: 'Re-run tests' }).then(function (ok) {
-        if (!ok) return;
-        startRun(ctx);
-        ctx.nav.setView('running');
-      });
+      startRun(ctx);
+      ctx.nav.setView('running');
     },
     'test-evidence-drawer': function (ctx, el) { evidenceDrawer(ctx, el.dataset.sc); },
     'test-create-evidence': function (ctx) { AIAE.jobs.start(ctx.sys.id, 'test.evidence'); ctx.nav.setView('evidence'); },
     'test-download': function (ctx) { downloadText(ctx); },
-    'test-issue-approve': function (ctx) {
-      var c = C(ctx), iss = c.issue || {};
-      return ui().confirm({ title: 'Approve the fix and re-test?', body: 'AIAE changes ' + iss.file + ', runs ' + iss.leads + ' targeted cases, then all ' + T.total(ctx.sys, c) + ' scenarios again.', impact: iss.safety, impactTitle: 'Safety checks that stay in place', confirmLabel: 'Approve fix and re-test', confirmIcon: 'check' }).then(function (ok) {
-        if (!ok) return;
-        commitSys(ctx, 'Approve fix', function (sys) {
-          var i = sys.test.issue;
-          i.status = 'fixing'; i.approvedAt = Date.now();
-          AIAE.model.audit(sys, i.approvedAt, { type: 'human', id: ctx.user.id, role: 'businessOwner' }, 'approved fix', null, i.id + ': fix approved; re-test started.');
+    'test-approve-testing': function (ctx) {
+      return ui().withApprovalLock(ctx, 'test-running', function () {
+        commitSys(ctx, 'Approve test results', function (sys) {
+          ctx.lifecycle.setMilestone(sys, 'test', 'scenariosRun', 1);
+          ctx.lifecycle.setMilestone(sys, 'test', 'scenariosPassed', 1);
+          if (!issueOpen(st(ctx))) {
+            ctx.lifecycle.setMilestone(sys, 'test', 'issuesResolved', 1);
+          }
+          var by = ctx.user ? ctx.user.id : 'priya';
+          if (!sys.test) sys.test = {};
+          sys.test.approvedAt = Date.now();
+          sys.test.approvedBy = by;
+          AIAE.model.audit(sys, sys.test.approvedAt, { type: 'human', id: by, role: 'businessOwner' }, 'approved test results', null, 'Testing complete for Version ' + T.versionLabel(sys) + '; generating evidence report.');
         });
-        AIAE.jobs.start(ctx.sys.id, 'test.fix');
+        ui().toast({
+          tone: 'success',
+          title: 'Testing approved',
+          text: 'Generating evidence report with requirement coverage and test case evidence...'
+        });
+        if (ctx.jobs && ctx.jobs.defined('test.evidence')) {
+          ctx.jobs.start(ctx.sys.id, 'test.evidence');
+        }
+        setTimeout(function () {
+          ctx.nav.setView('evidence');
+        }, 350);
+        return true;
       });
     },
-    'test-issue-different': function (ctx) {
-      ui().sheet.open({
-        title: 'Ask for a different fix', description: 'Say what should be different. AIAE proposes another fix; nothing changes until you approve it.', width: 480,
-        body: h`<div class="c-form-stack">${ui().textarea({ name: 'text', label: 'What should be different?', rows: 4, placeholder: 'For example: only accept Y and 1, not lower-case y' })}</div>`,
-        primary: { label: 'Send to AIAE', icon: 'send' }, secondary: 'Cancel',
-        onPrimary: function (data, d) {
-          var text = String(data.text || '').trim();
-          if (!text) { var ta = d.querySelector('textarea'); if (ta) { ta.setAttribute('aria-invalid', 'true'); ta.focus(); } return false; }
-          commitSys(ctx, 'Ask for a different fix', function (sys) {
-            var i = sys.test.issue;
-            i.requests = i.requests || [];
-            i.requests.push({ text: text, at: Date.now(), by: ctx.user.id });
-            i.fixVersion = (i.fixVersion || 1) + 1;
-            i.proposedAt = Date.now();
-            AIAE.model.audit(sys, Date.now(), { type: 'human', id: ctx.user.id }, 'asked for a different fix', null, i.id + ': ' + text);
-          });
-          ui().toast({ tone: 'ai', title: 'AIAE revised the fix', text: 'Check fix option ' + (st(ctx).issue.fixVersion) + ', then approve it.' });
-          return true;
+    'test-approve-evidence': function (ctx, el) {
+      return ui().withApprovalLock(ctx, 'uatRelease', function () {
+        var R = ui();
+        commitSys(ctx, 'Approve test release', function (sys) {
+          var by = ctx.user ? ctx.user.id : 'priya';
+          if (ctx.lifecycle.approveAsPersonas) {
+            ctx.lifecycle.approveAsPersonas(sys, 'uatRelease');
+          } else {
+            ctx.lifecycle.approve(sys, 'uatRelease', { by: by, role: 'businessOwner', comment: 'Approved evidence report.' });
+          }
+          var a = ctx.lifecycle.artifact(sys, 'art-evidence-report');
+          if (a) {
+            a.status = 'approved';
+            a.approvedBy = (sys.gates && sys.gates.uatRelease && sys.gates.uatRelease.approvedBy) || by;
+            a.approvedAt = Date.now();
+          }
+        });
+        R.toast({
+          tone: 'success',
+          title: 'Evidence report approved',
+          text: 'Test release approved. Preparing the user testing system...'
+        });
+        if (ctx.jobs && ctx.jobs.defined('uat.deploy')) {
+          ctx.jobs.start(ctx.sys.id, 'uat.deploy');
         }
+        if (typeof ctx.rerender === 'function') ctx.rerender();
+        return true;
       });
+    },
+    'gate-approve': function (ctx, el) {
+      var gk = (el && el.getAttribute && el.getAttribute('data-gate')) || 'uatRelease';
+      if (gk === 'uatRelease') {
+        return actions['test-approve-evidence'](ctx, el);
+      }
+      return ui().approveGate(ctx, gk);
+    },
+    'test-issue-approve': function (ctx) {
+      commitSys(ctx, 'Approve fix', function (sys) {
+        var i = sys.test.issue;
+        i.status = 'fixing'; i.approvedAt = Date.now();
+        AIAE.model.audit(sys, i.approvedAt, { type: 'human', id: ctx.user.id, role: 'businessOwner' }, 'approved fix', null, i.id + ': fix approved; re-test started.');
+      });
+      AIAE.jobs.start(ctx.sys.id, 'test.fix');
+      ui().toast({ tone: 'info', title: 'Fix approved', text: 'Applying patch and re-testing all scenarios...' });
+    },
+    'test-issue-different': function (ctx) {
+      if (ui().sheet && typeof ui().sheet.close === 'function') {
+        try { ui().sheet.close(); } catch (e) {}
+      }
+      var s = st(ctx), iss = (C(ctx).issue || {});
+      var fixOpt = (s.issue && s.issue.fixVersion) || 1;
+      var issId = s.issue ? s.issue.id : 'ISSUE-01';
+      var topic = issId + ' · ' + (iss.title || 'Failed scenario fix');
+      var placeholder = 'For example: only accept Y and 1, not lower-case y…';
+      var initialMsg = 'What should be different in the proposed fix for **' + issId + '** (' + (iss.title || 'Failed scenario') + ')?' +
+        '\n\nCurrently, Fix Option ' + fixOpt + ' proposes updating `' + (iss.file || 'opt_in_gate.py') + '` to treat legacy opt-in formats as valid consent.' +
+        '\n\nTell AIAE how you would like the fix logic, safety checks, or validation to differ (Option ' + (fixOpt + 1) + '). Nothing changes until you approve it.';
+      var chips = [
+        'Only accept Y and 1, reject lowercase y',
+        'Strict boolean 1 and 0 only',
+        'Log audit warning for legacy Y format',
+        'Preserve original opt-in timestamps'
+      ];
+
+      if (AIAE.shell && AIAE.shell.openAsk) {
+        AIAE.shell.openAsk(true, {
+          mode: 'request-changes',
+          stage: 'test',
+          title: 'Ask for a different fix',
+          topic: topic,
+          placeholder: placeholder,
+          initialMessage: initialMsg,
+          chips: chips
+        });
+      } else {
+        ui().requestChangesSheet(ctx, 'uatRelease', {
+          title: 'Ask for a different fix',
+          topic: topic,
+          placeholder: placeholder,
+          initialMessage: initialMsg,
+          chips: chips
+        });
+      }
     },
     'test-issue-accept': function (ctx) {
       ui().modal.open({
@@ -536,6 +1287,43 @@
           return true;
         }
       });
+    },
+    'test-request-changes': function (ctx) {
+      var s = st(ctx);
+      var curV = (s.evidence && s.evidence.version) || (ctx.sys.revision && ctx.sys.revision.working) || 1;
+      var isRunning = ctx.view === 'running';
+      var topic = isRunning ? ('Testing workspace · Version ' + curV) : ('Evidence report · Version ' + curV);
+      var title = isRunning ? 'Request changes on Test Results' : 'Request changes on Evidence Report';
+      var placeholder = isRunning ? 'Describe what needs to change in the test scenarios or results…' : 'Describe what needs to change in the evidence report or test results…';
+      var initialMsg = isRunning ?
+        'What changes would you like to request for the test scenarios or execution before generating the Evidence report? Describe any scenario, test case, safety rule, or threshold to adjust below.' :
+        'What changes or additional evidence would you like before approving the release to User Testing? Describe any scenario, test case, safety rule, or threshold to adjust below.';
+      var chips = [
+        'Request additional boundary case checks',
+        'Verify quiet hours contact window again',
+        'Re-check language preference fallback',
+        'Request another test run on fresh sample leads'
+      ];
+      if (AIAE.shell && AIAE.shell.openAsk) {
+        AIAE.shell.openAsk(true, {
+          mode: 'request-changes',
+          gate: 'uatRelease',
+          stage: 'test',
+          title: title,
+          topic: topic,
+          placeholder: placeholder,
+          initialMessage: initialMsg,
+          chips: chips
+        });
+      } else {
+        ui().requestChangesSheet(ctx, 'uatRelease', {
+          title: title,
+          topic: topic,
+          placeholder: placeholder,
+          initialMessage: initialMsg,
+          chips: chips
+        });
+      }
     }
   };
 
@@ -547,11 +1335,14 @@
     var last = T.lastRun(ctx.sys);
     if (p.key === 'test.run' && last) {
       ui().toast({ tone: last.failed.length ? 'warning' : 'success', text: 'Testing finished: ' + last.passed + ' of ' + last.total + ' passed' });
-      if (ctx.view === 'running') ctx.nav.setView('results');
+      if (ctx.view === 'running') setTimeout(function () { ctx.nav.setView('running'); }, 150);
     } else if (p.key === 'test.fix' && last) {
       ui().toast({ tone: 'success', text: 'Re-test finished: ' + last.passed + ' of ' + last.total + ' passed' });
     } else if (p.key === 'test.evidence') {
       ui().toast({ tone: 'success', text: 'Evidence report ready for approval.' });
+    } else if (p.key === 'uat.deploy') {
+      ui().toast({ tone: 'success', text: 'User testing system is ready.' });
+      window.location.href = ctx.nav.href('uat', { sys: ctx.sys.id, view: 'testing' });
     }
   });
 
@@ -559,22 +1350,14 @@
     stage: 'test', requiresSystem: true, layout: 'dashboard',
     views: {
       running: {
-        title: function () { return 'Testing in the sandbox'; },
-        subtitle: function (ctx) { var c = C(ctx); return 'Running ' + T.total(ctx.sys, c) + ' scenarios on ' + T.leads(ctx.sys, c) + ' ' + c.datasetLabel + '. No customer data is used and no emails are sent.'; },
-        status: function (ctx) { return running(ctx, 'test.run') ? 'current' : (T.lastRun(ctx.sys) ? 'done' : 'current'); },
-        render: renderRunning
-      },
-      results: {
-        title: function () { return 'Test results'; },
+        title: function () { return 'Testing'; },
         subtitle: function (ctx) {
-          var s = st(ctx), last = T.lastRun(ctx.sys);
-          if (!last) return 'Results appear here when testing finishes.';
-          if (issueOpen(s)) return last.passed + ' of ' + last.total + ' scenarios passed. One failed scenario needs your decision before the evidence report.';
-          return last.passed + ' of ' + last.total + ' scenarios passed on ' + last.leads + ' sample leads.';
+          var c = C(ctx);
+          var totalCases = T.totalCases(ctx.sys, c);
+          return T.total(ctx.sys, c) + ' requirement-linked scenarios · ' + totalCases + ' test cases with steps and expected results.';
         },
-        headerActions: function (ctx) { return !AIAE.preview && T.lastRun(ctx.sys) && !running(ctx, 'test.run') ? ui().button({ label: 'Re-run tests', variant: 'secondary', icon: 'refresh', action: 'test-rerun' }) : null; },
-        status: function (ctx) { return T.lastRun(ctx.sys) ? (issueOpen(st(ctx)) ? 'available' : 'done') : 'available'; },
-        render: renderResults
+        status: function (ctx) { return running(ctx, 'test.run') ? 'current' : (T.lastRun(ctx.sys) ? 'done' : 'current'); },
+        render: renderTestingWorkspace
       },
       evidence: {
         title: function (ctx) { return 'Evidence report · Version ' + ((ctx.sys.revision && ctx.sys.revision.working) || 1); },

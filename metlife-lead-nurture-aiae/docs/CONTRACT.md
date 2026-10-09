@@ -101,14 +101,14 @@ AIAE.stages / AIAE.PAGES / AIAE.routeTitle(pageKey, viewKey, sys)   // §4.1
 ### 4.1 Stage & route registry (core.js `AIAE.stages`) — single source for rail labels, sub-steps, H1, document.title, breadcrumb, tour
 | key | rail label | page | views (key: label) | gate |
 |---|---|---|---|---|
-| context | Context | context.html | analysis: Understanding · questions: Conversation · documents: Context package | context |
+| context | Context | context.html | conversation: Clarification questions · analysis: Understanding · package: Context package | context |
 | requirements | Requirements | requirements.html | review: Requirements | requirements |
 | data | Data | data.html | sources: Sources · mapping: Field mapping · flow: Lead flow · model: Data model | data |
-| design | Design | design.html | start: Start design · architecture: Architecture · prototype: Prototype & versions · review: Design review | design |
-| plan | Plan | plan.html | generate: Create plan · plan: Build plan · tests: Tests & approval | plan |
-| build | Build | build.html | sandbox: Sandbox · guardrails: Safety rules · build: Build · changes: Review changes | code |
-| test | Test | test.html | running: Testing · results: Results · issue: Issue · evidence: Evidence report | uatRelease |
-| uat | User testing | uat.html | release: Release · testing: User testing | uat |
+| design | Design | design.html | architecture: Architecture · prototype: Prototype & versions | design |
+| plan | Plan | plan.html | plan: Build plan · tests: Test scenarios | plan |
+| build | Coding | build.html | build: Coding · changes: Review & approve | code |
+| test | Test | test.html | running: Testing · evidence: Evidence report | uatRelease |
+| uat | User testing | uat.html | testing: User testing | uat |
 | golive | JP "Hand over" / IN "Go live" | go-live.html | readiness: Readiness | golive |
 | monitor | Monitor | operations.html | overview: Overview · health: System health · campaigns: Campaign performance | — |
 Non-stage pages (`AIAE.PAGES`): index (Sign in), systems (Lead nurturing systems), new-system (New lead nurturing system; steps start/setup/people/repository), system (overview: Overview · settings: Settings), workspace (Workspace settings), approvals (Approvals), change (scope · build-test · user-check · release), prototype (standalone prototype viewer `prototype.html?sys=&v=&screen=&lang=`; shell:false).
@@ -124,8 +124,8 @@ design.ready design.running design.done design.approved
 plan.ready plan.running plan.review plan.approved
 build.provisioning build.sandboxReady build.running build.review build.approved
 test.running test.issue test.fixed test.evidence test.approved
-uat.release uat.deploying uat.testing uat.ready uat.signedoff
-golive.readiness golive.confirm golive.done
+uat.deploying uat.testing uat.ready uat.signedoff
+golive.readiness golive.done
 change.scope change.building change.ready change.released
 ```
 Generic effects (model.js): `*.approved`/`uat.signedoff`/`golive.done` approve that gate with the correct persona & relative time; `*.running`/`*.analysing`/`*.provisioning`/`*.deploying`/`*.building` leave the stage's job `running` at step 1 (frozen if `freeze=1`); `golive.done` sets `revision.live = revision.working`, `sys.status='in-use'`; `change.scope` creates CHG-01 with working = live+1. Stage owners register `AIAE.onCheckpoint(id, fn)` for slice mutations (e.g. answers filled, mappings confirmed, results recorded). Hooks must be idempotent.
@@ -144,12 +144,15 @@ System = { id, workspaceId, market:'JP'|'IN', contentRef, templateId, status:'bu
   metrics:{…hero numbers §0.9}, createdAt, updatedAt,
   sessions:[{id, title, stage, view, startedAt, endedAt, messageCount, outcome, artifactIds:[]}],     // chat sessions (round 2)
   artifacts:[{id, kind, title, stage, version, status:'drafting'|'draft'|'approved'|'needs-input'|'stale', createdAt, approvedBy, href, builtFrom:[]}],  // things AIAE created (round 2)
-  context, requirements, data, design, plan, build, test, uat, golive, monitor, changes:[] }
+  context, requirements, data, design, plan, build,
+  test:{caseResults:{[testCaseId]:{status:'not-started'|'in-progress'|'passed'|'failed',actual,resolvedAt}}},
+  uat:{caseRecords:{[testCaseId]:{actual,comment,result:'pass'|'fail',tester,recordedAt}},drafts:{}},
+  golive:{documents:[{id,name,owner,file,reviewed,reviewedAt}],released}, monitor, changes:[] }
 Message = { id, at, role:'assistant'|'user'|'event', text, card?:{type, ref} }
 ```
 Gate keys & approver roles: `context` dataOwner · `requirements` businessOwner · `data` businessOwner+dataOwner · `design` designReviewers · `plan` designReviewers · `code` prReviewer (demo user allowed) · `uatRelease` businessOwner+uatTech · `uat` uatTech+uatBiz · `golive` deploymentOwner. Monitoring suggestions & change scope: businessOwner (+ Compliance persona when consent/outreach changes).
 Milestones (id:weight, gate always last 10 and computed from the gate):
-context requiredCovered:30 analysisDone:10 questionsResolved:30 documentsChecked:20 · requirements reviewed:60 questionsResolved:30 · data sourcesConfirmed:25 fieldsMapped:35 conflictsResolved:15 protectionChecked:15 · design architectureReady:20 prototypeReady:20 commentsResolved:20 coverage:30 · plan planCreated:30 testsCreated:30 needsResolved:30 · build sandboxReady:20 built:50 reviewChecklist:20 · test scenariosRun:50 scenariosPassed:30 issuesResolved:10 · uat appSetUp:20 scenariosAccepted:50 issuesClosed:20 · golive readiness:90.
+context requiredCovered:30 analysisDone:10 questionsResolved:30 documentsChecked:20 · requirements reviewed:60 questionsResolved:30 · data sourcesConfirmed:25 fieldsMapped:35 conflictsResolved:15 protectionChecked:15 · design architectureReady:20 prototypeReady:20 commentsResolved:20 coverage:30 · plan planCreated:45 testsCreated:45 · build sandboxReady:20 built:50 reviewChecklist:20 · test scenariosRun:50 scenariosPassed:30 issuesResolved:10 · uat appSetUp:20 scenariosAccepted:50 issuesClosed:20 · golive readiness:90.
 Stage weights for overall %: context 12, requirements 8, data 12, design 12, plan 8, build 16, test 12, uat 12, golive 8. Monitor shows health, not %.
 
 ### 4.4 Seed (A1 `systems.js`, `people.js`, `workspaces.js`, `markets.js`)
@@ -192,8 +195,10 @@ Index page (sign-in, workspace picker) has NO app shell.
 Chat (`AIAE.chat`): `thread(ctx,{stageKey, messages, emptyTitle})`, `composer({placeholder, action, attach})`, `analysisCard(…)`, `quickReplies(chips, action)`, `reply(ctx, stageKey, text)` (rule-based reply from assistant.js, never approves).
 Widgets (`AIAE.widgets`): `charts.sparkline/line/bars/funnel/ring`, `diagram` (pan/zoom/fit container, ports, bezier & orthogonal routing, min-text guard), `docViewer.open(docRef,{section,cite})`, `flowLanes.render(el,spec)`, `mapping.render(el,data,opts)`, `erd.render(el,entities,opts)`, `architecture.render(el,view,opts)`, `prototype.render(el,screens,opts)`, `diff.render(el,files,opts)`.
 
+Approval behavior: `gateBar` records the decision directly and may run `afterApprove`; it never opens a confirmation modal. `withApprovalLock(ctx,gateKey,action)` prevents duplicate in-flight decisions. Context Package, Data, Architecture, Prototype, Code changes, Evidence, User testing, and Go Live use the same direct behavior.
+
 ## 8. Required `data-tour` keys (render these exactly)
-index: sso-button, workspace-cards · systems: how-it-works, prepare-checklist, welcome-cards, system-card, continue-row, kpis · new-system: start-checklist, setup-questions, flow-preview, channel-chips, approvers, repo-card · system: next-step, story-timeline, inputs-cards, context-card, artifacts-cards, prototype-card, sessions-list, repo-settings · prototype: prototype-app, prototype-banner · approvals: approvals-list · workspace: members · context: clarification-form, analysis-timeline, context-package, still-need, what-i-found, question-card, context-panel, inputs-strip, ai-docs, doc-viewer, context-gate · requirements: req-card, open-questions, request-sheet, decision-bar · data: source-grid, discovery-panel, mapping-canvas, mapping-inspector, unmapped-tray, lead-flow, erd, protection · design: design-inputs, agent-cards, arch-tabs, arch-canvas, node-inspector, prototype-versions, prototype-chat, open-prototype, coverage-matrix, design-gate · plan: plan-inputs, agent-cards, capabilities, deliverables, timeline, needs-from-you, scenarios, decision-bar · build: safety-facts, provisioning, guardrails, platform-guardrails, task-timeline, change-cards, diff · test: scenario-progress, verdict, results-table, issue-decision, evidence-toc · uat: release-stepper, test-app, uat-scenarios, uat-issues, signoff-panel · go-live: readiness-ring, handover-package, golive-dialog · operations: monitoring-list, health-banner, funnel, pipeline-map, campaign-funnel, suggestions, rec-drawer · change: change-chat, change-design, change-uat-tech, change-uat-biz, what-changes, change-results, release-panel · shell: lifecycle-rail, region-indicator, approvals-bell, ask-aiae, explorer, demo-badge.
+index: sso-button, workspace-cards · systems: how-it-works, prepare-checklist, welcome-cards, system-card, continue-row, kpis · new-system: start-checklist, setup-questions, flow-preview, channel-chips, approvers, repo-card · system: next-step, story-timeline, inputs-cards, context-card, artifacts-cards, prototype-card, sessions-list, repo-settings · prototype: prototype-app, prototype-banner · approvals: approvals-list · workspace: members · context: clarification-form, analysis-timeline, context-package, still-need, what-i-found, question-card, context-panel, inputs-strip, ai-docs, doc-viewer, context-gate · requirements: req-card, open-questions, request-sheet, decision-bar · data: source-grid, discovery-panel, mapping-canvas, mapping-inspector, unmapped-tray, lead-flow, erd, protection · design: design-inputs, agent-cards, arch-tabs, arch-canvas, node-inspector, prototype-versions, prototype-chat, open-prototype, coverage-matrix, design-gate · plan: agent-cards, requirement-plan, scenarios, decision-bar · build: safety-facts, provisioning, guardrails, platform-guardrails, task-timeline, change-cards, diff · test: scenario-progress, verdict, results-table, issue-decision, evidence-toc · uat: release-stepper, test-app, uat-scenarios, uat-issues, signoff-panel · go-live: handover-package, golive-decision, golive-activation · operations: monitoring-list, monitoring-handover, monitoring-connections, live-environment, live-setup, health-banner, funnel, pipeline-map, campaign-funnel, suggestions, rec-drawer · change: change-chat, change-design, change-uat-tech, change-uat-biz, what-changes, change-results, release-panel · shell: lifecycle-rail, region-indicator, approvals-bell, ask-aiae, explorer, demo-badge.
 
 ## 9. Visual rules (A2 defines, everyone follows)
 CSS `@layer tokens, base, components, diagram, shell, pages, utilities;` declared first in tokens.css; each file wraps in its layer. Class prefixes: `c-` components (A2), `d-` diagram/widgets, `s-` shell (A3), `p-<page>-` pages. Use tokens only (`var(--…)` from design_visual_system.md §1). **No `!important`. No inline `style=""` except CSS custom properties (`style="--pct:42%"`). No emoji or glyph icons (✓ ⚠ ⟳ ○ 📎 …) — use `ui.icon`.** Min text 12px. Colour rule: AI proposes = violet (`--ai-*`), people decide = blue (`--primary`), approved = green (`--success-*`). Focus-visible ring everywhere. Respect `prefers-reduced-motion`.

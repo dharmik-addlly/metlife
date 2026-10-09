@@ -355,20 +355,51 @@
       cites: [rcite('doc-inl-brd', 'Lead nurturing BRD · Purpose'), rcite('doc-inl-workshop', 'Discovery workshop notes')]
     },
     items: HERO_REQ,
-    nonFunctional: clone(base('requirements').nonFunctional || []).filter(function (r) { return r.id === 'NFR-01' || r.id === 'NFR-02'; }),
+    nonFunctional: clone(base('requirements').nonFunctional || []),
     questions: clone(base('requirements').questions || []).map(function (q) {
       q.cites = (q.cites || []).map(currentRequirementSource);
       if (q.id === 'RQ-2') q.cites = [rcite('doc-inl-fields', 'Lead intake fields · preferred_language')];
       return q;
     }),
     measures: [
-      { id: 'SM-01', title: 'Time to first sales contact', text: 'Measure elapsed time from lead capture to first sales contact. Agree the baseline and improvement target with the Business Owner.' },
-      { id: 'SM-02', title: 'Call-back service target', text: 'Proposed target and baseline; confirm with the call-centre owner in discovery.' },
-      { id: 'SM-03', title: 'Zero consent breaches', text: 'No message without consent for the channel, none to DND numbers.' }
+      {
+        id: 'SM-01', title: 'Time to first sales contact',
+        text: 'Measure the time from lead capture to the first recorded sales contact for leads handed to the Salesforce sales queue.',
+        target: 'Improve on the approved baseline; the Business Owner confirms the numeric target before the pilot starts.',
+        calculation: 'First sales contact time minus lead capture time, reported as the median and the percentage achieved within the approved target.'
+      },
+      {
+        id: 'SM-02', title: 'Call-back service performance',
+        text: 'Measure queue acknowledgement and completed call-back separately for every eligible web-to-call request.',
+        target: 'Meet the service target approved by the Call-centre Owner before the pilot starts.',
+        calculation: 'Report the percentage acknowledged and completed within the approved target, plus the number that missed it.'
+      },
+      {
+        id: 'SM-03', title: 'Consent breaches',
+        text: 'Measure confirmed outbound messages sent without valid consent for the channel or sent to a DND number.',
+        target: '0 confirmed consent breaches.',
+        calculation: 'Count confirmed invalid sends. Report messages stopped by the consent or DND check separately as prevented sends.'
+      }
     ],
     assumptions: [
-      { id: 'AS-01', title: 'Contact window is proposed', text: '09:00-21:00 IST, WhatsApp until 20:00 IST, until Compliance confirms.' },
-      { id: 'AS-02', title: 'Later workflow scope', text: 'Senior customer and dormant revival need a separate scope decision; template approval alone does not add them.' }
+      {
+        id: 'AS-01', title: 'The contact window is 09:00-21:00 IST',
+        text: 'WhatsApp stops at 20:00 IST while Email and SMS stop at 21:00 IST. AIAE uses these proposed times until Compliance confirms or changes them.',
+        impact: 'Message schedules and contact-window tests cannot be finalized until the times are confirmed.',
+        confirmedBy: 'Compliance'
+      },
+      {
+        id: 'AS-02', title: 'Senior and dormant workflows are outside Version 1',
+        text: 'Version 1 includes the five approved pilot workflows. Senior customer and dormant revival need a later scope decision.',
+        impact: 'Approved templates alone do not add these workflows; adding them requires a new system version and approval.',
+        confirmedBy: 'Business Owner'
+      },
+      {
+        id: 'AS-03', title: 'Pilot baselines and service targets will be approved',
+        text: 'The Business Owner and Call-centre Owner will approve the starting baselines and numeric targets before the pilot begins.',
+        impact: 'The pilot can collect results, but it cannot make a pass or fail decision without approved comparison values.',
+        confirmedBy: 'Business Owner and Call-centre Owner'
+      }
     ]
   });
 
@@ -513,13 +544,13 @@
 
   /* ================================================================ plan */
   function sc(id, req, type, title, given, when, then, data) { return { id: id, req: req, type: type, title: title, given: given, when: when, then: then, data: data || '' }; }
-  function task(id, phase, title, owner, reqs, scenarios, estimate, deps, detail) { return { id: id, phase: phase, title: title, owner: owner, reqs: reqs, scenarios: scenarios, estimate: estimate, deps: deps || [], detail: detail }; }
+  function task(id, phase, title, owner, reqs, scenarios, estimate, deps, detail, description) { return { id: id, phase: phase, title: title, owner: owner, reqs: reqs, scenarios: scenarios, estimate: estimate, deps: deps || [], detail: detail, description: description || 'Complete this task for the approved system.' }; }
   var PLAN = base('plan');
   var planTasks = clone(PLAN.tasks || []);
   planTasks.splice(9, 0,
-    task('T-15', 3, 'Call-back scheduler for web-to-call and branch requests', { type: 'agent', id: 'coding' }, ['REQ-07', 'REQ-08'], ['SC-19', 'SC-20', 'SC-21', 'SC-22', 'SC-23', 'SC-24'], '4 h', ['T-07'], 'Call-centre queue at once; next-morning SMS slot outside the window.'),
-    task('T-16', 3, 'Quote reminder for active buyers', { type: 'agent', id: 'coding' }, ['REQ-09'], ['SC-25', 'SC-26', 'SC-27'], '2 h', ['T-07'], 'One reminder after 1 day; counts toward the 3 follow-ups.'),
-    task('T-17', 3, 'Decision log with workflow and version', { type: 'agent', id: 'coding' }, ['REQ-10'], ['SC-28', 'SC-29', 'SC-30'], '2 h', ['T-05'], 'Every send, hold, block and handoff names its rule, workflow and version.'));
+    task('T-15', 3, 'Call-back scheduler for web-to-call and branch requests', { type: 'agent', id: 'coding' }, ['REQ-07', 'REQ-08'], ['SC-19', 'SC-20', 'SC-21', 'SC-22', 'SC-23', 'SC-24'], '4 h', ['T-07'], 'Add leads to the call-centre queue immediately and schedule the SMS for the next contact window when needed.', 'Handle call-back requests from web-to-call and branch journeys.'),
+    task('T-16', 3, 'Quote reminder for active buyers', { type: 'agent', id: 'coding' }, ['REQ-09'], ['SC-25', 'SC-26', 'SC-27'], '2 h', ['T-07'], 'Send one reminder after one day and count it within the three approved follow-ups.', 'Remind active buyers to complete their quote.'),
+    task('T-17', 3, 'Decision log with workflow and version', { type: 'agent', id: 'coding' }, ['REQ-10'], ['SC-28', 'SC-29', 'SC-30'], '2 h', ['T-05'], 'Record the workflow and version for every send, hold, block and handoff.', 'Keep a clear audit record of every automated decision.'));
   AIAE.defineContent(REF, 'plan', {
     requirements: REQ_TITLES,
     inputs: [
@@ -534,11 +565,6 @@
       { id: 'cap-log', flow: 'handoff', icon: 'history', title: 'Decision log', body: 'Every decision is recorded with its rule, workflow and version.', reqs: ['REQ-10'], phase: 3, scenarios: ['SC-28', 'SC-29', 'SC-30'] }
     ]),
     tasks: planTasks,
-    needs: [
-      { id: 'need-window', text: 'Confirm the contact window with Compliance', detail: '09:00-21:00 IST, WhatsApp until 20:00 IST (proposed). Sanjay Kulkarni confirms before testing.', owner: 'p-sanjay', req: 'REQ-04' },
-      { id: 'need-templates', text: 'Approve the Hindi SMS templates', detail: 'Until then Hindi SMS shows placeholder wording marked "Not approved".', owner: 'p-kavya', req: 'REQ-06' },
-      { id: 'need-callcentre', text: 'Call-centre queue and hours', detail: 'Where call-back and branch requests go in the sandbox.', owner: 'p-ananya', req: 'REQ-07' }
-    ],
     estimateDays: 8,
     scenarios: (PLAN.scenarios || []).concat([
       sc('SC-19', 'REQ-07', 'happy', 'Daytime call-back reaches the call centre at once', 'a lead presses "Call me back" at 11:00 IST', 'the request is captured', 'a call-centre task exists against the proposed response target', 'callback 11:00 IST'),
@@ -555,7 +581,7 @@
       sc('SC-30', 'REQ-10', 'happy', 'Every handoff names its route', 'a lead is handed off', 'the decision is logged', 'the log shows sales or call-centre route and score', 'handoff')
     ]),
     jobSteps: {
-      planning: ['Reading 10 approved requirements', 'Mapping consent per channel to tasks', 'Ordering work by the lead flow and workflows', 'Estimating 17 tasks across 5 phases', 'Listing what the plan needs from you'],
+      planning: ['Reading 10 approved requirements', 'Mapping consent per channel to tasks', 'Ordering work by the lead flow and workflows', 'Estimating 17 tasks across 5 phases', 'Linking every task to its requirement'],
       testdesign: ['Reading the approved prototype (v3)', 'Drafting the 22:40 IST call-back scenario', 'Adding DND and per-channel consent cases', 'Linking 30 scenarios to 10 requirements']
     }
   });

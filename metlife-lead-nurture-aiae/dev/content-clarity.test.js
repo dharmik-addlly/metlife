@@ -55,14 +55,14 @@ test('India requirements have distinct rules, current sources and explicit safe 
   const [result] = browser(`(() => {
     const A = AIAE, ctx = A.ctx(), c = A.content(ctx.sys,'requirements');
     return {rules:c.items.map(r=>({id:r.id,title:r.title,statement:r.statement,acceptance:r.acceptance})),
-      supporting:c.nonFunctional.map(r=>r.id),
+      supporting:c.nonFunctional.map(r=>({id:r.id,verification:r.verification,status:r.status})),
       questionSources:c.questions.flatMap(q=>q.cites.map(s=>s.docId)),
       marketBadges:document.querySelector('.p-requirements-req__meta').textContent,
       heading:document.querySelector('h1').textContent};
   })()`, ['requirements.html?sys=in-lead-nurturing&view=review&at=requirements.review&u=1'], 9421);
   assert.equal(new Set(result.rules.map(r=>r.id)).size, result.rules.length);
-  assert.equal(result.supporting.includes('NFR-03'), false);
-  assert.equal(result.supporting.includes('NFR-04'), false);
+  assert.deepEqual(result.supporting.map(r=>r.id), ['NFR-01', 'NFR-02', 'NFR-03', 'NFR-04']);
+  assert.ok(result.supporting.every(r=>r.verification && r.status));
   assert.ok(result.questionSources.every(id=>id.startsWith('doc-inl-')));
   const branch = result.rules.find(r=>r.id==='REQ-08');
   assert.match(branch.acceptance, /consent/i);

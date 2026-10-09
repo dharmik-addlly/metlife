@@ -1,7 +1,8 @@
 /* AIAE Lead Nurturing — page styles for approvals. Owner: package B1. */
 @layer pages {
-  body[data-page="approvals"] .p-approvals-note { margin-bottom: var(--sp-4); }
-  body[data-page="approvals"] .p-approvals-body { display: flex; flex-direction: column; gap: var(--sp-6); margin-top: var(--sp-5); }
+  body[data-page="approvals"] .p-approvals-body { display: flex; flex-direction: column; gap: var(--sp-5); margin-top: var(--sp-4); }
+  body[data-page="approvals"] .p-approvals-empty { align-items: flex-start; min-height: 0; padding: var(--sp-8) 0; text-align: left; }
+  body[data-page="approvals"] .p-approvals-empty .c-empty__actions { justify-content: flex-start; }
   body[data-page="approvals"] .p-approvals-group__head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
   body[data-page="approvals"] .p-approvals-group__tile { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); background: var(--blue-50); color: var(--blue-800); font-size: var(--fs-12); font-weight: var(--fw-semibold); }
   body[data-page="approvals"] .p-approvals-group__tile[data-market="IN"] { background: #FDEEE6; color: #8F3A12; }
@@ -9,7 +10,7 @@
   body[data-page="approvals"] .p-approvals-group__n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-full); background: var(--n-100); font-size: var(--fs-12); font-weight: var(--fw-semibold); display: inline-grid; place-items: center; }
   body[data-page="approvals"] .p-approvals-group__cur { margin-left: auto; font-size: var(--fs-12); color: var(--text-2); }
   body[data-page="approvals"] .p-approvals-group__switch { margin-left: auto; }
-  body[data-page="approvals"] .p-approvals-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); box-shadow: var(--sh-xs); overflow: hidden; }
+  body[data-page="approvals"] .p-approvals-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); overflow: hidden; }
   body[data-page="approvals"] .p-approvals-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 240px) auto; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); }
   body[data-page="approvals"] .p-approvals-row + .p-approvals-row { border-top: 1px solid var(--border); }
   body[data-page="approvals"] .p-approvals-row__icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--blue-50); color: var(--primary); }

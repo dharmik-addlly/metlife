@@ -559,6 +559,8 @@
     sys.build.runs = [{ id: '#1', version: sys.revision.working, startedAt: startedAt, finishedAt: t, filesChanged: files.length, branch: sys.repo && sys.repo.workBranch, status: 'done' }];
     sys.build.files = files;
     L().setMilestone(sys, 'build', 'built', 1);
+    L().setMilestone(sys, 'build', 'sandboxReady', 1);
+    L().setMilestone(sys, 'build', 'reviewChecklist', 1);
     L().upsertArtifact(sys, {
       id: 'art-code-changes', kind: 'code-changes', title: 'Code changes · Build #1', stage: 'build', version: 1, status: 'draft',
       href: AIAE.nav ? AIAE.nav.href('build', { sys: sys.id, view: 'changes' }) : null, builtFrom: ['art-build-plan', 'art-test-scenarios'], at: t
@@ -620,11 +622,8 @@
   AIAE.defineStageView('build', function (sys) {
     if (!sys || !sys.build) return null;
     var g = sys.gates.code.status;
-    if (sys.build.runs && sys.build.runs.length) return 'changes';
     if (g === 'approved') return 'changes';
-    var j = sys.jobs && sys.jobs['build.run'];
-    if (j && (j.status === 'running' || j.status === 'failed')) return 'build';
-    if (sys.build.sandbox && sys.build.sandbox.status === 'ready') return 'build';
-    return 'sandbox';
+    if (!sys.build.runs || !sys.build.runs.length) return 'build';
+    return 'changes';
   });
 })();

@@ -120,10 +120,10 @@
     },
     {
       id: 'T15', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
-      highlight: 'question-card', title: 'Clarify the remaining details',
-      narration: 'After reviewing Understanding, Priya resolves remaining questions and document conflicts. Earlier answers carry forward. Conversation keeps the discussion and previous messages together across stages.',
-      notes: [],
-      feedback: ['R3 Keep the conversation, in India content']
+      highlight: 'clarification-review', title: 'Review the clarification answers',
+      narration: 'Every original question and option stays visible after submission. Priya can see each selected answer, edit it, or continue to Understanding. The shared Conversation drawer keeps discussion and history separate.',
+      notes: ['Selected options are clearly marked with a check.', 'Editing keeps every saved choice until Priya saves a change.'],
+      feedback: ['Keep clarification answers reviewable', 'Use one shared conversation path']
     },
     {
       id: 'T16', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
@@ -180,7 +180,7 @@
     {
       id: 'T23', chapter: 'System home & approvals', track: FULL, oldScreens: [], page: 'approvals', params: { ws: IN, at: 'context.documents' },
       highlight: 'approvals-list', title: 'Approvals in one place',
-      narration: 'Everything waiting for a decision in the India workspace, with the approver, what changed and a link to review it.',
+      narration: 'Use the three queues to open a decision, follow requests sent to others and see completed approvals.',
       notes: [],
       feedback: ['R3 Keep people and approvals']
     },
@@ -260,7 +260,7 @@
     },
     {
       id: 'T34', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('flow', 'data.mapping'),
-      highlight: 'lead-flow', title: 'Lead flow',
+      highlight: 'lead-flow', title: 'Data flow',
       narration: 'How a lead\'s data moves from capture to handoff, workflow by workflow.',
       notes: [],
       feedback: ['P4 Show the lead flow']
@@ -275,14 +275,14 @@
 
     /* ---------------------------------------------------------------- 8. Design & prototype */
     {
-      id: 'T36', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', params: hero('start', 'design.ready'),
+      id: 'T36', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', params: hero('architecture', 'design.ready'),
       highlight: 'design-inputs', title: 'What the design is built from',
       narration: 'Approved requirements, the data design and the India channel rules feed the design agents.',
       notes: [],
       feedback: ['R2 Context first, then artifacts']
     },
     {
-      id: 'T37', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', params: hero('start', 'design.running'),
+      id: 'T37', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', params: hero('architecture', 'design.running'),
       highlight: 'agent-cards', title: 'AIAE designs the system',
       narration: 'The architecture agent and the prototype agent work in parallel; progress is shown step by step.',
       notes: [],
@@ -333,55 +333,34 @@
 
     /* ---------------------------------------------------------------- 9. Plan */
     {
-      id: 'T44', chapter: 'Plan', track: FULL, oldScreens: [15], page: 'plan', params: hero('generate', 'plan.running'),
+      id: 'T44', chapter: 'Plan', track: FULL, oldScreens: [15], page: 'plan', params: hero('plan', 'plan.running'),
       highlight: 'agent-cards', title: 'AIAE plans the build',
-      narration: 'The plan is built from the approved requirements, data design, architecture and prototype.',
+      narration: 'The Build plan and Test scenarios are created in parallel from the approved requirements, data design, architecture and prototype.',
       notes: [],
       feedback: ['P15 Show agents working']
     },
     {
       id: 'T45', chapter: 'Plan', track: FULL, oldScreens: [15, 16], page: 'plan', params: hero('plan', 'plan.review'),
-      highlight: 'capabilities', title: 'What will be built',
-      narration: 'Capabilities in business words, including call-backs and branch visits, quote reminders and the decision log, each linked to its requirements and scenarios.',
+      highlight: 'requirement-plan', title: 'Build plan by requirement',
+      narration: 'Each approved requirement has one tile. Open it to see only its tasks, dependencies, owner and estimate.',
       notes: [],
       feedback: ['P18 Build plan in business words']
     },
     {
-      id: 'T46', chapter: 'Plan', track: FULL, oldScreens: [16], page: 'plan', params: hero('plan', 'plan.review'),
-      highlight: 'needs-from-you', title: 'What the plan needs from you',
-      narration: 'Three things: Compliance confirms the contact window, Kavya approves the Hindi SMS templates, Ananya names the call-centre queue.',
-      notes: [],
-      feedback: ['P19 Clear asks']
-    },
-    {
       id: 'T47', chapter: 'Plan', track: FULL, oldScreens: [17], page: 'plan', params: hero('tests', 'plan.review'),
       highlight: 'scenarios', title: 'Test scenarios',
-      narration: 'Each requirement has three scenarios written as a situation and an expected result, for example a call-back at 22:40 IST gets the 09:30 slot by SMS.',
+      narration: 'Each requirement has multiple test scenarios. Every scenario includes Positive, Negative, Boundary and Edge cases with steps to follow and an expected result.',
       notes: [],
       feedback: ['P20 Tests before code']
     },
 
     /* ---------------------------------------------------------------- 10. Build */
     {
-      id: 'T48', chapter: 'Build', track: FULL, oldScreens: [18], page: 'build', params: hero('sandbox', 'build.provisioning'),
-      highlight: 'provisioning', title: 'A safe test sandbox',
-      narration: 'An isolated sandbox in the India instance with sample Indian leads only. Email, SMS and WhatsApp are simulated.',
+      id: 'T48', chapter: 'Build', track: FULL, oldScreens: [18, 19, 20], page: 'build', params: hero('build', 'build.running'),
+      highlight: 'task-timeline', title: 'Coding agent',
+      narration: 'The coding agent implements the approved plan, capability by capability, following the lead flow.',
       notes: [],
       feedback: ['P21 Safe sandbox']
-    },
-    {
-      id: 'T49', chapter: 'Build', track: FULL, oldScreens: [19], page: 'build', params: hero('guardrails', 'build.sandboxReady'),
-      highlight: 'platform-guardrails', title: 'Safety rules',
-      narration: 'The 19 blueprint platform guardrails govern agent actions and approvals. Separate application rules cover consent, DND, contact windows and follow-ups. Rule values require local confirmation; consent cannot be waived.',
-      notes: [],
-      feedback: ['P22 Guardrails visible']
-    },
-    {
-      id: 'T50', chapter: 'Build', track: FULL, oldScreens: [19, 20], page: 'build', params: hero('build', 'build.running'),
-      highlight: 'task-timeline', title: 'AIAE builds',
-      narration: 'Tasks run in lead-flow order with approved controls already applied in the sandbox. Consent cannot be waived.',
-      notes: [],
-      feedback: ['P15 Show agents working']
     },
     {
       id: 'T51', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', params: hero('changes', 'build.review'),
@@ -400,25 +379,11 @@
 
     /* ---------------------------------------------------------------- 11. Test */
     {
-      id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22], page: 'test', params: hero('running', 'test.running'),
+      id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22, 23, 24], page: 'test', params: hero('running', 'test.running'),
       highlight: 'scenario-progress', title: 'Scenarios run on sample leads',
       narration: 'Every scenario runs on the sample India leads, grouped by requirement.',
       notes: [],
       feedback: ['P24 Test results visible']
-    },
-    {
-      id: 'T54', chapter: 'Test', track: FULL, oldScreens: [23, 24], page: 'test', params: hero('results', 'test.issue'),
-      highlight: 'issue-decision', title: 'Review the failed scenario',
-      narration: 'The Results screen explains what failed, why, the proposed fix, the checks that remain in place and the re-test. Priya decides here; no separate Issue screen is needed.',
-      notes: [],
-      feedback: ['P25 Honest results']
-    },
-    {
-      id: 'T55', chapter: 'Test', track: FULL, oldScreens: [24], page: 'test', params: hero('issue', 'test.issue'),
-      highlight: 'issue-decision', title: 'Decide on the fix',
-      narration: 'AIAE explains what happened, why and the one-function fix. Opt-out and DND still block every message.',
-      notes: [],
-      feedback: ['P26 Issues in plain words']
     },
     {
       id: 'T56', chapter: 'Test', track: FULL, oldScreens: [25], page: 'test', params: hero('evidence', 'test.evidence'),
@@ -430,48 +395,64 @@
 
     /* ---------------------------------------------------------------- 12. User testing */
     {
-      id: 'T57', chapter: 'User testing', track: FULL, oldScreens: [26], page: 'uat', params: hero('release', 'uat.release'),
-      highlight: 'release-stepper', title: 'Release to user testing',
-      narration: 'The tested version goes to a user-testing app on sample data.',
-      notes: [],
-      feedback: ['P28 User testing']
-    },
-    {
-      id: 'T58', chapter: 'User testing', track: FULL, oldScreens: [27], page: 'uat', params: hero('testing', 'uat.testing'),
+      id: 'T58', chapter: 'User testing', track: FULL, oldScreens: [26, 27], page: 'uat', params: hero('testing', 'uat.testing'),
       highlight: 'test-app', title: 'Testers try it',
-      narration: 'Kavya Reddy and Rohan Gupta run the user-testing scenarios: workflows in English and Hindi, call-backs measured against a proposed target, subject to owner confirmation, opt-out per channel.',
+      narration: 'Open the live user-testing URL, follow each case, compare the actual and expected result, add a comment, and record Pass or Fail.',
       notes: [],
       feedback: ['P28 User testing']
     },
-    {
-      id: 'T59', chapter: 'User testing', track: FULL, oldScreens: [27], page: 'uat', params: hero('testing', 'uat.ready'),
-      highlight: 'signoff-panel', title: 'Sign-off',
-      narration: 'Both testers sign off. Use the demo control to sign off as them.',
-      notes: [],
-      feedback: ['P5 Named approvers'],
-      actions: [{ label: 'Sign off as the testers', run: 'approve-as', data: { gate: 'uat' }, done: 'User testing signed off.' }]
-    },
-
     /* ---------------------------------------------------------------- 13. Go live (pilot) */
     {
-      id: 'T60', chapter: 'Go live (pilot)', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.readiness'),
-      highlight: 'readiness-ring', title: 'Pilot readiness',
-      narration: 'Everything needed for the India pilot decision in one place.',
-      notes: [],
-      feedback: ['P29 Release readiness']
+      id: 'T59', chapter: 'Go live (pilot)', track: FULL, oldScreens: [], page: 'approvals', params: { ws: IN, at: 'golive.confirm', u: '1' },
+      highlight: 'approvals-list', title: 'Deployment approval inbox',
+      narration: 'Vikram Singh sees one clear decision assigned to him: approve the Version 1 production handover. The row shows the system, role, version and what the approval unlocks.',
+      notes: ['Approvals can be opened here or completed on the artifact they govern.'],
+      feedback: ['P5 Named approvers']
     },
     {
-      id: 'T61', chapter: 'Go live (pilot)', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm'),
-      highlight: 'golive-dialog', title: 'Go live (pilot)',
-      narration: 'Vikram Singh, the Deployment Owner, approves Version 1 for the pilot.',
+      id: 'T60', chapter: 'Go live (pilot)', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm'),
+      highlight: 'golive-decision', title: 'Deployment Owner approves the handover',
+      narration: 'All six release documents are present and reviewed. Vikram can request a change or approve once; approval records Version 1 and activates monitoring for this system.',
       notes: [],
-      feedback: ['P5 Named approvers'],
+      feedback: ['P29 Release readiness', 'P5 Named approvers'],
       actions: [{ label: 'Approve as Vikram Singh (Deployment Owner)', run: 'approve-as', data: { gate: 'golive' }, done: 'Version 1 approved for the pilot.' }]
+    },
+    {
+      id: 'T61', chapter: 'Go live (pilot)', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm', { sim: 'activation' }),
+      highlight: 'golive-activation', title: 'Monitoring activates',
+      narration: 'A compact transition prepares the monitoring workspace. When it finishes, Connections opens for the same system. Handover approval alone does not connect a live environment.',
+      notes: [],
+      feedback: ['P29 Release readiness']
     },
 
     /* ---------------------------------------------------------------- 14. Monitoring */
     {
-      id: 'T78', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done'),
+      id: 'T80', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { handover: '1' }),
+      highlight: 'monitoring-handover', title: 'Handover complete',
+      narration: 'After engineering deploys the approved version, Connections shows the selected system and handover record. Choose Connect live environment here. The Deployment Owner supplies environment details and Operations connects the monitoring resources.',
+      notes: [],
+      feedback: ['P30 Monitoring in business words']
+    },
+    {
+      id: 'T81', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { setup: 'environment' }),
+      highlight: 'live-setup', title: 'Identify the deployed environment',
+      narration: 'Confirm the system in the top bar. Enter its HTTPS application URL, Production or User testing, Azure resource group and approved monitoring identity. India stays fixed. A cloud administrator grants read-only access; credentials stay in the approved vault.',
+      notes: ['Save and continue keeps the setup with this system. All names and addresses in this tour are examples.'], feedback: []
+    },
+    {
+      id: 'T82', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { setup: 'sources' }),
+      highlight: 'live-setup', title: 'Select the evidence sources',
+      narration: 'The Data Owner supplies approved database views. Operations supplies logs and Application Insights. Campaign and sales owners supply delivery and handoff connections. Add LangSmith when the system uses AI and choose the alert destination. Each field explains the required resource reference.',
+      notes: ['The application must already send logs, metrics and traces to these resources. Resource selection alone does not instrument the application.'], feedback: []
+    },
+    {
+      id: 'T83', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { setup: 'check' }),
+      highlight: 'live-setup', title: 'Verify access and the first evidence',
+      narration: 'Review the system and environment, then check network access, read-only permissions, recent source events and the alert destination. In the delivered service, these checks must pass before live analysis starts. This demo checks the setup fields only and keeps live checks pending.',
+      notes: ['After real checks succeed, System health shows the first analysis and any suggestions. A failed check should identify its source and owner before retry.'], feedback: []
+    },
+    {
+      id: 'T78', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { handover: '1' }),
       highlight: 'monitoring-connections', title: 'Connect monitoring evidence',
       narration: 'AIAE uses read-only database records, logs, metrics, traces, delivery events, sales outcomes and its own run evidence. This page shows the approved data and what analysis stops when a source is missing.',
       notes: [],
@@ -499,9 +480,9 @@
       feedback: ['P30 Monitoring in business words']
     },
     {
-      id: 'T65', chapter: 'Monitoring', track: FULL, oldScreens: [28, 29, 30], page: 'operations', params: hero('overview', 'golive.done', { rec: 'REC-01' }),
+      id: 'T65', chapter: 'Monitoring', track: FULL, oldScreens: [28, 29, 30], page: 'operations', params: hero('health', 'golive.done', { rec: 'REC-01' }),
       highlight: 'rec-drawer', title: 'AIAE suggests an improvement',
-      narration: 'AIAE suggests a change with its evidence. Priya decides; nothing changes without approval.',
+      narration: 'System health shows a suggestion with its evidence. Priya reviews it here; nothing changes without approval.',
       notes: [],
       feedback: ['P31 Suggestions, people decide']
     },
@@ -582,9 +563,9 @@
     'T12', 'T13', 'T15', 'T20', 'T21', 'T22',
     'T25', 'T28', 'T31', 'T32', 'T34', 'T35',
     'T36', 'T39', 'T40', 'T42', 'T43',
-    'T45', 'T47', 'T48', 'T50', 'T51',
-    'T53', 'T54', 'T56', 'T57', 'T58', 'T60',
-    'T78', 'T62', 'T63', 'T64', 'T65', 'T66', 'T68'
+    'T45', 'T47', 'T48', 'T51',
+    'T53', 'T56', 'T58', 'T59', 'T60', 'T61',
+    'T80', 'T81', 'T82', 'T83', 'T78', 'T62', 'T63', 'T64', 'T65', 'T66', 'T68'
   ];
   AIAE.defineTourSteps(allSteps.filter(function (step) {
     return included.indexOf(step.id) !== -1;

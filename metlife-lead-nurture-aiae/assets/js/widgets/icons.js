@@ -176,7 +176,9 @@
     'clock': '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     'moon': '<path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z"/>',
     'calendar': CAL,
-    'plan': CAL + '<path d="M7.5 14h4M7.5 17.5h7"/>'
+    'plan': CAL + '<path d="M7.5 14h4M7.5 17.5h7"/>',
+    /* cloud & vendors */
+    'azure': '<path d="m13.2 2.5-9.7 16.8a.7.7 0 0 0 .6 1h5.8a.7.7 0 0 0 .6-.4l3.1-5.7 4.1 8.8a.7.7 0 0 0 .6.4h4.9a.7.7 0 0 0 .6-1.1L14.4 2.8a.7.7 0 0 0-1.2-.3Z"/>'
   };
 
   var ALIASES = { close: 'x', more: 'more-horizontal', pulse: 'activity', 'help-circle': 'help', fullscreen: 'maximize', spinner: 'loader', agent: 'bot' };

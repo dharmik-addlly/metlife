@@ -139,19 +139,19 @@
     { key: 'requirements', label: 'Requirements', page: 'requirements', gate: 'requirements', group: 'Discover',
       views: [{ key: 'review', label: 'Review & approve' }] },
     { key: 'data', label: 'Data', page: 'data', gate: 'data', group: 'Discover',
-      views: [{ key: 'sources', label: 'Sources' }, { key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Lead flow' }, { key: 'model', label: 'Data model' }] },
+      views: [{ key: 'sources', label: 'Sources' }, { key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Data flow' }, { key: 'model', label: 'ER Diagram' }] },
     { key: 'design', label: 'Design', page: 'design', gate: 'design', group: 'Design & plan',
-      views: [{ key: 'start', label: 'Start design' }, { key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & versions' }] },
+      views: [{ key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & versions' }] },
     { key: 'plan', label: 'Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
-      views: [{ key: 'generate', label: 'Create plan' }, { key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Tests & approval' }] },
+      views: [{ key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Test scenarios' }] },
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
-      views: [{ key: 'sandbox', label: 'Sandbox' }, { key: 'build', label: 'Build' }, { key: 'changes', label: 'Review changes' }] },
+      views: [{ key: 'build', label: 'Coding' }, { key: 'changes', label: 'Review & approve' }] },
     { key: 'test', label: 'Test', page: 'test', gate: 'uatRelease', group: 'Build & test',
-      views: [{ key: 'running', label: 'Testing' }, { key: 'results', label: 'Results' }, { key: 'evidence', label: 'Evidence report' }] },
+      views: [{ key: 'running', label: 'Testing' }, { key: 'evidence', label: 'Evidence report' }] },
     { key: 'uat', label: 'User testing', page: 'uat', gate: 'uat', group: 'Release',
-      views: [{ key: 'release', label: 'Release' }, { key: 'testing', label: 'User testing' }] },
-    { key: 'golive', label: 'Go live', labelByMarket: { JP: 'Hand over', IN: 'Go live' }, page: 'go-live', gate: 'golive', group: 'Release',
-      views: [{ key: 'readiness', label: 'Readiness' }] },
+      views: [{ key: 'testing', label: 'User testing' }] },
+    { key: 'golive', label: 'Handover', labelByMarket: { JP: 'Hand over', IN: 'Handover' }, page: 'go-live', gate: 'golive', group: 'Release',
+      views: [{ key: 'readiness', label: 'Handover' }] },
     { key: 'monitor', label: 'Monitor', page: 'operations', gate: null, group: 'Monitor',
       views: [{ key: 'connections', label: 'Connections' }, { key: 'overview', label: 'Overview' }, { key: 'health', label: 'System health' }, { key: 'campaigns', label: 'Campaign performance' }] }
   ];
@@ -173,7 +173,7 @@
     requirements: [['reviewed', 60, 'Requirements reviewed'], ['questionsResolved', 30, 'Open questions resolved']],
     data: [['sourcesConfirmed', 25, 'Sources confirmed'], ['fieldsMapped', 35, 'Required fields mapped'], ['conflictsResolved', 15, 'Conflicts resolved'], ['protectionChecked', 15, 'Protection items checked']],
     design: [['architectureReady', 20, 'Architecture ready'], ['prototypeReady', 20, 'Prototype ready'], ['commentsResolved', 20, 'Comments resolved'], ['coverage', 30, 'Requirement coverage']],
-    plan: [['planCreated', 30, 'Plan created'], ['testsCreated', 30, 'Tests created'], ['needsResolved', 30, 'Needs from you resolved']],
+    plan: [['planCreated', 45, 'Build plan created'], ['testsCreated', 45, 'Test scenarios created']],
     build: [['sandboxReady', 20, 'Sandbox ready'], ['built', 50, 'Capabilities built'], ['reviewChecklist', 20, 'Review checklist done']],
     test: [['scenariosRun', 50, 'Scenarios run'], ['scenariosPassed', 30, 'Scenarios passed'], ['issuesResolved', 10, 'Issues resolved']],
     uat: [['appSetUp', 20, 'Test app set up'], ['scenariosAccepted', 50, 'Scenarios accepted'], ['issuesClosed', 20, 'Issues closed']],
@@ -184,7 +184,7 @@
     requirements: { label: 'Requirements', roles: ['businessOwner'], stage: 'requirements' },
     data: { label: 'Data design', roles: ['businessOwner', 'dataOwner'], stage: 'data' },
     design: { label: 'Design', roles: ['designReviewers'], stage: 'design' },
-    plan: { label: 'Build plan and tests', roles: ['designReviewers'], stage: 'plan' },
+    plan: { label: 'Build plan and Test scenarios', roles: ['designReviewers'], stage: 'plan' },
     code: { label: 'Code changes', roles: ['prReviewer'], stage: 'build' },
     uatRelease: { label: 'Test release', roles: ['businessOwner', 'uatTech'], stage: 'test' },
     uat: { label: 'User testing sign-off', roles: ['uatTech', 'uatBiz'], stage: 'uat' },
@@ -270,11 +270,11 @@
     'context.documents': 'package', 'context.approved': 'package',
     'requirements.review': 'review', 'requirements.approved': 'review',
     'data.sources': 'sources', 'data.mapping': 'mapping', 'data.model': 'model', 'data.approved': 'model',
-    'design.ready': 'start', 'design.running': 'start', 'design.done': 'architecture', 'design.approved': 'prototype',
+    'design.ready': 'architecture', 'design.running': 'architecture', 'design.done': 'architecture', 'design.approved': 'prototype',
     'plan.ready': 'generate', 'plan.running': 'generate', 'plan.review': 'plan', 'plan.approved': 'tests',
     'build.provisioning': 'sandbox', 'build.sandboxReady': 'sandbox', 'build.running': 'build', 'build.review': 'changes', 'build.approved': 'changes',
-    'test.running': 'running', 'test.issue': 'results', 'test.fixed': 'results', 'test.evidence': 'evidence', 'test.approved': 'evidence',
-    'uat.release': 'release', 'uat.deploying': 'release', 'uat.testing': 'testing', 'uat.ready': 'testing', 'uat.signedoff': 'testing',
+    'test.running': 'running', 'test.issue': 'running', 'test.fixed': 'running', 'test.evidence': 'evidence', 'test.approved': 'evidence',
+    'uat.release': 'testing', 'uat.deploying': 'testing', 'uat.testing': 'testing', 'uat.ready': 'testing', 'uat.signedoff': 'testing',
     'golive.readiness': 'readiness', 'golive.confirm': 'readiness', 'golive.done': 'readiness'
   };
   /* Optional per-stage view resolver a page package may register from its data file (data files load on every page):
@@ -915,6 +915,8 @@
     if (ctx.pageKey === 'context' && (p.view === 'clarify' || p.view === 'questions')) return 'conversation';
     if (ctx.pageKey === 'context' && p.view === 'documents') return 'analysis';
     if (ctx.pageKey === 'design' && p.view === 'review') return 'prototype';
+    if (ctx.pageKey === 'test' && (p.view === 'results' || p.view === 'issue')) return 'running';
+    if (ctx.pageKey === 'uat' && p.view === 'release') return 'testing';
     if (p.view && list.indexOf(p.view) !== -1) return p.view;
     if (p.step && list.indexOf(p.step) !== -1) return p.step;
     if (def && typeof def.defaultView === 'function') {

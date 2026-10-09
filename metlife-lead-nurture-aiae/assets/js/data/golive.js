@@ -136,22 +136,22 @@
   /* ---------------------------------------------------------------- India (pilot) */
   AIAE.defineContent('in-common', 'golive', {
     mode: 'pilot',
-    title: 'Go live (pilot)',
-    subtitle: 'Live use starts only after the pilot decision and the Deployment Owner’s approval. Each item has a named owner, and roll-back is explained before anyone commits.',
-    primaryLabel: 'Release to pilot',
-    envLabel: 'India pilot environment',
-    envShort: 'India pilot',
-    traffic: 'pilot',
-    successTitle: 'Version {v} is running in the India pilot',
-    successBody: 'Monitoring has started, with times in IST. {opsOwner} watches health and guardrails, and every change from here goes through a new version while Version {v} keeps running.',
-    readyNote: 'Everything is ready. {deploymentOwner} approves the pilot release.',
+    title: 'Handover for Production Go-Live',
+    subtitle: 'AIAE hands over the audited deployment package for your engineering team to deploy to production. Follow the connection guide below to link live monitoring so AIAE can monitor your system.',
+    primaryLabel: 'Sign off Handover & Enter Live Monitoring',
+    envLabel: 'Production environment',
+    envShort: 'Production',
+    traffic: 'production',
+    successTitle: 'Version {v} handed over · Live monitoring active',
+    successBody: 'Live monitoring stream is connected. {opsOwner} watches health and guardrails, and any future change is developed in a separate version branch.',
+    readyNote: 'Handover package verified. {deploymentOwner} and {opsOwner} sign off the handover.',
     items: [
       { id: 'signoff', title: 'User testing signed off', desc: 'Both testers accepted every scenario on sample data.', owners: ['uatTech', 'uatBiz'], icon: 'user-check' },
-      { id: 'handover', title: 'Handover package', desc: 'Knowledge transfer, install guide and operations runbook, drafted by AIAE from the approved work.', owners: ['opsOwner'], icon: 'package', tour: 'handover-package' },
-      { id: 'pilot', title: 'Pilot decision recorded', desc: 'Live use starts only after the pilot decision.', owners: ['businessOwner'], icon: 'flag' },
+      { id: 'handover', title: 'Handover package', desc: 'Knowledge transfer, deployment guide and operations runbook, drafted by AIAE from the approved work.', owners: ['opsOwner'], icon: 'package', tour: 'handover-package' },
+      { id: 'pilot', title: 'Handover decision recorded', desc: 'Enterprise deployment proceeds with the approved handover package.', owners: ['businessOwner'], icon: 'flag' },
       { id: 'owner', title: 'Operations owner', desc: 'One named person watches health and approves technical fixes.', owners: ['opsOwner'], icon: 'user' },
-      { id: 'connections', title: 'Pilot connections', desc: 'Credentials are stored in the vault and never typed here.', owners: ['deploymentOwner'], icon: 'plug' },
-      { id: 'compliance', title: 'Compliance check', desc: 'Consent per channel, opt-out and do-not-contact checked for the pilot.', owners: ['compliance'], icon: 'shield-check' }
+      { id: 'connections', title: 'Live environment connections', desc: 'Credentials are stored in the vault and never typed here.', owners: ['deploymentOwner'], icon: 'plug' },
+      { id: 'compliance', title: 'Compliance check', desc: 'Consent per channel, opt-out and do-not-contact checked for production.', owners: ['compliance'], icon: 'shield-check' }
     ],
     handover: [
       {
@@ -197,10 +197,10 @@
       ]
     },
     connections: [
-      { id: 'adobe', label: 'Adobe Campaign', purpose: 'Sends emails and returns delivery events', icon: 'mail', status: 'connected', vault: 'in-pilot/adobe-campaign', channel: 'email' },
-      { id: 'sms', label: 'SMS provider', purpose: 'Sends approved SMS templates', icon: 'sms', status: 'connected', vault: 'in-pilot/sms-provider', channel: 'sms' },
-      { id: 'whatsapp', label: 'WhatsApp provider', purpose: 'Sends approved template messages only', icon: 'chat-phone', status: 'needs-credentials', vault: 'in-pilot/whatsapp-provider', channel: 'whatsapp' },
-      { id: 'sales', label: 'Sales destination', purpose: 'Receives handoffs at priority 80', icon: 'hand-off', status: 'needs-credentials', vault: 'in-pilot/sales-destination', onlyIfNoWhatsapp: true }
+      { id: 'adobe', label: 'Adobe Campaign (Live email)', purpose: 'Sends transactional emails and streams delivery events', icon: 'mail', status: 'connected', vault: 'in-prod/adobe-campaign-live', channel: 'email' },
+      { id: 'sms', label: 'SMS Gateway (DLT approved)', purpose: 'Sends transactional SMS via registered MetLife DLT header', icon: 'sms', status: 'connected', vault: 'in-prod/sms-dlt-gateway', channel: 'sms' },
+      { id: 'whatsapp', label: 'WhatsApp Business API', purpose: 'Sends approved template messages with read receipts', icon: 'chat-phone', status: 'connected', vault: 'in-prod/whatsapp-bsp-prod', channel: 'whatsapp' },
+      { id: 'sales', label: 'Sales CRM Queue', purpose: 'Receives priority 80+ advisor handoffs in Salesforce', icon: 'hand-off', status: 'connected', vault: 'in-prod/salesforce-queue' }
     ],
     connectSteps: [
       { id: 'ask', label: 'Asked {opsOwner} to add the vault reference', ms: 1000 },
@@ -244,15 +244,23 @@
     },
     releaseSteps: [
       { id: 'record', label: 'Recording Version {v} as the pilot version', ms: 1100 },
-      { id: 'channels', label: 'Connecting the email, SMS and WhatsApp providers', ms: 1400 },
-      { id: 'sales', label: 'Connecting the sales destination', ms: 1100 },
-      { id: 'smoke', label: 'Sending 5 test leads end to end with the guardrails on', ms: 1600 },
-      { id: 'monitor', label: 'Starting monitoring (times in IST)', ms: 1000 }
+      { id: 'channels', label: 'Preparing channel connection details', ms: 1400 },
+      { id: 'sales', label: 'Preparing the sales destination reference', ms: 1100 },
+      { id: 'smoke', label: 'Collecting approved test evidence', ms: 1600 },
+      { id: 'monitor', label: 'Opening live environment setup', ms: 1000 }
     ]
   });
 
   /* ---------------------------------------------------------------- helpers (pure; shared with pages/go-live.js) */
   var ROLE_NAMES = ['opsOwner', 'deploymentOwner', 'compliance', 'businessOwner', 'uatTech', 'uatBiz', 'dataOwner'];
+  var REQUIRED_DOCUMENTS = [
+    { id: 'handover', name: 'Handover document', role: 'deploymentOwner' },
+    { id: 'kt', name: 'Knowledge-transfer guide and session record', role: 'businessOwner' },
+    { id: 'operations', name: 'Operations runbook', role: 'opsOwner' },
+    { id: 'monitoring', name: 'Monitoring and alert guide', role: 'opsOwner' },
+    { id: 'deployment', name: 'Deployment and rollback guide', role: 'deploymentOwner' },
+    { id: 'support', name: 'Support contacts and escalation path', role: 'opsOwner' }
+  ];
   function firstId(v) { return Array.isArray(v) ? v[0] : v; }
   function personName(id) { var p = id ? AIAE.person(id) : null; return p ? p.name : 'the owner'; }
   function fill(sys, text) {
@@ -293,9 +301,29 @@
     }
   }
   function readiness(sys, c) {
-    var items = c.items || [];
-    var done = items.filter(function (it) { return itemDone(sys, c, it); }).length;
-    return { done: done, total: items.length, pct: items.length ? Math.round(done / items.length * 100) : 0, ratio: items.length ? done / items.length : 0 };
+    var state = documentReadiness(sys);
+    return { done: state.reviewed, total: state.total, pct: state.total ? Math.round(state.reviewed / state.total * 100) : 0, ratio: state.total ? state.reviewed / state.total : 0 };
+  }
+  function requiredDocuments(sys) {
+    var records = (sys.golive && sys.golive.documents) || {};
+    return REQUIRED_DOCUMENTS.map(function (definition) {
+      var record = records[definition.id] || {};
+      return {
+        id: definition.id,
+        name: definition.name,
+        owner: firstId(sys.approvers && sys.approvers[definition.role]) || null,
+        file: record.file || null,
+        reviewed: !!record.reviewed,
+        reviewedBy: record.reviewedBy || null,
+        reviewedAt: record.reviewedAt || null
+      };
+    });
+  }
+  function documentReadiness(sys) {
+    var docs = requiredDocuments(sys);
+    var present = docs.filter(function (doc) { return !!doc.file; }).length;
+    var reviewed = docs.filter(function (doc) { return !!doc.file && doc.reviewed; }).length;
+    return { total: docs.length, present: present, reviewed: reviewed, ready: docs.length > 0 && reviewed === docs.length };
   }
   function syncMilestone(sys, c) {
     if (!AIAE.lifecycle || !sys.gates || !sys.gates.golive || sys.gates.golive.status === 'approved') return;
@@ -329,7 +357,35 @@
 
   AIAE.golive = {
     fill: fill, readiness: readiness, itemDone: itemDone, connectionsFor: connectionsFor, connStatus: connStatus,
-    syncMilestone: syncMilestone, personName: personName, firstId: firstId, artifactHandover: artifactHandover
+    syncMilestone: syncMilestone, personName: personName, firstId: firstId, artifactHandover: artifactHandover,
+    requiredDocuments: requiredDocuments, documentReadiness: documentReadiness,
+    setDocument: function (sys, documentId, file, actorId, at) {
+      var g = ensureSlice(sys);
+      var known = REQUIRED_DOCUMENTS.some(function (doc) { return doc.id === documentId; });
+      if (!known || !file || !file.name || !file.url) return null;
+      var record = g.documents[documentId] || {};
+      record.file = { name: String(file.name), url: String(file.url), uploadedBy: actorId || null, uploadedAt: at || Date.now() };
+      record.reviewed = false;
+      record.reviewedBy = null;
+      record.reviewedAt = null;
+      g.documents[documentId] = record;
+      audit(sys, at || Date.now(), actorId, 'uploaded readiness document', documentId + ': ' + record.file.name);
+      syncMilestone(sys, AIAE.content(sys, 'golive'));
+      return requiredDocuments(sys).filter(function (doc) { return doc.id === documentId; })[0];
+    },
+    setDocumentReviewed: function (sys, documentId, reviewed, actorId, at) {
+      var g = ensureSlice(sys);
+      var known = REQUIRED_DOCUMENTS.some(function (doc) { return doc.id === documentId; });
+      if (!known) return null;
+      var record = g.documents[documentId] || {};
+      record.reviewed = !!reviewed;
+      record.reviewedBy = reviewed ? (actorId || null) : null;
+      record.reviewedAt = reviewed ? (at || Date.now()) : null;
+      g.documents[documentId] = record;
+      audit(sys, at || Date.now(), actorId, reviewed ? 'reviewed readiness document' : 'reopened readiness document', documentId);
+      syncMilestone(sys, AIAE.content(sys, 'golive'));
+      return requiredDocuments(sys).filter(function (doc) { return doc.id === documentId; })[0];
+    }
   };
 
   /* ---------------------------------------------------------------- stage init */
@@ -339,6 +395,7 @@
     (c.connections || []).forEach(function (x) { conns[x.id] = x.status || 'needs-credentials'; });
     return {
       items: { handover: 'draft', comparison: 'todo', pilot: 'todo', owner: 'todo', compliance: 'todo' },
+      documents: {},
       opsOwner: firstId(sys.approvers && sys.approvers.opsOwner) || null,
       windowId: c.windows && c.windows[0] ? c.windows[0].id : null,
       connections: conns,
@@ -354,7 +411,19 @@
       var fn = AIAE.registry.stageInit.golive;
       sys.golive = fn ? fn(sys, AIAE.content(sys, 'golive'), AIAE.market(sys.market)) : { items: {}, connections: {} };
     }
+    sys.golive.documents = sys.golive.documents || {};
     return sys.golive;
+  }
+  function completeDocuments(sys, t) {
+    var g = ensureSlice(sys);
+    REQUIRED_DOCUMENTS.forEach(function (doc, i) {
+      g.documents[doc.id] = {
+        file: { name: doc.id + '-v1.pdf', url: 'files/' + doc.id + '-v1.pdf', uploadedBy: firstId(sys.approvers && sys.approvers[doc.role]) || null, uploadedAt: t - (40 - i) * 60e3 },
+        reviewed: true,
+        reviewedBy: firstId(sys.approvers && sys.approvers[doc.role]) || null,
+        reviewedAt: t - (20 - i) * 60e3
+      };
+    });
   }
   /* golive.readiness: 4 of 6 ready (Japan: connections and compliance open; India: pilot decision and connections open). */
   AIAE.onCheckpoint('golive.readiness', function (sys, content, market, t) {
@@ -376,6 +445,7 @@
     connectionsFor(sys, c).forEach(function (x) { g.connections[x.id] = 'connected'; });
     if (!g.compliance || !g.compliance.by) g.compliance = { by: firstId(sys.approvers.compliance), at: t - 30 * 60e3 };
     if (c.mode === 'pilot' && (!g.pilot || !g.pilot.by)) g.pilot = { by: firstId(sys.approvers.businessOwner), at: t - 25 * 60e3 };
+    completeDocuments(sys, t);
     artifactHandover(sys, t - 20 * 60e3, 'draft');
     syncMilestone(sys, c);
   });
@@ -387,6 +457,7 @@
     connectionsFor(sys, c).forEach(function (x) { g.connections[x.id] = 'connected'; });
     if (!g.compliance || !g.compliance.by) g.compliance = { by: firstId(sys.approvers.compliance), at: t - 30 * 60e3 };
     if (c.mode === 'pilot' && (!g.pilot || !g.pilot.by)) g.pilot = { by: firstId(sys.approvers.businessOwner), at: t - 25 * 60e3 };
+    completeDocuments(sys, t);
     g.sentAt = g.sentAt || t - 12 * 60e3;
     g.released = true;
     g.releasedAt = t;
@@ -420,6 +491,32 @@
       connectionsFor(sys, c).forEach(function (x) { g.connections[x.id] = 'connected'; });
       g.connectedAt = Date.now();
       syncMilestone(sys, c);
+    }
+  });
+  AIAE.defineJob('golive.prepare', {
+    agent: 'Release', title: 'Preparing go live documents',
+    steps: function () {
+      return [
+        { id: 'handover', label: 'Preparing the handover and knowledge-transfer documents', ms: 900 },
+        { id: 'operations', label: 'Preparing operations and monitoring guides', ms: 900 },
+        { id: 'release', label: 'Preparing deployment, rollback, and support documents', ms: 900 },
+        { id: 'ready', label: 'Go live documents are ready for review', ms: 500 }
+      ];
+    },
+    complete: function (sys) {
+      var g = ensureSlice(sys);
+      var t = Date.now();
+      REQUIRED_DOCUMENTS.forEach(function (doc, i) {
+        if (g.documents[doc.id] && g.documents[doc.id].file) return;
+        g.documents[doc.id] = {
+          file: { name: doc.id + '-v1.pdf', url: 'files/' + doc.id + '-v1.pdf', uploadedBy: 'aiae', uploadedAt: t + i },
+          reviewed: false,
+          reviewedBy: null,
+          reviewedAt: null
+        };
+      });
+      artifactHandover(sys, t, 'draft');
+      syncMilestone(sys, AIAE.content(sys, 'golive'));
     }
   });
   AIAE.defineJob('golive.release', {

@@ -93,3 +93,41 @@ test('submitting all clarifications updates the system and opens Understanding',
   assert.ok(result.measures > 0);
   assert.equal(result.job, 'running');
 });
+
+test('answered clarifications remain a question and selected-option review', () => {
+  const expression = `(() => {
+    AIAE.preview = false;
+    const rows = [...document.querySelectorAll('[data-clarification]')];
+    const selectedBefore = document.querySelectorAll('[data-clarification] input:checked').length;
+    const edit = document.querySelector('[data-action="ctx-edit-clarifications"]');
+    const result = {
+      review: !!document.querySelector('[data-clarification-review]'),
+      questions: rows.length,
+      allHaveOptions: rows.every(row => row.querySelectorAll('.c-chipopt').length >= 3),
+      selectedBefore,
+      selectedLabels: [...document.querySelectorAll('[data-clarification] input:checked + .c-chipopt__ui')].map(el => el.textContent.trim()),
+      chatMessages: document.querySelectorAll('.c-msg').length,
+      nextLabel: document.querySelector('[data-clarification-review] a.c-btn')?.textContent.trim(),
+      editLabel: edit?.textContent.trim()
+    };
+    edit?.click();
+    result.editForm = !!document.querySelector('form[data-form="ctx-clarifications"]');
+    result.selectedAfter = document.querySelectorAll('form[data-form="ctx-clarifications"] input:checked').length;
+    return result;
+  })()`;
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9345', '--wait', '700', '--eval', expression,
+    'context.html?sys=in-lead-nurturing&view=conversation&at=context.answered&u=1'],
+  { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const result = JSON.parse(run.stdout)[0].eval;
+  assert.equal(result.review, true);
+  assert.equal(result.questions, 9);
+  assert.equal(result.allHaveOptions, true);
+  assert.ok(result.selectedBefore >= 9);
+  assert.equal(result.selectedLabels.some(Boolean), true);
+  assert.equal(result.chatMessages, 0);
+  assert.match(result.nextLabel, /Review Understanding/i);
+  assert.match(result.editLabel, /Edit answers/i);
+  assert.equal(result.editForm, true);
+  assert.equal(result.selectedAfter, result.selectedBefore);
+});

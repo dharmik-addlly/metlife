@@ -1,7 +1,7 @@
 /* AIAE Lead Nurturing — data/plan.js. Owner: package B5.
  * Plan stage: content library (JP hero 'jp-newsletter' + India 'in-common'), stage init, jobs and checkpoint hooks.
- * Content (immutable) = capabilities, deliverables, phases, tasks, scenarios, needs. State (sys.plan) = what the user did:
- * created flags, needs status, scenario comments. Numbers on screen are counted from this content (HERO_SPEC §5). */
+ * Content (immutable) = capabilities, deliverables, phases, tasks and scenarios. State (sys.plan) = what the user did:
+ * created flags and review comments. Numbers on screen are counted from this content (HERO_SPEC §5). */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
@@ -9,8 +9,8 @@
   function sc(id, req, type, title, given, when, then, data) {
     return { id: id, req: req, type: type, title: title, given: given, when: when, then: then, data: data || '' };
   }
-  function task(id, phase, title, owner, reqs, scenarios, estimate, deps, detail) {
-    return { id: id, phase: phase, title: title, owner: owner, reqs: reqs, scenarios: scenarios, estimate: estimate, deps: deps || [], detail: detail };
+  function task(id, phase, title, owner, reqs, scenarios, estimate, deps, detail, description) {
+    return { id: id, phase: phase, title: title, owner: owner, reqs: reqs, scenarios: scenarios, estimate: estimate, deps: deps || [], detail: detail, description: description || 'Complete this task for the approved system.' };
   }
 
   /* ================================================================ Japan hero */
@@ -71,11 +71,6 @@
       task('T-13', 4, 'Run all 24 scenarios and write the evidence report', { type: 'agent', id: 'testing' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06', 'REQ-07', 'REQ-08'], [], '3 h', ['T-12'], 'Runs every scenario on 500 sample leads and saves evidence for the exact version tested.'),
       task('T-14', 5, 'Release to user testing', { type: 'human', id: 'uatTech' }, ['REQ-08'], [], '1 day', ['T-13'], 'Mei Kobayashi and Daichi Suzuki test the app on sample data and sign off.')
     ],
-    needs: [
-      { id: 'need-quiet', text: 'Confirm quiet hours with Compliance', detail: '21:00–08:00 JST is proposed. Emi Nakamura (Compliance) confirms before testing.', owner: 'p-emi', req: 'REQ-04' },
-      { id: 'need-adobe', text: 'Adobe Campaign test workspace access', detail: 'Needed in phase 3 to simulate email events in the sandbox.', owner: 'u-aiko', req: 'REQ-04' },
-      { id: 'need-sf', text: 'Salesforce sandbox queue name', detail: 'The advisor queue the handoff writes to (read-only in the sandbox).', owner: 'p-kenji', req: 'REQ-06' }
-    ],
     estimateDays: 6,
     scenarios: [
       sc('SC-01', 'REQ-01', 'happy', 'Same person signs up twice with one email: stored once', 'Sato Yui signs up for the newsletter, then requests a quote with the same email', 'both sign-ups are ingested', 'one lead record exists with both sources recorded', 'yui.sato@example.jp · T_YEC_QUOTE_MST + T_CONSULT_REQ'),
@@ -110,7 +105,7 @@
       'Nothing in the plan contacts real customers or writes to Salesforce.'
     ],
     jobSteps: {
-      planning: ['Reading 8 approved requirements', 'Mapping REQ-02 opt-in to tasks', 'Ordering work by the lead flow', 'Estimating 14 tasks across 5 phases', 'Listing what the plan needs from you'],
+      planning: ['Reading 8 approved requirements', 'Mapping REQ-02 opt-in to tasks', 'Ordering work by the lead flow', 'Estimating 14 tasks across 5 phases', 'Linking every task to its requirement'],
       testdesign: ['Reading the approved prototype v2', 'Drafting quiet-hours scenario 22:30 JST', 'Adding J-01 to J-04 acceptance cases', 'Linking scenarios to requirements']
     }
   });
@@ -155,25 +150,20 @@
       { n: 5, id: 'ph-release', label: 'Release to user testing', days: 1, owner: 'human', gate: 'User testing sign-off', summary: 'Test app for the user testers, sign-off' }
     ],
     tasks: [
-      task('T-01', 1, 'Create the isolated test sandbox', { type: 'agent', id: 'sandbox' }, ['REQ-02', 'REQ-04'], [], '2 h', [], 'Private environment with the approved safety rules.'),
-      task('T-02', 1, 'Load sample Indian leads', { type: 'agent', id: 'sandbox' }, ['REQ-01'], ['SC-01'], '1 h', ['T-01'], 'Sample data only, shaped like the web and campaign lead forms.'),
-      task('T-03', 2, 'Lead capture from web and campaign forms', { type: 'agent', id: 'coding' }, ['REQ-01'], ['SC-01', 'SC-02'], '3 h', ['T-02'], 'Reads lead_id, full_name, email, phone_e164 and channel_pref.'),
-      task('T-04', 2, 'Duplicate check by phone_e164 or email', { type: 'agent', id: 'coding' }, ['REQ-01'], ['SC-02', 'SC-03'], '3 h', ['T-03'], 'One person per phone number or email.'),
-      task('T-05', 2, 'Consent, opt-out and do-not-contact check', { type: 'agent', id: 'coding' }, ['REQ-02'], ['SC-04', 'SC-05', 'SC-06'], '4 h', ['T-04'], 'Checked per channel before every message.'),
-      task('T-06', 2, 'Journey segments', { type: 'agent', id: 'coding' }, ['REQ-03'], ['SC-07', 'SC-08', 'SC-09'], '3 h', ['T-04'], 'Young professional, life event, senior and dormant revival.'),
-      task('T-07', 3, 'Contact window and follow-up cap', { type: 'agent', id: 'coding' }, ['REQ-04'], ['SC-10', 'SC-11', 'SC-12'], '4 h', ['T-05', 'T-06'], 'Messages only 09:00–21:00 IST (proposed); at most 3 follow-ups.'),
-      task('T-08', 3, 'Preferred language templates', { type: 'agent', id: 'coding' }, ['REQ-06'], ['SC-16', 'SC-17', 'SC-18'], '3 h', ['T-07'], 'English or Hindi from approved templates; WhatsApp template messages only.'),
-      task('T-09', 3, 'Priority rules and sales handoff', { type: 'agent', id: 'coding' }, ['REQ-05'], ['SC-13', 'SC-14', 'SC-15'], '4 h', ['T-07'], 'Rule-based score; handoff at 80 with a complete record.'),
-      task('T-10', 3, 'Sales screens: lead queue and lead profile', { type: 'agent', id: 'frontend' }, ['REQ-05'], ['SC-15'], '4 h', ['T-09'], 'Built from the approved prototype.'),
-      task('T-11', 3, 'Review the code changes', { type: 'human', id: 'prReviewer' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06'], [], '1 h', ['T-08', 'T-09', 'T-10'], 'Plain summary by flow step, then approve.'),
-      task('T-12', 4, 'Decision log for every message and handoff', { type: 'agent', id: 'testing' }, ['REQ-02', 'REQ-05'], ['SC-06', 'SC-15'], '2 h', ['T-11'], 'Records the rule and version behind each decision.'),
-      task('T-13', 4, 'Run all scenarios and write the evidence report', { type: 'agent', id: 'testing' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06'], [], '3 h', ['T-12'], 'Evidence for the exact version tested.'),
-      task('T-14', 5, 'Release to user testing', { type: 'human', id: 'uatTech' }, ['REQ-04'], [], '1 day', ['T-13'], 'User testers try the app on sample data and sign off.')
-    ],
-    needs: [
-      { id: 'need-window', text: 'Confirm the contact window with Compliance', detail: '09:00–21:00 IST is proposed. Sanjay Kulkarni (Compliance) confirms before testing.', owner: 'p-sanjay', req: 'REQ-04' },
-      { id: 'need-templates', text: 'Approved WhatsApp and SMS templates', detail: 'Template messages only, in English and Hindi.', owner: 'p-priya', req: 'REQ-06' },
-      { id: 'need-sales', text: 'Sales destination for handoffs', detail: 'Where ready leads go in the sandbox (read-only).', owner: 'p-arjun', req: 'REQ-05' }
+      task('T-01', 1, 'Create the isolated test sandbox', { type: 'agent', id: 'sandbox' }, ['REQ-02', 'REQ-04'], [], '2 h', [], 'Create a private environment and apply the approved controls before any build starts.', 'Prepare a safe environment for building and testing.'),
+      task('T-02', 1, 'Load sample Indian leads', { type: 'agent', id: 'sandbox' }, ['REQ-01'], ['SC-01'], '1 h', ['T-01'], 'Load sample records shaped like the web and campaign lead forms. No customer data is used.', 'Add realistic sample leads for the build and tests.'),
+      task('T-03', 2, 'Lead capture from web and campaign forms', { type: 'agent', id: 'coding' }, ['REQ-01'], ['SC-01', 'SC-02'], '3 h', ['T-02'], 'Read lead_id, full_name, email, phone_e164 and channel_pref from each approved source.', 'Build the lead intake flow for web and campaign submissions.'),
+      task('T-04', 2, 'Duplicate check by phone_e164 or email', { type: 'agent', id: 'coding' }, ['REQ-01'], ['SC-02', 'SC-03'], '3 h', ['T-03'], 'Match by phone_e164 first and email second so one person has one lead record.', 'Prevent duplicate lead records across sources.'),
+      task('T-05', 2, 'Consent, opt-out and do-not-contact check', { type: 'agent', id: 'coding' }, ['REQ-02'], ['SC-04', 'SC-05', 'SC-06'], '4 h', ['T-04'], 'Check consent for the selected channel, opt-out status and the do-not-contact list before every message.', 'Block contact when the lead has not given permission.'),
+      task('T-06', 2, 'Journey segments', { type: 'agent', id: 'coding' }, ['REQ-03'], ['SC-07', 'SC-08', 'SC-09'], '3 h', ['T-04'], 'Place leads into young professional, life event, senior or dormant revival journeys.', 'Route each lead into the correct nurturing journey.'),
+      task('T-07', 3, 'Contact window and follow-up cap', { type: 'agent', id: 'coding' }, ['REQ-04'], ['SC-10', 'SC-11', 'SC-12'], '4 h', ['T-05', 'T-06'], 'Allow messages only from 09:00 to 21:00 IST and stop after three follow-ups.', 'Keep every message within the approved contact limits.'),
+      task('T-08', 3, 'Preferred language templates', { type: 'agent', id: 'coding' }, ['REQ-06'], ['SC-16', 'SC-17', 'SC-18'], '3 h', ['T-07'], 'Select an approved English or Hindi template. Use approved template messages for WhatsApp.', 'Send each message in the lead’s preferred language.'),
+      task('T-09', 3, 'Priority rules and sales handoff', { type: 'agent', id: 'coding' }, ['REQ-05'], ['SC-13', 'SC-14', 'SC-15'], '4 h', ['T-07'], 'Calculate the rule-based priority score and send leads scoring 80 or more with a complete handoff record.', 'Identify sales-ready leads and hand them to the sales team.'),
+      task('T-10', 3, 'Sales screens: lead queue and lead profile', { type: 'agent', id: 'frontend' }, ['REQ-05'], ['SC-15'], '4 h', ['T-09'], 'Build the approved lead queue and lead profile screens from Prototype V1.', 'Create the screens sales users need to review priority leads.'),
+      task('T-11', 3, 'Review the code changes', { type: 'human', id: 'prReviewer' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06'], [], '1 h', ['T-08', 'T-09', 'T-10'], 'Present a plain summary of the changes by flow step before code approval.', 'Check that the build matches every approved requirement.'),
+      task('T-12', 4, 'Decision log for every message and handoff', { type: 'agent', id: 'testing' }, ['REQ-02', 'REQ-05'], ['SC-06', 'SC-15'], '2 h', ['T-11'], 'Record the rule, workflow and version behind every send, block and handoff decision.', 'Make each automated decision traceable.'),
+      task('T-13', 4, 'Run all scenarios and write the evidence report', { type: 'agent', id: 'testing' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06'], [], '3 h', ['T-12'], 'Run the approved scenarios against the exact build version and save the results in one report.', 'Prove the build satisfies the approved requirements.'),
+      task('T-14', 5, 'Release to user testing', { type: 'human', id: 'uatTech' }, ['REQ-04'], [], '1 day', ['T-13'], 'Publish the tested version with sample data so user testers can review and sign off.', 'Prepare the approved build for user testing.')
     ],
     estimateDays: 6,
     scenarios: [
@@ -203,32 +193,17 @@
       'Nothing in the plan contacts real customers.'
     ],
     jobSteps: {
-      planning: ['Reading 6 approved requirements', 'Mapping REQ-02 consent to tasks', 'Ordering work by the lead flow', 'Estimating 14 tasks across 5 phases', 'Listing what the plan needs from you'],
+      planning: ['Reading 6 approved requirements', 'Mapping REQ-02 consent to tasks', 'Ordering work by the lead flow', 'Estimating 14 tasks across 5 phases', 'Linking every task to its requirement'],
       testdesign: ['Reading the approved prototype', 'Drafting contact-window scenario 22:00 IST', 'Adding do-not-contact cases', 'Linking scenarios to requirements']
     }
   });
 
   /* ================================================================ state */
-  function needsSlice(content) {
-    var out = {};
-    (content.needs || []).forEach(function (n) { out[n.id] = { status: 'open', assignee: n.owner || null }; });
-    return out;
-  }
-  AIAE.defineStageInit('plan', function (sys, content) {
-    return { planCreated: false, testsCreated: false, needs: needsSlice(content), comments: {}, changedSince: false, revisions: 0 };
+  AIAE.defineStageInit('plan', function () {
+    return { planCreated: false, testsCreated: false, comments: {}, changedSince: false, revisions: 0 };
   });
 
   function L() { return AIAE.lifecycle; }
-  function needsProgress(sys, content) {
-    var ids = (content.needs || []).map(function (n) { return n.id; });
-    if (!ids.length) return 1;
-    var done = ids.filter(function (id) { var x = sys.plan.needs && sys.plan.needs[id]; return x && x.status === 'resolved'; }).length;
-    return done / ids.length;
-  }
-  AIAE.planUtil = {
-    needsProgress: needsProgress,
-    syncNeeds: function (sys, content) { L().setMilestone(sys, 'plan', 'needsResolved', needsProgress(sys, content)); }
-  };
   function artifactBase(sys, kind, t) {
     var plan = kind === 'build-plan';
     return {
@@ -273,7 +248,7 @@
     complete: function (sys) { markTests(sys, Date.now()); }
   });
   AIAE.defineJob('plan.revise', {
-    agent: 'planning', title: 'Revising the plan and tests',
+    agent: 'planning', title: 'Revising the Build plan and Test scenarios',
     steps: function () {
       return [
         { id: 'read', label: 'Reading your change request', ms: 900 },
@@ -293,8 +268,8 @@
   });
 
   /* ================================================================ checkpoints */
-  AIAE.onCheckpoint('plan.ready', function (sys, content) {
-    if (!sys.plan || !sys.plan.needs) sys.plan = { planCreated: false, testsCreated: false, needs: needsSlice(content), comments: {}, revisions: 0 };
+  AIAE.onCheckpoint('plan.ready', function (sys) {
+    if (!sys.plan) sys.plan = { planCreated: false, testsCreated: false, comments: {}, changedSince: false, revisions: 0 };
   });
   AIAE.onCheckpoint('plan.running', function (sys, content, market, t) {
     drafting(sys, 'build-plan', t);
@@ -303,15 +278,10 @@
   AIAE.onCheckpoint('plan.review', function (sys, content, market, t) {
     markPlan(sys, t);
     markTests(sys, t + 1);
-    var first = (content.needs || [])[1];
-    if (first && sys.plan.needs[first.id]) sys.plan.needs[first.id].status = 'resolved';
-    AIAE.planUtil.syncNeeds(sys, content);
   });
   AIAE.onCheckpoint('plan.approved', function (sys, content, market, t) {
     markPlan(sys, t);
     markTests(sys, t);
-    Object.keys(sys.plan.needs || {}).forEach(function (k) { sys.plan.needs[k].status = 'resolved'; });
-    L().setMilestone(sys, 'plan', 'needsResolved', 1);
     var g = sys.gates.plan;
     ['art-build-plan', 'art-test-scenarios'].forEach(function (id) {
       var a = L().artifact(sys, id);
@@ -322,8 +292,7 @@
   AIAE.defineStageView('plan', function (sys) {
     if (!sys || !sys.plan) return null;
     if (sys.gates.plan.status === 'approved' || sys.gates.plan.status === 'awaiting') return 'tests';
-    var running = sys.jobs && ((sys.jobs['plan.planning'] || {}).status === 'running' || (sys.jobs['plan.testdesign'] || {}).status === 'running');
-    if (running || !sys.plan.planCreated || !sys.plan.testsCreated) return 'generate';
+    if (!sys.plan.planCreated || !sys.plan.testsCreated) return 'plan';
     return 'plan';
   });
 })();

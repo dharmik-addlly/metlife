@@ -726,6 +726,23 @@
     sync(sys);
   });
 
+  AIAE.defineJob('data.prepare', {
+    agent: 'data-mapping', title: 'Preparing data design',
+    steps: function (sys, c) {
+      return [
+        { id: 'requirements', label: 'Reading the approved requirements', ms: 850 },
+        { id: 'sources', label: 'Identifying lead sources and destinations', ms: 1050 },
+        { id: 'workspace', label: 'Preparing the data source review', ms: 900 }
+      ];
+    },
+    complete: function (sys) {
+      st(sys);
+      sys.checkpoint = 'data.sources';
+      sync(sys);
+      AIAE.model.refreshGates(sys);
+    }
+  });
+
   AIAE.defineJob('data.match', {
     agent: 'data-mapping', title: 'Matching your fields',
     steps: function (sys, c) {
@@ -740,6 +757,30 @@
       ];
     },
     complete: function (sys) { st(sys).matched = true; artMapping(sys, { status: 'draft' }); sync(sys); }
+  });
+  AIAE.defineJob('data.flow', {
+    agent: 'data-flow', title: 'Tracing lead data flow',
+    steps: function (sys, c) {
+      return [
+        { id: 'ingress', label: 'Analyzing lead ingress channels and payload schemas', ms: 1000, detail: 'Forms, webhooks, and sample files' },
+        { id: 'match', label: 'Connecting identity matching and de-duplication gates', ms: 1100, detail: 'Phone and email de-duplication' },
+        { id: 'routing', label: 'Wiring multi-channel journey routing & quiet hours', ms: 1200, detail: 'Consent verification before send' },
+        { id: 'contracts', label: 'Validating stage input/output contracts for CRM handoff', ms: 900, detail: 'Ready leads to advisor queue' }
+      ];
+    },
+    complete: function (sys) { sync(sys); }
+  });
+  AIAE.defineJob('data.model', {
+    agent: 'schema', title: 'Generating Entity Relationship Diagram (ERD)',
+    steps: function (sys, c) {
+      return [
+        { id: 'entities', label: 'Compiling canonical entity structures', ms: 1000, detail: 'Lead, Profile, Consent, Event tables' },
+        { id: 'relations', label: 'Establishing foreign keys and relational cardinality', ms: 1200, detail: '1:1 and 1:N relations' },
+        { id: 'provenance', label: 'Tracing field-level provenance and source linkages', ms: 1100, detail: 'Source-to-target field lineage' },
+        { id: 'protection', label: 'Applying MetLife data protection and retention policies', ms: 900, detail: 'PII masking and access control' }
+      ];
+    },
+    complete: function (sys) { sync(sys); }
   });
   AIAE.defineJob('data.revise', {
     agent: 'schema', title: 'Revising the data design',

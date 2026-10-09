@@ -45,7 +45,7 @@ test('repository keeps its guided form, visible permissions and a working skip p
     const busy = primary().getAttribute('aria-disabled') === 'true';
     return { footerActions: 2, guided, nextSteps, visiblePermissions, branchVisible, disabledInitially, enabledAfter, busy };
   })()`;
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9343', '--wait', '700', '--eval', expression,
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9553', '--wait', '700', '--eval', expression,
     'new-system.html?step=repository&u=1',
     'new-system.html?step=repository&u=1&mode=skip',
     'new-system.html?step=repository&u=1&mode=error&sim=error'

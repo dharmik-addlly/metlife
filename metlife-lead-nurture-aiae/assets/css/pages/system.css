@@ -187,3 +187,260 @@
 .p-system-more > summary::-webkit-details-marker { display: none; }
 .p-system-more > summary .u-subtle { margin-left: auto; font-weight: 400; }
 .p-system-more[open] > summary svg { transform: rotate(180deg); }
+
+
+
+/* ================================================================
+   CLEAN & CLEAR OVERVIEW CONSOLE (2-COLUMN DESIGN)
+   ================================================================ */
+
+/* Balanced spacing for home page */
+body[data-page="system"] .p-system-home {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* 2-column console layout */
+.u-console-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.u-console-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface, #fff);
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: var(--r-lg, 12px);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+}
+
+.u-console-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+  background: var(--n-25, #fafafa);
+}
+
+.u-console-card__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ai-600, #6366f1) 12%, transparent);
+  color: var(--ai-700, #4f46e5);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.u-console-card__title {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text, #111827);
+  margin: 0;
+  line-height: 20px;
+}
+
+.u-console-card__sub {
+  font-size: 12.5px;
+  color: var(--text-2, #6b7280);
+  margin: 2px 0 0 0;
+  line-height: 18px;
+}
+
+/* Specs table */
+.u-specs-table {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 24px;
+}
+
+.u-spec-item {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 16px;
+  align-items: baseline;
+  padding: 11px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #e5e7eb) 70%, transparent);
+  font-size: 13px;
+}
+
+.u-spec-item:last-child {
+  border-bottom: 0;
+}
+
+.u-spec-label {
+  color: var(--text-2, #6b7280);
+  font-weight: 500;
+  font-size: 12.5px;
+}
+
+.u-spec-value {
+  color: var(--text, #111827);
+  font-weight: 550;
+  line-height: 20px;
+}
+
+.u-mono-pill {
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--n-100, #f3f4f6);
+  color: var(--ai-700, #4338ca);
+  font-weight: 600;
+}
+
+.u-muted {
+  font-weight: normal;
+  color: var(--text-2, #6b7280);
+}
+
+/* Console card foot */
+.u-console-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px;
+  background: var(--n-25, #fafafa);
+  border-top: 1px solid var(--border, #e5e7eb);
+  font-size: 12.5px;
+}
+
+.u-console-foot-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2, #6b7280);
+}
+
+.u-console-foot-text svg {
+  color: var(--ai-600, #6366f1);
+  flex-shrink: 0;
+}
+
+.u-console-foot-text strong {
+  color: var(--text, #111827);
+}
+
+/* Deliverables rows */
+.u-deliverables-group {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 24px;
+  gap: 8px;
+}
+
+.u-deliv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: var(--r-md, 8px);
+  background: var(--n-25, #fafafa);
+  border: 1px solid var(--border, #e5e7eb);
+}
+
+.u-deliv-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.u-deliv-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text, #111827);
+}
+
+.u-deliv-meta {
+  font-size: 11.5px;
+  color: var(--text-2, #6b7280);
+}
+
+.u-deliv-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.u-link-action {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary, #2563eb);
+  text-decoration: none;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--primary, #2563eb) 8%, transparent);
+}
+.u-link-action:hover {
+  background: color-mix(in srgb, var(--primary, #2563eb) 16%, transparent);
+  text-decoration: none;
+}
+
+.u-console-divider {
+  height: 1px;
+  background: var(--border, #e5e7eb);
+  margin: 4px 24px;
+}
+
+/* Governance rows */
+.u-gov-rows {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 24px 16px;
+}
+
+.u-gov-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #e5e7eb) 60%, transparent);
+  font-size: 12.5px;
+}
+
+.u-gov-item:last-child {
+  border-bottom: 0;
+}
+
+.u-gov-label {
+  color: var(--text-2, #6b7280);
+  font-weight: 500;
+}
+
+.u-gov-val {
+  color: var(--text, #111827);
+  font-weight: 600;
+}
+
+.u-repo-tag {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  background: var(--n-100, #f3f4f6);
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--text, #111827);
+}
+
+@media (max-width: 900px) {
+  .u-console-layout {
+    grid-template-columns: 1fr;
+  }
+}

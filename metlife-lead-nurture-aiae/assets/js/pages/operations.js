@@ -51,7 +51,7 @@
   function contextBar(ctx) {
     var sys = ctx.sys, state = evidenceState(sys, C(ctx)), partial = M().connectionState(sys).key !== 'ready';
     return h`<div class="p-operations-bar" data-monitor-evidence>
-      <div class="p-operations-bar__left">${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}<span><strong>Version ${liveV(sys)}</strong> · refreshed ${lastRefresh(sys)}</span></div>
+      <div class="p-operations-bar__left">${ctx.view === 'health' ? '' : ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}<span><strong>Version ${liveV(sys)}</strong> · Sample evidence · refreshed ${lastRefresh(sys)}</span></div>
       <div class="p-operations-bar__right">${partial ? ui().button({ label: 'Connections', variant: 'secondary', size: 'sm', icon: 'plug', action: 'ops-open-connections' }) : ''}${ui().button({ label: 'Refresh', variant: 'tertiary', size: 'sm', icon: 'refresh', action: 'ops-refresh' })}${ui().button({ label: 'Incidents', variant: 'tertiary', size: 'sm', icon: 'alert-triangle', action: 'ops-open-incidents' })}${ui().segmented({ name: 'range', label: 'Time range', size: 'sm', active: range(ctx), action: 'ops-range', items: [{ key: '24h', label: '24h' }, { key: '7d', label: '7d' }, { key: '30d', label: '30d' }] })}</div>
     </div>`;
   }
@@ -76,6 +76,11 @@
       </button></li>`;
     })}</ul>`;
   }
+  function reviewableSuggestions(ctx, list) {
+    return (list || []).filter(function (r) {
+      return ['pending', 'sent'].indexOf(M().recState(ctx.sys, r.id).status) !== -1;
+    });
+  }
   function notInUse(ctx) {
     var sys = ctx.sys, gc = AIAE.content(sys, 'golive') || {}, K = AIAE.golive;
     var list = (gc.items || []).map(function (it) { return { label: it.title, ok: K.itemDone(sys, gc, it) }; });
@@ -88,25 +93,130 @@
     if (ctx.sim === 'error') return ui().errorState({ title: 'Monitoring didn’t load', body: 'Something went wrong while reading the monitoring numbers. Nothing in the system changed. Try again.', retryAction: 'ops-clear-sim' });
     return null;
   }
-  function guard(ctx, fn) { var s = sim(ctx); if (s) return s; if (!ctx.sys) return listView(ctx); if (!inUse(ctx.sys)) return notInUse(ctx); return fn(ctx); }
+  function guard(ctx, fn) { var s = sim(ctx); if (s) return s; if (!ctx.sys) return listView(ctx); if (!inUse(ctx.sys) && ctx.view !== 'connections') return notInUse(ctx); return fn(ctx); }
 
   /* ---------------------------------------------------------------- connections */
+  var ENVIRONMENT_FIELDS = ['url', 'environment', 'region', 'resourceGroup', 'identity', 'database', 'logs', 'metrics', 'campaign', 'sales', 'langsmith', 'alerts'];
+  var SOURCE_FIELDS = [
+    { id: 'database', label: 'Application database', hint: 'Ask the Data Owner for the database resource name and the approved reporting views.', example: 'lead-nurturing-prod / monitoring views', required: true },
+    { id: 'logs', label: 'Application logs', hint: 'Ask Operations for the log workspace and the application log table.', example: 'lead-nurturing-prod-logs / AppTraces', required: true },
+    { id: 'metrics', label: 'Metrics and traces', hint: 'Select the Application Insights resource that receives metrics and traces from this system.', example: 'lead-nurturing-prod-insights', required: true },
+    { id: 'campaign', label: 'Campaign delivery events', hint: 'Use the connection reference for delivery, failure and unsubscribe events.', example: 'campaign-events-readonly', required: true },
+    { id: 'sales', label: 'Sales handoff outcomes', hint: 'Use the read-only connection reference for handoff and first-contact results.', example: 'sales-handoff-readonly', required: true },
+    { id: 'langsmith', label: 'LangSmith AI traces', hint: 'Add the trace collection if this system uses AI. Keep sensitive prompt values redacted.', example: 'lead-nurturing-prod-traces' },
+    { id: 'alerts', label: 'Alert destination', hint: 'Use an approved Teams or email destination reference.', example: 'lead-nurturing-operations' }
+  ];
+  function environmentConfig(ctx) {
+    var saved = ctx.sys.monitor && ctx.sys.monitor.environment;
+    if (saved) return saved;
+    if (AIAE.preview && ctx.params.setup) return {
+      url: 'https://lead-nurturing.example.invalid', environment: 'production', region: 'India',
+      resourceGroup: 'lead-nurturing-prod', identity: 'aiae-monitoring-reader',
+      database: 'lead-nurturing-prod / monitoring views', logs: 'lead-nurturing-prod-logs / AppTraces',
+      metrics: 'lead-nurturing-prod-insights', campaign: 'campaign-events-readonly', sales: 'sales-handoff-readonly',
+      langsmith: 'lead-nurturing-prod-traces', alerts: 'lead-nurturing-operations'
+    };
+    return { environment: 'production', region: 'India' };
+  }
+  function liveSetup(ctx) {
+    var step = ['environment', 'sources', 'check'].indexOf(ctx.params.setup);
+    if (step < 0) return '';
+    var config = environmentConfig(ctx);
+    var titles = ['Identify the live environment', 'Connect monitoring sources', 'Check monitoring readiness'];
+    var body;
+    if (step === 0) body = h`<div class="p-operations-setup__fields">
+      ${ui().input({ name: 'url', label: 'Live application URL', value: config.url || '', type: 'url', required: true, placeholder: 'https://your-system.example.invalid', help: 'Use the deployed application address supplied by the Deployment Owner.' })}
+      ${ui().select({ name: 'environment', label: 'Environment', value: config.environment, options: [{ value: 'production', label: 'Production' }, { value: 'uat', label: 'User testing' }] })}
+      ${ui().input({ name: 'region', label: 'Region', value: 'India', readonly: true })}
+      ${ui().input({ name: 'resourceGroup', label: 'Azure resource group', value: config.resourceGroup || '', required: true, placeholder: 'Resource group for this deployment' })}
+      ${ui().input({ name: 'identity', label: 'Monitoring identity or connection reference', value: config.identity || '', required: true, placeholder: 'Approved read-only identity', help: 'Your cloud administrator grants this identity access to the selected resources. Store credentials in the approved vault.' })}
+    </div>`;
+    else if (step === 1) body = h`<div class="p-operations-setup__sources">${SOURCE_FIELDS.map(function (source) {
+      return ui().input({ name: source.id, label: source.label, value: config[source.id] || '', required: !!source.required, optional: !source.required, placeholder: source.example, help: source.hint });
+    })}</div>`;
+    else body = h`<div class="p-operations-setup__review">
+      ${ui().dl([{ label: 'System', value: ctx.sys.name }, { label: 'Application', value: config.url || 'Not provided' }, { label: 'Environment', value: config.environment === 'uat' ? 'User testing' : 'Production' }, { label: 'Region', value: 'India' }, { label: 'Monitoring identity', value: config.identity || 'Not provided' }])}
+      <ul class="p-operations-checks">${[
+        ['Environment access', 'Confirm the monitoring service can reach the application and selected resources.'],
+        ['Read-only access', 'Confirm the identity can read the approved views and logs without changing data.'],
+        ['Recent evidence', 'Read a recent database record, log event, metric and delivery or handoff result.'],
+        ['Analysis and alerts', 'Confirm the first analysis appears in System health and a test alert reaches the selected destination.']
+      ].map(function (check) { return h`<li>${ui().icon('circle', { size: 16 })}<div><strong>${check[0]}</strong><p>${check[1]}</p></div><span>Live check pending</span></li>`; })}</ul>
+      <p class="p-operations-muted" role="status" data-setup-result>${config.demoCheckedAt ? 'Sample check complete. Live connectivity has not been tested.' : 'Live checks run through the monitoring service after deployment. This demo can check the setup fields only.'}</p>
+    </div>`;
+    return h`<section class="p-operations-setup" data-setup-step="${ctx.params.setup}">
+      <ol class="p-operations-setup__steps" aria-label="Connection setup">${['Environment', 'Sources', 'Check'].map(function (label, index) { return h`<li${index === step ? U.raw(' aria-current="step"') : ''}><span>${index + 1}</span>${label}</li>`; })}</ol>
+      <header data-tour="live-setup"><h2>${titles[step]}</h2><p>${ctx.sys.name} · Version ${liveV(ctx.sys)}</p></header>
+      <p class="p-operations-setup__notice">Demo setup · No live environment is contacted. Use resource names and connection references only.</p>
+      <form id="monitoring-setup-form" data-form="ops-setup">${body}<p class="p-operations-setup__error" data-setup-error role="alert"></p></form>
+      <footer>${ui().button({ label: step ? 'Back' : 'Cancel', variant: 'secondary', icon: 'arrow-left', action: 'ops-setup-back' })}
+      ${step < 2 ? ui().button({ label: 'Save and continue', variant: 'primary', iconRight: 'arrow-right', action: 'ops-setup-next' }) : h`${ui().button({ label: 'Run sample check', variant: 'secondary', icon: 'refresh', action: 'ops-setup-check' })}${ui().button({ label: 'Save setup', variant: 'primary', icon: 'check', action: 'ops-setup-finish' })}`}</footer>
+    </section>`;
+  }
+  function missingEnvironmentFields(config) {
+    return ['url', 'resourceGroup', 'identity'].concat(SOURCE_FIELDS.filter(function (x) { return x.required; }).map(function (x) { return x.id; })).filter(function (key) { return !config[key]; });
+  }
+  function saveEnvironment(ctx, validate) {
+    if (AIAE.preview) return true;
+    var form = document.querySelector('#monitoring-setup-form');
+    if (!form || (validate && !form.reportValidity())) return false;
+    var config = Object.assign({}, environmentConfig(ctx));
+    new FormData(form).forEach(function (value, key) { if (ENVIRONMENT_FIELDS.indexOf(key) !== -1) config[key] = String(value).trim(); });
+    if (config.url) {
+      try {
+        var url = new URL(config.url);
+        if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('url');
+      } catch (_) { form.querySelector('[data-setup-error]').textContent = 'Enter an HTTPS application URL without credentials, query parameters or a fragment.'; return false; }
+    }
+    config.region = 'India';
+    if (validate && ctx.params.setup === 'check' && missingEnvironmentFields(config).length) {
+      form.querySelector('[data-setup-error]').textContent = 'Complete the environment and required source fields before saving the setup.';
+      return false;
+    }
+    config.status = missingEnvironmentFields(config).length ? 'draft' : 'configured';
+    if (ENVIRONMENT_FIELDS.some(function (key) { return config[key] !== environmentConfig(ctx)[key]; })) config.demoCheckedAt = null;
+    var sid = ctx.sys.id;
+    ctx.store.commit('Save monitoring environment', function (st) {
+      var sys = st.systems[sid];
+      sys.monitor = sys.monitor || {};
+      sys.monitor.environment = config;
+    });
+    return true;
+  }
   function connectionStatus(row) {
     if (row.status === 'available') return { label: 'Built in', tone: 'success', icon: 'check-circle' };
-    if (row.status === 'connected') return { label: row.mode === 'demo' ? 'Demo connected' : 'Connected', tone: 'success', icon: 'check-circle' };
+    if (row.status === 'connected') return { label: row.mode === 'demo' ? 'Demo connected' : 'Connected', tone: row.mode === 'demo' ? 'info' : 'success', icon: 'check-circle' };
     if (row.status === 'failed') return { label: 'Check failed', tone: 'danger', icon: 'alert-triangle' };
     if (row.status === 'needs-approval') return { label: 'Approval needed', tone: 'warning', icon: 'clock' };
     return { label: 'Not connected', tone: 'neutral', icon: 'minus-circle' };
   }
+  function handoverConfirmation(ctx) {
+    if (ctx.params.handover !== '1' && !(ctx.sys.golive && ctx.sys.golive.released)) return '';
+    var gate = (ctx.sys.gates && ctx.sys.gates.golive) || {};
+    var approver = gate.approvedBy ? AIAE.person(gate.approvedBy) : null;
+    var v = liveV(ctx.sys);
+    return h`<section class="p-operations-handover" data-monitor-handover data-tour="monitoring-handover">
+      <span class="p-operations-handover__icon" aria-hidden="true">${ui().icon('check-circle', { size: 20 })}</span>
+      <div><h2>Handover complete for ${ctx.sys.name}</h2><p>Version ${v} handover approved${approver ? ' by ' + approver.name : ''}. Connect the deployed environment to begin live monitoring.</p></div>
+      ${ui().statusChip({ label: 'Version ' + v + ' approved', tone: 'success', icon: 'check' })}
+    </section>`;
+  }
   function connections(ctx) {
     var sys = ctx.sys, rows = M().connectionRows(sys), state = M().connectionState(sys);
+    if (['environment', 'sources', 'check'].indexOf(ctx.params.setup) !== -1) return liveSetup(ctx);
+    var config = environmentConfig(ctx);
     return h`<div class="p-operations-stack" data-tour="monitoring-connections">
+      ${handoverConfirmation(ctx)}
+      <section class="p-operations-environment" data-tour="live-environment">
+        <div><h2>Live environment</h2><p>${config.url || 'Add the deployed application and its monitoring sources.'}</p><span>${config.status === 'draft' ? 'Setup incomplete' : config.url ? 'Setup saved · live checks pending' : 'Not configured'} · India</span></div>
+        ${ui().button({ label: config.url ? 'Edit environment setup' : 'Connect live environment', variant: 'primary', icon: 'plug', action: 'ops-setup-open' })}
+      </section>
       <section class="p-operations-ready" data-monitor-readiness>
-        <div class="p-operations-ready__state">${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}<div><h2>${state.label}</h2><p>${state.detail}</p></div></div>
+        <div class="p-operations-ready__state">${ui().icon(state.icon, { size: 20 })}<div><h2>${state.label}</h2><p>Sample evidence only. ${state.detail} Live checks are pending.</p></div></div>
         <span class="u-subtle">${rows.filter(function (x) { return ['connected', 'available'].indexOf(x.status) !== -1; }).length} of ${rows.length} sources available</span>
       </section>
       <section class="p-operations-card p-operations-card--flush">
-        <div class="p-operations-card__head p-operations-card__head--padded"><div><h2>Evidence sources</h2><p class="p-operations-muted">Select a source to see its fields, purpose, approval and retention.</p></div></div>
+        <div class="p-operations-card__head p-operations-card__head--padded"><div><h2>Sample evidence sources</h2><p class="p-operations-muted">Demo data for this system. Live source checks remain pending until a monitoring service is connected.</p></div></div>
         <ul class="p-operations-connections">${rows.map(function (row) {
           var status = connectionStatus(row);
           return h`<li data-monitor-connection="${row.id}"><button type="button" class="p-operations-connection" data-action="ops-open-connection" data-connection="${row.id}">
@@ -182,10 +292,10 @@
   function health(ctx) {
     var c = C(ctx), r = range(ctx), f = c.failures, sys = ctx.sys, state = evidenceState(sys, c);
     var bars = r === '24h' ? f.hourly.map(function (v, i) { return { label: String(i).padStart(2, '0') + ':00', value: v }; }) : (r === '7d' ? f.daily7 : f.daily30).map(function (v, i, a) { return { label: dayLabels(a.length)[i], value: v }; });
-    var findings = (c.suggestions || []).filter(function (s) { return s.kind === 'technical'; });
+    var findings = reviewableSuggestions(ctx, c.suggestions || []);
     return h`<div class="p-operations-stack">${contextBar(ctx)}${changeBanner(ctx)}
       <section class="p-operations-status">
-        <div class="p-operations-status__cell">${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}<span class="p-operations-status__big">${state.label}</span><span class="u-subtle">${state.detail}</span></div>
+        <div class="p-operations-status__cell">${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}<span class="u-subtle">${state.detail}</span></div>
         <div class="p-operations-status__cell">${charts().ring(c.uptime[r], { size: 64, valueLabel: c.uptime[r] + '%', tone: 'success', label: 'Uptime' })}<span class="u-subtle">Uptime · ${M().RANGE[r].label}</span></div>
         <div class="p-operations-status__cell"><span class="p-operations-status__big">${c.incidents}</span><span class="u-subtle">Open incidents</span>${ui().linkButton({ label: 'View incident history', action: 'ops-open-incidents' })}</div>
       </section>
@@ -198,7 +308,7 @@
             return h`<li><button type="button" class="p-operations-guard" data-action="ops-guard" data-guard="${g.id}">${ui().icon('check-circle', { size: 16 })}<span><span class="p-operations-guards__label">${g.label}</span><span class="p-operations-guards__val">${M().fillScale(g.value, g.scale, r)} ${g.valueNote || ''}</span><span class="u-subtle">${M().fillScale(g.detail, g.scale, r)}</span></span></button></li>`;
           })}</ul></section>
       </div>
-      <section class="p-operations-card"><div class="p-operations-card__head"><h2>Findings</h2></div>${recRows(ctx, findings)}</section>
+      <section class="p-operations-card" data-tour="suggestions"><div class="p-operations-card__head"><h2>Suggestions to review</h2><span class="u-subtle">${findings.length} waiting</span></div>${recRows(ctx, findings)}</section>
     </div>`;
   }
 
@@ -234,12 +344,71 @@
   }
 
   /* ---------------------------------------------------------------- monitoring list (no sys) */
+  var WORKSPACE_SOURCES = [
+    { id: 'database', name: 'Application database', icon: 'database', provider: 'Azure SQL', placeholder: 'Database connection name' },
+    { id: 'logs', name: 'Application logs', icon: 'file-text', provider: 'Azure Monitor', placeholder: 'Log workspace name' },
+    { id: 'metrics', name: 'Metrics and traces', icon: 'activity', provider: 'Application Insights', placeholder: 'Application Insights resource' },
+    { id: 'langsmith', name: 'LangSmith AI traces', icon: 'sparkles', provider: 'LangSmith', placeholder: 'LangSmith workspace' },
+    { id: 'alerts', name: 'Alert destination', icon: 'bell', provider: 'Microsoft Teams', placeholder: 'Team or channel name' }
+  ];
+  var monitoringSystemId = null;
+  function monitoringSystems(ctx) { return ctx.lifecycle.systemsInWorkspace(ctx.state, ctx.session.workspaceId); }
+  function monitoringSystem(ctx, requestedId) {
+    var systems = monitoringSystems(ctx);
+    var id = requestedId || (ctx.sys && ctx.sys.id) || monitoringSystemId || ctx.session.p_monitoringSystemId;
+    return systems.filter(function (sys) { return sys.id === id; })[0] || systems[0] || null;
+  }
+  function systemConnectionMap(ctx, systemId) { return ((ctx.session.p_monitoringConnections || {})[systemId]) || {}; }
+  function systemConnection(ctx, systemId, sourceId) { return systemConnectionMap(ctx, systemId)[sourceId] || {}; }
+  function workspaceConnectionBody(ctx, sys) {
+    var systems = monitoringSystems(ctx);
+    return h`<div class="p-operations-monitoring-system">${ui().select({ name: 'monitoring-system', label: 'System', value: sys.id, action: 'ops-select-monitor-system', options: systems.map(function (item) { return { value: item.id, label: item.name }; }) })}</div>
+    <p class="p-operations-muted">Sample connections. Live setup and verification belong to this system's Connections screen.</p>
+    <div class="p-operations-workspace-sources">${WORKSPACE_SOURCES.map(function (source) {
+      var value = systemConnection(ctx, sys.id, source.id), connected = value.status === 'connected';
+      return h`<section class="p-operations-workspace-source" data-workspace-monitor-source="${source.id}">
+        <span class="p-operations-workspace-source__icon" aria-hidden="true">${ui().icon(source.icon, { size: 18 })}</span>
+        <span class="p-operations-workspace-source__main"><strong>${source.name}</strong><span>${value.provider || source.provider}${value.endpoint ? ' · ' + value.endpoint : ''}</span></span>
+        <span class="p-operations-workspace-source__status">${ui().statusChip({ label: connected ? 'Connected · demo' : 'Not connected', tone: connected ? 'info' : 'neutral' })}</span>
+        <span class="p-operations-workspace-source__actions">${connected ? ui().iconButton({ label: 'Test ' + source.name, icon: 'refresh', size: 'sm', action: 'ops-test-workspace-source', data: { source: source.id, system: sys.id } }) : ''}${ui().iconButton({ label: (connected ? 'Edit ' : 'Connect ') + source.name, icon: connected ? 'edit' : 'plug', size: 'sm', action: 'ops-edit-workspace-source', data: { source: source.id, system: sys.id } })}${connected ? ui().iconButton({ label: 'Disconnect ' + source.name, icon: 'link', size: 'sm', action: 'ops-disconnect-workspace-source', data: { source: source.id, system: sys.id } }) : ''}</span>
+      </section>`;
+    })}</div>`;
+  }
+  function openWorkspaceMonitoring(ctx, requestedId) {
+    var sys = monitoringSystem(ctx, requestedId);
+    if (!sys) { ui().toast({ tone: 'info', text: 'Create a system before connecting monitoring.' }); return; }
+    monitoringSystemId = sys.id;
+    var connected = WORKSPACE_SOURCES.filter(function (s) { return systemConnection(ctx, sys.id, s.id).status === 'connected'; }).length;
+    ui().sheet.open({ title: 'Monitoring connections · ' + sys.name, description: connected + ' of ' + WORKSPACE_SOURCES.length + ' sample connections', width: 620, body: workspaceConnectionBody(ctx, sys), footer: h`${ui().button({ label: 'Close', variant: 'secondary', action: 'overlay-close' })}${ui().button({ label: 'Set up live environment', variant: 'primary', icon: 'plug', href: ctx.nav.href('operations', { sys: sys.id, view: 'connections', setup: 'environment' }) })}` });
+  }
+  function editWorkspaceSource(ctx, id, systemId) {
+    var source = WORKSPACE_SOURCES.filter(function (s) { return s.id === id; })[0];
+    var sys = monitoringSystem(ctx, systemId);
+    if (!source || !sys) return;
+    var current = systemConnection(ctx, sys.id, id), connected = current.status === 'connected';
+    ui().modal.open({
+      title: (connected ? 'Edit ' : 'Connect ') + source.name,
+      description: sys.name + ' · sample connection only', size: 'sm',
+      body: h`<div class="c-form-stack">${ui().input({ name: 'provider', label: 'Provider', value: current.provider || source.provider })}${ui().input({ name: 'endpoint', label: 'Connection reference', value: current.endpoint || '', required: true, placeholder: source.placeholder })}</div>`,
+      primary: { label: connected ? 'Save changes' : 'Save sample connection', icon: connected ? 'check' : 'plug' }, secondary: 'Cancel'
+    }).then(function (v) {
+      if (v !== 'primary') return;
+      var data = ui().modal.lastData || {}, sid = sys.id;
+      ctx.store.commit(connected ? 'Edit monitoring connection' : 'Connect monitoring source', function (st) {
+        st.session.p_monitoringConnections = st.session.p_monitoringConnections || {};
+        st.session.p_monitoringConnections[sid] = st.session.p_monitoringConnections[sid] || {};
+        st.session.p_monitoringConnections[sid][id] = { status: 'connected', mode: 'demo', provider: String(data.provider || source.provider).trim(), endpoint: String(data.endpoint || '').trim(), checkedAt: Date.now() };
+      });
+      ui().sheet.close();
+      ui().toast({ tone: 'info', text: source.name + ' sample connection saved. No live service was contacted.' });
+    });
+  }
   function listView(ctx) {
     var s = sim(ctx); if (s) return s;
     var all = ctx.lifecycle.systemsInWorkspace(ctx.state, ctx.session.workspaceId);
     var used = all.filter(inUse), other = all.filter(function (x) { return !inUse(x); });
     return h`<div class="p-operations-stack" data-tour="monitoring-list">
-      <section><h2 class="p-operations-h">In use · ${used.length}</h2>
+      <section><div class="p-operations-listhead"><div><h2 class="p-operations-h">In use · ${used.length}</h2><p class="p-operations-muted">Connect evidence sources separately for each system.</p></div>${ui().button({ label: 'Manage connections', variant: 'secondary', icon: 'plug', action: 'ops-manage-workspace-monitoring', disabled: !all.length })}</div>
       ${used.length ? h`<div class="p-operations-list">${used.map(function (sys) {
         var c = C(ctx, sys), f = M().funnel(sys, c, '30d'), last = f[f.length - 1] || { value: 0 }, first = f[0] || { value: 0 }, n = M().pendingCount(sys, c);
         var state = evidenceState(sys, c);
@@ -247,7 +416,7 @@
           <div class="u-row">${ui().marketTag(sys.market)}${ui().tag({ label: chip(sys), tone: 'success' })}${ui().tag({ label: 'Version ' + liveV(sys) })}</div>
           <div class="p-operations-sys__nums"><div><strong>${M().fmtN(first.value)}</strong><span>${first.label}</span></div>${ui().icon('arrow-right', { size: 14 })}<div><strong>${M().fmtN(last.value)}</strong><span>${last.label}</span></div>${charts().sparkline(((c.kpis || [])[0] || {}).spark || [], { width: 120, height: 32 })}</div>
           <div class="p-operations-sys__foot"><span>${ui().statusChip({ label: state.label, tone: state.tone, icon: state.icon })}</span><span class="u-subtle">${n ? n + ' suggestion' + (n > 1 ? 's' : '') + ' waiting' : 'No open suggestions'}</span></div></article>`;
-      })}</div>` : ui().emptyState({ compact: true, illustration: 'not-live', title: 'No systems in use yet', body: 'A system appears here after its hand-over or pilot release.' })}</section>
+      })}</div>` : ui().emptyState({ compact: true, icon: 'activity', title: 'No systems in use', body: 'Monitoring data appears after release. You can connect the evidence sources now.', actions: [ui().button({ label: 'View systems', variant: 'tertiary', href: ctx.nav.href('systems', {}) })] })}</section>
       ${other.length ? h`<section><h2 class="p-operations-h">Not in use yet · ${other.length}</h2><ul class="p-operations-other">${other.map(function (sys) {
         var pr = ctx.lifecycle.progress(sys);
         return h`<li><a href="${ctx.nav.systemHref(sys, { view: 'overview' })}">${sys.name}</a><span class="u-subtle">${AIAE.stageLabel(pr.currentStage, sys.market)}</span>${ui().progressBar(pr.overallPct, { label: 'Overall progress' })}<span class="u-subtle">${pr.overallPct}%</span></li>`;
@@ -349,7 +518,7 @@
         ])}
         <p class="p-operations-muted">AIAE reads this source for analysis only. It cannot change the source or its configuration.</p>
       </div>`,
-      footer: row.builtIn ? ui().button({ label: 'Close', variant: 'primary', action: 'overlay-close' }) : ui().button({ label: 'Validate connection', variant: 'primary', icon: 'refresh', action: 'ops-test-connection', data: { connection: row.id } })
+      footer: row.builtIn ? ui().button({ label: 'Close', variant: 'primary', action: 'overlay-close' }) : h`${ui().button({ label: 'Configure live source', variant: 'primary', icon: 'plug', action: 'ops-setup-open' })}${ui().button({ label: 'Check sample source', variant: 'secondary', icon: 'refresh', action: 'ops-test-connection', data: { connection: row.id } })}`
     });
   }
   function requestChange(ctx) {
@@ -376,10 +545,10 @@
   }
   function headerActions(ctx) {
     if (!ctx.sys || !inUse(ctx.sys) || ctx.sim || ctx.view === 'connections') return null;
-    var c = C(ctx), s = c.suggestions || [];
+    var c = C(ctx), s = reviewableSuggestions(ctx, c.suggestions || []);
     var tech = s.filter(function (x) { return x.kind === 'technical'; })[0], biz = s.filter(function (x) { return x.kind === 'business'; })[0];
     var review = '';
-    if (ctx.view === 'health' && tech) review = ui().button({ label: 'Review suggested fix', variant: 'primary', action: 'ops-open-rec', data: { rec: tech.id } });
+    if (ctx.view === 'health' && (tech || s[0])) review = ui().button({ label: 'Review suggestion', variant: 'primary', action: 'ops-open-rec', data: { rec: (tech || s[0]).id } });
     else if (ctx.view === 'campaigns' && biz) review = ui().button({ label: 'Review suggestion', variant: 'primary', action: 'ops-open-rec', data: { rec: biz.id } });
     else if (ctx.view === 'overview' && s.length) review = ui().button({ label: 'Review ' + s.length + ' suggestion' + (s.length > 1 ? 's' : ''), variant: 'primary', action: 'ops-open-rec', data: { rec: s[0].id } });
     return h`<div class="p-operations-actions">${ui().button({ label: 'Request change', variant: review ? 'secondary' : 'primary', icon: 'git-branch', action: 'ops-request-change' })}${review}</div>`;
@@ -395,18 +564,74 @@
       campaigns: { render: function (ctx) { return guard(ctx, campaigns); }, mount: hook, update: hook }
     },
     defaultView: function () { return 'overview'; },
+    forms: {
+      'ops-setup': function (ctx) {
+        if (!saveEnvironment(ctx, true)) return;
+        ctx.nav.setView('connections', { setup: ctx.params.setup === 'environment' ? 'sources' : ctx.params.setup === 'sources' ? 'check' : null });
+      }
+    },
     actions: {
+      'ops-setup-open': function (ctx) { ui().sheet.close(); ctx.nav.setView('connections', { setup: 'environment', rec: null }); },
+      'ops-setup-back': function (ctx) {
+        if (ctx.params.setup === 'environment') { ctx.nav.setView('connections', { setup: null }); return; }
+        if (!saveEnvironment(ctx, false)) return;
+        ctx.nav.setView('connections', { setup: ctx.params.setup === 'check' ? 'sources' : ctx.params.setup === 'sources' ? 'environment' : null });
+      },
+      'ops-setup-next': function (ctx) {
+        if (!saveEnvironment(ctx, true)) return;
+        ctx.nav.setView('connections', { setup: ctx.params.setup === 'environment' ? 'sources' : 'check' });
+      },
+      'ops-setup-check': function (ctx) {
+        var config = environmentConfig(ctx);
+        var missing = missingEnvironmentFields(config);
+        if (missing.length) { document.querySelector('[data-setup-error]').textContent = 'Complete the environment and required source fields before checking the setup.'; return; }
+        if (!AIAE.preview) ctx.store.commit('Check sample monitoring setup', function (st) { st.systems[ctx.sys.id].monitor.environment.demoCheckedAt = Date.now(); });
+        var result = document.querySelector('[data-setup-result]');
+        if (result) result.textContent = 'Sample check complete. Live connectivity has not been tested.';
+      },
+      'ops-setup-finish': function (ctx) {
+        if (!saveEnvironment(ctx, true)) return;
+        ctx.nav.setView('connections', { setup: null });
+        ui().toast({ tone: 'info', text: 'Setup saved. Live connection checks are pending.' });
+      },
       'ops-range': function (ctx, el) { ctx.nav.setView(null, { range: el.getAttribute('data-value') }); },
       'ops-filter': function (ctx, el) { var o = {}; o[el.getAttribute('data-filter')] = el.value || null; ctx.nav.setView(null, o); },
       'ops-noop': function () {},
       'ops-refresh': function (ctx) {
         var sid = ctx.sys.id;
         ctx.store.commit('Refresh monitoring', function (st) { var s = st.systems[sid]; if (s && s.monitor) s.monitor.lastRefreshAt = Date.now(); });
-        ui().toast({ tone: 'success', text: 'Monitoring refreshed.' });
+        ui().toast({ tone: 'info', text: 'Sample monitoring evidence refreshed.' });
       },
       'ops-download-report': function (ctx) { downloadReport(ctx); },
       'ops-open-incidents': function (ctx) { openIncidents(ctx); },
       'ops-open-connections': function (ctx) { ctx.nav.setView('connections'); },
+      'ops-manage-workspace-monitoring': function (ctx) { openWorkspaceMonitoring(ctx); },
+      'ops-select-monitor-system': function (ctx, el) {
+        var id = el.value;
+        if (!monitoringSystem(ctx, id)) return;
+        monitoringSystemId = id;
+        ctx.store.commit('Select monitoring system', function (st) { st.session.p_monitoringSystemId = id; });
+        ui().sheet.close();
+        setTimeout(function () { openWorkspaceMonitoring(AIAE.ctx(), id); }, 220);
+      },
+      'ops-edit-workspace-source': function (ctx, el) { editWorkspaceSource(ctx, el.getAttribute('data-source'), el.getAttribute('data-system')); },
+      'ops-test-workspace-source': function (ctx, el) {
+        var id = el.getAttribute('data-source'), source = WORKSPACE_SOURCES.filter(function (s) { return s.id === id; })[0], sid = el.getAttribute('data-system');
+        ctx.store.commit('Test monitoring connection', function (st) {
+          var map = st.session.p_monitoringConnections && st.session.p_monitoringConnections[sid];
+          if (map && map[id]) map[id].checkedAt = Date.now();
+        });
+        ui().toast({ tone: 'info', text: (source ? source.name : 'Connection') + ' sample checked. No live service was contacted.' });
+      },
+      'ops-disconnect-workspace-source': function (ctx, el) {
+        var id = el.getAttribute('data-source'), source = WORKSPACE_SOURCES.filter(function (s) { return s.id === id; })[0], sid = el.getAttribute('data-system');
+        ui().confirm({ title: 'Disconnect ' + (source ? source.name : 'source') + '?', body: 'Monitoring will stop using this source.', tone: 'danger', confirmLabel: 'Disconnect' }).then(function (ok) {
+          if (!ok) return;
+          ctx.store.commit('Disconnect monitoring source', function (st) { var map = st.session.p_monitoringConnections && st.session.p_monitoringConnections[sid]; if (map) delete map[id]; });
+          ui().sheet.close();
+          ui().toast({ tone: 'success', text: 'Monitoring source disconnected.' });
+        });
+      },
       'ops-open-connection': function (ctx, el) { openConnection(ctx, el.getAttribute('data-connection')); },
       'ops-test-connection': function (ctx, el) {
         var id = el.getAttribute('data-connection'), sid = ctx.sys.id;
@@ -414,10 +639,10 @@
           var monitor = st.systems[sid] && st.systems[sid].monitor;
           if (!monitor) return;
           monitor.connections = monitor.connections || M().initialConnections(st.systems[sid], Date.now());
-          monitor.connections[id] = Object.assign({}, monitor.connections[id], { status: 'connected', checkedAt: Date.now() });
+          monitor.connections[id] = Object.assign({}, monitor.connections[id], { status: 'connected', mode: 'demo', checkedAt: Date.now() });
         });
         ui().sheet.close();
-        ui().toast({ tone: 'success', text: 'Connection validated. Monitoring readiness has been updated.' });
+        ui().toast({ tone: 'info', text: 'Sample source checked. No live connection was tested.' });
       },
       'ops-guard': function (ctx, el) { openGuard(ctx, el.getAttribute('data-guard')); },
       'ops-request-change': function (ctx) { requestChange(ctx); },

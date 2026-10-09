@@ -28,7 +28,7 @@
     var flow = (sys && sys.flow) || [];
     var x0 = 168, pitch = 236, nodes = [], edges = [], groups = [];
     var w = x0 + flow.length * pitch + 8, hgt = 664;
-    groups.push({ x: 8, y: 16, w: w - 16, h: 156, label: 'Lead flow' });
+    groups.push({ x: 8, y: 16, w: w - 16, h: 156, label: 'Data flow' });
     groups.push({ x: 8, y: 188, w: w - 16, h: 288, label: 'System parts' });
     groups.push({ x: 8, y: 492, w: w - 16, h: 156, label: 'Data and connected systems' });
     var prev = null;
@@ -103,28 +103,160 @@
     });
     return { w: 960, h: 388, nodes: nodes, edges: edges, groups: groups };
   }
+  function layoutSystem(c, sys) {
+    var nodes = [], edges = [], groups = [];
+    var w = 1180, hgt = 680;
+    groups.push({ x: 16, y: 16, w: 1148, h: 156, label: 'Channel & Customer Intake Tier · Real-Time Lead Ingestion' });
+    groups.push({ x: 16, y: 190, w: 1148, h: 285, label: 'Core Business Logic & Nurturing Engine · Rules, Consent & Scoring' });
+    groups.push({ x: 16, y: 495, w: 1148, h: 165, label: 'Data Stores & Downstream Enterprise Integrations · India Instance' });
+
+    var signup = nodeOf(c, 'signupform', 40, 44, { w: 230, h: 104, badge: 'Web Forms' });
+    var messaging = nodeOf(c, 'messaging', 315, 44, { w: 220, h: 104, badge: 'WhatsApp / SMS' });
+    var ingest = nodeOf(c, 'ingest', 580, 44, { w: 230, h: 104, badge: 'Phone E.164' });
+    var identity = nodeOf(c, 'identity', 855, 44, { w: 230, h: 104, badge: 'Deduplication' });
+
+    var consent = nodeOf(c, 'consent', 40, 218, { w: 230, h: 104, badge: 'Per Channel' });
+    var router = nodeOf(c, 'router', 315, 218, { w: 220, h: 104, badge: '4 Journeys' });
+    var cadence = nodeOf(c, 'cadence', 580, 218, { w: 230, h: 104, badge: '09:00-21:00 IST' });
+    var advisorapp = nodeOf(c, 'advisorapp', 855, 218, { w: 230, h: 104, badge: 'MetLife SSO' });
+
+    var priority = nodeOf(c, 'priority', 315, 350, { w: 220, h: 104, badge: 'Rule-Based' });
+    var handoff = nodeOf(c, 'handoff', 580, 350, { w: 230, h: 104, badge: 'Score 80+' });
+
+    var leaddb = nodeOf(c, 'leaddb', 40, 525, { w: 205, h: 104, badge: 'Encrypted' });
+    var consentstore = nodeOf(c, 'consentstore', 265, 525, { w: 200, h: 104, badge: 'Audit Trail' });
+    var decisionlog = nodeOf(c, 'decisionlog', 485, 525, { w: 200, h: 104, badge: 'Immutable' });
+    var campaign = nodeOf(c, 'campaign', 705, 525, { w: 215, h: 104, badge: 'Adobe' });
+    var salesforce = nodeOf(c, 'salesforce', 940, 525, { w: 205, h: 104, badge: 'Sales CRM' });
+
+    nodes.push(signup, messaging, ingest, identity, consent, router, cadence, advisorapp, priority, handoff, leaddb, consentstore, decisionlog, campaign, salesforce);
+
+    edges.push({ from: R(signup), to: L(messaging), status: 'default', label: 'Form Post' });
+    edges.push({ from: R(messaging), to: L(ingest), status: 'control', label: 'Inbound Webhook' });
+    edges.push({ from: R(ingest), to: L(identity), status: 'control', label: 'Normalised Lead' });
+    edges.push({ from: B(identity), to: T(advisorapp), status: 'default', label: 'Identity Matched', axis: 'v' });
+    edges.push({ from: B(signup), to: T(consent), status: 'control', label: 'Opt-in Payloads', axis: 'v' });
+    edges.push({ from: R(consent), to: L(router), status: 'control', label: 'Consent Verified' });
+    edges.push({ from: R(router), to: L(cadence), status: 'control', label: 'Assigned Journey' });
+    edges.push({ from: B(router), to: T(priority), status: 'default', label: 'Interaction Signals', axis: 'v' });
+    edges.push({ from: R(priority), to: L(handoff), status: 'control', label: 'Score >= 80 Trigger' });
+    edges.push({ from: R(handoff), to: L(advisorapp), status: 'control', label: 'Queue Allocation' });
+    edges.push({ from: B(consent), to: T(leaddb), status: 'data', label: 'Customer State', axis: 'v' });
+    edges.push({ from: B(consent), to: T(consentstore), status: 'data', label: 'Tamper-Evident Consent', axis: 'v' });
+    edges.push({ from: B(priority), to: T(decisionlog), status: 'data', label: 'Explainable Score', axis: 'v' });
+    edges.push({ from: B(cadence), to: T(campaign), status: 'default', label: 'Bilingual Nurture', axis: 'v' });
+    edges.push({ from: B(handoff), to: T(salesforce), status: 'control', label: 'Ready Handoff', axis: 'v' });
+
+    return { w: w, h: hgt, nodes: nodes, edges: edges, groups: groups };
+  }
+  function layoutInfrastructure(c, sys) {
+    var nodes = [], edges = [], groups = [];
+    var w = 1180, hgt = 680;
+    groups.push({ x: 16, y: 16, w: 1148, h: 156, label: 'Edge & Security Perimeter · Central India (Pune)' });
+    groups.push({ x: 16, y: 190, w: 1148, h: 285, label: 'Virtual Network (VNet Central India 10.2.0.0/16 · Private Subnets)' });
+    groups.push({ x: 16, y: 495, w: 1148, h: 165, label: 'External Connected Systems & Enterprise Observability' });
+
+    var appgw = nodeOf(c, 'az-appgw', 40, 44, { w: 230, h: 104, cloud: 'azure', badge: 'Edge Gateway' });
+    var dns = nodeOf(c, 'az-dns', 315, 44, { w: 220, h: 104, cloud: 'azure', badge: 'Private Link' });
+    var entra = nodeOf(c, 'az-entra', 580, 44, { w: 230, h: 104, cloud: 'azure', badge: 'Identity & SSO' });
+    var keyvault = nodeOf(c, 'az-keyvault', 855, 44, { w: 230, h: 104, cloud: 'azure', badge: 'HSM Secrets' });
+
+    var aca = nodeOf(c, 'az-aca', 40, 218, { w: 230, h: 104, cloud: 'azure' });
+    var servicebus = nodeOf(c, 'az-servicebus', 315, 218, { w: 220, h: 104, cloud: 'azure' });
+    var func = nodeOf(c, 'az-func', 580, 218, { w: 230, h: 104, cloud: 'azure' });
+    var redis = nodeOf(c, 'az-redis', 855, 218, { w: 230, h: 104, cloud: 'azure' });
+
+    var sql = nodeOf(c, 'az-sql', 175, 350, { w: 235, h: 104, cloud: 'azure', badge: 'Encrypted' });
+    var blob = nodeOf(c, 'az-blob', 450, 350, { w: 235, h: 104, cloud: 'azure', badge: 'Immutable' });
+    var cosmos = nodeOf(c, 'az-cosmos', 725, 350, { w: 235, h: 104, cloud: 'azure' });
+
+    var sf = nodeOf(c, 'ext-sf', 40, 525, { w: 205, h: 104 });
+    var adobe = nodeOf(c, 'ext-adobe', 265, 525, { w: 200, h: 104 });
+    var wa = nodeOf(c, 'ext-wa', 485, 525, { w: 200, h: 104 });
+    var monitor = nodeOf(c, 'az-monitor', 705, 525, { w: 215, h: 104, cloud: 'azure' });
+    var loganalytics = nodeOf(c, 'az-loganalytics', 940, 525, { w: 205, h: 104, cloud: 'azure' });
+
+    nodes.push(appgw, dns, entra, keyvault, aca, servicebus, func, redis, sql, blob, cosmos, sf, adobe, wa, monitor, loganalytics);
+
+    edges.push({ from: B(appgw), to: T(aca), status: 'control', label: 'WAF Filtered HTTPS', axis: 'v' });
+    edges.push({ from: B(entra), to: T(func), status: 'default', label: 'OAuth 2.0 / SSO', axis: 'v' });
+    edges.push({ from: B(keyvault), to: T(redis), status: 'data', label: 'CMEK Secrets', axis: 'v' });
+    edges.push({ from: R(aca), to: L(servicebus), status: 'default', label: 'Async Queue' });
+    edges.push({ from: R(servicebus), to: L(func), status: 'control', label: 'Worker Triggers' });
+    edges.push({ from: R(func), to: L(redis), status: 'data', label: 'Dedupe Locks' });
+    edges.push({ from: B(aca), to: T(sql), status: 'data', label: 'Private Link · TDS', axis: 'v' });
+    edges.push({ from: B(func), to: T(blob), status: 'data', label: 'Audit Archive', axis: 'v' });
+    edges.push({ from: B(aca), to: T(sf), status: 'control', label: 'Score 80+ Handoff', axis: 'v' });
+    edges.push({ from: B(func), to: T(adobe), status: 'default', label: 'mTLS Outbound', axis: 'v' });
+    edges.push({ from: B(func), to: T(wa), status: 'default', label: '09:00-21:00 IST', axis: 'v' });
+    edges.push({ from: B(cosmos), to: T(monitor), status: 'data', label: 'APM Metrics', axis: 'v' });
+    edges.push({ from: B(redis), to: T(loganalytics), status: 'data', label: 'Append-Only Ledger', axis: 'v' });
+
+    return { w: w, h: hgt, nodes: nodes, edges: edges, groups: groups };
+  }
+
+  function layoutAi(c, sys) {
+    var nodes = [], edges = [], groups = [];
+    var w = 1180, hgt = 680;
+    groups.push({ x: 16, y: 16, w: 1148, h: 156, label: 'Lead & Advisor Experience Tier' });
+    groups.push({ x: 16, y: 190, w: 1148, h: 285, label: 'Reasoning, Multi-Agent Orchestration & Knowledge (MetIQ)' });
+    groups.push({ x: 16, y: 495, w: 1148, h: 165, label: 'AI Governance, Observability & Human-in-the-Loop Gate' });
+
+    var intake = nodeOf(c, 'ai-intake', 40, 44, { w: 230, h: 104, cloud: 'ai' });
+    var safety = nodeOf(c, 'ai-safety', 315, 44, { w: 230, h: 104, cloud: 'azure', badge: 'Safety Filter' });
+    var pii = nodeOf(c, 'ai-pii', 580, 44, { w: 230, h: 104, cloud: 'ai', badge: 'DPDP Masking' });
+    var copilot = nodeOf(c, 'ai-copilot', 855, 44, { w: 230, h: 104, cloud: 'ai', badge: 'Advisor UI' });
+
+    var langgraph = nodeOf(c, 'ai-langgraph', 40, 218, { w: 230, h: 104, cloud: 'ai' });
+    var metiq = nodeOf(c, 'ai-metiq', 315, 218, { w: 230, h: 104, cloud: 'ai', badge: 'MetIQ' });
+    var rag = nodeOf(c, 'ai-rag', 580, 218, { w: 230, h: 104, cloud: 'azure' });
+    var vector = nodeOf(c, 'ai-vector', 855, 218, { w: 230, h: 104, cloud: 'azure' });
+
+    var scoring = nodeOf(c, 'ai-scoring', 175, 350, { w: 235, h: 104, cloud: 'ai' });
+    var bilingual = nodeOf(c, 'ai-bilingual', 450, 350, { w: 235, h: 104, cloud: 'ai' });
+    var corpus = nodeOf(c, 'ai-corpus', 725, 350, { w: 235, h: 104, cloud: 'ai', badge: 'Grounded' });
+
+    var hitl = nodeOf(c, 'ai-hitl', 120, 525, { w: 260, h: 104, cloud: 'ai' });
+    var langsmith = nodeOf(c, 'ai-langsmith', 440, 525, { w: 260, h: 104, cloud: 'ai' });
+    var audit = nodeOf(c, 'ai-audit', 760, 525, { w: 260, h: 104, cloud: 'ai' });
+
+    nodes.push(intake, safety, pii, copilot, langgraph, metiq, rag, vector, scoring, bilingual, corpus, hitl, langsmith, audit);
+
+    edges.push({ from: R(intake), to: L(safety), status: 'control', label: 'Raw Context' });
+    edges.push({ from: R(safety), to: L(pii), status: 'control', label: 'Screened' });
+    edges.push({ from: B(pii), to: T(langgraph), status: 'default', label: 'Masked Context', axis: 'v' });
+    edges.push({ from: R(langgraph), to: L(metiq), status: 'control', label: 'Private Link' });
+    edges.push({ from: R(metiq), to: L(rag), status: 'data', label: 'Context Fetch' });
+    edges.push({ from: R(rag), to: L(vector), status: 'data', label: 'Semantic Query' });
+    edges.push({ from: B(rag), to: T(corpus), status: 'data', label: 'Grounding Evidence', axis: 'v' });
+    edges.push({ from: B(langgraph), to: T(scoring), status: 'default', label: 'Engagement Signals', axis: 'v' });
+    edges.push({ from: B(metiq), to: T(bilingual), status: 'default', label: 'Template Prompt', axis: 'v' });
+    edges.push({ from: B(scoring), to: T(hitl), status: 'control', label: 'Score 80+ Gate', axis: 'v' });
+    edges.push({ from: T(hitl), to: B(copilot), status: 'control', label: 'Advisor Summary', axis: 'v' });
+    edges.push({ from: B(bilingual), to: T(langsmith), status: 'data', label: 'Step Traces', axis: 'v' });
+    edges.push({ from: B(corpus), to: T(audit), status: 'data', label: 'Model Version Hash', axis: 'v' });
+
+    return { w: w, h: hgt, nodes: nodes, edges: edges, groups: groups };
+  }
+
   function layoutEnv(c, sys) {
-    var env = c.environments || [], nodes = [], edges = [], prev = null;
-    env.forEach(function (e, i) {
-      var n = nodeOf(c, e.id, 40 + i * 344, 120);
-      nodes.push(n);
-      if (prev) edges.push({ from: R(prev), to: L(n), status: 'control', label: env[i].gate });
-      prev = n;
-    });
-    if (sys && sys.market === 'JP') {
-      var prod = { id: 'env-prod', x: 40 + env.length * 344 - 120, y: 300, w: 260, h: NH, title: 'Production', sub: 'Not used in the POC (no live customers)', icon: 'lock', reqs: [], tone: 'disabled' };
-      nodes.push(prod);
-      if (prev) edges.push({ from: B(prev), to: T(prod), status: 'muted', axis: 'v', arrow: false });
-    }
-    return { w: Math.max(1100, 40 + env.length * 344), h: 420, nodes: nodes, edges: edges, groups: [] };
+    return layoutInfrastructure(c, sys);
   }
   function layout(view, c, sys) {
     switch (view) {
       case 'parts': return layoutParts(c);
       case 'connections': return layoutConnections(c);
       case 'privacy': return layoutPrivacy(c);
-      case 'environments': return layoutEnv(c, sys);
-      default: return layoutJourney(c, sys);
+      case 'environments':
+      case 'infrastructure':
+      case 'azure':
+        return layoutInfrastructure(c, sys);
+      case 'ai':
+        return layoutAi(c, sys);
+      case 'system':
+      case 'journey':
+      default:
+        return layoutSystem(c, sys);
     }
   }
   function edgePath(e) {
@@ -139,7 +271,13 @@
     var reqs = (n.reqs || []).slice(0, 3);
     var inner = h`<span class="p-arch-node__head"><span class="p-arch-node__icon" aria-hidden="true">${n.n ? h`<span class="p-arch-node__n">${n.n}</span>` : icon(n.icon || 'box')}</span><span class="p-arch-node__title">${n.title}</span></span>
       ${n.sub ? h`<span class="p-arch-node__sub">${n.sub}</span>` : ''}
-      <span class="p-arch-node__foot">${reqs.map(function (r) { return h`<span class="p-arch-node__req">${r}</span>`; })}${n.badge ? h`<span class="p-arch-node__badge">${icon('lock', { size: 12 })}${n.badge}</span>` : ''}${n.gap ? h`<span class="p-arch-node__gap">Gap</span>` : ''}</span>
+      <span class="p-arch-node__foot">
+        ${reqs.map(function (r) { return h`<span class="p-arch-node__req">${r}</span>`; })}
+        ${n.badge ? h`<span class="p-arch-node__badge">${icon('lock', { size: 12 })}${n.badge}</span>` : ''}
+        ${n.cloud === 'azure' ? h`<span class="p-arch-node__cloud-badge">${icon('azure', { size: 12 })}<span>Azure</span></span>` : ''}
+        ${n.cloud === 'ai' ? h`<span class="p-arch-node__cloud-badge is-ai">${icon('sparkles', { size: 12 })}<span>MetIQ</span></span>` : ''}
+        ${n.gap ? h`<span class="p-arch-node__gap">Gap</span>` : ''}
+      </span>
       ${pins ? h`<span class="p-arch-pin" aria-label="${pins} comment${pins > 1 ? 's' : ''}">${pins}</span>` : ''}`;
     var style = Math.round(n.x) + 'px;--y:' + Math.round(n.y) + 'px;--w:' + n.w + 'px;--h:' + n.h + 'px';
     var cls = 'p-arch-node' + (sel ? ' is-selected' : '') + (n.tone ? ' p-arch-node--' + n.tone : '');

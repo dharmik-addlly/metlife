@@ -195,6 +195,108 @@
     'env-uat': { title: 'User testing', sub: 'Test app · sample data', icon: 'users', layer: 'env', reqs: ['REQ-02'], what: 'Testers try the system with sample data.', data: ['Sample data only'], controls: ['Sign-off required'], questions: [] },
     'env-poc': { title: 'India pilot', sub: 'Gated by pilot decision', icon: 'rocket', layer: 'env', reqs: ['REQ-05'], what: 'The pilot environment in the India instance.', data: ['Pilot leads'], controls: ['Released only after the pilot decision'], questions: [] }
   };
+
+  var CLOUD_AND_AI_PARTS = {
+    'az-appgw': { title: 'Azure Application Gateway', sub: 'WAF v2 · SSL termination · DDoS protection', icon: 'shield-check', cloud: 'azure', layer: 'edge', reqs: ['REQ-01'],
+      what: 'Layer 7 load balancer with Web Application Firewall (WAF v2), SSL offloading, and automated threat protection.',
+      data: ['HTTPS traffic', 'Client IP', 'Request headers'], controls: ['TLS 1.3 enforced', 'DDoS Network Protection enabled', 'WAF Prevention mode'], questions: [] },
+    'az-entra': { title: 'Microsoft Entra ID (SSO)', sub: 'Enterprise SSO · MFA · RBAC', icon: 'lock', cloud: 'azure', layer: 'edge', reqs: ['REQ-05'],
+      what: 'Enterprise identity provider managing MetLife advisor and manager authentication via SAML/OIDC with conditional access and role-based permissions.',
+      data: ['User identity', 'Roles', 'Session tokens'], controls: ['MFA required', 'Single Sign-On (SSO)', 'Conditional access policies'], questions: [] },
+    'az-keyvault': { title: 'Azure Key Vault (HSM)', sub: 'Cryptographic keys & connection secrets', icon: 'key', cloud: 'azure', layer: 'edge', reqs: ['REQ-02'],
+      what: 'FIPS 140-2 Level 2 Hardware Security Module (HSM) storing database credentials, external API tokens, and customer-managed encryption keys (CMEK).',
+      data: ['Secrets', 'Certificates', 'Encryption keys'], controls: ['Private endpoint only', 'Automated key rotation (90 days)', 'Audit logging to Log Analytics'], questions: [] },
+    'az-dns': { title: 'Azure Private DNS', sub: 'Private link resolution · Zero public IP', icon: 'globe', cloud: 'azure', layer: 'edge', reqs: ['REQ-01'],
+      what: 'Resolves internal service endpoints within the Central India VNet without exposing any database or messaging IP to the public internet.',
+      data: ['Internal DNS records', 'Private Link IPs'], controls: ['VNet-linked only', 'No public resolution'], questions: [] },
+    'az-aca': { title: 'Azure Container Apps', sub: 'Ingest API & Journey microservices', icon: 'server', cloud: 'azure', layer: 'compute', reqs: ['REQ-01', 'REQ-02'],
+      what: 'Serverless container platform hosting the Lead Nurturing core APIs, ingestion endpoints, and business logic with auto-scaling from 1 to 10 replicas.',
+      data: ['Lead payload', 'Consent flags', 'Survey data'], controls: ['Managed identity authentication', 'Internal ingress only via App Gateway', 'Runs in Central India'], questions: [] },
+    'az-func': { title: 'Azure Functions', sub: 'Cadence scheduler & timer triggers', icon: 'clock', cloud: 'azure', layer: 'compute', reqs: ['REQ-04', 'REQ-06'],
+      what: 'Serverless event-driven execution for scheduled cadence dispatches, quiet hours queue flush (09:00 IST), and webhook callbacks.',
+      data: ['Cadence events', 'Message queue items'], controls: ['09:00–21:00 IST window enforcement', 'Isolated in private subnet', 'Retry with exponential backoff'], questions: [] },
+    'az-servicebus': { title: 'Azure Service Bus', sub: 'Async messaging queues & pub/sub', icon: 'workflow', cloud: 'azure', layer: 'compute', reqs: ['REQ-04'],
+      what: 'Enterprise message broker with FIFO queues and dead-letter handling ensuring at-least-once delivery for email, SMS, and WhatsApp dispatch jobs.',
+      data: ['Message dispatch jobs', 'Delivery receipts'], controls: ['Encrypted with CMEK', 'Dead-letter queue for failed deliveries', 'Private Link enabled'], questions: [] },
+    'az-sql': { title: 'Azure SQL Database', sub: 'Encrypted Lead, Consent & Journey DB', icon: 'database', cloud: 'azure', layer: 'data', reqs: ['REQ-01', 'REQ-02'],
+      what: 'Primary relational database storing normalized leads, immutable consent history, and journey state. Resident exclusively in Azure Central India (Pune).',
+      data: ['lead_id', 'phone_e164', 'email', 'consent_active', 'journey_id'], controls: ['Transparent Data Encryption (TDE)', 'Dynamic Data Masking for phone/email', 'India data residency (DPDP Act)'], questions: [] },
+    'az-blob': { title: 'Azure Blob Storage', sub: 'Encrypted document context & audit store', icon: 'box', cloud: 'azure', layer: 'data', reqs: ['REQ-08'],
+      what: 'Immutable object storage for uploaded requirements, data dictionary specs, campaign brochures, and monthly compliance audit archives.',
+      data: ['Uploaded PDFs', 'BRD specifications', 'System snapshots'], controls: ['Immutable WORM policy', '256-bit AES encryption at rest', 'Private endpoints only'], questions: [] },
+    'az-cosmos': { title: 'Azure Cosmos DB', sub: 'Session state & interaction events', icon: 'database', cloud: 'azure', layer: 'data', reqs: ['REQ-08'],
+      what: 'High-performance document database holding multi-channel customer session state, touchpoint payloads, and real-time interaction ledgers.',
+      data: ['Session tokens', 'Touchpoint event JSON', 'State flags'], controls: ['Private Link connected', 'Central India region', 'Encryption at rest'], questions: [] },
+    'az-redis': { title: 'Azure Cache (Redis)', sub: 'Deduplication locks & rate limits', icon: 'database', cloud: 'azure', layer: 'data', reqs: ['REQ-01'],
+      what: 'In-memory Redis cache for sub-millisecond duplicate lead detection, rate limiting, and ephemeral session tracking.',
+      data: ['phone_e164 hash', 'Idempotency keys'], controls: ['TLS in transit', 'No PII stored in plaintext', 'Auto-eviction TTL 24h'], questions: [] },
+    'az-monitor': { title: 'Azure Monitor & APM', sub: 'Distributed tracing · APM · SLA alerts', icon: 'monitor', cloud: 'azure', layer: 'ops', reqs: ['REQ-08'],
+      what: 'Application performance monitoring (APM), real-time error tracking, API latency metrics, and SLA breach alert dispatching to operations.',
+      data: ['HTTP metrics', 'Exception logs', 'Latency percentiles'], controls: ['No PII in monitoring strings', 'Alert rules for 99.9% uptime SLA'], questions: [] },
+    'az-loganalytics': { title: 'Azure Log Analytics', sub: 'Immutable audit workspace & decision logs', icon: 'history', cloud: 'azure', layer: 'ops', reqs: ['REQ-08'],
+      what: 'Centralized workspace holding append-only audit records of every lead send, hold, and advisor handoff decision for 7-year regulatory retention.',
+      data: ['Decision records', 'Audit events', 'Access logs'], controls: ['Append-only immutable tables', '7-year retention policy for MetLife Compliance'], questions: [] },
+    'ext-sf': { title: 'Salesforce CRM', sub: 'Sales destination queue (Score 80+)', icon: 'hand-off', layer: 'ext', reqs: ['REQ-05'],
+      what: 'MetLife sales cloud environment receiving prioritized leads with full 8-field customer dossiers and consultation notes within 5 minutes.',
+      data: ['Advisor handoff payload', 'Lead score', 'Survey answers'], controls: ['Mutual TLS (mTLS) authentication', 'Restricted IP range', 'Field-level security'], questions: [] },
+    'ext-adobe': { title: 'Adobe Campaign', sub: 'Outbound email delivery & event webhooks', icon: 'mail', layer: 'ext', reqs: ['REQ-04'],
+      what: 'Enterprise marketing automation sending personalized nurture emails and returning delivery, open, click, and unsubscribe events via webhooks.',
+      data: ['Email message', 'Event tracking IDs'], controls: ['DKIM / SPF authentication', 'Opt-out webhook synchronization'], questions: [] },
+    'ext-wa': { title: 'WhatsApp / SMS Gateway', sub: 'Approved template messages (09:00-21:00)', icon: 'sms', layer: 'ext', reqs: ['REQ-02', 'REQ-06'],
+      what: 'Meta-verified WhatsApp enterprise gateway delivering pre-approved utility and transactional templates in English and Hindi with explicit opt-out.',
+      data: ['WhatsApp template payloads', 'Read receipts', 'STOP opt-out replies'], controls: ['Template messages only', '09:00–21:00 IST window', 'Instant opt-out processing'], questions: [] },
+    'ai-intake': { title: 'Inbound Lead Context', sub: 'Intake forms, clicks & customer interactions', icon: 'smartphone', cloud: 'ai', reqs: ['REQ-01'],
+      what: 'Gathers multi-channel customer inputs, life-event indicators, product inquiries, and campaign touchpoint signals for AI context enrichment.',
+      data: ['Survey answers', 'Interaction history', 'Life-stage indicators'], controls: ['Encrypted payload', 'PII isolation'], questions: [] },
+    'ai-copilot': { title: 'Advisor Copilot UI', sub: 'Lead 360 summary & conversation guidance', icon: 'desktop', cloud: 'ai', reqs: ['REQ-05'],
+      what: 'Assists MetLife advisors with AI-generated prospect dossiers, recommended conversation talking points, and tailored policy options.',
+      data: ['Lead summary', 'Key triggers', 'Objection handling notes'], controls: ['Advisors see only assigned leads', 'MetLife SSO authenticated'], questions: [] },
+    'ai-safety': { title: 'Azure AI Content Safety', sub: 'Prompt defense & input moderation', icon: 'shield-check', cloud: 'azure', reqs: ['REQ-02'],
+      what: 'Enterprise guardrail scanning prompts and inputs for prompt-injection attacks, jailbreaks, malicious payloads, and toxic language before reaching the LLM.',
+      data: ['Prompt text', 'Safety classification scores'], controls: ['Zero data retention in safety filter', 'Strict threshold blocking'], questions: [] },
+    'ai-pii': { title: 'PII Redaction Engine', sub: 'DPDP compliance · Masking & tokenization', icon: 'lock', cloud: 'ai', reqs: ['REQ-02'],
+      what: 'Detects and masks sensitive personal identifiers (Aadhaar, PAN, phone, email, full address) into surrogate tokens before external reasoning.',
+      data: ['Redacted tokens', 'De-identification mapping'], controls: ['Runs entirely inside India instance', 'DPDP Act compliant'], questions: [] },
+    'ai-metiq': { title: 'MetIQ LLM Engine', sub: 'Private enterprise LLM (Azure Central India)', icon: 'sparkles', cloud: 'ai', reqs: ['REQ-06'],
+      what: 'MetLife\'s enterprise-approved language model deployed on dedicated private capacity in Azure Central India with zero customer data retention.',
+      data: ['Grounded prompt contexts', 'Generated drafts'], controls: ['Private Endpoint only', 'No model training on enterprise data', 'Audit logged'], questions: [] },
+    'ai-langgraph': { title: 'LangGraph Agent Orchestrator', sub: 'Multi-agent state workflow & planning', icon: 'workflow', cloud: 'ai', reqs: ['REQ-03'],
+      what: 'Deterministic state machine directing specialized AI agents (Context Retriever, Scoring Agent, Bilingual Personalizer) through approved verification steps.',
+      data: ['Agent state graph', 'Step history', 'Transition conditions'], controls: ['Deterministic transitions', 'Human-in-the-loop checkpoints'], questions: [] },
+    'ai-rag': { title: 'RAG Context Retriever', sub: 'Hybrid semantic & lexical search', icon: 'file-search', cloud: 'azure', reqs: ['REQ-06'],
+      what: 'Fetches approved insurance product terms, regulatory disclaimers, and journey templates matching customer profile and life events.',
+      data: ['Retrieved chunk passages', 'Similarity scores', 'Source document IDs'], controls: ['Only approved documentation indexed', 'Source citation enforced'], questions: [] },
+    'ai-vector': { title: 'Azure AI Search (Vectors)', sub: 'Product embeddings & semantic index', icon: 'database', cloud: 'azure', reqs: ['REQ-03'],
+      what: 'Vector database storing dense embeddings of MetLife India insurance offerings, customer life-stage taxonomies, and policy benefit guides.',
+      data: ['1536-dim vector embeddings', 'Metadata filters'], controls: ['Private Link enabled', 'Central India residency'], questions: [] },
+    'ai-corpus': { title: 'Approved Evidence Store', sub: 'Grounding corpus · MetLife specifications', icon: 'book', cloud: 'ai', reqs: ['REQ-06'],
+      what: 'The authoritative repository of verified MetLife insurance rules, underwriting guides, and IRDAI-approved policy disclosures.',
+      data: ['Approved policy documents', 'IRDAI filing disclaimers'], controls: ['Version-controlled', 'Legal & Compliance signed-off'], questions: [] },
+    'ai-scoring': { title: 'Explainable Scoring Agent', sub: 'Rule + behavioral scoring (Score 80+)', icon: 'target', cloud: 'ai', reqs: ['REQ-05'],
+      what: 'Evaluates behavioral engagement signals (opens, quote requests, life event milestones) into an explainable 0–100 score with human-readable rationale.',
+      data: ['Score factor weights', 'Event ledger', 'Explanatory bullet points'], controls: ['Rule-governed floor/ceiling', 'Deterministic 80+ sales trigger'], questions: [] },
+    'ai-bilingual': { title: 'Bilingual Personalizer', sub: 'Dynamic English & Hindi template adaptation', icon: 'language', cloud: 'ai', reqs: ['REQ-06'],
+      what: 'Adapts pre-approved nurture templates into natural English and Hindi matching the customer\'s preferred language and detected life stage.',
+      data: ['Bilingual template variants', 'Tone constraints'], controls: ['Approved template boundaries strictly preserved', 'No fabricated policy terms'], questions: [] },
+    'ai-hitl': { title: 'Human-in-the-Loop Gate', sub: 'Advisor sign-off before high-touch action', icon: 'user-check', cloud: 'ai', reqs: ['REQ-05'],
+      what: 'Ensures high-intent actions and high-touch outbound consultations require explicit advisor confirmation before dispatching.',
+      data: ['Advisor approval timestamp', 'Sign-off decision'], controls: ['Non-bypassable for high-priority leads'], questions: [] },
+    'ai-langsmith': { title: 'LangSmith Tracing', sub: 'Step-by-step LLM tokens, latency & evaluation', icon: 'monitor', cloud: 'ai', reqs: ['REQ-08'],
+      what: 'Comprehensive observability platform capturing prompt tokens, completions, latency, tool calls, and model cost across all agent invocations.',
+      data: ['Trace spans', 'Latency profiles', 'Token counts'], controls: ['Redacted traces', 'Exported to Azure Log Analytics'], questions: [] },
+    'ai-audit': { title: 'AI Decision Audit Trail', sub: 'Immutable audit linked to model & version', icon: 'history', cloud: 'ai', reqs: ['REQ-08'],
+      what: 'Permanent audit ledger binding every generated message and scoring decision to the exact model checkpoint, prompt template, and evidence version.',
+      data: ['Model hash', 'Prompt version ID', 'Decision timestamp'], controls: ['Immutable ledger', 'MetLife AI Governance compliant'], questions: [] },
+    messaging: { title: 'SMS / WhatsApp Gateway', sub: 'Multi-channel outbound & template delivery', icon: 'sms', layer: 'ext', reqs: ['REQ-02', 'REQ-06'],
+      what: 'Sends approved SMS and WhatsApp template messages in compliance with regulations and quiet hours.',
+      data: ['Message event', 'Delivery receipts'], controls: ['Template messages only', 'Quiet hours 09:00-21:00 IST'], questions: [] },
+    consentstore: { title: 'Consent & Contact Preferences', sub: 'Per-channel consent repository', icon: 'shield', layer: 'ext', reqs: ['REQ-02'],
+      what: 'Central repository of consent timestamps, channel opt-ins, and do-not-contact flags.',
+      data: ['consent_active', 'consent_timestamp', 'channel_pref'], controls: ['Checked before every message', 'Tamper-evident logs'], questions: [] }
+  };
+  Object.assign(IN_PARTS, CLOUD_AND_AI_PARTS);
+  Object.assign(JP_PARTS, CLOUD_AND_AI_PARTS);
+
   var IN_DESIGN = {
     region: 'India pilot · India instance',
     regionShort: 'India instance',
@@ -274,6 +376,7 @@
   /* ------------------------------------------------------------------ helpers shared with the page (AIAE.design) */
   function protoContent(c) { return c.prototype || {}; }
   function versionList(sys) { return (sys.design && sys.design.versions) || []; }
+  function versionFor(sys, v) { return versionList(sys).filter(function (x) { return x.v === v; })[0] || null; }
   function latestVersion(sys) { var l = versionList(sys); return l.length ? l[l.length - 1].v : 0; }
   function featuresFor(sys, v) {
     var out = [];
@@ -323,7 +426,7 @@
     return 'custom';
   }
   AIAE.design = {
-    versions: versionList, latest: latestVersion, features: featuresFor, protoHref: protoHref, classify: classify,
+    versions: versionList, version: versionFor, latest: latestVersion, features: featuresFor, protoHref: protoHref, classify: classify,
     syncMilestones: syncMilestones, addVersion: addVersion
   };
 
@@ -394,9 +497,10 @@
     agent: 'prototype', title: 'Building the clickable prototype',
     steps: function (sys, c) {
       var lang = sys.market === 'IN' ? 'English and Hindi' : 'Japanese and English';
+      var screenCount = ((c.prototype || {}).screens || []).length;
       return [
         { id: 'read', label: 'Reading the approved design inputs', ms: 900, detail: 'Requirements and lead flow' },
-        { id: 'screens', label: 'Generating 9 screens', ms: 1800, detail: 'Customer · Advisor · Manager' },
+        { id: 'screens', label: 'Generating ' + screenCount + ' screens', ms: 1800, detail: 'Customer · Advisor · Manager' },
         { id: 'consent', label: 'Wiring the consent step', ms: 1300, detail: 'Nothing is sent without consent' },
         { id: 'copy', label: 'Writing ' + lang + ' copy', ms: 1400, detail: 'Sample names, sample data' },
         { id: 'publish', label: 'Publishing prototype v1', ms: 700, detail: 'Opens in a new tab' }

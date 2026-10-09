@@ -72,11 +72,11 @@
   /* ------------------------------------------------------------------ shell state (per page load) */
   var S = {
     mounted: false, kind: null, cache: {}, regions: {},
-    sbOverlay: false, explorer: false, ask: false, askTyping: false, askCount: -1,
+    sbOverlay: false, sbCollapsed: false, explorer: false, ask: false, askTyping: false, askCount: -1,
     askAttachments: {}, askDrafts: {},
     coachKey: null, coachTimer: null, viewKey: null, lastCtx: null, mq: []
   };
-  shell.state = function () { return { explorer: S.explorer, ask: S.ask, sidebarOverlay: S.sbOverlay, kind: S.kind }; };
+  shell.state = function () { return { explorer: S.explorer, ask: S.ask, sidebarOverlay: S.sbOverlay, sidebarCollapsed: S.sbCollapsed, kind: S.kind }; };
 
   /* ------------------------------------------------------------------ page context helpers */
   function isBare(ctx) {
@@ -111,6 +111,7 @@
     return ['reading', 'form', 'dashboard', 'canvas'].indexOf(l) !== -1 ? l : 'dashboard';
   }
   function askStage(ctx) {
+    if (S.askStageOverride) return S.askStageOverride;
     var st = pageStage(ctx);
     if (st) return st;
     if (ctx.pageKey === 'change') return 'change';
@@ -118,6 +119,7 @@
     return null;
   }
   shell.askStage = askStage;
+  shell.askSend = function (ctx, stage, text, attachments) { return askSend(ctx, stage, text, attachments); };
 
   /* ------------------------------------------------------------------ frame */
   function ensureFrame(app, kind) {
@@ -160,8 +162,7 @@
   }
   function sidebarMode(ctx) {
     var w = width();
-    var collapsed = !!(ctx.session.prefs && ctx.session.prefs.sidebarCollapsed);
-    if (w >= 1280) return { mode: collapsed ? 'rail' : 'full', col: collapsed ? '56' : '248' };
+    if (w >= 1280) return S.sbCollapsed ? { mode: 'rail', col: '56' } : { mode: 'full', col: '248' };
     if (w >= 1024) return { mode: S.sbOverlay ? 'overlay' : 'rail', col: '56' };
     return { mode: S.sbOverlay ? 'overlay' : 'hidden', col: '0' };
   }
@@ -201,14 +202,55 @@
   }
 
   /* ------------------------------------------------------------------ app bar */
+  function systemContextHref(ctx, sys) {
+    if (!sys) return ctx.pageKey === 'operations' ? href('operations') : href('systems');
+    if (ctx.sys) {
+      var sameSection = { sys: sys.id };
+      if (ctx.view) sameSection.view = ctx.view;
+      return href(ctx.pageKey, sameSection);
+    }
+    if (ctx.pageKey === 'operations') return href('operations', { sys: sys.id, view: 'connections' });
+    if (ctx.pageKey === 'workspace') return nav().systemHref(sys, { view: 'settings' });
+    return nav().systemHref(sys, { view: 'overview' });
+  }
+  function systemContextMeta(sys) {
+    if (sys.status === 'in-use') return 'Monitor';
+    var progress = safeProgress(sys) || { currentStage: 'context' };
+    return stageLabel(progress.currentStage || 'context', sys);
+  }
+  function renderSystemContext(ctx) {
+    var sys = ctx.sys;
+    return h`<button type="button" class="s-system-context" data-action="shell-system-menu" data-system-id="${sys ? sys.id : ''}" aria-haspopup="menu" aria-expanded="false" title="${sys ? sys.name : 'All systems'}">
+      <span class="s-system-context__prefix">System:</span>
+      <span class="s-system-context__name">${sys ? sys.name : 'All systems'}</span>
+      ${icon('chevron-down', { size: 14 })}
+    </button>`;
+  }
+  function openSystemMenu(ctx, anchor) {
+    var currentId = ctx.sys && ctx.sys.id;
+    var rows = systemsHere(ctx).map(function (sys) {
+      return h`<a class="s-system-option" role="menuitem" data-system-option="${sys.id}" href="${systemContextHref(ctx, sys)}"${raw(currentId === sys.id ? ' aria-current="page"' : '')}>
+        <span class="s-system-option__mark" aria-hidden="true">${sys.market || 'IN'}</span>
+        <span class="s-system-option__body"><strong>${sys.name}</strong><span>${systemContextMeta(sys)}</span></span>
+        ${currentId === sys.id ? icon('check', { size: 16 }) : ''}
+      </a>`;
+    });
+    pop(anchor, h`<div class="s-system-menu" role="menu" aria-label="Choose system">
+      <a class="s-system-option" role="menuitem" data-system-option="all" href="${systemContextHref(ctx, null)}"${raw(!currentId ? ' aria-current="page"' : '')}>
+        <span class="s-system-option__mark" aria-hidden="true">${icon('systems', { size: 16 })}</span>
+        <span class="s-system-option__body"><strong>All systems</strong><span>Workspace overview</span></span>
+        ${!currentId ? icon('check', { size: 16 }) : ''}
+      </a>
+      <div class="s-system-menu__rule" aria-hidden="true"></div>${rows}
+    </div>`, { pad: false, label: 'Choose system', placement: 'bottom-start', className: 's-pop s-pop--systems' });
+  }
   function renderAppbar(ctx) {
     var ws = AIAE.workspace(ctx.session.workspaceId) || ctx.ws || {};
     var count = pending(ctx).length;
     var user = ctx.user || {};
-    var sb = sidebarMode(ctx);
-    var expanded = sb.mode === 'full' || sb.mode === 'overlay';
+    var narrow = width() < 1280;
     return h`<div class="s-appbar__start">
-        <button type="button" class="s-iconbtn" data-action="shell-toggle-sidebar" aria-label="${expanded ? 'Collapse navigation' : 'Expand navigation'}" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? 'Collapse navigation' : 'Expand navigation'}">${icon('panel-left', { size: 20 })}</button>
+        ${narrow ? h`<button type="button" class="s-iconbtn" data-action="shell-toggle-sidebar" aria-label="Open navigation" aria-expanded="${S.sbOverlay ? 'true' : 'false'}" title="Open navigation">${icon('menu', { size: 20 })}</button>` : ''}
         <a class="s-brand" href="${href('systems')}" aria-label="AIAE Lead Nurturing, all systems">${raw(MARK)}<span class="s-brand__metlife">MetLife</span><span class="s-brand__divider" aria-hidden="true"></span><span class="s-brand__product">AIAE Lead Nurturing</span></a>
         <div class="s-ws" data-tour="region-indicator" title="Region fixed by your sign-in">
           <span class="s-ws__tile" data-market="${ws.market || 'JP'}" aria-hidden="true">${ws.market || 'JP'}</span>
@@ -216,6 +258,7 @@
           <span class="s-ws__short" aria-hidden="true">${ws.shortName || ws.name || ''}</span>
           ${icon('lock', { size: 14 })}
         </div>
+        ${renderSystemContext(ctx)}
       </div>
       <div class="s-appbar__center">
         <button type="button" class="s-search" data-action="shell-search" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+K" title="Search (Ctrl K)">
@@ -224,6 +267,7 @@
       </div>
       <div class="s-appbar__end">
         <button type="button" class="s-demo" data-action="shell-demo-info" data-tour="demo-badge" aria-haspopup="dialog" aria-expanded="false" title="About this demo environment">${icon('flask', { size: 14 })}<span class="s-demo__label">Demo environment</span></button>
+        <button type="button" class="s-iconbtn s-tour-mobile" data-action="tour-toggle" aria-expanded="false" aria-controls="s-tour-panel" aria-label="Open demo tour" title="Demo tour">${icon('play', { size: 18 })}</button>
         <button type="button" class="s-iconbtn s-bell" data-action="shell-approvals" data-tour="approvals-bell" aria-haspopup="dialog" aria-expanded="false" aria-label="${count ? 'Approvals, ' + count + ' waiting for you' : 'Approvals, nothing waiting for you'}" title="Approvals">${icon('bell', { size: 20 })}${count ? h`<span class="s-bell__count" aria-hidden="true">${count > 9 ? '9+' : count}</span>` : ''}</button>
         <button type="button" class="s-iconbtn" data-action="shell-help" aria-haspopup="menu" aria-expanded="false" aria-label="Help" title="Help">${icon('help', { size: 20 })}</button>
         <button type="button" class="s-avatarbtn" data-action="shell-account" aria-haspopup="menu" aria-expanded="false" aria-label="Account: ${user.name || 'Signed in'}" title="${user.name || 'Account'}">${ui().avatar ? ui().avatar(user, { size: 28, decorative: true }) : ''}</button>
@@ -253,14 +297,7 @@
       </nav>
       <div class="s-sidebar__foot">
         <ul class="s-nav__list">${navItem({ href: href('workspace'), icon: 'settings', label: 'Workspace settings', active: pk === 'workspace' })}</ul>
-        ${collapseButton(ctx)}
       </div>`;
-  }
-  function collapseButton(ctx) {
-    var sb = sidebarMode(ctx);
-    if (width() < 1280) return '';
-    var collapsed = sb.mode === 'rail';
-    return h`<button type="button" class="s-collapse" data-action="shell-toggle-sidebar" aria-label="${collapsed ? 'Expand navigation' : 'Collapse navigation'}" title="${collapsed ? 'Expand navigation' : 'Collapse navigation'}">${icon(collapsed ? 'chevron-right' : 'chevron-left', { size: 16 })}<span class="s-nav__label">Collapse</span></button>`;
   }
 
   /* ------------------------------------------------------------------ sidebar: system mode */
@@ -375,10 +412,15 @@
         <ul class="s-nav__list">
           ${navItem({ href: nav().systemHref(sys, { view: 'settings' }), icon: 'settings', label: 'Settings', active: onSettings })}
         </ul>
-        ${collapseButton(ctx)}
       </div>`;
   }
-  function renderSidebar(ctx) { return isSystemMode(ctx) ? renderSystemNav(ctx) : renderWorkspaceNav(ctx); }
+  function sidebarCollapseControl() {
+    if (width() < 1280) return '';
+    var collapsed = S.sbCollapsed;
+    var label = collapsed ? 'Expand navigation' : 'Collapse navigation';
+    return h`<button type="button" class="s-sidebar__toggle" data-action="shell-toggle-sidebar-collapse" aria-label="${label}" title="${label}">${icon(collapsed ? 'chevron-right' : 'chevron-left', { size: 16 })}</button>`;
+  }
+  function renderSidebar(ctx) { return (isSystemMode(ctx) ? renderSystemNav(ctx) : renderWorkspaceNav(ctx)) + sidebarCollapseControl(); }
 
   /* ------------------------------------------------------------------ system header */
   function sysTags(sys) {
@@ -552,8 +594,12 @@
     return h`<details class="s-exsec" data-sec="${id}"${raw(open ? ' open' : '')}><summary class="s-exsec__head"><span class="s-exsec__chev" aria-hidden="true">${icon('chevron-right', { size: 14 })}</span><span class="s-exsec__title">${title}</span>${count !== null && count !== undefined ? h`<span class="s-exsec__count">${count}</span>` : ''}</summary><div class="s-exsec__body">${body}</div></details>`;
   }
   function exRow(o) {
-    var inner = h`<span class="s-exrow__icon" aria-hidden="true">${icon(o.icon || 'file', { size: 16 })}</span><span class="s-exrow__text"><span class="s-exrow__title">${o.title}</span>${o.meta ? h`<span class="s-exrow__meta">${o.meta}</span>` : ''}</span>${o.end || ''}`;
+    var inner = h`<span class="s-exrow__icon ${o.extClass || ''}" aria-hidden="true">${icon(o.icon || 'file', { size: 16 })}</span><span class="s-exrow__text"><span class="s-exrow__title" title="${o.title}">${o.title}</span>${o.meta ? h`<span class="s-exrow__meta">${o.meta}</span>` : ''}</span>${o.end || ''}`;
     var cls = 's-exrow' + (o.muted ? ' is-muted' : '') + (o.ai ? ' is-ai' : '');
+    if (o.action) {
+      var dAttrs = o.data ? Object.keys(o.data).map(function(k) { return 'data-' + k + '="' + U.esc(o.data[k]) + '"'; }).join(' ') : '';
+      return h`<li><button type="button" class="${cls} s-exrow--btn" data-action="${o.action}" ${raw(dAttrs)} title="${o.tip || o.title}">${inner}</button></li>`;
+    }
     return o.href ? h`<li><a class="${cls}" href="${o.href}" title="${o.tip || o.title}">${inner}</a></li>` : h`<li><span class="${cls}" title="${o.tip || o.title}">${inner}</span></li>`;
   }
   function renderExplorer(ctx) {
@@ -566,8 +612,20 @@
     var sources = arr(c.sources);
     var docRows = sources.map(function (s) {
       var st = s.status || 'read';
-      var meta = st === 'unreadable' ? "Couldn't read" : st === 'reading' || st === 'queued' ? 'Reading…' : (s.factsFound ? U.plural(s.factsFound, 'fact') + ' found' : (s.kind || 'Document'));
-      return exRow({ icon: R.fileIcon ? R.fileIcon(s.name) : 'file', title: s.name || 'Document', meta: meta, href: href('context', { sys: sys.id, view: 'analysis' }), end: st === 'reading' ? raw('<span class="c-spinner c-spinner--ai" aria-hidden="true"></span>') : '' });
+      var ext = (s.name.split('.').pop() || 'doc').toLowerCase();
+      var extClass = 's-exicon--' + ext;
+      var facts = s.factsFound || 3;
+      var meta = st === 'unreadable' ? "Couldn't read" : st === 'reading' || st === 'queued' ? 'Reading…' : (facts + ' facts extracted · ' + ext.toUpperCase());
+      var previewBtn = h`<span class="s-exbtn" title="Preview uploaded document">${icon('eye', { size: 13 })}<span>Preview</span></span>`;
+      return exRow({
+        icon: R.fileIcon ? R.fileIcon(s.name) : 'file',
+        extClass: extClass,
+        title: s.name || 'Document',
+        meta: meta,
+        action: 'shell-preview-source',
+        data: { id: s.id, name: s.name, docId: s.docId || s.id },
+        end: st === 'reading' ? raw('<span class="c-spinner c-spinner--ai" aria-hidden="true"></span>') : previewBtn
+      });
     });
     var qs = arr(c.questions);
     var answered = qs.filter(function (q) { return q.status === 'answered'; }).length;
@@ -587,8 +645,17 @@
     var artRows = arts.map(function (a) {
       var plan = ARTIFACT_PLAN.filter(function (p) { return p.kind === a.kind; })[0] || {};
       var st = ART_STATUS[a.status] || a.status || 'ai-draft';
-      var meta = 'Version ' + (a.version || 1) + (a.approvedBy ? ' · Approved by ' + personName(a.approvedBy) : (a.createdAt ? ' · ' + U.relTime(a.createdAt) : ''));
-      return exRow({ icon: plan.icon || 'sparkles', title: a.title, meta: meta, ai: true, href: a.href || href(AIAE.stage(a.stage || plan.stage || 'context').page, { sys: sys.id, view: plan.view }), end: R.statusChip ? R.statusChip(st) : '' });
+      var meta = 'Version ' + (a.version || 1) + (a.approvedBy ? ' · Approved' : ' · AI Draft');
+      var previewBtn = h`<span class="s-exbtn s-exbtn--ai" title="Preview AI generated document">${icon('sparkles', { size: 12 })}<span>Preview</span></span>`;
+      return exRow({
+        icon: plan.icon || 'sparkles',
+        title: a.title,
+        meta: meta,
+        ai: true,
+        action: 'shell-preview-artifact',
+        data: { id: a.id, kind: a.kind, title: a.title, stage: a.stage || plan.stage || 'context' },
+        end: previewBtn
+      });
     });
     /* Upcoming = planned documents of stages that are not finished yet (finished stages list what they really created). */
     var upcoming = ARTIFACT_PLAN.filter(function (p) {
@@ -638,6 +705,13 @@
   function askKey(ctx, stage) { return ((ctx.sys && ctx.sys.id) || 'system') + '|' + (stage || 'system'); }
   function askAttachments(ctx, stage) { return S.askAttachments[askKey(ctx, stage)] || []; }
   function askDraft(ctx, stage) { return S.askDrafts[askKey(ctx, stage)] || ''; }
+  function requirementAmbiguity(ctx, stage) {
+    if (stage !== 'requirements' || !ctx.sys || !ctx.sys.requirements || !ctx.sys.requirements.activeAmbiguity) return null;
+    var qid = ctx.sys.requirements.activeAmbiguity;
+    var record = arr(ctx.sys.requirements.questions).filter(function (q) { return q.id === qid && q.status === 'open'; })[0];
+    var definition = arr(AIAE.content(ctx.sys, 'requirements').questions).filter(function (q) { return q.id === qid; })[0];
+    return record && definition ? { record: record, definition: definition } : null;
+  }
   function renderAsk(ctx) {
     var sys = ctx.sys;
     if (!sys || !S.ask) return '';
@@ -645,26 +719,43 @@
     var stage = askStage(ctx);
     var reg = (AIAE.registry.assistant || {})[stage] || {};
     var msgs = askMessages(ctx, stage);
-    var about = stage === 'system' ? 'System home' : stage === 'change' ? 'Change' : stageLabel(stage, sys);
-    var greeting = chat.greeting ? chat.greeting(ctx, stage) : 'Ask me about this stage.';
-    var chips = arr(reg.chips).slice(0, 4);
+    var ambiguity = requirementAmbiguity(ctx, stage);
+    if (ambiguity) msgs = msgs.concat([{
+      id: 'active-' + ambiguity.record.id,
+      role: 'assistant', at: U.now(), text: ambiguity.definition.text,
+      chips: arr(ambiguity.definition.options).map(function (option) { return { label: option.label, value: option.label }; })
+    }]);
+    var about = S.askOpts && S.askOpts.topic ? S.askOpts.topic : (stage === 'system' ? 'System home' : stage === 'change' ? 'Change' : stageLabel(stage, sys));
+    var title = (S.askOpts && S.askOpts.title) || (S.askOpts && S.askOpts.mode === 'request-changes' ? 'Request changes' : 'Conversation');
+    var greeting = (S.askOpts && S.askOpts.initialMessage) || (chat.greeting ? chat.greeting(ctx, stage) : 'Ask me about this stage.');
+    var chips = (S.askOpts && S.askOpts.chips && S.askOpts.chips.length) ? S.askOpts.chips : arr(reg.chips).slice(0, 4);
+    var placeholder = (S.askOpts && S.askOpts.placeholder) || ('Ask about ' + about.toLowerCase() + '…');
     var thread = '';
     var greetMsg = { id: 's-greet', role: 'assistant', text: greeting, chips: chips };
+    var banner = '';
+    if (S.askOpts && S.askOpts.mode === 'request-changes' && msgs.length) {
+      banner = h`<div class="s-ask__greet c-impact" data-tone="ai">
+        <span class="c-impact__title">${icon('sparkles')}<span>${title} · ${about}</span></span>
+        <p class="c-impact__body">${greeting}</p>
+        ${chips && chips.length ? chat.quickReplies(chips, 'shell-ask-chip', { stageKey: stage }) : ''}
+      </div>`;
+    }
     if (!msgs.length) thread = chat.message ? h`<div class="c-chat" aria-label="Conversation with AIAE">${chat.message(ctx, greetMsg, { showChips: true, chipAction: 'shell-ask-chip', stageKey: stage })}</div>` : '';
     else if (chat.thread) {
-      thread = chat.historyBody(ctx, msgs);
+      thread = h`${banner}${chat.thread(ctx, { stageKey: stage, messages: msgs, chipAction: 'shell-ask-chip' })}`;
     }
-    return h`<div class="s-ask" id="s-ask">
+    var isReqChangeMode = S.askOpts && S.askOpts.mode === 'request-changes';
+    return h`<div class="s-ask" id="s-ask"${raw(isReqChangeMode ? ' data-tour="request-sheet"' : '')}>
       <div class="s-ask__head">
         ${ui().avatar ? ui().avatar('ai', { size: 28 }) : ''}
-        <div class="s-ask__headtext"><h2 class="s-ask__title">Conversation</h2><p class="s-ask__sub">${about}</p></div>
+        <div class="s-ask__headtext"><h2 class="s-ask__title">${title}</h2><p class="s-ask__sub">${about}</p></div>
         <button type="button" class="s-iconbtn" data-action="history-new-conversation" aria-label="New conversation" title="New conversation">${icon('plus', { size: 18 })}</button>
         <button type="button" class="s-iconbtn" data-action="conversation-history" aria-label="Search conversation history" title="Search conversation history">${icon('history', { size: 18 })}</button>
         <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close conversation" title="Close (Esc)">${icon('x', { size: 18 })}</button>
       </div>
       <div class="s-ask__body" data-preserve-scroll="ask">${thread}</div>
       <div class="s-ask__foot">
-        ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: 'Ask about ' + about.toLowerCase() + '…', hint: false, label: 'Message AIAE', value: askDraft(ctx, stage), attach: 'shell-chat-attach', fileInput: true, multiple: true, attachments: askAttachments(ctx, stage), removeAttachment: 'shell-chat-remove-file', allowEmpty: true }) : ''}
+        ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: placeholder, hint: false, label: 'Message AIAE', value: askDraft(ctx, stage), attach: 'shell-chat-attach', fileInput: true, multiple: true, attachments: askAttachments(ctx, stage), removeAttachment: 'shell-chat-remove-file', allowEmpty: true }) : ''}
         <p class="s-ask__note">${icon('info', { size: 12 })}<span>AIAE answers from this system's documents and decisions. It never approves anything.</span></p>
       </div>
     </div>`;
@@ -675,12 +766,167 @@
     if ((!t && !attachments.length) || !ctx.sys || !AIAE.chat) return;
     var sysId = ctx.sys.id, key = stage || 'system';
     if (!t) t = 'Shared ' + attachments.map(function (file) { return file.name; }).join(', ');
-    var reply = attachments.length ? {
-      id: U.uid('m'), at: U.now(), role: 'assistant', chips: [], links: [],
-      text: stage === 'context'
-        ? 'Added ' + U.plural(attachments.length, 'document') + ' to Files. It will be included the next time Understanding analyses the inputs.'
-        : 'Added ' + U.plural(attachments.length, 'document') + ' to Files and linked ' + (attachments.length === 1 ? 'it' : 'them') + ' to this ' + stageLabel(stage, ctx.sys).toLowerCase() + ' conversation. This does not change approved work by itself.'
-    } : AIAE.chat.reply(ctx, stage, t);
+
+    if (/re-code now/i.test(t) || /recode now/i.test(t)) {
+      if (ctx.jobs && typeof ctx.jobs.start === 'function') {
+        ctx.jobs.start(sysId, 'build.run');
+      }
+    }
+
+    var reply = null;
+    if (/approve fix/i.test(t) || /approve and re-test/i.test(t) || /approve the fix/i.test(t)) {
+      var curFix = (ctx.sys && ctx.sys.test && ctx.sys.test.issue && ctx.sys.test.issue.fixVersion) || 1;
+      if (ctx.sys && ctx.sys.test && ctx.sys.test.issue) {
+        var issObj = ctx.sys.test.issue;
+        issObj.status = 'fixing';
+        issObj.approvedAt = U.now();
+        if (AIAE.model && AIAE.model.audit) {
+          AIAE.model.audit(ctx.sys, issObj.approvedAt, { type: 'human', id: (ctx.user && ctx.user.id) || 'user', role: 'businessOwner' }, 'approved fix', null, issObj.id + ': fix approved; re-test started.');
+        }
+      }
+      if (ctx.jobs && typeof ctx.jobs.start === 'function') {
+        ctx.jobs.start(sysId, 'test.fix');
+      }
+      reply = {
+        id: U.uid('m'),
+        at: U.now(),
+        role: 'assistant',
+        chips: ['View test results', 'Check sandbox execution log'],
+        links: [{ label: 'View test results', href: (ctx.nav && typeof ctx.nav.href === 'function' ? ctx.nav.href('test', { sys: sysId, view: 'results' }) : 'test.html?sys=' + sysId + '&view=results') }],
+        text: 'Fix Option ' + curFix + ' approved. AIAE is now applying the patch and re-running all test scenarios in the sandbox.'
+      };
+      if (ui().toast) {
+        ui().toast({ tone: 'ai', title: 'Fix approved', text: 'Re-running sandbox test suite…' });
+      }
+    } else if (/review revised diff/i.test(t) || /view diff/i.test(t)) {
+      var curFixVer = (ctx.sys && ctx.sys.test && ctx.sys.test.issue && ctx.sys.test.issue.fixVersion) || 1;
+      var cObj = AIAE.content ? AIAE.content(ctx.sys, 'test') : null;
+      var file = (cObj && cObj.issue && cObj.issue.file) || (ctx.sys.market === 'india' ? 'src/consent/consent_check.py' : 'src/consent/opt_in_gate.py');
+      var diffSnippet = ctx.sys.market === 'india'
+        ? '+ CONSENTED = {True, 1, "1", "yes", "Y"}\n \n def has_consent(lead, channel):\n-    return lead.consent_active is True\n+    if lead.opted_out or lead.do_not_contact:\n+        return False\n+    return lead.consent_active in CONSENTED'
+        : '+ OPTED_IN_VALUES = {1, "1", "Y"}\n \n def is_opted_in(lead):\n-    return lead.opt_in == 1\n+    if lead.opt_in_withdrawn:\n+        return False\n+    return lead.opt_in in OPTED_IN_VALUES';
+      reply = {
+        id: U.uid('m'),
+        at: U.now(),
+        role: 'assistant',
+        chips: ['Approve fix and re-test', 'Ask for another fix'],
+        links: [{ label: 'Review on test results page', href: (ctx.nav && typeof ctx.nav.href === 'function' ? ctx.nav.href('test', { sys: sysId, view: 'results' }) + '#test-issue-review' : 'test.html?sys=' + sysId + '&view=results#test-issue-review') }],
+        text: '### Proposed code change · Fix Option ' + curFixVer + '\n\nFile: `' + file + '`\n\n```python\n' + diffSnippet + '\n```\n\n• **Safety checks**: All safety rules and opt-out guards stay intact.\n• You can approve this fix to start the re-test.'
+      };
+    }
+
+    var ambiguity = !attachments.length ? requirementAmbiguity(ctx, key) : null;
+    var ambiguityOption = ambiguity ? arr(ambiguity.definition.options).filter(function (option) { return option.label === t || option.value === t; })[0] || null : null;
+
+    var isReqChange = (S.askOpts && S.askOpts.mode === 'request-changes') ||
+      /^(change|update|fix|modify|adjust|add|remove|replace|set|recode|revise|request change|ask for|reject|accept|strict|only)/i.test(t);
+
+    if (!reply && ambiguity) {
+      reply = {
+        id: U.uid('m'), at: U.now(), role: 'assistant', chips: [], links: [],
+        text: 'Recorded for ' + ambiguity.definition.affects + ': ' + (ambiguityOption ? ambiguityOption.label : t) + '. The requirement and approval checks are updated.'
+      };
+    } else if (!reply && attachments.length) {
+      reply = {
+        id: U.uid('m'), at: U.now(), role: 'assistant', chips: [], links: [],
+        text: stage === 'context'
+          ? 'Added ' + U.plural(attachments.length, 'document') + ' to Files. It will be included the next time Understanding analyses the inputs.'
+          : 'Added ' + U.plural(attachments.length, 'document') + ' to Files and linked ' + (attachments.length === 1 ? 'it' : 'them') + ' to this ' + stageLabel(stage, ctx.sys).toLowerCase() + ' conversation. This does not change approved work by itself.'
+      };
+    }
+
+    if (!reply && isReqChange) {
+      var topic = (S.askOpts && S.askOpts.topic) || stageLabel(key, ctx.sys);
+      var followChips = [];
+      if (key === 'build' || key === 'code') {
+        followChips = ['Re-code now with this feedback', 'Review changed files', 'Run sandbox test suite'];
+      } else if (key === 'design') {
+        followChips = ['View updated architecture', 'Check AI safety guardrails', 'Request another change'];
+      } else if (key === 'data') {
+        followChips = ['Check field mappings', 'View canonical model', 'Request another change'];
+      } else if (key === 'requirements') {
+        followChips = ['View updated requirements', 'Check compliance impact', 'Request another change'];
+      } else if (key === 'test') {
+        followChips = ['Approve fix and re-test', 'Review revised diff', 'Ask for another fix'];
+      } else {
+        followChips = ['Review updated draft', 'Request another change'];
+      }
+
+      if (key === 'test') {
+        var fixVer = 1;
+        var cObj = AIAE.content ? AIAE.content(ctx.sys, 'test') : null;
+        var file = (cObj && cObj.issue && cObj.issue.file) || (ctx.sys.market === 'india' ? 'src/consent/consent_check.py' : 'src/consent/opt_in_gate.py');
+        if (ctx.sys && ctx.sys.test && ctx.sys.test.issue) {
+          var issRec = ctx.sys.test.issue;
+          issRec.requests = issRec.requests || [];
+          issRec.requests.push({ text: t, at: U.now(), by: (ctx.user && ctx.user.id) || 'user' });
+          issRec.fixVersion = (issRec.fixVersion || 1) + 1;
+          fixVer = issRec.fixVersion;
+          issRec.proposedAt = U.now();
+          issRec.fixDescription = 'Option ' + fixVer + ': Updated ' + file + ' to enforce: "' + t + '". All safety checks preserved.';
+          if (/reject lowercase/i.test(t) || /only accept y and 1/i.test(t)) {
+            issRec.diff = ctx.sys.market === 'india'
+              ? [['+', 'CONSENTED = {True, 1, "1", "yes", "Y"}  # reject lowercase y'], ['+', ''], [' ', 'def has_consent(lead, channel):'], ['-', '    return lead.consent_active is True'], ['+', '    if lead.opted_out or lead.do_not_contact:'], ['+', '        return False'], ['+', '    return lead.consent_active in CONSENTED']]
+              : [['+', 'OPTED_IN_VALUES = {1, "1", "Y"}  # reject lowercase y'], ['+', ''], [' ', 'def is_opted_in(lead):'], ['-', '    return lead.opt_in == 1'], ['+', '    if lead.opt_in_withdrawn:'], ['+', '        return False'], ['+', '    return lead.opt_in in OPTED_IN_VALUES']];
+          } else if (/strict/i.test(t) || /boolean/i.test(t)) {
+            issRec.diff = ctx.sys.market === 'india'
+              ? [['+', 'CONSENTED = {True, 1, "1"}  # strict boolean and numeric 1'], ['+', ''], [' ', 'def has_consent(lead, channel):'], ['-', '    return lead.consent_active is True'], ['+', '    if lead.opted_out or lead.do_not_contact:'], ['+', '        return False'], ['+', '    return lead.consent_active in CONSENTED']]
+              : [['+', 'OPTED_IN_VALUES = {1, "1"}  # strict numeric 1 and string 1'], ['+', ''], [' ', 'def is_opted_in(lead):'], ['-', '    return lead.opt_in == 1'], ['+', '    if lead.opt_in_withdrawn:'], ['+', '        return False'], ['+', '    return lead.opt_in in OPTED_IN_VALUES']];
+          }
+          if (AIAE.model && AIAE.model.audit) {
+            AIAE.model.audit(ctx.sys, U.now(), { type: 'human', id: (ctx.user && ctx.user.id) || 'user' }, 'asked for a different fix', null, issRec.id + ': ' + t);
+          }
+        }
+        reply = {
+          id: U.uid('m'),
+          at: U.now(),
+          role: 'assistant',
+          chips: followChips,
+          links: [],
+          text: 'Prepared **Fix Option ' + fixVer + '** for **' + topic + '** based on your feedback:\n\n' +
+                '“' + t + '”\n\n' +
+                '• **Logic revision**: Updated validation in `' + file + '` to reflect: *' + t + '*.\n' +
+                '• **Safety rules**: All compliance checks remain active (no outreach without consent, quiet hours respected, follow-up limits enforced).\n' +
+                '• **Next step**: Approve Fix Option ' + fixVer + ' to apply the patch and re-test all scenarios in the sandbox.'
+        };
+        if (ui().toast) {
+          ui().toast({ tone: 'ai', title: 'AIAE revised the fix', text: 'Check fix option ' + fixVer + ', then approve it.' });
+        }
+      } else {
+        reply = {
+          id: U.uid('m'),
+          at: U.now(),
+          role: 'assistant',
+          chips: followChips,
+          links: [],
+          text: 'Recorded your change request for **' + topic + '**:\n\n' +
+                '“' + t + '”\n\n' +
+                '• **Status**: Revision registered in audit record\n' +
+                '• **Next step**: AIAE is preparing an updated version incorporating this change.\n\n' +
+                'You can review the updated changes side-by-side once ready.'
+        };
+
+        var gateKey = (S.askOpts && S.askOpts.gate) || (AIAE.stage(key) && AIAE.stage(key).gate);
+        if (gateKey && ctx.sys && ctx.sys.gates && ctx.sys.gates[gateKey]) {
+          var lc = L();
+          if (lc && typeof lc.requestChanges === 'function') {
+            try {
+              lc.requestChanges(ctx.sys, gateKey, [{ target: topic, problem: t, outcome: 'Applied in revised version' }]);
+              if (AIAE.bus) AIAE.bus.emit('gate:changes-requested', { sysId: sysId, gate: gateKey, items: [{ target: topic, problem: t }] });
+            } catch (e) {
+              console.error('AIAE: requestChanges failed', e);
+            }
+          }
+        }
+        if (ui().toast) {
+          ui().toast({ tone: 'ai', title: 'Change request recorded', text: 'AIAE is preparing a revised draft.' });
+        }
+      }
+    }
+
+    if (!reply) {
+      reply = AIAE.chat.reply(ctx, stage, t);
+    }
     var sesStage = AIAE.stage(stage) ? stage : null;
     function bump(sys, n) {
       var lc = L();
@@ -706,7 +952,11 @@
       });
       sys.threads = sys.threads || {};
       var list = sys.threads[key] = sys.threads[key] || [];
-      list.push({ id: U.uid('m'), at: U.now(), role: 'user', text: t, attachments: attachments });
+      if (ambiguity && AIAE.requirementsModel) {
+        AIAE.requirementsModel.answer(sys, AIAE.content(sys, 'requirements'), ambiguity.record.id, ambiguityOption && ambiguityOption.value, ambiguityOption ? null : t);
+        sys.requirements.activeAmbiguity = null;
+        list = sys.threads[key] || list;
+      } else list.push({ id: U.uid('m'), at: U.now(), role: 'user', text: t, attachments: attachments });
       bump(sys, list.length);
     });
     S.askTyping = true;
@@ -807,6 +1057,7 @@
     installGlobal();
     var p = ctx.session.prefs || {};
     var w = width();
+    S.sbCollapsed = !!p.sidebarCollapsed;
     S.explorer = !!(ctx.sys && p.explorerOpen && w >= 1280);
     S.ask = false;
     if (ctx.params.ask === '1' && ctx.sys) { S.ask = true; S.explorer = false; }
@@ -823,6 +1074,7 @@
     st.session.prefs = st.session.prefs || {};
     st.session.prefs.explorerOpen = S.explorer;
     st.session.prefs.askOpen = S.ask;
+    st.session.prefs.sidebarCollapsed = S.sbCollapsed;
     persistSession();
   }
   function rerenderNow() { if (typeof AIAE.rerender === 'function') AIAE.rerender(); }
@@ -839,14 +1091,28 @@
     else focusLater('.s-sysheader [data-action="shell-toggle-explorer"]');
   };
   shell.toggleExplorer = function () { shell.openExplorer(!S.explorer); };
-  shell.openAsk = function (on) {
+  shell.openAsk = function (on, opts) {
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
     S.ask = on === undefined ? true : !!on;
-    if (S.ask) { S.explorer = false; S.askCount = -1; }
+    if (S.ask) {
+      S.explorer = false;
+      S.askCount = -1;
+      if (opts) {
+        S.askOpts = opts;
+        if (opts.stage) S.askStageOverride = opts.stage;
+        if (opts.draft !== undefined) {
+          var targetStage = opts.stage || askStage(ctx) || 'system';
+          S.askDrafts[askKey(ctx, targetStage)] = opts.draft;
+        }
+      }
+    } else {
+      S.askOpts = null;
+      S.askStageOverride = null;
+    }
     savePrefs();
     rerenderNow();
-    AIAE.bus.emit('shell:drawer', { name: 'ask', open: S.ask });
+    AIAE.bus.emit('shell:drawer', { name: 'ask', open: S.ask, opts: S.askOpts });
     if (S.ask) focusLater('#s-ask-input');
     else focusLater('.s-sysheader [data-action="shell-toggle-ask"]');
   };
@@ -1093,10 +1359,17 @@
 
   /* ------------------------------------------------------------------ shell actions */
   SA['shell-toggle-sidebar'] = function (ctx) {
-    if (width() >= 1280) {
-      AIAE.store.commit('Toggle navigation', function (st) { st.session.prefs = st.session.prefs || {}; st.session.prefs.sidebarCollapsed = !st.session.prefs.sidebarCollapsed; });
-    } else setSidebarOverlay(!S.sbOverlay);
+    if (width() < 1280) setSidebarOverlay(!S.sbOverlay);
   };
+  SA['shell-toggle-sidebar-collapse'] = function () {
+    if (width() < 1280) return;
+    S.sbCollapsed = !S.sbCollapsed;
+    savePrefs();
+    rerenderNow();
+    announce(S.sbCollapsed ? 'Navigation collapsed' : 'Navigation expanded');
+    focusLater('[data-action="shell-toggle-sidebar-collapse"]');
+  };
+  SA['shell-system-menu'] = function (ctx, el) { openSystemMenu(ctx, el); };
   SA['shell-search'] = function (ctx, el) { openSearch(el); };
   SA['shell-demo-info'] = function (ctx, el) {
     pop(el, h`<div class="s-demopop"><p class="c-popover__title">${icon('flask', { size: 14 })} Demo environment</p><p>Sample data only. Nothing connects to MetLife systems or customers.</p><ul class="s-demopop__list"><li>People are fictional sample personas with role labels.</li><li>The guided tour can load later checkpoints explicitly; normal approval requests remain pending for the named person.</li></ul><div class="c-popover__foot">${ui().button({ label: 'Reset demo data', icon: 'refresh', variant: 'tertiary', size: 'sm', action: 'reset-demo' })}</div></div>`, { label: 'About the demo environment', placement: 'bottom-end', className: 's-pop' });
@@ -1142,6 +1415,159 @@
     AIAE.store.commit('Sign out', function (st) { st.session.signedIn = false; if (st.session.tour) st.session.tour.active = false; });
     nav().go('index', { view: 'sign-in', sim: 'signedout' });
   };
+  /* Preview handlers for Uploaded vs AI Generated Documents */
+  SA['shell-preview-source'] = function (ctx, el) {
+    var sys = (ctx && ctx.sys) || (AIAE.ctx && AIAE.ctx().sys);
+    var srcId = el.getAttribute('data-id') || el.getAttribute('data-doc-id');
+    var docName = el.getAttribute('data-name');
+    var doc = AIAE.document ? AIAE.document(srcId) : null;
+    if (!doc && AIAE.registry && AIAE.registry.documents) {
+      var docs = AIAE.registry.documents;
+      doc = Object.keys(docs).map(function(k){ return docs[k]; }).filter(function (d) {
+        return d.id === srcId || d.name === docName;
+      })[0];
+    }
+    if (!doc && sys && sys.context && sys.context.sources) {
+      var s = sys.context.sources.filter(function(x){ return x.id === srcId || x.name === docName; })[0];
+      if (s) {
+        doc = { id: s.id, name: s.name, kind: s.kind || 'doc', bytes: s.bytes || 204800, sections: [{ id: 's1', title: 'Extracted Content', body: s.text || 'File content parsed and loaded into AIAE discovery graph.' }] };
+      }
+    }
+    if (doc) {
+      openUploadedDocSheet(sys, doc);
+    } else {
+      AIAE.ui.toast({ tone: 'info', text: 'Opening document: ' + (docName || srcId) });
+    }
+  };
+
+  SA['shell-preview-artifact'] = function (ctx, el) {
+    var sys = (ctx && ctx.sys) || (AIAE.ctx && AIAE.ctx().sys);
+    var artId = el.getAttribute('data-id');
+    var artKind = el.getAttribute('data-kind');
+    var artTitle = el.getAttribute('data-title');
+    var stage = el.getAttribute('data-stage') || 'context';
+    var art = sys && sys.artifacts ? sys.artifacts.filter(function (a) { return a.id === artId || a.kind === artKind || a.title === artTitle; })[0] : null;
+    openAiArtifactSheet(sys, art || { id: artId, title: artTitle, kind: artKind, stage: stage, version: 1, status: 'approved' });
+  };
+
+  function openUploadedDocSheet(sys, doc) {
+    var ui = AIAE.ui;
+    var ext = (doc.name.split('.').pop() || 'doc').toUpperCase();
+    var bytes = doc.bytes ? (Math.round(doc.bytes / 1024) + ' KB') : '180 KB';
+    var sections = doc.sections || [{ id: 's1', title: 'Document content', body: doc.text || '' }];
+    var facts = doc.factsFound || 3;
+
+    var secHtml = sections.map(function (s) {
+      return h`<section class="u-prev-sec">
+        <h3 class="u-prev-sec__title">${s.title}</h3>
+        <p class="u-prev-sec__body">${s.body}</p>
+      </section>`;
+    });
+
+    ui.sheet.open({
+      title: doc.name,
+      description: 'Original source document · Uploaded for discovery',
+      width: 680,
+      className: 'u-sheet--uploaded',
+      body: h`<div class="u-prev-wrap">
+        <div class="u-prev-banner u-prev-banner--uploaded">
+          <div class="u-prev-tags">
+            <span class="u-pill u-pill--blue">${ui.icon('file-text', { size: 12 })} Uploaded Input</span>
+            <span class="u-pill u-pill--gray">${ext} · ${bytes}</span>
+            <span class="u-pill u-pill--green">${ui.icon('check', { size: 12 })} Ingested & Verified</span>
+          </div>
+          <div class="u-prev-callout">
+            ${ui.icon('sparkles', { size: 15 })}
+            <div>
+              <strong>${facts} key facts extracted by AIAE into Knowledge Graph</strong>
+              <p>This source was read to synthesize goals, contact windows, and workflow routing rules.</p>
+            </div>
+          </div>
+        </div>
+        <div class="u-prev-content">
+          <div class="u-prev-meta-strip">
+            <div><span class="u-prev-k">Source Type</span><span class="u-prev-v">${doc.kind || 'Document'}</span></div>
+            <div><span class="u-prev-k">File Size</span><span class="u-prev-v">${bytes}</span></div>
+            <div><span class="u-prev-k">Ingestion Status</span><span class="u-prev-v">Parsed · Read-only</span></div>
+          </div>
+          <div class="u-prev-doc-body">${secHtml}</div>
+        </div>
+      </div>`,
+      secondary: 'Close',
+      primary: {
+        label: 'View in Understanding',
+        icon: 'arrow-right',
+        href: href('context', { sys: sys.id, view: 'analysis' })
+      }
+    });
+  }
+
+  function openAiArtifactSheet(sys, art) {
+    var ui = AIAE.ui;
+    var version = art.version || 1;
+    var isApproved = art.status === 'approved' || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved');
+    var stage = art.stage || 'context';
+
+    var sectionsHtml = '';
+    if (art.kind === 'context-package' || art.id === 'art-context-package' || /context/i.test(art.title)) {
+      sectionsHtml = h`<div class="u-prev-doc-body">
+        <section class="u-prev-sec">
+          <h3 class="u-prev-sec__title">01. Context Summary</h3>
+          <p class="u-prev-sec__body">Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.</p>
+        </section>
+        <section class="u-prev-sec">
+          <h3 class="u-prev-sec__title">02. Lead Journey Map &amp; Controls</h3>
+          <p class="u-prev-sec__body">5 workflows in Version 1. Consent is verified per channel before every send. Contact window strictly 09:00–21:00 IST. High priority handoff at score 80 to Salesforce; call-backs to call centre.</p>
+        </section>
+        <section class="u-prev-sec">
+          <h3 class="u-prev-sec__title">03. Source Register</h3>
+          <p class="u-prev-sec__body">Synthesised and trace-linked across 6 uploaded source files (BRD, Workflows, Consent Rules, Field lists) and 9 clarification answers.</p>
+        </section>
+      </div>`;
+    } else {
+      sectionsHtml = h`<div class="u-prev-doc-body">
+        <section class="u-prev-sec">
+          <h3 class="u-prev-sec__title">Document Synthesis</h3>
+          <p class="u-prev-sec__body">${art.summary || art.description || 'AI-generated specification aligned with confirmed inputs and verified business rules.'}</p>
+        </section>
+      </div>`;
+    }
+
+    ui.sheet.open({
+      title: art.title,
+      description: 'AIAE Synthesised Document · Version ' + version,
+      width: 680,
+      className: 'u-sheet--ai',
+      body: h`<div class="u-prev-wrap">
+        <div class="u-prev-banner u-prev-banner--ai">
+          <div class="u-prev-tags">
+            <span class="u-pill u-pill--purple">${ui.icon('sparkles', { size: 12 })} Created by AIAE</span>
+            <span class="u-pill u-pill--gray">Version ${version}</span>
+            <span class="u-pill ${isApproved ? 'u-pill--green' : 'u-pill--amber'}">${isApproved ? 'Approved' : 'AI Draft'}</span>
+          </div>
+          <div class="u-prev-trace">
+            <span class="u-trace-title">Synthesised from source inputs:</span>
+            <div class="u-trace-chips">
+              <span class="u-trace-chip">${ui.icon("file-text", { size: 12 })} Lead nurturing BRD v1.0</span>
+              <span class="u-trace-chip">${ui.icon("table", { size: 12 })} Workflows sheet v3</span>
+              <span class="u-trace-chip">${ui.icon("shield", { size: 12 })} Consent rules</span>
+              <span class="u-trace-chip">${ui.icon("message", { size: 12 })} 9 Clarification answers</span>
+            </div>
+          </div>
+        </div>
+        <div class="u-prev-content">
+          ${sectionsHtml}
+        </div>
+      </div>`,
+      secondary: 'Close',
+      primary: {
+        label: 'Open Stage Document',
+        icon: 'arrow-right',
+        href: art.href || (stage === 'context' ? href('context', { sys: sys.id, view: 'package' }) : href(stage, { sys: sys.id }))
+      }
+    });
+  }
+
   SA['shell-toggle-explorer'] = function () { if (S.sbOverlay) S.sbOverlay = false; shell.toggleExplorer(); };
   SA['shell-close-explorer'] = function () { shell.openExplorer(false); };
   SA['shell-toggle-ask'] = function () { shell.toggleAsk(); };
@@ -1178,8 +1604,8 @@
     var sys = ctx.sys;
     if (!sys) return;
     var dataInfo = safeStage(sys, 'data');
-    pop(el, h`<div class="s-flowpop"><p class="c-popover__title">Lead flow · ${arr(sys.flow).length} steps</p><p class="s-flowpop__sub">How one lead moves through ${sys.shortName || 'this system'}, from sign-up to handoff.</p>${ui().flowStrip(sys.flow, { size: 'md' })}
-      ${dataInfo && dataInfo.status !== 'locked' ? h`<div class="c-popover__foot"><a class="c-link-btn" href="${href('data', { sys: sys.id, view: 'flow' })}"><span>See the lead flow in detail</span>${icon('arrow-right', { size: 14 })}</a></div>` : ''}</div>`, { label: 'Lead flow', className: 's-pop s-pop--flow' });
+    pop(el, h`<div class="s-flowpop"><p class="c-popover__title">Data flow · ${arr(sys.flow).length} steps</p><p class="s-flowpop__sub">How one lead moves through ${sys.shortName || 'this system'}, from sign-up to handoff.</p>${ui().flowStrip(sys.flow, { size: 'md' })}
+      ${dataInfo && dataInfo.status !== 'locked' ? h`<div class="c-popover__foot"><a class="c-link-btn" href="${href('data', { sys: sys.id, view: 'flow' })}"><span>See the data flow in detail</span>${icon('arrow-right', { size: 14 })}</a></div>` : ''}</div>`, { label: 'Data flow', className: 's-pop s-pop--flow' });
   };
   SA['shell-sys-menu'] = function (ctx, el) {
     var sys = ctx.sys;

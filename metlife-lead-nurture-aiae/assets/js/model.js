@@ -135,6 +135,7 @@
    * { checkpoint: 'design.running' } to be started by that checkpoint. */
   var RUNNING_JOBS = {
     'context.analysing': ['context.analysis'],
+    'requirements.approved': ['data.prepare'],
     'design.running': ['design.architecture', 'design.prototype'],
     'plan.running': ['plan.planning', 'plan.testdesign'],
     'build.provisioning': ['sandbox.provision'],
@@ -180,10 +181,10 @@
     requirements: { reviewed: 'review', questionsResolved: 'review' },
     data: { sourcesConfirmed: 'sources', fieldsMapped: 'mapping', conflictsResolved: 'mapping', protectionChecked: 'model' },
     design: { architectureReady: 'start', prototypeReady: 'prototype', commentsResolved: 'review', coverage: 'review' },
-    plan: { planCreated: 'generate', testsCreated: 'generate', needsResolved: 'plan' },
+    plan: { planCreated: 'plan', testsCreated: 'plan' },
     build: { sandboxReady: 'sandbox', built: 'build', reviewChecklist: 'changes' },
-    test: { scenariosRun: 'running', scenariosPassed: 'results', issuesResolved: 'issue' },
-    uat: { appSetUp: 'release', scenariosAccepted: 'testing', issuesClosed: 'testing' },
+    test: { scenariosRun: 'running', scenariosPassed: 'running', issuesResolved: 'running' },
+    uat: { appSetUp: 'testing', scenariosAccepted: 'testing', issuesClosed: 'testing' },
     golive: { readiness: 'readiness' }
   };
   var NEXT_LABEL = {
@@ -191,16 +192,16 @@
     requirements: { reviewed: 'Check your requirements', questionsResolved: 'Resolve the open questions' },
     data: { sourcesConfirmed: 'Confirm your lead data sources', fieldsMapped: 'Check the field mapping', conflictsResolved: 'Resolve the mapping conflict', protectionChecked: 'Check the data protection items' },
     design: { architectureReady: 'Start design', prototypeReady: 'Try the clickable prototype', commentsResolved: 'Resolve the design comments', coverage: 'Check requirement coverage' },
-    plan: { planCreated: 'Create the build plan', testsCreated: 'Create the test scenarios', needsResolved: 'Answer what the plan needs from you' },
+    plan: { planCreated: 'Wait for the Build plan', testsCreated: 'Wait for the Test scenarios' },
     build: { sandboxReady: 'Prepare the test sandbox', built: 'Build your system', reviewChecklist: 'Review what changed' },
-    test: { scenariosRun: 'Run the tests', scenariosPassed: 'Check the test results', issuesResolved: 'Decide on the open issue' },
-    uat: { appSetUp: 'Release to user testing', scenariosAccepted: 'Follow user testing', issuesClosed: 'Close the user testing issues' },
+    test: { scenariosRun: 'Run the tests', scenariosPassed: 'Review the completed test cases', issuesResolved: 'Resolve the failed test case' },
+    uat: { appSetUp: 'Prepare user testing', scenariosAccepted: 'Complete the manual test cases', issuesClosed: 'Add feedback to failed cases' },
     golive: { readiness: 'Finish the readiness checklist' }
   };
   var GATE_VIEW = { context: 'documents', requirements: 'review', data: 'model', design: 'review', plan: 'tests', code: 'changes', uatRelease: 'evidence', uat: 'testing', golive: 'readiness' };
   var APPROVE_LABEL = {
     context: 'Approve the context package', requirements: 'Approve requirements', data: 'Approve data design', design: 'Approve design',
-    plan: 'Approve plan and tests', code: 'Approve changes and start testing', uatRelease: 'Approve the test release',
+    plan: 'Approve Build plan and Test scenarios', code: 'Approve changes and start testing', uatRelease: 'Approve the test release',
     uat: 'Sign off user testing', golive: 'Approve hand-over'
   };
   var SEND_LABEL = {
@@ -356,7 +357,7 @@
     if (!opts.replay) {
       var capability = canApprove(sys, gateKey, by);
       if (!capability.ok) return { ok: false, approved: false, pending: before, reason: capability.reasons[0] || 'Only a named approver can record this decision.' };
-      if (opts.role && (before.indexOf(opts.role) === -1 || (approverIds(sys, opts.role).indexOf(by) === -1 && !(gateKey === 'code' && opts.role === 'prReviewer' && isDemoUser(by))))) {
+      if (opts.role && (before.indexOf(opts.role) === -1 || (approverIds(sys, opts.role).indexOf(by) === -1 && !isDemoUser(by)))) {
         return { ok: false, approved: false, pending: before, reason: 'You are not the pending approver for this role.' };
       }
     }
@@ -431,7 +432,7 @@
     res.pendingRoles = pending;
     pending.forEach(function (r) { approverIds(sys, r).forEach(function (id) { if (res.approverIds.indexOf(id) === -1) res.approverIds.push(id); }); });
     var mine = pending.filter(function (r) {
-      return approverIds(sys, r).indexOf(uid) !== -1 || (gateKey === 'code' && r === 'prReviewer' && isDemoUser(uid));
+      return approverIds(sys, r).indexOf(uid) !== -1 || isDemoUser(uid);
     });
     res.roleOk = mine.length > 0;
     res.role = mine[0] || null;

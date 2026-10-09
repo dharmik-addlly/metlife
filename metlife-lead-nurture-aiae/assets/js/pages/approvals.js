@@ -4,7 +4,7 @@
   'use strict';
   var AIAE = window.AIAE;
   var U = AIAE.util, h = U.html, raw = U.raw;
-  var TABS = [{ key: 'you', label: 'Waiting for you' }, { key: 'others', label: 'Waiting for others' }, { key: 'done', label: 'Done' }];
+  var TABS = [{ key: 'you', label: 'For you' }, { key: 'others', label: 'Waiting for others' }, { key: 'done', label: 'Completed' }];
 
   function personName(id) { var p = AIAE.person(id); return p ? p.name : (id || 'Someone'); }
   function inRegion(ctx, it) {
@@ -85,7 +85,7 @@
     </section>`;
   }
   var EMPTY = {
-    you: { title: 'Nothing is waiting for you', body: 'When a stage needs your approval it appears here, with what approving unlocks.' },
+    you: { title: 'No approvals waiting', body: 'Decisions assigned to you will appear here.' },
     others: { title: 'You are not waiting on anyone', body: 'Approvals you sent to other people appear here until they decide.' },
     done: { title: 'No decisions yet', body: 'Approved stages are listed here with who approved them and when.' }
   };
@@ -98,10 +98,8 @@
     var d = ctx.sim === 'empty' ? { you: [], others: [], done: [] } : data(ctx);
     if (!ctx.params.tab && !d.you.length && d.others.length) tab = 'others';
     var items = d[tab];
-    var first = !(ctx.session.firstRun && ctx.session.firstRun.welcome === false);
-    var body = items.length ? h`${groups(ctx, items, tab)}` : ui.emptyState({ illustration: 'inbox', title: EMPTY[tab].title, body: EMPTY[tab].body, boxed: true, actions: [ui.button({ label: 'Open lead nurturing systems', variant: 'secondary', href: ctx.nav.href('systems', {}) })] });
+    var body = items.length ? h`${groups(ctx, items, tab)}` : ui.emptyState({ icon: tab === 'done' ? 'check-circle' : 'inbox', compact: true, className: 'p-approvals-empty', title: EMPTY[tab].title, body: EMPTY[tab].body, actions: [ui.button({ label: 'View systems', variant: 'tertiary', href: ctx.nav.href('systems', {}) })] });
     return h`
-      ${first ? h`<div class="p-approvals-note">${ui.banner({ tone: 'info', title: 'What is an approval?', body: 'A named person signs off a stage before the next one starts. Approve only from the decision bar on the stage itself, after checking the work.' })}</div>` : ''}
       ${ui.tabs({ id: 'p-approvals-tabs', label: 'Approvals', active: tab, items: TABS.map(function (t) { return { key: t.key, label: t.label, count: d[t.key].length, href: ctx.nav.href('approvals', t.key === 'you' ? {} : { tab: t.key }) }; }) })}
       <div class="p-approvals-body" data-tour="approvals-list">${body}</div>`;
   }
@@ -110,7 +108,7 @@
     requiresSystem: false,
     layout: 'dashboard',
     title: function () { return 'Approvals'; },
-    subtitle: function () { return "Decisions waiting for you, and decisions you're waiting on, across this workspace."; },
+    subtitle: function () { return 'Review decisions across this workspace.'; },
     render: render,
     actions: { 'p-approvals-retry': function () { AIAE.nav.setView(null, { sim: '' }); } }
   });

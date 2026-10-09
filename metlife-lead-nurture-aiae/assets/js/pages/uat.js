@@ -173,18 +173,120 @@
     if (status === 'blocked') return ui().statusChip('blocked');
     return ui().statusChip('not-started');
   }
+  function testUrlCard(ctx) {
+    var sys = ctx.sys;
+    var liveUrl = appHref(ctx);
+    return h`<section class="p-uat-url-card" aria-label="Test Application URL">
+      <div class="p-uat-url-card__kicker">
+        <span class="c-tag c-tag--neutral">${icon('globe', { size: 12 })} Staging Environment</span>
+        <span class="c-tag c-tag--success">${icon('shield-check', { size: 12 })} Isolated Test Sandbox</span>
+        <span class="c-tag c-tag--ai">${icon('database', { size: 12 })} Sample Leads Loaded</span>
+        <span class="c-tag c-tag--neutral">${icon('smartphone', { size: 12 })} Prototype v${UL.protoVersion(sys)}</span>
+      </div>
+      <div class="p-uat-url-card__title">
+        <h3>Live Test Application</h3>
+        <p class="u-muted">Try customer screens, advisor queue, and message timeline for Version ${versionNo(ctx)}. Run through each scenario, observe actual output, and record your feedback below.</p>
+      </div>
+      <div class="p-uat-url-card__field">
+        <input id="p-uat-live-url" class="c-input c-input--mono p-uat-url-card__input" type="text" readonly value="${liveUrl}">
+        ${ui().button({ label: 'Copy URL', variant: 'secondary', size: 'sm', icon: 'copy', action: 'uat-copy-live-url' })}
+        <a class="c-btn c-btn--primary c-btn--sm" href="${appHref(ctx)}" target="_blank" rel="noopener"><span>Launch Test App</span>${icon('external', { size: 13 })}</a>
+      </div>
+    </section>`;
+  }
   function tabScenarios(ctx) {
     var list = UL.scenarioList(ctx.sys);
-    return h`<section class="p-uat-card"><header class="p-uat-card__head"><h2>Scenarios</h2><span class="u-subtle">${UL.counts(ctx.sys).accepted} of ${list.length} accepted</span></header>
-      <ul class="p-uat-scs">${list.map(function (s) {
-        return h`<li class="p-uat-sc" data-status="${s.status}">
-          <div class="p-uat-sc__main"><span class="p-uat-sc__id">${s.id}</span><span class="p-uat-sc__title">${s.title}</span>
-            <details class="p-uat-sc__steps"><summary>${U.plural(s.steps.length, 'step')}${icon('chevron-down', { size: 14 })}</summary><ol>${s.steps.map(function (st) { return h`<li>${st}</li>`; })}</ol></details></div>
-          ${ui().personChip(s.owner, s.role)}
-          ${scChip(s.status)}
-          ${ui().button({ label: 'Mark result', variant: 'secondary', size: 'sm', action: 'uat-mark', data: { id: s.id } })}
-        </li>`;
-      })}</ul></section>`;
+    var counts = UL.counts(ctx.sys);
+    return h`<section class="p-uat-card">
+      <header class="p-uat-card__head">
+        <h2>Scenarios &amp; Test Cases</h2>
+        <span class="u-subtle">${counts.accepted} of ${list.length} accepted · ${counts.withFeedback || 0} with tester feedback</span>
+      </header>
+      <div class="p-uat-sc-list">
+        ${list.map(function (s) {
+          var isPassed = s.status === 'passed';
+          var isFailed = s.status === 'failed';
+          var hasFeedback = !!s.feedback;
+          var cases = s.cases || [];
+          return h`<article class="p-uat-sc-card" data-status="${s.status}">
+            <div class="p-uat-sc-head">
+              <div class="p-uat-sc-meta">
+                ${scChip(s.status)}
+                ${s.req ? ui().reqChip(s.req) : ''}
+                <span class="p-uat-sc-id">${s.id}</span>
+                <span class="p-uat-sc-title">${s.title}</span>
+                <a class="p-uat-sc-screen" href="${appHref(ctx, s.screen)}" target="_blank" rel="noopener">
+                  ${icon('smartphone', { size: 13 })}<span>${screenLabel(ctx, s.screen)}</span>${icon('external', { size: 11 })}
+                </a>
+              </div>
+              <div class="p-uat-sc-owner">
+                ${ui().personChip(s.owner, s.role)}
+              </div>
+            </div>
+
+            <details class="p-uat-sc__steps">
+              <summary>${icon('chevron-down', { size: 13 })}<span>Verification steps (${s.steps.length})</span></summary>
+              <ol>${s.steps.map(function (st) { return h`<li>${st}</li>`; })}</ol>
+            </details>
+
+            <div class="p-uat-sc-cases">
+              <span class="p-uat-sc-cases__title">All Test Cases (${cases.length} plan cases)</span>
+              <div class="p-uat-sc-cases__grid">
+                ${cases.map(function (tc) {
+                  return h`<div class="p-uat-case-pill" data-type="${tc.caseType}">
+                    <span class="p-uat-case-pill__badge">${tc.caseLabel.charAt(0)}</span>
+                    <div><strong>${tc.caseLabel}</strong>: ${tc.expected}</div>
+                  </div>`;
+                })}
+              </div>
+            </div>
+
+            <div class="p-uat-out-grid">
+              <div class="p-uat-out-box p-uat-out-box--expected">
+                <span class="p-uat-out-box__lbl">${icon('info', { size: 12 })} Expected Output</span>
+                <span class="p-uat-out-box__text">${s.expected}</span>
+              </div>
+              <div class="p-uat-out-box p-uat-out-box--actual${isFailed ? ' is-mismatch' : ''}">
+                <span class="p-uat-out-box__lbl">${isFailed ? icon('alert-triangle', { size: 12 }) + ' Actual Output · Mismatch' : icon('check-circle', { size: 12 }) + ' Actual Output · Verified'}</span>
+                <span class="p-uat-out-box__text">${s.observed}</span>
+              </div>
+            </div>
+
+            <div class="p-uat-feedback-wrap">
+              ${hasFeedback ? h`<div class="p-uat-feedback-bubble">
+                <div class="p-uat-feedback-bubble__top">
+                  <span><strong>Tester feedback</strong> · ${pname(s.feedbackBy || ctx.user.id)} (${ui().roleLabel(s.role || 'uatBiz')}) · ${U.fmtDateTime(s.feedbackAt || Date.now(), ctx.sys.market)}</span>
+                  <button type="button" class="c-btn c-btn--tertiary c-btn--xs" data-action="uat-edit-feedback">${icon('edit-3', { size: 12 })}<span>Edit feedback</span></button>
+                </div>
+                <p class="p-uat-feedback-bubble__text">“${s.feedback}”</p>
+              </div>` : ''}
+
+              <div class="p-uat-feedback-form"${hasFeedback ? ' hidden' : ''}>
+                <label class="c-label" for="fb-${s.id}">Tester feedback &amp; observations</label>
+                <textarea id="fb-${s.id}" name="feedback" rows="2" class="c-input p-uat-feedback-ta" placeholder="Enter your feedback, edge case notes, or verification observations…">${s.feedback || ''}</textarea>
+                <div class="p-uat-feedback-chips">
+                  <button type="button" class="p-uat-fb-chip" data-action="uat-insert-chip" data-text="Verified on mobile and desktop view">Verified on mobile and desktop</button>
+                  <button type="button" class="p-uat-fb-chip" data-action="uat-insert-chip" data-text="Screen copy and branding match MetLife guidelines">Branding &amp; copy approved</button>
+                  <button type="button" class="p-uat-fb-chip" data-action="uat-insert-chip" data-text="Consent opt-out logic verified across all channels">Consent opt-out confirmed</button>
+                  <button type="button" class="p-uat-fb-chip" data-action="uat-insert-chip" data-text="Sales advisor handoff triggered within expected window">Handoff timing confirmed</button>
+                </div>
+                <div class="p-uat-feedback-actions">
+                  <div class="p-uat-feedback-radios">
+                    <label class="c-radio"><input type="radio" name="res-${s.id}" value="passed"${isPassed || !isFailed ? ' checked' : ''}><span>Pass</span></label>
+                    <label class="c-radio"><input type="radio" name="res-${s.id}" value="failed"${isFailed ? ' checked' : ''}><span>Needs changes</span></label>
+                    <label class="c-radio"><input type="radio" name="res-${s.id}" value="blocked"${s.status === 'blocked' ? ' checked' : ''}><span>Blocked</span></label>
+                  </div>
+                  <div class="p-uat-actions">
+                    ${isFailed ? ui().button({ label: 'Report as UAT Issue', variant: 'secondary', size: 'sm', icon: 'flag', action: 'uat-report', data: { screen: s.screen, scenario: s.id } }) : ''}
+                    ${ui().button({ label: 'Save feedback & mark result', variant: 'primary', size: 'sm', icon: 'check', action: 'uat-submit-feedback', data: { id: s.id } })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>`;
+        })}
+      </div>
+    </section>`;
   }
   var PIPE = [['open', 'Open'], ['fixing', 'Fixing (AIAE)'], ['retest', 'Ready to re-test'], ['closed', 'Closed']];
   function tabIssues(ctx) {
@@ -220,8 +322,6 @@
       { label: 'Test app runs the latest fix', ok: u(ctx).deployed && u(ctx).issues.every(function (i) { return i.status === 'closed'; }) }
     ];
     var roles = ctx.lifecycle.approversFor(sys, 'uat');
-    var market = AIAE.market(sys.market) || {};
-    var nextLabel = market.goLiveMode === 'pilot' ? 'Prepare go-live' : 'Prepare hand-over';
     return h`<aside class="p-uat-rail" data-tour="signoff-panel" aria-label="Sign-off">
       <div class="p-uat-card">
         <header class="p-uat-card__head"><h2>Sign-off</h2></header>
@@ -229,27 +329,135 @@
         <ul class="p-uat-approvers">${roles.map(function (r) { return h`<li>${ui().personChip(r.ids[0], r.role)}${r.signed ? ui().statusChip({ label: 'Signed', tone: 'success', icon: 'check' }) : (g.status === 'awaiting' ? ui().statusChip('awaiting', { label: 'Reviewing' }) : ui().statusChip('not-started', { label: 'Not yet' }))}</li>`; })}</ul>
         ${g.status === 'approved' ? '' : h`<p class="p-uat-rail__label">Before sign-off</p>${ui().checklist(readiness, { compact: true })}`}
         ${ui().gateBar(ctx, 'uat', { inline: true, tour: 'uat-gate', primaryLabel: 'Sign off user testing', sendLabel: 'Send for user testing sign-off', secondaryLabel: false, readiness: readiness, summary: g.status === 'ready' ? 'Ready for sign-off' : null })}
-        ${g.status === 'approved' ? ui().button({ label: nextLabel, variant: 'primary', block: true, href: ctx.nav.stageHref(sys, 'golive'), iconRight: 'arrow-right' }) : ''}
+        ${g.status === 'approved' ? ui().button({ label: 'Open monitoring', variant: 'primary', block: true, href: ctx.nav.href('operations', { sys: sys.id, view: 'overview' }), iconRight: 'arrow-right' }) : ''}
       </div>
     </aside>`;
+  }
+  var manualErrors = {};
+  function manualCase(ctx, testCase) {
+    var record = testCase.record || {};
+    var complete = record.outcome === 'passed' || record.outcome === 'failed';
+    var outcomeName = 'outcome';
+    return h`<details class="p-uat-manual-case" data-uat-case="${testCase.id}" data-case-type="${testCase.caseType}"${complete || manualErrors[testCase.id] ? U.raw(' open') : ''}>
+      <summary>
+        <span class="p-uat-manual-case__type" data-type="${testCase.caseType}">${testCase.caseLabel}</span>
+        <code>${testCase.id}</code>
+        <strong>${testCase.title}</strong>
+        ${complete ? ui().statusChip(record.outcome === 'passed' ? 'passed' : 'failed') : ui().statusChip('not-started')}
+        ${icon('chevron-down', { size: 16 })}
+      </summary>
+      <form class="p-uat-manual-form" data-form="uat-save-case" data-case-id="${testCase.id}" novalidate>
+        <div class="p-uat-manual-reference">
+          <section><h4>Steps to follow</h4><ol data-uat-steps>${testCase.steps.map(function (step) { return h`<li>${step}</li>`; })}</ol></section>
+          <section><h4>Expected result</h4><p data-uat-expected>${testCase.expected}</p></section>
+        </div>
+        <div class="p-uat-manual-entry">
+          <label><span>Actual result</span><textarea class="c-textarea" name="actual" rows="3" data-uat-draft placeholder="Write what happened when you followed the steps">${record.actual || ''}</textarea></label>
+          <label><span>Comment or feedback${record.outcome === 'failed' ? ' (required)' : ''}</span><textarea class="c-textarea" name="comment" rows="3" data-uat-draft placeholder="Add feedback, especially when the test fails">${record.comment || ''}</textarea></label>
+        </div>
+        <fieldset class="p-uat-manual-outcome"><legend>Result</legend>
+          <label><input type="radio" name="${outcomeName}" value="passed"${record.outcome === 'passed' ? U.raw(' checked') : ''}><span>${icon('check', { size: 16 })} Pass</span></label>
+          <label><input type="radio" name="${outcomeName}" value="failed"${record.outcome === 'failed' ? U.raw(' checked') : ''}><span>${icon('x', { size: 16 })} Fail</span></label>
+        </fieldset>
+        ${manualErrors[testCase.id] ? h`<p class="p-uat-manual-error" data-uat-error role="alert">${manualErrors[testCase.id]}</p>` : ''}
+        <div class="p-uat-manual-actions">
+          ${complete ? h`<span class="p-uat-manual-saved">Recorded by ${pname(record.tester)} · ${U.fmtDateTime(record.completedAt, ctx.sys.market)}</span>` : h`<span class="u-muted">Complete this after testing the live system.</span>`}
+          ${ui().button({ label: complete ? 'Update result' : 'Save result', variant: 'primary', type: 'submit', size: 'sm' })}
+        </div>
+      </form>
+    </details>`;
+  }
+  function manualScenarios(ctx) {
+    var grouped = {};
+    UL.caseList(ctx.sys).forEach(function (testCase) {
+      if (!grouped[testCase.scenarioId]) grouped[testCase.scenarioId] = { id: testCase.scenarioId, title: testCase.scenarioTitle, req: testCase.req, cases: [] };
+      grouped[testCase.scenarioId].cases.push(testCase);
+    });
+    return Object.keys(grouped).map(function (key, index) {
+      var scenario = grouped[key];
+      var completed = scenario.cases.filter(function (testCase) { return testCase.record && testCase.record.outcome; }).length;
+      return h`<details class="p-uat-manual-scenario" data-uat-scenario="${scenario.id}"${index === 0 ? U.raw(' open') : ''}>
+        <summary><span class="p-uat-manual-scenario__number">${index + 1}</span><div><strong>${scenario.id} · ${scenario.title}</strong><small>${scenario.req} · ${completed} of ${scenario.cases.length} cases completed</small></div>${icon('chevron-down', { size: 18 })}</summary>
+        <div class="p-uat-manual-cases">${scenario.cases.map(function (testCase) { return manualCase(ctx, testCase); })}</div>
+      </details>`;
+    });
+  }
+  function golivePreparation(ctx) {
+    var j = job(ctx, 'golive.prepare');
+    var step = (j.steps || [])[j.stepIndex] || {};
+    return h`<section class="p-uat-next-loader" aria-live="polite" aria-busy="true"><span class="p-uat-next-loader__spinner" aria-hidden="true"></span><div><h2>Preparing go live documents</h2><p>${step.label || 'Creating the readiness documents for review.'}</p></div><strong>${Math.round(j.progress || 0)}%</strong></section>`;
+  }
+  function renderManualTesting(ctx) {
+    var sim = simState(ctx, { emptyTitle: 'No user testing cases yet', emptyBody: 'Cases appear after the Evidence report is approved.', emptyActions: [{ label: 'Open Evidence report', href: ctx.nav.href('test', { sys: ctx.sys.id, view: 'evidence' }), variant: 'primary' }] });
+    if (sim) return sim;
+    if (running(ctx, 'golive.prepare')) return golivePreparation(ctx);
+    if (running(ctx, 'uat.deploy')) {
+      var deploy = job(ctx, 'uat.deploy');
+      var current = (deploy.steps || [])[deploy.stepIndex] || {};
+      return h`<section class="p-uat-next-loader" aria-live="polite" aria-busy="true"><span class="p-uat-next-loader__spinner" aria-hidden="true"></span><div><h2>Preparing the user testing system</h2><p>${current.label || 'Creating the test system and loading sample data.'}</p></div><strong>${Math.round(deploy.progress || 0)}%</strong></section>`;
+    }
+    if (!u(ctx).deployed) UL.deploy(ctx.sys, Date.now());
+    var counts = UL.counts(ctx.sys);
+    var liveUrl = appHref(ctx);
+    var decision = ui().gateBar(ctx, 'uat', {
+      inline: true,
+      tour: 'uat-gate',
+      primaryLabel: 'Approve user testing',
+      secondaryLabel: 'Request changes',
+      summary: counts.ready ? 'All manual test cases are complete' : counts.completed + ' of ' + counts.total + ' test cases completed',
+      readiness: [{ label: 'Every test case has a manual result and failed cases have feedback', ok: counts.ready }],
+      afterApprove: function (approvalCtx, result) {
+        if (!result || !result.approved) return;
+        var next = job(approvalCtx, 'golive.prepare');
+        if (next.status !== 'running' && next.status !== 'done') AIAE.jobs.start(approvalCtx.sys.id, 'golive.prepare');
+        if (typeof approvalCtx.rerender === 'function') approvalCtx.rerender();
+      }
+    });
+    return h`<div class="p-uat-manual">
+      <section class="p-uat-manual-url">
+        <div><span>User testing system</span><strong data-uat-url>${liveUrl}</strong></div>
+        <a class="c-btn c-btn--primary" data-uat-open-system href="${liveUrl}" target="_blank" rel="noopener"><span>Open test system</span>${icon('external', { size: 16 })}</a>
+      </section>
+      <section class="p-uat-manual-progress"><div><h2>Manual test cases</h2><p>${counts.completed} of ${counts.total} completed · ${counts.passed} passed · ${counts.failed} failed</p></div>${ui().progressBar(counts.total ? counts.completed / counts.total * 100 : 0, { size: 6, label: 'User testing progress' })}</section>
+      <div class="p-uat-manual-list">${manualScenarios(ctx)}</div>
+      ${decision}
+    </div>`;
   }
   function renderTesting(ctx) {
     var sim = simState(ctx, { illus: 'locked', emptyTitle: "Your test app isn't set up yet", emptyBody: 'Set up the test app and invite testers first.', emptyActions: [{ label: 'Go to release', variant: 'primary', href: href(ctx, 'release') }] });
     if (sim) return sim;
     var x = u(ctx);
     if (!x.deployed) {
-      return ui().emptyState({ illustration: 'locked', boxed: true, tour: 'test-app', title: "Your test app isn't set up yet", body: running(ctx, 'uat.deploy') ? 'AIAE is setting it up now. This takes a few seconds.' : 'Release to user testing first: approve, set up the test app, then invite testers.', actions: [{ label: 'Go to release', variant: 'primary', href: href(ctx, 'release'), iconRight: 'arrow-right' }] });
+      if (running(ctx, 'uat.deploy')) {
+        var j = job(ctx, 'uat.deploy');
+        return h`<div class="p-uat-stack"><div class="p-uat-hero">${ui().progressBar(j.progress, { size: 6, tone: 'ai', label: 'Setting up the test app', autoTone: false })}<p class="u-muted">${(j.steps && j.steps[j.stepIndex] && j.steps[j.stepIndex].label) || 'Setting up live test app...'}</p></div></div>`;
+      }
+      UL.startTesting(ctx.sys, Date.now());
+      x = u(ctx);
     }
-    var tab = ['app', 'scenarios', 'issues'].indexOf(ctx.params.tab) !== -1 ? ctx.params.tab : 'app';
+    var tab = ['app', 'scenarios', 'issues'].indexOf(ctx.params.tab) !== -1 ? ctx.params.tab : 'scenarios';
     var cnt = UL.counts(ctx.sys);
     var tabs = ui().tabs({ id: 'p-uat-tabs', label: 'User testing', active: tab, items: [
-      { key: 'app', label: 'Test app', href: href(ctx, 'testing', { tab: null }) },
-      { key: 'scenarios', label: 'Scenarios', count: cnt.accepted + '/' + cnt.total, href: href(ctx, 'testing', { tab: 'scenarios' }), tour: 'uat-scenarios' },
+      { key: 'scenarios', label: 'Scenarios & Test Cases', count: cnt.accepted + '/' + cnt.total, href: href(ctx, 'testing', { tab: 'scenarios' }), tour: 'uat-scenarios' },
+      { key: 'app', label: 'Test app screens', href: href(ctx, 'testing', { tab: 'app' }) },
       { key: 'issues', label: 'Issues', count: cnt.open, href: href(ctx, 'testing', { tab: 'issues' }), tour: 'uat-issues' }
     ] });
-    var body = tab === 'scenarios' ? tabScenarios(ctx) : tab === 'issues' ? tabIssues(ctx) : tabApp(ctx);
-    return h`<div class="p-uat-stack">${headerStrip(ctx)}${testerNote(ctx)}
-      <div class="p-uat-layout"><div class="p-uat-layout__main">${tabs}${body}</div>${signoffPanel(ctx)}</div></div>`;
+    var body = tab === 'app' ? tabApp(ctx) : tab === 'issues' ? tabIssues(ctx) : tabScenarios(ctx);
+    var g = ctx.sys.gates.uat;
+    var isApproved = g.status === 'approved';
+    var approverNames = [pname(ctx.sys.approvers.uatBiz), pname(ctx.sys.approvers.uatTech)].join(' and ');
+    var footer = h`<footer class="p-context-package-doc__review u-pkg-footer" data-tour="uat-approval-footer">
+      <div>
+        <strong>${isApproved ? 'User testing signed off · Version ' + versionNo(ctx) + ' ready for production' : 'Sign off user testing · Version ' + versionNo(ctx)}</strong>
+        <span>${isApproved ? 'Signed off by ' + approverNames + '. System is approved for production deployment.' : 'Review all test scenarios, observe actual outputs, and record tester feedback before production sign-off.'}</span>
+      </div>
+      <div class="u-pkg-actions">
+        ${!isApproved ? h`<button type="button" class="c-btn c-btn--secondary" data-action="uat-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+        ${!isApproved ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="uat-signoff">${icon('check', { size: 16 })}<span>Sign off User Testing</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('operations', { sys: ctx.sys.id, view: 'overview' })}"><span>Go to Live Monitoring</span>${icon('arrow-right', { size: 14 })}</a>`}
+      </div>
+    </footer>`;
+    return h`<div class="p-uat-stack">${headerStrip(ctx)}${testerNote(ctx)}${testUrlCard(ctx)}
+      <div class="p-uat-layout"><div class="p-uat-layout__main">${tabs}${body}${footer}</div>${signoffPanel(ctx)}</div></div>`;
   }
 
   /* ================================================================== actions */
@@ -337,9 +545,127 @@
         UL.syncMilestones(sys);
       });
       ui().toast({ tone: 'success', text: id + ' re-tested and closed.' });
+    },
+    'uat-quick-pass': function (ctx, el) {
+      var id = el.dataset.id;
+      commitSys(ctx, 'Mark passed', function (sys) {
+        UL.slice(sys).scenarios[id] = { status: 'passed', at: Date.now(), by: ctx.user.id };
+        UL.syncMilestones(sys);
+      });
+      ui().toast({ tone: 'success', text: id + ' marked passed.' });
+    },
+    'uat-request-changes': function (ctx) {
+      var curV = versionNo(ctx);
+      var topic = 'User Testing (UAT) · Version ' + curV;
+      var placeholder = 'Describe what needs to change from user testing…';
+      var initialMsg = 'What changes would you like to request from User Testing? Describe any issue, screen flow, wording, or validation adjustment below.';
+      var chips = [
+        'Fix date format on lead profile',
+        'Add Hindi confirmation SMS template',
+        'Adjust priority scoring threshold',
+        'Update quiet hours notification banner'
+      ];
+      if (AIAE.shell && AIAE.shell.openAsk) {
+        AIAE.shell.openAsk(true, {
+          mode: 'request-changes',
+          gate: 'uat',
+          stage: 'uat',
+          title: 'Request changes from User Testing',
+          topic: topic,
+          placeholder: placeholder,
+          initialMessage: initialMsg,
+          chips: chips
+        });
+      } else {
+        ui().requestChangesSheet(ctx, 'uat', {
+          title: 'Request changes from User Testing',
+          topic: topic,
+          placeholder: placeholder,
+          initialMessage: initialMsg,
+          chips: chips
+        });
+      }
+    },
+    'uat-copy-live-url': function () {
+      var el = document.getElementById('p-uat-live-url');
+      var text = el ? el.value : '';
+      var done = function () { ui().toast({ tone: 'success', text: 'Test application URL copied.' }); };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { if (el) { el.select(); document.execCommand('copy'); } done(); });
+        else { if (el) { el.select(); document.execCommand('copy'); } done(); }
+      } catch (e) { done(); }
+    },
+    'uat-submit-feedback': function (ctx, el) {
+      var card = el.closest ? el.closest('.p-uat-sc-card') : null;
+      var id = el.getAttribute('data-id');
+      if (!card || !id) return;
+      var ta = card.querySelector('textarea[name="feedback"]');
+      var fbText = ta ? String(ta.value || '').trim() : '';
+      var rad = card.querySelector('input[name="res-' + id + '"]:checked');
+      var resVal = rad ? rad.value : 'passed';
+      commitSys(ctx, 'Record tester feedback', function (sys) {
+        var x = UL.slice(sys);
+        x.scenarios[id] = {
+          status: resVal,
+          feedback: fbText,
+          feedbackAt: Date.now(),
+          feedbackBy: ctx.user ? ctx.user.id : 'priya',
+          at: Date.now()
+        };
+        UL.syncMilestones(sys);
+      });
+      ui().toast({ tone: resVal === 'passed' ? 'success' : 'warning', text: 'Feedback saved and ' + id + ' marked ' + resVal + '.' });
+    },
+    'uat-edit-feedback': function (ctx, el) {
+      var card = el.closest ? el.closest('.p-uat-sc-card') : null;
+      if (!card) return;
+      var form = card.querySelector('.p-uat-feedback-form');
+      var bubble = card.querySelector('.p-uat-feedback-bubble');
+      if (form) form.hidden = false;
+      if (bubble) bubble.hidden = true;
+    },
+    'uat-insert-chip': function (ctx, el) {
+      var card = el.closest ? el.closest('.p-uat-sc-card') : null;
+      if (!card) return;
+      var ta = card.querySelector('textarea[name="feedback"]');
+      if (ta) {
+        var text = el.getAttribute('data-text') || el.textContent;
+        ta.value = ta.value ? (ta.value + '. ' + text) : text;
+        ta.focus();
+      }
     }
   };
   var forms = {
+    'uat-save-case': function (ctx, form, data) {
+      var id = form.getAttribute('data-case-id');
+      var validation = !String(data.actual || '').trim() ? 'Enter the actual result.'
+        : (data.outcome !== 'passed' && data.outcome !== 'failed') ? 'Select Pass or Fail.'
+          : (data.outcome === 'failed' && !String(data.comment || '').trim()) ? 'Add feedback for a failed test case.' : '';
+      if (validation) {
+        manualErrors[id] = validation;
+        var error = form.querySelector('[data-uat-error]');
+        if (!error) {
+          error = document.createElement('p');
+          error.className = 'p-uat-manual-error';
+          error.setAttribute('data-uat-error', '');
+          error.setAttribute('role', 'alert');
+          var actions = form.querySelector('.p-uat-manual-actions');
+          form.insertBefore(error, actions || null);
+        }
+        error.textContent = validation;
+        return;
+      }
+      var result = commitSys(ctx, 'Record UAT test case', function (sys) {
+        return UL.recordCase(sys, id, { actual: data.actual, comment: data.comment, outcome: data.outcome }, ctx.user && ctx.user.id, Date.now());
+      });
+      if (!result || !result.ok) {
+        manualErrors[id] = (result && result.error) || 'Complete this test case.';
+        ctx.rerender();
+        return;
+      }
+      delete manualErrors[id];
+      ui().toast({ tone: result.record.outcome === 'passed' ? 'success' : 'warning', text: id + ' result saved.' });
+    },
     'uat-invite-extra': function (ctx, form, data) {
       var id = data.person;
       if (!id) return;
@@ -354,25 +680,37 @@
     if (!ctx.sys || ctx.sys.id !== p.sysId) return;
     if (p.key === 'uat.deploy') ui().toast({ tone: 'success', text: 'Test app ready. Invite your testers.' });
     if (p.key === 'uat.fix') ui().toast({ tone: 'success', text: 'AIAE fixed the issue. Ready to re-test.' });
+    if (p.key === 'golive.prepare') {
+      ui().toast({ tone: 'success', text: 'Go live documents are ready for review.' });
+      window.location.href = ctx.nav.href('go-live', { sys: ctx.sys.id, view: 'readiness' });
+    }
   });
 
   AIAE.page('uat', {
     stage: 'uat', requiresSystem: true, layout: 'dashboard',
     views: {
-      release: {
-        title: function () { return 'Release to user testing'; },
-        subtitle: function () { return 'Approve a test release and AIAE sets up a test app with sample data for your testers. Customers are never contacted.'; },
-        status: function (ctx) { var x = u(ctx); return x.deployed && x.invited.length ? 'done' : 'current'; },
-        render: renderRelease
-      },
       testing: {
         title: function () { return 'User testing (UAT)'; },
-        subtitle: function () { return 'Testers try the full journey and report anything that is wrong. You can sign off when every scenario passes and no issues are open.'; },
-        status: function (ctx) { return ctx.sys.gates.uat.status === 'approved' ? 'done' : (u(ctx).deployed ? 'current' : 'available'); },
-        render: renderTesting
+        subtitle: function () { return 'Testers follow each case on the live test URL. Sign-off prepares the Go Live documents.'; },
+        status: function (ctx) { return ctx.sys.gates.uat.status === 'approved' ? 'done' : 'current'; },
+        render: renderManualTesting
       }
     },
-    defaultView: function (ctx) { return ctx.nav.bestView(ctx.sys, 'uat'); },
+    defaultView: function () { return 'testing'; },
     actions: actions, forms: forms
+  });
+
+  document.addEventListener('input', function (ev) {
+    var field = ev.target;
+    if (AIAE.preview || !field || !field.matches || !field.matches('[data-uat-draft]')) return;
+    var form = field.closest('form[data-form="uat-save-case"]');
+    if (!form) return;
+    var ctx = AIAE.ctx();
+    if (!ctx || ctx.pageKey !== 'uat' || !ctx.sys) return;
+    var id = form.getAttribute('data-case-id');
+    var patch = {};
+    patch[field.name] = field.value;
+    UL.saveCaseDraft(ctx.sys, id, patch);
+    AIAE.store.persist();
   });
 })();

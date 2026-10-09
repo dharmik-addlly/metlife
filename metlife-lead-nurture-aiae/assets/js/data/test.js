@@ -180,26 +180,179 @@
   var lib = AIAE.testLib = AIAE.testLib || {};
   function content(sys) { return AIAE.content(sys, 'test'); }
   lib.content = content;
-  /* Scenarios in lead-journey order (group order), each with its group. */
-  lib.scenarios = function (sys, c) {
-    c = c || content(sys);
-    var out = [];
-    (c.groups || []).forEach(function (g, gi) {
-      (c.scenarios || []).forEach(function (s) { if (s.req === g.req) out.push(Object.assign({ group: gi, flow: g.flow, groupLabel: g.label }, s)); });
+
+  var CASE_TYPES = [
+    { key: 'positive', label: 'Positive', suffix: 'P' },
+    { key: 'negative', label: 'Negative', suffix: 'N' },
+    { key: 'boundary', label: 'Boundary', suffix: 'B' },
+    { key: 'edge', label: 'Edge', suffix: 'E' }
+  ];
+  lib.caseTypes = CASE_TYPES;
+
+  lib.casesForScenario = function (source) {
+    if (!source) return [];
+    var scenarioId = source.id;
+    var runStep = source.when || 'Run the requirement flow in the test sandbox.';
+    return CASE_TYPES.map(function (type) {
+      var testId = 'TC-' + scenarioId + '-' + type.suffix;
+      var base = { id: testId, testId: testId, caseType: type.key, caseLabel: type.label };
+      if (type.key === 'positive') {
+        return Object.assign(base, {
+          title: 'Expected path',
+          steps: [source.given, runStep].filter(Boolean),
+          expected: source.then || source.expected || 'Action completes and matches specification.'
+        });
+      }
+      if (type.key === 'negative') {
+        return Object.assign(base, {
+          title: 'Invalid input',
+          steps: ['Change a required scenario input so it is missing or invalid.', runStep],
+          expected: 'The invalid action is blocked safely and the reason is recorded.'
+        });
+      }
+      if (type.key === 'boundary') {
+        return Object.assign(base, {
+          title: 'Exact rule limit',
+          steps: ['Set the relevant time, score, count, or field value exactly at its approved limit.', runStep],
+          expected: 'The exact limit is handled correctly without an off-by-one error.'
+        });
+      }
+      return Object.assign(base, {
+        title: 'Unusual valid input',
+        steps: ['Use an unusual but valid variation of the scenario input.', runStep],
+        expected: 'The variation is handled safely without losing data or bypassing the approved rule.'
+      });
     });
+  };
+
+  lib.caseStatus = function (sc, testCase, scenarioStatus) {
+    if (scenarioStatus === 'passed' || scenarioStatus === 'passed-live') return 'passed';
+    if (scenarioStatus === 'failed') {
+      if (testCase.caseType === 'positive') return 'failed';
+      return 'passed';
+    }
+    if (scenarioStatus === 'running') return 'running';
+    return 'queued';
+  };
+
+  /* Scenarios in lead-journey order (group order), each with its group and Plan specification. */
+  lib.scenarios = function (sys, c) {
+    if (sys && !c && sys.groups) { c = sys; sys = null; }
+    c = c || content(sys);
+    var planC = (sys && AIAE.content(sys, 'plan')) || {};
+    var planScenarios = (sys && sys.plan && Array.isArray(sys.plan.scenarios) && sys.plan.scenarios.length) ? sys.plan.scenarios : (planC.scenarios || []);
+    var planScMap = {};
+    planScenarios.forEach(function (ps) { planScMap[ps.id] = ps; });
+
+    var testScMap = {};
+    (c.scenarios || []).forEach(function (ts) { testScMap[ts.id] = ts; });
+
+    var groups = (c.groups || []).slice();
+    var existingReqs = {};
+    groups.forEach(function (g) { existingReqs[g.req] = true; });
+
+    (planC.requirements || []).forEach(function (r) {
+      if (!existingReqs[r.id]) {
+        groups.push({ req: r.id, flow: 'nurture', label: r.title });
+        existingReqs[r.id] = true;
+      }
+    });
+
+    var out = [];
+    var addedIds = {};
+
+    groups.forEach(function (g, gi) {
+      var groupScenarios = [];
+      if (planScenarios.length) {
+        planScenarios.forEach(function (ps) {
+          if (ps.req === g.req) groupScenarios.push(ps);
+        });
+      }
+      if (!groupScenarios.length) {
+        (c.scenarios || []).forEach(function (ts) {
+          if (ts.req === g.req) groupScenarios.push(ts);
+        });
+      }
+
+      groupScenarios.forEach(function (s) {
+        if (addedIds[s.id]) return;
+        addedIds[s.id] = true;
+        var ps = planScMap[s.id] || s;
+        var ts = testScMap[s.id] || s;
+
+        var merged = {
+          id: s.id,
+          req: s.req || g.req,
+          type: ps.type || ts.type || 'happy',
+          planTitle: ps.title || ts.question || ('Scenario ' + s.id),
+          title: ps.title || ts.question || ('Scenario ' + s.id),
+          question: ts.question || ('Does ' + (ps.then || ps.title).toLowerCase() + '?'),
+          given: ps.given || '',
+          when: ps.when || '',
+          then: ps.then || ts.expected || '',
+          data: ps.data || '',
+          expected: ts.expected || ps.then || '',
+          observed: ts.observed || (ps.then ? (ps.then + ' (Verified in sandbox)') : 'Verified'),
+          counter: ts.counter || (lib.leads(sys, c) + ' leads checked · verified'),
+          failObserved: ts.failObserved,
+          failCounter: ts.failCounter,
+          group: gi,
+          flow: g.flow,
+          groupLabel: g.label
+        };
+
+        merged.cases = lib.casesForScenario(merged);
+        out.push(merged);
+      });
+    });
+
+    if (planScenarios.length) {
+      planScenarios.forEach(function (ps) {
+        if (!addedIds[ps.id]) {
+          addedIds[ps.id] = true;
+          var ts = testScMap[ps.id] || ps;
+          var merged = {
+            id: ps.id,
+            req: ps.req,
+            type: ps.type || 'happy',
+            planTitle: ps.title,
+            title: ps.title,
+            question: ts.question || ('Does ' + (ps.then || ps.title).toLowerCase() + '?'),
+            given: ps.given || '',
+            when: ps.when || '',
+            then: ps.then || ts.expected || '',
+            data: ps.data || '',
+            expected: ts.expected || ps.then || '',
+            observed: ts.observed || (ps.then ? (ps.then + ' (Verified in sandbox)') : 'Verified'),
+            counter: ts.counter || (lib.leads(sys, c) + ' leads checked · verified'),
+            failObserved: ts.failObserved,
+            failCounter: ts.failCounter,
+            group: groups.length,
+            flow: 'audit',
+            groupLabel: ps.req
+          };
+          merged.cases = lib.casesForScenario(merged);
+          out.push(merged);
+        }
+      });
+    }
+
     return out;
   };
   lib.total = function (sys, c) { return lib.scenarios(sys, c).length; };
-  lib.leads = function (sys, c) { c = c || content(sys); return (sys.metrics && sys.metrics.sampleLeads) || c.leads || 500; };
-  lib.buildNo = function (sys) { var r = sys.build && Array.isArray(sys.build.runs) ? sys.build.runs.length : 0; return Math.max(1, r); };
-  lib.versionLabel = function (sys) { return 'Version ' + ((sys.revision && sys.revision.working) || 1) + ' · Build #' + lib.buildNo(sys); };
-  lib.lastRun = function (sys) { var r = (sys.test && sys.test.runs) || []; return r[r.length - 1] || null; };
+  lib.totalCases = function (sys, c) { return lib.scenarios(sys, c).length * 4; };
+  lib.leads = function (sys, c) { c = c || content(sys); return (sys && sys.metrics && sys.metrics.sampleLeads) || c.leads || 500; };
+  lib.buildNo = function (sys) { var r = sys && sys.build && Array.isArray(sys.build.runs) ? sys.build.runs.length : 0; return Math.max(1, r); };
+  lib.versionLabel = function (sys) { return 'Version ' + ((sys && sys.revision && sys.revision.working) || 1) + ' · Build #' + lib.buildNo(sys); };
+  lib.lastRun = function (sys) { var r = (sys && sys.test && sys.test.runs) || []; return r[r.length - 1] || null; };
 
   function slice(sys) {
     sys.test = sys.test || {};
     var t = sys.test;
     t.runs = t.runs || [];
     t.results = t.results || {};
+    t.caseResults = t.caseResults || {};
+    t.resolutions = t.resolutions || {};
     if (t.issue === undefined) t.issue = null;
     t.evidence = t.evidence || { status: 'none', at: null };
     return t;
@@ -207,16 +360,64 @@
   lib.slice = slice;
   function setMs(sys, id, v) { if (AIAE.lifecycle) AIAE.lifecycle.setMilestone(sys, 'test', id, v); }
 
+  lib.scenarioStatus = function (sys, scenario) {
+    var live = lib.liveStatus(sys, scenario);
+    if (live === 'running') return 'in-progress';
+    if (live === 'passed-live') return 'done';
+    if (live === 'queued') return 'not-started';
+    return slice(sys).results[scenario.id] ? 'done' : 'not-started';
+  };
+
+  lib.caseResult = function (sys, scenario, testCase) {
+    var st = slice(sys);
+    var saved = st.caseResults[testCase.id] || {};
+    var scenarioStatus = lib.scenarioStatus(sys, scenario);
+    return {
+      status: saved.outcome ? 'done' : scenarioStatus,
+      outcome: saved.outcome || null,
+      actual: saved.actual || '',
+      resolution: st.resolutions[testCase.id] || null
+    };
+  };
+
+  lib.resolveCase = function (sys, caseId, note, actorId, at) {
+    var st = slice(sys);
+    if (!st.caseResults[caseId]) return { ok: false, resolution: null };
+    var resolution = { note: String(note || '').trim(), by: actorId || null, at: at || Date.now(), status: 'resolved' };
+    st.resolutions[caseId] = resolution;
+    st.caseResults[caseId].outcome = 'passed';
+    st.caseResults[caseId].actual = 'Passed after the recorded fix and re-test.';
+    return { ok: true, resolution: resolution };
+  };
+
   /* Records a run. fixed=true → every scenario passes. */
   lib.recordRun = function (sys, c, t, fixed, kind) {
     var st = slice(sys);
     var list = lib.scenarios(sys, c);
     var failing = fixed ? null : c.failing;
     var results = {};
-    list.forEach(function (s) { results[s.id] = s.id === failing ? 'failed' : 'passed'; });
+    var caseResults = {};
+    list.forEach(function (s) {
+      var scenarioFailed = s.id === failing;
+      results[s.id] = scenarioFailed ? 'failed' : 'passed';
+      s.cases.forEach(function (testCase) {
+        var failed = scenarioFailed && testCase.caseType === 'positive';
+        caseResults[testCase.id] = {
+          outcome: failed ? 'failed' : 'passed',
+          actual: failed
+            ? (s.failObserved || 'The observed result did not match the approved requirement.')
+            : (testCase.caseType === 'positive' ? (s.observed || testCase.expected) : testCase.expected + ' Verified in the sandbox.'),
+          at: t,
+          run: st.runs.length + 1
+        };
+      });
+    });
     st.results = results;
+    st.caseResults = caseResults;
     var passed = list.length - (failing ? 1 : 0);
-    st.runs.push({ n: st.runs.length + 1, at: t, passed: passed, total: list.length, failed: failing ? [failing] : [], kind: kind || 'full', leads: lib.leads(sys, c) });
+    var totalCases = list.length * 4;
+    var passedCases = totalCases - (failing ? 1 : 0);
+    st.runs.push({ n: st.runs.length + 1, at: t, passed: passed, total: list.length, passedCases: passedCases, totalCases: totalCases, failed: failing ? [failing] : [], kind: kind || 'full', leads: lib.leads(sys, c) });
     setMs(sys, 'scenariosRun', 1);
     setMs(sys, 'scenariosPassed', list.length ? passed / list.length : 0);
     return passed;
@@ -225,7 +426,9 @@
     var st = slice(sys);
     var iss = c.issue || {};
     if (!st.issue || st.issue.status === 'resolved' || st.issue.status === 'accepted') {
-      st.issue = { id: iss.id || 'ISSUE-01', status: 'open', detectedAt: t, proposedAt: t + 40e3, approvedAt: null, retestedAt: null, resolvedAt: null, fixVersion: 1, requests: [], acceptReason: null };
+      var failingScenario = lib.scenarios(sys, c).filter(function (s) { return s.id === c.failing; })[0];
+      var failingCase = failingScenario && failingScenario.cases.filter(function (testCase) { return testCase.caseType === 'positive'; })[0];
+      st.issue = { id: iss.id || 'ISSUE-01', caseId: failingCase ? failingCase.id : null, status: 'open', detectedAt: t, proposedAt: t + 40e3, approvedAt: null, retestedAt: null, resolvedAt: null, fixVersion: 1, requests: [], acceptReason: null };
     }
     setMs(sys, 'issuesResolved', 0);
   };
@@ -236,6 +439,7 @@
     st.issue.approvedAt = st.issue.approvedAt || t - 90e3;
     st.issue.retestedAt = t - 10e3;
     st.issue.resolvedAt = t;
+    if (st.issue.caseId) lib.resolveCase(sys, st.issue.caseId, 'The fix was applied and the failed case passed its re-test.', sys.approvers && sys.approvers.uatTech, t);
     setMs(sys, 'issuesResolved', 1);
   };
   /* First run: the hero's 23 of 24 (or the failing scenario re-appears unless already fixed or accepted). */
@@ -279,7 +483,7 @@
 
   /* ------------------------------------------------------------------ stage slice + checkpoints */
   AIAE.defineStageInit('test', function () {
-    return { runs: [], results: {}, issue: null, evidence: { status: 'none', at: null } };
+    return { runs: [], results: {}, caseResults: {}, resolutions: {}, issue: null, evidence: { status: 'none', at: null } };
   });
   AIAE.onCheckpoint('test.running', function (sys) { slice(sys); });
   AIAE.onCheckpoint('test.issue', function (sys, c, m, t) {
@@ -302,9 +506,8 @@
     var st = sys.test || {};
     if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.run')) return 'running';
     if (!st.runs || !st.runs.length) return 'running';
-    if (st.issue && (st.issue.status === 'open' || st.issue.status === 'fixing')) return 'issue';
     if (st.evidence && st.evidence.status === 'ready') return 'evidence';
-    return 'results';
+    return 'running';
   });
   /* model.js loads after the data files: register the next-step wording as soon as it defines AIAE.defineNextStep. */
   function whenDefined(name, cb) {
@@ -327,10 +530,10 @@
     var st = sys.test || {};
     if (sys.gates.uatRelease.status === 'awaiting' || sys.gates.uatRelease.status === 'changes-requested') return null;
     if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.run')) return { label: 'Testing in the sandbox (in progress)', view: 'running', kind: 'wait' };
-    if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.fix')) return { label: 'Re-testing after the fix (in progress)', view: 'results', kind: 'wait' };
+    if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.fix')) return { label: 'Re-testing after the fix (in progress)', view: 'running', kind: 'wait' };
     if (!st.runs || !st.runs.length) return { label: 'Run the tests', view: 'running' };
-    if (st.issue && st.issue.status === 'open') return { label: 'Decide on ' + st.issue.id, view: 'results' };
-    if (!st.evidence || st.evidence.status !== 'ready') return { label: 'Create the evidence report', view: 'results' };
+    if (st.issue && st.issue.status === 'open') return { label: 'Resolve the failed test case', view: 'running' };
+    if (!st.evidence || st.evidence.status !== 'ready') return { label: 'Create the evidence report', view: 'running' };
     return null;
   }
 
@@ -339,26 +542,49 @@
     agent: 'testing', title: 'Testing in the sandbox',
     steps: function (sys, c) {
       var leads = lib.leads(sys, c);
-      var out = [{ id: 'prepare', label: 'Testing & Evidence agent is loading ' + leads + ' ' + (c.datasetLabel || 'sample leads') + ' into the sandbox', ms: 900, detail: 'Sample data only' }];
+      var instanceName = (sys && sys.market === 'in') ? 'India' : 'Japan';
+      var channelsDetail = (sys && sys.market === 'in') ? 'Email, SMS, WhatsApp simulated' : 'Email simulated · Adobe Campaign sandbox';
+      var allSc = lib.scenarios(sys, c);
+      var out = [
+        { id: 'sandbox-env', label: 'Provisioning isolated test sandbox', ms: 800, detail: 'Approved existing capacity · ' + instanceName + ' instance' },
+        { id: 'prepare', label: 'Loading ' + leads + ' ' + (c.datasetLabel || 'sample leads') + ' into the sandbox', ms: 900, detail: 'Sample data only · no customer data' },
+        { id: 'sandbox-health', label: 'Health checks passed · simulated channels verified', ms: 700, detail: channelsDetail }
+      ];
       (c.groups || []).forEach(function (g) {
-        var n = (c.scenarios || []).filter(function (s) { return s.req === g.req; }).length;
-        out.push({ id: 'g-' + g.req, label: 'Checking ' + g.req + ': ' + g.label.charAt(0).toLowerCase() + g.label.slice(1), ms: 900 + n * 220, detail: U.plural(n, 'scenario') });
+        var groupScenarios = allSc.filter(function (s) { return s.req === g.req; });
+        var n = groupScenarios.length;
+        var casesCount = n * 4;
+        out.push({
+          id: 'g-' + g.req,
+          label: 'Checking ' + g.req + ': ' + g.label.charAt(0).toLowerCase() + g.label.slice(1),
+          ms: 900 + n * 220,
+          detail: U.plural(n, 'scenario') + ' · ' + casesCount + ' test cases'
+        });
       });
-      out.push({ id: 'record', label: 'Saving results and evidence for ' + lib.versionLabel(sys), ms: 700, detail: '' });
+      out.push({ id: 'record', label: 'Saving results and evidence for ' + lib.versionLabel(sys), ms: 700, detail: 'Traceability linked to approved plan' });
       return out;
     },
-    complete: function (sys, c) { lib.applyRun(sys, c, Date.now()); }
+    complete: function (sys, c) {
+      if (sys.build && sys.build.sandbox) {
+        sys.build.sandbox.status = 'ready';
+        sys.build.sandbox.readyAt = Date.now();
+        if (AIAE.lifecycle) AIAE.lifecycle.setMilestone(sys, 'build', 'sandboxReady', 1);
+      }
+      lib.applyRun(sys, c, Date.now());
+      lib.applyEvidence(sys, c, Date.now());
+    }
   });
   AIAE.defineJob('test.fix', {
     agent: 'testing', title: 'Applying the fix and re-testing',
     steps: function (sys, c) {
       var iss = c.issue || {};
       var total = lib.total(sys, c);
+      var totalCases = total * 4;
       return [
         { id: 'apply', label: 'Coding agent is applying the fix to ' + (iss.file || 'the consent check'), ms: 1100 },
         { id: 'targeted', label: 'Running ' + (iss.leads || 4) + ' targeted cases on the affected leads', ms: 1200 },
         { id: 'safety', label: 'Re-checking that leads without opt-in stay blocked', ms: 1000 },
-        { id: 'all', label: 'Re-running all ' + total + ' scenarios on ' + lib.leads(sys, c) + ' sample leads', ms: 1800 },
+        { id: 'all', label: 'Re-running all ' + total + ' scenarios (' + totalCases + ' test cases) on ' + lib.leads(sys, c) + ' sample leads', ms: 1800 },
         { id: 'record', label: 'Recording the re-test for ' + lib.versionLabel(sys), ms: 700 }
       ];
     },

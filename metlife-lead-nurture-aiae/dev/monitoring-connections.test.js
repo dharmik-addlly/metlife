@@ -99,3 +99,25 @@ test('overview cannot report healthy when a required monitoring connection is mi
   assert.match(report.eval.state, /Partial|connection|database/i);
   assert.equal(report.eval.connectionLink, true);
 });
+
+test('system health exposes the current suggestion for review', () => {
+  const expression = `(() => {
+    const section = document.querySelector('[data-tour="suggestions"]');
+    const button = section?.querySelector('[data-action="ops-open-rec"]');
+    button?.click();
+    return {
+      heading: section?.querySelector('h2')?.textContent.trim(),
+      suggestion: button?.textContent.replace(/\\s+/g, ' ').trim(),
+      headerAction: document.querySelector('.p-operations-actions [data-action="ops-open-rec"]')?.textContent.trim(),
+      drawer: document.querySelector('.c-sheet .c-overlay__title')?.textContent.trim()
+    };
+  })()`;
+  const report = runSmoke(expression, [
+    'operations.html?sys=in-lead-nurturing&view=health&at=golive.done&u=1'
+  ], 9402)[0];
+  assert.deepEqual(report.errors, []);
+  assert.equal(report.eval.heading, 'Suggestions to review');
+  assert.match(report.eval.suggestion, /REC-/i);
+  assert.match(report.eval.headerAction, /Review suggestion/i);
+  assert.ok(report.eval.drawer);
+});

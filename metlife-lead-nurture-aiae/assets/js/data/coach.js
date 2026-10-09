@@ -17,7 +17,7 @@
       s('continue-row', 'Pick up where you left off', 'Go straight back to the exact step you were on.')
     ],
     'approvals': [
-      s('approvals-list', 'What is an approval?', 'A named person signs off a stage. Each row says what approving unlocks.')
+      s('approvals-list', 'Approval queues', 'Use the tabs to see your decisions, requests sent to others and completed approvals.')
     ],
     'workspace': [
       s('members', 'Access comes from SSO groups', 'Roles decide who can create, review and approve in this workspace.')
@@ -80,10 +80,6 @@
     ],
 
     /* design */
-    'design.start': [
-      s('design-inputs', 'Built from approved work', 'Design uses only what has already been approved.'),
-      s('agent-cards', 'Two agents at once', 'The architecture and the prototype are drafted side by side.')
-    ],
     'design.architecture': [
       s('arch-tabs', 'Choose a view', 'Each tab says what it shows. Start with the lead journey.'),
       s('arch-canvas', 'Click any part', 'See what it does and which requirements it meets.')
@@ -96,22 +92,14 @@
     ],
 
     /* plan */
-    'plan.generate': [
-      s('plan-inputs', 'Approved inputs only', 'The plan starts from the inputs listed here.')
-    ],
     'plan.plan': [
-      s('capabilities', 'What the system will do', 'Every item traces back to an approved requirement.'),
-      s('timeline', 'When', 'The build phases and the approval at the end of each.'),
-      s('needs-from-you', 'Needs from you', 'Decisions or files the plan is waiting for.')
+      s('requirement-plan', 'Open a requirement', 'See its tasks, dependencies, owner and estimate.')
     ],
     'plan.tests': [
-      s('scenarios', 'A situation and an expected result', 'Each test reads as Given, When, Then.')
+      s('scenarios', 'Scenarios and cases', 'Each requirement has multiple scenarios. Every scenario has Positive, Negative, Boundary and Edge cases with steps and an expected result.')
     ],
 
     /* build */
-    'build.sandbox': [
-      s('safety-facts', 'What is a sandbox?', 'A private, temporary copy that uses sample data only. No customers are contacted.')
-    ],
     'build.build': [
       s('task-timeline', 'Built step by step', 'The build follows the lead flow. Nothing is released until you review the changes.')
     ],
@@ -120,25 +108,20 @@
     ],
 
     /* test */
-    'test.results': [
-      s('verdict', 'One verdict', 'Business numbers first, then the details.'),
-      s('issue-decision', 'You decide', 'What happened, why, and the fix AIAE proposes.')
+    'test.running': [
+      s('scenario-progress', 'Scenarios and cases', 'Each requirement keeps its scenario IDs, case IDs, steps, expected result, actual result and current status together.')
     ],
     'test.evidence': [
       s('evidence-toc', 'The evidence report', 'Everything approvers need, for the exact version tested.')
     ],
 
     /* user testing, hand-over, monitoring, change */
-    'uat.release': [
-      s('release-stepper', 'Four steps', 'Review the evidence, approve, set up the test app, invite testers.')
-    ],
     'uat.testing': [
-      s('test-app', 'Try the test app', 'Sample data only. Report anything wrong on the exact screen.'),
-      s('signoff-panel', 'Sign-off', 'Possible when every scenario passes and no issues are open.')
+      s('test-app', 'Open the test system', 'Use the one live URL, follow the steps, record the actual result and add a comment.'),
+      s('signoff-panel', 'Sign off once complete', 'Approval is available when every manual case has a Pass or Fail result and every failure has feedback.')
     ],
     'go-live.readiness': [
-      s('readiness-ring', 'Readiness', 'Every item is done before the release is approved.'),
-      s('handover-package', 'Hand-over package', 'Notes, runbook and roll-back in one place.')
+      s('handover-package', 'Six readiness documents', 'Open or upload each document, mark it reviewed, then approve the release on this screen.')
     ],
     'operations.overview': [
       s('funnel', 'How leads move', 'From sign-up to advisor handoff.'),

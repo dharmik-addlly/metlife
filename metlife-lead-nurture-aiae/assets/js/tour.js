@@ -273,6 +273,11 @@
     var R = ui();
     var hadFocus = T.root.contains(document.activeElement) ? (document.activeElement.getAttribute('data-action') || document.activeElement.id || null) : null;
     T.root.setAttribute('data-open', t.open ? '1' : '0');
+    Array.prototype.forEach.call(document.querySelectorAll('.s-tour-mobile'), function (button) {
+      button.setAttribute('aria-expanded', t.open ? 'true' : 'false');
+      button.setAttribute('aria-label', t.open ? 'Close demo tour' : 'Open demo tour');
+      button.setAttribute('title', t.open ? 'Close demo tour' : 'Demo tour');
+    });
     if (!T.root.getAttribute('data-dock')) T.root.setAttribute('data-dock', 'br');
     var miniNow = t.size === 'mini' || (t.size !== 'full' && !!T.autoMini);
     var pillStep = s ? (pos >= 0 ? (pos + 1) + ' / ' + list.length : 'Step ' + (t.index + 1)) : '';

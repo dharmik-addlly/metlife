@@ -83,7 +83,7 @@ test('conversation attachments can be removed, sent, shown in history and stored
       saved:saved.map(s => ({stage:s.stage, addedIn:s.addedIn, status:s.status})),
       historyFiles:AIAE.chat.history(ctx).filter(m => m.id === message?.id)[0]?.attachments?.map(a => a.name) || []
     };
-  })()`, ['design.html?sys=in-lead-nurturing&view=start&at=design.done&u=1'], 9461);
+  })()`, ['design.html?sys=in-lead-nurturing&view=architecture&at=design.done&u=1'], 9461);
 
   assert.equal(result.before, 2);
   assert.equal(result.afterRemove, 1);

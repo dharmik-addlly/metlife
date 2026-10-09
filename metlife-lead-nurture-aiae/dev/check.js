@@ -255,6 +255,8 @@ function checkUrls(file, text) {
   let m;
   while ((m = re.exec(text))) {
     if (/^https?:\/\/www\.w3\.org\//.test(m[0])) continue;
+    // Reserved non-resolving addresses are examples in the connection setup form.
+    if (file === 'assets/js/pages/operations.js' && /^https:\/\/[a-z0-9.-]+\.invalid\/?$/i.test(m[0])) continue;
     err('external', `${file}:${lineOf(text, m.index)} external URL ${m[0]}`);
   }
 }
@@ -361,16 +363,16 @@ const TOUR_KEYS = {
   prototype: ['prototype-app', 'prototype-banner'],
   approvals: ['approvals-list'],
   workspace: ['members'],
-  context: ['clarification-form', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate'],
+  context: ['clarification-form', 'clarification-review', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate'],
   requirements: ['req-card', 'open-questions', 'request-sheet', 'decision-bar'],
   data: ['source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection'],
   design: ['design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate'],
-  plan: ['plan-inputs', 'agent-cards', 'capabilities', 'deliverables', 'timeline', 'needs-from-you', 'scenarios', 'decision-bar'],
+  plan: ['agent-cards', 'requirement-plan', 'scenarios', 'decision-bar'],
   build: ['safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff'],
   test: ['scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
-  'go-live': ['readiness-ring', 'handover-package', 'golive-dialog'],
-  operations: ['monitoring-list', 'monitoring-connections', 'health-banner', 'funnel', 'pipeline-map', 'campaign-funnel', 'suggestions', 'rec-drawer'],
+  'go-live': ['handover-package', 'golive-decision', 'golive-activation'],
+  operations: ['monitoring-list', 'monitoring-handover', 'monitoring-connections', 'live-environment', 'live-setup', 'health-banner', 'funnel', 'pipeline-map', 'campaign-funnel', 'suggestions', 'rec-drawer'],
   change: ['change-chat', 'change-design', 'change-uat-tech', 'change-uat-biz', 'what-changes', 'change-results', 'release-panel'],
   shell: ['lifecycle-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
 };

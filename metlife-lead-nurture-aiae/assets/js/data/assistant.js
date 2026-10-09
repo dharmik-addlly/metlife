@@ -235,7 +235,7 @@
       }),
       chips: ['What should I check here?', 'Where does REQ-02 come from?', 'What does approving unlock?', 'How do I ask for a change?'],
       intents: [
-        { keywords: ['check', 'look at', 'review'], reply: 'For each requirement, check three things: does the rule match how you work, is the source right, and is the flow step right? Mark it "Looks right" or suggest a change. Open questions in the side panel need an answer before approval.' },
+        { keywords: ['check', 'look at', 'review'], reply: 'For each requirement, check that the rule matches how you work, its acceptance check can be tested, and its dependencies are correct. Any ambiguity appears inside the affected requirement and can be resolved in this conversation before approval.' },
         { keywords: ['unlock', 'after approv', 'happens next', 'then what'], reply: 'Approving the requirements unlocks the data design: confirming the sources, the field mapping and the data model.' },
         { keywords: ['req-'], reply: 'Every requirement shows its sources as chips. Select a chip to open the document section it came from, or "From your answer" to see the answer you gave.' }
       ]
@@ -281,7 +281,7 @@
         { keywords: ['will the system do', 'capabilit', 'feature'], reply: 'Each capability follows the lead flow: capture, consent check, journey routing, nurture messages, the priority score and the advisor handoff. Every one traces to an approved requirement.' },
         { keywords: ['need from me', 'needs from you', 'waiting for'], reply: 'The "Needs from you" list shows decisions or files the plan is waiting for, such as approved message templates. Each item says who it is waiting for.' },
         { keywords: ['test', 'scenario', 'given'], reply: 'Each test is a situation and an expected result: Given a lead with no opt-in, When the nurture runs, Then no message is sent. Tests run on sample data in the sandbox.' },
-        { keywords: ['after approv', 'then what', 'happens next'], reply: 'Approving the plan and tests prepares the test sandbox and starts the build. Nothing reaches customers.' }
+        { keywords: ['after approv', 'then what', 'happens next'], reply: 'Approving the Build plan and Test scenarios prepares the test sandbox and starts the build. Nothing reaches customers.' }
       ]
     },
 
@@ -310,6 +310,7 @@
       chips: ['Why did a scenario fail?', 'What is the fix?', 'What is in the evidence report?', 'Are real customers involved?'],
       intents: [
         { keywords: ['fail', 'why', 'issue', 'held back'], reply: function (ctx) { return 'Some older sample records store opt-in as "Y" instead of 1, so ' + plural(M(ctx).issueLeads || 0, 'opted-in lead') + ' got no emails. Nothing unsafe happened: no one was emailed without consent.'; } },
+        { keywords: ['different fix', 'another fix', 'change fix', 'revise fix'], reply: 'To ask for a different fix, tell me what to adjust (e.g. only accept Y and 1, reject lowercase y, or enforce strict booleans). I prepare Option 2 and keep the safety checks intact. Nothing changes until you approve it.' },
         { keywords: ['fix'], reply: 'The fix reads both "Y" and 1 as opted in, and records which format each lead used. After a person approves it, I re-run every scenario, not just the failed one.' },
         { keywords: ['evidence', 'report'], reply: 'The evidence report shows requirement coverage, results, the issue and how it was fixed, for the exact version tested. It is what the testing approvers review.' }
       ]

@@ -125,7 +125,7 @@
   };
 
   chat.stageMessages = function (ctx, stage) {
-    return chat.history(ctx).filter(function (m) { return m.stage === stage && m.source === 'message' && !m.answerRef; });
+    return chat.history(ctx).filter(function (m) { return m.stage === stage && m.source === 'message'; });
   };
   chat.recordAnswer = function (sys, stage, reference, question, answer, at) {
     if (!answer) return;

@@ -6,6 +6,7 @@
   var U = AIAE.util, h = U.html;
   var TABS = [{ key: 'people', label: 'People & access' }, { key: 'approvers', label: 'Approvers & substitutes' }, { key: 'repos', label: 'Repositories' }, { key: 'about', label: 'About this region' }];
   var ROLES = ['businessOwner', 'dataOwner', 'designReviewers', 'securityOwner', 'prReviewer', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
+  var MEMBER_ROLES = ['requester', 'viewer', 'businessOwner', 'dataOwner', 'designReviewer', 'securityOwner', 'prReviewer', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
   var DECIDES = {
     businessOwner: 'Requirements, test release, monitoring suggestions', dataOwner: 'Context package and data design', designReviewers: 'Design and build plan',
     securityOwner: 'Security checks on designs and releases', prReviewer: 'Code changes', uatTech: 'Test release and user testing sign-off',
@@ -19,6 +20,8 @@
     out.department = o.department || base.department;
     out.description = o.description || base.description;
     out.repoDefaults = Object.assign({}, base.repoDefaults || {}, o.repoDefaults || {});
+    var memberOverride = ((ctx.session.p_wsMembers || {})[base.id]);
+    out.members = memberOverride ? U.clone(memberOverride) : U.clone(base.members || []);
     return out;
   }
   function tabOf(ctx) { var t = ctx.params.tab; return TABS.some(function (x) { return x.key === t; }) ? t : 'people'; }
@@ -37,28 +40,64 @@
   }
   function wsPeople(ctx) { return (ws(ctx).members || []).map(function (m) { return AIAE.person(m.userId); }).filter(Boolean); }
 
+  function groupLabel(w, id) {
+    var g = (w.ssoGroups || []).filter(function (x) { return x.id === id; })[0];
+    var label = g ? g.label : String(id || '').split('-').pop();
+    return label.replace(/^Lead Nurturing\s+/i, '').replace(/^Digital Sales\s+/i, '');
+  }
+  function memberDirectory(ctx) {
+    var w = ws(ctx), people = (AIAE.registry && AIAE.registry.people) || {};
+    return Object.keys(people).map(function (id) { return AIAE.person(id); }).filter(function (p) { return p && p.market === w.market; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+  function assignedApprovalRoles(ctx, personId) {
+    return ROLES.filter(function (r) {
+      var v = approverOf(ctx, r);
+      return (Array.isArray(v) ? v : [v]).indexOf(personId) !== -1;
+    });
+  }
+  function personCell(ctx, p) {
+    return h`<span class="p-workspace-person">${ctx.ui.avatar(p, { size: 28, decorative: true })}<span><span class="p-workspace-person__name">${p.name}${ctx.user && ctx.user.id === p.id ? h` <span class="c-you">You</span>` : ''}</span><span class="p-workspace-person__title">${p.title || ''}</span></span></span>`;
+  }
+
   function people(ctx) {
     var ui = ctx.ui, w = ws(ctx);
     var rows = (w.members || []).map(function (m) {
       var p = AIAE.person(m.userId) || { name: m.userId };
-      return h`<tr><th scope="row">${ui.personChip(p.id, null, { title: true, ctx: ctx })}</th>
-        <td><span class="p-workspace-roles">${(m.roles || []).map(function (r) { return ui.tag({ label: roleLabel(r), tone: r === 'viewer' ? null : 'info' }); })}</span></td>
-        <td><code class="p-workspace-group">SG-${m.ssoGroup}</code></td>
-        <td>${ui.statusChip({ label: 'Active', tone: 'success' })}</td></tr>`;
+      return h`<tr data-member="${m.userId}"><th scope="row">${personCell(ctx, p)}</th>
+        <td data-label="Roles"><span class="p-workspace-roles">${(m.roles || []).map(function (r) { return ui.tag({ label: roleLabel(r), tone: r === 'viewer' ? null : 'info' }); })}</span></td>
+        <td data-label="Access group"><span class="p-workspace-access">${groupLabel(w, m.ssoGroup)}</span></td>
+        <td class="p-workspace-member-actions" data-label="Actions">${ui.iconButton({ label: 'Edit ' + p.name, icon: 'edit', size: 'sm', action: 'p-workspace-edit-member', data: { member: m.userId } })}${ui.iconButton({ label: 'Remove ' + p.name, icon: 'trash', size: 'sm', action: 'p-workspace-remove-member', data: { member: m.userId } })}</td></tr>`;
     });
-    var groups = (w.ssoGroups || []).map(function (g) {
-      var n = (w.members || []).filter(function (m) { return m.ssoGroup === g.id; }).length;
-      return h`<tr><th scope="row"><code class="p-workspace-group">SG-${g.id}</code><span class="p-workspace-sub">${g.label}</span></th><td>${g.grants}</td><td class="is-num">${n}</td></tr>`;
+    return h`<section class="p-workspace-card p-workspace-members" data-tour="members" aria-labelledby="p-ws-members">
+      <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-members">People</h2><p class="p-workspace-card__sub">${U.plural((w.members || []).length, 'person', 'people')} · access is managed through Microsoft Entra ID.</p></div><div class="p-workspace-card__actions">${ui.button({ label: 'Add person', variant: 'primary', size: 'sm', icon: 'plus', action: 'p-workspace-add-member' })}</div></header>
+      <div class="c-table-wrap"><table class="c-table"><caption class="sr-only">People with access</caption><thead><tr><th scope="col">Person</th><th scope="col">Roles</th><th scope="col">Access group</th><th scope="col" class="is-num">Actions</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </section>`;
+  }
+
+  function memberForm(ctx, member) {
+    var ui = ctx.ui, w = ws(ctx), editing = !!member;
+    var used = (w.members || []).map(function (m) { return m.userId; });
+    var directory = memberDirectory(ctx).filter(function (p) { return editing || used.indexOf(p.id) === -1; });
+    var roles = member ? member.roles || [] : [];
+    return h`<div class="p-workspace-form">
+      ${ui.select({ name: 'person', label: 'Person', value: member ? member.userId : '', disabled: editing, placeholder: 'Select an approved directory user', options: directory.map(function (p) { return { value: p.id, label: p.name + ' · ' + p.title }; }) })}
+      ${ui.chipSelect({ name: 'roles', label: 'Roles', value: roles, options: MEMBER_ROLES.map(function (r) { return { value: r, label: roleLabel(r) }; }) })}
+      ${ui.select({ name: 'group', label: 'Access group', value: member ? member.ssoGroup : '', placeholder: 'Select a Microsoft Entra group', options: (w.ssoGroups || []).map(function (g) { return { value: g.id, label: groupLabel(w, g.id) }; }) })}
+    </div>`;
+  }
+  function saveMember(ctx, member, data) {
+    var wid = baseWs(ctx).id, current = ws(ctx).members || [], id = member ? member.userId : String(data.person || '');
+    var roles = Array.isArray(data.roles) ? data.roles : (data.roles ? [data.roles] : []);
+    var group = String(data.group || '');
+    if (!id || !roles.length || !group) { ctx.ui.toast({ tone: 'warning', text: 'Choose a person, at least one role and an access group.' }); return false; }
+    ctx.store.commit(member ? 'Edit workspace member' : 'Add workspace member', function (st) {
+      var next = U.clone(current).filter(function (m) { return m.userId !== id; });
+      next.push({ userId: id, roles: roles, ssoGroup: group });
+      st.session.p_wsMembers = st.session.p_wsMembers || {};
+      st.session.p_wsMembers[wid] = next;
     });
-    return h`<div class="p-workspace-stack">
-      <section class="p-workspace-card" data-tour="members" aria-labelledby="p-ws-members">
-        <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-members">People with access</h2><p class="p-workspace-card__sub">${U.plural((w.members || []).length, 'person', 'people')} · access comes from MetLife SSO groups (Microsoft Entra ID). Removing someone from a group removes their access here.</p></div></header>
-        <div class="c-table-wrap"><table class="c-table"><caption class="sr-only">People with access</caption><thead><tr><th scope="col">Person</th><th scope="col">Roles in this workspace</th><th scope="col">SSO group</th><th scope="col">Status</th></tr></thead><tbody>${rows}</tbody></table></div>
-      </section>
-      <section class="p-workspace-card" aria-labelledby="p-ws-groups">
-        <header class="p-workspace-card__head"><div><h2 class="p-workspace-card__title" id="p-ws-groups">SSO groups</h2><p class="p-workspace-card__sub">What each group can do in ${w.name}.</p></div></header>
-        <div class="c-table-wrap"><table class="c-table"><caption class="sr-only">SSO groups</caption><thead><tr><th scope="col">Group</th><th scope="col">What it grants</th><th scope="col" class="is-num">Members</th></tr></thead><tbody>${groups}</tbody></table></div>
-      </section></div>`;
+    ctx.ui.toast({ tone: 'success', text: member ? 'Access updated.' : 'Person added to the workspace.' });
+    return true;
   }
   function approvers(ctx) {
     var ui = ctx.ui;
@@ -124,11 +163,35 @@
     requiresSystem: false,
     layout: 'dashboard',
     title: function (ctx) { return 'Workspace settings · ' + (ws(ctx).name || ''); },
-    subtitle: function () { return 'Who can sign in, their roles, and the approvers for each decision. Access comes from MetLife SSO groups.'; },
+    subtitle: function () { return 'Manage access, approvers and repository defaults.'; },
     headerActions: function (ctx) { return ctx.ui.tag({ label: 'India workspace · region locked', icon: 'lock' }); },
     render: render,
     actions: {
       'p-workspace-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
+      'p-workspace-add-member': function (ctx) {
+        var ui = ctx.ui;
+        ui.sheet.open({ title: 'Add person', description: 'Choose an approved India directory user, their roles and access group.', body: memberForm(ctx, null), primary: 'Add person', secondary: 'Cancel', onPrimary: function (d) { return saveMember(ctx, null, d); } });
+      },
+      'p-workspace-edit-member': function (ctx, el) {
+        var id = el.getAttribute('data-member'), member = (ws(ctx).members || []).filter(function (m) { return m.userId === id; })[0];
+        if (!member) return;
+        ctx.ui.sheet.open({ title: 'Edit access', description: (AIAE.person(id) || { name: id }).name, body: memberForm(ctx, member), primary: 'Save changes', secondary: 'Cancel', onPrimary: function (d) { return saveMember(ctx, member, d); } });
+      },
+      'p-workspace-remove-member': function (ctx, el) {
+        var id = el.getAttribute('data-member'), p = AIAE.person(id) || { name: id };
+        if (ctx.user && ctx.user.id === id) { ctx.ui.toast({ tone: 'warning', text: 'You cannot remove your own access.' }); return; }
+        var assigned = assignedApprovalRoles(ctx, id);
+        if (assigned.length) { ctx.ui.toast({ tone: 'warning', text: 'Change this person’s approval assignments before removing access.' }); return; }
+        ctx.ui.confirm({ title: 'Remove ' + p.name + '?', body: 'This removes their access to this workspace.', tone: 'danger', confirmLabel: 'Remove access' }).then(function (ok) {
+          if (!ok) return;
+          var wid = baseWs(ctx).id, current = ws(ctx).members || [];
+          ctx.store.commit('Remove workspace member', function (st) {
+            st.session.p_wsMembers = st.session.p_wsMembers || {};
+            st.session.p_wsMembers[wid] = U.clone(current).filter(function (m) { return m.userId !== id; });
+          });
+          ctx.ui.toast({ tone: 'success', text: p.name + ' removed.' });
+        });
+      },
       'p-workspace-edit-about': function (ctx) {
         var ui = ctx.ui, w = ws(ctx);
         ui.modal.open({

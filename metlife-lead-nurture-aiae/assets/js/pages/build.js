@@ -71,30 +71,25 @@
     return h`<section class="p-build-ready" aria-labelledby="p-build-ready-h">
       <div class="p-build-ready__head"><span class="p-build-ready__icon">${R.icon('check-circle', { size: 24 })}</span><div><h2 id="p-build-ready-h">Test workload ready</h2><p class="p-build-muted">Health check passed ${st.readyAt ? U.relTime(st.readyAt) : ''}. The workload is removed after evidence is saved; evidence and decisions are retained.</p></div></div>
       <div class="p-build-access"><span class="p-build-label">Who can open it</span><div class="p-build-people">${(sb.access || []).map(function (id) { return R.personChip(id, null, { size: 24 }); })}</div></div>
-      <div class="p-build-ready__actions">${R.button({ label: 'Start building', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'build') })}</div>
+      <div class="p-build-ready__actions">${R.button({ label: 'Review changes', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'changes') })}</div>
     </section>`;
-  }
-  function techDetails(ctx) {
-    var R = ui(), c = C(ctx);
-    var cfg = (c.sandbox || {}).config || {};
-    var tab = CFG_TABS.indexOf(ctx.params.cfg) !== -1 ? ctx.params.cfg : CFG_TABS[0];
-    var lines = cfg[tab] || [];
-    return h`<details class="p-build-tech"${U.raw(ctx.params.cfg ? ' open' : '')}><summary>${R.icon('terminal', { size: 16 })}<span>Technical details</span><span class="p-build-muted">For engineers · plain configuration</span>${R.icon('chevron-down', { size: 16 })}</summary>
-      <div class="p-build-tech__body">${R.segmented({ name: 'cfg', size: 'sm', label: 'Configuration file', active: tab, action: 'build-cfg', items: CFG_TABS.map(function (k) { return { key: k, label: k }; }) })}
-        <pre class="p-build-code" aria-label="${tab}"><code>${lines.map(function (l, i) { return h`<span class="p-build-code__line"><span class="p-build-code__no">${i + 1}</span><span>${l}</span></span>`; })}</code></pre></div></details>`;
   }
   function renderSandbox(ctx) {
     var s = simState(ctx, 'No sandbox yet'); if (s) return s;
     var R = ui();
     var j = job(ctx, 'sandbox.provision');
     var ready = sandboxReady(ctx);
-    var idle = !ready && j.status !== 'running' && j.status !== 'failed';
+    if (!ready && j.status !== 'running' && j.status !== 'failed') {
+      setTimeout(function () {
+        mutate(ctx, 'Create sandbox', function (sys) { sys.build.sandbox.status = 'provisioning'; });
+        if (AIAE.jobs && AIAE.jobs.start) AIAE.jobs.start(ctx.sys.id, 'sandbox.provision');
+      }, 20);
+    }
     return h`<div class="p-build-sandbox">
       <div class="p-build-cols p-build-cols--even">
-        <div class="p-build-stack">${factsCard(ctx)}${idle ? h`<div class="p-build-cta"><p class="p-build-muted">${R.icon('shield-check', { size: 16 })}<span>Uses approved existing capacity and controls before test execution.</span></p>${R.button({ label: 'Start isolated test workload', variant: 'primary', size: 'lg', icon: 'server', action: 'build-provision' })}</div>` : ''}</div>
+        <div class="p-build-stack">${factsCard(ctx)}</div>
         <div class="p-build-stack">${ready ? readyCard(ctx) : provisioning(ctx)}</div>
       </div>
-      ${techDetails(ctx)}
     </div>`;
   }
 
@@ -168,21 +163,63 @@
   function prereqs(ctx) {
     var r = B(ctx).rules || {};
     return [
-      { label: 'Plan and tests approved', ok: ctx.sys.gates.plan.status === 'approved', href: href(ctx, 'plan', 'tests') },
-      { label: 'Sandbox ready', ok: sandboxReady(ctx), href: href(ctx, 'build', 'sandbox') },
-      { label: 'Opt-in check on', ok: r.optIn !== false, href: href(ctx, 'build', 'sandbox') },
-      { label: 'Follow-ups capped at ' + (r.maxFollowUps || 3), ok: (r.maxFollowUps || 3) <= 3, href: href(ctx, 'build', 'sandbox') },
-      { label: 'Approved controls applied', ok: changes(ctx).length === 0, href: href(ctx, 'build', 'sandbox') }
+      { label: 'Build plan and Test scenarios approved', ok: ctx.sys.gates.plan.status === 'approved', href: href(ctx, 'plan', 'tests') },
+      { label: 'Opt-in check on', ok: r.optIn !== false },
+      { label: 'Follow-ups capped at ' + (r.maxFollowUps || 3), ok: (r.maxFollowUps || 3) <= 3 },
+      { label: 'Approved controls applied', ok: changes(ctx).length === 0 }
     ];
+  }
+  function taskStatusChip(st) {
+    var R = ui();
+    if (st === 'done') return R.statusChip('done', { label: 'Done' });
+    if (st === 'running') return R.statusChip({ label: 'In progress', tone: 'ai', spin: true });
+    if (st === 'failed') return R.statusChip('failed', { label: 'Failed' });
+    return R.statusChip('not-started', { label: 'Not started' });
+  }
+  function renderTaskTable(steps) {
+    return h`<div class="c-table-wrap">
+      <table class="c-table p-build-tasktable">
+        <thead>
+          <tr>
+            <th scope="col" class="p-build-th-id">Task ID</th>
+            <th scope="col" class="p-build-th-name">Task</th>
+            <th scope="col" class="p-build-th-status">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${steps.map(function (x) {
+            return h`<tr class="p-build-task-row" data-status="${x.status}">
+              <td class="p-build-td-id"><code class="is-mono">TASK-${String(x.index + 1).padStart(2, '0')}</code></td>
+              <td class="p-build-td-name"><strong>${x.step.label}</strong></td>
+              <td class="p-build-td-status">${taskStatusChip(x.status)}</td>
+            </tr>`;
+          })}
+        </tbody>
+      </table>
+    </div>`;
   }
   function taskTimeline(ctx, j) {
     var R = ui(), c = C(ctx);
-    var steps = (c.buildSteps || []).map(function (s, i) {
+    var rawSteps = c.buildSteps || [];
+    var steps = rawSteps.map(function (s, i) {
       var js = (j.steps || [])[i] || {};
       var st = j.status === 'done' ? 'done' : (js.status === 'pending' || !js.status || js.status === 'cancelled') ? 'waiting' : js.status;
-      return { label: s.label, detail: s.detail, status: st, tags: [flowTag(ctx, s.flow)] };
+      return { step: s, status: st, index: i };
     });
-    return h`<div class="p-build-tasks" data-tour="task-timeline"><div class="p-build-agentrow">${R.avatar('ai', { size: 28 })}<span><strong>Coding agent</strong> · one capability at a time, following the lead flow</span></div>${R.timeline(steps, { label: 'Build tasks' })}</div>`;
+    var nDone = steps.filter(function (x) { return x.status === 'done'; }).length;
+    var nRunning = steps.filter(function (x) { return x.status === 'running'; }).length;
+    var nNotStarted = steps.filter(function (x) { return x.status === 'waiting'; }).length;
+    return h`<section class="p-build-tasks" data-tour="task-timeline" aria-labelledby="p-build-tasks-h">
+      <div class="p-build-tasks__header">
+        <div class="p-build-agentrow">${R.avatar('ai', { size: 28 })}<div><h3 id="p-build-tasks-h" class="p-build-tasks__heading">Coding tasks</h3><span class="p-build-muted">AI coding agent</span></div></div>
+        <div class="p-build-tasks__counts" role="status" aria-label="Coding tasks progress">
+          ${R.statusChip('done', { label: nDone + ' Done' })}
+          ${nRunning ? R.statusChip({ label: nRunning + ' In progress', tone: 'ai', spin: true }) : ''}
+          ${nNotStarted ? R.statusChip('not-started', { label: nNotStarted + ' Not started' }) : ''}
+        </div>
+      </div>
+      ${renderTaskTable(steps)}
+    </section>`;
   }
   function techLog(ctx, j) {
     var R = ui();
@@ -197,16 +234,22 @@
     return h`<details class="p-build-tech"><summary>${R.icon('terminal', { size: 16 })}<span>Show technical log</span><span class="p-build-muted">${U.plural(lines.length, 'line')}</span>${R.icon('chevron-down', { size: 16 })}</summary><div class="p-build-tech__body"><pre class="p-build-code"><code>${lines.map(function (l, i) { return h`<span class="p-build-code__line"><span class="p-build-code__no">${i + 1}</span><span>${l}</span></span>`; })}</code></pre></div></details>`;
   }
   function builtGrid(ctx) {
-    var R = ui(), steps = C(ctx).buildSteps || [];
-    return h`<section class="p-build-built" data-tour="task-timeline" aria-labelledby="p-build-built-h">
-      <div class="p-build-agentrow">${R.avatar('ai', { size: 28 })}<span><strong id="p-build-built-h">What was built</strong> · by the coding agent, following the lead flow</span></div>
-      <ul class="p-build-built__list">${steps.map(function (s) {
-        return h`<li class="p-build-built__item"><span class="p-build-built__tick">${R.icon('check-circle', { size: 18 })}</span><span class="p-build-built__text"><strong>${s.label}</strong>${s.detail ? h`<span>${s.detail}</span>` : ''}</span>${flowTag(ctx, s.flow)}</li>`;
-      })}</ul>
+    var R = ui(), rawSteps = C(ctx).buildSteps || [];
+    var steps = rawSteps.map(function (s, i) {
+      return { step: s, status: 'done', index: i };
+    });
+    return h`<section class="p-build-built p-build-tasks" data-tour="task-timeline" aria-labelledby="p-build-built-h">
+      <div class="p-build-tasks__header">
+        <div class="p-build-agentrow">${R.avatar('ai', { size: 28 })}<div><h3 id="p-build-built-h" class="p-build-tasks__heading">Coding tasks</h3><span class="p-build-muted">Completed</span></div></div>
+        <div class="p-build-tasks__counts" role="status" aria-label="Coding tasks progress">
+          ${R.statusChip('done', { label: steps.length + ' of ' + steps.length + ' Done' })}
+        </div>
+      </div>
+      ${renderTaskTable(steps)}
     </section>`;
   }
   function renderBuild(ctx) {
-    var s = simState(ctx, 'Nothing built yet'); if (s) return s;
+    var s = simState(ctx, 'Nothing coded yet'); if (s) return s;
     var R = ui(), c = C(ctx), pc = PC(ctx);
     var j = job(ctx, 'build.run');
     var nReq = (pc.requirements || []).length;
@@ -216,86 +259,43 @@
       return h`<div class="p-build-done">
         <section class="p-build-summary">
           <span class="p-build-ready__icon">${R.icon('check-circle', { size: 24 })}</span>
-          <div class="p-build-summary__text"><h2>Build ${run.id} finished in ${mins} min</h2>
-            <p><span>${U.plural(run.filesChanged, 'file')} changed</span><span>${nReq} requirements implemented</span><span>Not yet tested</span></p>
+          <div class="p-build-summary__text"><h2>Coding ${run.id} finished in ${mins} min</h2>
+            <p><span>${U.plural(run.filesChanged, 'file')} changed</span><span>${nReq} requirements implemented</span><span>Unit checks passed</span></p>
             <p class="p-build-muted">Branch <code>${branch(ctx)}</code> · ${U.fmtDateTime(run.finishedAt, mk(ctx))}</p></div>
-          ${R.button({ label: 'Review changes', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'changes') })}
+          ${R.button({ label: 'Review code changes', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'changes') })}
         </section>
         ${builtGrid(ctx)}
-        <div class="p-build-foot">${R.button({ label: 'Rebuild', variant: 'tertiary', icon: 'refresh', action: 'build-rebuild' })}</div>
+        <div class="p-build-foot">
+          ${R.button({ label: 'Request changes', variant: 'secondary', icon: 'chat', action: 'build-request-changes' })}
+          ${R.button({ label: 'Re-code with feedback', variant: 'secondary', icon: 'refresh', action: 'build-recode-feedback' })}
+        </div>
       </div>`;
     }
-    if (j.status === 'running' || j.status === 'failed') {
+    if (!built(ctx)) {
+      if (j.status === 'idle') {
+        setTimeout(function () {
+          if (AIAE.jobs && AIAE.jobs.start) AIAE.jobs.start(ctx.sys.id, 'build.run');
+        }, 20);
+      }
       return h`<div class="p-build-running">
         <section class="p-build-progress">
-          <div class="p-build-sechead"><h2>${j.status === 'failed' ? 'Build stopped' : 'Building ' + (j.steps[j.stepIndex] || {}).label}</h2><span class="p-build-pct">${j.progress}%</span></div>
-          ${R.progressBar(j.progress, { tone: j.status === 'failed' ? 'danger' : 'ai', label: 'Build progress', autoTone: false })}
-          <div class="p-build-progress__foot"><span class="p-build-muted">${j.status === 'failed' ? 'Nothing from this run was applied.' : 'Step ' + (j.stepIndex + 1) + ' of ' + j.steps.length}</span>
-            ${j.status === 'running' ? R.button({ label: 'Cancel build', variant: 'tertiary', icon: 'stop', action: 'build-cancel' }) : R.button({ label: 'Try again', variant: 'primary', icon: 'refresh', action: 'build-start' })}</div>
+          <div class="p-build-sechead"><h2>${j.status === 'failed' ? 'Coding stopped' : 'Coding ' + ((j.steps && j.steps[j.stepIndex] && j.steps[j.stepIndex].label) || 'approved plan')}</h2><span class="p-build-pct">${j.progress || 0}%</span></div>
+          ${R.progressBar(j.progress || 0, { tone: j.status === 'failed' ? 'danger' : 'ai', label: 'Coding progress', autoTone: false })}
+          <div class="p-build-progress__foot"><span class="p-build-muted">${j.status === 'failed' ? 'Nothing from this run was applied.' : (j.steps && j.steps.length ? 'Step ' + (j.stepIndex + 1) + ' of ' + j.steps.length : 'Starting coding agent...')}</span>
+            ${j.status === 'running' ? R.button({ label: 'Cancel coding', variant: 'tertiary', icon: 'stop', action: 'build-cancel' }) : j.status === 'failed' ? R.button({ label: 'Try again', variant: 'primary', icon: 'refresh', action: 'build-start' }) : ''}</div>
         </section>
-        ${j.status === 'failed' ? R.banner({ tone: 'danger', title: 'The build stopped at “' + ((j.steps[j.stepIndex] || {}).label || 'a step') + '”', body: (j.error || '') + ' The failed step is marked below.' }) : ''}
+        ${j.status === 'failed' ? R.banner({ tone: 'danger', title: 'Coding stopped', body: (j.error || '') + ' The failed step is marked below.' }) : ''}
         ${taskTimeline(ctx, j)}${techLog(ctx, j)}
       </div>`;
     }
-    var pre = prereqs(ctx);
-    var blocked = pre.filter(function (x) { return !x.ok; });
-    return h`<div class="p-build-readyview">
-      ${j.status === 'cancelled' ? R.banner({ tone: 'neutral', title: 'Build cancelled', body: 'Nothing from that run was applied. Start again when you are ready.' }) : ''}
-      <div class="p-build-cols">
-        <section aria-labelledby="p-build-what-h"><h2 id="p-build-what-h" class="p-build-h2">What will be built</h2>
-          <div class="p-build-capgrid">${(pc.capabilities || []).map(function (cap) {
-            return h`<article class="p-build-cap"><div class="p-build-cap__head"><span class="p-build-cap__icon">${R.icon(cap.icon || 'box', { size: 18 })}</span><h3>${cap.title}</h3></div><p>${cap.body}</p><div class="p-build-chips">${cap.reqs.map(function (r) { return R.reqChip(r); })}${flowTag(ctx, cap.flow)}</div></article>`;
-          })}</div></section>
-        <aside class="p-build-rail"><section class="p-build-card"><h2 class="p-build-h3">Before the build starts</h2>${R.checklist(pre, { compact: true })}
-          ${R.button({ label: 'Start build', variant: 'primary', block: true, icon: 'play', action: 'build-start', disabled: blocked.length > 0, disabledReason: 'Finish these first: ' + blocked.map(function (x) { return x.label; }).join('; ') + '.' })}
-          <p class="p-build-muted">Build progress appears as each task finishes. Release requires the named approvals.</p></section></aside>
-      </div>
-    </div>`;
   }
 
   /* ================================================================ changes (S30) */
   function readiness(ctx) {
-    var c = C(ctx), list = c.checklist || [];
-    var done = list.filter(function (x) { return B(ctx).checklist[x.id]; }).length;
     return [
-      { label: 'Build finished', ok: built(ctx), href: href(ctx, 'build', 'build') },
-      { label: 'Review checklist (' + done + ' of ' + list.length + ')', ok: done === list.length },
-      { label: 'Sandbox ready', ok: sandboxReady(ctx), href: href(ctx, 'build', 'sandbox') }
+      { label: 'Coding finished', ok: built(ctx), href: href(ctx, 'build', 'build') },
+      { label: 'Code review', ok: true }
     ];
-  }
-  function summaryTab(ctx) {
-    var R = ui(), c = C(ctx), pc = PC(ctx), b = B(ctx);
-    var nReq = (pc.requirements || []).length;
-    var reqs = {};
-    (c.changes || []).forEach(function (x) { x.reqs.forEach(function (r) { reqs[r] = 1; }); });
-    var order = ['capture', 'consent', 'routing', 'segment', 'nurture', 'priority', 'handoff', 'audit'];
-    var groups = {};
-    (c.changes || []).forEach(function (x) { (groups[x.flow] = groups[x.flow] || []).push(x); });
-    var list = c.checklist || [];
-    var approvers = [ctx.sys.approvers.prReviewer, ctx.sys.approvers.securityOwner].filter(Boolean);
-    return h`<div class="p-build-kpis">
-        ${R.kpiTile({ label: 'Files changed', value: (c.files || []).length, hint: 'on ' + branch(ctx) })}
-        ${R.kpiTile({ label: 'Requirements implemented', value: Object.keys(reqs).length + ' of ' + nReq })}
-        ${R.kpiTile({ label: 'Policy warnings', value: b.rules && b.rules.optIn === false ? 1 : 0, hint: 'Against approved safety rules' })}
-        ${ctx.sys.gates.code.status === 'approved' ? R.kpiTile({ label: 'Tests', value: 'In testing', href: href(ctx, 'test', 'running'), hint: 'Results are on the Test stage' }) : R.kpiTile({ label: 'Tests', value: 'Not yet tested', hint: 'Testing starts after approval' })}
-      </div>
-      <div class="p-build-cols">
-        <div class="p-build-changes" data-tour="change-cards">${order.filter(function (k) { return groups[k]; }).map(function (k) {
-          return h`<section class="p-build-cgroup"><h2 class="p-build-cgroup__title">${flowTag(ctx, k)}</h2>${groups[k].map(function (x) {
-            return h`<article class="p-build-change"><div class="p-build-change__head"><span class="p-build-ai">${R.icon('sparkles', { size: 14 })}</span><h3>${x.title}</h3><span class="p-build-risk" data-risk="${x.risk}">${x.risk === 'medium' ? 'Medium risk' : 'Low risk'}</span></div>
-              <p>${x.body}</p>
-              <div class="p-build-change__foot"><span class="p-build-chips">${x.reqs.map(function (r) { return R.reqChip(r); })}</span><span class="p-build-files">${x.files.map(function (p) { return h`<a class="p-build-file" href="${href(ctx, 'build', 'changes', { tab: 'code', file: p })}">${R.icon('file-code', { size: 12 })}${p.split('/').pop()}</a>`; })}</span></div></article>`;
-          })}</section>`;
-        })}</div>
-        <aside class="p-build-rail">
-          <section class="p-build-card"><h2 class="p-build-h3">${R.icon('list-check', { size: 16 })}Review checklist</h2>
-            ${ctx.sys.gates.code.status === 'approved' ? R.checklist(list.map(function (x) { return { label: x.text, detail: x.detail, ok: !!b.checklist[x.id] }; }), { compact: true }) : h`<ul class="p-build-checks">${list.map(function (x) {
-              return h`<li><label class="c-check"><input type="checkbox" class="c-checkbox" data-action="build-check" data-check="${x.id}"${U.raw(b.checklist[x.id] ? ' checked' : '')}><span class="c-check__text"><span>${x.text}</span><span class="c-check__help">${x.detail}</span></span></label></li>`;
-            })}</ul>`}</section>
-          <section class="p-build-card"><h2 class="p-build-h3">${R.icon('users', { size: 16 })}Reviewers</h2>
-            <ul class="p-build-reviewers">${approvers.map(function (id, i) { return h`<li>${R.personChip(id, i === 0 ? 'prReviewer' : 'securityOwner', { size: 24, ctx: ctx })}${i === 0 ? R.statusChip(ctx.sys.gates.code.status === 'approved' ? 'approved' : 'needs-review') : R.statusChip('reviewed', { label: 'Security scan passed' })}</li>`; })}</ul></section>
-        </aside>
-      </div>`;
   }
   function codeTab(ctx) {
     var c = C(ctx), b = B(ctx);
@@ -307,23 +307,31 @@
   function renderChanges(ctx) {
     var s = simState(ctx, 'Nothing to review yet'); if (s) return s;
     var R = ui();
-    if (!built(ctx)) return R.emptyState({ illustration: 'documents', boxed: true, title: 'Nothing to review yet', body: 'Changes appear here after the first build finishes.', actions: [{ label: 'Go to build', variant: 'primary', href: href(ctx, 'build', 'build') }] });
-    var tab = ctx.params.tab === 'code' ? 'code' : 'summary';
+    if (!built(ctx)) return R.emptyState({ illustration: 'documents', boxed: true, title: 'Nothing to review yet', body: 'Code changes appear here after the coding agent finishes.', actions: [{ label: 'Go to coding', variant: 'primary', href: href(ctx, 'build', 'build') }] });
     var g = ctx.sys.gates.code;
     var rev = job(ctx, 'build.revise');
     var top = '';
-    if (g.status === 'approved') top = R.banner({ tone: 'success', title: 'Changes approved', body: 'Approved by ' + person(g.approvedBy).name + ' · ' + U.fmtDate(g.approvedAt, mk(ctx)) + '. Testing runs all scenarios on sample data.', actions: [{ label: 'Open testing', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'test', 'running') }] });
-    else if (g.status === 'changes-requested') top = R.banner({ tone: 'ai', title: rev.status === 'running' ? 'The coding agent is applying your comments' : 'Updated changes are ready', body: rev.status === 'running' ? ((rev.steps[rev.stepIndex] || {}).label || 'Working') + ' · ' + rev.progress + '%' : 'Check the summary again, then approve.' });
+    if (g.status === 'approved') top = R.banner({ tone: 'success', title: 'Code changes approved', body: 'Approved by ' + person(g.approvedBy).name + ' · ' + U.fmtDate(g.approvedAt, mk(ctx)) + '. Testing runs all scenarios on sample data in the test sandbox.', actions: [{ label: 'Open testing', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'test', 'running') }] });
+    else if (g.status === 'changes-requested') top = R.banner({ tone: 'ai', title: rev.status === 'running' ? 'The coding agent is applying your comments' : 'Updated changes are ready', body: rev.status === 'running' ? ((rev.steps[rev.stepIndex] || {}).label || 'Working') + ' · ' + rev.progress + '%' : 'Check the code again, then approve.' });
     return h`<div class="p-build-review">
       ${top}
-      <div class="p-build-segrow">${R.segmented({ name: 'review-tab', label: 'Review view', active: tab, action: 'build-review-tab', items: [{ key: 'summary', label: 'Summary', icon: 'list' }, { key: 'code', label: 'Code', icon: 'code' }] })}
-        <span class="p-build-muted">${R.icon('git-branch', { size: 14 })}${repoLabel(ctx)} · ${branch(ctx)} · Build #1</span></div>
-      ${tab === 'code' ? codeTab(ctx) : summaryTab(ctx)}
-      ${R.gateBar(ctx, 'code', {
-        readiness: readiness(ctx), primaryLabel: 'Approve changes and start testing',
-        targets: (C(ctx).changes || []).map(function (x) { return { value: x.id, label: flowLabel(ctx, x.flow) + ': ' + x.title }; }),
-        approveConfirm: { body: 'Approving starts testing in the sandbox with sample data. Nothing reaches real customers.', startsNext: ['All test scenarios run on sample leads in the sandbox.', 'A pull request is opened in Azure Repos.'] }
-      })}
+      <div class="p-build-segrow">
+        <span class="p-build-muted">${R.icon('git-branch', { size: 14 })}<span>Azure Repos · <code>${repoLabel(ctx)}</code> · branch <code>${branch(ctx)}</code> · Build #1</span></span>
+      </div>
+      <div class="p-build-diffwrap" data-tour="diff">
+        <span class="sr-only" data-tour="change-cards"></span>
+        ${codeTab(ctx)}
+      </div>
+      <footer class="u-pkg-footer" data-tour="decision-bar">
+        <div>
+          <strong>${g.status === 'approved' ? 'Code changes approved · Version v' + ((ctx.sys.revision && ctx.sys.revision.working) || 1) + ' signed off' : 'Review code changes · Version v' + ((ctx.sys.revision && ctx.sys.revision.working) || 1)}</strong>
+          <span>${g.status === 'approved' ? 'Approved by ' + person(g.approvedBy).name + '. Next stage runs all test scenarios on sample leads in the test sandbox.' : (C(ctx).files || []).length + ' files changed. Review code diffs and sign off to start sandbox testing.'}</span>
+        </div>
+        <div class="u-pkg-actions">
+          ${g.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--secondary" data-action="build-request-changes">${R.icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+          ${g.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="build-approve-code">${R.icon('check', { size: 16 })}<span>Approve changes and start testing</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'test', 'running')}"><span>Start testing</span>${R.icon('arrow-right', { size: 14 })}</a>`}
+        </div>
+      </footer>
     </div>`;
   }
 
@@ -331,26 +339,27 @@
   AIAE.page('build', {
     stage: 'build', requiresSystem: true, layout: 'dashboard',
     views: {
-      sandbox: {
-        title: function () { return 'Prepare the test sandbox'; },
-        subtitle: function () { return 'A private, temporary copy of your system that uses sample data only. No customers are contacted and nothing is sent to Salesforce.'; },
-        status: function (ctx) { return sandboxReady(ctx) ? 'done' : 'current'; },
-        render: renderSandbox
-      },
       build: {
-        title: function () { return 'Build your system'; },
-        subtitle: function () { return 'AI agents build the approved plan in your sandbox, one capability at a time. Nothing is released until you review the changes.'; },
-        status: function (ctx) { return built(ctx) ? 'done' : (sandboxReady(ctx) ? 'current' : 'available'); },
-        render: renderBuild
+        title: function () { return 'Coding'; },
+        subtitle: function () { return 'AI coding agent implements the approved plan, capability by capability.'; },
+        status: function (ctx) { return built(ctx) ? 'done' : 'current'; },
+        render: renderBuild,
+        mount: function (ctx) {
+          if (AIAE.preview) return;
+          var j = job(ctx, 'build.run');
+          if (!built(ctx) && j.status !== 'running' && j.status !== 'failed') {
+            ctx.jobs.start(ctx.sys.id, 'build.run');
+          }
+        }
       },
       changes: {
-        title: function () { return 'Review what changed'; },
-        subtitle: function (ctx) { return U.plural((C(ctx).files || []).length, 'file') + ' changed. Check requirement coverage and the review checklist before approving for testing.'; },
+        title: function () { return 'Review & approve'; },
+        subtitle: function (ctx) { return U.plural((C(ctx).files || []).length, 'file') + ' changed. Review code diffs and sign off for testing.'; },
         status: function (ctx) { return ctx.sys.gates.code.status === 'approved' ? 'done' : (built(ctx) ? 'current' : 'available'); },
         render: renderChanges
       }
     },
-    defaultView: function (ctx) { return ctx.nav.bestView(ctx.sys, 'build'); },
+    defaultView: function (ctx) { return built(ctx) ? 'changes' : 'build'; },
     actions: {
       'build-retry-view': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
       'build-provision': function (ctx) {
@@ -414,17 +423,52 @@
       },
       'build-start': function (ctx) { ctx.jobs.start(ctx.sys.id, 'build.run'); },
       'build-cancel': function (ctx) {
-        ui().confirm({ title: 'Cancel the build?', body: 'Nothing from this run is applied. You can start again at any time.', confirmLabel: 'Cancel build', cancelLabel: 'Keep building', tone: 'danger' }).then(function (ok) { if (ok) ctx.jobs.cancel(ctx.sys.id, 'build.run'); });
+        ui().confirm({ title: 'Cancel coding?', body: 'Nothing from this run is applied. You can start again at any time.', confirmLabel: 'Cancel coding', cancelLabel: 'Keep coding', tone: 'danger' }).then(function (ok) { if (ok) ctx.jobs.cancel(ctx.sys.id, 'build.run'); });
+      },
+      'build-request-changes': function (ctx) {
+        if (AIAE.shell && AIAE.shell.openAsk) {
+          AIAE.shell.openAsk(true, {
+            mode: 'request-changes',
+            gate: 'code',
+            stage: 'build',
+            title: 'Request changes',
+            topic: 'Coding implementation',
+            placeholder: 'Describe what to change in the code…',
+            initialMessage: 'What changes would you like to request for the code implementation? Describe any capability, logic, template, or integration to adjust below, or pick a suggested topic.',
+            chips: [
+              'Change contact window to 09:00–18:00',
+              'Update deduplication logic for phone numbers',
+              'Add Hindi greeting to SMS templates',
+              'Adjust priority scoring threshold'
+            ]
+          });
+        } else {
+          ui().requestChangesSheet(ctx, 'code');
+        }
+      },
+      'build-recode-feedback': function (ctx) {
+        if (AIAE.shell && AIAE.shell.openAsk) {
+          AIAE.shell.openAsk(true, {
+            mode: 'request-changes',
+            gate: 'code',
+            stage: 'build',
+            title: 'Re-code with feedback',
+            topic: 'Coding agent',
+            placeholder: 'Tell the coding agent what to change or re-code…',
+            initialMessage: 'Tell me what to re-code or improve. I will re-implement the capabilities incorporating your feedback and prepare updated code diffs.',
+            chips: [
+              'Adjust contact window to 09:00–18:00',
+              'Add Hindi greeting to SMS template',
+              'Update deduplication logic',
+              'Re-run all build capabilities'
+            ]
+          });
+        } else {
+          ui().requestChangesSheet(ctx, 'code');
+        }
       },
       'build-rebuild': function (ctx) {
-        ui().editGuard(ctx, 'code', { what: 'the build', reason: 'Rebuilt the system' }).then(function (ok) {
-          if (!ok) return;
-          ui().confirm({ title: 'Start a new build?', body: 'The current changes are replaced and need a new review.', confirmLabel: 'Rebuild' }).then(function (yes) {
-            if (!yes) return;
-            mutate(ctx, 'Rebuild', function (sys) { sys.build.runs = []; sys.build.files = []; sys.build.checklist = {}; sys.build.viewed = {}; ctx.lifecycle.setMilestone(sys, 'build', 'built', 0); ctx.lifecycle.setMilestone(sys, 'build', 'reviewChecklist', 0); });
-            ctx.jobs.start(ctx.sys.id, 'build.run');
-          });
-        });
+        AIAE.page('build').actions['build-recode-feedback'](ctx);
       },
       'build-review-tab': function (ctx, el) { commentOpen = null; ctx.nav.setView('changes', { tab: el.dataset.value === 'code' ? 'code' : null }); },
       'build-check': function (ctx, el) {
@@ -436,15 +480,44 @@
       'diff-viewed': function (ctx, el) { var p = el.dataset.path, v = !!el.checked; mutate(ctx, 'Mark viewed', function (sys) { sys.build.viewed[p] = v; }); },
       'diff-comment-open': function (ctx, el) { commentOpen = el.dataset.key; ctx.rerender(); },
       'diff-comment-cancel': function (ctx) { commentOpen = null; ctx.rerender(); },
-      'gate-approve': function (ctx, el) {
-        var gk = el.getAttribute('data-gate');
-        var p = ui().approveGate(ctx, gk);
-        if (gk !== 'code') return p;
-        return p.then(function (ok) {
-          if (!ok) return;
-          if (ctx.jobs.defined('test.run')) ctx.jobs.start(ctx.sys.id, 'test.run');
-          ui().toast({ tone: 'ai', title: 'Testing started', text: 'All scenarios run on sample leads in the sandbox.', action: { label: 'Open testing', href: href(ctx, 'test', 'running') } });
+      'build-approve-code': function (ctx, el) {
+        return ui().withApprovalLock(ctx, 'code', function () {
+          var R = ui();
+          mutate(ctx, 'Approve code changes', function (sys) {
+          ctx.lifecycle.setMilestone(sys, 'build', 'built', 1);
+          ctx.lifecycle.setMilestone(sys, 'build', 'sandboxReady', 1);
+          ctx.lifecycle.setMilestone(sys, 'build', 'reviewChecklist', 1);
+          var by = ctx.user ? ctx.user.id : 'priya';
+          if (ctx.lifecycle.approveAsPersonas) {
+            ctx.lifecycle.approveAsPersonas(sys, 'code');
+          } else {
+            ctx.lifecycle.approve(sys, 'code', { by: by, role: 'prReviewer', comment: 'Approved code changes.' });
+          }
+          var a = ctx.lifecycle.artifact(sys, 'art-code-changes');
+          if (a) {
+            a.status = 'approved';
+            a.approvedBy = (sys.gates && sys.gates.code && sys.gates.code.approvedBy) || by;
+            a.approvedAt = Date.now();
+          }
+          });
+          if (ctx.jobs && ctx.jobs.defined('test.run')) ctx.jobs.start(ctx.sys.id, 'test.run');
+          R.toast({
+            tone: 'success',
+            title: 'Code changes approved',
+            text: 'Starting test sandbox preparation and running all test scenarios...'
+          });
+          setTimeout(function () {
+            window.location.href = href(ctx, 'test', 'running');
+          }, 350);
+          return true;
         });
+      },
+      'gate-approve': function (ctx, el) {
+        var gk = (el && el.getAttribute && el.getAttribute('data-gate')) || 'code';
+        if (gk === 'code') {
+          return AIAE.page('build').actions['build-approve-code'](ctx, el);
+        }
+        return ui().approveGate(ctx, gk);
       }
     },
     forms: {
@@ -454,6 +527,36 @@
         commentOpen = null;
         mutate(ctx, 'Comment on code', function (sys) { sys.build.comments[data.key] = (sys.build.comments[data.key] || []).concat([{ by: ctx.user.id, at: Date.now(), text: text }]); });
         ui().toast({ tone: 'success', text: 'Comment added. It goes to the coding agent if you request changes.' });
+      }
+    }
+  });
+
+  /* Job completion: toast and auto-advance */
+  AIAE.bus.on('job', function (p) {
+    if (!p || p.type !== 'done' || !AIAE.booted || (AIAE.nav && AIAE.nav.page && AIAE.nav.page() !== 'build')) return;
+    var ctx = AIAE.ctx();
+    if (!ctx.sys || ctx.sys.id !== p.sysId) return;
+    if (p.key === 'build.run') {
+      ui().toast({ tone: 'success', title: 'Coding finished', text: 'Opening code review...' });
+      setTimeout(function () {
+        ctx.nav.setView('changes');
+      }, 400);
+    } else if (p.key === 'build.revise') {
+      ui().toast({ tone: 'success', title: 'Code updated', text: 'Opening updated code review...' });
+      setTimeout(function () {
+        ctx.nav.setView('changes');
+      }, 400);
+    }
+  });
+
+  /* Automatically start build.revise when code changes are requested */
+  AIAE.bus.on('gate:changes-requested', function (p) {
+    if (!p || p.gate !== 'code' || !p.sysId) return;
+    if (AIAE.jobs && AIAE.jobs.defined('build.revise')) {
+      AIAE.jobs.start(p.sysId, 'build.revise');
+      var ctx = AIAE.ctx();
+      if (ctx && ctx.nav && ctx.nav.page && ctx.nav.page() === 'build') {
+        ctx.nav.setView('changes');
       }
     }
   });
