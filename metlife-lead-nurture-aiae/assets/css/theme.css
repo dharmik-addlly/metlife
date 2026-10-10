@@ -1,0 +1,194 @@
+/* AIAE Lead Nurturing — theme.css. The enterprise skin.
+ * Loaded after shell.css and every page sheet. Its layer (`theme`) is declared after `pages` in tokens.css, so these rules
+ * refine the structural CSS without touching it, and no selector war or !important is needed. Delete this file and the
+ * <link> tags to return to the plain system.
+ *
+ * Principles (the same ones Carbon, Fluent and Atlassian converge on):
+ *   1. One dark anchor. The app bar is MetLife navy; everything under it is calm, light and quiet.
+ *   2. Hairlines before shadows. Surfaces are separated by 1px edges; shadow is reserved for things that float.
+ *   3. One accent. Azure marks what you can act on. Green is only ever "approved".
+ *   4. Type does the hierarchy: tight, heavy titles, quiet uppercase labels, tabular numbers in data.
+ *   5. Tighter radii (6 controls, 10 cards) read as precise rather than friendly. */
+@layer theme {
+
+  /* ================================================================ document */
+  body { background: var(--bg-page); font-feature-settings: "cv05" 1, "cv11" 1, "ss03" 1, "calt" 1; }
+  ::selection { background: var(--blue-100); color: var(--n-900); }
+
+  /* ================================================================ app bar: navy chrome */
+  .s-appbar {
+    background: linear-gradient(180deg, var(--chrome-bg-2) 0%, var(--chrome-bg) 100%);
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    border-bottom: 0;
+    box-shadow: 0 1px 0 rgba(0,0,0,.25), 0 4px 16px -6px rgba(10,34,64,.35);
+    color: var(--chrome-text);
+  }
+  /* MetLife blue → green brand thread along the bottom edge. */
+  .s-appbar::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none;
+    background: linear-gradient(90deg, #0090DA 0%, #0090DA 38%, #A4CE4E 100%); opacity: .9;
+  }
+  .s-appbar :focus-visible { outline-color: var(--chrome-focus); }
+  .s-brand { color: var(--chrome-text); }
+  .s-brand:hover { background: var(--chrome-fill); color: #fff; }
+  .s-brand__metlife { color: #fff; font-weight: var(--fw-semibold); letter-spacing: var(--track-snug); }
+  .s-brand__divider { background: rgba(255,255,255,.28); height: 18px; }
+  .s-brand__product { color: var(--chrome-text); font-weight: var(--fw-medium); letter-spacing: var(--track-snug); }
+  .s-mark { width: 22px; height: 24px; }
+
+  .s-ws, .s-system-context {
+    background: var(--chrome-fill); border-color: var(--chrome-line); color: var(--chrome-text);
+    border-radius: var(--r-md); box-shadow: none;
+  }
+  .s-ws:hover, .s-system-context:hover, .s-ws[aria-expanded="true"], .s-system-context[aria-expanded="true"] {
+    background: var(--chrome-fill-hover); border-color: rgba(255,255,255,.22); color: #fff;
+  }
+  .s-ws > .c-icon, .s-system-context > .c-icon { color: var(--chrome-text-2); }
+  .s-system-context__prefix { color: var(--chrome-text-2); }
+  .s-ws__tile { box-shadow: none; border-radius: var(--r-xs); }
+
+  .s-search {
+    background: var(--chrome-fill); border-color: var(--chrome-line); color: var(--chrome-text-2); border-radius: var(--r-md);
+  }
+  .s-search:hover { background: var(--chrome-fill-hover); border-color: rgba(255,255,255,.22); }
+  .s-search > .c-icon, .s-search__ph { color: var(--chrome-text-2); }
+  .s-search__kbd { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.2); color: var(--chrome-text-2); }
+  .s-search[aria-expanded="true"] { background: #fff; border-color: #fff; box-shadow: 0 0 0 3px rgba(140,200,255,.45); }
+  .s-search[aria-expanded="true"] > .c-icon, .s-search[aria-expanded="true"] .s-search__ph { color: var(--n-600); }
+  .s-search[aria-expanded="true"] .s-search__kbd { background: var(--bg-surface); border-color: var(--border-strong); color: var(--n-600); }
+
+  .s-demo {
+    background: rgba(164,206,78,.12); box-shadow: inset 0 0 0 1px rgba(164,206,78,.38); color: #D7EBAA;
+  }
+  .s-demo .c-icon { color: #BFE07A; }
+  .s-demo:hover, .s-demo[aria-expanded="true"] { background: rgba(164,206,78,.2); color: #fff; }
+
+  .s-appbar .s-iconbtn { color: var(--chrome-text-2); }
+  .s-appbar .s-iconbtn:hover, .s-appbar .s-iconbtn[aria-expanded="true"] { background: var(--chrome-fill-hover); color: #fff; }
+  .s-appbar .s-iconbtn:active { background: rgba(255,255,255,.2); }
+  .s-bell__count { box-shadow: 0 0 0 2px var(--chrome-bg); background: #2F8CF0; }
+  .s-avatarbtn:hover .c-avatar, .s-avatarbtn[aria-expanded="true"] .c-avatar { box-shadow: 0 0 0 3px rgba(255,255,255,.22); }
+  .s-avatarbtn .c-avatar { box-shadow: 0 0 0 2px rgba(255,255,255,.18); }
+
+  /* ================================================================ sidebar */
+  .s-sidebar { background: var(--bg-surface); border-right-color: var(--border); }
+  .s-sidebar__foot { background: var(--bg-surface); }
+  .s-sidebar__toggle { border-color: var(--border); box-shadow: var(--sh-sm); width: 24px; height: 24px; }
+  .s-back { color: var(--text-2); }
+
+  .s-nav__item, .s-rail__row { border-radius: var(--r-md); }
+  .s-nav__item { height: 36px; color: var(--n-700); }
+  .s-nav__item[aria-current="page"], .s-nav__item[aria-pressed="true"],
+  .s-rail__item[data-active="1"] > .s-rail__row {
+    background: linear-gradient(90deg, var(--blue-50) 0%, var(--blue-25) 100%); color: var(--blue-800);
+  }
+  .s-nav__item[aria-current="page"]::before, .s-nav__item[aria-pressed="true"]::before,
+  .s-rail__item[data-active="1"] > .s-rail__row::after { left: -8px; width: 3px; height: 18px; background: var(--primary); }
+
+  /* The "current system" card at the top of the system sidebar. */
+  .s-mini {
+    border-radius: var(--r-lg); background: linear-gradient(180deg, #fff 0%, var(--n-25) 100%);
+    border-color: var(--border); box-shadow: var(--sh-xs);
+  }
+  .s-mini__name { letter-spacing: var(--track-snug); }
+  .s-nav__heading, .s-sidebar .s-rail__heading { font-size: 11px; letter-spacing: .08em; color: var(--n-500); }
+
+  /* ================================================================ system header and tabs */
+  .s-shell { --sysheader-h: 76px; --tabs-h: 44px; }
+  .s-sysheader { border-bottom: 0; padding-top: var(--sp-3); padding-bottom: var(--sp-2); }
+  .s-sysheader__name { font-size: 22px; line-height: 30px; font-weight: var(--fw-semibold); letter-spacing: -.022em; color: var(--n-900); }
+  .s-viewtabs { border-bottom: 1px solid var(--border); background: var(--bg-surface); }
+  .s-viewtabs .c-tab { font-weight: var(--fw-medium); color: var(--text-2); }
+  /* Underline only. No filled pill behind the active tab. */
+  .s-viewtabs .c-tab::before { display: none; }
+  .s-viewtabs .c-tab:hover { color: var(--text); }
+  .s-viewtabs .c-tab[aria-selected="true"], .s-viewtabs .c-tab.is-active { color: var(--blue-800); font-weight: var(--fw-semibold); }
+  .s-viewtabs .c-tab::after { left: var(--sp-4); right: var(--sp-4); height: 2px; bottom: -1px; border-radius: 2px 2px 0 0; }
+  .s-viewtabs .c-tab:hover::after { background: var(--n-300); }
+  .s-viewtabs .c-tab[aria-selected="true"]::after, .s-viewtabs .c-tab.is-active::after { background: var(--primary); }
+
+  .s-subhead { background: var(--bg-surface); padding-top: var(--sp-3); padding-bottom: var(--sp-3); box-shadow: 0 1px 0 var(--border); border-bottom: 0; }
+  /* Stage label and its one-line summary share a row: a compact context strip instead of a second header block. */
+  .s-subhead__inner { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px var(--sp-3); }
+  .s-subhead__stage { font-size: 15px; line-height: 22px; letter-spacing: -.012em; }
+  .s-subhead__sub { font-size: var(--fs-13); line-height: 22px; color: var(--text-2); }
+  .s-pagehead__title { letter-spacing: -.022em; }
+  .s-pagehead__eyebrow, .c-card__eyebrow { font-size: 11px; letter-spacing: .08em; }
+  .s-sample-notice { border-bottom-style: solid; border-bottom-color: var(--border); }
+
+  .s-hbtn, .s-chipbtn { border-color: var(--border-strong); }
+  .s-hbtn { border-radius: var(--r-md); }
+  .s-hbtn--ai { border-color: var(--ai-200); }
+
+  /* ================================================================ buttons */
+  .c-btn { border-radius: var(--r-md); font-weight: var(--fw-medium); letter-spacing: -.003em; }
+  .c-btn--primary {
+    background: linear-gradient(180deg, #0D63BF 0%, var(--blue-700) 100%); border-color: #09468F; font-weight: var(--fw-semibold);
+    box-shadow: 0 1px 2px rgba(8,58,114,.28), inset 0 1px 0 rgba(255,255,255,.14);
+  }
+  .c-btn--primary:hover { background: linear-gradient(180deg, #0B58AE 0%, var(--blue-800) 100%); box-shadow: 0 2px 6px rgba(8,58,114,.3), inset 0 1px 0 rgba(255,255,255,.12); }
+  .c-btn--primary:active { background: var(--primary-active); box-shadow: inset 0 1px 3px rgba(0,0,0,.28); }
+  .c-btn--primary:disabled, .c-btn--primary[aria-disabled="true"] { background: var(--n-100); border-color: var(--n-200); color: var(--text-disabled); box-shadow: none; }
+  .c-btn--primary:disabled span, .c-btn--primary[aria-disabled="true"] span,
+  .c-btn--primary:disabled .c-icon, .c-btn--primary[aria-disabled="true"] .c-icon { color: var(--text-disabled); }
+  .c-btn--secondary { border-color: var(--border-strong); box-shadow: 0 1px 2px rgba(10,34,64,.06); }
+  .c-btn--secondary:hover { background: var(--n-50); border-color: var(--n-400); }
+  .c-btn--approve,
+  .c-btn[data-action*="approve"],
+  .c-btn[data-action="gate-approve"],
+  .c-btn[data-action="design-approve-arch"],
+  .c-btn[data-action="design-approve-stage"] { box-shadow: 0 1px 2px rgba(17,106,56,.28), inset 0 1px 0 rgba(255,255,255,.14); }
+
+  /* ================================================================ surfaces */
+  .c-card, .c-table-wrap { border-color: var(--border); box-shadow: 0 1px 2px rgba(10,34,64,.04); }
+  .c-card--link:hover { border-color: var(--blue-300); box-shadow: var(--sh-md); }
+  .c-card__title { letter-spacing: -.012em; }
+  .c-card__icon { border-radius: var(--r-md); background: var(--blue-25); color: var(--blue-700); box-shadow: inset 0 0 0 1px var(--blue-100); }
+  .c-card[data-tone="ai"] .c-card__icon, .c-card[data-tone="suggested"] .c-card__icon { box-shadow: inset 0 0 0 1px var(--ai-100); }
+  .c-card[data-tone="success"] .c-card__icon { box-shadow: inset 0 0 0 1px var(--success-200); }
+
+  /* Tables: a flat, dense grid. Small-caps header, zebra-free rows, hairline separators. */
+  .c-table th { background: var(--n-50); color: var(--n-600); font-size: 11px; letter-spacing: .07em; border-bottom-color: var(--border); }
+  .c-table td { border-bottom-color: var(--n-100); }
+  .c-table tbody tr:hover td { background: var(--blue-25); }
+
+  /* Tags: slightly heavier so status reads at a glance; still pills. */
+  .c-tag { font-weight: var(--fw-semibold); letter-spacing: 0; }
+  .c-tag[data-tone="info"] { background: var(--blue-50); border-color: var(--blue-100); }
+  .c-tag[data-tone="success"] { border-color: #BFE5CD; }
+  .c-tag[data-tone="warning"] { border-color: #F7DDA6; }
+  .c-tag[data-tone="danger"] { border-color: #F8C9C5; }
+  .c-tag[data-tone="ai"], .c-tag--ai { border-color: var(--ai-100); }
+
+  /* Banners: a 3px tone bar on the leading edge, soft tint, no heavy box. */
+  .c-banner { position: relative; border-radius: var(--r-lg); border-width: 1px; padding-left: calc(var(--sp-4) + 3px); overflow: hidden; }
+  .c-banner::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--blue-600); }
+  .c-banner[data-tone="success"]::before { background: var(--success-600); }
+  .c-banner[data-tone="warning"]::before { background: var(--warning-500); }
+  .c-banner[data-tone="danger"]::before { background: var(--danger-600); }
+  .c-banner[data-tone="ai"]::before { background: var(--ai-600); }
+  .c-banner[data-tone="neutral"]::before { background: var(--n-400); }
+
+  /* Monitoring: the same leading-edge treatment for the handover confirmation and the surrounding panels. */
+  body[data-page="operations"] .p-operations-handover { position: relative; overflow: hidden; border-radius: var(--r-lg); background: linear-gradient(90deg, var(--success-50) 0%, #F3FAF6 100%); }
+  body[data-page="operations"] .p-operations-handover::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--success-600); }
+  body[data-page="operations"] .p-operations-ready,
+  body[data-page="operations"] .p-operations-card,
+  body[data-page="operations"] .p-operations-bar { border-radius: var(--r-lg); box-shadow: 0 1px 2px rgba(10,34,64,.04); }
+
+  /* ================================================================ form controls */
+  :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]) { border-radius: var(--r-md); }
+
+  /* ================================================================ overlays */
+  .c-popover, .c-menu { border-radius: var(--r-lg); box-shadow: var(--sh-lg); border-color: var(--border); }
+
+  /* ================================================================ demo tour pill */
+  [data-region="tour"] .s-tour-pill, .s-tour-pill {
+    background: linear-gradient(180deg, #12305C 0%, var(--chrome-bg) 100%); box-shadow: 0 8px 24px -6px rgba(10,34,64,.5), inset 0 0 0 1px rgba(255,255,255,.1);
+  }
+
+  /* Print and forced-colours keep the structural look. */
+  @media (forced-colors: active) {
+    .s-appbar::after, .c-banner::before { display: none; }
+  }
+}
