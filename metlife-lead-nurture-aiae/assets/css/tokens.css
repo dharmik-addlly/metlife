@@ -1,38 +1,46 @@
 /* AIAE Lead Nurturing — tokens.css. Owner: package A2.
  * Layer order is declared here once for the whole app. Every other stylesheet wraps itself in its layer.
- * Token values follow docs/design/design_visual_system.md §1 verbatim. Never redefine a token elsewhere. */
+ * Single source of truth for the design system. Token values are never redefined elsewhere.
+ *
+ * Direction: "Slate + Azure".
+ *   - Cool slate neutrals carry all structure; surfaces stay quiet so data reads loudest.
+ *   - Azure is the only interactive hue. Violet = AI proposes. Green = approved. Red = blocked.
+ *   - Colour is verified for WCAG 2.1 AA: text roles and every filled control meet 4.5:1,
+ *     borders and focus indicators meet 3:1 (WCAG 1.4.11).
+ * No web fonts (dev/check.js forbids @font-face) — the stack is system-native and tuned per platform. */
 @layer tokens, base, components, diagram, shell, pages, utilities;
 
 @layer tokens {
   :root {
     color-scheme: light;
-    /* Brand (accent only) */
+    /* Brand (accent only — never a text colour, never a button fill) */
     --ml-blue: #0090DA; --ml-green: #A4CE4E; --ml-navy: #0A2240;
-    /* Blue */
-    --blue-25: #F4FAFE; --blue-50: #E8F4FC; --blue-100: #D3EAF8; --blue-200: #B5DBF3; --blue-300: #7FC1EA;
-    --blue-500: #0090DA; --blue-600: #0075BE; --blue-700: #0061A0; --blue-800: #004E82; --blue-900: #003D66;
-    /* Neutral (navy-tinted slate) */
-    --n-0: #FFFFFF; --n-25: #FAFBFC; --n-50: #F5F7FA; --n-100: #EEF1F5; --n-200: #DFE5EC; --n-300: #C5CED9;
-    --n-400: #8A96A5; --n-450: #7C8898; --n-500: #6B7685; --n-600: #5B6776; --n-700: #434E5C; --n-800: #2B3542; --n-900: #172231;
+    /* Azure ramp. 700 is the interactive primary (7.0:1 on white); 600 is links and focus (5.2:1). */
+    --blue-25: #F5F9FE; --blue-50: #E9F2FD; --blue-100: #D2E5FB; --blue-200: #B0CFF6; --blue-300: #7FB0EF;
+    --blue-500: #1C7FE0; --blue-600: #0F6BD1; --blue-700: #0B57AE; --blue-800: #0A478C; --blue-900: #083A72;
+    /* Slate — cool, slightly blue-leaning neutrals. Structure lives entirely in this ramp. */
+    --n-0: #FFFFFF; --n-25: #FBFCFD; --n-50: #F4F6F9; --n-100: #EDF0F5; --n-200: #DFE4EC;
+    --n-300: #C6CFDB; --n-400: #94A0B0; --n-450: #7A8798; --n-500: #64748B;
+    --n-600: #52606F; --n-700: #3E4A58; --n-800: #2A3441; --n-900: #16202B;
     /* Semantic */
-    --success-50: #EAF6EE; --success-200: #B7DFC4; --success-600: #23863F; --success-700: #1B7A3D;
-    --warning-50: #FFF5E0; --warning-200: #F5D48B; --warning-500: #E8A317; --warning-600: #B06A00; --warning-700: #8A5300;
-    --danger-50: #FDECEA; --danger-200: #F5B8B2; --danger-600: #D92D20; --danger-700: #B42318;
+    --success-50: #E7F6EC; --success-200: #A9DCBB; --success-600: #177F43; --success-700: #116A38;
+    --warning-50: #FFF6E5; --warning-200: #F5D08A; --warning-500: #E39A0B; --warning-600: #B5760A; --warning-700: #8C5A08;
+    --danger-50: #FEECEB; --danger-200: #F5B5B0; --danger-600: #D92D20; --danger-700: #B42318;
     --info-50: var(--blue-50); --info-200: var(--blue-200); --info-700: var(--blue-700);
-    --ai-25: #FAF9FF; --ai-50: #F4F2FE; --ai-100: #E9E4FD; --ai-200: #D9D0FB; --ai-500: #7C66E8; --ai-600: #6E56CF; --ai-700: #5B3FC4;
+    --ai-25: #FAF9FF; --ai-50: #F5F2FE; --ai-100: #E8E1FD; --ai-200: #D6CBFB; --ai-500: #7C66E8; --ai-600: #6E56CF; --ai-700: #5B3FC4;
     /* Roles */
     --text: var(--n-900); --text-2: var(--n-600); --text-3: var(--n-500); --text-disabled: var(--n-400); --text-on-solid: #fff;
     --bg-page: var(--n-50); --bg-surface: var(--n-0); --bg-subtle: var(--n-100); --bg-sidebar: var(--n-25); --bg-canvas: var(--n-25);
     --border: var(--n-200); --border-strong: var(--n-300); --border-input: var(--n-450);
-    --primary: var(--blue-700); --primary-hover: var(--blue-800); --primary-active: var(--blue-900); --link: var(--blue-700);
+    --primary: var(--blue-700); --primary-hover: var(--blue-800); --primary-active: var(--blue-900); --link: var(--blue-600);
     --focus: var(--blue-600);
     /* Identity */
     --market-jp: #0090DA; --market-in: #EB6834;             /* 8px dots and chart series only */
     --flow-1: #70B6E6; --flow-2: #3D9FDF; --flow-3: #0078BD; --flow-4: #0064A3; --flow-5: #004F85; --flow-6: #0A3560; /* ordinal, validated */
     --series-1: #0090DA; --series-2: #EB6834; --series-3: #1BAF7A; --series-4: #EDA100; --series-5: #E87BA4;            /* validated */
     /* Typography */
-    --font-sans: "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Inter",
-      "Helvetica Neue", Helvetica, Arial, "Liberation Sans", system-ui,
+    --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text",
+      "Helvetica Neue", Helvetica, "Liberation Sans", Arial, system-ui,
       "Yu Gothic UI", "Meiryo UI", "Hiragino Sans", "Noto Sans JP", "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif;
     --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", ui-monospace, Menlo, monospace;
     /* Typography roles — which family each text context uses. Every context reads a role, never the stack directly.
@@ -44,38 +52,49 @@
     --fs-12: .75rem; --fs-13: .8125rem; --fs-14: .875rem; --fs-16: 1rem; --fs-18: 1.125rem; --fs-20: 1.25rem; --fs-24: 1.5rem; --fs-28: 1.75rem; --fs-32: 2rem; --fs-48: 3rem;
     --lh-12: 16px; --lh-13: 20px; --lh-14: 20px; --lh-16: 24px; --lh-18: 28px; --lh-20: 28px; --lh-24: 32px; --lh-28: 36px; --lh-32: 40px; --lh-48: 56px;
     --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+    /* Optical tracking — large text tightens, small caps and data labels open up. */
+    --track-tight: -.018em; --track-snug: -.011em; --track-normal: 0; --track-wide: .04em;
     /* Spacing (4px base) */
     --sp-0-5: 2px; --sp-1: 4px; --sp-1-5: 6px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px; --sp-16: 64px;
-    /* Radius */
-    --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-full: 999px;
-    /* Elevation */
-    --sh-xs: 0 1px 2px rgba(10,34,64,.06);
-    --sh-sm: 0 1px 3px rgba(10,34,64,.08), 0 1px 2px rgba(10,34,64,.04);
-    --sh-md: 0 4px 12px rgba(10,34,64,.10), 0 2px 4px rgba(10,34,64,.04);
-    --sh-lg: 0 12px 32px rgba(10,34,64,.14), 0 4px 8px rgba(10,34,64,.06);
-    --sh-xl: 0 24px 64px rgba(10,34,64,.20);
-    --sh-up: 0 -4px 12px rgba(10,34,64,.06);
+    /* Radius — one family, four steps. Cards 14, controls 8, tags 6, chips full. */
+    --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 14px; --r-xl: 20px; --r-full: 999px;
+    /* Elevation — low-alpha slate shadows stack in layers instead of smearing grey. */
+    --sh-xs: 0 1px 2px rgba(16,24,40,.05);
+    --sh-sm: 0 1px 3px rgba(16,24,40,.07), 0 1px 2px rgba(16,24,40,.04);
+    --sh-md: 0 4px 10px -2px rgba(16,24,40,.09), 0 2px 6px -2px rgba(16,24,40,.05);
+    --sh-lg: 0 14px 30px -6px rgba(16,24,40,.13), 0 6px 12px -6px rgba(16,24,40,.07);
+    --sh-xl: 0 26px 60px -12px rgba(16,24,40,.22);
+    --sh-up: 0 -4px 14px rgba(16,24,40,.06);
     --ring: 0 0 0 2px #fff, 0 0 0 4px var(--focus);
     /* Z-index */
     --z-raised: 1; --z-sticky: 10; --z-decision: 20; --z-shell: 30; --z-drawer: 40; --z-scrim: 50; --z-modal: 60; --z-popover: 70; --z-toast: 80; --z-coach: 90; --z-tour: 100;
     /* Motion */
-    --dur-instant: 80ms; --dur-fast: 120ms; --dur-base: 200ms; --dur-slow: 280ms; --dur-slower: 400ms;
+    --dur-instant: 80ms; --dur-fast: 140ms; --dur-base: 220ms; --dur-slow: 300ms; --dur-slower: 420ms;
     --ease-standard: cubic-bezier(.2,0,0,1); --ease-enter: cubic-bezier(0,0,0,1); --ease-exit: cubic-bezier(.3,0,1,1);
+    --ease-spring: cubic-bezier(.32,.72,0,1);
     /* Shell */
-    --appbar-h: 48px; --sidebar-w: 248px; --sidebar-w-rail: 56px; --sysheader-h: 56px; --tabs-h: 44px; --decision-h: 64px;
+    --appbar-h: 56px; --sidebar-w: 264px; --sidebar-w-rail: 56px; --sysheader-h: 64px; --tabs-h: 48px; --decision-h: 72px;
     --shell-top: calc(var(--appbar-h) + var(--sysheader-h)); --content-top: calc(var(--shell-top) + var(--tabs-h));
     --w-chat: 400px; --w-explorer: 300px; --w-inspector: 380px; --w-context: 320px; --w-sheet: 480px; --w-sheet-lg: 640px;
     --w-reading: 760px; --w-form: 720px; --w-page: 1280px;
+    /* Control sizing — every interactive element reads these so density stays uniform. */
+    --ctl-h: 36px; --ctl-h-sm: 28px; --ctl-h-lg: 44px;
+    --card-pad: var(--sp-6);
 
     /* ---- Derived tokens (A2 additions; built only from the values above) ---- */
-    --scrim: rgba(10,34,64,.40);
-    --spotlight: 0 0 0 9999px rgba(10,34,64,.45);
-    --input-focus: 0 0 0 3px rgba(0,144,218,.25);
+    --scrim: rgba(16,24,40,.44);
+    --spotlight: 0 0 0 9999px rgba(16,24,40,.46);
+    --input-focus: 0 0 0 3px rgba(15,107,209,.18);
     --halo-question: 0 0 0 4px var(--blue-25);
     --dur-shimmer: 1.6s;
     --dur-flash: 1200ms;
     --dot-grid: radial-gradient(circle, var(--n-200) 1px, transparent 1.2px);
-    --tooltip-bg: var(--ml-navy);
+    --tooltip-bg: var(--n-900);
+    /* Chrome shared by the sticky shell bars: translucent white plus a hairline that survives scroll. */
+    --bar-bg: rgba(255,255,255,.86);
+    --bar-blur: saturate(180%) blur(14px);
+    /* Hairline that reads as a drawn edge rather than a shadow at 1x. */
+    --edge: inset 0 0 0 1px rgba(16,24,40,.06);
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -60,9 +60,9 @@
   body[data-page="systems"] .a-ai-line { fill: var(--ai-200); }
   body[data-page="systems"] .a-blue-soft { fill: var(--blue-50); stroke: var(--blue-200); stroke-width: 1.5; }
   body[data-page="systems"] .a-blue-line { fill: var(--blue-300); }
-  body[data-page="systems"] .a-box { fill: #F3E6CC; stroke: #C9A66B; stroke-width: 1.5; }
+  body[data-page="systems"] .a-box { fill: var(--warning-200); stroke: #C9A66B; stroke-width: 1.5; }
   body[data-page="systems"] .a-boxline { stroke: #C9A66B; stroke-width: 1.5; }
-  body[data-page="systems"] .a-tape { fill: #E4CF9F; }
+  body[data-page="systems"] .a-tape { fill: var(--warning-200); }
   body[data-page="systems"] .a-okfill { fill: var(--success-600); }
   body[data-page="systems"] .a-okw { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   body[data-page="systems"] .a-node { fill: #fff; stroke: var(--ai-500); stroke-width: 1.5; }
@@ -75,7 +75,7 @@
   body[data-page="systems"] .a-phone { fill: #fff; stroke: var(--ai-500); stroke-width: 1.5; }
   body[data-page="systems"] .a-ver { font-size: 7px; font-weight: 600; fill: var(--ai-700); }
   body[data-page="systems"] .a-bar1 { fill: var(--success-200); }
-  body[data-page="systems"] .a-bar2 { fill: #8FD0A6; }
+  body[data-page="systems"] .a-bar2 { fill: var(--success-200); }
   body[data-page="systems"] .a-bar3 { fill: var(--success-600); }
   body[data-page="systems"] .a-axis { stroke: var(--n-300); stroke-width: 1.5; }
   body[data-page="systems"] .a-trend { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

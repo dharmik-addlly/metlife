@@ -152,7 +152,7 @@
   body[data-page="design"] .p-arch-node__badge { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: var(--r-xs); background: var(--warning-50); color: var(--warning-700); font-size: 14px; line-height: 18px; font-weight: var(--fw-semibold); white-space: nowrap; }
   body[data-page="design"] .p-arch-node__gap { padding: 0 5px; border-radius: var(--r-xs); background: var(--warning-50); color: var(--warning-700); font-size: 14px; line-height: 18px; font-weight: var(--fw-semibold); }
   body[data-page="design"] .p-arch-node__cloud-badge { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); font-size: 11px; line-height: 18px; font-weight: var(--fw-semibold); white-space: nowrap; }
-  body[data-page="design"] .p-arch-node__cloud-badge.is-ai { background: color-mix(in srgb, var(--ai-500, #7c3aed) 12%, transparent); color: var(--ai-700, #5b21b6); }
+  body[data-page="design"] .p-arch-node__cloud-badge.is-ai { background: color-mix(in srgb, var(--ai-500, var(--ai-600)) 12%, transparent); color: var(--ai-700, var(--ai-700)); }
   body[data-page="design"] .p-arch-pin { position: absolute; top: -10px; right: -10px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 13px; font-weight: var(--fw-semibold); box-shadow: 0 0 0 2px #fff, var(--sh-sm); }
 
   /* ---------------- prototype studio */
@@ -428,14 +428,14 @@
     width: 100%;
     margin: 0 auto var(--sp-4) auto;
     padding: 14px 20px;
-    background: color-mix(in srgb, #22c55e 10%, var(--bg-surface));
-    border: 1px solid color-mix(in srgb, #22c55e 30%, transparent);
+    background: color-mix(in srgb, var(--success-600) 10%, var(--bg-surface));
+    border: 1px solid color-mix(in srgb, var(--success-600) 30%, transparent);
     border-radius: var(--r-lg);
     box-shadow: var(--sh-xs);
   }
-  body[data-page="design"] .u-pkg-approved-banner svg { color: #16a34a; flex-shrink: 0; }
+  body[data-page="design"] .u-pkg-approved-banner svg { color: var(--success-600); flex-shrink: 0; }
   body[data-page="design"] .u-pkg-approved-banner div { flex: 1; }
-  body[data-page="design"] .u-pkg-approved-banner strong { font-size: var(--fs-14); color: #15803d; display: block; }
+  body[data-page="design"] .u-pkg-approved-banner strong { font-size: var(--fs-14); color: var(--success-700); display: block; }
   body[data-page="design"] .u-pkg-approved-banner p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-2); }
   body[data-page="design"] .u-pkg-notice-banner {
     display: flex;
@@ -629,7 +629,7 @@
     border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
   }
   body[data-page="design"] .p-proto-tile.is-approved {
-    border-color: color-mix(in srgb, var(--s-500, #10b981) 40%, var(--border));
+    border-color: color-mix(in srgb, var(--s-500, var(--success-600)) 40%, var(--border));
   }
 
   /* Tile Header */
@@ -825,12 +825,12 @@
     color: var(--text-2);
   }
   body[data-page="design"] .p-proto-wire-chip.is-hi {
-    background: color-mix(in srgb, var(--s-500, #10b981) 20%, transparent);
-    color: var(--s-700, #047857);
+    background: color-mix(in srgb, var(--s-500, var(--success-600)) 20%, transparent);
+    color: var(--s-700, var(--success-700));
   }
   body[data-page="design"] .p-proto-wire-chip.is-med {
-    background: color-mix(in srgb, var(--w-500, #f59e0b) 20%, transparent);
-    color: var(--w-700, #b45309);
+    background: color-mix(in srgb, var(--w-500, var(--warning-500)) 20%, transparent);
+    color: var(--w-700, var(--warning-700));
   }
   body[data-page="design"] .p-proto-wire-chip.is-lo {
     background: var(--n-200);
@@ -916,7 +916,7 @@
     background: var(--n-200);
   }
   body[data-page="design"] .p-proto-wire-sw.is-on {
-    background: var(--s-500, #10b981);
+    background: var(--s-500, var(--success-600));
   }
 
   body[data-page="design"] .p-proto-wire-thanks {
@@ -929,7 +929,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: var(--s-500, #10b981);
+    background: var(--s-500, var(--success-600));
     opacity: 0.8;
   }
   body[data-page="design"] .p-proto-wire-line.is-center {

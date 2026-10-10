@@ -95,6 +95,22 @@
   }
   function guard(ctx, fn) { var s = sim(ctx); if (s) return s; if (!ctx.sys) return listView(ctx); if (!inUse(ctx.sys) && ctx.view !== 'connections') return notInUse(ctx); return fn(ctx); }
 
+  /* The system is live but no lead counts have been recorded yet — the same wording as
+     the not-in-use state, one step further along. */
+  function noFunnel(ctx) {
+    var sys = ctx.sys;
+    return ui().emptyState({
+      illustration: 'not-live', boxed: true,
+      title: 'No campaign evidence yet',
+      body: 'Counts appear here once leads move through ' + (sys.shortName || sys.name) + '. Connect the monitoring sources and refresh to read them.',
+      list: [
+        { label: 'Application database reads', detail: 'Captured, consented and handed to sales counts.' },
+        { label: 'Campaign delivery events', detail: 'Sent, delivered, failed and unsubscribed.' }
+      ],
+      actions: [{ label: 'Connect monitoring sources', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('operations', { sys: sys.id, view: 'connections' }) }]
+    });
+  }
+
   /* ---------------------------------------------------------------- connections */
   var ENVIRONMENT_FIELDS = ['url', 'environment', 'region', 'resourceGroup', 'identity', 'database', 'logs', 'metrics', 'campaign', 'sales', 'langsmith', 'alerts'];
   var SOURCE_FIELDS = [
@@ -146,9 +162,11 @@
     </div>`;
     return h`<section class="p-operations-setup" data-setup-step="${ctx.params.setup}">
       <ol class="p-operations-setup__steps" aria-label="Connection setup">${['Environment', 'Sources', 'Check'].map(function (label, index) { return h`<li${index === step ? U.raw(' aria-current="step"') : ''}><span>${index + 1}</span>${label}</li>`; })}</ol>
+      <div class="p-operations-setup__card">
       <header data-tour="live-setup"><h2>${titles[step]}</h2><p>${ctx.sys.name} · Version ${liveV(ctx.sys)}</p></header>
       <p class="p-operations-setup__notice">Demo setup · No live environment is contacted. Use resource names and connection references only.</p>
       <form id="monitoring-setup-form" data-form="ops-setup">${body}<p class="p-operations-setup__error" data-setup-error role="alert"></p></form>
+      </div>
       <footer>${ui().button({ label: step ? 'Back' : 'Cancel', variant: 'secondary', icon: 'arrow-left', action: 'ops-setup-back' })}
       ${step < 2 ? ui().button({ label: 'Save and continue', variant: 'primary', iconRight: 'arrow-right', action: 'ops-setup-next' }) : h`${ui().button({ label: 'Run sample check', variant: 'secondary', icon: 'refresh', action: 'ops-setup-check' })}${ui().button({ label: 'Save setup', variant: 'primary', icon: 'check', action: 'ops-setup-finish' })}`}</footer>
     </section>`;
@@ -317,9 +335,15 @@
     var c = C(ctx), r = range(ctx), fl = c.filters || {}, p = ctx.params;
     var filters = { journey: p.journey, source: p.source, channel: p.channel };
     var st = M().funnel(ctx.sys, c, r, filters);
+    /* A system built outside the demo tour records no funnel stages, so there is nothing to
+       chart yet. Say that plainly instead of rendering an empty grid. */
+    if (!st.length) return h`<div class="p-operations-stack">${contextBar(ctx)}${changeBanner(ctx)}${noFunnel(ctx)}</div>`;
     var bd = c.breakdowns || {};
-    var jBars = (fl.journeys || []).map(function (j) { return { label: j.label, value: M().funnel(ctx.sys, c, r, { journey: j.value, source: p.source })[bd.journeyStage || 0].value }; });
-    var sBars = (fl.sources || []).map(function (s) { return { label: s.label, value: M().funnel(ctx.sys, c, r, { source: s.value, journey: p.journey })[bd.sourceStage || 0].value }; });
+    /* Breakdown counts are read at a configured stage index; clamp it so content that names a
+       stage this system does not have reports 0 rather than throwing. */
+    var stageValue = function (f, i) { var rows = M().funnel(ctx.sys, c, r, f); return (rows[i] || rows[rows.length - 1] || { value: 0 }).value; };
+    var jBars = (fl.journeys || []).map(function (j) { return { label: j.label, value: stageValue({ journey: j.value, source: p.source }, bd.journeyStage || 0) }; });
+    var sBars = (fl.sources || []).map(function (s) { return { label: s.label, value: stageValue({ source: s.value, journey: p.journey }, bd.sourceStage || 0) }; });
     var sel = function (name, label, list, all) {
       return ui().select({ name: name, label: label, value: p[name] || '', action: 'ops-filter', data: { filter: name }, options: [{ value: '', label: all }].concat(list.map(function (x) { return { value: x.value, label: x.label + (x.tier === 'future' ? ' (future)' : ''), disabled: x.tier === 'future' }; })) });
     };

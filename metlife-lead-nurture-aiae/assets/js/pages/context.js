@@ -416,7 +416,7 @@
     });
 
     // Action buttons inside the card footer & header
-    var actionButtons = h`<div class="u-pkg-actions">
+    var actionButtons = h`<div class="u-pkg-actions" data-tour="context-gate">
       ${!approved ? h`<button type="button" class="c-btn c-btn--secondary" data-action="ctx-pkg-request-changes">${ui.icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
       ${!approved ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="ctx-pkg-approve">${ui.icon('check', { size: 16 })}<span>Approve Context Package</span>${ui.icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.stageHref(sys, 'requirements')}"><span>Continue to Requirements</span>${ui.icon('arrow-right', { size: 14 })}</a>`}
     </div>`;

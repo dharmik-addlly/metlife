@@ -503,7 +503,7 @@
     var filter = caseFilter(ctx);
     var groups = manualScenarios(ctx);
     return h`<div class="p-uat-manual">
-      <section class="p-uat-manual-url">
+      <section class="p-uat-manual-url" data-tour="test-app">
         <div><span>User testing system</span><strong data-uat-url>${liveUrl}</strong></div>
         <a class="c-btn c-btn--primary" data-uat-open-system href="${liveUrl}" target="_blank" rel="noopener"><span>Open test system</span>${icon('external', { size: 16 })}</a>
       </section>

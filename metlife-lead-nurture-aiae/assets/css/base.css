@@ -30,16 +30,19 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     font-kerning: normal;
+    font-feature-settings: "cv05" 1, "ss01" 1, "tnum" 0;
+    font-variant-numeric: proportional-nums;
   }
   h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd, ol, ul { margin: 0; }
   ol, ul { padding: 0; }
   ul[role="list"], ol[role="list"], ul[class], ol[class] { list-style: none; }
   h1, h2, h3, h4, h5, h6 { font-family: var(--font-role-heading); font-weight: var(--fw-semibold); color: var(--text); text-wrap: balance; }
-  h1 { font-size: var(--fs-24); line-height: var(--lh-24); letter-spacing: -.01em; }
-  h2 { font-size: var(--fs-18); line-height: var(--lh-18); }
-  h3 { font-size: var(--fs-16); line-height: var(--lh-16); }
-  h4 { font-size: var(--fs-14); line-height: var(--lh-14); }
-  h5, h6 { font-size: var(--fs-13); line-height: var(--lh-13); }
+  /* Optical tracking: the larger the text the tighter it sets, so headings read solid at rest. */
+  h1 { font-size: var(--fs-24); line-height: var(--lh-24); letter-spacing: var(--track-tight); }
+  h2 { font-size: var(--fs-18); line-height: var(--lh-18); letter-spacing: var(--track-snug); }
+  h3 { font-size: var(--fs-16); line-height: var(--lh-16); letter-spacing: var(--track-snug); }
+  h4 { font-size: var(--fs-14); line-height: var(--lh-14); letter-spacing: var(--track-normal); }
+  h5, h6 { font-size: var(--fs-13); line-height: var(--lh-13); letter-spacing: var(--track-normal); }
   p { text-wrap: pretty; }
   p + p { margin-top: var(--sp-3); }
   strong, b { font-weight: var(--fw-semibold); }
@@ -73,7 +76,7 @@
     text-decoration-line: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 2px;
-    text-decoration-color: rgba(0,97,160,.35);
+    text-decoration-color: rgba(15,107,209,.4);
     transition: text-decoration-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
   }
   a:hover { color: var(--primary-hover); text-decoration-color: currentColor; }

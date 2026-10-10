@@ -5,7 +5,7 @@
   body[data-page="approvals"] .p-approvals-empty .c-empty__actions { justify-content: flex-start; }
   body[data-page="approvals"] .p-approvals-group__head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
   body[data-page="approvals"] .p-approvals-group__tile { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); background: var(--blue-50); color: var(--blue-800); font-size: var(--fs-12); font-weight: var(--fw-semibold); }
-  body[data-page="approvals"] .p-approvals-group__tile[data-market="IN"] { background: #FDEEE6; color: #8F3A12; }
+  body[data-page="approvals"] .p-approvals-group__tile[data-market="IN"] { background: #FDEEE6; color: var(--danger-700); }
   body[data-page="approvals"] .p-approvals-group__title { font-size: var(--fs-16); font-weight: var(--fw-semibold); }
   body[data-page="approvals"] .p-approvals-group__n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-full); background: var(--n-100); font-size: var(--fs-12); font-weight: var(--fw-semibold); display: inline-grid; place-items: center; }
   body[data-page="approvals"] .p-approvals-group__cur { margin-left: auto; font-size: var(--fs-12); color: var(--text-2); }

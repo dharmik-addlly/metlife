@@ -349,7 +349,7 @@
     }
     return h`<div class="p-testing-workspace">
       ${topBanner}
-      <section class="p-testing-progress" aria-live="polite"${j.status === 'running' ? raw(' aria-busy="true"') : ''}>
+      <section class="p-testing-progress" data-tour="scenario-progress" aria-live="polite"${j.status === 'running' ? raw(' aria-busy="true"') : ''}>
         <span class="p-testing-progress__ring" style="--progress:${pct}" aria-hidden="true"></span>
         <div class="p-testing-progress__copy">
           <h2>${j.status === 'running' ? 'Testing is in progress' : (last ? 'Testing complete' : 'Ready to test')}</h2>
@@ -917,7 +917,7 @@
     var totalCases = last.totalCases || (last.total * 4);
     var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
     var issue = s.issue;
-    return h`<article class="p-evidence-doc">
+    return h`<article class="p-evidence-doc" data-tour="evidence-toc">
       <header class="p-evidence-doc__head">
         <div><p>Evidence report</p><h2>${sys.name}</h2></div>
         ${ui().button({ label: 'Download', variant: 'secondary', icon: 'download', action: 'test-download' })}

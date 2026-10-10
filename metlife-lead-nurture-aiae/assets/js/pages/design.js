@@ -648,7 +648,7 @@
         ${protoApproved && !isApproved ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>Prototype V${curV} approved</strong><p>The prototype is locked. Design completes when the architecture is also approved.</p></div><a class="c-btn c-btn--secondary c-btn--sm" href="${href(ctx, 'architecture')}"><span>Open Architecture</span>${icon('arrow-right', { size: 13 })}</a></div>` : ''}
 
         <article class="p-context-package-doc p-design-doc p-design-proto-clean" aria-label="Prototype screens">
-          <header class="p-proto-showcase__head">
+          <header class="p-proto-showcase__head" data-tour="prototype-versions">
             <div class="p-proto-showcase__head-left">
               <div class="p-proto-showcase__title-row">
                 <h2 class="p-proto-showcase__title">Prototype V${curV} screens</h2>

@@ -182,7 +182,7 @@
     body[data-page="system"] .p-system-proto { grid-template-columns: 1fr; }
   }
 }
-.p-system-more { margin-top: 16px; border-top: 1px solid var(--c-border, #d9e2ec); }
+.p-system-more { margin-top: 16px; border-top: 1px solid var(--c-border, var(--n-200)); }
 .p-system-more > summary { display: flex; align-items: center; gap: 10px; min-height: 52px; cursor: pointer; font-weight: 700; list-style: none; }
 .p-system-more > summary::-webkit-details-marker { display: none; }
 .p-system-more > summary .u-subtle { margin-left: auto; font-weight: 400; }
@@ -213,7 +213,7 @@ body[data-page="system"] .p-system-home {
   display: flex;
   flex-direction: column;
   background: var(--bg-surface, #fff);
-  border: 1px solid var(--border, #e5e7eb);
+  border: 1px solid var(--border, var(--n-200));
   border-radius: var(--r-lg, 12px);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
   overflow: hidden;
@@ -224,8 +224,8 @@ body[data-page="system"] .p-system-home {
   align-items: flex-start;
   gap: 14px;
   padding: 20px 24px 16px;
-  border-bottom: 1px solid var(--border, #e5e7eb);
-  background: var(--n-25, #fafafa);
+  border-bottom: 1px solid var(--border, var(--n-200));
+  background: var(--n-25, var(--n-50));
 }
 
 .u-console-card__icon {
@@ -234,8 +234,8 @@ body[data-page="system"] .p-system-home {
   width: 32px;
   height: 32px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--ai-600, #6366f1) 12%, transparent);
-  color: var(--ai-700, #4f46e5);
+  background: color-mix(in srgb, var(--ai-600, var(--ai-500)) 12%, transparent);
+  color: var(--ai-700, var(--ai-600));
   flex-shrink: 0;
   margin-top: 1px;
 }
@@ -243,14 +243,14 @@ body[data-page="system"] .p-system-home {
 .u-console-card__title {
   font-size: 15px;
   font-weight: 650;
-  color: var(--text, #111827);
+  color: var(--text, var(--n-900));
   margin: 0;
   line-height: 20px;
 }
 
 .u-console-card__sub {
   font-size: 12.5px;
-  color: var(--text-2, #6b7280);
+  color: var(--text-2, var(--n-500));
   margin: 2px 0 0 0;
   line-height: 18px;
 }
@@ -268,7 +268,7 @@ body[data-page="system"] .p-system-home {
   gap: 16px;
   align-items: baseline;
   padding: 11px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border, #e5e7eb) 70%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border, var(--n-200)) 70%, transparent);
   font-size: 13px;
 }
 
@@ -277,13 +277,13 @@ body[data-page="system"] .p-system-home {
 }
 
 .u-spec-label {
-  color: var(--text-2, #6b7280);
+  color: var(--text-2, var(--n-500));
   font-weight: 500;
   font-size: 12.5px;
 }
 
 .u-spec-value {
-  color: var(--text, #111827);
+  color: var(--text, var(--n-900));
   font-weight: 550;
   line-height: 20px;
 }
@@ -293,14 +293,14 @@ body[data-page="system"] .p-system-home {
   font-size: 11.5px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: var(--n-100, #f3f4f6);
-  color: var(--ai-700, #4338ca);
+  background: var(--n-100, var(--n-100));
+  color: var(--ai-700, var(--blue-800));
   font-weight: 600;
 }
 
 .u-muted {
   font-weight: normal;
-  color: var(--text-2, #6b7280);
+  color: var(--text-2, var(--n-500));
 }
 
 /* Console card foot */
@@ -310,8 +310,8 @@ body[data-page="system"] .p-system-home {
   justify-content: space-between;
   gap: 12px;
   padding: 12px 24px;
-  background: var(--n-25, #fafafa);
-  border-top: 1px solid var(--border, #e5e7eb);
+  background: var(--n-25, var(--n-50));
+  border-top: 1px solid var(--border, var(--n-200));
   font-size: 12.5px;
 }
 
@@ -319,16 +319,16 @@ body[data-page="system"] .p-system-home {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--text-2, #6b7280);
+  color: var(--text-2, var(--n-500));
 }
 
 .u-console-foot-text svg {
-  color: var(--ai-600, #6366f1);
+  color: var(--ai-600, var(--ai-500));
   flex-shrink: 0;
 }
 
 .u-console-foot-text strong {
-  color: var(--text, #111827);
+  color: var(--text, var(--n-900));
 }
 
 /* Deliverables rows */
@@ -346,8 +346,8 @@ body[data-page="system"] .p-system-home {
   gap: 12px;
   padding: 9px 12px;
   border-radius: var(--r-md, 8px);
-  background: var(--n-25, #fafafa);
-  border: 1px solid var(--border, #e5e7eb);
+  background: var(--n-25, var(--n-50));
+  border: 1px solid var(--border, var(--n-200));
 }
 
 .u-deliv-info {
@@ -360,12 +360,12 @@ body[data-page="system"] .p-system-home {
 .u-deliv-name {
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--text, #111827);
+  color: var(--text, var(--n-900));
 }
 
 .u-deliv-meta {
   font-size: 11.5px;
-  color: var(--text-2, #6b7280);
+  color: var(--text-2, var(--n-500));
 }
 
 .u-deliv-status {
@@ -378,20 +378,20 @@ body[data-page="system"] .p-system-home {
 .u-link-action {
   font-size: 12px;
   font-weight: 600;
-  color: var(--primary, #2563eb);
+  color: var(--primary, var(--blue-600));
   text-decoration: none;
   padding: 2px 8px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--primary, #2563eb) 8%, transparent);
+  background: color-mix(in srgb, var(--primary, var(--blue-600)) 8%, transparent);
 }
 .u-link-action:hover {
-  background: color-mix(in srgb, var(--primary, #2563eb) 16%, transparent);
+  background: color-mix(in srgb, var(--primary, var(--blue-600)) 16%, transparent);
   text-decoration: none;
 }
 
 .u-console-divider {
   height: 1px;
-  background: var(--border, #e5e7eb);
+  background: var(--border, var(--n-200));
   margin: 4px 24px;
 }
 
@@ -408,7 +408,7 @@ body[data-page="system"] .p-system-home {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border, #e5e7eb) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border, var(--n-200)) 60%, transparent);
   font-size: 12.5px;
 }
 
@@ -417,12 +417,12 @@ body[data-page="system"] .p-system-home {
 }
 
 .u-gov-label {
-  color: var(--text-2, #6b7280);
+  color: var(--text-2, var(--n-500));
   font-weight: 500;
 }
 
 .u-gov-val {
-  color: var(--text, #111827);
+  color: var(--text, var(--n-900));
   font-weight: 600;
 }
 
@@ -433,10 +433,10 @@ body[data-page="system"] .p-system-home {
   white-space: nowrap;
   font-family: var(--font-mono, monospace);
   font-size: 11px;
-  background: var(--n-100, #f3f4f6);
+  background: var(--n-100, var(--n-100));
   padding: 2px 6px;
   border-radius: 4px;
-  color: var(--text, #111827);
+  color: var(--text, var(--n-900));
 }
 
 @media (max-width: 900px) {

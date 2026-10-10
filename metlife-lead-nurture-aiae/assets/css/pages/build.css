@@ -258,7 +258,7 @@
   body[data-page="build"] .p-build-td-name { font-size: var(--fs-14); }
   body[data-page="build"] .p-build-th-status,
   body[data-page="build"] .p-build-td-status { width: 150px; text-align: right; white-space: nowrap; }
-  body[data-page="build"] .p-build-task-row[data-status="running"] td { background: var(--ai-50, #eff6ff); font-weight: var(--fw-semibold); }
+  body[data-page="build"] .p-build-task-row[data-status="running"] td { background: var(--ai-50, var(--blue-50)); font-weight: var(--fw-semibold); }
   body[data-page="build"] .p-build-task-row[data-status="running"] td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
   body[data-page="build"] .p-build-task-row[data-status="waiting"] td { opacity: 0.85; }
 

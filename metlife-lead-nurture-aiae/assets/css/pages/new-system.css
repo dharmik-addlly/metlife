@@ -242,7 +242,8 @@ body[data-page="new-system"] .s-content:has(.p-new-system--repository) { max-wid
 /* Inputs: details, divider, then documents */
 body[data-page="new-system"] .p-new-system-formcard .p-new-system-basics { gap: 20px; padding-bottom: 28px; border-bottom: 1px solid var(--border); }
 body[data-page="new-system"] .p-new-system-formcard .p-new-system-row2 { gap: 24px; }
-body[data-page="new-system"] .p-new-system-formcard .p-new-system-docsection { background: var(--bg-surface, #fff); }
+/* Nested rows get a tinted surface so they read as a layer below the form card, not as a card inside a card. */
+body[data-page="new-system"] .p-new-system-formcard .p-new-system-docsection { background: var(--n-25); }
 body[data-page="new-system"] .p-new-system-formcard .p-new-system-filehint { margin-top: 0; }
 
 /* Approvers: always-open advanced roles */
@@ -251,7 +252,7 @@ body[data-page="new-system"] .p-new-system--people .p-new-system-card__head { al
 body[data-page="new-system"] .p-new-system-advanced { display: flex; flex-direction: column; gap: 20px; padding-top: 24px; border-top: 1px solid var(--border); }
 body[data-page="new-system"] .p-new-system-advanced__head { display: flex; align-items: center; gap: 8px; }
 body[data-page="new-system"] .p-new-system-advanced__head h3 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 0; }
-body[data-page="new-system"] .p-new-system-advanced .u-subtle { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--n-100, #eef1f6); text-align: center; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--text-2, #5d6877); }
+body[data-page="new-system"] .p-new-system-advanced .u-subtle { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--n-100, var(--n-100)); text-align: center; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--text-2, var(--n-600)); }
 body[data-page="new-system"] .p-new-system--people .p-new-system-note { padding: 20px 0 0; border-top: 1px solid var(--border); }
 
 /* Repository: form card + separate white side cards */
