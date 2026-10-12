@@ -1,66 +1,739 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIAE Optimized Database Schema</title>
-<style>
-:root{--ink:#172a33;--muted:#62737c;--line:#d7e1e5;--soft:#f4f7f8;--blue:#007abc}*{box-sizing:border-box}body{margin:0;color:var(--ink);font:13px/1.45 Arial,sans-serif}button,input{font:inherit;color:inherit}header{padding:22px 28px;border-bottom:1px solid var(--line)}.top{max-width:1440px;margin:auto;display:flex;justify-content:space-between;gap:20px}.eyebrow{font-size:11px;font-weight:700;color:var(--blue);text-transform:uppercase}h1{font-size:24px;margin:3px 0}header p{margin:0;color:var(--muted)}.count{text-align:right}.count strong{display:block;font-size:24px}.summary{max-width:1440px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}.summary div{padding:11px;border-right:1px solid var(--line)}.summary b,.summary span{display:block}.summary span{font-size:11px;color:var(--muted)}.tools{position:sticky;top:0;z-index:3;background:#fff;border-bottom:1px solid var(--line);padding:10px 28px}.tools-inner{max-width:1440px;margin:auto;display:flex;gap:10px}.search{flex:1;border:1px solid #aab9c0;padding:7px}.search input{border:0;outline:0;width:100%}.domain-links{display:flex;gap:4px;overflow:auto}.domain-link{border:1px solid var(--line);background:#fff;padding:6px 8px;white-space:nowrap}.domain-link[aria-pressed=true]{background:var(--ink);color:#fff}main{max-width:1440px;margin:auto;padding:18px 28px 40px}.notice{background:var(--soft);border-left:3px solid var(--blue);padding:10px;margin-bottom:18px}.domain-section{margin-bottom:22px}.domain-heading{display:flex;gap:10px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:5px}.domain-heading h2{font-size:16px;margin:0}.domain-heading span{font-size:11px;color:var(--muted)}.table-list{display:grid;grid-template-columns:1fr 1fr;border-left:1px solid var(--line)}.table-row{min-height:60px;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:#fff;padding:9px 12px;text-align:left;display:grid;grid-template-columns:145px 1fr 150px;gap:10px;align-items:center}.table-row:hover{background:#f7fafb}.table-name{font:700 12px monospace;color:var(--blue);overflow-wrap:anywhere}.table-purpose{font-size:12px}.table-meta{font-size:10px;color:var(--muted);text-transform:uppercase}.targets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.target{border:1px solid var(--line);padding:8px}.target strong,.target span{display:block}.target span{font-size:11px;color:var(--muted)}dialog{width:min(1050px,calc(100vw - 24px));max-height:90vh;border:0;padding:0;box-shadow:0 18px 55px #14252d40}dialog::backdrop{background:#13232b99}.modal-head{position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid var(--line);padding:12px 15px;display:flex;justify-content:space-between}.modal-head h2{margin:0;font:700 18px monospace}.modal-close{width:32px;height:32px;border:1px solid var(--line);background:#fff;font-size:20px}.modal-body{padding:15px}.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.fact{background:var(--soft);padding:8px}.fact b,.fact span{display:block}.fact span{font-size:11px;color:var(--muted)}.field-table{width:100%;border-collapse:collapse;table-layout:fixed}.field-table th,.field-table td{border:1px solid var(--line);padding:7px;text-align:left;vertical-align:top;overflow-wrap:anywhere}.field-table th{background:var(--soft);font-size:10px;text-transform:uppercase}.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.detail-block{border:1px solid var(--line);padding:9px}.detail-block h4,.detail-block p,.detail-block ul{margin:0 0 5px}.modal-section{margin-top:17px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#17242b;color:#eef5f7;padding:11px;font-size:11px}.empty{text-align:center;padding:30px;color:var(--muted)}
-@media (max-width:900px){.table-list{grid-template-columns:1fr}.summary{grid-template-columns:1fr 1fr}.targets{grid-template-columns:1fr 1fr}}@media (max-width: 640px){header,.tools,main{padding-inline:13px}.count{display:none}.tools-inner{display:block}.domain-links{margin-top:8px}.table-row{grid-template-columns:1fr}.facts,.detail-grid,.targets{grid-template-columns:1fr}.field-table thead{position:absolute;width:1px;height:1px;overflow:hidden}.field-table,.field-table tbody,.field-table tr,.field-table td{display:block;width:100%}.field-table tr{border:1px solid var(--line);margin-bottom:7px}.field-table td{border:0}.field-table td:before{content:attr(data-label);display:block;font-size:9px;color:var(--muted);text-transform:uppercase}}@media print{.tools,.modal-close{display:none!important}.domain-section{display:block!important}main{max-width:none}}
-</style></head><body>
-<header><div class="top"><div><div class="eyebrow">MetLife AIAE / Developer data contract</div><h1>Optimized Database Schema</h1><p>Normalized business data with native LangGraph persistence. Select a table for every field, validation rule, relationship, index, and DDL.</p></div><div class="count"><strong>34</strong><span>tables / 10 domains</span></div></div></header>
-<section class="summary"><div><b>30 AIAE tables</b><span>Business-owned</span></div><div><b>4 checkpoint tables</b><span>Required framework-managed</span></div><div><b>SSE + REST</b><span>Redis-backed transient progress; no notification table</span></div><div><b>Normalized region</b><span>Derived through projects</span></div></section>
-<div class="tools"><div class="tools-inner"><label class="search"><input id="schema-search" type="search" placeholder="Search tables, fields, or purpose" aria-label="Search schema"></label><nav id="domain-links" class="domain-links"></nav></div></div>
-<main><div class="notice"><b>Runtime:</b> REST handles user commands. Redis-backed Server-Sent Events (SSE) stream agent progress and status to the browser without persistent notifications. Run <code>PostgresSaver.setup()</code> for the four framework-managed checkpoint tables.</div><div id="schema-domains"></div><div id="schema-empty" class="empty" hidden>No matching tables.</div><h2>Initial engineering targets</h2><p>Design targets, not an externally committed service level.</p><div id="latency-targets" class="targets"></div></main>
-<dialog id="table-modal"><div class="modal-head"><h2 id="modal-title"></h2><button class="modal-close" aria-label="Close table details">&times;</button></div><div id="modal-body" class="modal-body"></div></dialog>
-<script>
-const F = (name,type,nullable,purpose,validation,key='',references='',defaultValue='')=>({name,type,nullable,purpose,validation,key,references,default:defaultValue});
-const B=()=>[F('id','uuid',false,'Stable opaque identifier.','Generated by PostgreSQL pgcrypto.','PK','','gen_random_uuid()')];
-const R=()=>[...B(),F('region_id','uuid',false,'Regional policy boundary.','References the deployment region.','FK','regions.id')];
-const P=()=>[...B(),F('project_id','uuid',false,'Owning project.','Region and authorization derive through projects.','FK','projects.id')];
-const TS=()=>[F('created_at','timestamptz',false,'Creation time.','Database UTC.','','','now()'),F('updated_at','timestamptz',false,'Last controlled update.','Database UTC.','','','now()')];
-const T=(name,domain,purpose,scope,mutability,fields,o={})=>({name,domain,purpose,scope,mutability,owner:o.owner||'AIAE',fields,constraints:o.constraints||['Foreign keys use restrictive deletion by default.'],indexes:o.indexes||[scope==='project'?`idx_${name}_project (project_id)`:scope==='regional'?`idx_${name}_region (region_id)`:`idx_${name}_lookup (${fields[0].name})`],rls:o.rls||(scope==='project'?'Active project membership required; region derives through projects.region_id.':scope==='regional'?'Verified region must match region_id.':'Owning platform service only.'),retention:o.retention||'Regional retention and evidence policy applies.',partition:o.partition||'',partitionKey:o.partitionKey||''});
-const N=(name,domain,purpose,fields,o={})=>T(name,domain,purpose,'framework','Framework-managed',fields,{...o,owner:o.owner||'LangGraph PostgresSaver',rls:'Private runtime access in the isolated regional database.',retention:o.retention||'Delete complete threads according to regional policy.'});
-const schemaModel={domains:[
-{id:'access',name:'Access',note:'Identity, authentication, sessions, membership'},{id:'projects',name:'Projects',note:'Project identity and immutable scope'},{id:'collaboration',name:'Conversation & Runs',note:'Conversation and visible execution state'},{id:'artifacts',name:'Artifacts',note:'Blob metadata, lineage, and holds'},{id:'definition',name:'Definition',note:'Requirements, mappings, work, and agents'},{id:'governance',name:'Governance',note:'Policies and approvals'},{id:'delivery',name:'Delivery',note:'Repository through deployment'},{id:'monitoring',name:'Monitoring',note:'Telemetry, metrics, and issues'},{id:'operations',name:'Operations',note:'Immutable audit'},{id:'langgraph',name:'LangGraph Checkpoint',note:'Required PostgresSaver tables'}],tables:[
-T('regions','access','Deployment regions and residency policy.','platform','Controlled',[...B(),F('code','text',false,'Regional code.','Unique lowercase code.','UQ'),F('timezone','text',false,'Display timezone.','Valid IANA timezone.'),F('residency_code','text',false,'Residency classification.','Approved code.'),F('status','text',false,'Availability.','active, restricted, retired.'),...TS()]),
-T('users','access','AIAE identity independent of sign-in method.','regional','Controlled',[...R(),F('display_name','text',false,'Operator name.','Non-empty.'),F('email_normalized','text',false,'Enterprise address.','Lowercase, unique per region.','UQ'),F('status','text',false,'Account lifecycle.','invited, active, suspended, disabled.'),...TS()]),
-T('user_auth','access','Local development/break-glass and Microsoft Entra ID identities.','platform','Controlled',[...B(),F('user_id','uuid',false,'Owning user.','Active user.','FK','users.id'),F('auth_type','text',false,'Authentication method.','local or microsoft_sso.'),F('username','text',true,'Local login name.','Only development or break-glass.'),F('password_hash','text',true,'Argon2id credential hash.','Never plaintext; local only.'),F('tenant_id','uuid',true,'Entra tenant.','Required for SSO.'),F('subject_id','text',true,'Provider immutable subject ID.','Required for SSO.'),F('last_login_at','timestamptz',true,'Last verified login.','Success only.'),F('expires_at','timestamptz',true,'Break-glass expiry.','Required for break-glass.'),...TS()],{constraints:['CHECK local fields XOR Microsoft Entra ID fields.','Username/password login is development or approved break-glass only.'],indexes:['user_auth_user_idx (user_id)','user_auth_sso_uq (tenant_id, subject_id)','user_auth_username_uq (username)']}),
-T('sessions','access','Revocable authenticated sessions.','platform','Controlled',[...B(),F('user_id','uuid',false,'Authenticated user.','Must be active.','FK','users.id'),F('token_hash','text',false,'One-way session token hash.','Unique digest.','UQ'),F('auth_method','text',false,'Verified route.','local or microsoft_sso.'),F('expires_at','timestamptz',false,'Hard expiry.','Future and bounded.'),F('revoked_at','timestamptz',true,'Revocation time.','Null until revoked.'),...TS()],{indexes:['sessions_user_idx (user_id)','sessions_token_uq (token_hash)']}),
-T('project_members','access','Project roles used by authorization.','project','Controlled',[...P(),F('user_id','uuid',false,'Member.','Same regional boundary.','FK','users.id'),F('role','text',false,'Project role.','Approved role.'),F('active','boolean',false,'Access state.','False revokes immediately.','','','true'),F('expires_at','timestamptz',true,'Optional expiry.','Future when active.'),...TS()],{indexes:['project_members_active_idx (project_id, user_id) WHERE active = true']}),
-T('projects','projects','Stable project and regional lifecycle boundary.','regional','Controlled',[...R(),F('name','text',false,'Project name.','Non-empty.'),F('purpose','text',false,'Approved purpose.','Required.'),F('owner_user_id','uuid',false,'Accountable owner.','Active regional user.','FK','users.id'),F('status','text',false,'Lifecycle.','active, paused, archived, delete_pending.'),F('retention_class','text',false,'Retention policy.','Approved regional class.'),...TS()]),
-T('project_versions','projects','Immutable project scope snapshots.','project','Immutable',[...P(),F('version_no','integer',false,'Monotonic version.','Unique per project.'),F('source_version_id','uuid',true,'Previous version.','Same project.','FK','project_versions.id'),F('status','text',false,'Lifecycle.','draft, review, approved, superseded.'),F('change_reason','text',false,'Revision reason.','Required.'),F('created_by','uuid',false,'Author.','Active member.','FK','users.id'),F('created_at','timestamptz',false,'Creation time.','Database UTC.','','','now()')],{indexes:['project_versions_project_idx (project_id, version_no DESC)']}),
-T('conversations','collaboration','Project conversation threads.','project','Controlled',[...P(),F('title','text',false,'Thread title.','Non-empty.'),F('kind','text',false,'Purpose.','Approved type.'),F('status','text',false,'State.','open, resolved, archived.'),F('created_by','uuid',false,'Creator.','Active member.','FK','users.id'),F('last_message_at','timestamptz',true,'Recent activity.','Derived from messages.'),...TS()],{indexes:['conversations_project_idx (project_id, last_message_at DESC)']}),
-T('messages','collaboration','Immutable human, agent, and system messages.','project','Append-only',[...P(),F('conversation_id','uuid',false,'Owning thread.','Same project.','FK','conversations.id'),F('sender_type','text',false,'Sender type.','human, agent, system.'),F('user_id','uuid',true,'Human sender.','Required for human.','FK','users.id'),F('agent_id','uuid',true,'Agent sender.','Required for agent.','FK','agents.id'),F('body','text',false,'Message content.','Non-empty and screened.'),F('project_version_id','uuid',true,'Scope version.','Same project.','FK','project_versions.id'),F('created_at','timestamptz',false,'Message time.','Database UTC.','','','now()')],{indexes:['messages_project_idx (project_id)','messages_cursor_idx (conversation_id, created_at DESC, id DESC)']}),
-T('workflow_runs','collaboration','Business-facing AIAE execution linked to native LangGraph checkpoints.','project','Controlled',[...P(),F('conversation_id','uuid',true,'Conversation context.','Same project.','FK','conversations.id'),F('project_version_id','uuid',false,'Executed scope.','Same project.','FK','project_versions.id'),F('thread_id','text',false,'LangGraph thread ID.','Unique; required for persistence.','UQ'),F('graph_name','text',false,'Graph definition.','Registered graph.'),F('graph_version','text',false,'Graph revision.','Immutable deployment version.'),F('current_node','text',true,'AIAE-visible step.','Exists in graph version.'),F('status','text',false,'Run state.','queued, running, interrupted, retry, complete, failed, cancelled.'),F('interrupt_type','text',true,'Human-input reason.','Required when interrupted.'),F('approval_id','uuid',true,'Approval gate.','Same project.','FK','approvals.id'),F('attempt_count','integer',false,'Attempts.','Policy bounded.','','','0'),F('available_at','timestamptz',false,'Worker claim time.','Database UTC.','','','now()'),F('error_code','text',true,'Stable failure code.','No sensitive trace.'),F('input_artifact_id','uuid',true,'Large input.','Same project.','FK','artifacts.id'),F('output_artifact_id','uuid',true,'Produced output.','Same project.','FK','artifacts.id'),...TS()],{indexes:['workflow_runs_project_idx (project_id, created_at DESC)',"workflow_runs_claim_idx (project_id, status, available_at) WHERE status IN ('queued', 'retry')"]}),
-T('artifacts','artifacts','Immutable version of uploaded or generated Blob content.','project','Immutable',[...P(),F('artifact_key','uuid',false,'Stable logical identity.','Shared by versions.'),F('version_no','integer',false,'Version number.','Unique with artifact_key.'),F('artifact_type','text',false,'file, context, design, runbook, handover, evidence.','Approved discriminator.'),F('title','text',false,'Display title.','Never in Blob key.'),F('classification','text',false,'Information class.','Approved code.'),F('status','text',false,'Lifecycle.','pending, available, blocked, superseded, deleted.'),F('blob_account','text',false,'Regional account.','Deployment account.'),F('blob_container','text',false,'Container.','Approved container.'),F('blob_key','text',false,'Opaque object key.','Identifiers only.'),F('blob_version_id','text',true,'Provider version.','Set after promotion.'),F('checksum_sha256','text',false,'Integrity digest.','64 lowercase hex.'),F('byte_size','bigint',false,'Object size.','Non-negative.'),F('content_type','text',false,'Detected media type.','Allowlisted.'),F('scan_status','text',false,'Malware/type scan.','pending, passed, failed.'),F('extraction_status','text',false,'Extraction state.','pending, running, complete, failed, skipped.'),F('details','jsonb',false,'Type-specific summary, policy, support, and handover fields.','Validated by artifact_type.','','','\'{}\'::jsonb'),F('source_artifact_id','uuid',true,'Immediate source version.','Same project.','FK','artifacts.id'),F('created_by','uuid',false,'Uploader/generator.','Authorized user.','FK','users.id'),F('retain_until','timestamptz',true,'Minimum retention.','Cannot shorten policy.'),F('created_at','timestamptz',false,'Creation time.','Database UTC.','','','now()')],{indexes:['artifacts_project_idx (project_id, artifact_key, version_no DESC)','artifacts_blob_uq (blob_account, blob_container, blob_key, blob_version_id)']}),
-T('artifact_links','artifacts','Artifact lineage to governed records and sources.','project','Append-only',[...P(),F('artifact_id','uuid',false,'Exact artifact version.','Same project.','FK','artifacts.id'),F('subject_kind','text',false,'Linked record type.','Allowlisted.'),F('subject_id','uuid',false,'Linked record ID.','Resolvable.'),F('purpose','text',false,'Link reason.','Approved purpose.'),F('source_message_id','uuid',true,'Source message.','Same project.','FK','messages.id'),F('requirement_id','uuid',true,'Related requirement.','Same project.','FK','requirements.id'),F('display_order','integer',false,'UI order.','Non-negative.','','','0'),F('created_at','timestamptz',false,'Link time.','Database UTC.','','','now()')]),
-T('holds','artifacts','Legal and regulatory deletion holds.','project','Append-only',[...P(),F('artifact_id','uuid',true,'Held artifact.','Required for artifact hold.','FK','artifacts.id'),F('audit_partition','text',true,'Held audit partition.','Validated name.'),F('hold_type','text',false,'Reason type.','Approved type.'),F('reason','text',false,'Rationale.','Required.'),F('starts_at','timestamptz',false,'Hold start.','Database UTC.'),F('ends_at','timestamptz',true,'Approved end.','After start.'),F('released_by','uuid',true,'Releaser.','Required on release.','FK','users.id'),...TS()]),
-T('requirements','definition','Versioned requirements without a duplicate header table.','project','Immutable',[...P(),F('requirement_key','uuid',false,'Stable logical identity.','Shared by versions.'),F('code','text',false,'Requirement code.','Stable.'),F('version_no','integer',false,'Version.','Unique with key.'),F('project_version_id','uuid',false,'Scope snapshot.','Same project.','FK','project_versions.id'),F('category','text',false,'Grouping.','Approved category.'),F('status','text',false,'State.','draft, review, approved, superseded, retired.'),F('statement','text',false,'Exact requirement.','Non-empty.'),F('rationale','text',false,'Reason.','Non-empty.'),F('acceptance_rule','text',false,'Completion rule.','Testable.'),F('previous_requirement_id','uuid',true,'Previous version.','Same key.','FK','requirements.id'),F('owner_user_id','uuid',false,'Owner.','Active member.','FK','users.id'),F('created_at','timestamptz',false,'Creation.','Database UTC.','','','now()')],{indexes:['requirements_project_idx (project_id, requirement_key, version_no DESC)']}),
-T('data_mappings','definition','Versioned source mapping with validated field rules.','project','Controlled',[...P(),F('project_version_id','uuid',false,'Scope version.','Same project.','FK','project_versions.id'),F('version_no','integer',false,'Revision.','Positive.'),F('source_label','text',false,'Source system.','No credential.'),F('target_contract','text',false,'Target contract.','Approved.'),F('status','text',false,'Lifecycle.','draft, review, approved, superseded.'),F('field_rules','jsonb',false,'Source, target, transformation, validation, required, classification, purpose.','Validated bounded array.'),F('owner_user_id','uuid',false,'Owner.','Active member.','FK','users.id'),...TS()]),
-T('work_items','definition','Hierarchical plans, tasks, and dependencies.','project','Controlled',[...P(),F('parent_id','uuid',true,'Parent plan/task.','Same project.','FK','work_items.id'),F('item_type','text',false,'plan or task.','Approved discriminator.'),F('title','text',false,'Title.','Non-empty.'),F('description','text',false,'Scope.','Required.'),F('status','text',false,'Lifecycle.','draft, ready, running, blocked, review, complete, failed.'),F('sequence_no','integer',false,'Sibling order.','Non-negative.'),F('owner_type','text',false,'human, agent, system.','Approved.'),F('owner_user_id','uuid',true,'Human owner.','Required for human.','FK','users.id'),F('agent_id','uuid',true,'Agent version.','Required for agent.','FK','agents.id'),F('dependencies','jsonb',false,'Predecessor IDs and types.','Validated same-project IDs.','','','\'[]\'::jsonb'),F('input_contract','jsonb',false,'Input schema.','Validated.'),F('output_contract','jsonb',false,'Output schema.','Validated.'),F('evidence_artifact_id','uuid',true,'Completion evidence.','Same project.','FK','artifacts.id'),F('approval_id','uuid',true,'Plan approval.','Same project.','FK','approvals.id'),...TS()]),
-T('agents','definition','Versioned agent configuration without duplicate identity rows.','project','Immutable',[...P(),F('agent_key','uuid',false,'Stable logical agent.','Shared by versions.'),F('version_no','integer',false,'Version.','Unique with key.'),F('name','text',false,'Agent name.','Stable.'),F('purpose','text',false,'Approved purpose.','Bounded.'),F('status','text',false,'State.','draft, approved, active, superseded, retired.'),F('model_ref','text',false,'Model deployment.','Regional allowlist.'),F('prompt_checksum','text',false,'Prompt digest.','SHA-256.'),F('workflow_version','text',false,'Orchestration version.','Immutable.'),F('tool_allowlist','jsonb',false,'Allowed tools/scopes.','Validated.'),F('input_contract','jsonb',false,'Input schema.','Validated.'),F('output_contract','jsonb',false,'Output schema.','Validated.'),F('time_limit_ms','integer',false,'Time ceiling.','Positive.'),F('cost_limit','numeric(12,4)',false,'Cost ceiling.','Non-negative.'),F('approval_id','uuid',true,'Activation approval.','Required before active.','FK','approvals.id'),F('owner_user_id','uuid',false,'Human owner.','Active member.','FK','users.id'),F('created_at','timestamptz',false,'Creation.','Database UTC.','','','now()')],{indexes:['agents_project_idx (project_id, agent_key, version_no DESC)']}),
-T('policies','governance','Immutable regional or project policy versions.','regional','Immutable',[...R(),F('project_id','uuid',true,'Optional project scope.','Null for regional policy.','FK','projects.id'),F('name','text',false,'Policy identity.','Unique with version.'),F('version_no','integer',false,'Version.','Positive.'),F('scope_kind','text',false,'regional or project.','Matches project_id.'),F('rules','jsonb',false,'Machine-readable G01-G19 rules.','Validated.'),F('effective_at','timestamptz',false,'Activation time.','Database UTC.'),F('owner_user_id','uuid',false,'Owner.','Authorized.','FK','users.id'),F('parent_policy_id','uuid',true,'Regional parent.','Cannot be weakened.','FK','policies.id'),F('created_at','timestamptz',false,'Creation.','Database UTC.','','','now()')],{rls:'Platform administrator manages regional policy; active project membership grants applicable project policy access.'}),
-T('approvals','governance','Approval request and authenticated human decision in one append-only row.','project','Append-only',[...P(),F('approval_type','text',false,'Gate type.','Approved catalogue.'),F('subject_kind','text',false,'Record type.','Allowlisted.'),F('subject_id','uuid',false,'Exact subject.','Same project.'),F('subject_version','text',false,'Reviewed version.','Immutable.'),F('required_role','text',false,'Decision role.','Approved role.'),F('status','text',false,'State.','pending, approved, rejected, revised, deferred, expired.'),F('policy_id','uuid',false,'Governing policy.','Historically valid.','FK','policies.id'),F('requested_by','uuid',false,'Requester.','Active member.','FK','users.id'),F('requested_at','timestamptz',false,'Request time.','Database UTC.','','','now()'),F('due_at','timestamptz',true,'Due time.','After request.'),F('reviewer_user_id','uuid',true,'Reviewer.','Required after decision.','FK','users.id'),F('reviewer_role','text',true,'Role used.','Satisfies required role.'),F('decision','text',true,'Human outcome.','Matches status.'),F('reason','text',true,'Rationale.','Required after decision.'),F('evidence_artifact_id','uuid',true,'Evidence.','Same project.','FK','artifacts.id'),F('decided_at','timestamptz',true,'Decision time.','Required after decision.')],{indexes:["approvals_pending_idx (project_id, required_role, due_at) WHERE status = 'pending'",'approvals_subject_idx (project_id, subject_kind, subject_id, subject_version)']}),
-T('repositories','delivery','Repository connection metadata without credentials.','project','Controlled',[...P(),F('provider','text',false,'Provider.','Approved.'),F('repository_ref','text',false,'Opaque repository ID.','Resolvable.'),F('default_branch','text',false,'Base branch.','Valid.'),F('connection_ref','text',false,'Secret-backed connector reference.','No credential.'),F('status','text',false,'Health.','pending, active, failed, expired.'),...TS()]),
-T('changes','delivery','Managed source or configuration change.','project','Controlled',[...P(),F('project_version_id','uuid',false,'Implemented scope.','Same project.','FK','project_versions.id'),F('repository_id','uuid',false,'Repository.','Active.','FK','repositories.id'),F('branch_ref','text',false,'Managed branch.','Valid.'),F('commit_sha','text',true,'Result commit.','Valid when complete.'),F('scope','text',false,'Bounded scope.','Approved work.'),F('status','text',false,'Lifecycle.','proposed, active, review, merged, rejected.'),F('base_release_id','uuid',true,'Release changed from.','Same project.','FK','releases.id'),...TS()]),
-T('pipeline_runs','delivery','Hierarchical build, test suite, and scenario result rows.','project','Append-only',[...P(),F('parent_run_id','uuid',true,'Parent build/suite.','Same project.','FK','pipeline_runs.id'),F('run_type','text',false,'build, test_suite, test_result.','Controls required fields.'),F('change_id','uuid',true,'Built change.','Required for build.','FK','changes.id'),F('requirement_id','uuid',true,'Tested requirement.','Allowed for result.','FK','requirements.id'),F('pipeline_ref','text',true,'Provider run ID.','Required for build/suite.'),F('image_digest','text',true,'Exact image.','OCI digest.'),F('environment','text',true,'Environment.','Approved regional target.'),F('scenario','text',true,'Scenario.','Required for result.'),F('expected','text',true,'Expected outcome.','Required for result.'),F('actual','text',true,'Actual outcome.','Required when complete.'),F('status','text',false,'Result.','queued, running, passed, failed, skipped, blocked, cancelled.'),F('result_summary','jsonb',false,'Counts, scans, manifests, diagnostics.','Validated by run_type.','','','\'{}\'::jsonb'),F('duration_ms','integer',true,'Duration.','Non-negative.'),F('evidence_artifact_id','uuid',true,'Logs/reports.','Same project.','FK','artifacts.id'),F('started_at','timestamptz',true,'Start.','Database UTC.'),F('ended_at','timestamptz',true,'End.','After start.')]),
-T('uat_reviews','delivery','Hierarchical UAT sessions and feedback.','project','Controlled',[...P(),F('parent_review_id','uuid',true,'Parent UAT session.','Same project.','FK','uat_reviews.id'),F('record_type','text',false,'session or feedback.','Controls required fields.'),F('pipeline_run_id','uuid',false,'Candidate build.','Passed build.','FK','pipeline_runs.id'),F('project_version_id','uuid',false,'Validated scope.','Same project.','FK','project_versions.id'),F('business_owner_id','uuid',false,'Owner.','Active approver.','FK','users.id'),F('severity','text',true,'Feedback impact.','Required for feedback.'),F('description','text',false,'Scope or feedback.','Non-empty.'),F('resolution','text',true,'Resolution.','Required before resolved.'),F('status','text',false,'Lifecycle.','ready, active, open, resolved, accepted, rejected, expired.'),F('evidence_artifact_id','uuid',true,'Evidence.','Same project.','FK','artifacts.id'),...TS()]),
-T('releases','delivery','Approved release identity and rollback lineage.','project','Append-only',[...P(),F('project_version_id','uuid',false,'Released scope.','Approved.','FK','project_versions.id'),F('image_digest','text',false,'Deployable image.','Matches passed evidence.'),F('approval_id','uuid',false,'Release approval.','Exact subject.','FK','approvals.id'),F('status','text',false,'Lifecycle.','approved, scheduled, live, rolled_back, retired.'),F('window_start','timestamptz',true,'Window start.','UTC.'),F('window_end','timestamptz',true,'Window end.','After start.'),F('rollback_release_id','uuid',true,'Rollback target.','Prior release.','FK','releases.id'),F('monitor_config_id','uuid',true,'Monitoring contract.','Approved before live.','FK','monitor_configs.id'),F('created_at','timestamptz',false,'Creation.','Database UTC.','','','now()')]),
-T('deployments','delivery','Deployment attempts and rollback outcomes.','project','Append-only',[...P(),F('release_id','uuid',false,'Release.','Same project.','FK','releases.id'),F('environment','text',false,'Environment.','Approved.'),F('regional_target','text',false,'Target.','Regional.'),F('status','text',false,'Attempt state.','queued, running, succeeded, failed, rolled_back.'),F('failure_reason','text',true,'Failure summary.','Required on failure.'),F('rollback_result','text',true,'Rollback outcome.','Required when attempted.'),F('evidence_artifact_id','uuid',true,'Evidence.','Same project.','FK','artifacts.id'),F('started_at','timestamptz',true,'Start.','Database UTC.'),F('ended_at','timestamptz',true,'End.','After start.')]),
-T('monitor_configs','monitoring','Versioned connection, contract, signals, and field allowlist.','project','Immutable',[...P(),F('config_key','uuid',false,'Stable config identity.','Shared by versions.'),F('version_no','integer',false,'Version.','Unique with key.'),F('release_id','uuid',false,'Observed release.','Same project.','FK','releases.id'),F('connection_ref','text',false,'Secret-backed connector.','No credential.'),F('source_type','text',false,'Source type.','telemetry, API, metrics, batch.'),F('endpoint_ref','text',false,'Opaque endpoint.','Approved regional endpoint.'),F('read_scope','text',false,'Permission.','Read-only and purpose-bound.'),F('mode','text',false,'Collection mode.','batch, scheduled, event.'),F('baseline_window','interval',false,'Baseline.','Positive.'),F('comparison_window','interval',false,'Current window.','Positive.'),F('timezone','text',false,'Window timezone.','IANA.'),F('retention_rule','text',false,'Retention.','Regional policy.'),F('redaction_rule','text',false,'Redaction.','Approved expression.'),F('allowed_fields','jsonb',false,'Field, purpose, classification, redaction, validation, retention.','Validated array.'),F('owner_user_id','uuid',false,'Owner.','Active member.','FK','users.id'),F('approval_id','uuid',false,'Activation approval.','Exact version.','FK','approvals.id'),F('status','text',false,'Lifecycle.','pending, active, suspended, superseded, expired.'),F('expires_at','timestamptz',false,'Authorization expiry.','Future.'),F('created_at','timestamptz',false,'Creation.','Database UTC.','','','now()')],{indexes:['monitor_configs_project_idx (project_id, config_key, version_no DESC)']}),
-T('metrics','monitoring','Versioned technical, business, agent, or guardrail metric.','project','Immutable',[...P(),F('monitor_config_id','uuid',false,'Governing config.','Same project.','FK','monitor_configs.id'),F('code','text',false,'Metric code.','Unique per config.'),F('version_no','integer',false,'Version.','Positive.'),F('metric_type','text',false,'Category.','technical, business, agent, guardrail.'),F('description','text',false,'Semantics.','Unambiguous.'),F('unit','text',false,'Unit.','Approved.'),F('target_value','numeric',true,'Target.','Compatible.'),F('warning_threshold','numeric',true,'Warning boundary.','Ordered.'),F('breach_threshold','numeric',true,'Breach boundary.','Ordered.'),F('dimensions','jsonb',false,'Aggregate dimensions.','No identifiers.'),F('owner_user_id','uuid',false,'Owner.','Active member.','FK','users.id'),F('created_at','timestamptz',false,'Creation.','Database UTC.','','','now()')]),
-T('observations','monitoring','Time-partitioned aggregate values, never raw application records.','project','Append-only',[...P(),F('monitor_config_id','uuid',false,'Collection contract.','Active version.','FK','monitor_configs.id'),F('metric_id','uuid',false,'Measured metric.','Same config.','FK','metrics.id'),F('window_start','timestamptz',false,'Window start.','Before end.'),F('window_end','timestamptz',false,'Window end.','After start.'),F('observed_value','numeric',false,'Aggregate value.','Compatible.'),F('sample_size','bigint',false,'Sample count.','Non-negative.'),F('release_id','uuid',false,'Affected release.','Same project.','FK','releases.id'),F('evidence_artifact_id','uuid',true,'Evidence.','Same project.','FK','artifacts.id'),F('observed_at','timestamptz',false,'Ingestion time.','Database UTC.','','','now()')],{partition:'Monthly RANGE partition on observed_at.',partitionKey:'observed_at',indexes:['observations_project_metric_idx USING btree (project_id, metric_id, observed_at DESC)','observations_time_brin_idx USING brin (observed_at)']}),
-T('issues','monitoring','Hierarchical finding, incident, and improvement lifecycle.','project','Controlled',[...P(),F('parent_issue_id','uuid',true,'Source/parent issue.','Same project.','FK','issues.id'),F('issue_type','text',false,'finding, incident, improvement.','Controls details.'),F('observation_id','uuid',true,'Measured source.','For finding.','FK','observations.id'),F('release_id','uuid',true,'Affected release.','For incident.','FK','releases.id'),F('requirement_id','uuid',true,'Affected requirement.','Same project.','FK','requirements.id'),F('owner_user_id','uuid',false,'Owner.','Active member.','FK','users.id'),F('severity','text',false,'Impact.','Approved scale.'),F('status','text',false,'Lifecycle.','Type-specific state.'),F('title','text',false,'Summary.','Non-empty.'),F('description','text',false,'Evidence-based detail.','Non-empty.'),F('details','jsonb',false,'Variance, impact, containment, hypothesis, effect, outcome.','Validated by issue_type.'),F('evidence_artifact_id','uuid',true,'Evidence.','Same project.','FK','artifacts.id'),F('approval_id','uuid',true,'Improvement approval.','Before implementation.','FK','approvals.id'),F('change_id','uuid',true,'Resulting change.','Same project.','FK','changes.id'),F('opened_at','timestamptz',false,'Open time.','Database UTC.','','','now()'),F('closed_at','timestamptz',true,'Close time.','After open.'),...TS()]),
-T('audits','operations','Append-only action and policy outcome history.','project','Append-only',[...P(),F('actor_id','uuid',true,'Actor.','Required unless system.'),F('actor_type','text',false,'user, agent, service, system.','Approved.'),F('action','text',false,'Operation.','Stable code.'),F('subject_kind','text',false,'Record type.','Allowlisted.'),F('subject_id','uuid',false,'Record.','Resolvable.'),F('subject_version','text',true,'Exact version.','For versioned subject.'),F('policy_id','uuid',true,'Policy or guardrail used.','Historically valid.','FK','policies.id'),F('correlation_id','uuid',false,'Trace ID.','Valid UUID.'),F('result','text',false,'Outcome.','allowed, denied, failed, completed, blocked.'),F('details','jsonb',false,'Bounded reason, failure route, and non-sensitive diagnostics.','Validated by action.','','','\'{}\'::jsonb'),F('evidence_artifact_id','uuid',true,'Evidence.','Same project.','FK','artifacts.id'),F('occurred_at','timestamptz',false,'Action time.','Database UTC.','','','now()')],{partition:'Monthly RANGE partition on occurred_at.',partitionKey:'occurred_at',indexes:['audits_project_time_idx USING btree (project_id, occurred_at DESC)','audits_time_brin_idx USING brin (occurred_at)']}),
-N('checkpoint_migrations','langgraph','Native PostgresSaver migration ledger.',[F('v','integer',false,'Migration version.','LangGraph-managed.','PK')]),
-N('checkpoints','langgraph','Native graph state per thread namespace and superstep.',[F('thread_id','text',false,'Thread identity.','Maps to workflow_runs.thread_id.','PK'),F('checkpoint_ns','text',false,'Subgraph namespace.','Empty for root.','PK','','\'\''),F('checkpoint_id','text',false,'Checkpoint identity.','LangGraph-generated.','PK'),F('parent_checkpoint_id','text',true,'Parent checkpoint.','Same thread/namespace.'),F('type','text',true,'Serializer type.','Managed.'),F('checkpoint','jsonb',false,'Serialized state.','PostgresSaver only.'),F('metadata','jsonb',false,'Checkpoint metadata.','PostgresSaver only.','','','\'{}\'::jsonb')],{constraints:['PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)'],indexes:['checkpoints_thread_id_idx (thread_id)']}),
-N('checkpoint_blobs','langgraph','Native non-primitive channel values.',[F('thread_id','text',false,'Thread.','Matches checkpoint.','PK'),F('checkpoint_ns','text',false,'Namespace.','Matches checkpoint.','PK','','\'\''),F('channel','text',false,'State channel.','Declared by graph.','PK'),F('version','text',false,'Channel version.','Generated.','PK'),F('type','text',false,'Serializer type.','Managed.'),F('blob','bytea',true,'Serialized value.','Null means empty version.')],{constraints:['PRIMARY KEY (thread_id, checkpoint_ns, channel, version)'],indexes:['checkpoint_blobs_thread_id_idx (thread_id)']}),
-N('checkpoint_writes','langgraph','Native pending writes and completed parallel-node results.',[F('thread_id','text',false,'Thread.','Matches checkpoint.','PK'),F('checkpoint_ns','text',false,'Namespace.','Matches checkpoint.','PK','','\'\''),F('checkpoint_id','text',false,'Checkpoint.','Generated.','PK'),F('task_id','text',false,'Node task.','Generated.','PK'),F('task_path','text',false,'Deterministic path.','Empty for root.','','','\'\''),F('idx','integer',false,'Write index.','Stable within task.','PK'),F('channel','text',false,'Target channel.','Declared by graph.'),F('type','text',true,'Serializer type.','Managed.'),F('blob','bytea',false,'Serialized write.','PostgresSaver only.')],{constraints:['PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id, task_id, idx)'],indexes:['checkpoint_writes_thread_id_idx (thread_id)']})
-],latencyTargets:[['Indexed metadata','p95 < 50 ms'],['Project overview','p95 < 200 ms'],['Approval queue','p95 < 200 ms'],['Conversation page','p95 < 250 ms'],['Project search','p95 < 500 ms'],['Monitoring acknowledgement','< 1 second']].map(([name,value])=>({name,value,qualifier:'Initial engineering target'})),globalDdl:['CREATE EXTENSION IF NOT EXISTS pgcrypto;',"SELECT set_config('app.region_id', :verified_region_id, true), set_config('app.user_id', :verified_user_id, true);",'ALTER TABLE projects ENABLE ROW LEVEL SECURITY;',"CREATE POLICY project_active_membership ON projects USING (region_id = current_setting('app.region_id')::uuid AND EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id=projects.id AND pm.user_id=current_setting('app.user_id')::uuid AND pm.active)); -- active project membership","CREATE INDEX approvals_pending_idx ON approvals USING btree (project_id, required_role, due_at) WHERE status='pending';","CREATE INDEX workflow_runs_claim_idx ON workflow_runs USING btree (project_id, status, available_at) WHERE status IN ('queued','retry');","CREATE TABLE observations_y2026m10 PARTITION OF observations FOR VALUES FROM ('2026-10-01') TO ('2026-11-01'); -- PARTITION BY RANGE (observed_at)",'CREATE INDEX observations_time_brin_idx ON observations USING brin (observed_at);',"CREATE TABLE audits_y2026m10 PARTITION OF audits FOR VALUES FROM ('2026-10-01') TO ('2026-11-01'); -- PARTITION BY RANGE (occurred_at)",'CREATE INDEX audits_project_time_idx ON audits USING btree (project_id, occurred_at DESC);',"CREATE FUNCTION deny_audit_mutation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'append-only audit'; END $$;",'CREATE TRIGGER audits_append_only BEFORE UPDATE OR DELETE ON audits FOR EACH ROW EXECUTE FUNCTION deny_audit_mutation(); -- append-only audit protection']};
-const tableByName = new Map(schemaModel.tables.map(t=>[t.name,t])),modal=document.getElementById('table-modal'),modalTitle=document.getElementById('modal-title'),modalBody=document.getElementById('modal-body'),searchInput=document.getElementById('schema-search');let activeDomain='all',lastFocus=null;const escapeHtml=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function tableDdl(table){const pk=table.fields.filter(f=>f.key.includes('PK')).map(f=>f.name),cols=table.fields.map(f=>{const p=[`  ${f.name} ${f.type}`];if(!f.nullable)p.push('NOT NULL');if(f.default)p.push(`DEFAULT ${f.default}`);if(f.key==='UQ')p.push('UNIQUE');if(f.references)p.push(`REFERENCES ${f.references.replace('.', '(')})`);return p.join(' ')});if(pk.length)cols.push(`  PRIMARY KEY (${pk.join(', ')})`);let ddl=`CREATE TABLE ${table.name} (\n${cols.join(',\n')}\n)${table.partitionKey?` PARTITION BY RANGE (${table.partitionKey})`:''};`;table.indexes.forEach((x,i)=>ddl+=/^\w+\s+\(/.test(x)?`\nCREATE INDEX ${x.replace(' (',` ON ${table.name} (`)};`:`\n-- index ${i+1}: ${x}`);if(['project','regional'].includes(table.scope))ddl+=`\nALTER TABLE ${table.name} ENABLE ROW LEVEL SECURITY;\n-- ${table.rls}`;return ddl}
-function renderFields(t){return `<table class="field-table"><thead><tr><th>Field</th><th>PostgreSQL type</th><th>Nullability</th><th>Purpose</th><th>Validation</th></tr></thead><tbody>${t.fields.map(f=>`<tr data-field="${f.name}"><td data-label="Field"><b>${escapeHtml(f.name)}</b></td><td data-label="PostgreSQL type">${f.type}</td><td data-label="Nullability">${[f.key,f.nullable?'nullable':'required',f.references].filter(Boolean).join(' / ')}</td><td data-label="Purpose">${escapeHtml(f.purpose)}</td><td data-label="Validation">${escapeHtml(f.validation)}</td></tr>`).join('')}</tbody></table>`}
-function openTable(name, initial = false){if(!tableByName.has(name))return;const t=tableByName.get(name);lastFocus=initial?null:document.activeElement;modalTitle.textContent=t.name;modalBody.innerHTML=`<p>${escapeHtml(t.purpose)}</p><div class="facts">${[['Domain',t.domain],['Scope',t.scope],['Mutability',t.mutability],['Owner',t.owner]].map(x=>`<div class="fact"><b>${x[0]}</b><span>${escapeHtml(x[1])}</span></div>`).join('')}</div><section class="modal-section"><h3>Fields</h3>${renderFields(t)}</section><section class="detail-grid modal-section"><div class="detail-block"><h4>Constraints</h4><ul>${t.constraints.map(x=>`<li>${escapeHtml(x)}</li>`).join('')}</ul></div><div class="detail-block"><h4>Indexes</h4><ul>${t.indexes.map(x=>`<li>${escapeHtml(x)}</li>`).join('')}</ul></div><div class="detail-block"><h4>Security</h4><p>${escapeHtml(t.rls)}</p></div><div class="detail-block"><h4>Retention</h4><p>${escapeHtml(t.retention)}</p></div></section><section class="modal-section"><h3>PostgreSQL 16 DDL</h3><pre id="ddl-output">${escapeHtml(tableDdl(t))}</pre></section>`;modal.showModal();if(!initial)setTableInUrl(name);modal.querySelector('.modal-close').focus()}
-function closeTable(){if(modal.open)modal.close();const u=new URL(location.href);u.searchParams.delete('table');history.replaceState({},'',u.pathname+u.search+u.hash);if(lastFocus&&document.contains(lastFocus))lastFocus.focus()}
-function filterTables(query, domain = 'all'){activeDomain=domain;const q=query.trim().toLowerCase();let count=0;document.querySelectorAll('[data-table]').forEach(row=>{const t=tableByName.get(row.dataset.table),text=[t.name,t.purpose,t.owner,...t.fields.flatMap(f=>[f.name,f.purpose,f.references])].join(' ').toLowerCase(),show=(domain==='all'||t.domain===domain)&&(!q||text.includes(q));row.hidden=!show;if(show)count++});document.querySelectorAll('[data-domain-section]').forEach(s=>s.hidden=!s.querySelector('[data-table]:not([hidden])'));document.querySelectorAll('.domain-link').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.domain===domain)));document.getElementById('schema-empty').hidden=count!==0}
-function setTableInUrl(name){const u=new URL(location.href);u.searchParams.set('table',name);history.replaceState({},'',u.pathname+u.search+u.hash)}
-function render(){document.getElementById('domain-links').innerHTML=[{id:'all',name:'All'},...schemaModel.domains].map(d=>`<button class="domain-link" data-domain="${d.id}" aria-pressed="${d.id==='all'}">${d.name}</button>`).join('');document.getElementById('schema-domains').innerHTML=schemaModel.domains.map(d=>{const ts=schemaModel.tables.filter(t=>t.domain===d.id);return `<section class="domain-section" data-domain-section="${d.id}"><div class="domain-heading"><h2>${d.name}</h2><span>${ts.length} tables &middot; ${d.note}</span></div><div class="table-list">${ts.map(t=>`<button class="table-row" data-table="${t.name}"><span class="table-name">${t.name}</span><span class="table-purpose">${t.purpose}</span><span class="table-meta">${t.owner} &middot; ${t.mutability}</span></button>`).join('')}</div></section>`}).join('');document.getElementById('latency-targets').innerHTML=schemaModel.latencyTargets.map(t=>`<div class="target"><strong>${t.value}</strong><span>${t.name}</span></div>`).join('')}
-render();searchInput.addEventListener('input',()=>filterTables(searchInput.value,activeDomain));document.getElementById('domain-links').addEventListener('click',e=>{const b=e.target.closest('[data-domain]');if(b)filterTables(searchInput.value,b.dataset.domain)});document.getElementById('schema-domains').addEventListener('click',e=>{const b=e.target.closest('[data-table]');if(b)openTable(b.dataset.table)});modal.querySelector('.modal-close').addEventListener('click',closeTable);modal.addEventListener('cancel',e=>{e.preventDefault();closeTable()});modal.addEventListener('click',e=>{if(e.target===modal)closeTable()});modal.addEventListener('keydown',event=>{if(event.key!=='Tab')return;const f=[...modal.querySelectorAll('button,[href],input')];if(!f.length)return;if(event.shiftKey&&document.activeElement===f[0]){event.preventDefault();f.at(-1).focus()}else if(!event.shiftKey&&document.activeElement===f.at(-1)){event.preventDefault();f[0].focus()}});const params=new URLSearchParams(location.search),requestedName=params.get('table');if(requestedName&&tableByName.has(requestedName))openTable(requestedName,true);
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AIAE Minimal Database Schema</title>
+  <style>
+    :root {
+      --ink: #172335;
+      --muted: #5f6f82;
+      --line: #d7e0e9;
+      --surface: #ffffff;
+      --soft: #f4f7fa;
+      --blue: #006fba;
+      --blue-soft: #e8f4fb;
+      --green: #23834a;
+      --green-soft: #eaf7ef;
+      --amber: #a45f00;
+      --amber-soft: #fff4df;
+      --violet: #6544c6;
+      --violet-soft: #f2effd;
+      --red: #b53632;
+      --shadow: 0 10px 28px rgba(23, 35, 53, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--surface);
+      font: 14px/1.55 Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button, input { font: inherit; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    code, .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+    a { color: var(--blue); }
+    a:focus-visible, button:focus-visible, input:focus-visible {
+      outline: 3px solid rgba(0, 111, 186, 0.25);
+      outline-offset: 2px;
+    }
+
+    .page-header {
+      border-top: 4px solid var(--blue);
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .header-inner, .content, .nav-inner {
+      width: min(1240px, calc(100% - 48px));
+      margin: 0 auto;
+    }
+    .header-inner {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 28px;
+      align-items: end;
+      padding: 30px 0 24px;
+    }
+    .eyebrow {
+      margin: 0 0 6px;
+      color: var(--blue);
+      font-size: 12px;
+      font-weight: 750;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(28px, 4vw, 42px);
+      line-height: 1.12;
+      letter-spacing: 0;
+    }
+    .lede {
+      max-width: 760px;
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    .doc-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      padding: 8px 13px;
+      border: 1px solid #aebdca;
+      border-radius: 6px;
+      color: var(--ink);
+      background: var(--surface);
+      font-weight: 700;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .doc-link:hover { border-color: var(--blue); color: var(--blue); }
+
+    .summary-band { border-bottom: 1px solid var(--line); background: var(--soft); }
+    .summary-grid {
+      width: min(1240px, calc(100% - 48px));
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .metric { min-width: 0; padding: 17px 20px; border-left: 1px solid var(--line); }
+    .metric:last-child { border-right: 1px solid var(--line); }
+    .metric strong { display: block; font-size: 18px; overflow-wrap: anywhere; }
+    .metric span { color: var(--muted); font-size: 12px; }
+
+    .page-nav {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(10px);
+    }
+    .nav-inner {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      min-height: 54px;
+      overflow-x: auto;
+    }
+    .nav-inner a {
+      padding: 7px 10px;
+      border-radius: 5px;
+      color: var(--muted);
+      font-weight: 700;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .nav-inner a:hover { color: var(--blue); background: var(--blue-soft); }
+
+    .content { padding: 34px 0 70px; }
+    .section { padding: 34px 0; border-bottom: 1px solid var(--line); }
+    .section:first-child { padding-top: 0; }
+    .section:last-child { border-bottom: 0; }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 24px;
+      align-items: end;
+      margin-bottom: 20px;
+    }
+    h2 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: 0; }
+    h3 { margin: 0; font-size: 16px; letter-spacing: 0; }
+    .section-copy { max-width: 730px; margin: 7px 0 0; color: var(--muted); }
+
+    .boundary {
+      display: grid;
+      grid-template-columns: 1fr 42px 1.35fr 42px 1fr;
+      align-items: stretch;
+      gap: 10px;
+    }
+    .boundary-block {
+      min-width: 0;
+      min-height: 174px;
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+    .boundary-block.primary { border-top: 4px solid var(--blue); }
+    .boundary-block.storage { border-top: 4px solid var(--violet); }
+    .boundary-block.runtime { border-top: 4px solid var(--green); }
+    .boundary-label {
+      display: inline-block;
+      margin-bottom: 10px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 750;
+      text-transform: uppercase;
+    }
+    .boundary-block p { margin: 7px 0 0; color: var(--muted); }
+    .boundary-block ul { margin: 12px 0 0; padding-left: 18px; }
+    .boundary-arrow {
+      display: grid;
+      place-items: center;
+      color: var(--blue);
+      font-size: 24px;
+      font-weight: 700;
+    }
+    .boundary-note {
+      margin: 16px 0 0;
+      padding: 13px 15px;
+      border-left: 4px solid var(--amber);
+      background: var(--amber-soft);
+    }
+
+    .schema-tools {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .search-wrap { flex: 1; min-width: 220px; }
+    .search-wrap input {
+      width: 100%;
+      min-height: 42px;
+      padding: 9px 12px;
+      border: 1px solid #aebdca;
+      border-radius: 6px;
+      background: var(--surface);
+    }
+    .filters { display: flex; max-width: 100%; gap: 6px; overflow-x: auto; }
+    .filter-button {
+      min-height: 38px;
+      padding: 7px 11px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      color: var(--muted);
+      background: var(--surface);
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .filter-button[aria-pressed="true"] { border-color: var(--ink); color: var(--surface); background: var(--ink); }
+    .table-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .table-card {
+      min-height: 156px;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+      text-align: left;
+      cursor: pointer;
+    }
+    .table-card:hover { border-color: #87aec7; box-shadow: var(--shadow); }
+    .table-card[hidden] { display: none; }
+    .card-top { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
+    .table-name { color: var(--blue); font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
+    .domain-chip {
+      padding: 3px 7px;
+      border-radius: 999px;
+      color: var(--violet);
+      background: var(--violet-soft);
+      font-size: 10px;
+      font-weight: 750;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .table-purpose { margin: 12px 0 16px; color: var(--muted); }
+    .table-meta { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px; }
+    .empty { padding: 40px 0; color: var(--muted); text-align: center; }
+
+    .relationship-row {
+      display: grid;
+      grid-template-columns: 1fr 32px 1fr;
+      gap: 12px;
+      align-items: center;
+      max-width: 920px;
+      margin: 0 auto 9px;
+    }
+    .relationship-node {
+      padding: 11px 13px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--soft);
+    }
+    .relationship-node code { color: var(--blue); font-weight: 700; }
+    .relationship-arrow { text-align: center; color: var(--muted); }
+
+    .blob-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .blob-card { padding: 18px; border: 1px solid var(--line); border-radius: 8px; }
+    .blob-card.quarantine { border-top: 4px solid var(--amber); }
+    .blob-card.content-store { border-top: 4px solid var(--blue); }
+    .blob-card.evidence { border-top: 4px solid var(--green); }
+    .blob-card code { display: block; margin-bottom: 8px; font-weight: 750; overflow-wrap: anywhere; }
+    .blob-card p { margin: 0; color: var(--muted); }
+    .blob-card ul { margin: 12px 0 0; padding-left: 18px; }
+    .upload-flow { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 20px; }
+    .flow-step { position: relative; min-height: 112px; padding: 13px; border-top: 3px solid var(--blue); background: var(--soft); }
+    .flow-step b { display: block; margin-bottom: 5px; }
+    .flow-step span { color: var(--muted); font-size: 12px; }
+
+    .lifecycle-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+    .stage {
+      min-height: 154px;
+      padding: 15px;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+    .stage-number { color: var(--blue); font-size: 12px; font-weight: 750; }
+    .stage h3 { margin-top: 4px; }
+    .stage p { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+    .stage code { display: inline-block; margin: 9px 4px 0 0; color: var(--violet); font-size: 11px; }
+
+    .security-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 28px; }
+    .security-item { padding: 15px 0; border-bottom: 1px solid var(--line); }
+    .security-item h3 { color: var(--green); }
+    .security-item p { margin: 5px 0 0; color: var(--muted); }
+    .rules {
+      margin-top: 22px;
+      padding: 18px;
+      border: 1px solid #edc887;
+      border-radius: 8px;
+      background: var(--amber-soft);
+    }
+    .rules ul { margin: 10px 0 0; padding-left: 20px; }
+
+    .decision-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .decision { padding: 14px 16px; border-left: 4px solid var(--red); background: #fff2f1; }
+    .decision strong { display: block; }
+    .decision span { color: var(--muted); }
+
+    dialog {
+      width: min(980px, calc(100vw - 28px));
+      max-height: min(88vh, 900px);
+      padding: 0;
+      border: 0;
+      border-radius: 8px;
+      box-shadow: 0 24px 80px rgba(16, 30, 45, 0.28);
+    }
+    dialog::backdrop { background: rgba(20, 31, 44, 0.6); }
+    .dialog-head {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      align-items: start;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .dialog-head > div { min-width: 0; }
+    .dialog-kicker { color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
+    .dialog-head h2 { margin-top: 3px; color: var(--blue); font-family: "SFMono-Regular", Consolas, monospace; overflow-wrap: anywhere; }
+    .icon-button {
+      flex: 0 0 auto;
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--surface);
+      font-size: 23px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .dialog-body { padding: 20px; overflow-x: hidden; }
+    .dialog-purpose { max-width: 750px; margin: 0 0 18px; color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+    .field-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .field-table th, .field-table td {
+      padding: 10px;
+      border: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+    }
+    .field-table th { background: var(--soft); color: var(--muted); font-size: 10px; text-transform: uppercase; }
+    .field-table th:nth-child(1) { width: 23%; }
+    .field-table th:nth-child(2) { width: 23%; }
+    .detail-notes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 18px; }
+    .detail-note { padding: 14px; border: 1px solid var(--line); border-radius: 6px; }
+    .detail-note p { margin: 5px 0 0; color: var(--muted); }
+
+    @media (max-width: 980px) {
+      .boundary { grid-template-columns: 1fr; }
+      .boundary-arrow { min-height: 28px; transform: rotate(90deg); }
+      .table-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .blob-grid { grid-template-columns: 1fr; }
+      .upload-flow { grid-template-columns: repeat(3, 1fr); }
+      .lifecycle-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 680px) {
+      .header-inner, .content, .nav-inner, .summary-grid { width: min(100% - 28px, 1240px); }
+      .header-inner { grid-template-columns: 1fr; padding-top: 22px; }
+      .doc-link { justify-self: start; }
+      .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric:nth-child(odd) { border-left: 0; }
+      .metric:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+      .metric:last-child { border-right: 0; }
+      .section-head, .schema-tools { align-items: stretch; flex-direction: column; }
+      .table-grid, .lifecycle-grid, .security-grid, .decision-list, .detail-notes { grid-template-columns: 1fr; }
+      .upload-flow { grid-template-columns: 1fr 1fr; }
+      .relationship-row { grid-template-columns: 1fr; }
+      .relationship-arrow { transform: rotate(90deg); }
+      .dialog-head { gap: 10px; padding: 14px; }
+      .dialog-body { padding: 14px; }
+      .field-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+      .field-table, .field-table tbody, .field-table tr, .field-table td { display: block; width: 100%; }
+      .field-table tr { margin-bottom: 10px; border: 1px solid var(--line); }
+      .field-table td { border: 0; border-bottom: 1px solid var(--line); }
+      .field-table td:last-child { border-bottom: 0; }
+      .field-table td::before { content: attr(data-label); display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; }
+    }
+    @media print {
+      .page-nav, .schema-tools, .doc-link, .icon-button { display: none !important; }
+      .header-inner, .content, .summary-grid { width: 100%; }
+      .section { break-inside: avoid; }
+      .table-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header class="page-header">
+    <div class="header-inner">
+      <div>
+        <p class="eyebrow">MetLife AIAE / Platform data contract</p>
+        <h1>Minimal Database Schema</h1>
+        <p class="lede">Authentication first, then workspace and system data, lifecycle delivery, and durable LangGraph checkpoints. Files stay in three private Blob containers and generated systems keep separate runtime databases.</p>
+      </div>
+      <a class="doc-link" href="docs/aiae/AIAE_Minimal_Database_Schema.md">Open full schema and DDL</a>
+    </div>
+  </header>
+
+  <div class="summary-band" aria-label="Schema summary">
+    <div class="summary-grid">
+      <div class="metric"><strong>16 PostgreSQL tables</strong><span>12 AIAE + 4 LangGraph</span></div>
+      <div class="metric"><strong>3 Blob containers</strong><span>Uploads, content and evidence</span></div>
+      <div class="metric"><strong>10 lifecycle stages</strong><span>Context through monitoring</span></div>
+      <div class="metric"><strong>2 regional boundaries</strong><span>India pilot and Japan POC</span></div>
+    </div>
+  </div>
+
+  <nav class="page-nav" aria-label="Schema sections">
+    <div class="nav-inner">
+      <a href="#boundary">Boundary</a>
+      <a href="#tables">Tables</a>
+      <a href="#relationships">Relationships</a>
+      <a href="#blob-storage">Blob storage</a>
+      <a href="#lifecycle">Lifecycle</a>
+      <a href="#security">Security</a>
+      <a href="#omissions">Not stored</a>
+    </div>
+  </nav>
+
+  <main class="content">
+    <section id="boundary" class="section">
+      <div class="section-head">
+        <div><h2>Clear data boundary</h2><p class="section-copy">AIAE stores the delivery workflow. The generated system owns live lead and customer records. Blob Storage owns file bytes.</p></div>
+      </div>
+      <div class="boundary">
+        <article class="boundary-block primary">
+          <span class="boundary-label">Control plane</span>
+          <h3>AIAE platform database</h3>
+          <p>Users, workspace access, system state, lifecycle work, approvals, conversations, executions, checkpoints, connections and audit.</p>
+          <ul><li>PostgreSQL 16</li><li>One regional deployment per environment</li></ul>
+        </article>
+        <div class="boundary-arrow" aria-hidden="true">+</div>
+        <article class="boundary-block storage">
+          <span class="boundary-label">File plane</span>
+          <h3>Regional Blob Storage</h3>
+          <p>Source documents, generated documents, prototypes, test evidence, handover packs and monitoring evidence.</p>
+          <ul><li>Private containers</li><li>Versioned and checksum verified</li></ul>
+        </article>
+        <div class="boundary-arrow" aria-hidden="true">!=</div>
+        <article class="boundary-block runtime">
+          <span class="boundary-label">Generated workload</span>
+          <h3>Generated system runtime</h3>
+          <p>The sandbox or live system database stores synthetic or real lead data. AIAE keeps only its connection metadata and delivery evidence.</p>
+          <ul><li>Separate database</li><li>Separate retention and access policy</li></ul>
+        </article>
+      </div>
+      <p class="boundary-note"><strong>Important:</strong> synthetic sandbox leads and production customer records never enter the AIAE platform database.</p>
+    </section>
+
+    <section id="tables" class="section">
+      <div class="section-head">
+        <div><h2>Tables in build order</h2><p class="section-copy">Start with authentication, then workspace and system scope, collaboration, lifecycle delivery, operations and LangGraph state. The four checkpoint tables remain package-managed.</p></div>
+      </div>
+      <div class="schema-tools">
+        <label class="search-wrap"><input id="schema-search" type="search" aria-label="Search schema tables" placeholder="Search table, field or purpose"></label>
+        <div id="domain-filters" class="filters" aria-label="Filter tables"></div>
+      </div>
+      <div id="table-grid" class="table-grid"></div>
+      <p id="table-empty" class="empty" hidden>No tables match this search.</p>
+    </section>
+
+    <section id="relationships" class="section">
+      <div class="section-head">
+        <div><h2>Relationships</h2><p class="section-copy">A verified user receives workspace access, every delivery record reaches that workspace through its system, and every durable agent run maps to one authorized LangGraph thread.</p></div>
+      </div>
+      <div class="relationship-row"><div class="relationship-node"><code>users</code><br>Verified Microsoft Entra identity</div><div class="relationship-arrow">-></div><div class="relationship-node"><code>workspace_members</code><br>Roles in an approved workspace</div></div>
+      <div class="relationship-row"><div class="relationship-node"><code>workspaces</code><br>Region and environment boundary</div><div class="relationship-arrow">-></div><div class="relationship-node"><code>systems</code><br>Selected system and lifecycle version</div></div>
+      <div class="relationship-row"><div class="relationship-node"><code>systems</code></div><div class="relationship-arrow">-></div><div class="relationship-node"><code>work_items</code><br>Question -> requirement -> scenario -> case -> UAT result</div></div>
+      <div class="relationship-row"><div class="relationship-node"><code>systems</code></div><div class="relationship-arrow">-></div><div class="relationship-node"><code>approvals / artifacts / executions / integrations</code></div></div>
+      <div class="relationship-row"><div class="relationship-node"><code>conversations</code></div><div class="relationship-arrow">-></div><div class="relationship-node"><code>messages</code><br>Stage-scoped history with artifact attachments</div></div>
+      <div class="relationship-row"><div class="relationship-node"><code>executions</code><br>Authorized business run</div><div class="relationship-arrow">-></div><div class="relationship-node"><code>checkpoints / checkpoint_blobs / checkpoint_writes</code><br>Durable state, resume and fork history</div></div>
+      <div class="relationship-row"><div class="relationship-node"><code>workspaces + systems</code></div><div class="relationship-arrow">-></div><div class="relationship-node"><code>audit_events</code><br>Append-only evidence of governed actions</div></div>
+    </section>
+
+    <section id="blob-storage" class="section">
+      <div class="section-head">
+        <div><h2>Blob storage</h2><p class="section-copy">Three containers are enough. PostgreSQL stores metadata and the exact Blob version; it never stores file bytes.</p></div>
+      </div>
+      <div class="blob-grid">
+        <article class="blob-card quarantine"><code>ingress-quarantine</code><p>Temporary landing area for every new upload.</p><ul><li>Write-only browser grant</li><li>Type, size and malware checks</li><li>Automatic expiry on failure</li></ul></article>
+        <article class="blob-card content-store"><code>system-content</code><p>Approved source files and generated lifecycle documents.</p><ul><li>Blob versioning enabled</li><li>Context, requirements, design and plan</li><li>Prototype screen bundles</li></ul></article>
+        <article class="blob-card evidence"><code>delivery-evidence</code><p>Immutable evidence from build through monitoring.</p><ul><li>Build, test and UAT evidence</li><li>Deployment, rollback and handover</li><li>Monitoring and incident evidence</li></ul></article>
+      </div>
+      <div class="upload-flow" aria-label="Upload flow">
+        <div class="flow-step"><b>1. Register</b><span>Create a pending artifact record.</span></div>
+        <div class="flow-step"><b>2. Upload</b><span>Send bytes directly to quarantine.</span></div>
+        <div class="flow-step"><b>3. Verify</b><span>Check length, digest and real file type.</span></div>
+        <div class="flow-step"><b>4. Scan</b><span>Run malware and content policy checks.</span></div>
+        <div class="flow-step"><b>5. Promote</b><span>Copy to content or evidence storage.</span></div>
+        <div class="flow-step"><b>6. Record</b><span>Save exact Blob version and availability.</span></div>
+      </div>
+    </section>
+
+    <section id="lifecycle" class="section">
+      <div class="section-head">
+        <div><h2>Complete lifecycle coverage</h2><p class="section-copy">The same small set of records supports every stage. Approvals are stored where the decision occurs, and each approval starts the next stage directly.</p></div>
+      </div>
+      <div class="lifecycle-grid">
+        <article class="stage"><span class="stage-number">01</span><h3>Context</h3><p>Questions, understanding, conversation and context package.</p><code>work_items</code><code>artifacts</code><code>approvals</code></article>
+        <article class="stage"><span class="stage-number">02</span><h3>Requirements</h3><p>Functional requirements, dependencies, ambiguities and acceptance checks.</p><code>work_items</code><code>approvals</code></article>
+        <article class="stage"><span class="stage-number">03</span><h3>Data</h3><p>Sources, entities, field mappings and database connections.</p><code>work_items</code><code>integrations</code></article>
+        <article class="stage"><span class="stage-number">04</span><h3>Design</h3><p>System, AI and infrastructure architecture plus prototype screens.</p><code>work_items</code><code>artifacts</code><code>executions</code></article>
+        <article class="stage"><span class="stage-number">05</span><h3>Plan</h3><p>Requirement-linked tasks and positive, negative, boundary and edge cases.</p><code>work_items</code><code>approvals</code></article>
+        <article class="stage"><span class="stage-number">06</span><h3>Build</h3><p>Task-wise coding, sandbox setup, schema migration and synthetic-data seeding.</p><code>executions</code><code>artifacts</code></article>
+        <article class="stage"><span class="stage-number">07</span><h3>Test</h3><p>Scenario runs, progress, results and separate evidence reports.</p><code>work_items</code><code>executions</code><code>artifacts</code></article>
+        <article class="stage"><span class="stage-number">08</span><h3>User testing</h3><p>Live URL, manual steps, expected and actual results, comments and pass/fail.</p><code>work_items</code><code>artifacts</code></article>
+        <article class="stage"><span class="stage-number">09</span><h3>Go live</h3><p>Readiness checks, handover, KT, runbooks, deployment and rollback evidence.</p><code>work_items</code><code>artifacts</code><code>approvals</code></article>
+        <article class="stage"><span class="stage-number">10</span><h3>Monitor</h3><p>Database, logs, metrics, LangSmith and alert connections with health recommendations.</p><code>integrations</code><code>executions</code><code>work_items</code></article>
+      </div>
+    </section>
+
+    <section id="security" class="section">
+      <div class="section-head">
+        <div><h2>Security and governance</h2><p class="section-copy">The schema is small, but the control boundary is explicit and fail-closed.</p></div>
+      </div>
+      <div class="security-grid">
+        <article class="security-item"><h3>Microsoft identity</h3><p>Use Entra ID and approved tenants. Keep identity in <code>users</code> and resolve workspace roles on every request.</p></article>
+        <article class="security-item"><h3>Regional isolation</h3><p>Keep India and Japan databases, Blob accounts, keys, backups and workers in their approved regions.</p></article>
+        <article class="security-item"><h3>Row-level access</h3><p>Every system-owned record inherits access through <code>systems.workspace_id</code>. Browser-supplied scope is never trusted.</p></article>
+        <article class="security-item"><h3>Secret handling</h3><p>Store credentials in the regional secret manager. The database stores only a <code>secret_ref</code>.</p></article>
+        <article class="security-item"><h3>Safe document processing</h3><p>Sanitize text, detect file types, scan uploads and treat embedded instructions as untrusted information.</p></article>
+        <article class="security-item"><h3>Auditable decisions</h3><p>Record each human approval separately. Block updates and deletes on <code>audit_events</code>.</p></article>
+        <article class="security-item"><h3>Private agent state</h3><p>Only the agent service can access checkpoint tables. Resume or fork from any authorized checkpoint without rewriting history.</p></article>
+      </div>
+      <div class="rules"><h3>Service validation rules</h3><ul><li>Parent and child work items must use the same system and version.</li><li>An approval subject must belong to the approval's system and version.</li><li>Message attachments must be available artifacts from the same system.</li><li>A UAT result must reference a test case from the same approved version.</li><li>A checkpoint can load only after its thread is mapped to an authorized execution.</li></ul></div>
+    </section>
+
+    <section id="omissions" class="section">
+      <div class="section-head">
+        <div><h2>Deliberately not stored</h2><p class="section-copy">These omissions are part of the design. They prevent duplicate state and unnecessary tables.</p></div>
+      </div>
+      <div class="decision-list">
+        <div class="decision"><strong>No table per screen</strong><span>Lifecycle content uses typed <code>work_items</code>.</span></div>
+        <div class="decision"><strong>No password or session table</strong><span>Microsoft Entra owns sign-in credentials and sessions.</span></div>
+        <div class="decision"><strong>No file bytes</strong><span>Files live in private, versioned Blob Storage.</span></div>
+        <div class="decision"><strong>No credentials or signed URLs</strong><span>Only secret-manager references are persisted.</span></div>
+        <div class="decision"><strong>No runtime lead or customer data</strong><span>Generated systems keep their own operational database.</span></div>
+        <div class="decision"><strong>No duplicate monitoring warehouse</strong><span>Raw telemetry stays in connected monitoring services.</span></div>
+        <div class="decision"><strong>No mutable approval history</strong><span>Each new version receives new approval rows.</span></div>
+        <div class="decision"><strong>No duplicate agent-state table</strong><span>LangGraph owns checkpoint persistence and migrations.</span></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="table-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head">
+      <div><div id="dialog-domain" class="dialog-kicker"></div><h2 id="dialog-title"></h2></div>
+      <button id="dialog-close" class="icon-button" type="button" aria-label="Close table details">&times;</button>
+    </div>
+    <div id="dialog-body" class="dialog-body"></div>
+  </dialog>
+
+  <script>
+    const schema = [
+      {
+        name: 'users', domain: 'Authentication', purpose: 'Approved Microsoft Entra identities used for authorization and audit.',
+        columns: [['id', 'uuid PK', 'Internal AIAE user ID'], ['tenant_id', 'uuid', 'Approved Entra tenant'], ['object_id', 'uuid', 'Entra user object ID'], ['email', 'text', 'Enterprise email'], ['display_name / job_title', 'text', 'Display profile'], ['status', 'text', 'active or disabled'], ['last_login_at', 'timestamptz', 'Last successful sign-in'], ['created_at / updated_at', 'timestamptz', 'Audit timestamps']],
+        constraint: 'Tenant and object ID are unique. Microsoft Entra owns passwords, tokens and sessions.', index: 'Active lookup by normalized email.'
+      },
+      {
+        name: 'workspaces', domain: 'Foundation', purpose: 'Regional workspace and environment boundary.',
+        columns: [['id', 'uuid PK', 'Stable workspace ID'], ['workspace_key', 'text UQ', 'Human-safe key'], ['name', 'text', 'Workspace name'], ['region_code', 'text', 'IN or JP'], ['environment', 'text', 'development, test, uat or production'], ['status', 'text', 'active or disabled'], ['settings', 'jsonb', 'Bounded workspace options'], ['created_at / updated_at', 'timestamptz', 'Audit timestamps']],
+        constraint: 'One workspace key is unique. Region and environment cannot be changed after governed records exist.', index: 'Unique workspace_key.'
+      },
+      {
+        name: 'workspace_members', domain: 'Foundation', purpose: 'User roles and access within one workspace.',
+        columns: [['workspace_id', 'uuid PK/FK', 'Owning workspace'], ['user_id', 'uuid PK/FK', 'User from the users table'], ['roles', 'text[]', 'Approved workspace roles'], ['status', 'text', 'active or disabled'], ['created_at / updated_at', 'timestamptz', 'Audit timestamps']],
+        constraint: 'The composite key allows one user to belong to several workspaces without duplicating identity data.', index: 'Active lookup by user_id.'
+      },
+      {
+        name: 'systems', domain: 'Foundation', purpose: 'System identity, selected market, version and lifecycle progress.',
+        columns: [['id', 'uuid PK', 'Stable system ID'], ['workspace_id', 'uuid FK', 'Owning workspace'], ['system_key', 'text', 'Workspace-unique key'], ['name', 'text', 'System name'], ['market_code', 'text', 'IN or JP'], ['status', 'text', 'building, in_use, paused or retired'], ['current_stage', 'text', 'Active lifecycle stage'], ['working_version / live_version', 'integer', 'Draft and released versions'], ['config / lifecycle', 'jsonb', 'Bounded settings and stage progress'], ['created_by_id', 'uuid FK', 'Creator from users']],
+        constraint: 'System key is unique inside a workspace. Live version can only reference an approved release.', index: 'workspace_id, updated_at DESC.'
+      },
+      {
+        name: 'work_items', domain: 'Lifecycle', purpose: 'Typed hierarchy for every reviewable lifecycle item.',
+        columns: [['id', 'uuid PK', 'Stable item ID'], ['system_id', 'uuid FK', 'Owning system'], ['version_no', 'integer', 'System version'], ['parent_id', 'uuid FK', 'Optional parent item'], ['item_type', 'text', 'Question, requirement, mapping, architecture, screen, task, scenario, case, UAT result, release check, recommendation or change'], ['item_key', 'text', 'Display identifier such as REQ-01 or SC-02'], ['title', 'text', 'Short title'], ['status', 'text', 'Type-specific state'], ['sequence_no', 'integer', 'Stable display order'], ['payload', 'jsonb', 'Validated fields for the item type'], ['created_at / updated_at', 'timestamptz', 'Audit timestamps']],
+        constraint: 'Type and key are unique per system version. Parent and child must share system and version.', index: 'system_id, version_no, item_type, sequence_no.'
+      },
+      {
+        name: 'approvals', domain: 'Governance', purpose: 'Pending and completed human decisions for a stage or item.',
+        columns: [['id', 'uuid PK', 'Decision ID'], ['system_id', 'uuid FK', 'Owning system'], ['version_no', 'integer', 'Approved version'], ['stage_key', 'text', 'Lifecycle stage'], ['subject_type / subject_id', 'text / uuid', 'Stage, work item or artifact'], ['required_role', 'text', 'Role allowed to decide'], ['decision', 'text', 'pending, approved, changes_requested or cancelled'], ['requested_by_id / decided_by_id', 'uuid FK', 'Users involved'], ['comment', 'text', 'Optional decision note'], ['requested_at / decided_at', 'timestamptz', 'Decision timestamps']],
+        constraint: 'A changed version receives new approval rows. Historical decisions are never overwritten.', index: 'Partial index for pending decisions by system and role.'
+      },
+      {
+        name: 'conversations', domain: 'Collaboration', purpose: 'Stage-scoped conversation sessions and searchable history.',
+        columns: [['id', 'uuid PK', 'Conversation ID'], ['system_id', 'uuid FK', 'Owning system'], ['stage_key', 'text', 'Lifecycle stage'], ['view_key', 'text', 'Optional screen context'], ['title', 'text', 'History label'], ['status', 'text', 'open, closed or archived'], ['created_by_id', 'uuid FK', 'Conversation owner'], ['started_at / ended_at', 'timestamptz', 'Conversation timing'], ['outcome', 'text', 'Optional outcome summary']],
+        constraint: 'A system can have several conversations per stage; archived history remains searchable.', index: 'system_id, started_at DESC.'
+      },
+      {
+        name: 'messages', domain: 'Collaboration', purpose: 'User, AIAE and system messages with artifact attachments.',
+        columns: [['id', 'uuid PK', 'Message ID'], ['conversation_id', 'uuid FK', 'Owning conversation'], ['sender_type', 'text', 'user, assistant or system'], ['sender_id', 'uuid FK', 'Human sender when applicable'], ['body', 'text', 'Sanitized message text'], ['message_kind', 'text', 'Text or controlled event type'], ['attachment_artifact_ids', 'uuid[]', 'Available artifacts from the same system'], ['created_at', 'timestamptz', 'Message timestamp']],
+        constraint: 'Messages are append-only in normal application flows. Attachment scope is service-validated.', index: 'conversation_id, created_at.'
+      },
+      {
+        name: 'artifacts', domain: 'Delivery', purpose: 'Metadata and exact Blob version for uploads, generated documents and evidence.',
+        columns: [['id', 'uuid PK', 'Artifact ID'], ['system_id', 'uuid FK', 'Owning system'], ['work_item_id', 'uuid FK', 'Optional represented work item'], ['kind / title', 'text', 'Controlled artifact type and label'], ['version_no', 'integer', 'System version'], ['status', 'text', 'pending, quarantined, available, rejected, archived or deleted'], ['mime_type / size_bytes', 'text / bigint', 'Detected file facts'], ['checksum_sha256', 'text', 'Integrity digest'], ['storage_class', 'text', 'quarantine, content or evidence'], ['container_name / object_key / blob_version_id', 'text', 'Exact Blob location'], ['classification / scan_status', 'text', 'Information and scan state'], ['retention_until', 'timestamptz', 'Minimum retention date'], ['created_by_id', 'uuid FK', 'Creating user when applicable']],
+        constraint: 'File bytes never enter PostgreSQL. Only an available artifact can be used by agents or attached to messages.', index: 'system_id, kind, version_no DESC.'
+      },
+      {
+        name: 'executions', domain: 'Delivery', purpose: 'AI jobs, sandbox setup, data seeding, builds, tests, deployments and monitoring runs.',
+        columns: [['id', 'uuid PK', 'Run ID'], ['system_id', 'uuid FK', 'Owning system'], ['version_no', 'integer', 'Executed version'], ['stage_key / run_type', 'text', 'Lifecycle stage and controlled job type'], ['run_mode', 'text', 'new, resume, retry or fork'], ['status / progress', 'text / smallint', 'Run state and 0 through 100 progress'], ['input / output', 'jsonb', 'Bounded IDs and result summary'], ['thread_id', 'text', 'Durable LangGraph thread'], ['checkpoint_ns / checkpoint_id', 'text', 'Latest checkpoint reference'], ['resumed_from_checkpoint_id', 'text', 'Source checkpoint for resume or fork'], ['correlation_id', 'uuid', 'Cross-service trace ID'], ['started_at / finished_at', 'timestamptz', 'Run timing'], ['error', 'text', 'Sanitized failure summary']],
+        constraint: 'Resume and fork create new execution history. Earlier checkpoints are never overwritten.', index: 'system and stage history, plus thread/checkpoint lookup.'
+      },
+      {
+        name: 'integrations', domain: 'Operations', purpose: 'System-specific repository, database, logs, telemetry, LangSmith and alert connections.',
+        columns: [['id', 'uuid PK', 'Connection ID'], ['system_id', 'uuid FK', 'Selected system'], ['integration_type', 'text', 'repository, application_database, application_logs, metrics_traces, langsmith, alert_destination, campaign_provider or sales_handoff'], ['provider / name', 'text', 'Provider and display label'], ['status', 'text', 'not_connected, checking, connected, error or disabled'], ['settings', 'jsonb', 'Non-secret resource identifiers'], ['secret_ref', 'text', 'Regional secret-manager reference'], ['last_checked_at', 'timestamptz', 'Most recent health check'], ['created_at / updated_at', 'timestamptz', 'Audit timestamps']],
+        constraint: 'Connections belong to a selected system, never only to a workspace. Secrets are not persisted here.', index: 'Unique system_id, integration_type, name.'
+      },
+      {
+        name: 'audit_events', domain: 'Operations', purpose: 'Append-only history of access, decisions and state changes.',
+        columns: [['id', 'bigint identity PK', 'Ordered event ID'], ['workspace_id', 'uuid FK', 'Workspace boundary'], ['system_id', 'uuid FK', 'Optional system scope'], ['actor_type / actor_id', 'text', 'human, agent or system actor'], ['action', 'text', 'Stable action code'], ['subject_type / subject_id', 'text', 'Affected record'], ['detail', 'jsonb', 'Bounded non-sensitive facts'], ['correlation_id', 'uuid', 'Cross-service trace ID'], ['occurred_at', 'timestamptz', 'Database event time']],
+        constraint: 'Updates and deletes are blocked by a database trigger. Governed actions fail if audit persistence fails.', index: 'workspace_id, system_id, occurred_at DESC.'
+      },
+      {
+        name: 'checkpoint_migrations', domain: 'Agent state', purpose: 'LangGraph-managed checkpoint schema migration versions.',
+        columns: [['v', 'integer PK', 'Applied LangGraph migration number']],
+        constraint: 'Owned by PostgresSaver.setup(); application migrations must not rename or repurpose it.', index: 'Primary key on migration version.'
+      },
+      {
+        name: 'checkpoints', domain: 'Agent state', purpose: 'Durable LangGraph snapshots with parent links for resume and time travel.',
+        columns: [['thread_id', 'text PK', 'Durable agent thread'], ['checkpoint_ns', 'text PK', 'Subgraph namespace'], ['checkpoint_id', 'text PK', 'Ordered checkpoint identifier'], ['parent_checkpoint_id', 'text', 'Previous checkpoint in the branch'], ['type', 'text', 'Serializer type'], ['checkpoint', 'jsonb', 'Checkpoint metadata and channel versions'], ['metadata', 'jsonb', 'LangGraph run metadata']],
+        constraint: 'Read only after the thread maps to an authorized AIAE execution. Earlier state is preserved when a branch is created.', index: 'Composite primary key and thread lookup.'
+      },
+      {
+        name: 'checkpoint_blobs', domain: 'Agent state', purpose: 'Serialized LangGraph channel values referenced by checkpoints.',
+        columns: [['thread_id', 'text PK', 'Durable agent thread'], ['checkpoint_ns', 'text PK', 'Subgraph namespace'], ['channel', 'text PK', 'State channel name'], ['version', 'text PK', 'Channel value version'], ['type', 'text', 'Serializer type'], ['blob', 'bytea', 'Serialized channel value']],
+        constraint: 'Private agent-service access only. Serialization types must use the approved allow list.', index: 'Composite primary key and thread lookup.'
+      },
+      {
+        name: 'checkpoint_writes', domain: 'Agent state', purpose: 'Pending LangGraph node and task writes used for durable recovery.',
+        columns: [['thread_id', 'text PK', 'Durable agent thread'], ['checkpoint_ns', 'text PK', 'Subgraph namespace'], ['checkpoint_id', 'text PK', 'Owning checkpoint'], ['task_id', 'text PK', 'LangGraph task identifier'], ['task_path', 'text', 'Stable task ordering path'], ['idx', 'integer PK', 'Write position'], ['channel', 'text', 'Destination state channel'], ['type', 'text', 'Serializer type'], ['blob', 'bytea', 'Serialized pending write']],
+        constraint: 'Managed only by the pinned LangGraph checkpointer and its migrations.', index: 'Composite primary key and thread lookup.'
+      }
+    ];
+
+    const buildOrder = ['users', 'workspaces', 'workspace_members', 'systems', 'conversations', 'messages', 'work_items', 'approvals', 'artifacts', 'executions', 'integrations', 'audit_events', 'checkpoint_migrations', 'checkpoints', 'checkpoint_blobs', 'checkpoint_writes'];
+    schema.sort((a, b) => buildOrder.indexOf(a.name) - buildOrder.indexOf(b.name));
+
+    const domains = ['All', ...new Set(schema.map((table) => table.domain))];
+    const grid = document.getElementById('table-grid');
+    const filters = document.getElementById('domain-filters');
+    const search = document.getElementById('schema-search');
+    const empty = document.getElementById('table-empty');
+    const dialog = document.getElementById('table-dialog');
+    const dialogTitle = document.getElementById('dialog-title');
+    const dialogDomain = document.getElementById('dialog-domain');
+    const dialogBody = document.getElementById('dialog-body');
+    let activeDomain = 'All';
+    let returnFocus = null;
+
+    const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+    })[character]);
+
+    function renderFilters() {
+      filters.innerHTML = domains.map((domain) => `<button class="filter-button" type="button" data-domain="${escapeHtml(domain)}" aria-pressed="${domain === activeDomain}">${escapeHtml(domain)}</button>`).join('');
+    }
+
+    function renderTables() {
+      grid.innerHTML = schema.map((table) => `<button class="table-card" type="button" data-table="${table.name}" data-domain="${table.domain}">
+        <span class="card-top"><span class="table-name mono">${table.name}</span><span class="domain-chip">${table.domain}</span></span>
+        <span class="table-purpose">${table.purpose}</span>
+        <span class="table-meta"><span>${table.columns.length} field groups</span><span>Open details</span></span>
+      </button>`).join('');
+      applyFilter();
+    }
+
+    function applyFilter() {
+      const query = search.value.trim().toLowerCase();
+      let visible = 0;
+      for (const card of grid.querySelectorAll('[data-table]')) {
+        const table = schema.find((item) => item.name === card.dataset.table);
+        const haystack = [table.name, table.domain, table.purpose, ...table.columns.flat()].join(' ').toLowerCase();
+        const show = (activeDomain === 'All' || table.domain === activeDomain) && (!query || haystack.includes(query));
+        card.hidden = !show;
+        if (show) visible += 1;
+      }
+      empty.hidden = visible !== 0;
+    }
+
+    function setTableUrl(tableName) {
+      const url = new URL(location.href);
+      if (tableName) url.searchParams.set('table', tableName);
+      else url.searchParams.delete('table');
+      history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+
+    function openTable(tableName, updateUrl = true) {
+      const table = schema.find((item) => item.name === tableName);
+      if (!table) return;
+      returnFocus = document.activeElement;
+      dialogTitle.textContent = table.name;
+      dialogDomain.textContent = table.domain;
+      dialogBody.innerHTML = `<p class="dialog-purpose">${escapeHtml(table.purpose)}</p>
+        <table class="field-table"><thead><tr><th>Field</th><th>PostgreSQL type</th><th>Purpose</th></tr></thead><tbody>
+        ${table.columns.map(([field, type, purpose]) => `<tr><td data-label="Field"><strong class="mono">${escapeHtml(field)}</strong></td><td data-label="PostgreSQL type"><code>${escapeHtml(type)}</code></td><td data-label="Purpose">${escapeHtml(purpose)}</td></tr>`).join('')}
+        </tbody></table>
+        <div class="detail-notes"><div class="detail-note"><h3>Constraint</h3><p>${escapeHtml(table.constraint)}</p></div><div class="detail-note"><h3>Primary index</h3><p>${escapeHtml(table.index)}</p></div></div>`;
+      dialog.showModal();
+      document.getElementById('dialog-close').focus();
+      if (updateUrl) setTableUrl(table.name);
+    }
+
+    function closeTable() {
+      if (dialog.open) dialog.close();
+      setTableUrl('');
+      if (returnFocus && document.contains(returnFocus)) returnFocus.focus();
+    }
+
+    filters.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-domain]');
+      if (!button) return;
+      activeDomain = button.dataset.domain;
+      renderFilters();
+      applyFilter();
+    });
+    search.addEventListener('input', applyFilter);
+    grid.addEventListener('click', (event) => {
+      const card = event.target.closest('[data-table]');
+      if (card) openTable(card.dataset.table);
+    });
+    document.getElementById('dialog-close').addEventListener('click', closeTable);
+    dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeTable(); });
+    dialog.addEventListener('click', (event) => { if (event.target === dialog) closeTable(); });
+
+    renderFilters();
+    renderTables();
+
+    const requestedTable = new URLSearchParams(location.search).get('table');
+    if (requestedTable) openTable(requestedTable, false);
+  </script>
+</body>
+</html>

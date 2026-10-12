@@ -1,0 +1,877 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Interactive unified flow and scenario player for five MetLife India lead nurturing journeys.">
+  <title>MetLife India - Five Journey Flow Visualizer</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --surface-2: #f5f7fa;
+      --surface-3: #eef3f8;
+      --line: #cbd5e1;
+      --line-soft: #e2e8f0;
+      --text: #17233b;
+      --muted: #5f6f85;
+      --blue: #0b5ed7;
+      --cyan: #31c3d8;
+      --green: #36bd7c;
+      --violet: #9a7cff;
+      --amber: #f4b942;
+      --coral: #ff6f75;
+      --white: #ffffff;
+      --focus: #1d67d8;
+      --header-h: 70px;
+    }
+
+    * { box-sizing: border-box; }
+    html { background: var(--bg); scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      letter-spacing: 0;
+    }
+    button, input, select { font: inherit; letter-spacing: 0; }
+    button { border: 0; cursor: pointer; }
+    button:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      min-height: var(--header-h);
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--line);
+      background: #fffffff2;
+      backdrop-filter: blur(14px);
+    }
+    .brand { display: flex; min-width: 0; align-items: center; gap: 14px; }
+    .brand-logo { display: block; width: 122px; height: auto; flex: 0 0 122px; }
+    .brand-copy { min-width: 0; }
+    .brand-copy small {
+      display: block;
+      color: #087a4f;
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1.4px;
+    }
+    .brand-copy strong { display: block; overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+    .mode-switch {
+      display: flex;
+      flex: 0 0 auto;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid var(--line-soft);
+      border-radius: 8px;
+      background: #eef2f7;
+    }
+    .mode-button {
+      display: inline-flex;
+      min-height: 36px;
+      align-items: center;
+      gap: 8px;
+      padding: 0 14px;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 750;
+    }
+    .mode-button[aria-pressed="true"] { background: var(--blue); color: var(--white); }
+    .mode-button svg { width: 15px; height: 15px; }
+
+    main { width: min(1540px, 100%); margin: 0 auto; padding: 28px 24px 54px; }
+    .view { min-width: 0; }
+    .intro {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 28px;
+      margin-bottom: 22px;
+    }
+    .eyebrow { margin: 0 0 6px; color: #1f63c8; font-size: 10px; font-weight: 850; text-transform: uppercase; letter-spacing: 1.6px; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { max-width: 760px; margin-bottom: 7px; font-size: 29px; line-height: 1.2; }
+    .intro-copy { max-width: 780px; margin: 0; color: var(--muted); font-size: 13px; }
+    .legend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 12px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 2px; background: var(--blue); }
+    .legend-dot.human { background: var(--amber); transform: rotate(45deg); }
+    .legend-dot.customer { border-radius: 50%; background: var(--green); }
+    .legend-dot.system { background: var(--cyan); }
+    .legend-dot.outcome { background: var(--coral); }
+
+    .source-band {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin: 0;
+      padding: 18px 18px 34px;
+      border-bottom: 1px solid var(--line-soft);
+      background: #ffffff;
+    }
+    .source-band::before { position: absolute; bottom: 12px; left: 12%; width: 76%; height: 1px; background: #94a3b8; content: ''; }
+    .source-band::after { position: absolute; bottom: 0; left: 50%; width: 1px; height: 12px; background: #94a3b8; content: ''; }
+    .source {
+      position: relative;
+      min-height: 82px;
+      padding: 13px 15px;
+      border: 1px solid var(--line);
+      border-top: 3px solid var(--source-color, var(--blue));
+      border-radius: 7px;
+      background: var(--surface);
+    }
+    .source::after { position: absolute; bottom: -22px; left: 50%; width: 1px; height: 22px; background: #94a3b8; content: ''; }
+    .source strong { display: block; margin-bottom: 4px; font-size: 13px; }
+    .source span { color: var(--muted); font-size: 11px; }
+
+    .flow-canvas { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+    .canvas-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--line-soft);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .canvas-label span:last-child { color: #64748b; font-weight: 600; text-transform: none; letter-spacing: 0; }
+    .common-rail {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      padding: 24px 18px 30px;
+      border-bottom: 1px solid var(--line-soft);
+      background: #f8fafc;
+    }
+    .common-rail::after { position: absolute; bottom: 0; left: 50%; width: 1px; height: 24px; background: #94a3b8; content: ''; }
+    .common-rail::before { position: absolute; top: 0; left: 50%; width: 1px; height: 24px; background: #94a3b8; content: ''; }
+    .entry-router-wrap { display: grid; width: min(360px, 100%); justify-items: center; gap: 8px; }
+    .flow-section-label { color: #64748b; font-size: 9px; font-weight: 850; text-transform: uppercase; letter-spacing: 1.4px; }
+    .rail-node {
+      display: flex;
+      width: 100%;
+      min-height: 72px;
+      align-items: center;
+      gap: 10px;
+      padding: 11px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--surface-2);
+      color: var(--text);
+      text-align: left;
+    }
+    .entry-router-wrap .rail-node { border: 2px solid #7890ac; background: #ffffff; box-shadow: 0 5px 16px #17233b0c; }
+    .rail-node:hover, .flow-node:hover { border-color: #6d9fe8; background: var(--surface-3); }
+    .node-code {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      flex: 0 0 34px;
+      place-items: center;
+      border-radius: 6px;
+      background: #1f6bea;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 850;
+    }
+    .rail-node strong, .flow-node strong { display: block; font-size: 12px; line-height: 1.25; }
+    .rail-node small, .flow-node small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.3; }
+
+    .routing-note {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--line-soft);
+      color: #475569;
+      font-size: 11px;
+    }
+    .routing-note::before { position: absolute; inset-block: 0; left: 50%; width: 1px; background: #94a3b8; content: ''; }
+    .routing-note::after { position: absolute; bottom: 0; left: 12%; width: 76%; height: 1px; background: #94a3b8; content: ''; }
+    .routing-note > * { position: relative; z-index: 1; background: #ffffff; }
+    .routing-note > span { padding-inline: 5px; }
+    .routing-note svg { width: 15px; height: 15px; color: var(--green); }
+
+    .journey-lanes {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      padding: 18px;
+      background: #f8fafc;
+    }
+    .journey-lanes::before { position: absolute; top: 0; left: 12%; width: 76%; height: 1px; background: #94a3b8; content: ''; }
+    .journey-lane {
+      position: relative;
+      min-width: 0;
+      border: 1px solid var(--journey-color);
+      border-radius: 7px;
+      background: #ffffff;
+      overflow: visible;
+    }
+    .journey-lane::before { position: absolute; top: -18px; left: 50%; width: 1px; height: 18px; background: #94a3b8; content: ''; }
+    .journey-lane::after { position: absolute; bottom: -18px; left: 50%; width: 1px; height: 18px; background: #94a3b8; content: ''; }
+    .lane-head { min-height: 116px; padding: 14px; border-bottom: 1px solid var(--line-soft); background: color-mix(in srgb, var(--journey-color) 9%, #ffffff); }
+    .lane-id { display: inline-block; margin-bottom: 7px; color: color-mix(in srgb, var(--journey-color) 68%, #17233b); font-size: 11px; font-weight: 900; }
+    .lane-head h2 { margin-bottom: 5px; font-size: 14px; line-height: 1.25; }
+    .lane-head p { margin-bottom: 0; color: var(--muted); font-size: 10px; line-height: 1.4; }
+    .lane-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; padding: 11px 12px 0; }
+    .lane-meta div { min-width: 0; }
+    .lane-meta span { display: block; color: #64748b; font-size: 9px; font-weight: 750; text-transform: uppercase; }
+    .lane-meta strong { display: block; overflow: hidden; margin-top: 2px; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .lane-path { display: flex; min-height: 228px; flex-direction: column; gap: 7px; padding: 12px; }
+    .flow-node {
+      position: relative;
+      display: flex;
+      width: 100%;
+      min-height: 48px;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 9px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #ffffff;
+      color: var(--text);
+      text-align: left;
+    }
+    .flow-node .node-code { width: 30px; height: 30px; flex-basis: 30px; background: var(--journey-color); color: #08111f; }
+    .flow-node.gate { border-style: dashed; border-color: var(--amber); }
+    .flow-node.gate .node-code { background: var(--amber); }
+    .flow-node.signal { border-color: var(--green); }
+    .flow-node.signal .node-code { border-radius: 50%; background: var(--green); }
+    .flow-node.human .node-code { background: #64748b; color: #ffffff; }
+    .flow-node .node-action { color: var(--muted); font-size: 9px; font-weight: 600; line-height: 1.35; }
+    .path-arrow { display: grid; height: 10px; place-items: center; color: #94a3b8; }
+    .path-arrow svg { width: 12px; height: 12px; }
+    .play-journey {
+      display: flex;
+      width: calc(100% - 24px);
+      min-height: 38px;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      margin: 0 12px 12px;
+      border-radius: 6px;
+      background: var(--journey-color);
+      color: #07101f;
+      font-size: 11px;
+      font-weight: 850;
+    }
+    .play-journey svg { width: 14px; height: 14px; }
+
+    .convergence {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(360px, 1.4fr);
+      gap: 16px;
+      align-items: stretch;
+      padding: 18px;
+      border-top: 1px solid var(--line-soft);
+      background: #f8fafc;
+    }
+    .convergence::before { position: absolute; top: 0; left: 12%; width: 76%; height: 1px; background: #94a3b8; content: ''; }
+    .convergence::after { position: absolute; top: 0; left: 50%; width: 1px; height: 18px; background: #94a3b8; content: ''; }
+    .qualification-rule { display: flex; min-width: 0; align-items: flex-start; gap: 12px; padding: 16px; border-left: 4px solid var(--green); background: #f0fdf4; }
+    .qualification-rule svg { width: 20px; height: 20px; flex: 0 0 20px; color: var(--green); }
+    .qualification-rule strong { display: block; margin-bottom: 4px; }
+    .qualification-rule p { margin: 0; color: var(--muted); font-size: 11px; }
+    .j5-band {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 15px;
+      border: 1px solid var(--coral);
+      border-radius: 7px;
+      background: #fff1f2;
+    }
+    .j5-band .node-code { background: var(--coral); color: #1c0810; }
+    .j5-copy { min-width: 0; flex: 1; }
+    .j5-copy small { color: #be123c; font-size: 10px; font-weight: 850; }
+    .j5-copy strong { display: block; margin: 2px 0; font-size: 14px; }
+    .j5-copy span { color: var(--muted); font-size: 10px; }
+    .j5-band button {
+      display: inline-flex;
+      min-height: 34px;
+      align-items: center;
+      gap: 6px;
+      padding: 0 11px;
+      border-radius: 5px;
+      background: var(--coral);
+      color: #24080d;
+      font-size: 10px;
+      font-weight: 850;
+      white-space: nowrap;
+    }
+
+    .j5-workflow { position: relative; padding: 26px 18px 18px; border-top: 1px solid var(--line-soft); background: #fff7f8; }
+    .j5-workflow::before { position: absolute; top: 0; left: 50%; width: 1px; height: 18px; background: #be123c; content: ''; }
+    .j5-workflow-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+    .j5-workflow-head span { color: #be123c; font-size: 9px; font-weight: 850; text-transform: uppercase; letter-spacing: 1.2px; }
+    .j5-workflow-head strong { display: block; margin-top: 3px; font-size: 14px; }
+    .j5-workflow-head small { color: var(--muted); font-size: 10px; }
+    .j5-path { display: flex; align-items: stretch; gap: 7px; }
+    .j5-path .flow-node { min-width: 0; flex: 1; align-items: flex-start; }
+    .j5-link { display: grid; flex: 0 0 16px; place-items: center; color: #be123c; }
+    .j5-link svg { width: 14px; height: 14px; }
+
+    .guardrail-band {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1px;
+      margin-top: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--line);
+      overflow: hidden;
+    }
+    .guardrail { min-height: 108px; padding: 15px; background: var(--surface); }
+    .guardrail svg { width: 17px; height: 17px; margin-bottom: 8px; color: var(--guardrail-color, var(--cyan)); }
+    .guardrail strong { display: block; margin-bottom: 4px; font-size: 12px; }
+    .guardrail p { margin: 0; color: var(--muted); font-size: 10px; }
+
+    .outcome-summary {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-top: 14px;
+      padding: 15px 17px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff7f8;
+    }
+    .outcome-summary svg { width: 18px; height: 18px; flex: 0 0 18px; color: #c92f45; }
+    .outcome-summary strong { display: block; margin-bottom: 3px; font-size: 12px; }
+    .outcome-summary p { margin: 0; color: var(--muted); font-size: 11px; }
+
+    .scenario-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; }
+    .journey-picker { align-self: start; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+    .picker-head { padding: 14px 15px; border-bottom: 1px solid var(--line-soft); }
+    .picker-head strong { display: block; font-size: 12px; }
+    .picker-head span { color: var(--muted); font-size: 10px; }
+    .journey-choice {
+      display: grid;
+      width: 100%;
+      grid-template-columns: 34px minmax(0, 1fr);
+      gap: 10px;
+      align-items: center;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line-soft);
+      background: transparent;
+      color: var(--text);
+      text-align: left;
+    }
+    .journey-choice:last-child { border-bottom: 0; }
+    .journey-choice:hover { background: var(--surface-2); }
+    .journey-choice[aria-pressed="true"] { background: #edf4ff; box-shadow: inset 3px 0 var(--journey-color); }
+    .choice-id { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 6px; background: var(--journey-color); color: #07101f; font-size: 11px; font-weight: 900; }
+    .journey-choice strong { display: block; font-size: 11px; line-height: 1.25; }
+    .journey-choice small { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; }
+
+    .player { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+    .player-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 18px; border-bottom: 1px solid var(--line-soft); }
+    .player-head h2 { margin-bottom: 5px; font-size: 20px; }
+    .player-head p { max-width: 760px; margin-bottom: 0; color: var(--muted); font-size: 11px; }
+    .player-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    .chip { padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; color: #475569; font-size: 9px; font-weight: 750; white-space: nowrap; }
+    .step-overview { padding: 13px 18px; border-bottom: 1px solid var(--line-soft); background: #f8fafc; overflow-x: auto; }
+    .step-track { display: flex; min-width: max-content; align-items: center; gap: 5px; }
+    .step-dot {
+      display: grid;
+      width: 31px;
+      height: 31px;
+      place-items: center;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      background: #ffffff;
+      color: var(--muted);
+      font-size: 9px;
+      font-weight: 850;
+    }
+    .step-dot.done { border-color: var(--green); background: #dcfce7; color: #087a4f; }
+    .step-dot.active { border-color: var(--journey-color); background: var(--journey-color); color: #07101f; box-shadow: 0 0 0 4px color-mix(in srgb, var(--journey-color) 20%, transparent); }
+    .step-line { width: 20px; height: 1px; background: #cbd5e1; }
+    .step-stage { display: grid; grid-template-columns: minmax(220px, .75fr) minmax(0, 1.25fr); min-height: 370px; }
+    .stage-summary { padding: 28px; border-right: 1px solid var(--line-soft); background: #f8fafc; }
+    .stage-actor { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px; color: color-mix(in srgb, var(--journey-color) 68%, #17233b); font-size: 10px; font-weight: 850; text-transform: uppercase; letter-spacing: 1px; }
+    .stage-actor svg { width: 17px; height: 17px; }
+    .stage-code { display: grid; width: 62px; height: 62px; margin-bottom: 18px; place-items: center; border-radius: 8px; background: var(--journey-color); color: #07101f; font-size: 18px; font-weight: 900; }
+    .stage-summary h3 { margin-bottom: 8px; font-size: 22px; line-height: 1.2; }
+    .stage-summary p { color: var(--muted); font-size: 12px; }
+    .stage-summary .stage-action { margin-bottom: 7px; color: var(--text); font-size: 12px; font-weight: 800; }
+    .stage-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 12px; padding: 28px; }
+    .detail-block { min-height: 128px; padding: 14px; border: 1px solid var(--line-soft); border-top: 3px solid var(--detail-color, var(--cyan)); background: #ffffff; }
+    .detail-block span { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; color: var(--detail-color, var(--cyan)); font-size: 9px; font-weight: 850; text-transform: uppercase; letter-spacing: 1px; }
+    .detail-block svg { width: 14px; height: 14px; }
+    .detail-block p { margin: 0; color: #334155; font-size: 11px; }
+    .stage-guardrail { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 10px; padding: 13px; border: 1px solid #f3c35d; background: #fffbeb; color: #854d0e; font-size: 11px; }
+    .stage-guardrail svg { width: 17px; height: 17px; flex: 0 0 17px; }
+    .player-controls { display: grid; grid-template-columns: auto minmax(150px, 1fr) auto auto; gap: 10px; align-items: center; padding: 14px 18px; border-top: 1px solid var(--line-soft); }
+    .control-button {
+      display: inline-flex;
+      min-height: 38px;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 0 13px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .control-button.primary { border-color: var(--blue); background: var(--blue); color: #ffffff; }
+    .control-button:disabled { cursor: not-allowed; opacity: .38; }
+    .control-button svg { width: 15px; height: 15px; }
+    .progress-wrap { display: flex; min-width: 0; align-items: center; gap: 10px; }
+    .progress-bar { height: 5px; flex: 1; overflow: hidden; border-radius: 4px; background: #e2e8f0; }
+    .progress-bar i { display: block; width: var(--progress); height: 100%; background: var(--journey-color); transition: width .2s ease; }
+    .progress-wrap span { color: var(--muted); font-size: 10px; white-space: nowrap; }
+
+    .detail-backdrop { position: fixed; inset: 0; z-index: 50; background: #020711b8; }
+    .detail-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      z-index: 51;
+      width: min(440px, 100%);
+      height: 100dvh;
+      padding: 0;
+      border-left: 1px solid var(--line);
+      background: #ffffff;
+      box-shadow: -20px 0 48px #0f172a30;
+      overflow: auto;
+    }
+    .drawer-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 18px; border-bottom: 1px solid var(--line); background: #fffffff2; backdrop-filter: blur(12px); }
+    .drawer-head span { color: var(--muted); font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; }
+    .icon-button { display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--text); }
+    .icon-button svg { width: 17px; height: 17px; }
+    .drawer-body { padding: 22px; }
+    .drawer-code { display: inline-grid; min-width: 48px; height: 40px; padding: 0 11px; place-items: center; border-radius: 6px; background: var(--blue); color: #fff; font-size: 13px; font-weight: 900; }
+    .drawer-body h2 { margin: 15px 0 6px; font-size: 22px; }
+    .drawer-body > p { color: var(--muted); font-size: 12px; }
+    .drawer-list { display: grid; gap: 1px; margin-top: 20px; border: 1px solid var(--line); background: var(--line); }
+    .drawer-row { padding: 13px; background: var(--surface-2); }
+    .drawer-row span { display: block; margin-bottom: 4px; color: #2563a8; font-size: 9px; font-weight: 850; text-transform: uppercase; letter-spacing: 1px; }
+    .drawer-row strong { font-size: 11px; line-height: 1.45; }
+    .scope-note { margin-top: 14px; padding: 11px 13px; border-left: 3px solid var(--cyan); background: #eff6ff; color: #475569; font-size: 10px; }
+
+    .page-note { margin: 16px 2px 0; color: #64748b; font-size: 10px; }
+
+    @media (max-width: 1120px) {
+      .journey-lanes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .lane-path { min-height: auto; }
+      .guardrail-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .j5-path { overflow-x: auto; padding-bottom: 6px; }
+      .j5-path .flow-node { min-width: 170px; }
+      .step-stage { grid-template-columns: 1fr; }
+      .stage-summary { border-right: 0; border-bottom: 1px solid var(--line-soft); }
+    }
+
+    @media (max-width: 760px) {
+      :root { --header-h: auto; }
+      .topbar { position: relative; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
+      .brand-logo { width: 108px; flex-basis: 108px; }
+      .brand-copy strong { white-space: normal; }
+      .mode-switch { width: 100%; }
+      .mode-button { flex: 1; justify-content: center; padding-inline: 8px; }
+      main { padding: 20px 12px 36px; }
+      .intro { align-items: flex-start; flex-direction: column; gap: 16px; }
+      h1 { font-size: 24px; }
+      .legend { justify-content: flex-start; }
+      .source-band, .journey-lanes, .guardrail-band { grid-template-columns: 1fr; }
+      .source-band { padding: 18px 18px 34px 34px; }
+      .source-band::before { top: 18px; bottom: 12px; left: 18px; width: 1px; height: auto; }
+      .source-band::after { bottom: 12px; left: 18px; width: calc(50% - 18px); height: 1px; }
+      .source::after { top: 50%; bottom: auto; left: -16px; width: 16px; height: 1px; }
+      .source { min-height: 0; }
+      .canvas-label { align-items: flex-start; flex-direction: column; }
+      .lane-head { min-height: 0; }
+      .routing-note::after { left: 18px; width: calc(50% - 18px); }
+      .journey-lanes { padding-left: 34px; }
+      .journey-lanes::before { top: 0; bottom: 0; left: 18px; width: 1px; height: auto; }
+      .journey-lane::before { top: 24px; left: -16px; width: 16px; height: 1px; }
+      .journey-lane::after { display: none; }
+      .convergence { grid-template-columns: 1fr; }
+      .convergence::before { top: 0; left: 18px; width: calc(50% - 18px); height: 1px; }
+      .j5-band { align-items: flex-start; flex-wrap: wrap; }
+      .j5-band button { width: 100%; justify-content: center; }
+      .j5-workflow-head { align-items: flex-start; flex-direction: column; }
+      .j5-path { align-items: stretch; flex-direction: column; overflow: visible; }
+      .j5-path .flow-node { min-width: 0; }
+      .j5-link { min-height: 14px; }
+      .j5-link svg { transform: rotate(90deg); }
+      .scenario-layout { grid-template-columns: 1fr; }
+      .journey-picker { display: grid; grid-template-columns: repeat(5, minmax(70px, 1fr)); overflow-x: auto; }
+      .picker-head { display: none; }
+      .journey-choice { display: flex; min-width: 70px; flex-direction: column; gap: 5px; padding: 9px 5px; border-right: 1px solid var(--line-soft); border-bottom: 0; text-align: center; }
+      .journey-choice strong, .journey-choice small { display: none; }
+      .player-head { align-items: flex-start; flex-direction: column; }
+      .player-chips { justify-content: flex-start; }
+      .step-stage { min-height: 0; }
+      .stage-summary, .stage-details { padding: 20px; }
+      .stage-details { grid-template-columns: 1fr; }
+      .detail-block { min-height: 0; }
+      .player-controls { grid-template-columns: 1fr 1fr; }
+      .progress-wrap { grid-column: 1 / -1; grid-row: 1; }
+      .control-button.autoplay { grid-column: 1 / -1; }
+      .detail-drawer { top: auto; bottom: 0; width: 100%; height: min(78dvh, 650px); border-top: 1px solid var(--line); border-left: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .progress-bar i { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-logo" src="data:image/png;base64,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" alt="MetLife">
+      <span class="brand-copy"><small>MetLife India</small><strong>Agentic AI Lead Nurturing - Journey Visualizer</strong></span>
+    </div>
+    <div class="mode-switch" role="group" aria-label="Visualizer mode">
+      <button class="mode-button" type="button" data-mode="unified" aria-pressed="true"><i data-lucide="workflow"></i>Unified Flow</button>
+      <button class="mode-button" type="button" data-mode="scenario" aria-pressed="false"><i data-lucide="play"></i>Scenario Player</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="view" id="unified-view" aria-labelledby="unified-title">
+      <div class="intro">
+        <div>
+          <p class="eyebrow">MetLife India lead journeys</p>
+          <h1 id="unified-title">How five lead journeys move from first contact to advisor follow-up</h1>
+          <p class="intro-copy">J1 to J4 support different customer situations. A clear request and valid contact permission move the lead to J5 for advisor follow-up.</p>
+        </div>
+        <div class="legend" aria-label="Workflow legend">
+          <span class="legend-item"><i class="legend-dot"></i>Agent action</span>
+          <span class="legend-item"><i class="legend-dot human"></i>Human gate</span>
+          <span class="legend-item"><i class="legend-dot customer"></i>Customer signal</span>
+          <span class="legend-item"><i class="legend-dot system"></i>System control</span>
+          <span class="legend-item"><i class="legend-dot outcome"></i>Advisor outcome</span>
+        </div>
+      </div>
+
+      <section class="flow-canvas" aria-label="Unified India lead nurturing flow">
+        <div class="canvas-label"><span>All five journeys</span><span>Select any step for more detail</span></div>
+        <section class="source-band" aria-label="India lead inputs">
+          <div class="source" style="--source-color:var(--green)"><strong>Customer records</strong><span>PSF existing customers and BRV bank referrals</span></div>
+          <div class="source" style="--source-color:var(--cyan)"><strong>Customer interest</strong><span>Stated needs, replies and callback requests</span></div>
+          <div class="source" style="--source-color:var(--amber)"><strong>Approved priority</strong><span>P1, P2 or Rest sets the order for follow-up</span></div>
+        </section>
+        <div class="common-rail" id="common-rail"></div>
+        <div class="routing-note"><i data-lucide="split"></i><span>The router checks the source, contact permission and customer situation, then selects J1, J2, J3 or J4.</span></div>
+        <div class="journey-lanes" id="journey-lanes"></div>
+        <div class="convergence">
+          <div class="qualification-rule"><i data-lucide="shield-check"></i><div><strong>When a lead moves to J5</strong><p>A lead needs contact permission and a clear callback request or approved response. P1 changes priority, not eligibility, and does not create a handoff.</p></div></div>
+          <div class="j5-band">
+            <span class="node-code">J5</span>
+            <span class="j5-copy"><small>COMMON NEXT JOURNEY</small><strong>J5 Advisor Callback and Handoff</strong><span>Confirm the request, assign an advisor and record the result</span></span>
+            <button type="button" data-play="J5"><i data-lucide="play"></i>Play J5</button>
+          </div>
+        </div>
+        <section class="j5-workflow" aria-label="J5 advisor callback and handoff flow">
+          <header class="j5-workflow-head"><div><span>Qualified leads continue here</span><strong>J5 Advisor Callback and Handoff</strong></div><small>Prepare the advisor, accept ownership and record the result</small></header>
+          <div class="j5-path" id="j5-path"></div>
+        </section>
+      </section>
+
+      <section class="guardrail-band" aria-label="Controls that apply across every journey">
+        <div class="guardrail" style="--guardrail-color:var(--green)"><i data-lucide="badge-check"></i><strong>Contact only with permission</strong><p>Permission is checked before any message, restart or advisor assignment.</p></div>
+        <div class="guardrail" style="--guardrail-color:var(--coral)"><i data-lucide="ban"></i><strong>Stop after an opt-out</strong><p>Do not contact stops future outreach, regardless of priority.</p></div>
+        <div class="guardrail" style="--guardrail-color:var(--amber)"><i data-lucide="timer-reset"></i><strong>Respect the contact limit</strong><p>The journey pauses when the approved number of follow-ups is reached.</p></div>
+        <div class="guardrail" style="--guardrail-color:var(--cyan)"><i data-lucide="file-check-2"></i><strong>Keep a clear record</strong><p>Human approvals, advisor ownership and final results remain traceable.</p></div>
+      </section>
+      <section class="outcome-summary" aria-label="Possible J5 outcomes">
+        <i data-lucide="file-check-2"></i>
+        <div><strong>J5 ends with one clear result</strong><p>Continue advisor follow-up, record a conversion with evidence, return to the original journey when permission remains valid, close with a reason, or stop all future contact.</p></div>
+      </section>
+      <p class="page-note">Synthetic stakeholder explainer. No customer systems, messages, model predictions or advisor platforms are connected.</p>
+    </section>
+
+    <section class="view" id="scenario-view" aria-labelledby="scenario-title" hidden>
+      <div class="intro">
+        <div>
+          <p class="eyebrow">One journey at a time</p>
+          <h1 id="scenario-title">Journey Player</h1>
+          <p class="intro-copy">Choose a journey and use Next step to see what happens, who is responsible and what keeps the customer protected.</p>
+        </div>
+        <div class="legend"><span class="legend-item"><i class="legend-dot"></i>Use Back, Next or Auto play</span></div>
+      </div>
+      <div class="scenario-layout">
+        <nav class="journey-picker" id="journey-picker" aria-label="Choose a journey"></nav>
+        <section class="player" id="player" aria-live="polite"></section>
+      </div>
+      <p class="page-note">The player explains intended prototype behavior using synthetic examples. It does not execute customer outreach.</p>
+    </section>
+  </main>
+
+  <div class="detail-backdrop" id="detail-backdrop" hidden></div>
+  <aside class="detail-drawer" id="detail-drawer" role="dialog" aria-modal="true" aria-label="Workflow step details" hidden></aside>
+
+  <script>
+/* Embedded Lucide icon subset for offline use. */
+window.lucide={createIcons(){const n={"arrow-down":[["path",{"d":"M12 5v14"}],["path",{"d":"m19 12-7 7-7-7"}]],"arrow-left":[["path",{"d":"m12 19-7-7 7-7"}],["path",{"d":"M19 12H5"}]],"arrow-right":[["path",{"d":"M5 12h14"}],["path",{"d":"m12 5 7 7-7 7"}]],"badge-check":[["path",{"d":"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"}],["path",{"d":"m9 12 2 2 4-4"}]],"ban":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m4.9 4.9 14.2 14.2"}]],"bot":[["path",{"d":"M12 8V4H8"}],["rect",{"width":"16","height":"12","x":"4","y":"8","rx":"2"}],["path",{"d":"M2 14h2"}],["path",{"d":"M20 14h2"}],["path",{"d":"M15 13v2"}],["path",{"d":"M9 13v2"}]],"file-check-2":[["path",{"d":"M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"}],["path",{"d":"M14 2v4a2 2 0 0 0 2 2h4"}],["path",{"d":"m3 15 2 2 4-4"}]],"git-branch":[["line",{"x1":"6","x2":"6","y1":"3","y2":"15"}],["circle",{"cx":"18","cy":"6","r":"3"}],["circle",{"cx":"6","cy":"18","r":"3"}],["path",{"d":"M18 9a9 9 0 0 1-9 9"}]],"log-in":[["path",{"d":"M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"}],["polyline",{"points":"10 17 15 12 10 7"}],["line",{"x1":"15","x2":"3","y1":"12","y2":"12"}]],"log-out":[["path",{"d":"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"}],["polyline",{"points":"16 17 21 12 16 7"}],["line",{"x1":"21","x2":"9","y1":"12","y2":"12"}]],"message-circle-reply":[["path",{"d":"M7.9 20A9 9 0 1 0 4 16.1L2 22Z"}],["path",{"d":"m10 15-3-3 3-3"}],["path",{"d":"M7 12h7a2 2 0 0 1 2 2v1"}]],"pause":[["rect",{"x":"14","y":"4","width":"4","height":"16","rx":"1"}],["rect",{"x":"6","y":"4","width":"4","height":"16","rx":"1"}]],"play":[["polygon",{"points":"6 3 20 12 6 21 6 3"}]],"shield-alert":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"M12 8v4"}],["path",{"d":"M12 16h.01"}]],"shield-check":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"split":[["path",{"d":"M16 3h5v5"}],["path",{"d":"M8 3H3v5"}],["path",{"d":"M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"}],["path",{"d":"m15 9 6-6"}]],"timer-reset":[["path",{"d":"M10 2h4"}],["path",{"d":"M12 14v-4"}],["path",{"d":"M4 13a8 8 0 0 1 8-7 8 8 0 1 1-5.3 14L4 17.6"}],["path",{"d":"M9 17H4v5"}]],"user-check":[["path",{"d":"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"}],["circle",{"cx":"9","cy":"7","r":"4"}],["polyline",{"points":"16 11 18 13 22 9"}]],"workflow":[["rect",{"width":"8","height":"8","x":"3","y":"3","rx":"2"}],["path",{"d":"M7 11v4a2 2 0 0 0 2 2h4"}],["rect",{"width":"8","height":"8","x":"13","y":"13","rx":"2"}]],"x":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]]},s='http://www.w3.org/2000/svg';document.querySelectorAll('[data-lucide]').forEach(e=>{const d=n[e.dataset.lucide];if(!d)return;const v=document.createElementNS(s,'svg');for(const [k,x] of Object.entries({xmlns:s,width:24,height:24,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'}))v.setAttribute(k,x);for(const a of e.attributes)if(a.name!=='data-lucide')v.setAttribute(a.name,a.value);v.setAttribute('aria-hidden','true');const add=(p,[t,a,c=[]])=>{const q=document.createElementNS(s,t);for(const [k,x] of Object.entries(a))q.setAttribute(k,x);c.forEach(z=>add(q,z));p.append(q)};d.forEach(z=>add(v,z));e.replaceWith(v)})}};
+</script>
+  <script>
+    (() => {
+      const colors = { J1: '#36bd7c', J2: '#31c3d8', J3: '#9a7cff', J4: '#f4b942', J5: '#ff6f75' };
+      const details = {
+        A1: { title: 'Identity Agent', actor: 'Autonomous agent', summary: 'Creates one traceable lead record while retaining whether the record came from PSF or BRV.', input: 'Source ID, name, contact fields and source system.', decision: 'Is the source record complete, unique and safe to continue?', output: 'Verified lead identity, retained provenance and any possible-match flag.', owner: 'AIAE with person review for possible matches.', guardrail: 'PSF and BRV records are never silently merged.' },
+        A2: { title: 'Persona Agent', actor: 'Autonomous agent', summary: 'Uses supplied customer context to choose an understandable segment for communication.', input: 'Age, source and stated protection or product interest.', decision: 'Which simple customer context best explains the next communication?', output: 'Persona segment and a visible reason for that segment.', owner: 'AIAE.', guardrail: 'The segment supports relevance; it does not decide eligibility or conversion.' },
+        A8: { title: 'Priority Scoring Agent', actor: 'Autonomous agent', summary: 'Reads the latest approved batch band without pretending to run the India model live.', input: 'P1, P2, Rest or Pending from the supplied PSF/BRV batch.', decision: 'What urgency and queue order should apply?', output: 'Priority band and source/model reference.', owner: 'AIAE reads; business owns the supplied result.', guardrail: 'P1 does not create an advisor handoff.' },
+        A4: { title: 'Content Strategy Agent', actor: 'Autonomous agent', summary: 'Selects the next safe action from lead context and journey rules.', input: 'Journey, need, priority, permission and contact history.', decision: 'Educate, follow up, pause, revive or prepare a human handoff?', output: 'A controlled next-action plan.', owner: 'AIAE.', guardrail: 'Missing permission or suppression overrides the strategy.' },
+        A5: { title: 'Writer Agent', actor: 'Autonomous agent', summary: 'Prepares relevant example content from an approved pattern for human review.', input: 'A4 plan, customer context, channel and approved content.', decision: 'Which approved pattern and wording match this journey?', output: 'Exact email or WhatsApp draft.', owner: 'AIAE prepares; G1 reviewer decides.', guardrail: 'Translation to Hindi is available only while reviewing the exact message.' },
+        G1: { title: 'Content Gate', actor: 'Human gate', summary: 'A named reviewer approves, edits, translates or rejects the exact customer message.', input: 'Final draft, lead context, channel and permission state.', decision: 'Is this exact message approved for simulated delivery?', output: 'Approved or rejected content with an audit note.', owner: 'Content reviewer.', guardrail: 'Approval is explicit and attributable; no live message is sent in the prototype.' },
+        A6: { title: 'Outreach Agent', actor: 'Autonomous agent', summary: 'Checks permission and contact limits before recording a simulated send.', input: 'Approved message, consent, channel availability and cadence.', decision: 'Can this message be sent within all controls?', output: 'Simulated delivery event or a protected hold.', owner: 'AIAE.', guardrail: 'Suppression and the contact cap cannot be bypassed.' },
+        A3: { title: 'Intent Agent', actor: 'Monitored agent', summary: 'Separates weak engagement from a clear customer request.', input: 'Opens, clicks, direct replies and customer-request details.', decision: 'Is this weak, medium or qualifying intent?', output: 'Intent reason and either continued nurture or J5 qualification.', owner: 'AIAE, with approved qualifying rules.', guardrail: 'An open or click alone is not advisor-ready intent.' },
+        A10: { title: 'Dormancy Agent', actor: 'Autonomous agent', summary: 'Identifies leads that meet the configured inactivity threshold for a controlled revival review.', input: 'Last activity, inactivity days, permission, suppression and prior touches.', decision: 'Is the lead eligible to be considered for one controlled restart?', output: 'Revival candidate or stop reason.', owner: 'AIAE.', guardrail: 'Dormancy never overrides opt-out or missing permission.' },
+        G2: { title: 'Revival Gate', actor: 'Human gate', summary: 'A campaign owner reviews the dormant-lead context before revival content is prepared.', input: 'Inactivity evidence, consent, suppression and contact history.', decision: 'Should this eligible lead re-enter a controlled message plan?', output: 'Approved restart or revival stopped.', owner: 'Campaign manager.', guardrail: 'G2 approves the restart decision; G1 still reviews the exact message.' },
+        SIGNAL: { title: 'Qualifying Customer Signal', actor: 'Customer event', summary: 'A clear callback request or approved qualifying reply moves an eligible lead to J5.', input: 'Direct customer reply and current permission state.', decision: 'Did the customer clearly ask for advisor help?', output: 'J5 qualification and a visible handoff reason.', owner: 'Customer signal interpreted by A3.', guardrail: 'Priority alone never substitutes for this signal.' },
+        ELIGIBILITY: { title: 'Eligibility Check', actor: 'Human control', summary: 'Rechecks whether the qualified lead can be routed before advisor ownership begins.', input: 'Permission, suppression, source identity, signal and basic eligibility.', decision: 'Can an advisor safely receive and contact this lead?', output: 'Eligible handoff or blocked reason.', owner: 'Business operations.', guardrail: 'Unknown or withdrawn permission blocks assignment.' },
+        A9: { title: 'Handoff Agent', actor: 'Autonomous agent', summary: 'Packages the lead context so the advisor receives the reason and history, not just a name.', input: 'Source, need, supplied priority, messages, signal and permission evidence.', decision: 'What context does the advisor need for the next human action?', output: 'Traceable advisor brief and routing reason.', owner: 'AIAE.', guardrail: 'The brief summarizes evidence; it does not invent customer intent.' },
+        ROUTE: { title: 'Advisor Assignment', actor: 'Human action', summary: 'An advisor is assigned and accepts accountable ownership within the target SLA.', input: 'A9 brief, service area, priority and advisor availability.', decision: 'Who will own this customer follow-up?', output: 'Accepted advisor or explicit reassignment.', owner: 'Advisor distribution team.', guardrail: 'Acceptance changes ownership, not conversion status.' },
+        CONTACT: { title: 'Advisor Follow-up', actor: 'Human action', summary: 'The advisor calls or meets the customer using the approved context and preferred timing.', input: 'Accepted lead, customer request, preferred time and brief.', decision: 'What human follow-up best addresses the customer request?', output: 'Appointment, meeting or recorded contact result.', owner: 'Assigned advisor.', guardrail: 'Voice calling and advice remain human actions.' },
+        OUTCOME: { title: 'Outcome Recording', actor: 'Human action', summary: 'Records the customer result separately from handoff acceptance.', input: 'Advisor contact result and supporting reference where required.', decision: 'Continue in J5, convert with evidence, close with a reason, suppress on do not contact, or return only when permission remains valid?', output: 'PSF returns to J1, BRV returns to J2, suppression stops outreach, and every other result remains recorded in J5.', owner: 'Assigned advisor or operations.', guardrail: 'Application and policy outcomes require evidence; acceptance is not a sale and return to nurture requires valid permission.' }
+      };
+
+      const journeys = [
+        {
+          id: 'J1', name: 'PSF Existing Customer Nurture', audience: 'Existing PSF customer', owner: 'Customer nurture team', trigger: 'New PSF record with valid contact permission', summary: 'Use known customer context for relevant, permission-aware follow-up, then wait for a clear request.',
+          overviewSteps: [
+            ['A1','A1 Identity Agent + A2 Persona Agent','Confirm the customer and understand the need'],['A8','A8 Priority Scoring Agent','Read the approved follow-up priority'],['A4','A4 Content Strategy Agent + A5 Writer Agent','Prepare a relevant message'],['G1','G1 Content Review','A person reviews the exact message'],['A6','A6 Outreach Agent + A3 Intent Agent','Send the approved message and understand the reply']
+          ],
+          steps: [
+            ['A1','Verify PSF identity'],['A2','Understand customer need'],['A8','Read supplied priority'],['A4','Choose nurture action'],['A5','Prepare relevant content'],['G1','G1 Content Review'],['A6','Record approved outreach'],['A3','Interpret response'],['SIGNAL','Move to J5 on callback request']
+          ]
+        },
+        {
+          id: 'J2', name: 'BRV Bank Referral Nurture', audience: 'Approved bank referral', owner: 'Bank partnership team', trigger: 'New BRV record from an approved partner', summary: 'Retain the bank referral context while using the same permission, review and qualification controls.',
+          overviewSteps: [
+            ['A1','A1 Identity Agent + A2 Persona Agent','Confirm the referral and retain the bank context'],['A8','A8 Priority Scoring Agent','Read the approved follow-up priority'],['A4','A4 Content Strategy Agent + A5 Writer Agent','Prepare a clear introduction'],['G1','G1 Content Review','A person reviews the exact message'],['A6','A6 Outreach Agent + A3 Intent Agent','Send the approved message and understand the reply']
+          ],
+          steps: [
+            ['A1','Verify referral identity'],['A2','Set bank context'],['A8','Read supplied priority'],['A4','Choose referral path'],['A5','Prepare introduction'],['G1','G1 Content Review'],['A6','Record approved outreach'],['A3','Interpret response'],['SIGNAL','Move to J5 on callback request']
+          ]
+        },
+        {
+          id: 'J3', name: 'Product Interest Education', audience: 'Stated product need', owner: 'Customer education team', trigger: 'Customer states a protection or product interest', summary: 'Share relevant educational content without treating interest alone as advisor-ready intent.',
+          overviewSteps: [
+            ['A2','A2 Persona Agent','Confirm the customer need'],['A4','A4 Content Strategy Agent + A5 Writer Agent','Prepare helpful educational content'],['G1','G1 Content Review','A person reviews the exact message'],['A6','A6 Outreach Agent + A3 Intent Agent','Send the approved message and understand the reply'],['SIGNAL','Clear customer request','Move to J5 only when the customer asks for help']
+          ],
+          steps: [
+            ['A2','Confirm stated need'],['A4','Choose education path'],['A5','Prepare useful content'],['G1','G1 Content Review'],['A6','Record approved outreach'],['A3','Assess customer response'],['SIGNAL','Move to J5 only on clear request']
+          ]
+        },
+        {
+          id: 'J4', name: 'Dormant Lead Revival', audience: 'Inactive consented lead', owner: 'Campaign operations team', trigger: 'Configured inactivity threshold is reached', summary: 'Review whether an inactive lead may receive one controlled restart before preparing revival content.',
+          overviewSteps: [
+            ['A10','A10 Dormancy Agent + A1 Identity Agent','Check inactivity, identity and contact permission'],['G2','G2 Revival Approval','A person decides whether to restart'],['A4','A4 Content Strategy Agent + A5 Writer Agent','Prepare a careful re-introduction'],['G1','G1 Content Review','A person reviews the exact message'],['A6','A6 Outreach Agent + A3 Intent Agent','Send once and understand the reply']
+          ],
+          steps: [
+            ['A10','Check dormancy eligibility'],['A1','Refresh identity and consent'],['G2','G2 Revival Approval'],['A4','Choose restart action'],['A5','Prepare re-introduction'],['G1','G1 Content Review'],['A6','Record approved outreach'],['A3','Interpret response'],['SIGNAL','Move to J5 on clear request']
+          ]
+        },
+        {
+          id: 'J5', name: 'Advisor Callback and Handoff', audience: 'Qualified lead from J1-J4', owner: 'Advisor distribution team', trigger: 'Explicit callback request or approved qualifying signal', summary: 'Turn an eligible customer request into accountable advisor ownership and an evidence-linked outcome.',
+          steps: [
+            ['A3','Confirm qualifying intent'],['ELIGIBILITY','Recheck permission and eligibility'],['A9','Prepare advisor brief'],['ROUTE','Route and accept ownership'],['CONTACT','Contact customer'],['OUTCOME','Record evidence-linked outcome']
+          ]
+        }
+      ];
+
+      const commonNodes = [['PERMISSION','Lead Entry Router','Source, permission and journey context']];
+      details.PERMISSION = { title: 'Lead Entry Router', actor: 'System control', summary: 'Routes a traceable source record into the correct India journey while enforcing permission and suppression rules.', input: 'PSF or BRV source, customer context, consent, suppression and supplied priority.', decision: 'Which journey should receive this lead, and may processing continue?', output: 'J1, J2, J3 or J4 route with a visible reason, or a protected hold.', owner: 'Business routing policy with system enforcement.', guardrail: 'No journey, priority or human gate can override an opt-out.' };
+
+      const state = { mode: 'unified', journey: 'J1', step: 0, timer: null, returnFocus: null };
+      const unifiedView = document.getElementById('unified-view');
+      const scenarioView = document.getElementById('scenario-view');
+      const commonRail = document.getElementById('common-rail');
+      const lanes = document.getElementById('journey-lanes');
+      const j5Path = document.getElementById('j5-path');
+      const picker = document.getElementById('journey-picker');
+      const player = document.getElementById('player');
+      const drawer = document.getElementById('detail-drawer');
+      const backdrop = document.getElementById('detail-backdrop');
+
+      const icon = name => `<i data-lucide="${name}"></i>`;
+      const isGate = code => code === 'G1' || code === 'G2';
+      const isSignal = code => code === 'SIGNAL';
+      const codeLabel = code => code === 'SIGNAL' ? 'GO' : code === 'PERMISSION' ? 'R' : code === 'ELIGIBILITY' ? 'H' : code === 'ROUTE' ? 'H' : code === 'CONTACT' ? 'H' : code === 'OUTCOME' ? 'H' : code;
+      const nodeType = code => isGate(code) ? 'gate' : isSignal(code) ? 'signal' : ['ELIGIBILITY','ROUTE','CONTACT','OUTCOME'].includes(code) ? 'human' : '';
+      const actorIcon = code => isGate(code) || ['ELIGIBILITY','ROUTE','CONTACT','OUTCOME'].includes(code) ? 'user-check' : code === 'SIGNAL' ? 'message-circle-reply' : code === 'PERMISSION' ? 'shield-check' : 'bot';
+      const stepName = code => /^[AG]\d+$/.test(code) ? `${code} ${details[code].title}` : details[code].title;
+
+      function refreshIcons() { if (window.lucide) window.lucide.createIcons(); }
+
+      function renderUnified() {
+        commonRail.innerHTML = commonNodes.map(([code,title,sub]) => `<div class="entry-router-wrap"><span class="flow-section-label">Entry routing</span><button class="rail-node" type="button" data-node-id="${code}"><span class="node-code">${codeLabel(code)}</span><span><strong>${title}</strong><small>${sub}</small></span></button></div>`).join('');
+        lanes.innerHTML = journeys.slice(0,4).map(journey => {
+          const shown = journey.overviewSteps;
+          return `<article class="journey-lane" style="--journey-color:${colors[journey.id]}">
+            <header class="lane-head"><span class="lane-id">${journey.id}</span><h2>${journey.id} ${journey.name}</h2><p>${journey.summary}</p></header>
+            <div class="lane-meta"><div><span>Entry</span><strong>${journey.audience}</strong></div><div><span>Owner</span><strong>${journey.owner}</strong></div></div>
+            <div class="lane-path">${shown.map(([code,title,label],index) => `${index ? `<span class="path-arrow">${icon('arrow-down')}</span>` : ''}<button class="flow-node ${nodeType(code)}" type="button" data-node-id="${code}" data-journey-id="${journey.id}"><span class="node-code">${codeLabel(code)}</span><span><strong>${title}</strong><small class="node-action">${label}</small></span></button>`).join('')}</div>
+            <button class="play-journey" type="button" data-play="${journey.id}">${icon('play')}Play ${journey.id}</button>
+          </article>`;
+        }).join('');
+        const j5 = journeys.find(journey => journey.id === 'J5');
+        j5Path.innerHTML = j5.steps.map(([code,label],index) => `${index ? `<span class="j5-link">${icon('arrow-right')}</span>` : ''}<button class="flow-node ${nodeType(code)}" type="button" data-node-id="${code}" data-journey-id="J5"><span class="node-code">${codeLabel(code)}</span><span><strong>${stepName(code)}</strong><small class="node-action">${label}</small></span></button>`).join('');
+        refreshIcons();
+      }
+
+      function renderPicker() {
+        picker.innerHTML = `<div class="picker-head"><strong>Choose a journey</strong><span>Five connected India flows</span></div>` + journeys.map(journey => `<button class="journey-choice" type="button" data-journey="${journey.id}" aria-pressed="${state.journey === journey.id}" style="--journey-color:${colors[journey.id]}"><span class="choice-id">${journey.id}</span><span><strong>${journey.name}</strong><small>${journey.steps.length} steps</small></span></button>`).join('');
+      }
+
+      function renderPlayer(focusSelector = '') {
+        const journey = journeys.find(item => item.id === state.journey);
+        const [code,label] = journey.steps[state.step];
+        const detail = details[code];
+        const progress = Math.round((state.step + 1) / journey.steps.length * 100);
+        player.style.setProperty('--journey-color', colors[journey.id]);
+        player.innerHTML = `
+          <header class="player-head"><div><p class="eyebrow">${journey.id} scenario</p><h2 id="player-title">${journey.id} ${journey.name}</h2><p>${journey.summary}</p></div><div class="player-chips"><span class="chip">${journey.audience}</span><span class="chip">${journey.owner}</span></div></header>
+          <div class="step-overview" aria-label="Journey progress"><div class="step-track">${journey.steps.map(([stepCode],index) => `${index ? '<i class="step-line"></i>' : ''}<span class="step-dot ${index < state.step ? 'done' : index === state.step ? 'active' : ''}" title="${journey.steps[index][1]}">${index + 1}</span>`).join('')}</div></div>
+          <div class="step-stage">
+            <section class="stage-summary"><span class="stage-actor">${icon(actorIcon(code))}${detail.actor}</span><span class="stage-code">${codeLabel(code)}</span><h3>${stepName(code)}</h3><p class="stage-action">${label}</p><p>${detail.summary}</p></section>
+            <section class="stage-details">
+              <div class="detail-block" style="--detail-color:var(--cyan)"><span>${icon('log-in')}What comes in</span><p>${detail.input}</p></div>
+              <div class="detail-block" style="--detail-color:var(--amber)"><span>${icon('git-branch')}What happens</span><p>${detail.decision}</p></div>
+              <div class="detail-block" style="--detail-color:var(--green)"><span>${icon('log-out')}What comes next</span><p>${detail.output}</p></div>
+              <div class="stage-guardrail">${icon('shield-alert')}<span><strong>Safety check:</strong> ${detail.guardrail}</span></div>
+            </section>
+          </div>
+          <footer class="player-controls">
+            <button class="control-button" type="button" data-player="prev" aria-label="Previous step" ${state.step === 0 ? 'disabled' : ''}>${icon('arrow-left')}Back</button>
+            <div class="progress-wrap"><div class="progress-bar"><i style="--progress:${progress}%"></i></div><span>Step <b id="step-current">${state.step + 1}</b> of <b id="step-total">${journey.steps.length}</b></span></div>
+            <button class="control-button autoplay" type="button" data-player="auto">${icon(state.timer ? 'pause' : 'play')}${state.timer ? 'Pause' : 'Auto play'}</button>
+            <button class="control-button primary" type="button" data-player="next" aria-label="Next step" ${state.step === journey.steps.length - 1 ? 'disabled' : ''}>Next${icon('arrow-right')}</button>
+          </footer>`;
+        renderPicker();
+        refreshIcons();
+        if (focusSelector) document.querySelector(focusSelector)?.focus();
+      }
+
+      function setMode(mode) {
+        state.mode = mode;
+        document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
+        unifiedView.hidden = mode !== 'unified';
+        scenarioView.hidden = mode !== 'scenario';
+        if (mode === 'scenario') renderPlayer();
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+
+      function selectJourney(id, focusSelector = `[data-journey="${id}"]`) {
+        stopAuto();
+        state.journey = id;
+        state.step = 0;
+        renderPlayer(focusSelector);
+      }
+
+      function moveStep(delta, control = '') {
+        const journey = journeys.find(item => item.id === state.journey);
+        state.step = Math.max(0, Math.min(journey.steps.length - 1, state.step + delta));
+        const atBoundary = (control === 'next' && state.step === journey.steps.length - 1) || (control === 'prev' && state.step === 0);
+        renderPlayer(atBoundary ? '[data-player="auto"]' : control ? `[data-player="${control}"]` : '');
+      }
+
+      function stopAuto() {
+        if (state.timer) clearInterval(state.timer);
+        state.timer = null;
+      }
+
+      function toggleAuto() {
+        if (state.timer) { stopAuto(); renderPlayer('[data-player="auto"]'); return; }
+        state.timer = setInterval(() => {
+          const journey = journeys.find(item => item.id === state.journey);
+          if (state.step >= journey.steps.length - 1) { stopAuto(); renderPlayer('[data-player="auto"]'); return; }
+          state.step += 1;
+          renderPlayer('[data-player="auto"]');
+        }, 1800);
+        renderPlayer('[data-player="auto"]');
+      }
+
+      function openDetails(code, journeyId = '') {
+        const detail = details[code];
+        if (!detail) return;
+        state.returnFocus = document.activeElement;
+        drawer.innerHTML = `<header class="drawer-head"><span>Workflow step details</span><button class="icon-button" type="button" data-close-details aria-label="Close details">${icon('x')}</button></header><div class="drawer-body"><span class="drawer-code">${codeLabel(code)}</span><h2>${detail.title}</h2><p>${detail.summary}</p><div class="drawer-list"><div class="drawer-row"><span>Uses</span><strong>${detail.input}</strong></div><div class="drawer-row"><span>Does</span><strong>${detail.decision}</strong></div><div class="drawer-row"><span>Creates</span><strong>${detail.output}</strong></div><div class="drawer-row"><span>Who is responsible</span><strong>${detail.owner}</strong></div><div class="drawer-row"><span>Safety check</span><strong>${detail.guardrail}</strong></div></div><div class="scope-note">${journeyId ? `Shown in ${journeyId}. ` : ''}This page explains synthetic prototype behavior and does not execute a live workflow.</div></div>`;
+        drawer.hidden = false;
+        backdrop.hidden = false;
+        document.body.style.overflow = 'hidden';
+        refreshIcons();
+        drawer.querySelector('[data-close-details]').focus();
+      }
+
+      function closeDetails() {
+        drawer.hidden = true;
+        backdrop.hidden = true;
+        drawer.innerHTML = '';
+        document.body.style.overflow = '';
+        if (state.returnFocus?.isConnected) state.returnFocus.focus();
+        state.returnFocus = null;
+      }
+
+      document.addEventListener('click', event => {
+        const mode = event.target.closest('[data-mode]');
+        if (mode) { setMode(mode.dataset.mode); return; }
+        const play = event.target.closest('[data-play]');
+        if (play) { setMode('scenario'); selectJourney(play.dataset.play, '[data-player="next"]'); return; }
+        const choice = event.target.closest('[data-journey]');
+        if (choice) { selectJourney(choice.dataset.journey); return; }
+        const node = event.target.closest('[data-node-id]');
+        if (node) { openDetails(node.dataset.nodeId, node.dataset.journeyId); return; }
+        const control = event.target.closest('[data-player]');
+        if (control?.dataset.player === 'prev') moveStep(-1, 'prev');
+        if (control?.dataset.player === 'next') moveStep(1, 'next');
+        if (control?.dataset.player === 'auto') toggleAuto();
+        if (event.target.closest('[data-close-details]') || event.target === backdrop) closeDetails();
+      });
+
+      document.addEventListener('keydown', event => {
+        if (!drawer.hidden) {
+          if (event.key === 'Escape') { event.preventDefault(); closeDetails(); }
+          if (event.key === 'Tab') {
+            const focusable = [...drawer.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled])')];
+            const first = focusable[0], last = focusable[focusable.length - 1];
+            if (first && (focusable.length === 1 || (!event.shiftKey && document.activeElement === last) || (event.shiftKey && document.activeElement === first))) {
+              event.preventDefault();
+              (event.shiftKey ? last : first).focus();
+            }
+          }
+          return;
+        }
+        if (state.mode !== 'scenario') return;
+        if (event.key === 'ArrowRight') { event.preventDefault(); moveStep(1, 'next'); }
+        if (event.key === 'ArrowLeft') { event.preventDefault(); moveStep(-1, 'prev'); }
+      });
+
+      renderUnified();
+      renderPlayer();
+      setMode('unified');
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "metlife-india-prototype",
+  "private": true,
+  "scripts": {
+    "test": "node --test *.test.cjs",
+    "test:journey-flow": "node --test MetLife-India-5-Journey-Flow.test.cjs",
+    "test:aiae-platform": "node --test MetLife-AIAE-Platform-Flows.test.cjs",
+    "test:india-aiae-flow": "node --test MetLife-India-AIAE-Data-Flow.test.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
+  }
+}
