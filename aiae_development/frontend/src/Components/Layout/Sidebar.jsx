@@ -1,0 +1,190 @@
+import { useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ClipboardDocumentCheckIcon,
+  Cog6ToothIcon,
+  PresentationChartLineIcon,
+  Squares2X2Icon,
+  XMarkIcon,
+} from "@heroicons/react/24/outline";
+import { systems } from "../../data/mockData";
+
+// Heroicons ships a 1.5 stroke; the rest of the chrome is drawn at 1.75.
+const ICON = { strokeWidth: 1.75 };
+
+const navItems = [
+  { id: "systems", label: "Systems", to: "/systems", icon: Squares2X2Icon },
+  { id: "approvals", label: "Approvals", icon: ClipboardDocumentCheckIcon },
+  { id: "monitoring", label: "Monitoring", icon: PresentationChartLineIcon },
+];
+
+const NavIcon = ({ icon: Icon, active, rail }) => (
+  <Icon
+    className={`shrink-0 ${rail ? "h-5 w-5" : "h-[18px] w-[18px]"} ${active ? "text-blue-700" : "text-n-500"}`}
+    aria-hidden="true"
+    {...ICON}
+  />
+);
+
+function NavItem({ icon, label, to, active, onClick, rail }) {
+  const rowClass = (isActive) =>
+    `relative flex w-full items-center rounded-ctl text-sm transition-colors duration-150 ${
+      rail ? "h-[38px] justify-center px-0" : "h-9 gap-2.5 px-2.5"
+    } ${
+      isActive
+        ? "bg-[linear-gradient(90deg,var(--blue-50)_0%,var(--blue-25)_100%)] font-semibold text-blue-800"
+        : "font-medium text-n-700 hover:bg-n-100 hover:text-ink"
+    }`;
+
+  const row = (isActive) => (
+    <>
+      {isActive && (
+        <span
+          aria-hidden="true"
+          className={`absolute top-1/2 left-[-8px] -translate-y-1/2 rounded-r-[3px] bg-primary ${
+            rail ? "h-5 w-[3px]" : "h-[18px] w-[3px]"
+          }`}
+        />
+      )}
+      <NavIcon icon={icon} active={isActive} rail={rail} />
+      {rail ? <span className="sr-only">{label}</span> : <span className="min-w-0 flex-1 truncate text-left">{label}</span>}
+    </>
+  );
+
+  if (to) {
+    return (
+      <li>
+        <NavLink to={to} onClick={onClick} title={rail ? label : undefined} className={({ isActive }) => rowClass(isActive)}>
+          {({ isActive }) => row(isActive)}
+        </NavLink>
+      </li>
+    );
+  }
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-current={active ? "page" : undefined}
+        title={rail ? label : undefined}
+        className={rowClass(active)}
+      >
+        {row(active)}
+      </button>
+    </li>
+  );
+}
+
+export default function Sidebar({ open = false, collapsed = false, onClose }) {
+  const [activeTab, setActiveTab] = useState("systems");
+
+  const rail = collapsed;
+
+  const pick = (id) => {
+    setActiveTab(id);
+    onClose?.();
+  };
+
+  const { pathname } = useLocation();
+  const onRoutedPage = navItems.some((item) => item.to && pathname.startsWith(item.to));
+
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className={`fixed inset-0 z-40 bg-[rgb(16_24_40/0.44)] transition-opacity duration-200 lg:hidden ${
+          open ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      />
+
+      <aside
+        id="app-sidebar"
+        aria-label="Workspace"
+        className={`fixed top-14 bottom-0 left-0 z-50 flex shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-line bg-surface pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100vh-3.5rem)] lg:translate-x-0 ${
+          rail ? "w-14" : "w-[264px] max-w-[85vw] lg:max-w-none"
+        } ${open ? "translate-x-0" : "-translate-x-full"}`}
+      >
+        {!rail && (
+          <div className="mb-1 flex items-center justify-between px-2 lg:hidden">
+            <span className="eyebrow">Navigation</span>
+            <button type="button" onClick={onClose} aria-label="Close navigation" className="icon-btn -mr-1">
+              <XMarkIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
+            </button>
+          </div>
+        )}
+
+        <nav className={`flex flex-col ${rail ? "gap-0" : "gap-5"}`}>
+          <ul className={`flex list-none flex-col p-0 ${rail ? "gap-1" : "gap-0.5"}`}>
+            {navItems.map((item) => (
+              <NavItem
+                key={item.id}
+                icon={item.icon}
+                label={item.label}
+                to={item.to}
+                active={item.to ? undefined : !onRoutedPage && activeTab === item.id}
+                onClick={() => pick(item.id)}
+                rail={rail}
+              />
+            ))}
+          </ul>
+
+          {!rail && systems.length > 0 && (
+            <div className="flex flex-col">
+              <h2 className="eyebrow mb-1 px-2.5">Recent systems</h2>
+              <ul className="flex list-none flex-col gap-0.5 p-0">
+                {systems.map((system) => (
+                  <li key={system.id}>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="flex h-[34px] w-full items-center gap-2 rounded-ctl px-2.5 text-[13px] text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+                    >
+                      <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-success-600" />
+                      <span className="min-w-0 flex-1 truncate text-left">{system.name}</span>
+                      <span className="shrink-0 text-xs text-n-500">{system.stage}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </nav>
+
+        <div className={`mt-auto border-t border-line ${rail ? "py-2" : "py-2"}`}>
+          <ul className="flex list-none flex-col p-0">
+            <NavItem
+              icon={Cog6ToothIcon}
+              label="Workspace settings"
+              active={activeTab === "settings"}
+              onClick={() => pick("settings")}
+              rail={rail}
+            />
+          </ul>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+export function SidebarToggle({ collapsed, onToggle }) {
+  const label = collapsed ? "Expand navigation" : "Collapse navigation";
+  const Icon = collapsed ? ChevronRightIcon : ChevronLeftIcon;
+
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={label}
+      title={label}
+      aria-expanded={!collapsed}
+      style={{ left: `calc(${collapsed ? "56px" : "264px"} - 13px)` }}
+      className="sidebar-toggle"
+    >
+      <Icon className="h-4 w-4" aria-hidden="true" {...ICON} />
+    </button>
+  );
+}

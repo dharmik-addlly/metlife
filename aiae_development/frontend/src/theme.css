@@ -1,0 +1,1065 @@
+/* ============================================================================
+   theme.css — single source of truth for design tokens and shared component
+   rules. Everything visual reads from here, so a colour or radius changes in
+   one place and never drifts across components.
+
+   Layer order: tokens.css, base, components, utilities (declared by Tailwind).
+
+   Direction: "Slate + Azure" with a MetLife navy chrome.
+     - Cool slate neutrals carry all structure; surfaces stay quiet.
+     - Azure is the only interactive hue. Violet = AI proposes. Green = approved.
+     - One dark anchor: the app bar is navy, everything under it is calm and light.
+   Colour is verified for WCAG 2.1 AA: text roles and filled controls meet 4.5:1,
+   borders and focus indicators meet 3:1 (WCAG 1.4.11).
+   No web fonts (dev check forbids @font-face) — the stack is system-native.
+   ========================================================================= */
+
+/* Class-based dark mode: <html class="dark"> */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------- tokens: light */
+:root {
+  color-scheme: light;
+
+  /* Brand (accent only — never a text colour, never a button fill) */
+  --ml-blue: #0090da;
+  --ml-green: #a4ce4e;
+  --ml-navy: #0a2240;
+
+  /* Azure ramp. 700 is the interactive primary (7.0:1 on white); 600 is links and focus. */
+  --blue-25: #f5f9fe;
+  --blue-50: #e9f2fd;
+  --blue-100: #d2e5fb;
+  --blue-200: #b0cff6;
+  --blue-300: #7fb0ef;
+  --blue-500: #1c7fe0;
+  --blue-600: #0f6bd1;
+  --blue-700: #0b57ae;
+  --blue-800: #0a478c;
+  --blue-900: #083a72;
+
+  /* Slate — cool, slightly blue-leaning neutrals. Structure lives entirely in this ramp. */
+  --n-0: #ffffff;
+  --n-25: #fbfcfd;
+  --n-50: #f4f6f9;
+  --n-100: #edf0f5;
+  --n-200: #dfe4ec;
+  --n-300: #c6cfdb;
+  --n-400: #94a0b0;
+  --n-450: #7a8798;
+  --n-500: #64748b;
+  --n-600: #52606f;
+  --n-700: #3e4a58;
+  --n-800: #2a3441;
+  --n-900: #16202b;
+
+  /* Semantic */
+  --success-50: #e7f6ec;
+  --success-200: #a9dcbb;
+  --success-600: #177f43;
+  --success-700: #116a38;
+  --warning-50: #fff6e5;
+  --warning-200: #f5d08a;
+  --warning-500: #e39a0b;
+  --warning-600: #b5760a;
+  --warning-700: #8c5a08;
+  --danger-50: #feeceb;
+  --danger-200: #f5b5b0;
+  --danger-600: #d92d20;
+  --danger-700: #b42318;
+  --ai-25: #faf9ff;
+  --ai-50: #f5f2fe;
+  --ai-100: #e8e1fd;
+  --ai-200: #d6cbfb;
+  --ai-500: #7c66e8;
+  --ai-600: #6e56cf;
+  --ai-700: #5b3fc4;
+
+  /* Roles */
+  --text: var(--n-900);
+  --text-2: var(--n-600);
+  --text-3: var(--n-500);
+  --text-disabled: var(--n-400);
+  --text-on-solid: #ffffff;
+  --bg-page: #f3f5f9;
+  --bg-surface: var(--n-0);
+  --bg-subtle: var(--n-100);
+  --bg-sidebar: var(--n-25);
+  --bg-canvas: var(--n-25);
+  --border: var(--n-200);
+  --border-strong: var(--n-300);
+  --border-input: var(--n-450);
+  --primary: var(--blue-700);
+  --primary-hover: var(--blue-800);
+  --primary-active: var(--blue-900);
+  --link: var(--blue-600);
+  --focus: var(--blue-600);
+
+  /* Chrome follows the theme: a translucent white bar on light pages, the MetLife
+     navy anchor on dark ones. Every value below is swapped in the .dark block. */
+  --chrome-bg: #ffffff;
+  --chrome-bg-2: #ffffff;
+  --chrome-text: var(--n-900);
+  --chrome-text-2: var(--n-600);
+  --chrome-line: rgb(16 24 40 / 0.1);
+  --chrome-line-hover: rgb(16 24 40 / 0.2);
+  --chrome-rule: var(--n-300);
+  --chrome-ring: rgb(255 255 255 / 0.9);
+  --chrome-fill: rgb(16 24 40 / 0.04);
+  --chrome-fill-hover: rgb(16 24 40 / 0.08);
+  --chrome-bar: rgb(255 255 255 / 0.86);
+  --chrome-bar-blur: saturate(180%) blur(14px);
+  --chrome-shadow: 0 1px 0 rgb(16 24 40 / 0.04);
+  --chrome-focus: #0f6bd1;
+
+
+  /* Elevation — low-alpha slate shadows stack in layers instead of smearing grey. */
+  --sh-xs: 0 1px 2px rgb(10 34 64 / 0.05);
+  --sh-sm: 0 1px 3px rgb(10 34 64 / 0.08), 0 1px 2px rgb(10 34 64 / 0.04);
+  --sh-md: 0 6px 14px -4px rgb(10 34 64 / 0.1), 0 2px 6px -2px rgb(10 34 64 / 0.06);
+  --sh-lg: 0 16px 32px -8px rgb(10 34 64 / 0.16), 0 6px 12px -6px rgb(10 34 64 / 0.08);
+  --sh-xl: 0 28px 64px -12px rgb(10 34 64 / 0.26);
+  --edge: inset 0 0 0 1px rgb(16 24 40 / 0.06);
+  --input-focus: 0 0 0 3px rgb(15 107 209 / 0.18);
+
+  /* Mark / avatar */
+  --avatar-bg: var(--blue-100);
+  --avatar-ink: var(--blue-800);
+  --avatar-ring: rgb(10 34 64 / 0.06);
+}
+
+/* ---------------------------------------------------------------- tokens: dark */
+.dark {
+  color-scheme: dark;
+
+  /* Brand stays constant — MetLife blue and green are identity, not theme. */
+
+  /* Azure ramp brightens as the ground darkens, so contrast holds in both directions. */
+  --blue-25: #0d1a2b;
+  --blue-50: #11243c;
+  --blue-100: #16325a;
+  --blue-200: #1d457c;
+  --blue-300: #2f6bb8;
+  --blue-500: #4e96f0;
+  --blue-600: #6ba8f5;
+  --blue-700: #8cc0fa;
+  --blue-800: #b3d4fd;
+  --blue-900: #d8eaff;
+
+  /* Slate inverts: n-900 is the brightest step and carries body text. */
+  --n-0: #0b1220;
+  --n-25: #101a28;
+  --n-50: #16212f;
+  --n-100: #1d2a3a;
+  --n-200: #27364a;
+  --n-300: #354760;
+  --n-400: #5a6e88;
+  --n-450: #6c7f99;
+  --n-500: #8496ae;
+  --n-600: #a3b2c6;
+  --n-700: #c2cddd;
+  --n-800: #dce4ee;
+  --n-900: #f2f6fa;
+
+  --success-50: #0e2a1b;
+  --success-200: #14532d;
+  --success-600: #34c77b;
+  --success-700: #5fd99a;
+  --warning-50: #2e2008;
+  --warning-200: #4a3410;
+  --warning-500: #e3a93b;
+  --warning-600: #f0bc5e;
+  --warning-700: #f5ce8a;
+  --danger-50: #2e1110;
+  --danger-200: #4a1a18;
+  --danger-600: #f87171;
+  --danger-700: #fca5a5;
+  --ai-25: #141326;
+  --ai-50: #1a1832;
+  --ai-100: #26214a;
+  --ai-200: #352e66;
+  --ai-500: #9b87f5;
+  --ai-600: #b3a3f8;
+  --ai-700: #c9bcfa;
+
+  /* Roles flip. The primary fill stays a true azure so white text keeps 4.5:1. */
+  --text-on-solid: #ffffff;
+  --bg-page: #080d16;
+  --bg-surface: var(--n-25);
+  --bg-subtle: var(--n-100);
+  --bg-sidebar: var(--n-50);
+  --bg-canvas: var(--n-25);
+  --primary: #1a72d4;
+  --primary-hover: #125fae;
+  --primary-active: #0d4c8f;
+  --link: #7fb6f8;
+  --focus: #6ba8f5;
+
+  /* Chrome sinks below the page so the bar still reads as the one dark anchor. */
+  --chrome-bg: #050a12;
+  --chrome-bg-2: #0a1626;
+  --chrome-text: #dfe8f4;
+  --chrome-text-2: #8fa3bd;
+  --chrome-line: rgb(255 255 255 / 0.12);
+  --chrome-line-hover: rgb(255 255 255 / 0.22);
+  --chrome-rule: rgb(255 255 255 / 0.28);
+  --chrome-ring: rgb(255 255 255 / 0.18);
+  --chrome-fill: rgb(255 255 255 / 0.06);
+  --chrome-fill-hover: rgb(255 255 255 / 0.12);
+  --chrome-bar: linear-gradient(180deg, var(--chrome-bg-2) 0%, var(--chrome-bg) 100%);
+  --chrome-bar-blur: none;
+  --chrome-shadow: 0 1px 0 rgb(0 0 0 / 0.25), 0 4px 16px -6px rgb(10 34 64 / 0.35);
+  --chrome-focus: #8cc8ff;
+
+  /* Shadows deepen; borders do the separating. */
+  --sh-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --sh-sm: 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.3);
+  --sh-md: 0 6px 14px -4px rgb(0 0 0 / 0.55), 0 2px 6px -2px rgb(0 0 0 / 0.35);
+  --sh-lg: 0 16px 32px -8px rgb(0 0 0 / 0.6), 0 6px 12px -6px rgb(0 0 0 / 0.4);
+  --sh-xl: 0 28px 64px -12px rgb(0 0 0 / 0.7);
+  --edge: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  --input-focus: 0 0 0 3px rgb(107 168 245 / 0.28);
+
+  --avatar-bg: var(--blue-200);
+  --avatar-ink: var(--blue-900);
+  --avatar-ring: rgb(255 255 255 / 0.08);
+}
+
+/* ---------------------------------------------------------------- utilities */
+@theme inline {
+  --font-sans:
+    "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "Helvetica Neue", Helvetica, "Liberation Sans", Arial, system-ui, "Yu Gothic UI", "Meiryo UI",
+    "Hiragino Sans", "Noto Sans JP", "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif;
+  --font-mono:
+    "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", ui-monospace, Menlo, monospace;
+
+  /* Surfaces and ink */
+  --color-page: var(--bg-page);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-sidebar: var(--bg-sidebar);
+  --color-canvas: var(--bg-canvas);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-ink-3: var(--text-3);
+  --color-ink-disabled: var(--text-disabled);
+  --color-on-solid: var(--text-on-solid);
+
+  /* Lines */
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-line-input: var(--border-input);
+
+  /* Interactive */
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-link: var(--link);
+  --color-focus: var(--focus);
+
+  /* Brand */
+  --color-brand-blue: var(--ml-blue);
+  --color-brand-green: var(--ml-green);
+  --color-brand-navy: var(--ml-navy);
+
+  /* Chrome */
+  --color-chrome: var(--chrome-bg);
+  --color-chrome-2: var(--chrome-bg-2);
+  --color-chrome-text: var(--chrome-text);
+  --color-chrome-text-2: var(--chrome-text-2);
+  --color-chrome-line: var(--chrome-line);
+  --color-chrome-line-hover: var(--chrome-line-hover);
+  --color-chrome-rule: var(--chrome-rule);
+  --color-chrome-fill: var(--chrome-fill);
+  --color-chrome-fill-hover: var(--chrome-fill-hover);
+
+  /* Azure ramp */
+  --color-blue-25: var(--blue-25);
+  --color-blue-50: var(--blue-50);
+  --color-blue-100: var(--blue-100);
+  --color-blue-200: var(--blue-200);
+  --color-blue-300: var(--blue-300);
+  --color-blue-500: var(--blue-500);
+  --color-blue-600: var(--blue-600);
+  --color-blue-700: var(--blue-700);
+  --color-blue-800: var(--blue-800);
+  --color-blue-900: var(--blue-900);
+
+  /* Slate ramp */
+  --color-n-0: var(--n-0);
+  --color-n-25: var(--n-25);
+  --color-n-50: var(--n-50);
+  --color-n-100: var(--n-100);
+  --color-n-200: var(--n-200);
+  --color-n-300: var(--n-300);
+  --color-n-400: var(--n-400);
+  --color-n-450: var(--n-450);
+  --color-n-500: var(--n-500);
+  --color-n-600: var(--n-600);
+  --color-n-700: var(--n-700);
+  --color-n-800: var(--n-800);
+  --color-n-900: var(--n-900);
+
+  /* Semantic */
+  --color-success-50: var(--success-50);
+  --color-success-200: var(--success-200);
+  --color-success-600: var(--success-600);
+  --color-success-700: var(--success-700);
+  --color-warning-50: var(--warning-50);
+  --color-warning-200: var(--warning-200);
+  --color-warning-500: var(--warning-500);
+  --color-warning-600: var(--warning-600);
+  --color-warning-700: var(--warning-700);
+  --color-danger-50: var(--danger-50);
+  --color-danger-200: var(--danger-200);
+  --color-danger-600: var(--danger-600);
+  --color-danger-700: var(--danger-700);
+  --color-ai-25: var(--ai-25);
+  --color-ai-50: var(--ai-50);
+  --color-ai-100: var(--ai-100);
+  --color-ai-200: var(--ai-200);
+  --color-ai-500: var(--ai-500);
+  --color-ai-600: var(--ai-600);
+  --color-ai-700: var(--ai-700);
+
+  /* Radius — one family. Cards 10, controls 6, tags 5. */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-ctl: 6px;
+  --radius-card: 10px;
+  --radius-xl: 14px;
+
+  /* Elevation */
+  --shadow-xs: var(--sh-xs);
+  --shadow-sm: var(--sh-sm);
+  --shadow-md: var(--sh-md);
+  --shadow-lg: var(--sh-lg);
+  --shadow-xl: var(--sh-xl);
+
+  /* Motion */
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+  --duration-slow: 300ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ---------------------------------------------------------------- base */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--bg-page);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-feature-settings:
+      "cv05" 1,
+      "cv11" 1,
+      "ss03" 1,
+      "calt" 1;
+  }
+
+  ::selection {
+    background: var(--blue-100);
+    color: var(--text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* Numeric data aligns in columns. */
+  [data-numeric] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Firefox keeps the thin scrollbar the prototype relies on. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--n-300) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- components
+   Shared rules. Anything used by more than one component lives here so it is
+   written once. Components add their own layout on top via utilities. */
+@layer components {
+  /* Buttons — one height family, one radius, one focus ring.
+     Weight and colour carry hierarchy; the shadow is the only decoration. */
+  .btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-ctl);
+    font-size: 0.875rem;
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.003em;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    user-select: none;
+    color: var(--text);
+    background: transparent;
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard),
+      box-shadow var(--duration-fast) var(--ease-standard);
+  }
+
+  .btn:active {
+    transform: translateY(0.5px);
+  }
+
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
+    background: var(--n-100);
+    border-color: var(--n-200);
+    color: var(--text-disabled);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+
+  .btn--primary {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--primary) 82%, white) 0%, var(--primary) 100%);
+    border-color: color-mix(in srgb, var(--primary) 80%, black);
+    color: var(--text-on-solid);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgb(8 58 114 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  }
+
+  .btn--primary:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: linear-gradient(180deg, var(--primary-hover) 0%, var(--primary-active) 100%);
+    box-shadow: 0 2px 6px rgb(8 58 114 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  }
+
+  .btn--primary:active:not(:disabled) {
+    background: var(--primary-active);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.28);
+  }
+
+  /* Secondary: a real button, not an outline sketch. Border does the work, fill stays light. */
+  .btn--secondary {
+    background: var(--bg-surface);
+    border-color: var(--border-strong);
+    color: var(--text);
+    box-shadow: var(--sh-xs);
+  }
+
+  .btn--secondary:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--n-50);
+    border-color: var(--n-400);
+  }
+
+  .btn--secondary:active:not(:disabled) {
+    background: var(--n-100);
+    box-shadow: none;
+  }
+
+  .btn--ghost {
+    color: var(--primary);
+  }
+
+  .btn--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--blue-50);
+    color: var(--primary-hover);
+  }
+
+  .btn--danger {
+    background: var(--danger-600);
+    border-color: var(--danger-700);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .btn--danger:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--danger-700);
+  }
+
+  .btn--approve {
+    background: var(--success-600);
+    border-color: var(--success-700);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgb(17 106 56 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  }
+
+  .btn--approve:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--success-700);
+  }
+
+  /* AI proposes. Violet is never a fill on light surfaces, only on this control. */
+  .btn--ai {
+    background: var(--ai-600);
+    border-color: var(--ai-700);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .btn--ai:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--ai-700);
+  }
+
+  .btn--lg {
+    height: 44px;
+    padding: 0 20px;
+    font-weight: 600;
+  }
+
+  .btn--sm {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 0.8125rem;
+    gap: 4px;
+    border-radius: var(--radius-sm);
+  }
+
+  .btn--block {
+    display: flex;
+    width: 100%;
+  }
+
+  .btn--icon {
+    width: 36px;
+    padding: 0;
+  }
+
+  .btn--icon.btn--sm {
+    width: 28px;
+  }
+
+  .btn--icon.btn--lg {
+    width: 44px;
+  }
+
+  /* Icon button — the square control used in bars and toolbars. */
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: var(--radius-ctl);
+    color: var(--n-600);
+    background: transparent;
+    cursor: pointer;
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+
+  .icon-btn:hover {
+    background: var(--n-100);
+    color: var(--text);
+  }
+
+  .icon-btn:active {
+    background: var(--n-200);
+  }
+
+  /* Its variant on the chrome, which follows the theme. */
+  .icon-btn--chrome {
+    color: var(--chrome-text-2);
+  }
+
+  .icon-btn--chrome:hover {
+    background: var(--chrome-fill-hover);
+    color: var(--chrome-text);
+  }
+
+  .icon-btn--chrome:active {
+    background: color-mix(in srgb, var(--chrome-fill-hover) 100%, var(--text) 12%);
+  }
+
+  /* Link button — inline, no chrome, inherits the surrounding size. */
+  .link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font-weight: 500;
+    font-size: inherit;
+    line-height: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .link-btn:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    color: var(--primary-hover);
+  }
+
+  .link {
+    color: var(--link);
+    text-decoration: none;
+  }
+
+  .link:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  /* Form controls — one border, one radius, one focus ring. */
+  .field {
+    display: block;
+    width: 100%;
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-ctl);
+    background: var(--bg-surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.875rem;
+    line-height: 20px;
+    transition:
+      border-color var(--duration-fast) var(--ease-standard),
+      box-shadow var(--duration-fast) var(--ease-standard);
+  }
+
+  .field::placeholder {
+    color: var(--text-3);
+  }
+
+  .field:hover:not(:disabled) {
+    border-color: var(--n-400);
+  }
+
+  .field:focus,
+  .field:focus-visible {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: var(--input-focus);
+  }
+
+  .field:disabled {
+    background: var(--n-50);
+    color: var(--text-disabled);
+    cursor: not-allowed;
+  }
+
+  textarea.field {
+    height: auto;
+    min-height: 88px;
+    padding: 8px 12px;
+    resize: vertical;
+  }
+
+  select.field {
+    padding-right: 32px;
+    cursor: pointer;
+  }
+
+  /* Checkbox and radio share the input border so they never look bolted on. */
+  .check {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+
+  .label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 0.8125rem;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  .hint {
+    margin-top: 4px;
+    font-size: 0.75rem;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+
+  /* Card — hairline border, quiet shadow. */
+  .card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--bg-surface);
+    box-shadow: var(--sh-xs);
+  }
+
+  .card--flush {
+    box-shadow: none;
+  }
+
+  .card__title {
+    font-size: 1rem;
+    line-height: 24px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    color: var(--text);
+  }
+
+  /* Tag — a pill. Colour is the only signal. */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--n-50);
+    color: var(--text-2);
+    font-size: 0.75rem;
+    line-height: 1;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .tag[data-tone="info"] {
+    background: var(--blue-50);
+    border-color: var(--blue-100);
+    color: var(--blue-800);
+  }
+
+  .tag[data-tone="success"] {
+    background: var(--success-50);
+    border-color: #bfe5cd;
+    color: var(--success-700);
+  }
+
+  .tag[data-tone="warning"] {
+    background: var(--warning-50);
+    border-color: #f7dda6;
+    color: var(--warning-700);
+  }
+
+  .tag[data-tone="danger"] {
+    background: var(--danger-50);
+    border-color: #f8c9c5;
+    color: var(--danger-700);
+  }
+
+  .tag[data-tone="ai"] {
+    background: var(--ai-50);
+    border-color: var(--ai-100);
+    color: var(--ai-700);
+  }
+
+  .dark .tag[data-tone="success"] {
+    border-color: var(--success-200);
+  }
+
+  .dark .tag[data-tone="warning"] {
+    border-color: var(--warning-200);
+  }
+
+  .dark .tag[data-tone="danger"] {
+    border-color: var(--danger-200);
+  }
+
+  /* Banner — a 3px tone bar on the leading edge, soft tint, no heavy box. */
+  .banner {
+    position: relative;
+    overflow: hidden;
+    padding: 12px 16px 12px calc(16px + 3px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--blue-50);
+    color: var(--text);
+  }
+
+  .banner::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: var(--blue-600);
+  }
+
+  .banner[data-tone="success"] {
+    background: var(--success-50);
+  }
+
+  .banner[data-tone="success"]::before {
+    background: var(--success-600);
+  }
+
+  .banner[data-tone="warning"] {
+    background: var(--warning-50);
+  }
+
+  .banner[data-tone="warning"]::before {
+    background: var(--warning-500);
+  }
+
+  .banner[data-tone="danger"] {
+    background: var(--danger-50);
+  }
+
+  .banner[data-tone="danger"]::before {
+    background: var(--danger-600);
+  }
+
+  .banner[data-tone="ai"] {
+    background: var(--ai-50);
+  }
+
+  .banner[data-tone="ai"]::before {
+    background: var(--ai-600);
+  }
+
+  /* Eyebrow — a location label: small, wide-tracked, uppercase, quiet. */
+  .eyebrow {
+    font-size: 0.6875rem;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--text-3);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .kbd {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    background: var(--n-50);
+    color: var(--text-2);
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+  }
+
+  .avatar {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--avatar-bg);
+    color: var(--avatar-ink);
+    font-size: 0.75rem;
+    line-height: 1;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    box-shadow: inset 0 0 0 1px var(--avatar-ring);
+    user-select: none;
+  }
+
+  .avatar--20 {
+    width: 20px;
+    height: 20px;
+    letter-spacing: -0.02em;
+  }
+
+  .avatar--32 {
+    width: 32px;
+    height: 32px;
+    font-size: 0.8125rem;
+  }
+
+  .avatar--40 {
+    width: 40px;
+    height: 40px;
+    font-size: 0.875rem;
+  }
+
+  /* Chrome control — the bar follows the theme, so every value reads a token. */
+  .app-bar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 56px;
+    padding: 0 12px 0 8px;
+    background: var(--chrome-bar);
+    backdrop-filter: var(--chrome-bar-blur);
+    -webkit-backdrop-filter: var(--chrome-bar-blur);
+    border-bottom: 1px solid var(--chrome-line);
+    box-shadow: var(--chrome-shadow);
+    color: var(--chrome-text);
+    font-size: 14px;
+  }
+
+  .chrome-field {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    border: 1px solid var(--chrome-line);
+    border-radius: var(--radius-ctl);
+    background: var(--chrome-fill);
+    color: var(--chrome-text);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    transition:
+      border-color var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .chrome-field:hover {
+    border-color: var(--chrome-line-hover);
+    background: var(--chrome-fill-hover);
+  }
+
+  /* Brand lockup inside the bar. */
+  .brand-rule {
+    width: 1px;
+    height: 18px;
+    background: var(--chrome-rule);
+  }
+
+  .brand-lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 8px;
+    border-radius: var(--radius-ctl);
+    letter-spacing: -0.011em;
+    transition: background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .brand-lockup:hover {
+    background: var(--chrome-fill);
+  }
+
+
+  /* Brand thread along the bottom edge of the app bar. */
+  .brand-thread {
+    background: linear-gradient(90deg, var(--ml-blue) 0%, var(--ml-blue) 38%, var(--ml-green) 100%);
+  }
+
+  /* Sidebar collapse control — pinned to the sidebar's leading edge.
+     Lives outside the sidebar so it is not trapped in its stacking context. */
+  .sidebar-toggle {
+    position: fixed;
+    top: 70px;
+    z-index: 50;
+    display: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-surface);
+    color: var(--n-600);
+    box-shadow: var(--sh-sm);
+    cursor: pointer;
+    transition:
+      color var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) var(--ease-standard),
+      left var(--duration-slow) var(--ease-standard);
+  }
+
+  .sidebar-toggle:hover {
+    color: var(--primary);
+    background: var(--blue-50);
+  }
+
+  .sidebar-toggle:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  @media (min-width: 1024px) {
+    .sidebar-toggle {
+      display: grid;
+    }
+  }
+
+  /* Rule — the quiet divider used in bars and panels. */
+  .rule {
+    height: 1px;
+    background: var(--border);
+  }
+}
+
+/* ---------------------------------------------------------------- motion */
+@keyframes p-index-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes c-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes c-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes c-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes c-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--blue-100);
+  border-top-color: var(--primary);
+  border-radius: 999px;
+  animation: c-spin 0.7s linear infinite;
+}
+
+.spinner--lg {
+  width: 24px;
+  height: 24px;
+}
