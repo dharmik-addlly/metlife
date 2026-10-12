@@ -376,6 +376,20 @@
       notes: [],
       feedback: ['P23 Code review']
     },
+    {
+      id: 'T52A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sandbox-build', 'build.sandboxBuilt'),
+      highlight: 'build-sandbox', title: 'Build Sandbox',
+      narration: 'Once the code changes are approved, AIAE creates an isolated test sandbox and applies the database schema to it. Nothing touches production systems or production records.',
+      notes: ['Reached from "Approve changes and build sandbox" on Review & approve.', 'Steps: create the sandbox, then apply the database schema.'],
+      feedback: ['P21 Safe sandbox']
+    },
+    {
+      id: 'T52B', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sample-data', 'build.sampleDataReady'),
+      highlight: 'sample-data-generator', title: 'Sample data generator',
+      narration: 'With the sandbox ready, AIAE seeds made-up sample leads, validates them, and checks that every approved test scenario has the data it needs. Only sample data is used. Testing starts next.',
+      notes: ['Reached from "Go to sample data generator" once the sandbox is ready.', 'Steps: seed, validate, then cover every test scenario.'],
+      feedback: ['P21 Safe sandbox', 'P24 Test results visible']
+    },
 
     /* ---------------------------------------------------------------- 11. Test */
     {
@@ -563,7 +577,7 @@
     'T12', 'T13', 'T15', 'T20', 'T21', 'T22',
     'T25', 'T28', 'T31', 'T32', 'T34', 'T35',
     'T36', 'T39', 'T40', 'T42', 'T43',
-    'T45', 'T47', 'T48', 'T51',
+    'T45', 'T47', 'T48', 'T51', 'T52A', 'T52B',
     'T53', 'T56', 'T58', 'T59', 'T60', 'T61',
     'T80', 'T81', 'T82', 'T83', 'T78', 'T62', 'T63', 'T64', 'T65', 'T66', 'T68'
   ];

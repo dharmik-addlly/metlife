@@ -1354,7 +1354,8 @@
     upsertArtifact: upsertArtifact, artifact: getArtifact, artifactsFor: artifactsFor,
     startSession: startSession, updateSession: updateSession, endSession: endSession,
     versionLabel: versionLabel, roleLabel: roleLabel, personLabel: personLabel, roleOf: roleOf,
-    systemsInWorkspace: systemsInWorkspace
+    systemsInWorkspace: systemsInWorkspace,
+    completeJob: function (sys, key, t) { if (jobRecord(sys, key, { at: t })) finishJob(sys, key, t); }
   };
 
   /* Keep derived gate status in step with milestones after every commit. */

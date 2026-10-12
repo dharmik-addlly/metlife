@@ -199,6 +199,7 @@
     'design.ready', 'design.running', 'design.done', 'design.approved',
     'plan.ready', 'plan.running', 'plan.review', 'plan.approved',
     'build.provisioning', 'build.sandboxReady', 'build.running', 'build.review', 'build.approved',
+    'build.sandboxBuilt', 'build.sampleDataReady',
     'test.running', 'test.issue', 'test.fixed', 'test.evidence', 'test.approved',
     'uat.release', 'uat.deploying', 'uat.testing', 'uat.ready', 'uat.signedoff',
     'golive.readiness', 'golive.confirm', 'golive.done',

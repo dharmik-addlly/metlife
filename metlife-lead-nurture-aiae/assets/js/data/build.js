@@ -651,6 +651,13 @@
   AIAE.onCheckpoint('build.sandboxReady', function (sys, c, m, t) { sandboxReady(sys, t); });
   AIAE.onCheckpoint('build.running', function (sys, c, m, t) { if (sys.build.sandbox.status !== 'ready') sandboxReady(sys, t); });
   AIAE.onCheckpoint('build.review', function (sys, c, m, t) { if (sys.build.sandbox.status !== 'ready') sandboxReady(sys, t); finishBuild(sys, c, t); });
+  /* Approved code -> Build Sandbox done -> Sample data generator done (the demo tour previews each of these views). */
+  AIAE.onCheckpoint('build.sandboxBuilt', function (sys, c, m, t) {
+    L().completeJob(sys, 'build.sandboxBuild', t);
+  });
+  AIAE.onCheckpoint('build.sampleDataReady', function (sys, c, m, t) {
+    L().completeJob(sys, 'build.sampleData', t);
+  });
   AIAE.onCheckpoint('build.approved', function (sys, c, m, t) {
     if (!sys.build.runs.length) finishBuild(sys, c, t);
     (c.checklist || []).forEach(function (x) { sys.build.checklist[x.id] = true; });

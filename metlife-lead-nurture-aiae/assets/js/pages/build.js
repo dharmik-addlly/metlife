@@ -389,7 +389,7 @@
     var R = ui(), j = job(ctx, 'build.sandboxBuild'), st = sbBuildState(ctx);
     return h`<div class="p-build-sandbox">
       ${safetyBanner()}
-      <section class="p-build-prov" aria-labelledby="p-build-sb-h">
+      <section class="p-build-prov" data-tour="build-sandbox" aria-labelledby="p-build-sb-h">
         <h2 id="p-build-sb-h" class="sr-only">Build Sandbox</h2>
         ${sandboxBuildHead(ctx, j, st)}
         ${stepTimeline(ctx, 'build.sandboxBuild', C(ctx).sandboxBuildSteps || [], 'Sandbox steps', 'Environment agent · isolated from production')}
@@ -415,7 +415,7 @@
       : j.status === 'failed' ? R.statusChip('failed') : R.statusChip('not-started', { label: 'Not started' });
     return h`<div class="p-build-sandbox">
       ${safetyBanner()}
-      <section class="p-build-prov" aria-labelledby="p-build-syn-h">
+      <section class="p-build-prov" data-tour="sample-data-generator" aria-labelledby="p-build-syn-h">
         <h2 id="p-build-syn-h" class="sr-only">Sample data generator</h2>
         <div class="p-build-sechead"><h2>Seed and validate the sample data</h2>${head}</div>
         ${j.status === 'running' ? R.progressBar(j.progress || 0, { tone: 'ai', label: 'Sample data progress', autoTone: false }) : ''}

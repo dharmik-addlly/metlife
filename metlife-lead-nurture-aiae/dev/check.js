@@ -368,7 +368,7 @@ const TOUR_KEYS = {
   data: ['source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection'],
   design: ['design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate'],
   plan: ['agent-cards', 'requirement-plan', 'scenarios', 'decision-bar'],
-  build: ['safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff'],
+  build: ['safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator'],
   test: ['scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': ['handover-package', 'golive-decision', 'golive-activation'],
