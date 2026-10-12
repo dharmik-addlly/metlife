@@ -734,7 +734,15 @@
   }
 
   /* ------------------------------------------------------------------ Ask AIAE drawer */
-  function askMessages(ctx, stage) { return AIAE.chat ? AIAE.chat.stageMessages(ctx, stage) : []; }
+  /* A page can own the conversation for its stage by registering AIAE.askProviders[stage] =
+   * { messages(ctx) -> {list, typing}, chipAction, toolbar(ctx) -> html, placeholder(ctx), send(ctx, text) -> true when handled }.
+   * The Change page uses it so the scope questions are answered in this drawer instead of inside the page. */
+  function askProvider(stage) { var p = (AIAE.askProviders || {})[stage]; return p || null; }
+  function askMessages(ctx, stage) {
+    var prov = askProvider(stage), pm = prov && prov.messages(ctx);
+    if (pm) return pm.list;
+    return AIAE.chat ? AIAE.chat.stageMessages(ctx, stage) : [];
+  }
   function askKey(ctx, stage) { return ((ctx.sys && ctx.sys.id) || 'system') + '|' + (stage || 'system'); }
   function askAttachments(ctx, stage) { return S.askAttachments[askKey(ctx, stage)] || []; }
   function askDraft(ctx, stage) { return S.askDrafts[askKey(ctx, stage)] || ''; }
@@ -752,6 +760,7 @@
     var stage = askStage(ctx);
     var reg = (AIAE.registry.assistant || {})[stage] || {};
     var msgs = askMessages(ctx, stage);
+    var prov = askProvider(stage), provMsgs = prov && prov.messages(ctx);
     var ambiguity = requirementAmbiguity(ctx, stage);
     if (ambiguity) msgs = msgs.concat([{
       id: 'active-' + ambiguity.record.id,
@@ -762,7 +771,7 @@
     var title = (S.askOpts && S.askOpts.title) || (S.askOpts && S.askOpts.mode === 'request-changes' ? 'Request changes' : 'Conversation');
     var greeting = (S.askOpts && S.askOpts.initialMessage) || (chat.greeting ? chat.greeting(ctx, stage) : 'Ask me about this stage.');
     var chips = (S.askOpts && S.askOpts.chips && S.askOpts.chips.length) ? S.askOpts.chips : arr(reg.chips).slice(0, 4);
-    var placeholder = (S.askOpts && S.askOpts.placeholder) || ('Ask about ' + about.toLowerCase() + '…');
+    var placeholder = (S.askOpts && S.askOpts.placeholder) || (prov && prov.placeholder && prov.placeholder(ctx)) || ('Ask about ' + about.toLowerCase() + '…');
     var thread = '';
     var greetMsg = { id: 's-greet', role: 'assistant', text: greeting, chips: chips };
     var banner = '';
@@ -775,7 +784,7 @@
     }
     if (!msgs.length) thread = chat.message ? h`<div class="c-chat" aria-label="Conversation with AIAE">${chat.message(ctx, greetMsg, { showChips: true, chipAction: 'shell-ask-chip', stageKey: stage })}</div>` : '';
     else if (chat.thread) {
-      thread = h`${banner}${chat.thread(ctx, { stageKey: stage, messages: msgs, chipAction: 'shell-ask-chip' })}`;
+      thread = h`${banner}${chat.thread(ctx, { stageKey: stage, messages: msgs, chipAction: provMsgs && prov.chipAction || 'shell-ask-chip', typing: !!(provMsgs && provMsgs.typing), tour: provMsgs && prov.tour || null })}`;
     }
     var isReqChangeMode = S.askOpts && S.askOpts.mode === 'request-changes';
     return h`<div class="s-ask" id="s-ask"${raw(isReqChangeMode ? ' data-tour="request-sheet"' : '')}>
@@ -788,6 +797,7 @@
       </div>
       <div class="s-ask__body" data-preserve-scroll="ask">${thread}</div>
       <div class="s-ask__foot">
+        ${prov && prov.toolbar ? prov.toolbar(ctx) : ''}
         ${chat.composer ? chat.composer({ id: 's-ask-input', action: 'shell-ask-send', stageKey: stage, placeholder: placeholder, hint: false, label: 'Message AIAE', value: askDraft(ctx, stage), attach: 'shell-chat-attach', fileInput: true, multiple: true, attachments: askAttachments(ctx, stage), removeAttachment: 'shell-chat-remove-file', allowEmpty: true }) : ''}
         <p class="s-ask__note">${icon('info', { size: 12 })}<span>AIAE answers from this system's documents and decisions. It never approves anything.</span></p>
       </div>
@@ -799,6 +809,12 @@
     if ((!t && !attachments.length) || !ctx.sys || !AIAE.chat) return;
     var sysId = ctx.sys.id, key = stage || 'system';
     if (!t) t = 'Shared ' + attachments.map(function (file) { return file.name; }).join(', ');
+
+    var prov = askProvider(stage || 'system');
+    if (prov && prov.send && !attachments.length && prov.send(ctx, t)) {
+      S.askDrafts[askKey(ctx, stage || 'system')] = '';
+      return;
+    }
 
     if (/re-code now/i.test(t) || /recode now/i.test(t)) {
       if (ctx.jobs && typeof ctx.jobs.start === 'function') {
@@ -1079,11 +1095,12 @@
     fitTags();
     watchTags();
     if (S.ask && ctx.sys) {
-      var n = askMessages(ctx, askStage(ctx)).length + (S.askTyping ? 1 : 0);
+      var pr = askProvider(askStage(ctx)), pm = pr && pr.messages(ctx);
+      var n = askMessages(ctx, askStage(ctx)).length + (S.askTyping || (pm && pm.typing) ? 1 : 0);
       if (n !== S.askCount) {
         S.askCount = n;
         var body = document.querySelector('.s-ask__body');
-        if (body) body.scrollTop = body.scrollHeight;
+        if (body) body.scrollTop = pr && pr.scrollTop && pr.scrollTop(ctx) ? 0 : body.scrollHeight;
       }
     }
   }

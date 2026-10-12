@@ -373,7 +373,7 @@ const TOUR_KEYS = {
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': ['handover-package', 'golive-decision', 'golive-activation'],
   operations: ['monitoring-list', 'monitoring-handover', 'monitoring-connections', 'live-environment', 'live-setup', 'health-banner', 'funnel', 'pipeline-map', 'campaign-funnel', 'suggestions', 'rec-drawer'],
-  change: ['change-chat', 'change-design', 'change-uat-tech', 'change-uat-biz', 'what-changes', 'change-results', 'release-panel'],
+  change: ['change-chat', 'change-conversation', 'change-design', 'change-uat-tech', 'change-uat-biz', 'what-changes', 'change-results', 'release-panel'],
   shell: ['lifecycle-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
 };
 const SHELL_KEYS = new Set(TOUR_KEYS.shell);

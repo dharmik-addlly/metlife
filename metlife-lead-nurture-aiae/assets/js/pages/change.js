@@ -7,8 +7,6 @@
   var U = AIAE.util;
   var h = U.html;
   var typingUntil = 0;
-  var lastCount = -1;
-  var composeMode = 'answer';
   function ui() { return AIAE.ui; }
   function CK() { return AIAE.changeKit; }
   function chg(ctx) { return ctx.params.change ? CK().byId(ctx.sys, ctx.params.change) : (CK().openChange(ctx.sys) || CK().latest(ctx.sys)); }
@@ -71,7 +69,7 @@
     for (var i = 0; i < d.questions.length; i++) {
       var qn = d.questions[i], a = c.answers && c.answers[qn.id];
       var prevNote = null;
-      msgs.push({ id: 'q' + i, at: (c.answerAt && c.answerAt[d.questions[i - 1] && d.questions[i - 1].id]) || at, role: 'assistant', text: (i ? '' : '') + '**Question ' + (i + 1) + ' of ' + d.questions.length + '.** ' + f(ctx, c, qn.text) + '\n' + f(ctx, c, qn.why), chips: a ? [] : qn.options.map(function (o) { return { label: o.label + (o.recommended ? ' (recommended)' : ''), value: o.value }; }) });
+      msgs.push({ id: 'q' + i, at: (c.answerAt && c.answerAt[d.questions[i - 1] && d.questions[i - 1].id]) || at, role: 'assistant', text: (i ? '' : '') + '**Question ' + (i + 1) + ' of ' + d.questions.length + '.** ' + f(ctx, c, qn.text) + '\n' + f(ctx, c, qn.why), chips: a ? [] : qn.options.map(function (o) { return { label: f(ctx, c, o.label) + (o.recommended ? ' (recommended)' : ''), value: o.value }; }) });
       if (!a) break;
       var opt = qn.options.filter(function (o) { return o.value === a; })[0];
       msgs.push({ id: 'a' + i, at: c.answerAt[qn.id], role: 'user', text: opt ? opt.label : a });
@@ -98,7 +96,6 @@
     </aside>`;
   }
   function scope(ctx, c, d) {
-    var m = messages(ctx, c, d);
     var all = CK().answeredCount(d, c) === d.questions.length;
     var ok = scopeOk(c), can = CK().canDecide(ctx.sys, c.approverRoles || d.approverRoles), names = CK().names(CK().approverIds(ctx.sys, c.approverRoles || d.approverRoles));
     var pending = c.approvalPending;
@@ -107,11 +104,24 @@
     else if (pending) act = ui().button({ label: 'Waiting for ' + names, variant: 'primary', loading: true });
     else if (can) act = ui().button({ label: 'Approve scope', variant: 'primary', icon: 'user-check', action: 'chg-approve-scope', disabled: !all, disabledReason: 'Answer the ' + d.questions.length + ' questions first.' });
     else act = ui().button({ label: 'Send for approval to ' + names, variant: 'primary', icon: 'send', action: 'chg-send-scope', disabled: !all, disabledReason: 'Answer the ' + d.questions.length + ' questions first.' });
+    var asked = CK().answeredCount(d, c), open = AIAE.shell && AIAE.shell.isAskOpen();
+    var summary = f(ctx, c, d.summary).split(/\n\s*\n/)[0];
+    var rows = d.questions.map(function (qn, i) {
+      var a = c.answers && c.answers[qn.id], opt = a && qn.options.filter(function (o) { return o.value === a; })[0];
+      return h`<li class="p-change-q" data-state="${a ? 'done' : 'todo'}">${ui().icon(a ? 'check-circle' : 'circle', { size: 18 })}<div><span class="p-change-q__text">${f(ctx, c, qn.text)}</span><span class="p-change-muted">${a ? 'Your answer: ' + (opt ? opt.label : a) : 'Waiting for your answer'}</span></div></li>`;
+    });
+    var cta = all
+      ? ui().button({ label: open ? 'Conversation is open' : 'Review the conversation', variant: 'secondary', icon: 'chat', action: 'chg-open-conversation' })
+      : ui().button({ label: open ? 'Answer in the conversation panel' : (asked ? 'Continue in the conversation' : 'Open the conversation to start'), variant: 'primary', icon: 'chat', iconRight: 'arrow-right', action: 'chg-open-conversation' });
+    var guide = all ? 'All ' + d.questions.length + ' questions are answered. Check "What changes", then approve the scope below.'
+      : 'AIAE asks ' + d.questions.length + ' short questions to agree the scope. The conversation happens in the Conversation panel on the right, so you can keep this page in view while you answer.';
     return h`${frame(ctx, h`<div class="p-change-scope">
-      <section class="p-change-chat" data-tour="change-chat" aria-label="Change scope conversation">
-        <div class="p-change-chat__body" data-preserve-scroll="change-chat">${ctx.chat.thread(ctx, { stageKey: 'change', messages: m.list, typing: m.typing, chipAction: 'chg-answer', label: 'Change scope with AIAE' })}</div>
-        ${all ? '' : ui().segmented({ name: 'chg-compose-mode', label: 'Composer mode', size: 'sm', active: composeMode, action: 'chg-compose-mode', items: [{ key: 'answer', label: 'Answer' }, { key: 'ask', label: 'Ask AIAE' }] })}
-        ${AIAE.shell && AIAE.shell.isAskOpen() ? '' : ctx.chat.composer({ action: 'chg-send', stageKey: 'change', placeholder: all || composeMode === 'ask' ? 'Ask AIAE about this change…' : 'Type your answer…', hint: false })}
+      <section class="p-change-card p-change-brief" data-tour="change-chat" aria-labelledby="p-change-brief-h">
+        <div class="p-change-card__head"><h2 id="p-change-brief-h">Agree the scope with AIAE</h2>${ui().statusChip(all ? 'done' : 'not-started', { label: asked + ' of ' + d.questions.length + ' answered' })}</div>
+        <p class="p-change-brief__summary">${summary}</p>
+        ${/keeps running/.test(summary) ? '' : h`<p class="p-change-muted">${f(ctx, c, 'Version {base} keeps running while AIAE builds and tests Version {v}.')}</p>`}
+        <ul class="p-change-qs" aria-label="Scope questions">${rows}</ul>
+        <div class="p-change-brief__cta">${cta}<span class="p-change-muted">${guide}</span></div>
       </section>
       ${whatChanges(ctx, c, d)}
     </div>`)}
@@ -195,27 +205,15 @@
   /* ---------------------------------------------------------------- page */
   function title(ctx) { var c = chg(ctx); return c ? 'Change: ' + c.title.charAt(0).toLowerCase() + c.title.slice(1) : 'Change'; }
   function subtitle(ctx) { var c = chg(ctx); return c ? c.id + ' · Based on Version ' + c.baseVersion + ' · ' + (c.status === 'released' ? 'Version ' + c.workingVersion + ' is running; Version ' + c.baseVersion + ' is kept for roll-back' : 'Version ' + c.baseVersion + ' keeps running') :'Changes start from AIAE suggestions.'; }
-  function mount(ctx, el) {
-    var b = el.querySelector('.p-change-chat__body');
-    var n = el.querySelectorAll('.c-msg').length;
-    if (!b) return;
-    /* Keep the newest message in view. restoreUi runs after this hook, so the flag tells it to
-       leave the offset alone instead of snapping back to the top. */
-    if (n !== lastCount) {
-      b.setAttribute('data-scroll-bottom', '');
-      requestAnimationFrame(function () { if (b.isConnected) b.scrollTop = b.scrollHeight; });
-      lastCount = n;
-    }
-  }
   function lock(view) { return function (ctx) { var c = chg(ctx); if (!c) return null; if (view === 'build-test' && !scopeOk(c)) return 'Opens when the scope is approved.'; if (view === 'user-check' && !tested(c)) return 'Opens when the tests pass.'; if (view === 'release' && !checked(c)) return 'Opens after the user check.'; return null; }; }
   function status(view) { return function (ctx) { var c = chg(ctx); if (!c) return 'available'; var done = { scope: scopeOk(c), 'build-test': tested(c), 'user-check': checked(c), release: c.status === 'released' }[view]; return done ? 'done' : 'available'; }; }
-  function v(fn, key) { return { render: function (ctx) { return guard(ctx, fn); }, mount: mount, update: mount, status: status(key) }; }
+  function v(fn, key) { return { render: function (ctx) { return guard(ctx, fn); }, status: status(key) }; }
   AIAE.page('change', {
     requiresSystem: true, layout: 'dashboard', title: title, subtitle: subtitle, eyebrow: 'Change',
     views: { scope: v(scope, 'scope'), 'build-test': v(buildTest, 'build-test'), 'user-check': v(userCheck, 'user-check'), release: v(release, 'release') },
     defaultView: function (ctx) { return CK().viewFor(chg(ctx)); },
     actions: {
-      'chg-compose-mode': function (ctx, el) { composeMode = el.getAttribute('data-key') || el.dataset.key || 'answer'; AIAE.rerender(); },
+      'chg-open-conversation': function () { if (AIAE.shell) AIAE.shell.openAsk(true); },
       'chg-retry': function (ctx) { ctx.nav.setView(null, { sim: null }); },
       'chg-view': function (ctx, el) { ctx.nav.setView(el.getAttribute('data-view'), { change: chg(ctx).id }); },
       'chg-answer': function (ctx, el) {
@@ -301,27 +299,44 @@
       }
     },
     forms: {
-      'chg-send': function (ctx, form, data) {
-        var text = String(data.message || '').trim(); if (!text) return;
-        var c = chg(ctx), d = D(ctx, c);
-        var qn = d && d.questions.filter(function (x) { return !c.answers[x.id]; })[0];
-        if (qn && composeMode !== 'ask') {
-          typingUntil = Date.now() + 700;
-          mutate(ctx, 'Answer change question', function (s, cc) {
-            cc.answers[qn.id] = text;
-            cc.answerAt[qn.id] = Date.now();
-            if (CK().answeredCount(d, cc) === d.questions.length && cc.gates.scope.status === 'not-ready') cc.gates.scope.status = 'ready';
-            var ses = (s.sessions || []).filter(function (x) { return x.id === CK().sessionId(cc); })[0];
-            if (ses) ses.messageCount += 2;
-          });
-          setTimeout(function () { AIAE.rerender(); }, 760);
-          return;
-        }
-        var reply = ctx.chat.reply(ctx, 'change', text);
-        mutate(ctx, 'Change chat', function (s, cc) { cc.thread.push({ id: U.uid('m'), at: Date.now(), role: 'user', text: text }); cc.thread.push({ id: reply.id, at: Date.now() + 1, role: 'assistant', text: reply.text }); });
-      }
+      'chg-send': function (ctx, form, data) { sendMessage(ctx, String(data.message || '').trim()); }
     }
   });
+  /* Typed text answers the next open scope question, or asks AIAE once every question is answered. */
+  function sendMessage(ctx, text) {
+    if (!text) return false;
+    var c = chg(ctx), d = D(ctx, c);
+    if (!c || !d) return false;
+    var qn = d.questions.filter(function (x) { return !c.answers[x.id]; })[0];
+    if (qn) {
+      typingUntil = Date.now() + 700;
+      mutate(ctx, 'Answer change question', function (s, cc) {
+        cc.answers[qn.id] = text;
+        cc.answerAt[qn.id] = Date.now();
+        if (CK().answeredCount(d, cc) === d.questions.length && cc.gates.scope.status === 'not-ready') cc.gates.scope.status = 'ready';
+        var ses = (s.sessions || []).filter(function (x) { return x.id === CK().sessionId(cc); })[0];
+        if (ses) ses.messageCount += 2;
+      });
+      setTimeout(function () { AIAE.rerender(); }, 760);
+      return true;
+    }
+    var reply = ctx.chat.reply(ctx, 'change', text);
+    mutate(ctx, 'Change chat', function (s, cc) { cc.thread.push({ id: U.uid('m'), at: Date.now(), role: 'user', text: text }); cc.thread.push({ id: reply.id, at: Date.now() + 1, role: 'assistant', text: reply.text }); });
+    return true;
+  }
+  /* The Conversation drawer hosts the scope conversation (see shell.js askProviders). */
+  function onChangePage(ctx) { return ctx.pageKey === 'change' && ctx.sys && chg(ctx) && D(ctx, chg(ctx)); }
+  (AIAE.askProviders = AIAE.askProviders || {}).change = {
+    chipAction: 'chg-answer',
+    tour: 'change-conversation',
+    messages: function (ctx) { if (!onChangePage(ctx)) return null; var c = chg(ctx); return messages(ctx, c, D(ctx, c)); },
+    placeholder: function (ctx) {
+      if (!onChangePage(ctx)) return null;
+      var c = chg(ctx), d = D(ctx, c), all = CK().answeredCount(d, c) === d.questions.length;
+      return all ? 'Ask AIAE about this change…' : 'Type your answer…';
+    },
+    send: function (ctx, text) { return onChangePage(ctx) ? sendMessage(ctx, text) : false; }
+  };
   AIAE.bus.on('job', function (e) {
     if (e && e.key === 'change.release' && e.type === 'done' && AIAE.nav.page() === 'change') setTimeout(function () { AIAE.nav.go('operations', { sys: e.sysId, view: 'overview' }); }, 600);
   });

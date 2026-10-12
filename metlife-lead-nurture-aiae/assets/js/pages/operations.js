@@ -448,45 +448,74 @@
     </div>`;
   }
 
-  /* ---------------------------------------------------------------- suggestion drawer (S41) */
+  /* ---------------------------------------------------------------- suggestion in the Conversation drawer (S41)
+   * A suggestion opens as a message in the Conversation panel (?rec=REC-01), not in a separate sheet. The card carries the
+   * evidence and the decision buttons; declining asks for the reason in the same conversation. */
+  var declining = null;     /* suggestion id waiting for a decline reason */
   function recBody(ctx, r) {
     var sys = ctx.sys, st = M().recState(sys, r.id);
-    var ids = CK().approverIds(sys, r.approverRoles);
-    return h`<div class="p-operations-drawer">
-      <div class="u-row">${ui().tag({ label: r.kind === 'technical' ? 'Technical' : 'Business', icon: r.kind === 'technical' ? 'wrench' : 'target' })}${ui().tag({ kind: 'ai', label: 'Suggested by AIAE' })}</div>
+    return h`<div class="p-operations-drawer p-operations-recbody">
+      <div class="u-row">${ui().tag({ label: r.kind === 'technical' ? 'Technical' : 'Business', icon: r.kind === 'technical' ? 'wrench' : 'target' })}${ui().tag({ kind: 'ai', label: 'Suggested by AIAE' })}<span class="u-subtle">${r.id}</span></div>
       <p class="p-operations-drawer__summary">${r.summary}</p>
       <section><h3>Evidence</h3><p>${r.evidence}</p><p class="u-row">${ui().tag({ label: r.sample, icon: 'users' })}${ui().tag({ label: r.validation || 'Needs validation', tone: 'warning' })}</p></section>
       <section><h3>Requirement affected</h3><p class="u-row">${r.reqs.map(function (x) { return ui().reqChip(x, { title: r.reqTitle }); })}<span>${r.reqTitle}</span></p></section>
       <section><h3>Expected effect</h3><p>${r.effect}</p></section>
       <section><h3>Who decides</h3><ul class="p-operations-drawer__ppl">${r.approverRoles.map(function (role) { return h`<li>${ui().personChip(firstId(sys.approvers[role]), role, { size: 28 })}</li>`; })}</ul><p class="u-subtle">${r.complianceNote}</p></section>
       <details class="p-operations-drawer__tech"><summary>Technical detail</summary><ul>${r.technical.map(function (t) { return h`<li>${t}</li>`; })}</ul></details>
-      <div class="p-operations-drawer__decline" hidden>${ui().textarea({ name: 'reason', label: 'Why decline?', rows: 2, placeholder: 'For example: wait for more data' })}${ui().button({ label: 'Decline suggestion', variant: 'danger', size: 'sm', action: 'ops-decline-confirm', data: { rec: r.id } })}</div>
       ${st.status === 'declined' ? ui().banner({ tone: 'neutral', title: 'Declined', body: st.reason || 'No reason given.' }) : ''}
-      ${void ids}
+      <div class="p-operations-recbody__actions">${recActions(ctx, r)}</div>
     </div>`;
   }
-  function recFooter(ctx, r) {
+  function recActions(ctx, r) {
     var sys = ctx.sys, st = M().recState(sys, r.id).status, open = CK().openChange(sys);
     var can = CK().canDecide(sys, r.approverRoles), names = CK().names(CK().approverIds(sys, r.approverRoles));
     var primary;
-    if (st === 'in-change' || st === 'released') { var chg = CK().byId(sys, M().recState(sys, r.id).changeId) || CK().latest(sys); primary = ui().button({ label: 'Open the change', variant: 'primary', iconRight: 'arrow-right', href: chg ? ctx.nav.href('change', { sys: sys.id, change: chg.id, view: CK().viewFor(chg) }) : ctx.nav.href('change', { sys: sys.id }) }); }
+    if (st === 'declined') return '';
+    if (st === 'in-change' || st === 'released') { var chg = CK().byId(sys, M().recState(sys, r.id).changeId) || CK().latest(sys); primary = ui().button({ label: 'Open the change', variant: 'primary', iconRight: 'arrow-right', href: chg ? ctx.nav.href('change', { sys: sys.id, change: chg.id, view: CK().viewFor(chg), ask: '1' }) : ctx.nav.href('change', { sys: sys.id }) }); }
     else if (open) primary = ui().button({ label: 'Start a change', variant: 'primary', disabled: true, disabledReason: 'One change at a time. Finish ' + open.id + ' first.' });
     else if (st === 'sent') primary = ui().button({ label: 'Waiting for ' + names, variant: 'primary', disabled: true });
     else if (can) primary = ui().button({ label: 'Start a change', variant: 'primary', icon: 'git-branch', action: 'ops-start-change', data: { rec: r.id } });
     else primary = ui().button({ label: 'Send to ' + names, variant: 'primary', icon: 'send', action: 'ops-send-rec', data: { rec: r.id } });
-    return h`${ui().button({ label: 'Ask AIAE', variant: 'tertiary', icon: 'sparkles', action: 'ops-ask' })}${st === 'pending' ? ui().button({ label: 'Decline', variant: 'secondary', action: 'ops-decline', data: { rec: r.id } }) : ''}${primary}`;
+    return h`${primary}${st === 'pending' ? ui().button({ label: 'Decline', variant: 'secondary', action: 'ops-decline', data: { rec: r.id } }) : ''}`;
   }
-  var sheet = null;
+  if (AIAE.chat && AIAE.chat.defineCard) {
+    AIAE.chat.defineCard('suggestion', function (ctx, id) {
+      var r = ctx && ctx.sys ? M().suggestion(C(ctx), id) : null;
+      return r ? h`<div class="p-operations-reccard" data-tour="rec-drawer">${recBody(ctx, r)}</div>` : '';
+    });
+  }
+  function recReady(ctx) { return !!(ctx.pageKey === 'operations' && ctx.sys && inUse(ctx.sys) && !ctx.sim && ctx.params.rec && M().suggestion(C(ctx), ctx.params.rec)); }
+  function declineRec(ctx, id, reason) {
+    var sid = ctx.sys.id;
+    declining = null;
+    ctx.store.commit('Decline suggestion', function (st) { var s = st.systems[sid]; CK().setRec(s, id, { status: 'declined', reason: reason, decidedAt: Date.now(), decidedBy: ctx.user.id }); AIAE.model.audit(s, Date.now(), { type: 'human', id: ctx.user.id }, 'declined', null, id + ' declined by ' + ctx.user.name + (reason ? ': ' + reason : '.')); });
+    ui().toast({ tone: 'info', text: id + ' declined. AIAE will not raise it again unless the evidence changes.' });
+  }
+  (AIAE.askProviders = AIAE.askProviders || {}).monitor = {
+    chipAction: 'ops-decline-chip',
+    messages: function (ctx) {
+      if (!recReady(ctx)) return null;
+      var list = [{ id: 'rec-' + ctx.params.rec, role: 'assistant', text: '**AIAE suggests an improvement.** Nothing changes until the right person approves.', card: { type: 'suggestion', ref: ctx.params.rec } }]
+        .concat(AIAE.chat.stageMessages(ctx, 'monitor'));
+      if (declining === ctx.params.rec) list.push({ id: 'rec-why', role: 'assistant', text: 'What is the reason for declining? Type it below or pick one.', chips: ['Wait for more data', 'Not a priority now', 'Skip the reason'] });
+      return { list: list, typing: false };
+    },
+    scrollTop: function (ctx) { return recReady(ctx) && !declining && AIAE.chat.stageMessages(ctx, 'monitor').length === 0; },
+    placeholder: function (ctx) { return !recReady(ctx) ? null : declining ? 'Why decline? Type a reason…' : 'Ask AIAE about this suggestion…'; },
+    send: function (ctx, text) { if (!recReady(ctx) || declining !== ctx.params.rec) return false; declineRec(ctx, ctx.params.rec, text); return true; }
+  };
   function syncDrawer(ctx) {
-    var id = ctx.sys && inUse(ctx.sys) && !ctx.sim ? ctx.params.rec : null;
-    var r = id ? M().suggestion(C(ctx), id) : null;
-    if (!r) { if (sheet && openRec) { openRec = null; sheet.close(); } return; }
-    if (openRec === id && sheet) { var b = sheet.el && sheet.el.querySelector('.c-overlay__foot'); if (b) b.innerHTML = String(recFooter(ctx, r)); return; }
-    openRec = id;
-    if (AIAE.shell && AIAE.shell.isAskOpen && AIAE.shell.isAskOpen()) AIAE.shell.openAsk(false);
-    sheet = ui().sheet.open({ title: r.title, description: r.id + ' · ' + (r.kind === 'technical' ? 'Technical' : 'Business') + ' suggestion', body: recBody(ctx, r), footer: recFooter(ctx, r), width: 560, tour: 'rec-drawer' });
-    sheet.then(function () { sheet = null; if (openRec === id) { openRec = null; AIAE.nav.setView(null, { rec: null }); } });
+    var id = recReady(ctx) ? ctx.params.rec : null;
+    if (!id) { if (openRec) { openRec = null; declining = null; if (AIAE.shell.isAskOpen()) AIAE.shell.openAsk(false); } return; }
+    if (openRec === id) return;
+    openRec = id; declining = null;
+    var r = M().suggestion(C(ctx), id);
+    setTimeout(function () { AIAE.shell.openAsk(true, { title: 'Conversation', topic: r.id + ' · ' + (r.kind === 'technical' ? 'Technical' : 'Business') + ' suggestion'}); }, 0);
   }
+  /* Closing the Conversation panel also leaves the suggestion. */
+  AIAE.bus.on('shell:drawer', function (e) {
+    if (e && e.name === 'ask' && !e.open && openRec && AIAE.nav.page() === 'operations') { openRec = null; declining = null; AIAE.nav.setView(null, { rec: null }); }
+  });
 
   /* ---------------------------------------------------------------- operational actions */
   function reportText(ctx) {
@@ -671,21 +700,15 @@
       'ops-guard': function (ctx, el) { openGuard(ctx, el.getAttribute('data-guard')); },
       'ops-request-change': function (ctx) { requestChange(ctx); },
       'ops-clear-sim': function (ctx) { ctx.nav.setView(null, { sim: null, range: '30d' }); },
-      'ops-open-rec': function (ctx, el) { ctx.nav.setView(null, { rec: el.getAttribute('data-rec') }); },
+      'ops-open-rec': function (ctx, el) { ui().sheet.close(); ctx.nav.setView(null, { rec: el.getAttribute('data-rec') }); },
       'ops-dismiss-banner': function (ctx) { var id = ctx.sys.id; ctx.store.commit('Dismiss banner', function (st) { st.systems[id].monitor.banner = null; }); },
-      'ops-ask': function () { openRec = null; ui().sheet.close(); setTimeout(function () { AIAE.nav.setView(null, { rec: null }); AIAE.shell.openAsk(true); }, 220); },
-      'ops-decline': function (ctx, el) { var d = el.closest('dialog'); var box = d && d.querySelector('.p-operations-drawer__decline'); if (box) { box.hidden = false; var t = box.querySelector('textarea'); if (t) t.focus(); } },
-      'ops-decline-confirm': function (ctx, el) {
-        var d = el.closest('dialog'), t = d && d.querySelector('textarea[name="reason"]'), id = el.getAttribute('data-rec'), sid = ctx.sys.id;
-        var reason = t ? t.value.trim() : '';
-        ctx.store.commit('Decline suggestion', function (st) { var s = st.systems[sid]; CK().setRec(s, id, { status: 'declined', reason: reason, decidedAt: Date.now(), decidedBy: ctx.user.id }); AIAE.model.audit(s, Date.now(), { type: 'human', id: ctx.user.id }, 'declined', null, id + ' declined by ' + ctx.user.name + (reason ? ': ' + reason : '.')); });
-        ui().sheet.close(); ui().toast({ tone: 'info', text: id + ' declined. AIAE will not raise it again unless the evidence changes.' });
-      },
+      'ops-decline': function (ctx, el) { declining = el.getAttribute('data-rec'); AIAE.rerender(); setTimeout(function () { var i = document.getElementById('s-ask-input'); if (i) i.focus(); }, 60); },
+      'ops-decline-chip': function (ctx, el) { if (!declining) return; var v = el.getAttribute('data-value'); declineRec(ctx, declining, v === 'Skip the reason' ? '' : v); },
       'ops-start-change': function (ctx, el) {
         var id = el.getAttribute('data-rec'), sid = ctx.sys.id, chg = null;
         ctx.store.commit('Start change', function (st) { chg = CK().startChange(st.systems[sid], id, Date.now(), ctx.user.id); });
         openRec = null;
-        if (chg) ctx.nav.go('change', { sys: sid, change: chg.id, view: 'scope' });
+        if (chg) ctx.nav.go('change', { sys: sid, change: chg.id, view: 'scope', ask: '1' });
       },
       'ops-send-rec': function (ctx, el) {
         var id = el.getAttribute('data-rec'), sid = ctx.sys.id;

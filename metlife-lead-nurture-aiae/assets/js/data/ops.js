@@ -376,8 +376,15 @@
   function rangeKey(r) { return RANGE[r] ? r : '30d'; }
   function scale(n, r) { return Math.max(0, Math.round(n * RANGE[rangeKey(r)].factor)); }
   function fmtN(n) { try { return Number(n).toLocaleString('en-US'); } catch (e) { return String(n); } }
+  /* Sample lead counts for a system that records none (for example one created through the New system flow), so the
+     campaign view still has something to chart. The monitoring pages label all of this as sample evidence. */
+  var SAMPLE_FUNNEL = {
+    IN: [{ id: 'captured', label: 'Captured', count: 2480 }, { id: 'consented', label: 'Consented', count: 1870 }, { id: 'workflow', label: 'In a workflow', count: 1720 }, { id: 'priority', label: 'Priority 80+', count: 214 }, { id: 'handedOff', label: 'Handed to sales', count: 188 }],
+    JP: [{ id: 'captured', label: 'Captured', count: 1240 }, { id: 'optedIn', label: 'Opted in', count: 930 }, { id: 'nurture', label: 'In nurture', count: 860 }, { id: 'priority', label: 'Priority score 80+', count: 112 }, { id: 'handedOff', label: 'Handed to advisors', count: 96 }]
+  };
   function baseFunnel(sys) {
     var f = (sys && sys.metrics && sys.metrics.funnel) || [];
+    if (!f.length && sys && sys.status === 'in-use') f = SAMPLE_FUNNEL[sys.market] || SAMPLE_FUNNEL.IN;
     return f.map(function (s) { return { id: s.id, label: s.label, count: s.count }; });
   }
   function pick(list, value) { return (list || []).filter(function (x) { return x.value === value; })[0] || null; }

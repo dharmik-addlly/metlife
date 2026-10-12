@@ -495,8 +495,8 @@
     },
     {
       id: 'T65', chapter: 'Monitoring', track: FULL, oldScreens: [28, 29, 30], page: 'operations', params: hero('health', 'golive.done', { rec: 'REC-01' }),
-      highlight: 'rec-drawer', title: 'AIAE suggests an improvement',
-      narration: 'System health shows a suggestion with its evidence. Priya reviews it here; nothing changes without approval.',
+      open: 'ask', highlight: 'rec-drawer', title: 'AIAE suggests an improvement',
+      narration: 'Review suggestion opens the suggestion inside the Conversation panel: the evidence, the requirement affected, the expected effect and who decides. Priya can start a change or decline with a reason, all in the same conversation. Nothing changes without approval.',
       notes: [],
       feedback: ['P31 Suggestions, people decide']
     },
@@ -505,7 +505,14 @@
     {
       id: 'T66', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('scope', 'change.scope'),
       highlight: 'change-chat', title: 'Version 2: scope the proposed change',
-      narration: 'The sample proposes changing the survey reminder timing. The Business Owner reviews the requirement and affected evidence. Design, build and tests, code review, technical UAT, business UAT and release approval follow as separate checks.',
+      narration: 'Starting a change lands on the Scope tab. It summarises the proposed survey reminder change and lists the three scope questions. The button opens the Conversation panel, where Priya answers them. Design, build and tests, code review, technical UAT, business UAT and release approval follow as separate checks.',
+      notes: [],
+      feedback: ['R3 System versions as workflows are added']
+    },
+    {
+      id: 'T66A', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('scope', 'change.scope'),
+      open: 'ask', highlight: 'change-conversation', title: 'Answer the scope questions in the conversation',
+      narration: 'AIAE asks each scope question here, with answer chips. Priya can also type an answer or switch to Ask AIAE. Once all three are answered, the Scope tab shows the scope as ready and the named approver approves it.',
       notes: [],
       feedback: ['R3 System versions as workflows are added']
     },
@@ -579,7 +586,7 @@
     'T36', 'T39', 'T40', 'T42', 'T43',
     'T45', 'T47', 'T48', 'T51', 'T52A', 'T52B',
     'T53', 'T56', 'T58', 'T59', 'T60', 'T61',
-    'T80', 'T81', 'T82', 'T83', 'T78', 'T62', 'T63', 'T64', 'T65', 'T66', 'T68'
+    'T80', 'T81', 'T82', 'T83', 'T78', 'T62', 'T63', 'T64', 'T65', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68'
   ];
   AIAE.defineTourSteps(allSteps.filter(function (step) {
     return included.indexOf(step.id) !== -1;
