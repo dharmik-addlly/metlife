@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>MetLife AIAE Technical Data Architecture</title>
+  <style>
+    :root{
+      --ink:#17233b;--muted:#5d708c;--line:#cad8e7;--line-2:#e1e9f1;--soft:#f5f8fc;
+      --blue:#0867d9;--blue-soft:#eaf4ff;--green:#138a63;--green-soft:#eff9f5;
+      --amber:#b96c08;--amber-soft:#fff8ec;--red:#c53d4d;--red-soft:#fff3f5;
+      --violet:#6658c7;--violet-soft:#f4f2ff;--shadow:0 10px 28px #17233b12;
+      font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      color:var(--ink);background:#fff;
+    }
+    *{box-sizing:border-box}html{min-width:0;background:#fff}body{min-width:0;margin:0;background:#fff;color:var(--ink)}
+    button,input,textarea{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #82b7f0;outline-offset:2px}
+    .topbar{display:flex;min-height:76px;align-items:center;justify-content:space-between;gap:24px;padding:14px 24px;border-bottom:1px solid var(--line);background:#fff}
+    .brand{display:flex;min-width:0;align-items:center;gap:18px}.brand img{width:150px;height:auto}.brand-copy{display:grid;gap:3px;padding-left:18px;border-left:1px solid var(--line-2)}
+    .brand-copy small{color:var(--green);font-size:11px;font-weight:850;letter-spacing:2px;text-transform:uppercase}.brand-copy strong{font-size:17px}
+    .document-meta{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px}.status-dot{width:8px;height:8px;border-radius:50%;background:var(--green)}
+    main{width:min(1880px,100%);margin:0 auto;padding:14px 24px 34px}
+    .view-tabs{display:flex;max-width:100%;gap:4px;margin-bottom:14px;padding:4px;border:1px solid var(--line);border-radius:7px;background:var(--soft);overflow-x:auto}
+    .tab-button{min-height:40px;flex:1 0 auto;padding:0 15px;border:0;border-radius:5px;background:transparent;color:var(--muted);font-size:11px;font-weight:800;white-space:nowrap}
+    .tab-button[aria-pressed="true"]{background:var(--blue);color:#fff;box-shadow:0 5px 14px #0867d924}
+    .architecture-shell{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) 350px;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}.architecture-shell.wide-view{grid-template-columns:minmax(0,1fr)}.architecture-shell.wide-view .detail-panel{display:none}
+    .view-area{min-width:0;background:#fff}.view-panel{min-width:0}.view-panel[hidden]{display:none}
+    .panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:18px 20px;border-bottom:1px solid var(--line)}
+    .panel-head h2{margin:0;font-size:20px;line-height:1.25}.panel-head p{max-width:760px;margin:5px 0 0;color:var(--muted);font-size:11px;line-height:1.5}
+    .detail-panel{display:flex;min-width:0;min-height:650px;flex-direction:column;border-left:1px solid var(--line);background:#fff}
+    .detail-head{padding:18px;border-bottom:1px solid var(--line)}.detail-type{display:inline-flex;padding:4px 7px;border-radius:4px;background:var(--blue-soft);color:#075dbf;font-size:8px;font-weight:850;text-transform:uppercase}.detail-head h2{margin:8px 0 0;font-size:19px;line-height:1.3}
+    .detail-body{display:grid;grid-template-columns:1fr 1fr;align-content:start}.detail-section{min-width:0;padding:15px 17px;border-bottom:1px solid var(--line-2)}.detail-section:nth-child(odd){border-right:1px solid var(--line-2)}.detail-section.wide{grid-column:1/-1;border-right:0}
+    .detail-section b{display:block;margin-bottom:6px;color:var(--muted);font-size:8px;letter-spacing:.7px;text-transform:uppercase}.detail-section p{margin:0;font-size:10px;line-height:1.55}.detail-list{display:flex;flex-wrap:wrap;gap:5px;margin:0;padding:0;list-style:none}.detail-list li{padding:5px 6px;border:1px solid var(--line);border-radius:4px;background:var(--soft);color:#38516f;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:8px;overflow-wrap:anywhere}
+    .dfd-body{padding:16px}.dfd-legend{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;color:var(--muted);font-size:8px}.dfd-legend span{display:flex;align-items:center;gap:5px}.dfd-symbol{display:inline-block;width:17px;height:10px;border:2px solid var(--green);background:#fff}.dfd-symbol.process{border-color:var(--blue);border-radius:5px}.dfd-symbol.store{border-color:var(--violet);border-right-width:4px;border-left-width:4px}
+    .diagram-scroll{max-width:100%;max-height:680px;overflow:auto;border:1px solid var(--line-2);border-radius:7px;background:var(--soft);cursor:grab;overscroll-behavior:contain;touch-action:none}.diagram-scroll:focus-visible{outline:3px solid #82b7f0;outline-offset:2px}.diagram-scroll.is-panning{cursor:grabbing}.diagram-scroll.is-panning *{cursor:grabbing!important;user-select:none}.dfd-stage{position:relative;width:1440px;height:950px}.dfd-map{position:absolute;top:0;left:0;width:1440px;height:950px;background:#fff;transform-origin:top left}.dfd-lines{position:absolute;inset:0;z-index:1;width:100%;height:100%;pointer-events:none}.dfd-flow-path{fill:none;stroke:#7993ae;stroke-width:1.5;marker-end:url(#dfd-arrow)}.dfd-flow-label-bg{fill:#fff;stroke:#c9d7e6;stroke-width:1}.dfd-flow-label{fill:#315273;font:800 8px ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;dominant-baseline:middle}
+    .dfd-node{position:absolute;z-index:2;display:block;width:172px;min-height:82px;padding:10px 11px;border:2px solid var(--line);background:#fff;color:var(--ink);text-align:left;box-shadow:0 2px 7px #17233b0d}.dfd-node strong{display:block;font-size:10px;line-height:1.25}.dfd-node small{display:block;margin-top:5px;color:var(--muted);font-size:7px;line-height:1.35}.dfd-node-code{display:inline-flex;margin-bottom:6px;color:var(--muted);font:850 8px ui-monospace,SFMono-Regular,Menlo,monospace}.dfd-node[data-type="process"]{border-color:var(--blue);border-radius:12px}.dfd-node[data-type="process"] .dfd-node-code{color:var(--blue)}.dfd-node[data-type="external"]{border-color:var(--green);border-radius:2px}.dfd-node[data-type="external"] .dfd-node-code{color:var(--green)}.dfd-node[data-type="store"]{border-color:var(--violet);border-right-width:5px;border-left-width:5px;border-radius:0}.dfd-node[data-type="store"] .dfd-node-code{color:var(--violet)}
+    .flow-register{margin-top:14px;border:1px solid var(--line-2);border-radius:7px;background:#fff;overflow:hidden}.flow-register summary{display:flex;min-height:54px;align-items:center;justify-content:space-between;gap:14px;padding:10px 13px;cursor:pointer;list-style:none}.flow-register summary::-webkit-details-marker{display:none}.flow-register summary:hover{background:var(--soft)}.flow-register summary strong{display:block;font-size:11px}.flow-register summary small{display:block;margin-top:3px;color:var(--muted);font-size:8px;font-weight:600}.flow-register[open] summary{border-bottom:1px solid var(--line-2)}.flow-register .when-open{display:none}.flow-register[open] .when-open{display:block}.flow-register[open] .when-closed{display:none}.flow-register-toggle{display:grid;width:28px;height:28px;flex:0 0 28px;place-items:center;border:1px solid var(--line);border-radius:4px;color:var(--blue);font-size:17px;font-weight:700}.flow-register-toggle:before{content:"+"}.flow-register[open] .flow-register-toggle:before{content:"−"}.flow-register-content>p{margin:0;padding:10px 13px;color:var(--muted);font-size:8px}.flow-table-scroll{max-width:100%;overflow-x:auto}.flow-lines{display:grid;min-width:1080px}.dfd-flow-row{display:grid;grid-template-columns:50px 1fr 1.35fr 1.45fr 1.35fr 1.45fr}.dfd-flow-row>*{min-width:0;padding:8px 9px;border-bottom:1px solid var(--line-2);font-size:8px;line-height:1.4;overflow-wrap:anywhere}.dfd-flow-row>*:not(:last-child){border-right:1px solid var(--line-2)}.dfd-flow-row.header>*{background:var(--soft);color:var(--muted);font-size:7px;font-weight:850;letter-spacing:.5px;text-transform:uppercase}.dfd-flow-row:last-child>*{border-bottom:0}.dfd-flow-row code{color:var(--blue);font-size:8px;font-weight:850}.dfd-flow-row strong{font-size:8px}
+    .erd-body{padding:16px}.erd-toolbar{display:flex;align-items:center;gap:5px}.erd-tool{display:grid;min-width:34px;height:34px;place-items:center;padding:0 9px;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink);font-size:13px;font-weight:800}.erd-tool:hover{border-color:var(--blue);color:var(--blue)}.erd-tool:disabled{cursor:not-allowed;opacity:.4}.erd-tool.text{min-width:42px;font-size:9px}.erd-zoom-value{display:grid;min-width:50px;height:34px;place-items:center;color:var(--muted);font-size:9px;font-weight:800}.erd-scroll{max-width:100%;max-height:680px;overflow:auto;border:1px solid var(--line-2);border-radius:7px;background:#f8fafc;cursor:grab;overscroll-behavior:contain;touch-action:none}.erd-scroll:focus-visible{outline:3px solid #82b7f0;outline-offset:2px}.erd-scroll.is-panning{cursor:grabbing}.erd-scroll.is-panning *{cursor:grabbing!important;user-select:none}.erd-stage{position:relative}.erd-canvas{position:absolute;top:0;left:0;display:grid;width:1120px;min-width:1120px;grid-template-columns:repeat(4,minmax(220px,1fr));align-items:start;gap:32px 38px;padding:24px;transform-origin:top left}.erd-lines{position:absolute;inset:0;z-index:0;width:100%;height:100%;pointer-events:none}.erd-connector{fill:none;stroke:#91a6bd;stroke-width:1.25}.erd-cardinality{fill:#526b86;font:700 9px ui-monospace,SFMono-Regular,Menlo,monospace}.erd-table{position:relative;z-index:1;min-width:0;padding:0;border:1px solid #9eb2c8;border-radius:3px;background:#fff;color:var(--ink);box-shadow:0 2px 5px #17233b0c;text-align:left;overflow:hidden}.erd-table:hover,.erd-table[aria-current="true"]{border-color:var(--blue);box-shadow:0 0 0 2px #0867d91f}.erd-table.storage{border-color:var(--violet)}.erd-table-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 9px;background:#eaf0f6;border-bottom:1px solid #9eb2c8}.erd-table.storage .erd-table-head{background:var(--violet-soft)}.erd-table-head strong{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;text-transform:uppercase}.erd-table-head small{color:var(--muted);font-size:7px;text-transform:uppercase}.erd-field{display:grid;grid-template-columns:30px minmax(0,1fr) 58px;gap:5px;padding:5px 8px;border-bottom:1px solid var(--line-2);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:7px}.erd-field:last-child{border-bottom:0}.erd-key{color:var(--amber);font-weight:850}.erd-name{overflow-wrap:anywhere}.erd-type{color:var(--muted);text-align:right}.erd-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;padding:10px 12px;border:1px solid var(--line-2);border-radius:6px;background:#fff;color:var(--muted);font-size:8px}.erd-legend b{color:var(--ink)}.field-dictionary{width:100%;border-collapse:collapse}.field-dictionary th,.field-dictionary td{padding:7px 5px;border-bottom:1px solid var(--line-2);font-size:8px;line-height:1.4;text-align:left;vertical-align:top}.field-dictionary th{color:var(--muted);font-size:7px;text-transform:uppercase}.field-dictionary code{color:#244f7b;font-size:8px}.key-chip{display:inline-flex;padding:2px 4px;border-radius:3px;background:var(--amber-soft);color:#80510b;font-size:7px;font-weight:850}
+    .process-body{padding:16px}.process-legend{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;color:var(--muted);font-size:8px}.process-legend span{display:flex;align-items:center;gap:5px}.process-legend-symbol{display:inline-block;width:17px;height:10px;border:2px solid var(--blue);border-radius:3px;background:#fff}.process-legend-symbol.gate{border-color:var(--amber);border-radius:0;background:var(--amber-soft);transform:rotate(45deg) scale(.72)}.process-legend-symbol.control{border-color:var(--violet);background:var(--violet-soft)}.process-scroll{max-width:100%;max-height:710px;overflow:auto;border:1px solid var(--line-2);border-radius:7px;background:#eef3f8;cursor:grab;overscroll-behavior:contain;touch-action:none}.process-scroll:focus-visible{outline:3px solid #82b7f0;outline-offset:2px}.process-scroll.is-panning{cursor:grabbing}.process-scroll.is-panning *{cursor:grabbing!important;user-select:none}.process-stage{position:relative}.process-architecture{position:absolute;top:0;left:0;width:2880px;padding:22px;background:#fff;transform-origin:top left}.process-lane{display:grid;grid-template-columns:185px minmax(0,1fr);min-height:204px;margin-bottom:14px;border:1px solid var(--line);border-radius:6px;background:#f8fafc;overflow:hidden}.process-lane-head{padding:18px 15px;border-right:1px solid var(--line);background:#edf4fb}.process-lane:nth-child(2) .process-lane-head{background:#f3f2ff}.process-lane:nth-child(3) .process-lane-head{background:#eef9f5}.process-lane:nth-child(4) .process-lane-head{background:#fff7ec}.process-lane-head small{display:block;color:var(--blue);font-size:7px;font-weight:850;letter-spacing:.7px;text-transform:uppercase}.process-lane-head h3{margin:6px 0 0;font-size:14px}.process-lane-head p{margin:8px 0 0;color:var(--muted);font-size:8px;line-height:1.45}.process-lane-track{display:flex;min-width:max-content;align-items:stretch;gap:31px;padding:15px 18px}.process-item{position:relative;width:222px;min-height:170px;flex:0 0 222px;padding:12px;border:1px solid #9eb2c8;border-top:4px solid var(--blue);border-radius:5px;background:#fff;box-shadow:0 2px 5px #17233b0a}.process-item:not(:last-child):after{position:absolute;top:50%;right:-23px;color:#6686aa;font-size:17px;font-weight:850;content:"\2192";transform:translateY(-50%)}.process-node-number{display:grid;width:24px;height:24px;place-items:center;margin-bottom:8px;border-radius:50%;background:var(--blue);color:#fff;font-size:8px;font-weight:850}.process-item h4{margin:0;font-size:10px;line-height:1.3}.process-item p{margin:7px 0 0;color:var(--muted);font-size:7.5px;line-height:1.45}.process-item small{display:block;margin-top:8px;padding-top:7px;border-top:1px solid var(--line-2);color:#315273;font-size:7px;font-weight:700;line-height:1.4}.process-gate{display:grid;align-content:start;border-color:var(--amber);border-top-color:var(--amber);background:var(--amber-soft)}.process-gate-mark{display:grid;width:28px;height:28px;place-items:center;margin:2px 0 10px 2px;background:var(--amber);color:#fff;font-size:8px;font-weight:850;transform:rotate(45deg)}.process-gate-mark span{transform:rotate(-45deg)}.process-gate .gate-owner{color:#7e4d0a;font-weight:800}.process-monitoring-split{display:grid;width:456px;flex:0 0 456px;grid-template-columns:1fr 1fr;gap:12px}.process-monitoring-split .process-item{width:auto;min-width:0;flex:auto;border-top-color:var(--green)}.process-monitoring-split .process-item:after{display:none}.process-monitoring-split .process-node-number{background:var(--green)}.process-merge{position:relative;display:grid;width:76px;flex:0 0 76px;place-items:center;color:var(--green);font-size:8px;font-weight:850;line-height:1.35;text-align:center}.process-merge:after{position:absolute;right:-20px;color:#6686aa;font-size:17px;content:"\2192"}.process-decision-rule{display:grid;grid-template-columns:185px 1fr 1fr;margin:0 0 14px;border:1px solid var(--line);border-radius:6px;overflow:hidden}.process-decision-rule>strong{display:flex;align-items:center;padding:12px 15px;background:var(--soft);font-size:9px}.process-decision-route{padding:10px 13px;border-left:1px solid var(--line);font-size:8px;line-height:1.45}.process-decision-route b{display:block;margin-bottom:3px;font-size:9px}.process-decision-route.approve{background:var(--green-soft);color:#176f54}.process-decision-route.change{background:var(--amber-soft);color:#80510b}.process-control-band{display:grid;grid-template-columns:185px minmax(0,1fr);border:1px solid var(--violet);border-radius:6px;background:var(--violet-soft);overflow:hidden}.process-control-head{padding:14px 15px;border-right:1px solid #cfc8f0}.process-control-head small{display:block;color:var(--violet);font-size:7px;font-weight:850;text-transform:uppercase}.process-control-head h3{margin:5px 0 0;font-size:11px}.process-control-head p{margin:6px 0 0;color:var(--muted);font-size:7px;line-height:1.4}.process-control-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:10px}.process-control-item{padding:9px;border:1px solid #d5cff4;border-radius:4px;background:#fff}.process-control-item strong{display:block;color:#4f45a9;font-size:8px}.process-control-item span{display:block;margin-top:4px;color:var(--muted);font-size:7px;line-height:1.4}
+    .storage-body{padding:16px}.section-title{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin:0 0 9px}.section-title h3{margin:0;font-size:13px}.section-title p{margin:0;color:var(--muted);font-size:9px}.storage-table,.output-table{display:grid;border:1px solid var(--line);border-radius:7px;overflow:hidden}.storage-row,.output-row{display:grid;grid-template-columns:1.05fr 1.55fr 1.35fr 1.7fr}.output-row{grid-template-columns:1.15fr 1.7fr 1.25fr 1.4fr}.storage-row>*,.output-row>*{min-width:0;padding:10px 11px;border-bottom:1px solid var(--line-2);font-size:8px;line-height:1.45;overflow-wrap:anywhere}.storage-row>*:not(:last-child),.output-row>*:not(:last-child){border-right:1px solid var(--line-2)}.storage-row.header>*,.output-row.header>*{background:var(--soft);color:var(--muted);font-size:7px;font-weight:850;letter-spacing:.5px;text-transform:uppercase}.storage-row strong,.output-row strong{font-size:9px}.storage-row:last-child>*,.output-row:last-child>*{border-bottom:0}.output-section{margin-top:18px}
+    .agent-body{padding:16px}.agent-stage-flow{display:flex;min-height:98px;align-items:stretch;gap:0;padding:2px 2px 14px;overflow-x:auto}.agent-stage{position:relative;display:flex;min-width:145px;flex:1 0 145px;align-items:center;gap:8px;padding:10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);text-align:left}.agent-stage:not(:last-child){margin-right:25px}.agent-stage:not(:last-child):after{position:absolute;right:-26px;color:var(--blue);font-size:19px;content:"→"}.agent-stage[aria-current="step"]{border:2px solid var(--blue);background:var(--blue-soft);box-shadow:0 5px 14px #0867d914}.agent-stage-number{display:grid;width:28px;height:28px;flex:0 0 28px;place-items:center;border-radius:50%;background:#e6eef6;color:var(--muted);font-size:9px;font-weight:850}.agent-stage[aria-current="step"] .agent-stage-number{background:var(--blue);color:#fff}.agent-stage-copy{display:grid;gap:3px}.agent-stage-copy strong{font-size:9px;line-height:1.3}.agent-stage-copy small{color:var(--muted);font-size:7px;line-height:1.3}.agent-detail{border:1px solid var(--line);border-radius:7px;overflow:hidden}.agent-detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:15px 17px;border-bottom:1px solid var(--line);background:var(--soft)}.agent-detail-head small{color:var(--blue);font-size:8px;font-weight:850;text-transform:uppercase}.agent-detail-head h3{margin:4px 0 0;font-size:18px}.agent-persona{max-width:470px;margin:0;color:var(--muted);font-size:9px;line-height:1.5;text-align:right}.agent-teams{display:grid;gap:0}.agent-team{display:grid;grid-template-columns:minmax(210px,.85fr) 42px minmax(0,2fr) 42px minmax(210px,.9fr);align-items:stretch;border-bottom:1px solid var(--line)}.agent-team-lead,.agent-team-result{display:flex;min-width:0;flex-direction:column;justify-content:center;padding:14px 16px}.agent-team-lead{border-left:4px solid var(--blue);background:var(--blue-soft)}.agent-team-result{border-left:4px solid var(--green);background:var(--green-soft)}.agent-box-label{margin-bottom:5px;color:var(--muted);font-size:7px;font-weight:850;letter-spacing:.65px;text-transform:uppercase}.agent-team strong{font-size:11px;line-height:1.35}.agent-team p{margin:5px 0 0;color:var(--muted);font-size:8px;line-height:1.45}.agent-arrow{display:grid;place-items:center;color:var(--blue);font-size:19px}.agent-subagents{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;padding:12px;background:#fff}.agent-subagent{min-width:0;padding:10px;border:1px solid var(--line-2);border-radius:5px;background:#fff}.agent-subagent b{display:block;font-size:9px;line-height:1.3}.agent-subagent span{display:block;margin-top:4px;color:var(--muted);font-size:7px;line-height:1.4}.agent-stage-context{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}.agent-context-block{padding:13px 16px}.agent-context-block:first-child{border-right:1px solid var(--line)}.agent-context-block b{display:block;margin-bottom:5px;color:var(--muted);font-size:7px;letter-spacing:.65px;text-transform:uppercase}.agent-context-block p{margin:0;font-size:9px;line-height:1.5}.agent-work{padding:14px 16px;border-bottom:1px solid var(--line)}.agent-work>strong{display:block;margin-bottom:10px;font-size:10px}.agent-work-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0;padding:0;list-style:none;counter-reset:agent-work}.agent-work-list li{position:relative;min-height:58px;padding:10px 10px 10px 39px;border-left:2px solid #a9c7e9;background:var(--soft);font-size:8px;line-height:1.45;counter-increment:agent-work}.agent-work-list li:before{position:absolute;top:10px;left:9px;display:grid;width:21px;height:21px;place-items:center;border-radius:50%;background:#dfeaf5;color:#315273;font-size:7px;font-weight:850;content:counter(agent-work)}.agent-decision{display:grid;grid-template-columns:180px 30px 1fr;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);background:#fff}.agent-decision-node{display:grid;min-height:88px;place-items:center;padding:10px;border:2px solid var(--amber);background:var(--amber-soft);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);color:#7c4a08;font-size:9px;font-weight:850;text-align:center}.agent-decision-arrow{color:var(--blue);font-size:19px;text-align:center}.agent-branches{display:grid;grid-template-columns:1fr 1fr;gap:9px}.agent-branch{min-height:70px;padding:11px 13px;border:1px solid var(--line);border-radius:5px}.agent-branch strong{display:block;font-size:10px}.agent-branch span{display:block;margin-top:5px;color:var(--muted);font-size:8px;line-height:1.4}.agent-branch.approve{border-color:#9fd4bf;background:var(--green-soft);color:var(--green)}.agent-branch.changes{border-color:#e4bd7e;background:var(--amber-soft);color:#8a5708}.agent-footer{display:grid;grid-template-columns:110px 1fr 110px;align-items:center;gap:12px;padding:11px 14px;background:var(--soft)}.agent-footer button{min-height:36px;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink);font-size:9px;font-weight:800}.agent-footer button.primary{border-color:var(--blue);background:var(--blue);color:#fff}.agent-footer button:disabled{opacity:.4}.agent-progress{height:5px;border-radius:5px;background:#dbe5ef;overflow:hidden}.agent-progress i{display:block;height:100%;background:var(--green)}
+    .agent-diagram-body{padding:16px}.agent-legend{display:flex;flex-wrap:wrap;gap:13px;margin-bottom:10px;color:var(--muted);font-size:8px}.agent-legend span{display:flex;align-items:center;gap:5px}.agent-legend i{display:inline-block;width:17px;height:10px;border:2px solid var(--blue);border-radius:3px;background:var(--blue-soft)}.agent-legend i.subagent{border-color:#0b8f8a;background:#edf9f8}.agent-legend i.decision{border-color:var(--amber);background:var(--amber-soft);transform:rotate(45deg)}.agent-legend i.approve{height:3px;border:0;background:var(--green)}.agent-legend i.changes{height:3px;border:0;background:var(--red)}.agent-scroll{max-width:100%;max-height:720px;overflow:auto;border:1px solid var(--line-2);border-radius:7px;background:var(--soft);cursor:grab;overscroll-behavior:contain;touch-action:none}.agent-scroll:focus-visible{outline:3px solid #82b7f0;outline-offset:2px}.agent-scroll.is-panning{cursor:grabbing}.agent-scroll.is-panning *{cursor:grabbing!important;user-select:none}.agent-canvas-stage{position:relative}.agent-stage-canvas{position:absolute;top:0;left:0;width:2350px;height:900px;background:#fff;transform-origin:top left}.agent-diagram-lines{position:absolute;inset:0;z-index:0;width:100%;height:100%;pointer-events:none}.agent-approve-path{fill:none;stroke:var(--green);stroke-width:3;marker-end:url(#agent-approve-arrow)}.agent-stage-group{position:absolute;z-index:1;width:260px;padding:0 10px 12px;border:2px solid var(--stage-color);border-top-width:7px;border-radius:7px;background:#fff;box-shadow:0 5px 16px #17233b12}.agent-group-head{margin:0 -10px 10px;padding:10px 11px;border-bottom:1px solid var(--line-2);background:var(--stage-soft)}.agent-group-head small{display:block;color:var(--stage-color);font-size:7px;font-weight:850;letter-spacing:.6px;text-transform:uppercase}.agent-group-head h3{margin:3px 0 0;font-size:13px;line-height:1.25}.agent-group-head p{margin:4px 0 0;color:var(--muted);font-size:7px;line-height:1.35}.agent-team-stack{display:grid;gap:8px}.agent-node{min-width:0;padding:9px 10px;border-radius:5px;text-align:left}.agent-node small{display:block;margin-bottom:4px;font-size:6px;font-weight:850;letter-spacing:.55px;text-transform:uppercase}.agent-node strong{display:block;font-size:9px;line-height:1.3}.agent-node p{margin:4px 0 0;color:var(--muted);font-size:7px;line-height:1.4}.agent-node.lead{border:2px solid var(--blue);background:var(--blue-soft)}.agent-node.lead small{color:var(--blue)}.agent-subagent-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}.agent-node.subagent{border:1px solid #83c9c5;background:#f2fbfa}.agent-node.subagent small{color:#08736f}.agent-node.subagent strong{font-size:8px}.agent-output-node{margin-top:9px;padding:9px 10px;border-left:4px solid var(--green);background:var(--green-soft)}.agent-output-node small{display:block;color:var(--green);font-size:6px;font-weight:850;text-transform:uppercase}.agent-output-node strong{display:block;margin-top:3px;font-size:8px;line-height:1.35}.agent-decision-row{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:8px;margin-top:9px}.agent-decision-node{display:grid;min-height:72px;place-items:center;padding:10px;border:2px solid var(--amber);background:var(--amber-soft);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);color:#7c4a08;font-size:7px;font-weight:850;text-align:center}.agent-decision-routes{display:grid;gap:5px}.agent-route-label{padding:6px 7px;border-radius:4px;font-size:7px;font-weight:800;line-height:1.3}.agent-route-label.approve{border:1px solid #9fd4bf;background:var(--green-soft);color:var(--green)}.agent-return-path{border:1px solid #e4a7ae;background:var(--red-soft);color:var(--red)}.agent-persona-note{position:absolute;top:18px;left:28px;z-index:1;display:flex;align-items:center;gap:9px;padding:9px 12px;border-left:4px solid var(--blue);background:var(--blue-soft);color:#315273;font-size:8px}.agent-persona-note strong{color:var(--ink)}
+    @media(max-width:1100px){.architecture-shell{grid-template-columns:minmax(0,1fr) 310px}}
+    @media(max-width:850px){.topbar{align-items:flex-start;flex-direction:column;gap:10px}.document-meta{display:none}main{padding:18px 14px 30px}.page-head{align-items:flex-start;flex-direction:column}.architecture-shell{grid-template-columns:1fr}.detail-panel{min-height:0;border-top:1px solid var(--line);border-left:0}#view-erd .panel-head,#view-dfd .panel-head{flex-direction:column}.erd-toolbar{width:100%;justify-content:flex-end}.storage-table,.output-table{display:block;overflow-x:auto}.storage-row,.output-row{min-width:720px}.agent-detail-head{flex-direction:column}.agent-persona{text-align:left}.agent-team{grid-template-columns:1fr}.agent-arrow{min-height:28px;transform:rotate(90deg)}.agent-stage-context,.agent-branches{grid-template-columns:1fr}.agent-context-block:first-child{border-right:0;border-bottom:1px solid var(--line)}.agent-decision{grid-template-columns:110px 28px 1fr}}
+    @media(max-width:560px){.topbar{padding:12px 14px}.brand{gap:10px}.brand img{width:115px}.brand-copy{padding-left:10px}.brand-copy small{font-size:8px}.brand-copy strong{font-size:14px}h1{font-size:25px}.panel-head{padding:15px}.panel-head{flex-wrap:wrap}.dfd-body,.erd-body,.process-body,.storage-body,.agent-body{padding:12px}.process-scroll{max-height:650px}.detail-body{grid-template-columns:1fr}.detail-section:nth-child(odd){border-right:0}.detail-section.wide{grid-column:auto}.agent-decision{grid-template-columns:1fr}.agent-decision-node{min-height:82px}.agent-decision-arrow{transform:rotate(90deg)}.version-chip{display:none}}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="data:image/png;base64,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" alt="MetLife">
+      <div class="brand-copy"><small>AIAE Platform</small><strong>Technical Data Architecture</strong></div>
+    </div>
+    <div class="document-meta"><span class="status-dot"></span><span>Technical architecture documentation</span></div>
+  </header>
+
+  <main>
+    <nav class="view-tabs" aria-label="Architecture views">
+      <button class="tab-button" type="button" data-view="dfd" aria-pressed="true">Data Flow</button>
+      <button class="tab-button" type="button" data-view="agents" aria-pressed="false">Agent Flow</button>
+      <button class="tab-button" type="button" data-view="erd" aria-pressed="false">ER Diagram</button>
+      <button class="tab-button" type="button" data-view="processing" aria-pressed="false">Processing Flow</button>
+      <button class="tab-button" type="button" data-view="storage" aria-pressed="false">Storage &amp; Outputs</button>
+    </nav>
+
+    <div class="architecture-shell">
+      <div class="view-area">
+        <section class="view-panel" id="view-dfd">
+          <header class="panel-head"><div><h2>Data Flow Diagram</h2><p>Formal logical DFD showing external entities, numbered processes, data stores, directional flows and controlled return paths.</p></div><div class="erd-toolbar" role="group" aria-label="Data flow diagram zoom controls"><button class="erd-tool" type="button" data-dfd-zoom-out aria-label="Zoom out" title="Zoom out">&minus;</button><output class="erd-zoom-value" id="dfd-zoom-value" aria-live="polite">100%</output><button class="erd-tool" type="button" data-dfd-zoom-in aria-label="Zoom in" title="Zoom in">+</button><button class="erd-tool text" type="button" data-dfd-fit title="Fit diagram to width">Fit</button><button class="erd-tool text" type="button" data-dfd-reset title="Reset zoom to 100%">Reset</button></div></header>
+          <div class="dfd-body"><div class="dfd-legend"><span><i class="dfd-symbol"></i>External entity</span><span><i class="dfd-symbol process"></i>Numbered process</span><span><i class="dfd-symbol store"></i>Logical data store</span><span>D1 and D3 are separate schemas on the same PostgreSQL service; D4 is Git</span><span>Paired request/response arrows share one label; every direction is listed below</span><span><b>Ctrl/Cmd + wheel</b> Zoom diagram</span><span><b>Drag</b> Move diagram</span></div><div class="diagram-scroll" id="dfd-scroll" tabindex="0" aria-label="Zoomable and movable data flow diagram"><div class="dfd-stage" id="dfd-stage"><div class="dfd-map" id="dfd-map" data-zoom="1"><svg class="dfd-lines" id="dfd-lines" aria-hidden="true"></svg></div></div></div><details class="flow-register" id="flow-register"><summary id="flow-register-summary"><span><strong>End-to-end flow register</strong><small class="when-closed">Show 49 flow steps</small><small class="when-open">Hide flow steps</small></span><span class="flow-register-toggle" aria-hidden="true"></span></summary><div class="flow-register-content"><p>Follow F01 to F49 to see what data moves, where it goes and what checks happen.</p><div class="flow-table-scroll"><div class="flow-lines" id="flow-lines"></div></div></div></details></div>
+        </section>
+
+        <section class="view-panel" id="view-erd" hidden>
+          <header class="panel-head"><div><h2>Entity Relationship Diagram</h2><p>Normalized logical model for twenty-seven PostgreSQL tables and one external Blob Storage boundary. Queryable platform data uses typed columns; JSONB is limited to package-managed LangGraph checkpoint state.</p></div><div class="erd-toolbar" role="group" aria-label="ER diagram zoom controls"><button class="erd-tool" type="button" data-erd-zoom-out aria-label="Zoom out" title="Zoom out">&minus;</button><output class="erd-zoom-value" id="erd-zoom-value" aria-live="polite">100%</output><button class="erd-tool" type="button" data-erd-zoom-in aria-label="Zoom in" title="Zoom in">+</button><button class="erd-tool text" type="button" data-erd-fit title="Fit diagram to width">Fit</button><button class="erd-tool text" type="button" data-erd-reset title="Reset zoom to 100%">Reset</button></div></header>
+          <div class="erd-body"><div class="erd-scroll" id="erd-scroll" tabindex="0" aria-label="Zoomable and movable entity relationship diagram"><div class="erd-stage" id="erd-stage"><div class="erd-canvas" id="erd-canvas" data-zoom="1"><svg class="erd-lines" id="erd-lines" aria-hidden="true"></svg></div></div></div><div class="erd-legend"><span><b>PK</b> Primary key</span><span><b>FK</b> Foreign key</span><span><b>1</b> One record</span><span><b>N</b> Many records</span><span>Lines show logical relationships</span><span><b>Blob contains immutable bytes only.</b> PostgreSQL stores the governed pointer and integrity metadata.</span><span><b>Ctrl/Cmd + wheel</b> Zoom</span><span><b>Drag</b> Move diagram</span></div></div>
+        </section>
+
+        <section class="view-panel" id="view-processing" hidden>
+          <header class="panel-head"><div><h2>Processing Architecture</h2><p>One governed technical flow from access and source intake through delivery, monitoring and approved improvement.</p></div><div class="erd-toolbar" role="group" aria-label="Processing architecture zoom controls"><button class="erd-tool" type="button" data-process-zoom-out aria-label="Zoom out" title="Zoom out">&minus;</button><output class="erd-zoom-value" id="process-zoom-value" aria-live="polite">100%</output><button class="erd-tool" type="button" data-process-zoom-in aria-label="Zoom in" title="Zoom in">+</button><button class="erd-tool text" type="button" data-process-fit title="Fit diagram to width">Fit</button><button class="erd-tool text" type="button" data-process-reset title="Reset zoom to 100%">Reset</button></div></header>
+          <div class="process-body"><div class="process-legend"><span><i class="process-legend-symbol"></i>Process</span><span><i class="process-legend-symbol gate"></i>Human decision</span><span><i class="process-legend-symbol control"></i>Control applied throughout</span><span><b>Ctrl/Cmd + wheel</b> Zoom</span><span><b>Drag</b> Move diagram</span></div><div class="process-scroll" id="process-scroll" tabindex="0" aria-label="Zoomable and movable AIAE processing architecture"><div class="process-stage" id="process-stage"><section class="process-architecture" id="process-map" data-zoom="1" aria-label="End-to-end AIAE processing architecture"></section></div></div></div>
+        </section>
+
+        <section class="view-panel" id="view-storage" hidden>
+          <header class="panel-head"><div><h2>Storage and Outputs</h2><p>Where AIAE keeps platform data and where each controlled deliverable is recorded.</p></div></header>
+          <div class="storage-body"><div class="section-title"><h3>Storage architecture</h3><p>Each store has one clear responsibility and security boundary.</p></div><div class="storage-table" id="storage-table"></div><section class="output-section"><div class="section-title"><h3>Controlled outputs</h3><p>Every output keeps its approved version and evidence reference.</p></div><div class="output-table" id="output-table"></div></section></div>
+        </section>
+
+        <section class="view-panel" id="view-agents" hidden>
+          <header class="panel-head"><div><h2>Agent Flow Diagram</h2><p>Blueprint-aligned lead agents, specialist subagents, human decisions and controlled return paths across the AIAE lifecycle.</p></div><div class="erd-toolbar" role="group" aria-label="Agent flow diagram zoom controls"><button class="erd-tool" type="button" data-agent-zoom-out aria-label="Zoom out" title="Zoom out">&minus;</button><output class="erd-zoom-value" id="agent-zoom-value" aria-live="polite">100%</output><button class="erd-tool" type="button" data-agent-zoom-in aria-label="Zoom in" title="Zoom in">+</button><button class="erd-tool text" type="button" data-agent-fit title="Fit diagram to width">Fit</button><button class="erd-tool text" type="button" data-agent-reset title="Reset zoom to 100%">Reset</button></div></header>
+          <div class="agent-diagram-body"><div class="agent-legend"><span><i></i>Lead agent</span><span><i class="subagent"></i>Specialist subagent</span><span><i class="decision"></i>Human decision</span><span><i class="approve"></i>Approved handoff</span><span><i class="changes"></i>Request changes</span><span><b>Ctrl/Cmd + wheel</b> Zoom diagram</span><span><b>Drag</b> Move diagram</span></div><div class="agent-scroll" id="agent-scroll" tabindex="0" aria-label="Zoomable and movable agent flow diagram"><div class="agent-canvas-stage" id="agent-stage"><div class="agent-stage-canvas" id="agent-map" data-zoom="1"><svg class="agent-diagram-lines" id="agent-lines" aria-hidden="true"></svg></div></div></div></div>
+        </section>
+
+      </div>
+
+      <aside class="detail-panel" id="detail-panel" aria-live="polite"></aside>
+    </div>
+  </main>
+
+
+  <script>
+    (() => {
+      const detailPanel = document.querySelector('#detail-panel');
+      const panels = [...document.querySelectorAll('.view-panel')];
+      const viewButtons = [...document.querySelectorAll('[data-view]')];
+
+      const dfd = {
+        nodes:[
+          {id:'user',code:'E1',name:'Platform User / Reviewer',type:'external',x:20,y:25,summary:'Uses the AIAE web application to work, converse and decide.',input:'Company identity, messages, sources and review decisions.',output:'Authorized requests and human decisions.',fields:['user_id','session_id','workspace_id'],security:'Company identity and assigned workspace role.',failure:'Preserve the user draft and show a clear retry path.'},
+          {id:'entra',code:'E2',name:'Microsoft Entra ID',type:'external',x:220,y:25,summary:'Authenticates the company identity.',input:'Company sign-in request.',output:'Signed identity claims.',fields:['tenant_id','object_id','email','roles'],security:'Approved tenant and conditional access.',failure:'No AIAE session is created.'},
+          {id:'enterprise',code:'E3',name:'Connected Enterprise Systems',type:'external',x:1220,y:25,summary:'Approved APIs, data services and enterprise tools.',input:'Allow-listed operation with bounded parameters.',output:'Sanitized business or technical result.',fields:['integration_id','operation','resource_id','result_status'],security:'Private access, scoped credentials and allow-listed operations.',failure:'Block the call and retain a redacted error.'},
+          {id:'delivered',code:'E4',name:'Delivered Application',type:'external',x:20,y:720,summary:'Runs the approved business application outside the AIAE data boundary.',input:'Approved release and configuration.',output:'Runtime events and the version producing them.',fields:['deployment_id','live_version','health_status'],security:'Separate runtime identity, data store and access controls.',failure:'Rollback to the last approved version.'},
+          {id:'technical-sources',code:'E5',name:'Technical Monitoring Sources',type:'external',x:220,y:650,summary:'Approved log, metric and distributed-trace services for the live application.',input:'Read-only query scoped to one system, version and time window.',output:'Traces, logs, metrics, errors, latency and service health.',fields:['trace_id','log_event_id','metric_name','observed_at'],security:'Read-only identity, redaction and source retention policy.',failure:'Mark technical evidence unavailable or stale; do not invent a result.'},
+          {id:'business-db',code:'E6',name:'Business Outcome Database',type:'external',x:220,y:830,summary:'Delivered application database containing the outcome records needed for business analysis.',input:'Read-only query using approved outcome fields and time window.',output:'Journey progress, handoff, conversion and drop-off records.',fields:['record_id','journey_status','handoff_status','conversion_status'],security:'Approved fields, read-only access and no unrestricted customer-data copy.',failure:'Mark business evidence unavailable or incomplete.'},
+
+          {id:'access',code:'1.0',name:'AIAE Web Application Access',type:'process',x:20,y:170,summary:'Creates an AIAE session from verified company identity.',input:'Company sign-in and identity claims.',output:'Verified user session.',fields:['user_id','session_id','identity_provider','sign_in_status'],security:'OIDC with PKCE and secure session handling.',failure:'Reject access and record the reason.'},
+          {id:'authorize',code:'2.0',name:'Authorize Request',type:'process',x:220,y:170,summary:'Resolves workspace, system, role, region and stage permissions.',input:'Session and requested action.',output:'Allowed command, denial or required human gate.',fields:['workspace_id','system_id','policy_id','correlation_id'],security:'Default deny, least privilege and row-level scope.',failure:'Do not start the requested work.'},
+          {id:'system-setup',code:'3.0',name:'Create System and Project',type:'process',x:420,y:170,summary:'Creates the governed project record, initial version, owners and supplied business context.',input:'System name, project details, owners and initial BRD or supporting documents.',output:'System ID, project configuration and initial working version.',fields:['system_id','system_key','project_name','market_code','working_version'],security:'Authorized requester, unique project key and required ownership.',failure:'Keep the draft and show the missing or conflicting detail.'},
+          {id:'repo-connect',code:'4.0',name:'Connect and Validate Repository',type:'process',x:620,y:170,summary:'Connects the project to an approved Git repository and confirms usable scope.',input:'Repository URL, provider, target branch, access reference and branch strategy.',output:'Validated repository connection and allowed project scope.',fields:['integration_id','repository_url','default_branch','credential_ref','validation_status'],security:'Scoped credential reference, approved provider and least-privilege repository access.',failure:'Do not enable build work; return a clear connection or permission issue.'},
+          {id:'conversation',code:'5.0',name:'Conversation and Clarification',type:'process',x:820,y:170,summary:'Records messages, attachments, questions, responses and outcomes.',input:'Authorized stage message, source description or review comment.',output:'Recorded outcome or routed clarification.',fields:['conversation_id','message_id','stage_key','attachment_artifact_ids','outcome'],security:'System scope, message checks and governed attachments.',failure:'Keep the related work waiting and preserve the draft.'},
+          {id:'source-intake',code:'6.0',name:'Source Intake and Extraction',type:'process',x:1020,y:170,summary:'Categorizes, validates, extracts and cites project sources.',input:'File, spreadsheet, transcript, schema sample or typed description.',output:'Approved source metadata and source-linked context.',fields:['artifact_id','source_category_id','ingestion_method','extraction_status'],security:'Type validation, checksum, malware scan, classification and lineage.',failure:'Quarantine the source and request correction or clarification.'},
+          {id:'workflow',code:'7.0',name:'Workflow Orchestration',type:'process',x:1220,y:170,summary:'Coordinates lifecycle state, jobs, versions and required gates.',input:'Approved context and requested lifecycle work.',output:'Bounded execution or approval request.',fields:['stage_key','run_type','version_no','job_id'],security:'Valid stage transition and exact version checks.',failure:'Retain the prior lifecycle state.'},
+          {id:'agent-runtime',code:'8.0',name:'Agent Runtime and Tool Broker',type:'process',x:1220,y:340,summary:'Runs bounded agent graphs and approved external operations.',input:'Approved context, task and tool policy.',output:'Versioned result, evidence and checkpoint.',fields:['execution_id','tool_id','thread_id','checkpoint_id'],security:'Approved model, private runtime role and scoped tool access.',failure:'Resume or fork from a durable checkpoint.'},
+          {id:'approval',code:'9.0',name:'Human Approval and Change',type:'process',x:1020,y:340,summary:'Records Approve or Request changes for one exact version.',input:'Subject version, evidence and required reviewer role.',output:'Immutable decision, change discussion or unlocked action.',fields:['approval_id','subject_id','version_no','decision'],security:'Only the assigned human role can decide.',failure:'Keep the governed transition blocked.'},
+          {id:'build',code:'10.0',name:'Build and Package',type:'process',x:820,y:340,summary:'Creates reviewed code and an immutable application package.',input:'Approved design, plan and repository scope.',output:'Commit, pull request and signed package.',fields:['branch_name','commit_sha','pull_request_id','image_digest'],security:'Protected branch, review and signed build.',failure:'Return findings without changing the approved baseline.'},
+          {id:'sandbox',code:'11.0',name:'Sandbox and Test',type:'process',x:620,y:340,summary:'Applies schema, loads synthetic data and runs approved scenarios.',input:'Candidate package, schema and test scenarios.',output:'Test evidence and release recommendation.',fields:['sandbox_id','dataset_id','test_run_id','evidence_link'],security:'Isolated capacity with no production records.',failure:'Retain evidence and destroy failed sandbox resources.'},
+          {id:'release',code:'12.0',name:'Release and Handover',type:'process',x:420,y:340,summary:'Deploys the approved version, verifies health and hands over ownership.',input:'Release authorization, package, runbook and rollback plan.',output:'Verified live version, handover and monitoring connection.',fields:['release_id','deployment_status','live_version','runbook_id'],security:'Guarded environments and separation of duties.',failure:'Rollback and retain recovery evidence.'},
+          {id:'technical-monitoring',code:'13.0',name:'Connect Technical Monitoring',type:'process',x:420,y:650,summary:'Validates read-only access and records technical evidence for the released version.',input:'Technical source references, live version and monitoring window.',output:'Validated technical observations or a clear integration failure.',fields:['integration_id','trace_id','metric_key','observed_at'],security:'Read-only access, redaction, freshness check and secret reference only.',failure:'Record failed or stale status and stop technical analysis.'},
+          {id:'business-monitoring',code:'14.0',name:'Connect Business Monitoring',type:'process',x:420,y:830,summary:'Reads approved database records that show what happened in the business journey.',input:'Read-only database reference, outcome field mapping and live version.',output:'Validated business observations or a clear data-quality issue.',fields:['integration_id','source_record_ref','outcome_type','observed_at'],security:'Approved columns, minimum required records and no source-table writes.',failure:'Record incomplete or stale status and stop business analysis.'},
+          {id:'monitor-analysis',code:'15.0',name:'Analyse Health and Outcomes',type:'process',x:660,y:740,summary:'Aligns technical evidence and business outcomes by system, version and time window.',input:'Validated observations from both monitoring integrations.',output:'Evidence-backed finding with measured technical and business impact.',fields:['analysis_window','live_version','technical_finding','business_finding'],security:'Use only comparable fresh evidence and retain all source references.',failure:'Return insufficient evidence instead of a suggested change.'},
+          {id:'suggest-change',code:'16.0',name:'Create Suggested Change',type:'process',x:880,y:740,summary:'Creates one technical or business recommendation without changing the live system.',input:'Combined finding, evidence references and expected measurable result.',output:'Versioned recommendation sent to the existing human approval flow.',fields:['recommendation_id','recommendation_type','proposed_change','status'],security:'Nothing changes automatically; a named human must decide.',failure:'Keep the recommendation in draft with the missing evidence.'},
+
+          {id:'product-db',code:'D1',name:'AIAE Product Schema (PostgreSQL)',type:'store',x:20,y:540,summary:'Lifecycle, monitoring evidence, recommendation, approval and audit records.',input:'Validated platform transactions and monitoring observations.',output:'Authorized current state, evidence and history.',fields:['systems','integrations','monitoring_observations','recommendations','approvals'],security:'Regional PostgreSQL, encryption and RLS.',failure:'Stop the governed transaction.'},
+          {id:'blob',code:'D2',name:'Artifact Blob Storage',type:'store',x:220,y:540,summary:'Quarantine, approved content and immutable delivery evidence.',input:'Uploaded or generated file bytes.',output:'Exact versioned object reference.',fields:['ingress-quarantine','system-content','delivery-evidence'],security:'Private regional storage, scan, versioning and retention.',failure:'Do not mark the artifact available.'},
+          {id:'checkpoint-db',code:'D3',name:'LangGraph Checkpoint Schema (PostgreSQL)',type:'store',x:1220,y:540,summary:'Durable graph state in a separate schema on the same PostgreSQL service as D1.',input:'Serialized state after agent nodes.',output:'Authorized resume or fork point.',fields:['checkpoints','checkpoint_blobs','checkpoint_writes'],security:'Private runtime role; no browser access.',failure:'Retain the last durable checkpoint.'},
+          {id:'repository',code:'D4',name:'Code Repository (Git)',type:'store',x:620,y:540,summary:'Protected branches, commits, reviews and approved merges outside PostgreSQL.',input:'Repository validation, bounded code change and pull request.',output:'Access result, reviewed commit and merge result.',fields:['repository_url','default_branch','branch_name','commit_sha','pull_request_id'],security:'Scoped connection, protected main branch and named reviewer.',failure:'Return connection or review findings to the responsible owner.'}
+        ],
+        flows:[
+          ['F01','Company sign-in','user','access','Company email and sign-in action','Secure browser session and anti-forgery checks','Sign-in request accepted or retried'],
+          ['F02','Request identity verification','access','entra','OIDC authorization request and challenge','Approved tenant, PKCE and conditional access','Identity request accepted or denied'],
+          ['F03','Return identity claims','entra','access','Signed tenant, user, email and role claims','Issuer, audience, signature and expiry validation','Verified company identity'],
+          ['F04','Resolve access context','access','authorize','Session, workspace, system and requested action','Role, region, stage and RLS policy','Authorized command with correlation ID'],
+          ['F05','Create system and project','authorize','system-setup','Authorized system name, project details, owners and initial source references','Requester role, required fields and unique project key','Validated project setup request'],
+          ['F06','Register system configuration','system-setup','product-db','System record, project settings, owners and initial working version','Atomic write, workspace scope and audit event','System ID and governed project baseline'],
+          ['F07','Begin repository connection','system-setup','repo-connect','System ID, repository provider, URL, target branch and connection intent','System ownership and approved repository provider','Bounded repository validation request'],
+          ['F08','Connect repository','repo-connect','repository','Repository URL, scoped credential reference and validation operation','No secret value stored; least-privilege read and metadata check','Repository access request'],
+          ['F09','Validate repository access','repository','repo-connect','Repository identity, accessible scope, default branch and permission result','Expected provider, repository and branch policy must match','Validated connection or actionable access error'],
+          ['F10','Register repository connection','repo-connect','product-db','Integration ID, repository metadata, branch strategy and validation status','Credential reference only, system scope and audit event','Governed repository connection record'],
+          ['F11','Open governed conversation','repo-connect','conversation','System, repository context, stage, user and initial message','Workspace/system scope and message policy','Conversation and first recorded message'],
+          ['F12','Submit source context','conversation','source-intake','Category, file or typed description and attachment reference','Allowed category and intake method','Pending source intake record'],
+          ['F13','Quarantine uploaded bytes','source-intake','blob','File bytes, object key, declared type and checksum','Short-lived write grant and private ingress container','Versioned quarantine object'],
+          ['F14','Read validated source','blob','source-intake','Exact object version and stored checksum','Actual type, size, malware and classification checks','Accepted source or replacement request'],
+          ['F15','Clarification question','source-intake','conversation','Conflict, gap, source citation and focused question','Question linked to system, stage and artifact version','Open clarification request'],
+          ['F16','Clarification response','conversation','source-intake','User response, replacement attachment or confirmed fact','Authorized sender and source lineage','Resolved fact or another bounded question'],
+          ['F17','Recorded outcome','conversation','product-db','Messages, attachment links, status and structured outcome','Validated transaction and append-only audit event','Recorded outcome and reusable conversation evidence'],
+          ['F18','Register approved source','source-intake','product-db','Category, metadata, Blob version, extraction status and citations','Version, checksum and classification must match','Approved source record and lineage'],
+          ['F19','Start governed work','source-intake','workflow','Approved context version, goals, rules, mappings and open issues','Context approval and lifecycle stage check','Bounded workflow request'],
+          ['F20','Create agent execution','workflow','agent-runtime','Run type, exact system version, context and tool policy','Execution ID, private thread ID and allowed tools','Running durable execution'],
+          ['F21','Load approved state','product-db','agent-runtime','Approved work items, source metadata, configuration and prior decisions','System/version scope and sensitive-field filtering','Bounded agent input'],
+          ['F22','Request enterprise operation','agent-runtime','enterprise','Allow-listed operation and minimum required parameters','Tool Broker and scoped secret reference','Approved request or blocked call'],
+          ['F23','Return enterprise result','enterprise','agent-runtime','Business or technical result and service status','Schema validation, output sanitization and redaction','Usable result or controlled error'],
+          ['F24','Checkpoint progress','agent-runtime','checkpoint-db','Graph state, channel values and pending writes','Private runtime role and non-guessable thread','Durable resume or fork point'],
+          ['F25','Store versioned result','agent-runtime','product-db','Draft requirement, design, mapping, task, test or execution result','Schema validation, parent/version lineage and audit','Governed draft with evidence link'],
+          ['F26','Request human review','workflow','approval','Exact subject version, evidence, issues and required role','Assigned reviewer and immutable decision boundary','Pending human gate'],
+          ['F27','Present review package','approval','user','Subject version, evidence, open issues and allowed decisions','Reviewer assignment and read-only evidence access','Review package shown to named person'],
+          ['F28','Submit human decision','user','approval','Approve or Request changes plus comment','Current identity, assigned role and exact version','Validated human decision'],
+          ['F29','Record decision','approval','product-db','Decision, reviewer, time, comment and evidence reference','Atomic write and append-only audit event','Immutable approval history'],
+          ['F30','Return requested changes','approval','conversation','Change comment, affected version and evidence reference','Original approved version remains unchanged','Recorded discussion and new revision path'],
+          ['F31','Begin approved delivery','approval','build','Approved design, task plan, repository scope and acceptance criteria','Required approvals present for the same version','Authorized build work'],
+          ['F32','Commit reviewed package','build','repository','Branch, code, commit, pull request and package digest','Protected branch, reviewer and signed build','Approved commit and immutable package'],
+          ['F33','Send candidate to sandbox','repository','sandbox','Approved commit, package, schema and test configuration','Commit and package digest verification','Isolated test candidate'],
+          ['F34','Store test evidence','sandbox','blob','Scenario results, expected/actual values, logs and evidence bundle','Synthetic data only and immutable evidence version','Traceable test and UAT evidence'],
+          ['F35','Request release decision','sandbox','approval','Test evidence, UAT outcome, defects, runbook and rollback plan','Required tests passed and evidence versions match','Release approval request'],
+          ['F36','Issue release authorization','approval','release','Approved release ID, package digest, window and named owners','Separation of duties and guarded environment','Release authorization or blocked deployment'],
+          ['F37','Deploy approved version','release','delivered','Signed package, configuration and deployment command','Digest match, health check and rollback guard','Verified live version or rollback record'],
+          ['F38','Connect technical monitoring','release','technical-monitoring','Live version, runbook, technical source references and monitoring window','Release is verified and every connection uses read-only access','Technical monitoring setup starts for the exact live version'],
+          ['F39','Query technical sources','technical-monitoring','technical-sources','System, live version, time window and approved technical signal list','Scoped identity, secret reference only and read-only query','Bounded technical evidence request'],
+          ['F40','Read logs, metrics and traces','technical-sources','technical-monitoring','Traces, logs, metrics, errors, latency and service health','Redact sensitive values; confirm source time and freshness','Validated technical evidence or unavailable/stale result'],
+          ['F41','Record technical observations','technical-monitoring','product-db','Connection status, live version, evidence window, measurements and source references','Freshness, version match, evidence hash and system scope','Traceable technical observations'],
+          ['F42','Connect business monitoring','release','business-monitoring','Live version, read-only database reference, approved outcome fields and time window','Release is verified; source mapping is approved for the system','Business monitoring setup starts for the exact live version'],
+          ['F43','Query business outcome records','business-monitoring','business-db','Approved outcome columns, system key, live version and time window','Read-only query, minimum fields and no unrestricted customer-data copy','Bounded business outcome request'],
+          ['F44','Read business outcomes','business-db','business-monitoring','Journey progress, handoff, conversion and drop-off records','Validate required fields, source time, duplicates and completeness','Validated business evidence or incomplete/stale result'],
+          ['F45','Record business observations','business-monitoring','product-db','Connection status, outcome type, measured value, time window and source record reference','System/version scope, approved field mapping and evidence hash','Traceable business observations'],
+          ['F46','Load monitoring evidence','product-db','monitor-analysis','Fresh technical and business observations for one system, version and time window','Both evidence sets must be comparable and traceable','Combined evidence package or insufficient-evidence result'],
+          ['F47','Analyse combined evidence','monitor-analysis','suggest-change','Technical finding, business finding, affected version, measured impact and evidence references','Finding must be supported by current evidence from one or both monitoring paths','Draft technical or business recommendation'],
+          ['F48','Store suggested change','suggest-change','product-db','Recommendation type, title, proposed change, expected result, status and evidence links','Versioned record; no live configuration or code is changed','Reviewable recommendation and complete evidence chain'],
+          ['F49','Request recommendation approval','suggest-change','approval','Exact recommendation version, technical and business evidence, expected result and required reviewer role','Named human chooses Approve or Request changes; nothing changes automatically','Approved work enters F31 build and test, or F30 opens revision conversation']
+        ],
+        visualFlows:[
+          ['F01','user','access'],['F02-F03','access','entra',true],['F04','access','authorize'],['F05','authorize','system-setup'],['F06','system-setup','product-db'],['F07','system-setup','repo-connect'],['F08-F09','repo-connect','repository',true],['F10','repo-connect','product-db'],['F11','repo-connect','conversation'],['F12/F15-F16','conversation','source-intake',true],['F13-F14','source-intake','blob',true],['F17','conversation','product-db'],['F18','source-intake','product-db'],['F19','source-intake','workflow'],['F20','workflow','agent-runtime'],['F21/F25','product-db','agent-runtime',true],['F22-F23','agent-runtime','enterprise',true],['F24','agent-runtime','checkpoint-db'],['F26','workflow','approval'],['F27-F28','approval','user',true],['F29','approval','product-db'],['F30','approval','conversation'],['F31','approval','build'],['F32','build','repository'],['F33','repository','sandbox'],['F34','sandbox','blob'],['F35','sandbox','approval'],['F36','approval','release'],['F37','release','delivered'],['F38','release','technical-monitoring'],['F39-F40','technical-monitoring','technical-sources',true],['F41','technical-monitoring','product-db'],['F42','release','business-monitoring'],['F43-F44','business-monitoring','business-db',true],['F45','business-monitoring','product-db'],['F46','product-db','monitor-analysis'],['F47','monitor-analysis','suggest-change'],['F48','suggest-change','product-db'],['F49','suggest-change','approval']
+        ]
+      };
+
+      const erdEntities = [
+        {name:'users',kind:'table',purpose:'Enterprise user identity',owner:'Identity Service',retention:'Employment plus audit policy',fields:[
+          ['id','UUID','PK','Unique internal user identifier'],['tenant_id','VARCHAR(64)','','Approved Microsoft Entra tenant'],['object_id','VARCHAR(64)','','User object identifier from Entra ID'],['email','CITEXT','','Normalized company email address'],['status','VARCHAR(20)','','Active, suspended or disabled state'],['last_login_at','TIMESTAMPTZ','','Most recent successful sign-in time']
+        ]},
+        {name:'workspaces',kind:'table',purpose:'Regional tenant boundary',owner:'Platform Service',retention:'Workspace lifetime plus archive',fields:[
+          ['id','UUID','PK','Unique workspace identifier'],['workspace_key','VARCHAR(80)','','Stable business key'],['region_code','VARCHAR(16)','','Approved data residency region'],['environment','VARCHAR(20)','','Development, test or production'],['status','VARCHAR(20)','','Active, suspended or archived workspace']
+        ]},
+        {name:'access_assignments',kind:'table',purpose:'User role at exactly one scope: workspace or system',owner:'Authorization Service',retention:'Assignment lifetime plus audit period',fields:[
+          ['id','UUID','PK','Unique access assignment identifier'],['user_id','UUID','FK','User receiving the role'],['workspace_id','UUID','FK','Workspace scope; set only when system_id is empty'],['system_id','UUID','FK','System scope; set only when workspace_id is empty'],['role_key','VARCHAR(40)','','Workspace admin, business owner, data owner, technical owner, reviewer or operations owner'],['is_primary','BOOLEAN','','Whether this is the primary person for the role'],['status','VARCHAR(20)','','Pending, active or revoked assignment'],['assigned_by_id','UUID','FK','User who made the assignment'],['assigned_at','TIMESTAMPTZ','','Time the assignment became effective']
+        ]},
+        {name:'systems',kind:'table',purpose:'AIAE project and lifecycle root',owner:'Lifecycle Service',retention:'System lifetime plus archive',fields:[
+          ['id','UUID','PK','Unique system identifier'],['workspace_id','UUID','FK','Workspace that owns the system'],['created_by_id','UUID','FK','User who created the system'],['system_key','VARCHAR(80)','','Stable project key'],['market_code','VARCHAR(16)','','Business market or country'],['status','VARCHAR(20)','','Active, paused or archived state'],['current_stage','VARCHAR(40)','','Current governed lifecycle stage'],['lifecycle_template_key','VARCHAR(60)','','Configured lifecycle definition used by this system'],['working_version_id','UUID','FK','System version currently being edited'],['live_version_id','UUID','FK','System version currently released']
+        ]},
+        {name:'system_versions',kind:'table',purpose:'Master version record used by work, approvals, executions, tests and releases',owner:'Lifecycle Service',retention:'System and release evidence policy',fields:[
+          ['id','UUID','PK','Unique system version identifier'],['system_id','UUID','FK','System owning this version'],['version_no','INTEGER','','Human-readable version number within the system'],['based_on_id','UUID','FK','Prior version from which this version was created'],['status','VARCHAR(24)','','Draft, review, approved, released or superseded'],['created_by_id','UUID','FK','User or service that created the version'],['created_at','TIMESTAMPTZ','','Time the version was created']
+        ]},
+        {name:'conversations',kind:'table',purpose:'Conversation for one lifecycle stage',owner:'Conversation Service',retention:'Project evidence policy',fields:[
+          ['id','UUID','PK','Unique conversation identifier'],['system_id','UUID','FK','System discussed in the conversation'],['system_version_id','UUID','FK','Exact working version receiving the clarification or change'],['created_by_id','UUID','FK','User who opened the conversation'],['stage_key','VARCHAR(40)','','Lifecycle stage receiving the discussion'],['view_key','VARCHAR(40)','','Screen or workflow context'],['status','VARCHAR(20)','','Open, resolved or closed state'],['resolution_summary','TEXT','','Plain-language summary of the agreed outcome'],['resolved_at','TIMESTAMPTZ','','Time the conversation was resolved']
+        ]},
+        {name:'messages',kind:'table',purpose:'Ordered conversation message',owner:'Conversation Service',retention:'Conversation evidence policy',fields:[
+          ['id','UUID','PK','Unique message identifier'],['conversation_id','UUID','FK','Conversation containing the message'],['sender_id','UUID','FK','Human sender when applicable'],['sender_type','VARCHAR(20)','','User, agent or system sender'],['sequence_no','INTEGER','','Stable message order inside the conversation'],['body','TEXT','','Message content after policy checks'],['message_kind','VARCHAR(24)','','Comment, clarification or decision request'],['created_at','TIMESTAMPTZ','','Time the message was recorded']
+        ]},
+        {name:'work_items',kind:'table',purpose:'Versioned lifecycle content',owner:'Lifecycle Service',retention:'System and release evidence policy',fields:[
+          ['id','UUID','PK','Unique work item identifier'],['system_version_id','UUID','FK','Exact system version containing the work item'],['parent_id','UUID','FK','Optional parent work item'],['item_revision','INTEGER','','Revision of this item inside the system version'],['item_type','VARCHAR(40)','','Requirement, design, task or test scenario'],['item_key','VARCHAR(100)','','Stable key inside its item type'],['title','VARCHAR(240)','','Short human-readable name'],['description','TEXT','','Requirement, design, task or scenario content'],['acceptance_criteria','TEXT','','Testable completion or acceptance condition'],['status','VARCHAR(24)','','Draft, review, approved or superseded']
+        ]},
+        {name:'approvals',kind:'table',purpose:'One required role decision for an exact version and lifecycle gate',owner:'Approval Service',retention:'Permanent decision evidence policy',fields:[
+          ['id','UUID','PK','Unique role-decision identifier'],['approval_group_id','UUID','','Groups all required role decisions for the same gate'],['system_id','UUID','FK','System receiving the decision and row-level security scope'],['system_version_id','UUID','FK','Exact system version presented for decision'],['gate_key','VARCHAR(40)','','Context, requirements, data, design, plan, code, UAT release, UAT or go-live'],['subject_type','VARCHAR(40)','','Type of reviewed work item or recommendation'],['subject_id','UUID','','Identifier of the reviewed subject'],['required_role_key','VARCHAR(40)','','Role required to decide this row'],['approver_id','UUID','FK','Named human assigned to or completing this decision'],['evidence_artifact_id','UUID','FK','Immutable evidence package presented for review'],['requested_by_id','UUID','FK','User or service requesting review'],['status','VARCHAR(24)','','Pending, approved, changes requested, declined or invalidated'],['comment','TEXT','','Reason or requested change'],['requested_at','TIMESTAMPTZ','','Time the exact version was submitted'],['decided_at','TIMESTAMPTZ','','Time the human decision was recorded']
+        ]},
+        {name:'source_categories',kind:'table',purpose:'Controlled source type and extraction policy',owner:'Artifact and Data Governance Service',retention:'Configuration history while referenced',fields:[
+          ['id','UUID','PK','Unique source category identifier'],['category_key','VARCHAR(50)','','Stable machine-readable category code'],['label','VARCHAR(80)','','Clear category name shown to the user'],['description','TEXT','','What belongs in this category'],['allowed_extensions','TEXT[]','','Permitted file extensions for this source type'],['extraction_strategy','VARCHAR(40)','','Document, table, transcript or presentation extraction'],['requires_human_review','BOOLEAN','','Whether extracted context must be approved'],['active','BOOLEAN','','Whether new sources may use this category'],['created_at','TIMESTAMPTZ','','Category creation time']
+        ]},
+        {name:'artifacts',kind:'table',purpose:'Metadata for files and evidence',owner:'Artifact Service',retention:'Classification and release policy',fields:[
+          ['id','UUID','PK','Unique artifact identifier'],['system_id','UUID','FK','System that owns the artifact'],['introduced_in_version_id','UUID','FK','System version that first used or produced the artifact'],['work_item_id','UUID','FK','Work item that produced the artifact'],['origin_message_id','UUID','FK','Message that originally supplied this attachment'],['source_category_id','UUID','FK','Controlled source category and extraction policy'],['created_by_id','UUID','FK','User or service creating metadata'],['kind','VARCHAR(40)','','Source, design, test or release evidence'],['ingestion_method','VARCHAR(24)','','Upload, chat attachment or conversational description'],['original_filename','TEXT','','Original name when a file was supplied'],['media_type','VARCHAR(120)','','Validated media type, not only the declared type'],['file_extension','VARCHAR(12)','','Normalized extension from the accepted allow-list'],['scan_status','VARCHAR(24)','','Pending, passed, rejected or not applicable'],['extraction_status','VARCHAR(24)','','Pending, running, completed, needs review or failed'],['artifact_revision','INTEGER','','Revision of the logical artifact'],['classification','VARCHAR(24)','','Information sensitivity class'],['uploaded_at','TIMESTAMPTZ','','Time the source was received']
+        ]},
+        {name:'artifact_objects',kind:'table',purpose:'Versioned reference to each physical object stored outside PostgreSQL',owner:'Artifact Service',retention:'Classification, container and legal-hold policy',fields:[
+          ['id','UUID','PK','Unique physical object reference'],['artifact_id','UUID','FK','Business artifact represented by this object version'],['container_name','VARCHAR(63)','','Approved external storage container'],['object_key','TEXT','','Unique object path inside the container'],['blob_version_id','VARCHAR(128)','','Immutable provider version identifier'],['checksum_sha256','CHAR(64)','','Integrity hash of the exact stored bytes'],['content_type','VARCHAR(120)','','Validated content type of this object version'],['size_bytes','BIGINT','','Exact byte count of this object version'],['storage_status','VARCHAR(24)','','Quarantined, approved, evidence or deleted'],['promoted_from_id','UUID','FK','Prior object reference when a version is promoted'],['retention_until','TIMESTAMPTZ','','Earliest permitted deletion time'],['created_at','TIMESTAMPTZ','','Time the object reference was recorded']
+        ]},
+        {name:'evidence_links',kind:'table',purpose:'Source-level lineage from governed work to one exact artifact object and location',owner:'Artifact and Lifecycle Services',retention:'Same as the linked work and artifact evidence',fields:[
+          ['id','UUID','PK','Unique evidence link identifier'],['system_id','UUID','FK','System scope used for authorization'],['work_item_id','UUID','FK','Requirement, design, task or scenario supported by the evidence'],['artifact_id','UUID','FK','Logical source or evidence artifact'],['artifact_object_id','UUID','FK','Exact immutable object version used'],['locator_type','VARCHAR(24)','','Page, sheet, cell, slide, timestamp or message'],['locator_value','TEXT','','Typed location value such as page 12, Sheet1!B4 or 00:04:12'],['evidence_role','VARCHAR(24)','','Source, supporting, decision or result evidence'],['excerpt_hash','CHAR(64)','','Integrity hash of the cited extracted text or value'],['created_at','TIMESTAMPTZ','','Time the evidence link was recorded']
+        ]},
+        {name:'executions',kind:'table',purpose:'Root run, lead-agent step or subagent step in one execution hierarchy',owner:'Workflow Service',retention:'Execution and release evidence policy',fields:[
+          ['id','UUID','PK','Unique execution or step identifier'],['parent_execution_id','UUID','FK','Parent run or lead-agent step; empty for the root run'],['system_id','UUID','FK','System receiving the execution and row-level security scope'],['system_version_id','UUID','FK','Exact system version used as input'],['run_type','VARCHAR(40)','','Agent, extraction, build, test or deploy'],['agent_key','VARCHAR(80)','','Configured lead agent or subagent identity when applicable'],['step_key','VARCHAR(100)','','Stable workflow step name when this row is a step'],['status','VARCHAR(24)','','Queued, running, completed, failed or blocked'],['input_artifact_id','UUID','FK','Versioned bounded input package when one is retained'],['output_artifact_id','UUID','FK','Versioned result package when one is retained'],['result_summary','TEXT','','Short searchable result or failure summary'],['input_hash','CHAR(64)','','Hash of bounded input when no artifact is retained'],['output_hash','CHAR(64)','','Hash of bounded output when no artifact is retained'],['thread_id','VARCHAR(128)','','Non-guessable checkpoint thread'],['checkpoint_id','VARCHAR(128)','','Last durable checkpoint'],['correlation_id','UUID','','End-to-end trace identifier'],['started_at','TIMESTAMPTZ','','Execution or step start time'],['completed_at','TIMESTAMPTZ','','Execution or step completion time']
+        ]},
+        {name:'integrations',kind:'table',purpose:'Approved external connection',owner:'Integration Service',retention:'Connection lifetime plus audit',fields:[
+          ['id','UUID','PK','Unique integration identifier'],['system_id','UUID','FK','System allowed to use the connection'],['integration_type','VARCHAR(40)','','Repository, API, model, technical monitoring or business monitoring'],['provider_key','VARCHAR(60)','','Approved provider or adapter identifier'],['endpoint_ref','TEXT','','Approved repository, API or service endpoint'],['scope_text','TEXT','','Human-readable least-privilege scope'],['config_artifact_id','UUID','FK','Versioned non-secret configuration document when required'],['secret_ref','TEXT','','Reference to regional secret manager'],['monitor_type','VARCHAR(20)','','Technical or business; empty for non-monitoring integrations'],['source_kind','VARCHAR(30)','','Logs, metrics, traces or business outcome database'],['source_name','VARCHAR(120)','','Approved monitoring source name'],['read_only','BOOLEAN','','Must be true for monitoring integrations'],['freshness_limit_minutes','INTEGER','','Maximum evidence age accepted for analysis'],['last_checked_at','TIMESTAMPTZ','','Most recent connection validation time'],['check_status','VARCHAR(24)','','Ready, failed, stale or incomplete'],['status','VARCHAR(20)','','Pending, active, blocked or revoked']
+        ]},
+        {name:'tool_invocations',kind:'table',purpose:'Auditable Tool Broker request and sanitized result',owner:'Tool Broker',retention:'Execution and audit evidence policy',fields:[
+          ['id','UUID','PK','Unique tool invocation identifier'],['execution_id','UUID','FK','Execution that requested the operation'],['integration_id','UUID','FK','Approved connection used for the operation'],['tool_key','VARCHAR(80)','','Allow-listed tool identifier'],['operation','VARCHAR(100)','','Bounded operation requested'],['request_hash','CHAR(64)','','Hash of redacted validated parameters'],['response_hash','CHAR(64)','','Hash of the sanitized result'],['status','VARCHAR(24)','','Allowed, blocked, succeeded or failed'],['started_at','TIMESTAMPTZ','','Invocation start time'],['completed_at','TIMESTAMPTZ','','Invocation completion time']
+        ]},
+        {name:'test_runs',kind:'table',purpose:'One automated, security or UAT execution against an exact system version',owner:'Test Service',retention:'Release evidence policy',fields:[
+          ['id','UUID','PK','Unique test run identifier'],['system_version_id','UUID','FK','Exact system version tested'],['execution_id','UUID','FK','Workflow execution running the tests'],['run_kind','VARCHAR(24)','','Functional, integration, security, regression or UAT'],['environment_key','VARCHAR(40)','','Approved isolated environment'],['dataset_artifact_id','UUID','FK','Synthetic dataset definition or evidence'],['evidence_artifact_id','UUID','FK','Immutable test evidence package'],['status','VARCHAR(24)','','Queued, running, passed, failed or accepted'],['started_at','TIMESTAMPTZ','','Test start time'],['completed_at','TIMESTAMPTZ','','Test completion time']
+        ]},
+        {name:'test_results',kind:'table',purpose:'Expected-versus-actual result for one approved test scenario',owner:'Test Service',retention:'Same as the parent test run',fields:[
+          ['id','UUID','PK','Unique test result identifier'],['test_run_id','UUID','FK','Test run containing the result'],['scenario_work_item_id','UUID','FK','Approved test scenario from WORK_ITEMS'],['status','VARCHAR(24)','','Passed, failed, blocked or not run'],['expected_summary','TEXT','','Approved expected result'],['actual_summary','TEXT','','Observed bounded result'],['evidence_artifact_id','UUID','FK','Screenshot, log or report evidence when needed'],['executed_at','TIMESTAMPTZ','','Time the scenario completed']
+        ]},
+        {name:'releases',kind:'table',purpose:'Controlled deployment, rollback and operations handover record',owner:'Release Service',retention:'Permanent release evidence policy',fields:[
+          ['id','UUID','PK','Unique release identifier'],['system_id','UUID','FK','System receiving the release and row-level security scope'],['system_version_id','UUID','FK','Exact system version authorized for release'],['deployment_execution_id','UUID','FK','Execution that performed deployment or rollback'],['package_ref','TEXT','','External repository or registry reference for the deployable package'],['package_digest','VARCHAR(160)','','Immutable digest proving the exact package'],['status','VARCHAR(24)','','Authorized, deploying, live, rolled back or failed'],['health_status','VARCHAR(24)','','Post-deployment health result'],['runbook_artifact_id','UUID','FK','Approved operations runbook'],['operations_owner_id','UUID','FK','Named owner accepting handover'],['released_at','TIMESTAMPTZ','','Time the version became live']
+        ]},
+        {name:'monitoring_observations',kind:'table',purpose:'Normalized technical measurement or business outcome',owner:'Monitoring Service',retention:'Monitoring evidence policy',fields:[
+          ['id','UUID','PK','Unique observation identifier'],['system_id','UUID','FK','System producing the evidence and row-level security scope'],['integration_id','UUID','FK','Monitoring integration that read the source'],['release_id','UUID','FK','Exact live release associated with the evidence'],['observation_type','VARCHAR(40)','','Trace, log, metric, health, journey, handoff, conversion or drop-off'],['metric_key','VARCHAR(120)','','Stable technical or business measurement name'],['numeric_value','NUMERIC','','Measured numeric value when applicable'],['text_value','TEXT','','Bounded status or category when applicable'],['source_record_ref','TEXT','','Reference to source trace, log or business record without copying unrestricted data'],['window_start','TIMESTAMPTZ','','Start of the measured period'],['window_end','TIMESTAMPTZ','','End of the measured period'],['observed_at','TIMESTAMPTZ','','Time reported by the source'],['freshness_status','VARCHAR(20)','','Fresh, stale, incomplete or unavailable'],['evidence_hash','CHAR(64)','','Integrity hash for the normalized evidence record']
+        ]},
+        {name:'recommendations',kind:'table',purpose:'Evidence-backed technical or business suggested change',owner:'Monitoring and Workflow Services',retention:'System and approval evidence policy',fields:[
+          ['id','UUID','PK','Unique recommendation identifier'],['system_id','UUID','FK','System that may receive the proposed change'],['release_id','UUID','FK','Exact live release analysed'],['recommendation_type','VARCHAR(20)','','Technical or business change'],['title','VARCHAR(180)','','Short explanation of the measured issue'],['proposed_change','TEXT','','Bounded change proposed for human review'],['expected_result','TEXT','','Measurable result expected after release'],['status','VARCHAR(24)','','Draft, pending review, approved, changes requested, declined or implemented'],['created_at','TIMESTAMPTZ','','Time the recommendation was created']
+        ]},
+        {name:'recommendation_evidence',kind:'table',purpose:'Many-to-many link from a recommendation to its technical and business evidence',owner:'Monitoring Service',retention:'Same as recommendation',fields:[
+          ['recommendation_id','UUID','PK FK','Recommendation supported by the evidence'],['observation_id','UUID','PK FK','Technical or business observation used in analysis'],['evidence_role','VARCHAR(24)','','Primary, supporting or comparison evidence'],['linked_at','TIMESTAMPTZ','','Time the evidence was attached']
+        ]},
+        {name:'audit_events',kind:'table',purpose:'Append-only governed activity history',owner:'Audit Service',retention:'Compliance-defined and immutable',fields:[
+          ['id','UUID','PK','Unique audit event identifier'],['workspace_id','UUID','FK','Workspace where the event occurred'],['system_id','UUID','FK','Related system when applicable'],['user_id','UUID','FK','Responsible human when applicable'],['event_type','VARCHAR(60)','','Machine-readable event category'],['subject_type','VARCHAR(40)','','Type of governed subject'],['subject_id','UUID','','Identifier of governed subject'],['correlation_id','UUID','','Trace shared across related actions'],['occurred_at','TIMESTAMPTZ','','Server-recorded event time']
+        ]},
+        {name:'checkpoint_migrations',kind:'table',purpose:'LangGraph schema version history',owner:'LangGraph Runtime',retention:'Permanent schema history',fields:[
+          ['v','INTEGER','PK','Applied checkpoint schema version']
+        ]},
+        {name:'checkpoints',kind:'table',purpose:'Durable graph state snapshot',owner:'LangGraph Runtime',retention:'Authorized complete-thread retention',fields:[
+          ['thread_id','TEXT','PK','Execution thread owning the state'],['checkpoint_ns','TEXT','PK','Checkpoint namespace'],['checkpoint_id','TEXT','PK','Unique state snapshot identifier'],['parent_checkpoint_id','TEXT','FK','Previous snapshot in the thread'],['type','TEXT','','Serialization type'],['checkpoint','JSONB','','Serialized graph state'],['metadata','JSONB','','Runtime metadata and step information']
+        ]},
+        {name:'checkpoint_blobs',kind:'table',purpose:'Serialized runtime values stored as PostgreSQL BYTEA for durable LangGraph state; not external file storage',owner:'LangGraph Runtime',retention:'Same as checkpoint thread',fields:[
+          ['thread_id','TEXT','PK FK','Owning execution thread'],['checkpoint_ns','TEXT','PK FK','Checkpoint namespace'],['channel','TEXT','PK','Graph channel name'],['version','TEXT','PK','Channel value version'],['type','TEXT','','Serialization type'],['blob','BYTEA','','Serialized channel value']
+        ]},
+        {name:'checkpoint_writes',kind:'table',purpose:'Pending graph task writes',owner:'LangGraph Runtime',retention:'Same as checkpoint thread',fields:[
+          ['thread_id','TEXT','PK FK','Owning execution thread'],['checkpoint_ns','TEXT','PK FK','Checkpoint namespace'],['checkpoint_id','TEXT','PK FK','Checkpoint receiving the write'],['task_id','TEXT','PK','Graph task identifier'],['idx','INTEGER','PK','Write order within the task'],['channel','TEXT','','Target graph channel'],['type','TEXT','','Serialization type'],['blob','BYTEA','','Serialized pending value'],['task_path','TEXT','','Graph path that created the write']
+        ]},
+        {name:'blob_storage',kind:'storage',purpose:'External object storage for immutable source and evidence bytes; this is not a PostgreSQL table and does not duplicate governed metadata.',owner:'Artifact Service',retention:'Container immutability and lifecycle policy',fields:[
+          ['container_name','VARCHAR(63)','PK','ingress-quarantine, system-content or delivery-evidence'],['object_key','TEXT','PK','Unique provider path to the stored bytes'],['blob_version_id','VARCHAR(128)','PK','Immutable provider version identifier'],['provider_etag','VARCHAR(128)','','Provider-side object version token'],['immutable_bytes','BINARY','','Source or evidence bytes; never stored in PostgreSQL'],['stored_at','TIMESTAMPTZ','','Provider-recorded storage time']
+        ]}
+      ];
+
+      const erdRelationships = [
+        ['users','access_assignments','1','N'],['workspaces','access_assignments','1','N'],['systems','access_assignments','1','N'],['workspaces','systems','1','N'],['users','systems','1','N'],
+        ['systems','system_versions','1','N'],['system_versions','system_versions','1','N'],['users','system_versions','1','N'],
+        ['systems','conversations','1','N'],['system_versions','conversations','1','N'],['conversations','messages','1','N'],['users','messages','1','N'],['messages','artifacts','1','N'],
+        ['system_versions','work_items','1','N'],['work_items','work_items','1','N'],
+        ['systems','approvals','1','N'],['system_versions','approvals','1','N'],['artifacts','approvals','1','N'],['users','approvals','1','N'],
+        ['source_categories','artifacts','1','N'],['systems','artifacts','1','N'],['system_versions','artifacts','1','N'],['work_items','artifacts','1','N'],['artifacts','artifact_objects','1','N'],['artifact_objects','artifact_objects','1','N'],['artifact_objects','blob_storage','1','1'],
+        ['systems','evidence_links','1','N'],['work_items','evidence_links','1','N'],['artifacts','evidence_links','1','N'],['artifact_objects','evidence_links','1','N'],
+        ['systems','executions','1','N'],['system_versions','executions','1','N'],['artifacts','executions','1','N'],['executions','executions','1','N'],['systems','integrations','1','N'],['artifacts','integrations','1','N'],['executions','tool_invocations','1','N'],['integrations','tool_invocations','1','N'],
+        ['system_versions','test_runs','1','N'],['executions','test_runs','1','N'],['artifacts','test_runs','1','N'],['test_runs','test_results','1','N'],['work_items','test_results','1','N'],['artifacts','test_results','1','N'],
+        ['systems','releases','1','N'],['system_versions','releases','1','N'],['executions','releases','1','N'],['artifacts','releases','1','N'],['users','releases','1','N'],
+        ['integrations','monitoring_observations','1','N'],['systems','monitoring_observations','1','N'],['releases','monitoring_observations','1','N'],
+        ['systems','recommendations','1','N'],['releases','recommendations','1','N'],['recommendations','recommendation_evidence','1','N'],['monitoring_observations','recommendation_evidence','1','N'],
+        ['workspaces','audit_events','1','N'],['systems','audit_events','1','N'],['executions','checkpoints','1','N'],['checkpoints','checkpoint_blobs','1','N'],['checkpoints','checkpoint_writes','1','N']
+      ];
+
+      const processArchitecture = [
+        {key:'foundation',title:'Foundation & Intake',summary:'Establish identity, project boundaries and trusted source context.',steps:[
+          {name:'Access and authenticate',action:'Verify the company identity and create a secure session.',output:'Verified user session.'},
+          {name:'Authorize request',action:'Check workspace membership, role, region and allowed action.',output:'Scoped request or recorded denial.'},
+          {name:'Create workspace and system',action:'Create the governed project, owners, region and first working version.',output:'System ID and project baseline.'},
+          {name:'Connect repository and integrations',action:'Validate the approved Git scope and required service connections.',output:'Usable, least-privilege connections.'},
+          {name:'Classify incoming sources',action:'Choose a source category and intake route for files, sheets, transcripts or typed context.',output:'Pending source record and policy.'},
+          {name:'Scan, extract and register',action:'Quarantine files, verify type and checksum, scan, extract and preserve citations.',output:'Versioned source with lineage.'},
+          {name:'Clarify and create context',action:'Resolve gaps in conversation and assemble cited facts, rules, definitions and constraints.',output:'Context Package ready for review.'},
+          {type:'gate',name:'Context approval',owner:'Data Owner',checks:'Sources, citations, assumptions and unresolved items.'}
+        ]},
+        {key:'govern',title:'Define & Govern',summary:'Turn approved context into a complete, traceable solution definition.',steps:[
+          {name:'Define requirements and acceptance',action:'Write testable business and technical requirements linked to source evidence.',output:'Requirements baseline and acceptance checks.'},
+          {type:'gate',name:'Requirements approval',owner:'Business Owner',checks:'Scope, rules, acceptance criteria, assumptions and source traceability.'},
+          {name:'Design data and mappings',action:'Define sources, field mappings, validation, consent, data flow and entity model.',output:'Governed data design and lineage.'},
+          {type:'gate',name:'Data design approval',owner:'Business Owner and Data Owner',checks:'Sources, mappings, protection, conflicts, lineage and entity model.'},
+          {name:'Design architecture and experience',action:'Align components, integrations, security boundaries, schema and clickable experience.',output:'Reviewed solution design.'},
+          {type:'gate',name:'Solution design approval',owner:'Design Reviewers',checks:'Architecture, interfaces, security, experience and requirement coverage.'},
+          {name:'Create delivery plan and test scenarios',action:'Order the work and define functional, negative, integration, security and acceptance scenarios.',output:'Traceable implementation and test plan.'},
+          {type:'gate',name:'Delivery plan approval',owner:'Design Reviewers',checks:'Tasks, dependencies, affected components, delivery order and test coverage.'}
+        ]},
+        {key:'delivery',title:'Build & Release',summary:'Execute only approved work and retain evidence from code through handover.',steps:[
+          {name:'Run governed agent work',action:'Orchestrate bounded agents and approved tools against the exact project version.',output:'Versioned implementation results and execution evidence.'},
+          {name:'Build, review and package',action:'Implement in a protected branch, complete independent reviews and create an immutable package.',output:'Reviewed commit and signed package.'},
+          {type:'gate',name:'Code approval',owner:'Pull Request Reviewer',checks:'Correctness, security, dependencies, infrastructure and review evidence.'},
+          {name:'Test in sandbox',action:'Provision isolation, load synthetic data and run functional, integration and security tests.',output:'Repeatable test evidence and defect status.'},
+          {type:'gate',name:'UAT release approval',owner:'Business Owner and Technical UAT Approver',checks:'Mandatory test results, open defects, package identity and UAT readiness.'},
+          {name:'Run business UAT',action:'Run approved business scenarios and compare expected with actual results.',output:'Accepted candidate or recorded issues.'},
+          {type:'gate',name:'UAT acceptance',owner:'Technical and Business UAT Approvers',checks:'Expected and actual results, resolved issues, regression evidence and user acceptance.'},
+          {name:'Prepare release and rollback',action:'Bind the package, approvals, deployment window, runbook and tested rollback plan.',output:'Release candidate ready for decision.'},
+          {type:'gate',name:'Go-live approval',owner:'Deployment Owner',checks:'UAT sign-off, release package, rollback, monitoring, runbook and support readiness.'},
+          {name:'Deploy, verify and hand over',action:'Deploy the exact package, verify health, retain rollback evidence and transfer the runbook.',output:'Verified live version and accepted ownership.'}
+        ]},
+        {key:'operate',title:'Operate & Improve',summary:'Use technical and business evidence together; never change the live system automatically.',steps:[
+          {name:'Monitor technical health',action:'Read approved logs, metrics and traces for the live version and measurement window.',output:'Fresh, redacted technical observations.',branch:'technical'},
+          {name:'Measure business outcomes',action:'Read approved records for journey, handoff, conversion and drop-off outcomes.',output:'Traceable business observations.',branch:'business'},
+          {name:'Correlate evidence and recommend change',action:'Align both evidence sets by version and time, explain impact and create a bounded recommendation.',output:'Versioned recommendation with linked evidence.'},
+          {type:'gate',name:'Improvement approval',owner:'Business and Technical Owners',checks:'Evidence quality, expected result, risk, scope and delivery route.'}
+        ]}
+      ];
+
+      const processControls = [
+        ['Authorization','Identity, role, region and stage are checked before every protected action.'],
+        ['Orchestration','Lifecycle state and dependencies decide what may run next.'],
+        ['Tool Broker','Only allow-listed operations receive scoped credentials and sanitized results.'],
+        ['Checkpoint and resume','Durable execution state supports retry or recovery without losing history.'],
+        ['Versioning and audit','Inputs, outputs, decisions and responsible owners remain traceable.']
+      ];
+
+      const agentStages = [
+        {
+          key:'context',label:'Intake & Context',short:'Sources to approved context',title:'Understand the request and its evidence',
+          input:'Request details and approved sources such as BRDs, spreadsheets, meeting transcripts, policies, presentations and typed explanations.',
+          output:'A source-linked understanding, clarification record and Context Package ready for review.',
+          teams:[{lead:'Intake & Understanding',does:'Reads the supplied material, keeps the source of each fact, and identifies gaps or conflicts.',result:'Source-linked understanding and Context Package',subagents:[
+            {name:'Request Intake',role:'Supporting agent',does:'Checks the request, project starting point and supplied documents.'},
+            {name:'Clarification',role:'Specialist subagent',does:'Uses conversation to ask one focused follow-up question at a time and records each answer.'},
+            {name:'Discovery',role:'Supporting agent',does:'Combines the source understanding and clarification answers into the Context Package, assumptions and open questions.'}
+          ]}],
+          work:['Check the request and source permissions.','Read and classify every supplied source.','Group facts, rules, goals and constraints.','Ask focused clarification questions in conversation.','Create the context summary, source register, lead journey map, assumptions and open questions.'],
+          gate:{owner:'Data Owner',approve:'Lock this Context Package version and continue to Requirements.',changes:'Open a recorded conversation, revise only the affected context, and resubmit a new version.'}
+        },
+        {
+          key:'requirements',label:'Requirements',short:'Context to testable needs',title:'Turn approved context into testable requirements',
+          input:'Approved Context Package, clarification answers, business objectives, rules and unresolved items.',
+          output:'Readable requirements with acceptance checks, source links, assumptions and feasibility notes.',
+          teams:[{lead:'Discovery',does:'Frames each required capability in business language and gives it a check that can prove it works.',result:'Requirements baseline ready for a business decision',subagents:[
+            {name:'Data Mapping & Feasibility',role:'Specialist subagent',does:'Checks whether required fields and systems exist, and flags missing or inconsistent information.'}
+          ]}],
+          work:['Read the approved context baseline.','Draft one clear requirement for each agreed outcome and rule.','Attach an acceptance check and source evidence.','Record feasibility gaps without inventing a solution.','Resolve requested changes and prepare one exact version for review.'],
+          gate:{owner:'Business Owner',approve:'Lock the requirements baseline and continue to Data Design.',changes:'Open a requirement conversation, revise the affected items, and request approval again.'}
+        },
+        {
+          key:'data',label:'Data Design',short:'Sources to governed model',title:'Define how information moves and is stored',
+          input:'Approved requirements, confirmed source systems, sample structures, consent rules and destination needs.',
+          output:'Approved source register, field mapping, end-to-end data flow and ER diagram.',
+          teams:[{lead:'Data Mapping & Feasibility',does:'Maps source fields, transformations and validation rules and shows unresolved conflicts.',result:'Complete data design with lineage and controls',subagents:[
+            {name:'Database / Schema Design',role:'Specialist subagent',does:'Creates the canonical entities, keys, relationships, retention and protection rules.'}
+          ]}],
+          work:['Confirm source systems and permitted data.','Create the source-to-target field mapping.','Record transformation, validation, consent and precedence rules.','Trace the end-to-end data flow.','Create the ER diagram and field definitions.','Check every field is mapped, excluded with a reason, or awaiting a named decision.'],
+          gate:{owner:'Data Owner',approve:'Lock sources, field mapping, data flow and ER diagram for Design.',changes:'Open a data conversation, correct the mapping or model, and submit a new version.'}
+        },
+        {
+          key:'design',label:'Design & Prototype',short:'Parallel solution design',title:'Design the solution and a clickable experience',
+          input:'Approved requirements, data design, architecture standards, security controls and user journeys.',
+          output:'Aligned architecture, database design and clickable HTML prototype with review evidence.',
+          teams:[
+            {lead:'Architecture',does:'Defines system components, integrations, security boundaries, runtime responsibilities and deployment shape.',result:'Architecture and experience proposals ready for independent review',subagents:[
+              {name:'HTML Prototype',role:'Parallel design agent',does:'Builds clickable sample screens so stakeholders can test the experience before development.'},
+              {name:'Database / Schema Design',role:'Parallel design agent',does:'Refines physical schema choices needed by the proposed architecture.'}
+            ]},
+            {lead:'Architecture Review',does:'Checks that architecture, prototype, requirements and database design agree.',result:'Reviewed design package with findings resolved or clearly blocked',subagents:[
+              {name:'Security Review',role:'Specialist subagent',does:'Checks identity, permissions, data protection, integrations and security risks.'}
+            ]}
+          ],
+          work:['Give all design agents the same approved inputs.','Run architecture, prototype and schema work in parallel.','Compare interfaces, screens, fields and controls.','Resolve review findings without changing approved scope.','Package one version for the design decision.'],
+          gate:{owner:'Architecture and Business Owners',approve:'Lock the aligned design version and continue to Planning.',changes:'Open a design conversation, route the comment to the responsible agent, and review the revised version.'}
+        },
+        {
+          key:'planning',label:'Planning',short:'Design to ordered work',title:'Create one build and test plan',
+          input:'Approved requirements, prototype, architecture, data model, constraints and current system version.',
+          output:'Versioned tasks, dependencies, impact links, test scenarios, assumptions and delivery order.',
+          teams:[{lead:'Planning',does:'Combines all approved design outputs into one ordered plan and identifies work that can safely run in parallel.',result:'Traceable implementation and test plan',subagents:[
+            {name:'Change Impact & Traceability',role:'Specialist subagent',does:'Links every affected component and plan item back to requirements and existing behavior.'},
+            {name:'Test Design',role:'Specialist subagent',does:'Creates positive, negative, security and acceptance scenarios that prove each requirement.'}
+          ]}],
+          work:['Frame the approved scope and unchanged behavior.','Identify affected components, data and integrations.','Create test scenarios and expected results.','Order dependent work and mark safe parallel tasks.','Combine everything into one versioned plan.'],
+          gate:{owner:'Technical and Business Owners',approve:'Authorize Coding to build only this plan version.',changes:'Open a planning conversation, update affected tasks or tests, and resubmit the plan.'}
+        },
+        {
+          key:'build',label:'Build & Review',short:'Plan to reviewed package',title:'Build through specialist teams and independent checks',
+          input:'Approved plan, architecture, prototype, schema, acceptance criteria and repository scope.',
+          output:'Integrated feature-branch commits, independent findings and an immutable checked application package.',
+          teams:[
+            {lead:'Coding',does:'Splits approved work into bounded assignments, integrates returned changes and sends one exact commit for review.',result:'Integrated candidate commit and build configuration',subagents:[
+              {name:'Frontend',role:'Specialist subagent',does:'Builds the approved screens and interactions.'},
+              {name:'Backend / API',role:'Specialist subagent',does:'Builds services, rules and API contracts.'},
+              {name:'Data / Integration',role:'Specialist subagent',does:'Implements schemas, mappings and approved external connections.'},
+              {name:'AI / LLM',role:'Specialist subagent',does:'Implements approved AI-assisted steps only when the plan requires them.'},
+              {name:'DevOps',role:'Specialist subagent',does:'Prepares the pipeline, package definition and sandbox templates.'}
+            ]},
+            {lead:'Code Review',does:'Coordinates independent source and image checks and returns every blocking finding to Coding.',result:'Review record with passed, failed or blocked checks',subagents:[
+              {name:'Security Review',role:'Review subagent',does:'Checks implementation security and policy alignment.'},
+              {name:'Vulnerability Review',role:'Review subagent',does:'Scans code, packages and the built image for known vulnerabilities.'},
+              {name:'Code Quality',role:'Review subagent',does:'Checks readability, maintainability and agreed standards.'},
+              {name:'Correctness Review',role:'Review subagent',does:'Checks behavior against requirements and acceptance criteria.'},
+              {name:'Dependency Review',role:'Review subagent',does:'Checks third-party packages, versions and licences.'},
+              {name:'IaC Review',role:'Review subagent',does:'Checks infrastructure templates without provisioning infrastructure.'}
+            ]}
+          ],
+          work:['Assign bounded specialist tasks from the approved plan.','Run independent work in parallel and order shared-file changes.','Integrate the returned code on a feature branch.','Run required source and application-image reviews.','Return blocking findings to Coding and repeat checks on the corrected commit.'],
+          gate:{owner:'Named Pull Request Reviewer',approve:'Approve the exact reviewed commit and checked package for sandbox testing.',changes:'Record the finding, return it to Coding, and require fresh checks before approval.'}
+        },
+        {
+          key:'test',label:'Test & Handover',short:'Sandbox to accepted release',title:'Prove the release and hand it to operations',
+          input:'Checked application image, schema, synthetic data rules, approved scenarios, runtime limits and release requirements.',
+          output:'Test evidence, accepted UAT version, release record, runbook and operations handover.',
+          teams:[{lead:'Testing & Evidence',does:'Runs approved scenarios against the exact candidate version and saves expected and actual results.',result:'Accepted release and complete handover evidence',subagents:[
+            {name:'Sandbox Environment',role:'Supporting agent',does:'Creates temporary test capacity and a separate retained UAT environment using sample data only.'},
+            {name:'Documentation',role:'Supporting agent',does:'Creates release notes, runbook, traceability and handover records for the tested version.'}
+          ]}],
+          work:['Verify the candidate is allowed into the sandbox.','Create the isolated environment and load synthetic data.','Run automated, negative, security and integration scenarios.','Save evidence and clean temporary test resources.','Run business and technical UAT on the same accepted version.','Prepare release, rollback, runbook and handover records.'],
+          gate:{owner:'UAT, Release and Operations Owners',approve:'Authorize release, verify the live version and accept operations ownership.',changes:'Record the failed scenario or readiness gap and return to the responsible build, design or planning stage.'}
+        },
+        {
+          key:'monitor',label:'Monitor & Improve',short:'Evidence to controlled change',title:'Connect live evidence to a governed improvement loop',
+          input:'Released version, approved read-only monitoring integrations, technical targets and business outcome definitions.',
+          output:'Evidence-backed technical or business recommendation linked to the exact live version.',
+          teams:[{lead:'Technical Monitoring',leadLabel:'Parallel lead agent',does:'Reads approved traces, logs and metrics, compares them with targets and explains technical problems.',result:'Combined technical and business evidence for one version and time window',subagents:[
+            {name:'Business Performance',role:'Parallel lead agent',does:'Reads approved business outcome records and measures journey progress, handoff, conversion and drop-off.'}
+          ]}],
+          work:['Validate read-only technical and business connections.','Collect fresh technical and business evidence independently.','Align both evidence sets to the same system, live version and time window.','Explain findings, uncertainty and measurable impact.','Create one bounded suggested change; never change the live system automatically.','Send an approved recommendation to Planning, then Build and Test, release it, and measure the result again.'],
+          gate:{owner:'Business or Operations Owner',approve:'Create a governed work item and return the recommendation to Planning, Build and Test.',changes:'Open a conversation for missing evidence or a revised proposal; keep the live version unchanged.'}
+        }
+      ];
+
+      const stores = [
+        ['AIAE Database (PostgreSQL)','Projects, conversations, versions, approvals, monitoring results and governed file metadata','Keeps official records. The file pointer, checksum, type, size, status and retention live once in PostgreSQL','Private, encrypted, access-controlled and recoverable'],
+        ['File Storage (Blob)','Immutable file bytes only for uploads, approved documents and test or release evidence; grouped as ingress-quarantine, system-content and delivery-evidence','Keeps large file content outside PostgreSQL without duplicating metadata','Private, scanned, versioned and retained by policy'],
+        ['Agent State Database','Agent progress and checkpoints in a separate schema on the same PostgreSQL service','Allows interrupted agent work to continue safely','Only the agent runtime can access it'],
+        ['Code Repository and Package Registry','Source code, reviews and deployable packages','Provides the approved build and release source','Protected branches, limited access and signed packages'],
+        ['Secret Manager','Repository, API and database credentials','Keeps secrets out of AIAE records and logs','Managed access, rotation and revocation'],
+        ['Connected Business Systems','Live customer and business records','Remain outside AIAE and provide approved monitoring data','AIAE uses approved read-only fields only']
+      ];
+
+      const outputs = [
+        ['Approved project documents','Context, requirements, mappings, architecture, design and plan','AIAE Database + File Storage','Project owners and delivery teams'],
+        ['Build package','Reviewed code and signed application package','Code Repository and Package Registry','Engineering and deployment teams'],
+        ['Test, release and handover evidence','Test results, approvals, deployment result, rollback record and runbook','AIAE Database + File Storage','Reviewers, operations and support'],
+        ['Monitoring results','Technical health and business outcome records','AIAE Database','Engineering, operations and business owners'],
+        ['Improvement request','Evidence, proposed change, human decision and resulting work item','AIAE Database + linked evidence','Business and engineering owners']
+      ];
+
+      function renderDetail(item, typeLabel){
+        detailPanel.innerHTML=`<header class="detail-head"><span class="detail-type">${typeLabel}</span><h2>${item.name}</h2></header><div class="detail-body"><section class="detail-section"><b>Input</b><p>${item.input}</p></section><section class="detail-section"><b>Output</b><p>${item.output}</p></section><section class="detail-section wide"><b>Key data</b><ul class="detail-list">${item.fields.map(field=>`<li>${field}</li>`).join('')}</ul></section><section class="detail-section"><b>Control</b><p>${item.security}</p></section><section class="detail-section"><b>If it fails</b><p>${item.failure}</p></section></div>`;
+      }
+
+      function renderInfoDetail(type,name,summary,fields){
+        detailPanel.innerHTML=`<header class="detail-head"><span class="detail-type">${type}</span><h2>${name}</h2></header><div class="detail-body"><section class="detail-section wide"><b>Purpose</b><p>${summary}</p></section><section class="detail-section wide"><b>Key data</b><ul class="detail-list">${fields.map(field=>`<li>${field}</li>`).join('')}</ul></section></div>`;
+      }
+
+      function enableDiagramPan(scroller){
+        let drag=null;
+        let suppressClick=false;
+        scroller.addEventListener('pointerdown',event=>{
+          if(event.button!==0)return;
+          drag={pointerId:event.pointerId,x:event.clientX,y:event.clientY,left:scroller.scrollLeft,top:scroller.scrollTop,moved:false};
+        });
+        scroller.addEventListener('pointermove',event=>{
+          if(!drag||drag.pointerId!==event.pointerId)return;
+          const deltaX=event.clientX-drag.x;
+          const deltaY=event.clientY-drag.y;
+          if(!drag.moved&&Math.hypot(deltaX,deltaY)<4)return;
+          if(!drag.moved){
+            drag.moved=true;
+            scroller.setPointerCapture(event.pointerId);
+          }
+          suppressClick=true;
+          scroller.classList.add('is-panning');
+          scroller.scrollLeft=drag.left-deltaX;
+          scroller.scrollTop=drag.top-deltaY;
+          event.preventDefault();
+        });
+        const finish=event=>{
+          if(!drag||drag.pointerId!==event.pointerId)return;
+          const moved=drag.moved;
+          if(scroller.hasPointerCapture(event.pointerId))scroller.releasePointerCapture(event.pointerId);
+          drag=null;
+          scroller.classList.remove('is-panning');
+          if(moved)setTimeout(()=>{suppressClick=false;},0);
+        };
+        scroller.addEventListener('pointerup',finish);
+        scroller.addEventListener('pointercancel',finish);
+        scroller.addEventListener('click',event=>{
+          if(!suppressClick)return;
+          event.preventDefault();
+          event.stopPropagation();
+          suppressClick=false;
+        },true);
+      }
+
+      function renderView(view){
+        viewButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.view===view)));
+        panels.forEach(panel=>panel.hidden=panel.id!==`view-${view}`);
+        const usesFullWidth=view==='dfd'||view==='processing'||view==='storage'||view==='agents';
+        document.querySelector('.architecture-shell').classList.toggle('wide-view',usesFullWidth);
+        detailPanel.setAttribute('aria-hidden',String(usesFullWidth));
+        if(view==='dfd') renderDfd();
+        if(view==='erd') { renderErd(); renderEntityDetail(erdEntities[0]); }
+        if(view==='processing') renderProcess();
+        if(view==='agents') renderAgentFlow();
+      }
+
+      const DFD_MIN_ZOOM=0.5;
+      const DFD_MAX_ZOOM=1.5;
+      const DFD_ZOOM_STEP=0.1;
+      let dfdZoom=1;
+
+      function setDfdZoom(value, resetPosition=false){
+        const canvas=document.querySelector('#dfd-map');
+        const stage=document.querySelector('#dfd-stage');
+        const scroller=document.querySelector('#dfd-scroll');
+        if(!canvas||!stage||!scroller)return;
+        const previous=dfdZoom;
+        const next=Math.min(DFD_MAX_ZOOM,Math.max(DFD_MIN_ZOOM,Math.round(value*10)/10));
+        const focusX=(scroller.scrollLeft+scroller.clientWidth/2)/previous;
+        const focusY=(scroller.scrollTop+scroller.clientHeight/2)/previous;
+        dfdZoom=next;
+        canvas.style.transform=`scale(${dfdZoom})`;
+        canvas.dataset.zoom=String(dfdZoom);
+        stage.style.width=`${canvas.offsetWidth*dfdZoom}px`;
+        stage.style.height=`${canvas.offsetHeight*dfdZoom}px`;
+        document.querySelector('#dfd-zoom-value').textContent=`${Math.round(dfdZoom*100)}%`;
+        document.querySelector('[data-dfd-zoom-out]').disabled=dfdZoom<=DFD_MIN_ZOOM;
+        document.querySelector('[data-dfd-zoom-in]').disabled=dfdZoom>=DFD_MAX_ZOOM;
+        if(resetPosition){
+          scroller.scrollTo({left:0,top:0});
+        }else{
+          scroller.scrollLeft=Math.max(0,focusX*dfdZoom-scroller.clientWidth/2);
+          scroller.scrollTop=Math.max(0,focusY*dfdZoom-scroller.clientHeight/2);
+        }
+      }
+
+      function fitDfdToWidth(){
+        const canvas=document.querySelector('#dfd-map');
+        const scroller=document.querySelector('#dfd-scroll');
+        if(!canvas||!scroller)return;
+        setDfdZoom(Math.min(1,(scroller.clientWidth-2)/canvas.offsetWidth),true);
+      }
+
+      function renderDfd(){
+        const map=document.querySelector('#dfd-map');
+        map.innerHTML=`<svg class="dfd-lines" id="dfd-lines" aria-hidden="true"><defs><marker id="dfd-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#7993ae"></path></marker></defs></svg>${dfd.nodes.map(node=>`<div class="dfd-node" data-node-id="${node.id}" data-type="${node.type}" style="left:${node.x}px;top:${node.y}px"><span class="dfd-node-code">${node.code}</span><strong>${node.name}</strong><small>${node.summary}</small></div>`).join('')}`;
+        const headers=['Flow','Step','Source → destination','Data exchanged','Validation / control','Result or return path'];
+        document.querySelector('#flow-lines').innerHTML=`<div class="dfd-flow-row header">${headers.map(value=>`<div>${value}</div>`).join('')}</div>${dfd.flows.map(flow=>{const source=dfd.nodes.find(node=>node.id===flow[2]);const target=dfd.nodes.find(node=>node.id===flow[3]);return `<div class="dfd-flow-row"><div><code>${flow[0]}</code></div><div><strong>${flow[1]}</strong></div><div>${source.name} → ${target.name}</div><div>${flow[4]}</div><div>${flow[5]}</div><div>${flow[6]}</div></div>`}).join('')}`;
+        requestAnimationFrame(()=>{drawDfdConnections();setDfdZoom(dfdZoom);});
+      }
+
+      function drawDfdConnections(){
+        const canvas=document.querySelector('#dfd-map');
+        const svg=document.querySelector('#dfd-lines');
+        if(!canvas||!svg||document.querySelector('#view-dfd').hidden)return;
+        svg.setAttribute('viewBox',`0 0 ${canvas.clientWidth} ${canvas.clientHeight}`);
+        svg.querySelectorAll('[data-dfd-generated]').forEach(node=>node.remove());
+        const ns='http://www.w3.org/2000/svg';
+        dfd.visualFlows.forEach((flow,index)=>{
+          const source=canvas.querySelector(`[data-node-id="${flow[1]}"]`);
+          const target=canvas.querySelector(`[data-node-id="${flow[2]}"]`);
+          if(!source||!target)return;
+          const ac={x:source.offsetLeft+source.offsetWidth/2,y:source.offsetTop+source.offsetHeight/2};
+          const bc={x:target.offsetLeft+target.offsetWidth/2,y:target.offsetTop+target.offsetHeight/2};
+          let sx=ac.x,sy=ac.y,tx=bc.x,ty=bc.y,pathData,labelX,labelY;
+          const laneOffset=((index%3)-1)*7;
+          if(Math.abs(ac.y-bc.y)<70){
+            sx=bc.x>ac.x?source.offsetLeft+source.offsetWidth:source.offsetLeft;
+            tx=bc.x>ac.x?target.offsetLeft:target.offsetLeft+target.offsetWidth;
+            sy+=laneOffset;ty+=laneOffset;
+            const bend=(sx+tx)/2;
+            pathData=`M ${sx} ${sy} H ${bend} V ${ty} H ${tx}`;
+            labelX=bend;labelY=sy-10;
+          }else if(Math.abs(ac.x-bc.x)<110){
+            sy=bc.y>ac.y?source.offsetTop+source.offsetHeight:source.offsetTop;
+            ty=bc.y>ac.y?target.offsetTop:target.offsetTop+target.offsetHeight;
+            sx+=laneOffset;tx+=laneOffset;
+            const bend=(sy+ty)/2;
+            pathData=`M ${sx} ${sy} V ${bend} H ${tx} V ${ty}`;
+            labelX=sx+22;labelY=bend;
+          }else{
+            sy=bc.y>ac.y?source.offsetTop+source.offsetHeight:source.offsetTop;
+            ty=bc.y>ac.y?target.offsetTop:target.offsetTop+target.offsetHeight;
+            const bend=sy+(ty-sy)/2+laneOffset;
+            pathData=`M ${sx} ${sy} V ${bend} H ${tx} V ${ty}`;
+            labelX=(sx+tx)/2;labelY=bend-9;
+          }
+          const path=document.createElementNS(ns,'path');
+          path.setAttribute('class','dfd-flow-path');path.setAttribute('d',pathData);if(flow[3])path.setAttribute('marker-start','url(#dfd-arrow)');path.dataset.dfdGenerated='true';svg.appendChild(path);
+          const labelWidth=Math.max(28,flow[0].length*5+10);
+          const rect=document.createElementNS(ns,'rect');
+          rect.setAttribute('class','dfd-flow-label-bg');rect.setAttribute('x',String(labelX-labelWidth/2));rect.setAttribute('y',String(labelY-7));rect.setAttribute('width',String(labelWidth));rect.setAttribute('height','14');rect.setAttribute('rx','3');rect.dataset.dfdGenerated='true';svg.appendChild(rect);
+          const label=document.createElementNS(ns,'text');
+          label.setAttribute('class','dfd-flow-label');label.setAttribute('x',String(labelX));label.setAttribute('y',String(labelY));label.textContent=flow[0];label.dataset.dfdGenerated='true';svg.appendChild(label);
+        });
+      }
+
+      function renderEntityDetail(entity){
+        const links=erdRelationships.filter(link=>link[0]===entity.name||link[1]===entity.name).map(link=>`${link[0]} ${link[2]} to ${link[3]} ${link[1]}`);
+        detailPanel.innerHTML=`<header class="detail-head"><span class="detail-type">${entity.kind==='storage'?'External storage':'Database table'}</span><h2>${(entity.label||entity.name).toUpperCase()}</h2></header><div class="detail-body"><section class="detail-section"><b>Purpose</b><p>${entity.purpose}</p></section><section class="detail-section"><b>Owner</b><p>${entity.owner}</p></section><section class="detail-section wide"><b>Key notation</b><p><strong>Primary key (PK)</strong> uniquely identifies a record. <strong>Foreign key (FK)</strong> links it to another entity.</p></section><section class="detail-section wide"><b>Field definition</b><table class="field-dictionary"><thead><tr><th>Field</th><th>Type</th><th>Key</th><th>Description</th></tr></thead><tbody>${entity.fields.map(field=>`<tr><td><code>${field[0]}</code></td><td>${field[1]}</td><td>${field[2]?`<span class="key-chip">${field[2]}</span>`:'-'}</td><td>${field[3]}</td></tr>`).join('')}</tbody></table></section><section class="detail-section wide"><b>Relationships</b><p>${links.length?links.join(' · '):'No relational dependency.'}</p></section><section class="detail-section wide"><b>Retention</b><p>${entity.retention}</p></section></div>`;
+      }
+
+      const ERD_MIN_ZOOM=0.5;
+      const ERD_MAX_ZOOM=1.5;
+      const ERD_ZOOM_STEP=0.1;
+      let erdZoom=1;
+
+      function setErdZoom(value, resetPosition=false){
+        const canvas=document.querySelector('#erd-canvas');
+        const stage=document.querySelector('#erd-stage');
+        const scroller=document.querySelector('#erd-scroll');
+        if(!canvas||!stage||!scroller)return;
+        const previous=erdZoom;
+        const next=Math.min(ERD_MAX_ZOOM,Math.max(ERD_MIN_ZOOM,Math.round(value*10)/10));
+        const focusX=(scroller.scrollLeft+scroller.clientWidth/2)/previous;
+        const focusY=(scroller.scrollTop+scroller.clientHeight/2)/previous;
+        erdZoom=next;
+        canvas.style.transform=`scale(${erdZoom})`;
+        canvas.dataset.zoom=String(erdZoom);
+        stage.style.width=`${canvas.offsetWidth*erdZoom}px`;
+        stage.style.height=`${canvas.offsetHeight*erdZoom}px`;
+        document.querySelector('#erd-zoom-value').textContent=`${Math.round(erdZoom*100)}%`;
+        document.querySelector('[data-erd-zoom-out]').disabled=erdZoom<=ERD_MIN_ZOOM;
+        document.querySelector('[data-erd-zoom-in]').disabled=erdZoom>=ERD_MAX_ZOOM;
+        if(resetPosition){
+          scroller.scrollTo({left:0,top:0});
+        }else{
+          scroller.scrollLeft=Math.max(0,focusX*erdZoom-scroller.clientWidth/2);
+          scroller.scrollTop=Math.max(0,focusY*erdZoom-scroller.clientHeight/2);
+        }
+      }
+
+      function fitErdToWidth(){
+        const canvas=document.querySelector('#erd-canvas');
+        const scroller=document.querySelector('#erd-scroll');
+        if(!canvas||!scroller)return;
+        setErdZoom(Math.min(1,(scroller.clientWidth-2)/canvas.offsetWidth),true);
+      }
+
+      function renderErd(){
+        const canvas=document.querySelector('#erd-canvas');
+        canvas.querySelectorAll('.erd-table').forEach(node=>node.remove());
+        const displayOrder=['users','workspaces','access_assignments','systems','system_versions','conversations','messages','work_items','approvals','audit_events','source_categories','artifacts','artifact_objects','evidence_links','blob_storage','integrations','tool_invocations','executions','test_runs','test_results','releases','monitoring_observations','recommendations','recommendation_evidence','checkpoints','checkpoint_blobs','checkpoint_writes','checkpoint_migrations'];
+        displayOrder.map(name=>erdEntities.find(entity=>entity.name===name)).forEach(entity=>{
+          const table=document.createElement('button');
+          table.type='button';
+          table.className=`erd-table ${entity.kind==='storage'?'storage':''}`;
+          table.dataset.entity=entity.name;
+          table.setAttribute('aria-current','false');
+          table.innerHTML=`<span class="erd-table-head"><strong>${(entity.label||entity.name).toUpperCase()}</strong><small>${entity.kind==='storage'?'Blob':'Table'}</small></span>${entity.fields.map(field=>`<span class="erd-field"><b class="erd-key">${field[2]}</b><span class="erd-name">${field[0]}</span><span class="erd-type">${field[1]}</span></span>`).join('')}`;
+          canvas.appendChild(table);
+        });
+        canvas.querySelector('[data-entity]')?.setAttribute('aria-current','true');
+        drawErdConnections();
+        requestAnimationFrame(()=>{drawErdConnections();setErdZoom(erdZoom);});
+      }
+
+      function drawErdConnections(){
+        const canvas=document.querySelector('#erd-canvas');
+        if(!canvas||document.querySelector('#view-erd').hidden)return;
+        const svg=document.querySelector('#erd-lines');
+        svg.setAttribute('viewBox',`0 0 ${canvas.scrollWidth} ${canvas.scrollHeight}`);
+        svg.innerHTML='';
+        const ns='http://www.w3.org/2000/svg';
+        erdRelationships.forEach(([from,to,fromCard,toCard],index)=>{
+          const source=canvas.querySelector(`[data-entity="${from}"]`);
+          const target=canvas.querySelector(`[data-entity="${to}"]`);
+          if(!source||!target)return;
+          const ax=source.offsetLeft+source.offsetWidth/2, ay=source.offsetTop+source.offsetHeight/2;
+          const bx=target.offsetLeft+target.offsetWidth/2, by=target.offsetTop+target.offsetHeight/2;
+          const path=document.createElementNS(ns,'path');
+          path.setAttribute('class','erd-connector');
+          if(source===target){
+            const right=source.offsetLeft+source.offsetWidth, top=source.offsetTop+18;
+            path.setAttribute('d',`M ${right-4} ${top} H ${right+18} V ${top+35} H ${right-4}`);
+          }else{
+            const mid=ax+(bx-ax)/2;
+            path.setAttribute('d',`M ${ax} ${ay} H ${mid} V ${by} H ${bx}`);
+          }
+          path.dataset.relationship=String(index);
+          svg.appendChild(path);
+          [[ax,ay,fromCard],[bx,by,toCard]].forEach(([x,y,label])=>{
+            const text=document.createElementNS(ns,'text');
+            text.setAttribute('class','erd-cardinality');
+            text.setAttribute('x',String(x+5));text.setAttribute('y',String(y-5));text.textContent=label;svg.appendChild(text);
+          });
+        });
+      }
+
+      function renderProcess(){
+        let processNumber=0;
+        const renderItem=step=>{
+          if(step.type==='gate')return `<article class="process-item process-gate"><div class="process-gate-mark"><span>?</span></div><h4>${step.name}</h4><p class="gate-owner">Decision owner: ${step.owner}</p><small>Checks: ${step.checks}</small></article>`;
+          processNumber+=1;
+          return `<article class="process-item process-node"><b class="process-node-number">${processNumber}</b><h4>${step.name}</h4><p>${step.action}</p><small>Output: ${step.output}</small></article>`;
+        };
+        const lanes=processArchitecture.map((lane,index)=>{
+          let track;
+          if(lane.key==='operate'){
+            const [technical,business,recommendation,gate]=lane.steps;
+            track=`<div class="process-monitoring-split" aria-label="Parallel technical and business monitoring">${renderItem(technical)}${renderItem(business)}</div><span class="process-merge">Merge evidence</span>${renderItem(recommendation)}${renderItem(gate)}`;
+          }else{
+            track=lane.steps.map(renderItem).join('');
+          }
+          return `<section class="process-lane" data-process-lane="${lane.key}"><header class="process-lane-head"><small>Lane ${index+1}</small><h3>${lane.title}</h3><p>${lane.summary}</p></header><div class="process-lane-track">${track}</div></section>`;
+        }).join('');
+        document.querySelector('#process-map').innerHTML=`${lanes}<section class="process-decision-rule" aria-label="Decision routing rule"><strong>Every decision gate</strong><div class="process-decision-route approve"><b>Approve</b>Continue with the approved version.</div><div class="process-decision-route change"><b>Request changes</b>Open a recorded conversation, create a new version and resubmit to the same gate.</div></section><section class="process-control-band"><header class="process-control-head"><small>Applied throughout</small><h3>Platform controls</h3><p>These controls protect every lane without becoming extra business steps.</p></header><div class="process-control-grid">${processControls.map(control=>`<div class="process-control-item"><strong>${control[0]}</strong><span>${control[1]}</span></div>`).join('')}</div></section>`;
+        requestAnimationFrame(()=>setProcessZoom(processZoom));
+      }
+
+      const PROCESS_MIN_ZOOM=0.4;
+      const PROCESS_MAX_ZOOM=1.75;
+      const PROCESS_ZOOM_STEP=0.1;
+      let processZoom=1;
+
+      function setProcessZoom(value,resetPosition=false){
+        const canvas=document.querySelector('#process-map');
+        const stage=document.querySelector('#process-stage');
+        const scroller=document.querySelector('#process-scroll');
+        if(!canvas||!stage||!scroller)return;
+        const previous=processZoom;
+        const next=Math.min(PROCESS_MAX_ZOOM,Math.max(PROCESS_MIN_ZOOM,Math.round(value*100)/100));
+        const focusX=(scroller.scrollLeft+scroller.clientWidth/2)/previous;
+        const focusY=(scroller.scrollTop+scroller.clientHeight/2)/previous;
+        processZoom=next;
+        canvas.style.transform=`scale(${processZoom})`;
+        canvas.dataset.zoom=String(processZoom);
+        stage.style.width=`${canvas.offsetWidth*processZoom}px`;
+        stage.style.height=`${canvas.offsetHeight*processZoom}px`;
+        document.querySelector('#process-zoom-value').textContent=`${Math.round(processZoom*100)}%`;
+        document.querySelector('[data-process-zoom-out]').disabled=processZoom<=PROCESS_MIN_ZOOM;
+        document.querySelector('[data-process-zoom-in]').disabled=processZoom>=PROCESS_MAX_ZOOM;
+        if(resetPosition)scroller.scrollTo({left:0,top:0});
+        else{
+          scroller.scrollLeft=Math.max(0,focusX*processZoom-scroller.clientWidth/2);
+          scroller.scrollTop=Math.max(0,focusY*processZoom-scroller.clientHeight/2);
+        }
+      }
+
+      function fitProcessToWidth(){
+        const canvas=document.querySelector('#process-map');
+        const scroller=document.querySelector('#process-scroll');
+        if(!canvas||!scroller)return;
+        setProcessZoom(Math.min(1,(scroller.clientWidth-2)/canvas.offsetWidth),true);
+      }
+
+      const AGENT_MIN_ZOOM=0.4;
+      const AGENT_MAX_ZOOM=1.75;
+      const AGENT_ZOOM_STEP=0.1;
+      let agentZoom=1;
+      const agentStageColors=[
+        ['#0867d9','#eaf4ff'],['#6658c7','#f4f2ff'],['#138a63','#eff9f5'],['#0b7895','#edf8fb'],
+        ['#a7660b','#fff8ec'],['#c35333','#fff3ee'],['#2979a8','#eff8fc'],['#b23c65','#fff3f7']
+      ];
+
+      function renderAgentFlow(){
+        const canvas=document.querySelector('#agent-map');
+        const groups=agentStages.map((stage,index)=>{
+          const teams=stage.teams.map(team=>`<section class="agent-team-stack"><div class="agent-node lead"><small>${team.leadLabel||'Lead agent'}</small><strong>${team.lead}</strong><p>${team.does}</p></div><div class="agent-subagent-grid">${team.subagents.map(agent=>`<div class="agent-node subagent"><small>${agent.role}</small><strong>${agent.name}</strong><p>${agent.does}</p></div>`).join('')}</div></section>`).join('');
+          const colors=agentStageColors[index];
+          return `<article class="agent-stage-group" data-agent-group="${stage.key}" style="left:${28+index*288}px;top:70px;--stage-color:${colors[0]};--stage-soft:${colors[1]}"><header class="agent-group-head"><small>Stage ${index+1} of ${agentStages.length}</small><h3>${stage.label}</h3><p>${stage.short}</p></header>${teams}<div class="agent-output-node"><small>Stage output</small><strong>${stage.output}</strong></div><div class="agent-decision-row"><div class="agent-decision-node">Human decision<br>${stage.gate.owner}</div><div class="agent-decision-routes"><div class="agent-route-label approve">Approve → next stage</div><div class="agent-route-label agent-return-path">↺ Request changes through conversation</div></div></div></article>`;
+        }).join('');
+        canvas.innerHTML=`<svg class="agent-diagram-lines" id="agent-lines" aria-hidden="true"><defs><marker id="agent-approve-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#138a63"></path></marker></defs></svg><div class="agent-persona-note"><strong>Users talk to AIAE as one assistant.</strong><span>Lead agents coordinate; specialist subagents complete bounded assignments.</span></div>${groups}`;
+        requestAnimationFrame(()=>{
+          const maxBottom=Math.max(...[...canvas.querySelectorAll('.agent-stage-group')].map(group=>group.offsetTop+group.offsetHeight));
+          canvas.style.height=`${Math.max(760,maxBottom+28)}px`;
+          drawAgentConnections();
+          setAgentZoom(agentZoom);
+        });
+      }
+
+      function drawAgentConnections(){
+        const canvas=document.querySelector('#agent-map');
+        const svg=document.querySelector('#agent-lines');
+        if(!canvas||!svg||document.querySelector('#view-agents').hidden)return;
+        svg.setAttribute('viewBox',`0 0 ${canvas.offsetWidth} ${canvas.offsetHeight}`);
+        svg.querySelectorAll('.agent-approve-path').forEach(path=>path.remove());
+        const groups=[...canvas.querySelectorAll('.agent-stage-group')];
+        const ns='http://www.w3.org/2000/svg';
+        groups.slice(0,-1).forEach((group,index)=>{
+          const next=groups[index+1];
+          const sx=group.offsetLeft+group.offsetWidth;
+          const sy=group.offsetTop+42;
+          const tx=next.offsetLeft;
+          const ty=next.offsetTop+42;
+          const path=document.createElementNS(ns,'path');
+          path.setAttribute('class','agent-approve-path');
+          path.setAttribute('d',`M ${sx} ${sy} H ${tx}`);
+          svg.appendChild(path);
+        });
+      }
+
+      function setAgentZoom(value,resetPosition=false){
+        const canvas=document.querySelector('#agent-map');
+        const stage=document.querySelector('#agent-stage');
+        const scroller=document.querySelector('#agent-scroll');
+        if(!canvas||!stage||!scroller)return;
+        const previous=agentZoom;
+        const next=Math.min(AGENT_MAX_ZOOM,Math.max(AGENT_MIN_ZOOM,Math.floor((value+Number.EPSILON)*100)/100));
+        const focusX=(scroller.scrollLeft+scroller.clientWidth/2)/previous;
+        const focusY=(scroller.scrollTop+scroller.clientHeight/2)/previous;
+        agentZoom=next;
+        canvas.style.transform=`scale(${agentZoom})`;
+        canvas.dataset.zoom=String(agentZoom);
+        stage.style.width=`${canvas.offsetWidth*agentZoom}px`;
+        stage.style.height=`${canvas.offsetHeight*agentZoom}px`;
+        document.querySelector('#agent-zoom-value').textContent=`${Math.round(agentZoom*100)}%`;
+        document.querySelector('[data-agent-zoom-out]').disabled=agentZoom<=AGENT_MIN_ZOOM;
+        document.querySelector('[data-agent-zoom-in]').disabled=agentZoom>=AGENT_MAX_ZOOM;
+        if(resetPosition)scroller.scrollTo({left:0,top:0});
+        else{
+          scroller.scrollLeft=Math.max(0,focusX*agentZoom-scroller.clientWidth/2);
+          scroller.scrollTop=Math.max(0,focusY*agentZoom-scroller.clientHeight/2);
+        }
+      }
+
+      function fitAgentToWidth(){
+        const canvas=document.querySelector('#agent-map');
+        const scroller=document.querySelector('#agent-scroll');
+        if(!canvas||!scroller)return;
+        setAgentZoom(Math.min(1,(scroller.clientWidth-2)/canvas.offsetWidth),true);
+      }
+
+      function renderStorage(){
+        const storageHeader=['Component','Stored data','Purpose','Key control'];
+        document.querySelector('#storage-table').innerHTML=`<div class="storage-row header">${storageHeader.map(value=>`<div>${value}</div>`).join('')}</div>${stores.map(row=>`<div class="storage-row">${row.map((cell,index)=>`<div>${index===0?`<strong>${cell}</strong>`:cell}</div>`).join('')}</div>`).join('')}`;
+        const outputHeader=['Output group','Includes','Recorded in','Primary consumer'];
+        document.querySelector('#output-table').innerHTML=`<div class="output-row header">${outputHeader.map(value=>`<div>${value}</div>`).join('')}</div>${outputs.map(row=>`<div class="output-row">${row.map((cell,index)=>`<div>${index===0?`<strong>${cell}</strong>`:cell}</div>`).join('')}</div>`).join('')}`;
+      }
+
+      viewButtons.forEach(button=>button.addEventListener('click',()=>renderView(button.dataset.view)));
+      document.querySelector('[data-dfd-zoom-out]').addEventListener('click',()=>setDfdZoom(dfdZoom-DFD_ZOOM_STEP));
+      document.querySelector('[data-dfd-zoom-in]').addEventListener('click',()=>setDfdZoom(dfdZoom+DFD_ZOOM_STEP));
+      document.querySelector('[data-dfd-fit]').addEventListener('click',fitDfdToWidth);
+      document.querySelector('[data-dfd-reset]').addEventListener('click',()=>setDfdZoom(1,true));
+      document.querySelector('#dfd-scroll').addEventListener('wheel',event=>{if(!event.ctrlKey&&!event.metaKey)return;event.preventDefault();setDfdZoom(dfdZoom+(event.deltaY<0?DFD_ZOOM_STEP:-DFD_ZOOM_STEP));},{passive:false});
+      document.querySelector('#dfd-scroll').addEventListener('keydown',event=>{if(!event.ctrlKey&&!event.metaKey)return;if(event.key==='+'||event.key==='='){event.preventDefault();setDfdZoom(dfdZoom+DFD_ZOOM_STEP);}else if(event.key==='-'){event.preventDefault();setDfdZoom(dfdZoom-DFD_ZOOM_STEP);}else if(event.key==='0'){event.preventDefault();setDfdZoom(1,true);}});
+      document.querySelector('#erd-canvas').addEventListener('click',event=>{const button=event.target.closest('[data-entity]');if(!button)return;const entity=erdEntities.find(item=>item.name===button.dataset.entity);document.querySelectorAll('.erd-table').forEach(item=>item.setAttribute('aria-current','false'));button.setAttribute('aria-current','true');renderEntityDetail(entity);});
+      document.querySelector('[data-erd-zoom-out]').addEventListener('click',()=>setErdZoom(erdZoom-ERD_ZOOM_STEP));
+      document.querySelector('[data-erd-zoom-in]').addEventListener('click',()=>setErdZoom(erdZoom+ERD_ZOOM_STEP));
+      document.querySelector('[data-erd-fit]').addEventListener('click',fitErdToWidth);
+      document.querySelector('[data-erd-reset]').addEventListener('click',()=>setErdZoom(1,true));
+      document.querySelector('#erd-scroll').addEventListener('wheel',event=>{if(!event.ctrlKey&&!event.metaKey)return;event.preventDefault();setErdZoom(erdZoom+(event.deltaY<0?ERD_ZOOM_STEP:-ERD_ZOOM_STEP));},{passive:false});
+      document.querySelector('#erd-scroll').addEventListener('keydown',event=>{if(!event.ctrlKey&&!event.metaKey)return;if(event.key==='+'||event.key==='='){event.preventDefault();setErdZoom(erdZoom+ERD_ZOOM_STEP);}else if(event.key==='-'){event.preventDefault();setErdZoom(erdZoom-ERD_ZOOM_STEP);}else if(event.key==='0'){event.preventDefault();setErdZoom(1,true);}});
+      document.querySelector('[data-process-zoom-out]').addEventListener('click',()=>setProcessZoom(processZoom-PROCESS_ZOOM_STEP));
+      document.querySelector('[data-process-zoom-in]').addEventListener('click',()=>setProcessZoom(processZoom+PROCESS_ZOOM_STEP));
+      document.querySelector('[data-process-fit]').addEventListener('click',fitProcessToWidth);
+      document.querySelector('[data-process-reset]').addEventListener('click',()=>setProcessZoom(1,true));
+      document.querySelector('#process-scroll').addEventListener('wheel',event=>{if(!event.ctrlKey&&!event.metaKey)return;event.preventDefault();setProcessZoom(processZoom+(event.deltaY<0?PROCESS_ZOOM_STEP:-PROCESS_ZOOM_STEP));},{passive:false});
+      document.querySelector('#process-scroll').addEventListener('keydown',event=>{if(!event.ctrlKey&&!event.metaKey)return;if(event.key==='+'||event.key==='='){event.preventDefault();setProcessZoom(processZoom+PROCESS_ZOOM_STEP);}else if(event.key==='-'){event.preventDefault();setProcessZoom(processZoom-PROCESS_ZOOM_STEP);}else if(event.key==='0'){event.preventDefault();setProcessZoom(1,true);}});
+      document.querySelector('[data-agent-zoom-out]').addEventListener('click',()=>setAgentZoom(agentZoom-AGENT_ZOOM_STEP));
+      document.querySelector('[data-agent-zoom-in]').addEventListener('click',()=>setAgentZoom(agentZoom+AGENT_ZOOM_STEP));
+      document.querySelector('[data-agent-fit]').addEventListener('click',fitAgentToWidth);
+      document.querySelector('[data-agent-reset]').addEventListener('click',()=>setAgentZoom(1,true));
+      document.querySelector('#agent-scroll').addEventListener('wheel',event=>{if(!event.ctrlKey&&!event.metaKey)return;event.preventDefault();setAgentZoom(agentZoom+(event.deltaY<0?AGENT_ZOOM_STEP:-AGENT_ZOOM_STEP));},{passive:false});
+      document.querySelector('#agent-scroll').addEventListener('keydown',event=>{if(!event.ctrlKey&&!event.metaKey)return;if(event.key==='+'||event.key==='='){event.preventDefault();setAgentZoom(agentZoom+AGENT_ZOOM_STEP);}else if(event.key==='-'){event.preventDefault();setAgentZoom(agentZoom-AGENT_ZOOM_STEP);}else if(event.key==='0'){event.preventDefault();setAgentZoom(1,true);}});
+
+      enableDiagramPan(document.querySelector('#dfd-scroll'));
+      enableDiagramPan(document.querySelector('#erd-scroll'));
+      enableDiagramPan(document.querySelector('#process-scroll'));
+      enableDiagramPan(document.querySelector('#agent-scroll'));
+      renderStorage();
+      renderView('dfd');
+      window.addEventListener('resize',()=>requestAnimationFrame(()=>{drawDfdConnections();drawErdConnections();drawAgentConnections()}));
+    })();
+  </script>
+</body>
+</html>
