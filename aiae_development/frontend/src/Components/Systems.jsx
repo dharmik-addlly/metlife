@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ChartBarIcon,
   ChatBubbleLeftRightIcon,
@@ -16,13 +17,11 @@ import {
   TableCellsIcon,
 } from "@heroicons/react/24/outline";
 import { summaryStats, systemFilters, systems, workspace } from "../data/mockData";
-import Dropdown from "../util/Dropdown";
+import EmptyState from "../util/EmptyState";
+import FilterBar from "../util/FilterBar";
 
-// Heroicons ships a 1.5 stroke; the rest of the chrome is drawn at 1.75.
 const ICON = { strokeWidth: 1.75 };
 
-/** The seven delivery steps. One array drives the whole grid, so the copy, the
-    order and the icon for each step all live in a single place. */
 const steps = [
   { n: 1, phase: "Discover", title: "Upload what you have", icon: DocumentArrowUpIcon, tone: "blue" },
   { n: 2, phase: "Discover", title: "AIAE confirms what it understood", icon: ClipboardDocumentCheckIcon, tone: "success" },
@@ -33,8 +32,6 @@ const steps = [
   { n: 7, phase: "Build & release", title: "Build, test and release", icon: ChartBarIcon, tone: "success", approve: true },
 ];
 
-/** Icon tiles carry the phase: blue = you act, violet = AI proposes,
-    amber = ready for a decision, green = confirmed or shipped. */
 const tileTone = {
   blue: "bg-blue-50 text-blue-600",
   ai: "bg-ai-50 text-ai-600",
@@ -59,7 +56,6 @@ const prepareHelpful = [
   "Existing test cases",
 ];
 
-/** A trend line. This is data, not an icon, so it stays hand-drawn. */
 function Sparkline({ points, className }) {
   const w = 108;
   const h = 34;
@@ -90,7 +86,6 @@ function Sparkline({ points, className }) {
   );
 }
 
-/** One system in the list. */
 function SystemCard({ system }) {
   return (
     <article className="card flex flex-col p-5">
@@ -126,7 +121,37 @@ function SystemCard({ system }) {
   );
 }
 
-/** Table view — the same rows as the cards, for scanning many at once. */
+const filterFields = [
+  { key: "q", type: "search", label: "Search systems", placeholder: "Search by name, journey or channel", defaultValue: "" },
+  ...[
+    ["stage", "Stage"],
+    ["journey", "Journey"],
+    ["channel", "Channel"],
+    ["owner", "Owner"],
+  ].map(([key, label], i) => ({
+    key,
+    type: "select",
+    label,
+    options: systemFilters[i].options,
+    defaultValue: systemFilters[i].options[0],
+  })),
+];
+
+const matchField = (system, key, value) => {
+  const field = filterFields.find((f) => f.key === key);
+  if (!field) return true;
+
+  const fallback = field.defaultValue ?? (field.type === "select" ? field.options?.[0] : "");
+  if (value === fallback) return true;
+
+  if (key === "stage") return system.stage === value;
+  if (key === "journey") return system.journeys.includes(value);
+  if (key === "channel") return system.channels.includes(value);
+  if (key === "owner") return system.owner === value;
+
+  return true; // free-text queries are matched by the caller
+};
+
 function SystemsTable({ rows }) {
   const head = ["System", "Stage", "Health", "Handoffs", ""];
 
@@ -185,36 +210,19 @@ function SystemsTable({ rows }) {
   );
 }
 
-function NoMatches() {
-  return (
-    <div className="card mt-4 flex flex-col items-center gap-1 px-6 py-10 text-center">
-      <p className="text-sm font-semibold text-ink">No systems match these filters</p>
-      <p className="text-[13px] text-ink-3">Clear the search or pick a different stage, journey, channel or owner.</p>
-    </div>
-  );
-}
 
 function SystemsRegistry() {
   const [view, setView] = useState("cards");
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState(() => Object.fromEntries(systemFilters.map((f) => [f.label, f.label])));
-
-  const setFilter = (label, value) => setFilters((prev) => ({ ...prev, [label]: value }));
-
-  const matches = (system, label, value) => {
-    if (value === label) return true;
-    if (label === "All stages") return system.stage === value;
-    if (label === "All journeys") return system.journeys.includes(value);
-    if (label === "All channels") return system.channels.includes(value);
-    return system.owner === value;
-  };
+  const [filters, setFilters] = useState(() => Object.fromEntries(filterFields.map((f) => [f.key, f.defaultValue])));
+  const navigate = useNavigate();
+  const setFilter = (key, value) => setFilters((prev) => ({ ...prev, [key]: value }));
 
   const visible = systems.filter((system) => {
-    const q = query.trim().toLowerCase();
+    const q = filters.q.trim().toLowerCase();
     const hitText =
       !q || [system.name, system.summary, system.stage, ...system.journeys, ...system.channels].join(" ").toLowerCase().includes(q);
 
-    return hitText && systemFilters.every((f) => matches(system, f.label, filters[f.label]));
+    return hitText && filterFields.every((f) => matchField(system, f.key, filters[f.key]));
   });
 
   return (
@@ -224,7 +232,7 @@ function SystemsRegistry() {
           Lead nurturing systems in {workspace.regionName} · {workspace.workspaceName}
         </h2>
 
-        <button type="button" className="btn btn--secondary">
+        <button onClick={() => navigate("/systems/new")} type="button" className="btn btn--secondary">
           <PlusIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
           <span>New lead nurturing system</span>
         </button>
@@ -240,38 +248,19 @@ function SystemsRegistry() {
         ))}
       </div>
 
-      {/* Filter bar — presentational for now; the controls come live with the API. */}
-      <div className="mt-4 flex flex-wrap items-center gap-2.5">
-        <div className="relative min-w-[240px] flex-1 sm:max-w-[340px]">
-          <MagnifyingGlassIcon
-            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-3"
-            aria-hidden="true"
-            {...ICON}
-          />
-          <input
-            type="search"
-            className="field pl-9"
-            placeholder="Search by name, journey or channel"
-            aria-label="Search systems"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-
-        {systemFilters.map((f) => (
-          <Dropdown
-            key={f.label}
-            label={filters[f.label]}
-            ariaLabel={f.label}
-            field
-            width={184}
-            items={f.options.map((o) => ({ id: o, label: o, onSelect: () => setFilter(f.label, o) }))}
-            selected={filters[f.label]}
-          />
-        ))}
+      {/* Filter panel + view switch */}
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5">
+        <FilterBar
+          fields={filterFields}
+          value={filters}
+          onChange={setFilter}
+          onClear={() => setFilters(Object.fromEntries(filterFields.map((f) => [f.key, f.defaultValue])))}
+          align="end"
+          width={360}
+        />
 
         {/* Cards / Table view switch */}
-        <div className="ml-auto flex rounded-ctl bg-n-100 p-0.5" role="group" aria-label="View">
+        <div className="flex rounded-ctl bg-n-100 p-0.5" role="group" aria-label="View">
           {[
             { id: "cards", label: "Cards", Icon: Squares2X2Icon },
             { id: "table", label: "Table", Icon: TableCellsIcon },
@@ -293,7 +282,16 @@ function SystemsRegistry() {
       </div>
 
       {visible.length === 0 ? (
-        <NoMatches />
+        <EmptyState
+          className="mt-4"
+          icon={MagnifyingGlassIcon}
+          title="No systems match these filters"
+          description="Clear the search or pick a different stage, journey, channel or owner."
+          action={{
+            label: "Clear filters",
+            onClick: () => setFilters(Object.fromEntries(filterFields.map((f) => [f.key, f.defaultValue]))),
+          }}
+        />
       ) : view === "table" ? (
         <SystemsTable rows={visible} />
       ) : (
@@ -372,6 +370,7 @@ function PrepareList({ title, checked }) {
 }
 
 export default function Systems() {
+  const navigate = useNavigate();
   const hasSystems = systems.length > 0;
   const activeSystem = systems[0];
 
@@ -405,6 +404,7 @@ export default function Systems() {
 
         <button
           type="button"
+          onClick={() => navigate("/systems/new")}
           className="btn btn--lg mt-6 border-primary bg-primary font-semibold text-on-solid hover:bg-primary-hover active:bg-primary-active"
         >
           <PlusIcon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" {...ICON} />

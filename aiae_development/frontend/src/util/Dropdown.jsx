@@ -1,21 +1,42 @@
-import { useEffect, useRef, useState } from "react";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+} from "@heroicons/react/24/outline";
 
 // Heroicons ships a 1.5 stroke; the rest of the chrome is drawn at 1.75.
 const ICON = { strokeWidth: 1.75 };
 
+/** A long menu scrolls inside itself rather than running off the screen. */
+const MAX_HEIGHT = 320;
+const MIN_HEIGHT = 120;
+
 /** One row. Only danger is allowed to differ, and only in colour. */
 const rowClass = (tone) =>
   `flex w-full items-center gap-2.5 rounded-ctl px-3 py-2 text-left text-sm transition-colors duration-150 ${
-    tone === "danger" ? "text-danger-600 hover:bg-danger-50" : "text-ink-2 hover:bg-n-100 hover:text-ink"
+    tone === "danger"
+      ? "text-danger-600 hover:bg-danger-50"
+      : "text-ink-2 hover:bg-n-100 hover:text-ink"
   }`;
 
 const rowInner = ({ icon: RowIcon, label }, selected) => (
   <>
-    {RowIcon && <RowIcon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" {...ICON} />}
+    {RowIcon && (
+      <RowIcon
+        className="h-[18px] w-[18px] shrink-0"
+        aria-hidden="true"
+        {...ICON}
+      />
+    )}
     <span className="min-w-0 flex-1 truncate">{label}</span>
     {selected && (
-      <CheckIcon className="h-4 w-4 shrink-0 text-primary" aria-label="Selected" {...ICON} />
+      <CheckIcon
+        className="h-4 w-4 shrink-0 text-primary"
+        aria-label="Selected"
+        {...ICON}
+      />
     )}
   </>
 );
@@ -33,13 +54,17 @@ function DropdownSubmenu({ item, open, onToggle, selected }) {
         className={`${rowClass(item.tone)} justify-between`}
       >
         {rowInner(item)}
-        <ChevronRightIcon className="h-4 w-4 shrink-0 text-n-500" aria-hidden="true" {...ICON} />
+        <ChevronRightIcon
+          className="h-4 w-4 shrink-0 text-n-500"
+          aria-hidden="true"
+          {...ICON}
+        />
       </button>
 
       {open && (
         <div
           role="menu"
-          className="absolute top-0 left-full ml-2 rounded-card border border-line bg-surface p-1.5 shadow-lg"
+          className="absolute top-0 left-full z-50 ml-2 rounded-card border border-line bg-surface p-1.5 shadow-lg"
           style={{ width: item.submenuWidth ?? 224 }}
         >
           {item.submenu.map((child) => (
@@ -68,29 +93,103 @@ export default function Dropdown({
   ariaLabel,
   items = [],
   align = "start",
+  /** "bottom" opens under the trigger, "top" above it — for triggers that sit
+      at the very bottom of a panel, where opening down would escape the card. */
+  placement = "bottom",
   width = 224,
   large = false,
   primary = false,
   field = false,
+  /** Stretches to its container — used inside panels rather than toolbars. */
+  full = false,
+  disabled = false,
   selected,
   className = "",
   panelClassName = "",
   footer,
+  /** Notified after the state flips, with the root node. */
+  onOpenChange,
 }) {
   const [open, setOpen] = useState(false);
   const [submenu, setSubmenu] = useState(null);
+  const [anchor, setAnchor] = useState(null);
   const rootRef = useRef(null);
+  const panelRef = useRef(null);
+
+  // The menu is portalled to the body and pinned to the viewport, so no
+  // ancestor can clip it or make it look like part of the panel it opened from.
+  // Placing it before paint keeps it from flashing at the wrong spot.
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+
+    const place = () => {
+      const trigger = rootRef.current?.getBoundingClientRect();
+      if (!trigger) return;
+
+      const gap = 8;
+      const margin = 8;
+      const below = window.innerHeight - trigger.bottom - gap - margin;
+      const above = trigger.top - gap - margin;
+
+      // A long list scrolls inside the menu instead of running off the screen:
+      // it never grows past the room on its side, nor past MAX_HEIGHT.
+      const natural = panelRef.current?.offsetHeight ?? 0;
+      const opensUp = placement === "top" || (below < natural && above > below);
+      const room = opensUp ? above : below;
+      const maxHeight = Math.max(MIN_HEIGHT, Math.min(room, MAX_HEIGHT));
+      const height = Math.min(natural, maxHeight);
+
+      const menuWidth = full ? trigger.width : width;
+      const preferred =
+        align === "end" ? trigger.right - menuWidth : trigger.left;
+      const left = Math.min(
+        Math.max(preferred, margin),
+        Math.max(margin, window.innerWidth - menuWidth - margin),
+      );
+
+      setAnchor({
+        left,
+        width: menuWidth,
+        maxHeight,
+        top: opensUp ? trigger.top - gap - height : trigger.bottom + gap,
+      });
+    };
+
+    place();
+
+    // Follow the trigger if the page scrolls or the viewport changes.
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open, align, full, placement, width]);
 
   const close = () => {
     setOpen(false);
+    setAnchor(null);
     setSubmenu(null);
+  };
+
+  const toggle = () => {
+    const next = !open;
+    if (!next) setAnchor(null);
+    setOpen(next);
+    onOpenChange?.(next, rootRef.current);
   };
 
   useEffect(() => {
     if (!open) return undefined;
 
     const onPointerDown = (e) => {
-      if (!rootRef.current?.contains(e.target)) close();
+      // The menu lives in a portal, so it is checked separately from the trigger.
+      if (
+        !rootRef.current?.contains(e.target) &&
+        !panelRef.current?.contains(e.target)
+      )
+        close();
     };
     const onKey = (e) => {
       if (e.key === "Escape") close();
@@ -106,66 +205,111 @@ export default function Dropdown({
   }, [open]);
 
   const triggerClass = [
-    "btn w-full justify-center",
+    "btn w-full",
     large ? "btn--lg" : "",
-    field ? "border-line-input bg-surface px-3 font-normal text-ink hover:bg-n-50" : "",
-    primary ? "border-primary bg-primary font-semibold text-on-solid hover:bg-primary-hover" : "",
+    // A field reads as a select, so its label sits left and the chevron right
+    // with even space between them. Everywhere else it is a button, and the
+    // label stays centred.
+    field
+      ? "justify-between border-line-input bg-surface px-3 font-normal text-ink hover:bg-n-50"
+      : "justify-center",
+    primary
+      ? "border-primary bg-primary font-semibold text-on-solid hover:bg-primary-hover"
+      : "",
     className,
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <div ref={rootRef} className="relative inline-block text-left">
+    <div
+      ref={rootRef}
+      className={
+        full
+          ? "relative block w-full text-left"
+          : "relative inline-block text-left"
+      }
+    >
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        disabled={disabled}
+        onClick={toggle}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={ariaLabel ?? label}
         className={triggerClass}
       >
         {icon && <span className="shrink-0">{icon({ ...ICON })}</span>}
-        {label && <span className="truncate">{label}</span>}
-        <ChevronDownIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+        {label && (
+          // A field lays out like a select: icon left, label left, chevron right.
+          <span
+            className={field ? "min-w-0 flex-1 truncate text-left" : "truncate"}
+          >
+            {label}
+          </span>
+        )}
+        <ChevronDownIcon
+          className="h-4 w-4 shrink-0"
+          aria-hidden="true"
+          {...ICON}
+        />
       </button>
 
-      {open && (
-        <div
-          role="menu"
-          className={`absolute mt-2 rounded-card border border-line bg-surface p-1.5 shadow-lg ${
-            align === "end" ? "right-0" : "left-0"
-          } ${panelClassName}`}
-          style={{ width }}
-        >
-          {items.map((item) =>
-            item.submenu ? (
-              <DropdownSubmenu
-                key={item.id}
-                item={item}
-                selected={selected}
-                open={submenu === item.id}
-                onToggle={() => setSubmenu((cur) => (cur === item.id ? null : item.id))}
-              />
-            ) : (
-              <button
-                key={item.id}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  item.onSelect?.();
-                  close();
-                }}
-                className={rowClass(item.tone)}
-              >
-                {rowInner(item, item.id === selected)}
-              </button>
-            ),
-          )}
+      {open &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="menu"
+            // Marks the menu as portalled, so a host with a click-away handler
+            // (FilterBar) does not treat a click on an option as a click away.
+            data-dropdown-menu=""
+            className={`z-[80] overflow-y-auto overscroll-contain rounded-card border border-line bg-surface p-1.5 shadow-lg ${panelClassName}`}
+            style={{
+              position: "fixed",
+              top: anchor?.top ?? 0,
+              left: anchor?.left ?? 0,
+              // A full-width menu matches its trigger but grows to fit a long
+              // option, so nothing is cut off mid-word.
+              minWidth: anchor?.width ?? width,
+              width: full ? "max-content" : (anchor?.width ?? width),
+              maxWidth: "calc(100vw - 16px)",
+              maxHeight: anchor?.maxHeight,
+              // Measured on first paint; hidden until the anchor is known so it
+              // never flashes in the corner.
+              visibility: anchor ? "visible" : "hidden",
+            }}
+          >
+            {items.map((item) =>
+              item.submenu ? (
+                <DropdownSubmenu
+                  key={item.id}
+                  item={item}
+                  selected={selected}
+                  open={submenu === item.id}
+                  onToggle={() =>
+                    setSubmenu((cur) => (cur === item.id ? null : item.id))
+                  }
+                />
+              ) : (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    item.onSelect?.();
+                    close();
+                  }}
+                  className={rowClass(item.tone)}
+                >
+                  {rowInner(item, item.id === selected)}
+                </button>
+              ),
+            )}
 
-          {footer}
-        </div>
-      )}
+            {footer}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

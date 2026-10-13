@@ -1,0 +1,88 @@
+import { useEffect, useRef } from "react";
+import { XMarkIcon } from "@heroicons/react/24/outline";
+
+const ICON = { strokeWidth: 1.75 };
+
+export default function Drawer({
+  title,
+  description,
+  header,
+  footer,
+  bodyRef,
+  onClose,
+  children,
+}) {
+  const panelRef = useRef(null);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+
+    document.addEventListener("keydown", onKey);
+    panelRef.current
+      ?.querySelector("button, [href], input, select, textarea")
+      ?.focus();
+
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[70] flex justify-end">
+      <div
+        className="absolute inset-0 bg-[rgb(16 24 40/0.44)]"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="relative flex h-full w-full max-w-[560px] flex-col overflow-hidden bg-surface shadow-xl"
+      >
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
+          <div className="min-w-0">
+            <h2 className="truncate text-[17px] leading-6 font-semibold tracking-[-0.012em] text-ink">
+              {title}
+            </h2>
+            {description && (
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+                {description}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="icon-btn -mr-1.5 -mt-1"
+          >
+            <XMarkIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
+          </button>
+        </div>
+
+        {header && (
+          <div className="shrink-0 border-b border-line px-6 py-3">
+            {header}
+          </div>
+        )}
+
+        <div
+          ref={bodyRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5"
+        >
+          {children}
+        </div>
+
+        {footer && (
+          <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-n-25 px-6 py-3">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

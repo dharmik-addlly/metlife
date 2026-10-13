@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -11,13 +10,12 @@ import {
 } from "@heroicons/react/24/outline";
 import { systems } from "../../data/mockData";
 
-// Heroicons ships a 1.5 stroke; the rest of the chrome is drawn at 1.75.
 const ICON = { strokeWidth: 1.75 };
 
 const navItems = [
   { id: "systems", label: "Systems", to: "/systems", icon: Squares2X2Icon },
-  { id: "approvals", label: "Approvals", icon: ClipboardDocumentCheckIcon },
-  { id: "monitoring", label: "Monitoring", icon: PresentationChartLineIcon },
+  { id: "approvals", label: "Approvals", to: "/approvals", icon: ClipboardDocumentCheckIcon },
+  { id: "monitoring", label: "Monitoring", to: "/monitoring", icon: PresentationChartLineIcon },
 ];
 
 const NavIcon = ({ icon: Icon, active, rail }) => (
@@ -79,17 +77,7 @@ function NavItem({ icon, label, to, active, onClick, rail }) {
 }
 
 export default function Sidebar({ open = false, collapsed = false, onClose }) {
-  const [activeTab, setActiveTab] = useState("systems");
-
   const rail = collapsed;
-
-  const pick = (id) => {
-    setActiveTab(id);
-    onClose?.();
-  };
-
-  const { pathname } = useLocation();
-  const onRoutedPage = navItems.some((item) => item.to && pathname.startsWith(item.to));
 
   return (
     <>
@@ -125,8 +113,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
                 icon={item.icon}
                 label={item.label}
                 to={item.to}
-                active={item.to ? undefined : !onRoutedPage && activeTab === item.id}
-                onClick={() => pick(item.id)}
+                onClick={onClose}
                 rail={rail}
               />
             ))}
@@ -159,8 +146,8 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
             <NavItem
               icon={Cog6ToothIcon}
               label="Workspace settings"
-              active={activeTab === "settings"}
-              onClick={() => pick("settings")}
+              to="/settings"
+              onClick={onClose}
               rail={rail}
             />
           </ul>

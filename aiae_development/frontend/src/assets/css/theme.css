@@ -872,7 +872,10 @@
   .avatar--20 {
     width: 20px;
     height: 20px;
-    letter-spacing: -0.02em;
+    /* Two letters in 20px need a smaller face than the 28px avatar, or they
+       run into the ring. */
+    font-size: 0.5938rem;
+    letter-spacing: 0;
   }
 
   .avatar--32 {

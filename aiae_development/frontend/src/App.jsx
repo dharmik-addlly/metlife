@@ -1,6 +1,10 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import Approvals from "./Components/Approvals";
+import Monitoring from "./Components/Monitoring";
+import NewSystem from "./Components/NewSystem/NewSystem";
 import SignIn from "./Components/SignIn";
 import Systems from "./Components/Systems";
+import WorkspaceSettings from "./Components/settings/WorkspaceSettings";
 import DashboardLayout from "./Components/Layout/DashboardLayout";
 
 function App() {
@@ -14,6 +18,38 @@ function App() {
         element={
           <DashboardLayout>
             <Systems />
+          </DashboardLayout>
+        }
+      />
+      <Route
+        path="/systems/new"
+        element={
+          <DashboardLayout>
+            <NewSystem />
+          </DashboardLayout>
+        }
+      />
+      <Route
+        path="/approvals"
+        element={
+          <DashboardLayout>
+            <Approvals />
+          </DashboardLayout>
+        }
+      />
+      <Route
+        path="/monitoring"
+        element={
+          <DashboardLayout>
+            <Monitoring />
+          </DashboardLayout>
+        }
+      />
+      <Route
+        path="/settings"
+        element={
+          <DashboardLayout>
+            <WorkspaceSettings />
           </DashboardLayout>
         }
       />
