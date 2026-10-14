@@ -74,11 +74,37 @@ Run the backend tests with:
 uv run python -m unittest discover -s tests -v
 ```
 
-## Current Scope
+## Prepare the Foundation
 
-Only the operational liveness endpoint is implemented. Authentication, lead
-workflows, database models/migrations, and timer/dormant workers are not
-implemented.
+Apply the schema and seed the fixed regional workspace before starting the API:
+
+```bash
+uv run alembic -c alembic.ini upgrade head
+uv run python -m scripts.seed_foundation
+```
+
+The seed is idempotent. It creates the configured India workspace, one local
+development identity, and its active `workspace_admin` assignment. It stores
+identity references only; it does not create a password, token, or login flow.
+
+Development identity mode is allowed only when `APP_ENVIRONMENT=development`.
+Microsoft Entra validation can replace this dependency later without changing
+the workspace and system authorization services.
+
+## Current API Scope
+
+The `/api/v1` foundation includes:
+
+- current development identity details at `/auth/me`;
+- fixed-workspace details and workspace membership administration;
+- least-privilege system creation, listing, detail, and lifecycle updates;
+- system membership administration; and
+- governed system-version lineage and working-version activation.
+
+The API intentionally has no workspace creation, registration, password,
+login, token, refresh-token, or logout endpoint. Source upload, agent execution,
+lead journeys, timers, and dormant-lead workers remain outside this foundation
+slice.
 
 The optional Azure configuration helper is present but unused by the API. Its
 dependency can be installed with `uv sync --extra azure`; Azure credentials are
