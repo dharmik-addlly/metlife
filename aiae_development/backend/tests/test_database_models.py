@@ -1,32 +1,64 @@
 import unittest
+import warnings
 
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy import CheckConstraint, UniqueConstraint, exc
 from sqlalchemy.dialects.postgresql import ARRAY
 
-from model.database.v1.access_assignment import AccessAssignment
-from model.database.v1.approval import Approval
-from model.database.v1.artifact import Artifact
-from model.database.v1.artifact_object import ArtifactObject
-from model.database.v1.audit_event import AuditEvent
-from model.database.v1.base import Base
-from model.database.v1.conversation import Conversation
-from model.database.v1.evidence_link import EvidenceLink
-from model.database.v1.execution import Execution
-from model.database.v1.integration import Integration
-from model.database.v1.message import Message
-from model.database.v1.monitoring_observation import MonitoringObservation
-from model.database.v1.recommendation import Recommendation
-from model.database.v1.recommendation_evidence import RecommendationEvidence
-from model.database.v1.release import Release
-from model.database.v1.source_category import SourceCategory
-from model.database.v1.system import System
-from model.database.v1.system_version import SystemVersion
-from model.database.v1.test_result import TestResult
-from model.database.v1.test_run import TestRun
-from model.database.v1.tool_invocation import ToolInvocation
-from model.database.v1.user import User
-from model.database.v1.work_item import WorkItem
-from model.database.v1.workspace import Workspace
+from model.database.v1 import (
+    AIAE_TABLE_NAMES,
+    EXTERNAL_STORAGE_BOUNDARIES,
+    LANGGRAPH_TABLE_NAMES,
+    AccessAssignment,
+    Approval,
+    Artifact,
+    ArtifactObject,
+    AuditEvent,
+    Base,
+    Conversation,
+    EvidenceLink,
+    Execution,
+    Integration,
+    Message,
+    MonitoringObservation,
+    Recommendation,
+    RecommendationEvidence,
+    Release,
+    SourceCategory,
+    System,
+    SystemVersion,
+    TestResult,
+    TestRun,
+    ToolInvocation,
+    User,
+    WorkItem,
+    Workspace,
+)
+
+EXPECTED_AIAE_TABLES = {
+    "users",
+    "workspaces",
+    "access_assignments",
+    "systems",
+    "system_versions",
+    "conversations",
+    "messages",
+    "work_items",
+    "approvals",
+    "source_categories",
+    "artifacts",
+    "artifact_objects",
+    "evidence_links",
+    "integrations",
+    "executions",
+    "tool_invocations",
+    "test_runs",
+    "test_results",
+    "releases",
+    "monitoring_observations",
+    "recommendations",
+    "recommendation_evidence",
+    "audit_events",
+}
 
 
 def constraint_columns(table, constraint_name: str) -> tuple[str, ...]:
@@ -577,6 +609,30 @@ class DatabaseModelTests(unittest.TestCase):
                 index.name for index in Base.metadata.tables[table_name].indexes
             }
             self.assertTrue(names.issubset(actual_names))
+
+
+class DatabaseRegistryTests(unittest.TestCase):
+    def test_registry_contains_exactly_the_aiae_owned_tables(self) -> None:
+        self.assertEqual(set(AIAE_TABLE_NAMES), EXPECTED_AIAE_TABLES)
+        self.assertEqual(set(Base.metadata.tables), EXPECTED_AIAE_TABLES)
+
+    def test_external_ownership_names_are_not_application_tables(self) -> None:
+        application_tables = set(Base.metadata.tables)
+
+        self.assertTrue(set(LANGGRAPH_TABLE_NAMES).isdisjoint(application_tables))
+        self.assertTrue(set(EXTERNAL_STORAGE_BOUNDARIES).isdisjoint(application_tables))
+
+    def test_all_application_foreign_key_targets_resolve(self) -> None:
+        for table in Base.metadata.tables.values():
+            for foreign_key in table.foreign_keys:
+                self.assertIsNotNone(foreign_key.column)
+
+    def test_table_dependencies_sort_without_an_unresolved_cycle(self) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", exc.SAWarning)
+            sorted_table_names = {table.name for table in Base.metadata.sorted_tables}
+
+        self.assertEqual(sorted_table_names, EXPECTED_AIAE_TABLES)
 
 
 if __name__ == "__main__":
