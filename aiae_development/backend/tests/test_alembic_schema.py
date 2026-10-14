@@ -1,0 +1,173 @@
+import contextlib
+import importlib.util
+import io
+import os
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+from sqlalchemy import Column, Constraint
+from sqlalchemy.engine import URL, make_url
+
+from model.database.v1 import AIAE_TABLE_NAMES, LANGGRAPH_TABLE_NAMES, Base
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+REVISION = "20261014_01"
+
+
+class AlembicSchemaTests(unittest.TestCase):
+    def run_alembic(self, *arguments: str) -> str:
+        environment = os.environ.copy()
+        environment.setdefault("POSTGRES_PASSWORD", "offline-test-password")
+        result = subprocess.run(
+            [sys.executable, "-m", "alembic", "-c", "alembic.ini", *arguments],
+            cwd=BACKEND_ROOT,
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_sync_url_conversion_preserves_all_connection_values(self) -> None:
+        from config.v1.migration_config import to_sync_database_url
+
+        password = "p@ss:/?#[] with spaces"
+        source = URL.create(
+            "postgresql+asyncpg",
+            username="aiae-user",
+            password=password,
+            host="db.internal",
+            port=5544,
+            database="aiae-test",
+            query={"sslmode": "require"},
+        )
+        captured_output = io.StringIO()
+
+        with contextlib.redirect_stdout(captured_output):
+            converted = to_sync_database_url(source)
+
+        parsed = make_url(converted)
+        self.assertEqual(parsed.drivername, "postgresql+psycopg")
+        self.assertEqual(parsed.username, "aiae-user")
+        self.assertEqual(parsed.password, password)
+        self.assertEqual(parsed.host, "db.internal")
+        self.assertEqual(parsed.port, 5544)
+        self.assertEqual(parsed.database, "aiae-test")
+        self.assertEqual(parsed.query, {"sslmode": "require"})
+        self.assertEqual(captured_output.getvalue(), "")
+
+    def test_offline_upgrade_creates_only_aiae_tables(self) -> None:
+        sql = self.run_alembic("upgrade", "head", "--sql")
+        created_tables = set(re.findall(r"CREATE TABLE ([a-z_]+)", sql))
+        application_tables = created_tables - {"alembic_version"}
+
+        self.assertIn("alembic_version", created_tables)
+        self.assertEqual(application_tables, set(AIAE_TABLE_NAMES))
+        for table_name in LANGGRAPH_TABLE_NAMES:
+            self.assertNotIn(f"CREATE TABLE {table_name}", sql)
+        self.assertNotIn("CREATE TABLE blob_storage", sql)
+
+    def test_offline_upgrade_contains_required_types_and_constraints(self) -> None:
+        sql = self.run_alembic("upgrade", "head", "--sql")
+
+        self.assertIn("CREATE EXTENSION IF NOT EXISTS citext", sql)
+        self.assertRegex(sql, r"\bUUID\b")
+        self.assertRegex(sql, r"\bCITEXT\b")
+        self.assertRegex(sql, r"TEXT\[\]")
+        for constraint_name in (
+            "uq_users_tenant_object",
+            "uq_users_tenant_email",
+            "ck_access_assignments_exactly_one_scope",
+            "uq_systems_workspace_key",
+            "uq_system_versions_system_version",
+            "uq_messages_conversation_sequence",
+            "uq_work_items_version_type_key_revision",
+            "uq_artifact_objects_storage_version",
+            "fk_systems_working_version_id_system_versions",
+            "fk_systems_live_version_id_system_versions",
+        ):
+            self.assertIn(constraint_name, sql)
+
+    def test_offline_downgrade_drops_all_application_tables(self) -> None:
+        sql = self.run_alembic("downgrade", f"{REVISION}:base", "--sql")
+        dropped_tables = re.findall(r"DROP TABLE ([a-z_]+)", sql)
+
+        self.assertEqual(set(dropped_tables), set(AIAE_TABLE_NAMES))
+        self.assertEqual(len(dropped_tables), len(AIAE_TABLE_NAMES))
+        self.assertLess(
+            sql.index("DROP TABLE audit_events"),
+            sql.index("DROP TABLE workspaces"),
+        )
+        self.assertNotIn("DROP EXTENSION", sql)
+
+    def test_initial_migration_matches_model_metadata(self) -> None:
+        migration_path = (
+            BACKEND_ROOT
+            / "alembic"
+            / "versions"
+            / "20261014_01_create_aiae_application_schema.py"
+        )
+        spec = importlib.util.spec_from_file_location(
+            "aiae_initial_migration", migration_path
+        )
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        class OperationRecorder:
+            def __init__(self) -> None:
+                self.tables: dict[str, set[str]] = {}
+                self.constraints: set[str] = set()
+                self.indexes: set[str] = set()
+
+            def execute(self, _statement: str) -> None:
+                return None
+
+            def create_table(self, name: str, *items) -> None:
+                self.tables[name] = {
+                    item.name for item in items if isinstance(item, Column)
+                }
+                self.constraints.update(
+                    item.name
+                    for item in items
+                    if isinstance(item, Constraint) and item.name is not None
+                )
+
+            def create_index(self, name: str, *_args, **_kwargs) -> None:
+                self.indexes.add(name)
+
+            def create_foreign_key(self, name: str, *_args, **_kwargs) -> None:
+                self.constraints.add(name)
+
+        recorder = OperationRecorder()
+        migration.op = recorder
+        migration.upgrade()
+
+        model_tables = {
+            table.name: set(table.columns.keys())
+            for table in Base.metadata.tables.values()
+        }
+        model_constraints = {
+            constraint.name
+            for table in Base.metadata.tables.values()
+            for constraint in table.constraints
+            if constraint.name is not None
+        }
+        model_indexes = {
+            index.name
+            for table in Base.metadata.tables.values()
+            for index in table.indexes
+        }
+
+        self.assertEqual(recorder.tables, model_tables)
+        self.assertEqual(recorder.constraints, model_constraints)
+        self.assertEqual(recorder.indexes, model_indexes)
+
+
+if __name__ == "__main__":
+    unittest.main()

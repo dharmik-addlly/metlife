@@ -126,7 +126,13 @@ class DatabaseModelTests(unittest.TestCase):
         )
 
     def test_workspace_key_is_unique(self) -> None:
-        self.assertTrue(Workspace.__table__.c.workspace_key.unique)
+        self.assertEqual(
+            constraint_columns(
+                Workspace.__table__,
+                "uq_workspaces_workspace_key",
+            ),
+            ("workspace_key",),
+        )
 
     def test_access_assignments_reference_expected_scopes_and_users(self) -> None:
         table = AccessAssignment.__table__
@@ -364,7 +370,10 @@ class DatabaseModelTests(unittest.TestCase):
         table = SourceCategory.__table__
 
         self.assertIsInstance(table.c.allowed_extensions.type, ARRAY)
-        self.assertTrue(table.c.category_key.unique)
+        self.assertEqual(
+            constraint_columns(table, "uq_source_categories_category_key"),
+            ("category_key",),
+        )
 
     def test_artifact_object_versions_are_unique_and_traceable(self) -> None:
         table = ArtifactObject.__table__
@@ -633,6 +642,13 @@ class DatabaseRegistryTests(unittest.TestCase):
             sorted_table_names = {table.name for table in Base.metadata.sorted_tables}
 
         self.assertEqual(sorted_table_names, EXPECTED_AIAE_TABLES)
+
+    def test_constraint_and_index_names_fit_postgresql_limit(self) -> None:
+        for table in Base.metadata.tables.values():
+            named_items = (*table.constraints, *table.indexes)
+            for item in named_items:
+                if item.name is not None:
+                    self.assertLessEqual(len(item.name), 63, item.name)
 
 
 if __name__ == "__main__":

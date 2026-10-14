@@ -1,0 +1,8 @@
+AIAE application database migrations.
+
+Run from the backend directory:
+
+    alembic upgrade head
+
+These revisions manage only AIAE application tables. LangGraph checkpoint
+tables are created and upgraded separately by PostgresSaver.setup().

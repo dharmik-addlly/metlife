@@ -20,7 +20,7 @@ class RecommendationEvidence(Base):
         GUID(),
         ForeignKey(
             "monitoring_observations.id",
-            name="fk_recommendation_evidence_observation_id_monitoring_observations",
+            name="fk_recommendation_evidence_observation_id",
         ),
         primary_key=True,
     )
