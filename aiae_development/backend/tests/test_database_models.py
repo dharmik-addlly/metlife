@@ -7,12 +7,16 @@ from model.database.v1.access_assignment import AccessAssignment
 from model.database.v1.approval import Approval
 from model.database.v1.artifact import Artifact
 from model.database.v1.artifact_object import ArtifactObject
+from model.database.v1.audit_event import AuditEvent
 from model.database.v1.base import Base
 from model.database.v1.conversation import Conversation
 from model.database.v1.evidence_link import EvidenceLink
 from model.database.v1.execution import Execution
 from model.database.v1.integration import Integration
 from model.database.v1.message import Message
+from model.database.v1.monitoring_observation import MonitoringObservation
+from model.database.v1.recommendation import Recommendation
+from model.database.v1.recommendation_evidence import RecommendationEvidence
 from model.database.v1.release import Release
 from model.database.v1.source_category import SourceCategory
 from model.database.v1.system import System
@@ -480,6 +484,92 @@ class DatabaseModelTests(unittest.TestCase):
             },
             "test_runs": {"ix_test_runs_version_status"},
             "releases": {"ix_releases_system_version"},
+        }
+
+        for table_name, names in expected_indexes.items():
+            actual_names = {
+                index.name for index in Base.metadata.tables[table_name].indexes
+            }
+            self.assertTrue(names.issubset(actual_names))
+
+    def test_operations_tables_have_exact_columns(self) -> None:
+        expected_columns = {
+            "monitoring_observations": {
+                "id",
+                "system_id",
+                "integration_id",
+                "release_id",
+                "observation_type",
+                "metric_key",
+                "numeric_value",
+                "text_value",
+                "source_record_ref",
+                "window_start",
+                "window_end",
+                "observed_at",
+                "freshness_status",
+                "evidence_hash",
+            },
+            "recommendations": {
+                "id",
+                "system_id",
+                "release_id",
+                "recommendation_type",
+                "title",
+                "proposed_change",
+                "expected_result",
+                "status",
+                "created_at",
+            },
+            "recommendation_evidence": {
+                "recommendation_id",
+                "observation_id",
+                "evidence_role",
+                "linked_at",
+            },
+            "audit_events": {
+                "id",
+                "workspace_id",
+                "system_id",
+                "user_id",
+                "event_type",
+                "subject_type",
+                "subject_id",
+                "correlation_id",
+                "occurred_at",
+            },
+        }
+        tables = (
+            MonitoringObservation.__table__,
+            Recommendation.__table__,
+            RecommendationEvidence.__table__,
+            AuditEvent.__table__,
+        )
+
+        self.assertEqual({table.name for table in tables}, set(expected_columns))
+        for table in tables:
+            self.assertEqual(set(table.columns.keys()), expected_columns[table.name])
+
+    def test_recommendation_evidence_uses_composite_primary_key(self) -> None:
+        primary_key_columns = tuple(
+            column.name for column in RecommendationEvidence.__table__.primary_key
+        )
+
+        self.assertEqual(
+            primary_key_columns,
+            ("recommendation_id", "observation_id"),
+        )
+
+    def test_operations_lookup_indexes_are_named(self) -> None:
+        expected_indexes = {
+            "monitoring_observations": {
+                "ix_monitoring_observations_system_release_observed",
+                "ix_monitoring_observations_integration_observed",
+            },
+            "audit_events": {
+                "ix_audit_events_workspace_system_occurred",
+                "ix_audit_events_correlation_id",
+            },
         }
 
         for table_name, names in expected_indexes.items():
