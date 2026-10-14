@@ -1,0 +1,56 @@
+from collections.abc import AsyncGenerator
+from uuid import uuid4
+
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from config.v1.database_config import db_config
+from config.v1.foundation_config import FoundationConfig
+
+
+class FoundationDatabaseTestCase:
+    async def open_foundation_database(self) -> None:
+        self.engine = create_async_engine(db_config.get_database_url())
+        self.connection = await self.engine.connect()
+        self.transaction = await self.connection.begin()
+        self.session = AsyncSession(
+            bind=self.connection,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        )
+        self.executed_statements = 0
+        event.listen(
+            self.connection.sync_connection,
+            "before_cursor_execute",
+            self._record_statement,
+        )
+        suffix = uuid4().hex
+        self.foundation_config = FoundationConfig(
+            _env_file=None,
+            AIAE_WORKSPACE_KEY=f"test-{suffix}",
+            DEV_IDENTITY_TENANT_ID=f"tenant-{suffix}",
+            DEV_IDENTITY_OBJECT_ID=f"object-{suffix}",
+            DEV_IDENTITY_EMAIL=f"admin-{suffix}@dev.metlife.com",
+        )
+
+    async def close_foundation_database(self) -> None:
+        event.remove(
+            self.connection.sync_connection,
+            "before_cursor_execute",
+            self._record_statement,
+        )
+        await self.session.close()
+        await self.transaction.rollback()
+        await self.connection.close()
+        await self.engine.dispose()
+
+    async def database_override(self) -> AsyncGenerator[AsyncSession]:
+        yield self.session
+
+    def reset_statement_count(self) -> None:
+        self.executed_statements = 0
+
+    def _record_statement(self, *_args: object) -> None:
+        statement = str(_args[2]).lstrip().upper()
+        if statement.startswith(("SELECT", "WITH")):
+            self.executed_statements += 1
