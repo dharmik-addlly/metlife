@@ -19,6 +19,7 @@ class FoundationDatabaseTestCase:
             join_transaction_mode="create_savepoint",
         )
         self.executed_statements = 0
+        self.executed_sql: list[str] = []
         event.listen(
             self.connection.sync_connection,
             "before_cursor_execute",
@@ -49,8 +50,10 @@ class FoundationDatabaseTestCase:
 
     def reset_statement_count(self) -> None:
         self.executed_statements = 0
+        self.executed_sql = []
 
     def _record_statement(self, *_args: object) -> None:
         statement = str(_args[2]).lstrip().upper()
         if statement.startswith(("SELECT", "WITH")):
             self.executed_statements += 1
+            self.executed_sql.append(statement)
