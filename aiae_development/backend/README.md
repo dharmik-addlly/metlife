@@ -20,6 +20,7 @@ cd aiae_development/backend
 cp .env.sample .env
 # Set POSTGRES_PASSWORD in .env to your local PostgreSQL password.
 uv sync --locked
+uv run python -m scripts.seed_source_categories
 uv run uvicorn fastapi_application:application --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -99,12 +100,40 @@ The `/api/v1` foundation includes:
 - fixed-workspace details and workspace membership administration;
 - least-privilege system creation, listing, detail, and lifecycle updates;
 - system membership administration; and
-- governed system-version lineage and working-version activation.
+- governed system-version lineage and working-version activation;
+- controlled source-category reference data; and
+- governed source upload, listing, detail, and streamed download.
 
 The API intentionally has no workspace creation, registration, password,
-login, token, refresh-token, or logout endpoint. Source upload, agent execution,
-lead journeys, timers, and dormant-lead workers remain outside this foundation
-slice.
+login, token, refresh-token, or logout endpoint. Agent execution, lead journeys,
+timers, and dormant-lead workers remain outside this foundation slice.
+
+## Source Intake
+
+Synchronize the source categories before using source APIs:
+
+```bash
+uv run python -m scripts.seed_source_categories
+```
+
+The command is idempotent. It creates or updates these controlled categories:
+
+- business requirements;
+- questionnaires and response sheets;
+- data samples and data mappings;
+- meeting transcripts;
+- architecture documents; and
+- general supporting documents.
+
+Uploads accept only the extensions configured for the selected category and
+are limited to 25 MiB by default. The local development provider streams bytes
+to `.data/artifacts`, calculates a SHA-256 checksum, and keeps file bytes out of
+PostgreSQL. `.data/artifacts` is development storage only; it is not a production
+blob-storage design.
+
+Uploaded files are recorded truthfully with scan status `not_scanned` and
+extraction status `pending`. Malware scanning and document extraction are not
+marked successful because those services are not provisioned yet.
 
 The optional Azure configuration helper is present but unused by the API. Its
 dependency can be installed with `uv sync --extra azure`; Azure credentials are

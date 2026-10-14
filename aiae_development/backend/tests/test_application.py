@@ -76,6 +76,28 @@ class ApplicationImportTests(unittest.TestCase):
         self.assertIsInstance(fastapi_blueprint.connect_router, APIRouter)
         self.assertIs(fastapi_blueprint.connect_router, core.connect_router)
 
+    def test_source_upload_route_is_registered_once(self) -> None:
+        from core.v1.api.source.artifact_api import router as artifact_router
+        from core.v1.api.source.source_category_api import (
+            router as source_category_router,
+        )
+
+        artifact_upload_routes = [
+            route
+            for route in artifact_router.routes
+            if getattr(route, "path", None)
+            == "/{system_id}/artifacts"
+            and "POST" in (getattr(route, "methods", None) or set())
+        ]
+        category_upload_routes = [
+            route
+            for route in source_category_router.routes
+            if "POST" in (getattr(route, "methods", None) or set())
+        ]
+
+        self.assertEqual(len(artifact_upload_routes), 1)
+        self.assertEqual(category_upload_routes, [])
+
     def test_application_exports_only_application_instance(self) -> None:
         from fastapi_application import application
 

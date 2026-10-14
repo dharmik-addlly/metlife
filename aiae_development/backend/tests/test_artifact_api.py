@@ -703,6 +703,8 @@ class ArtifactReadRouteTests(
         self.assertEqual(body["success"], True)
         self.assertEqual(body["data"]["total"], 1)
         self.assertEqual(body["data"]["items"][0]["id"], str(self.uploaded.id))
+        self.assertNotIn("object_key", response.text)
+        self.assertNotIn(self.temporary_directory.name, response.text)
 
     async def test_detail_route_returns_standard_contract(self) -> None:
         async with AsyncClient(
