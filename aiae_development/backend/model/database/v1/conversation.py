@@ -1,0 +1,45 @@
+"""Lifecycle conversations attached to exact system versions."""
+
+import uuid
+
+from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text
+
+from model.database.v1.base import GUID, Base
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    system_id = Column(
+        GUID(),
+        ForeignKey("systems.id", name="fk_conversations_system_id_systems"),
+        nullable=False,
+    )
+    system_version_id = Column(
+        GUID(),
+        ForeignKey(
+            "system_versions.id",
+            name="fk_conversations_system_version_id_system_versions",
+        ),
+        nullable=False,
+    )
+    created_by_id = Column(
+        GUID(),
+        ForeignKey("users.id", name="fk_conversations_created_by_id_users"),
+        nullable=False,
+    )
+    stage_key = Column(String(40), nullable=False)
+    view_key = Column(String(40), nullable=True)
+    status = Column(String(20), nullable=False)
+    resolution_summary = Column(Text, nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_conversations_version_stage_status",
+            "system_version_id",
+            "stage_key",
+            "status",
+        ),
+    )

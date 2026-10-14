@@ -3,7 +3,13 @@ import unittest
 from sqlalchemy import CheckConstraint, UniqueConstraint
 
 from model.database.v1.access_assignment import AccessAssignment
+from model.database.v1.approval import Approval
+from model.database.v1.conversation import Conversation
+from model.database.v1.message import Message
+from model.database.v1.system import System
+from model.database.v1.system_version import SystemVersion
 from model.database.v1.user import User
+from model.database.v1.work_item import WorkItem
 from model.database.v1.workspace import Workspace
 
 
@@ -106,6 +112,135 @@ class DatabaseModelTests(unittest.TestCase):
             str(constraint.sqltext),
             "(workspace_id IS NOT NULL) <> (system_id IS NOT NULL)",
         )
+
+    def test_lifecycle_tables_have_exact_columns(self) -> None:
+        expected_columns = {
+            "systems": {
+                "id",
+                "workspace_id",
+                "created_by_id",
+                "system_key",
+                "market_code",
+                "status",
+                "current_stage",
+                "lifecycle_template_key",
+                "working_version_id",
+                "live_version_id",
+            },
+            "system_versions": {
+                "id",
+                "system_id",
+                "version_no",
+                "based_on_id",
+                "status",
+                "created_by_id",
+                "created_at",
+            },
+            "conversations": {
+                "id",
+                "system_id",
+                "system_version_id",
+                "created_by_id",
+                "stage_key",
+                "view_key",
+                "status",
+                "resolution_summary",
+                "resolved_at",
+            },
+            "messages": {
+                "id",
+                "conversation_id",
+                "sender_id",
+                "sender_type",
+                "sequence_no",
+                "body",
+                "message_kind",
+                "created_at",
+            },
+            "work_items": {
+                "id",
+                "system_version_id",
+                "parent_id",
+                "item_revision",
+                "item_type",
+                "item_key",
+                "title",
+                "description",
+                "acceptance_criteria",
+                "status",
+            },
+            "approvals": {
+                "id",
+                "approval_group_id",
+                "system_id",
+                "system_version_id",
+                "gate_key",
+                "subject_type",
+                "subject_id",
+                "required_role_key",
+                "approver_id",
+                "evidence_artifact_id",
+                "requested_by_id",
+                "status",
+                "comment",
+                "requested_at",
+                "decided_at",
+            },
+        }
+        tables = (
+            System.__table__,
+            SystemVersion.__table__,
+            Conversation.__table__,
+            Message.__table__,
+            WorkItem.__table__,
+            Approval.__table__,
+        )
+
+        self.assertEqual({table.name for table in tables}, set(expected_columns))
+        for table in tables:
+            self.assertEqual(set(table.columns.keys()), expected_columns[table.name])
+
+    def test_lifecycle_business_keys_are_unique(self) -> None:
+        expected_constraints = {
+            (System.__table__, "uq_systems_workspace_key"): (
+                "workspace_id",
+                "system_key",
+            ),
+            (SystemVersion.__table__, "uq_system_versions_system_version"): (
+                "system_id",
+                "version_no",
+            ),
+            (Message.__table__, "uq_messages_conversation_sequence"): (
+                "conversation_id",
+                "sequence_no",
+            ),
+            (WorkItem.__table__, "uq_work_items_version_type_key_revision"): (
+                "system_version_id",
+                "item_type",
+                "item_key",
+                "item_revision",
+            ),
+        }
+
+        for (table, name), expected in expected_constraints.items():
+            self.assertEqual(constraint_columns(table, name), expected)
+
+    def test_lifecycle_lineage_uses_expected_self_references(self) -> None:
+        version_parent = next(iter(SystemVersion.__table__.c.based_on_id.foreign_keys))
+        work_item_parent = next(iter(WorkItem.__table__.c.parent_id.foreign_keys))
+
+        self.assertEqual(version_parent.target_fullname, "system_versions.id")
+        self.assertEqual(work_item_parent.target_fullname, "work_items.id")
+        self.assertTrue(version_parent.constraint.name)
+        self.assertTrue(work_item_parent.constraint.name)
+
+    def test_system_version_pointers_are_deferred_and_named(self) -> None:
+        for column_name in ("working_version_id", "live_version_id"):
+            foreign_key = next(iter(System.__table__.c[column_name].foreign_keys))
+
+            self.assertEqual(foreign_key.target_fullname, "system_versions.id")
+            self.assertTrue(foreign_key.use_alter)
+            self.assertTrue(foreign_key.name)
 
 
 if __name__ == "__main__":
