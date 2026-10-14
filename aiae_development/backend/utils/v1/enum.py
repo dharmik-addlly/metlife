@@ -62,3 +62,28 @@ class SystemVersionStatus(StrEnum):
     APPROVED = "approved"
     RELEASED = "released"
     SUPERSEDED = "superseded"
+
+
+class ArtifactClassification(StrEnum):
+    INTERNAL = "internal"
+    CONFIDENTIAL = "confidential"
+    RESTRICTED = "restricted"
+
+
+class ArtifactScanStatus(StrEnum):
+    NOT_SCANNED = "not_scanned"
+    CLEAN = "clean"
+    REJECTED = "rejected"
+
+
+class ArtifactExtractionStatus(StrEnum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    COMPLETE = "complete"
+    FAILED = "failed"
+
+
+class ArtifactStorageStatus(StrEnum):
+    AVAILABLE = "available"
+    QUARANTINED = "quarantined"
+    DELETED = "deleted"
