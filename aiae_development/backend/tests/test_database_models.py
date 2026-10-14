@@ -1,11 +1,17 @@
 import unittest
 
 from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy.dialects.postgresql import ARRAY
 
 from model.database.v1.access_assignment import AccessAssignment
 from model.database.v1.approval import Approval
+from model.database.v1.artifact import Artifact
+from model.database.v1.artifact_object import ArtifactObject
+from model.database.v1.base import Base
 from model.database.v1.conversation import Conversation
+from model.database.v1.evidence_link import EvidenceLink
 from model.database.v1.message import Message
+from model.database.v1.source_category import SourceCategory
 from model.database.v1.system import System
 from model.database.v1.system_version import SystemVersion
 from model.database.v1.user import User
@@ -241,6 +247,96 @@ class DatabaseModelTests(unittest.TestCase):
             self.assertEqual(foreign_key.target_fullname, "system_versions.id")
             self.assertTrue(foreign_key.use_alter)
             self.assertTrue(foreign_key.name)
+
+    def test_artifact_domain_tables_have_exact_columns(self) -> None:
+        expected_columns = {
+            "source_categories": {
+                "id",
+                "category_key",
+                "label",
+                "description",
+                "allowed_extensions",
+                "extraction_strategy",
+                "requires_human_review",
+                "active",
+                "created_at",
+            },
+            "artifacts": {
+                "id",
+                "system_id",
+                "introduced_in_version_id",
+                "work_item_id",
+                "origin_message_id",
+                "source_category_id",
+                "created_by_id",
+                "kind",
+                "ingestion_method",
+                "original_filename",
+                "media_type",
+                "file_extension",
+                "scan_status",
+                "extraction_status",
+                "artifact_revision",
+                "classification",
+                "uploaded_at",
+            },
+            "artifact_objects": {
+                "id",
+                "artifact_id",
+                "container_name",
+                "object_key",
+                "blob_version_id",
+                "checksum_sha256",
+                "content_type",
+                "size_bytes",
+                "storage_status",
+                "promoted_from_id",
+                "retention_until",
+                "created_at",
+            },
+            "evidence_links": {
+                "id",
+                "system_id",
+                "work_item_id",
+                "artifact_id",
+                "artifact_object_id",
+                "locator_type",
+                "locator_value",
+                "evidence_role",
+                "excerpt_hash",
+                "created_at",
+            },
+        }
+        tables = (
+            SourceCategory.__table__,
+            Artifact.__table__,
+            ArtifactObject.__table__,
+            EvidenceLink.__table__,
+        )
+
+        self.assertEqual({table.name for table in tables}, set(expected_columns))
+        for table in tables:
+            self.assertEqual(set(table.columns.keys()), expected_columns[table.name])
+
+    def test_source_category_uses_array_and_unique_key(self) -> None:
+        table = SourceCategory.__table__
+
+        self.assertIsInstance(table.c.allowed_extensions.type, ARRAY)
+        self.assertTrue(table.c.category_key.unique)
+
+    def test_artifact_object_versions_are_unique_and_traceable(self) -> None:
+        table = ArtifactObject.__table__
+
+        self.assertEqual(
+            constraint_columns(table, "uq_artifact_objects_storage_version"),
+            ("container_name", "object_key", "blob_version_id"),
+        )
+        promoted_from = next(iter(table.c.promoted_from_id.foreign_keys))
+        self.assertEqual(promoted_from.target_fullname, "artifact_objects.id")
+        self.assertTrue(promoted_from.constraint.name)
+
+    def test_external_blob_storage_is_not_a_database_table(self) -> None:
+        self.assertNotIn("blob_storage", Base.metadata.tables)
 
 
 if __name__ == "__main__":
