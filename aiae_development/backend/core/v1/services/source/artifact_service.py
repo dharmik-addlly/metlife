@@ -1,0 +1,248 @@
+"""Governed source-artifact write operations."""
+
+import re
+from pathlib import PurePath
+from uuid import UUID, uuid4
+
+from fastapi import UploadFile
+from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.source import (
+    ArtifactObjectResponse,
+    ArtifactResponse,
+    SourceCategoryResponse,
+)
+from model.database.v1 import (
+    AccessAssignment,
+    Artifact,
+    ArtifactObject,
+    AuditEvent,
+    SourceCategory,
+    System,
+    SystemVersion,
+)
+from utils.v1.constant import EVENT_ARTIFACT_UPLOADED
+from utils.v1.enum import (
+    ArtifactClassification,
+    ArtifactExtractionStatus,
+    ArtifactScanStatus,
+    ArtifactStorageStatus,
+    AssignmentStatus,
+    RoleKey,
+)
+from utils.v1.errors import AuthorizationError, BadRequestError, NotFoundError
+
+_UPLOAD_ROLES = {
+    RoleKey.BUSINESS_OWNER,
+    RoleKey.DATA_OWNER,
+    RoleKey.TECHNICAL_OWNER,
+}
+
+
+class ArtifactService:
+    @staticmethod
+    async def upload(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        file: UploadFile,
+        source_category_key: str,
+        system_version_id: UUID | None,
+        classification: ArtifactClassification,
+        correlation_id: UUID,
+        storage: ArtifactStorage,
+    ) -> ArtifactResponse:
+        stored_object = None
+        try:
+            system, roles = await ArtifactService._upload_scope(
+                session,
+                principal,
+                system_id,
+            )
+            if not principal.is_workspace_admin and not roles.intersection(
+                _UPLOAD_ROLES
+            ):
+                raise AuthorizationError(
+                    "Business, data, or technical owner access is required."
+                )
+
+            category, version = await ArtifactService._category_and_version(
+                session,
+                system,
+                source_category_key,
+                system_version_id,
+            )
+            original_filename, safe_filename, extension = (
+                ArtifactService._validate_filename(file, category)
+            )
+            artifact_id = uuid4()
+            object_id = uuid4()
+            object_key = (
+                f"{system.id}/{artifact_id}/{object_id}/{safe_filename}"
+            )
+            content_type = file.content_type or "application/octet-stream"
+            stored_object = await storage.save(
+                object_key=object_key,
+                content=file,
+                content_type=content_type,
+            )
+
+            artifact = Artifact(
+                id=artifact_id,
+                system_id=system.id,
+                introduced_in_version_id=version.id,
+                work_item_id=None,
+                origin_message_id=None,
+                source_category_id=category.id,
+                created_by_id=principal.user_id,
+                kind="source_document",
+                ingestion_method="upload",
+                original_filename=original_filename,
+                media_type=content_type,
+                file_extension=extension,
+                scan_status=ArtifactScanStatus.NOT_SCANNED,
+                extraction_status=ArtifactExtractionStatus.PENDING,
+                artifact_revision=1,
+                classification=classification,
+            )
+            artifact_object = ArtifactObject(
+                id=object_id,
+                artifact_id=artifact_id,
+                container_name="local-artifacts",
+                object_key=stored_object.object_key,
+                blob_version_id=stored_object.blob_version_id,
+                checksum_sha256=stored_object.checksum_sha256,
+                content_type=stored_object.content_type,
+                size_bytes=stored_object.size_bytes,
+                storage_status=ArtifactStorageStatus.AVAILABLE,
+            )
+            audit = AuditEvent(
+                workspace_id=principal.workspace_id,
+                system_id=system.id,
+                user_id=principal.user_id,
+                event_type=EVENT_ARTIFACT_UPLOADED,
+                subject_type="artifact",
+                subject_id=artifact_id,
+                correlation_id=correlation_id,
+            )
+            session.add_all([artifact, artifact_object, audit])
+            await session.flush()
+            response = ArtifactService._response(
+                artifact,
+                category,
+                artifact_object,
+            )
+            await session.commit()
+            return response
+        except BaseException:
+            await session.rollback()
+            if stored_object is not None:
+                await storage.delete(stored_object.object_key)
+            raise
+        finally:
+            await file.close()
+
+    @staticmethod
+    async def _upload_scope(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+    ) -> tuple[System, set[RoleKey]]:
+        statement = (
+            select(System, AccessAssignment.role_key)
+            .outerjoin(
+                AccessAssignment,
+                and_(
+                    AccessAssignment.system_id == System.id,
+                    AccessAssignment.user_id == principal.user_id,
+                    AccessAssignment.status == AssignmentStatus.ACTIVE,
+                ),
+            )
+            .where(
+                System.id == system_id,
+                System.workspace_id == principal.workspace_id,
+            )
+        )
+        rows = (await session.execute(statement)).all()
+        roles = {RoleKey(role) for _, role in rows if role is not None}
+        if not rows or (not principal.is_workspace_admin and not roles):
+            raise NotFoundError("System not found.")
+        return rows[0][0], roles
+
+    @staticmethod
+    async def _category_and_version(
+        session: AsyncSession,
+        system: System,
+        source_category_key: str,
+        system_version_id: UUID | None,
+    ) -> tuple[SourceCategory, SystemVersion]:
+        target_version_id = system_version_id or system.working_version_id
+        statement = (
+            select(SourceCategory, SystemVersion)
+            .outerjoin(
+                SystemVersion,
+                and_(
+                    SystemVersion.id == target_version_id,
+                    SystemVersion.system_id == system.id,
+                ),
+            )
+            .where(
+                SourceCategory.category_key == source_category_key,
+                SourceCategory.active.is_(True),
+            )
+        )
+        row = (await session.execute(statement)).one_or_none()
+        if row is None:
+            raise BadRequestError("Select an active source category.")
+        category, version = row
+        if version is None:
+            raise BadRequestError("Select a version that belongs to this system.")
+        return category, version
+
+    @staticmethod
+    def _validate_filename(
+        file: UploadFile,
+        category: SourceCategory,
+    ) -> tuple[str, str, str]:
+        if not file.filename:
+            raise BadRequestError("The uploaded file must have a filename.")
+        original_filename = file.filename
+        basename = PurePath(original_filename.replace("\\", "/")).name
+        extension = PurePath(basename).suffix.lower()
+        if not extension or extension not in category.allowed_extensions:
+            allowed = ", ".join(category.allowed_extensions)
+            raise BadRequestError(
+                f"The file extension is not allowed for this category: {allowed}."
+            )
+        safe_filename = re.sub(r"[^A-Za-z0-9._-]", "_", basename).lstrip(".")
+        if not safe_filename:
+            safe_filename = f"source{extension}"
+        return original_filename, safe_filename, extension
+
+    @staticmethod
+    def _response(
+        artifact: Artifact,
+        category: SourceCategory,
+        artifact_object: ArtifactObject,
+    ) -> ArtifactResponse:
+        return ArtifactResponse(
+            id=artifact.id,
+            system_id=artifact.system_id,
+            introduced_in_version_id=artifact.introduced_in_version_id,
+            source_category=SourceCategoryResponse.model_validate(category),
+            created_by_id=artifact.created_by_id,
+            kind=artifact.kind,
+            ingestion_method=artifact.ingestion_method,
+            original_filename=artifact.original_filename,
+            media_type=artifact.media_type,
+            file_extension=artifact.file_extension,
+            scan_status=artifact.scan_status,
+            extraction_status=artifact.extraction_status,
+            artifact_revision=artifact.artifact_revision,
+            classification=artifact.classification,
+            uploaded_at=artifact.uploaded_at,
+            current_object=ArtifactObjectResponse.model_validate(artifact_object),
+        )

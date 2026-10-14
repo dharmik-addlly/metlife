@@ -2,6 +2,7 @@
 
 from core import connect_router
 from core.v1.api.auth.auth_api import router as authentication
+from core.v1.api.source.artifact_api import router as artifacts
 from core.v1.api.source.source_category_api import router as source_categories
 from core.v1.api.system.system_api import router as systems
 from core.v1.api.system.system_member_api import router as system_members
@@ -36,6 +37,11 @@ connect_router.include_router(
 connect_router.include_router(
     source_categories,
     prefix="/source-categories",
+    tags=["Sources"],
+)
+connect_router.include_router(
+    artifacts,
+    prefix="/systems",
     tags=["Sources"],
 )
 

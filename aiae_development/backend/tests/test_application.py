@@ -227,6 +227,7 @@ class FoundationApplicationIntegrationTests(
             ("/api/v1/workspace/members/{assignment_id}/revoke", "POST"),
             ("/api/v1/systems", "GET"),
             ("/api/v1/systems", "POST"),
+            ("/api/v1/systems/{system_id}/artifacts", "POST"),
             ("/api/v1/systems/{system_id}", "GET"),
             ("/api/v1/systems/{system_id}", "PATCH"),
             ("/api/v1/systems/{system_id}/members", "GET"),
