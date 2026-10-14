@@ -167,6 +167,35 @@ class DatabaseModelTests(unittest.TestCase):
             "(workspace_id IS NOT NULL) <> (system_id IS NOT NULL)",
         )
 
+    def test_access_assignment_roles_are_unique_within_each_scope(self) -> None:
+        indexes = {
+            index.name: index for index in AccessAssignment.__table__.indexes
+        }
+
+        workspace_index = indexes[
+            "uq_access_assignments_user_workspace_role"
+        ]
+        system_index = indexes["uq_access_assignments_user_system_role"]
+
+        self.assertTrue(workspace_index.unique)
+        self.assertEqual(
+            tuple(column.name for column in workspace_index.columns),
+            ("user_id", "workspace_id", "role_key"),
+        )
+        self.assertEqual(
+            str(workspace_index.dialect_options["postgresql"]["where"]),
+            "workspace_id IS NOT NULL",
+        )
+        self.assertTrue(system_index.unique)
+        self.assertEqual(
+            tuple(column.name for column in system_index.columns),
+            ("user_id", "system_id", "role_key"),
+        )
+        self.assertEqual(
+            str(system_index.dialect_options["postgresql"]["where"]),
+            "system_id IS NOT NULL",
+        )
+
     def test_lifecycle_tables_have_exact_columns(self) -> None:
         expected_columns = {
             "systems": {

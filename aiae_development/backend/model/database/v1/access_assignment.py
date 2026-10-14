@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    text,
 )
 
 from model.database.v1.base import GUID, Base, _utcnow
@@ -68,5 +69,21 @@ class AccessAssignment(Base):
             "system_id",
             "role_key",
             "status",
+        ),
+        Index(
+            "uq_access_assignments_user_workspace_role",
+            "user_id",
+            "workspace_id",
+            "role_key",
+            unique=True,
+            postgresql_where=text("workspace_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_access_assignments_user_system_role",
+            "user_id",
+            "system_id",
+            "role_key",
+            unique=True,
+            postgresql_where=text("system_id IS NOT NULL"),
         ),
     )

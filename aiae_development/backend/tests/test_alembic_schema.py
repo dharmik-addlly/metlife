@@ -14,7 +14,8 @@ from sqlalchemy.engine import URL, make_url
 from model.database.v1 import AIAE_TABLE_NAMES, LANGGRAPH_TABLE_NAMES, Base
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-REVISION = "20261014_01"
+INITIAL_REVISION = "20261014_01"
+HEAD_REVISION = "20261014_02"
 
 
 class AlembicSchemaTests(unittest.TestCase):
@@ -93,7 +94,7 @@ class AlembicSchemaTests(unittest.TestCase):
             self.assertIn(constraint_name, sql)
 
     def test_offline_downgrade_drops_all_application_tables(self) -> None:
-        sql = self.run_alembic("downgrade", f"{REVISION}:base", "--sql")
+        sql = self.run_alembic("downgrade", f"{HEAD_REVISION}:base", "--sql")
         dropped_tables = re.findall(r"DROP TABLE ([a-z_]+)", sql)
 
         self.assertEqual(set(dropped_tables), set(AIAE_TABLE_NAMES))
@@ -166,7 +167,81 @@ class AlembicSchemaTests(unittest.TestCase):
 
         self.assertEqual(recorder.tables, model_tables)
         self.assertEqual(recorder.constraints, model_constraints)
-        self.assertEqual(recorder.indexes, model_indexes)
+        follow_up_indexes = {
+            "uq_access_assignments_user_workspace_role",
+            "uq_access_assignments_user_system_role",
+        }
+        self.assertEqual(recorder.indexes, model_indexes - follow_up_indexes)
+
+    def test_access_assignment_migration_has_exact_partial_indexes(self) -> None:
+        migration_path = (
+            BACKEND_ROOT
+            / "alembic"
+            / "versions"
+            / "20261014_02_unique_access_assignments.py"
+        )
+        spec = importlib.util.spec_from_file_location(
+            "aiae_access_assignment_migration", migration_path
+        )
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        class OperationRecorder:
+            def __init__(self) -> None:
+                self.created: list[tuple[str, tuple[str, ...], str]] = []
+                self.dropped: list[str] = []
+
+            def create_index(
+                self,
+                name: str,
+                _table: str,
+                columns: list[str],
+                *,
+                unique: bool,
+                postgresql_where,
+            ) -> None:
+                self.assert_unique(unique)
+                self.created.append(
+                    (name, tuple(columns), str(postgresql_where))
+                )
+
+            def drop_index(self, name: str, **_kwargs) -> None:
+                self.dropped.append(name)
+
+            @staticmethod
+            def assert_unique(unique: bool) -> None:
+                if not unique:
+                    raise AssertionError("Expected a unique index")
+
+        recorder = OperationRecorder()
+        migration.op = recorder
+        migration.upgrade()
+        migration.downgrade()
+
+        self.assertEqual(
+            recorder.created,
+            [
+                (
+                    "uq_access_assignments_user_workspace_role",
+                    ("user_id", "workspace_id", "role_key"),
+                    "workspace_id IS NOT NULL",
+                ),
+                (
+                    "uq_access_assignments_user_system_role",
+                    ("user_id", "system_id", "role_key"),
+                    "system_id IS NOT NULL",
+                ),
+            ],
+        )
+        self.assertEqual(
+            recorder.dropped,
+            [
+                "uq_access_assignments_user_system_role",
+                "uq_access_assignments_user_workspace_role",
+            ],
+        )
 
 
 if __name__ == "__main__":
