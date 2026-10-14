@@ -14,7 +14,7 @@ from starlette.middleware.cors import CORSMiddleware
 from config.v1.api_config import api_config
 from config.v1.database import database
 from core import connect_router as connect_router_v1
-from utils.v1.errors import InternalServerException
+from utils.v1.errors import DomainError, InternalServerException
 
 _LOG_CONF = Path(__file__).parent / "config" / "v1" / "logging.conf"
 logging.config.fileConfig(_LOG_CONF, disable_existing_loggers=False)
@@ -85,6 +85,19 @@ async def internal_server_exception_handler(
 ):
     message = exception.message or "Internal Server Error"
     return JSONResponse(status_code=500, content={"message": message})
+
+
+@application.exception_handler(DomainError)
+async def domain_error_handler(_request: Request, exception: DomainError):
+    return JSONResponse(
+        status_code=exception.status_code,
+        content={
+            "success": False,
+            "message": exception.message,
+            "data": None,
+            "status_code": exception.status_code,
+        },
+    )
 
 
 @application.middleware("http")
