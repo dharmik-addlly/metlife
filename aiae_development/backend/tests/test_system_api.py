@@ -1,0 +1,401 @@
+import unittest
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
+from sqlalchemy import func, select
+
+from config.v1.database import get_db
+from core.v1.services.foundation_seed_service import FoundationSeedService
+from model.api.v1.system import (
+    SystemCreateRequest,
+    SystemOwnerInput,
+    SystemUpdateRequest,
+)
+from model.api.v1.workspace import WorkspaceMemberCreateRequest
+from model.database.v1 import (
+    AccessAssignment,
+    AuditEvent,
+    System,
+    SystemVersion,
+)
+from tests.foundation_fakes import FoundationDatabaseTestCase
+from utils.v1.enum import LifecycleStage, RoleKey, SystemStatus
+from utils.v1.errors import AuthorizationError, BadRequestError, NotFoundError
+
+
+class ForcedCreationFailure(RuntimeError):
+    pass
+
+
+class SystemServiceTests(
+    FoundationDatabaseTestCase,
+    unittest.IsolatedAsyncioTestCase,
+):
+    async def asyncSetUp(self) -> None:
+        await self.open_foundation_database()
+        self.seed = await FoundationSeedService.seed(
+            self.session,
+            self.foundation_config,
+        )
+        from core.v1.services.auth import AuthService
+
+        self.principal = await AuthService(
+            self.foundation_config
+        ).resolve_current_principal(self.session)
+
+    async def asyncTearDown(self) -> None:
+        await self.close_foundation_database()
+
+    async def test_create_writes_complete_governed_system(self) -> None:
+        from core.v1.services.system import SystemService
+
+        owner = await self._add_workspace_member(RoleKey.BUSINESS_OWNER)
+        request = self._create_request(
+            owners=[
+                SystemOwnerInput(
+                    user_id=owner.user_id,
+                    role_key=RoleKey.BUSINESS_OWNER,
+                    is_primary=True,
+                )
+            ]
+        )
+
+        created = await SystemService.create(
+            self.session,
+            self.principal,
+            request,
+            uuid4(),
+        )
+
+        system = await self.session.get(System, created.id)
+        version = await self.session.get(SystemVersion, system.working_version_id)
+        assignments = list(
+            (
+                await self.session.scalars(
+                    select(AccessAssignment).where(
+                        AccessAssignment.system_id == system.id
+                    )
+                )
+            ).all()
+        )
+        events = list(
+            (
+                await self.session.scalars(
+                    select(AuditEvent.event_type).where(
+                        AuditEvent.system_id == system.id
+                    )
+                )
+            ).all()
+        )
+
+        self.assertEqual(version.version_no, 1)
+        self.assertEqual(version.status, "draft")
+        self.assertEqual(len(assignments), 2)
+        self.assertIn(RoleKey.TECHNICAL_OWNER, {item.role_key for item in assignments})
+        self.assertIn(RoleKey.BUSINESS_OWNER, {item.role_key for item in assignments})
+        self.assertIn("system.created", events)
+        self.assertIn("system.version_created", events)
+
+    async def test_only_workspace_admin_can_create(self) -> None:
+        from core.v1.services.system import SystemService
+
+        non_admin = self.principal.model_copy(
+            update={
+                "workspace_role": RoleKey.REVIEWER,
+                "is_workspace_admin": False,
+            }
+        )
+        with self.assertRaises(AuthorizationError):
+            await SystemService.create(
+                self.session,
+                non_admin,
+                self._create_request(),
+                uuid4(),
+            )
+
+    async def test_duplicate_owner_role_is_rejected_by_contract(self) -> None:
+        owner = await self._add_workspace_member(RoleKey.BUSINESS_OWNER)
+        duplicate = SystemOwnerInput(
+            user_id=owner.user_id,
+            role_key=RoleKey.BUSINESS_OWNER,
+        )
+
+        with self.assertRaises(ValidationError):
+            self._create_request(owners=[duplicate, duplicate])
+
+    async def test_owner_must_be_active_workspace_member(self) -> None:
+        from core.v1.services.system import SystemService
+
+        request = self._create_request(
+            owners=[
+                SystemOwnerInput(
+                    user_id=uuid4(),
+                    role_key=RoleKey.BUSINESS_OWNER,
+                )
+            ]
+        )
+
+        with self.assertRaises(BadRequestError):
+            await SystemService.create(
+                self.session,
+                self.principal,
+                request,
+                uuid4(),
+            )
+
+    async def test_failure_after_system_flush_rolls_back_everything(self) -> None:
+        from core.v1.services.system import SystemService
+
+        before = await self._related_counts()
+        with (
+            patch.object(
+                SystemService,
+                "_create_initial_version",
+                new=AsyncMock(
+                    side_effect=ForcedCreationFailure("version failed")
+                ),
+            ),
+            self.assertRaises(ForcedCreationFailure),
+        ):
+            await SystemService.create(
+                self.session,
+                self.principal,
+                self._create_request(),
+                uuid4(),
+            )
+
+        self.assertEqual(await self._related_counts(), before)
+
+    async def test_admin_list_uses_two_queries_for_any_result_size(self) -> None:
+        from core.v1.services.system import SystemService
+
+        for index in range(4):
+            await SystemService.create(
+                self.session,
+                self.principal,
+                self._create_request(key=f"system-{index}-{uuid4().hex[:8]}"),
+                uuid4(),
+            )
+
+        self.reset_statement_count()
+        page = await SystemService.list_visible(
+            self.session,
+            self.principal,
+            limit=3,
+            offset=0,
+        )
+
+        self.assertEqual(self.executed_statements, 2)
+        self.assertEqual(len(page.items), 3)
+        self.assertEqual(page.total, 4)
+
+    async def test_non_admin_lists_only_actively_assigned_systems(self) -> None:
+        from core.v1.services.system import SystemService
+
+        member = await self._add_workspace_member(RoleKey.REVIEWER)
+        first = await SystemService.create(
+            self.session,
+            self.principal,
+            self._create_request(key=f"visible-{uuid4().hex[:8]}"),
+            uuid4(),
+        )
+        await SystemService.create(
+            self.session,
+            self.principal,
+            self._create_request(key=f"hidden-{uuid4().hex[:8]}"),
+            uuid4(),
+        )
+        self.session.add(
+            AccessAssignment(
+                user_id=member.user_id,
+                workspace_id=None,
+                system_id=first.id,
+                role_key=RoleKey.REVIEWER,
+                is_primary=False,
+                status="active",
+                assigned_by_id=self.principal.user_id,
+            )
+        )
+        await self.session.flush()
+        member_principal = self.principal.model_copy(
+            update={
+                "user_id": member.user_id,
+                "email": member.email,
+                "workspace_role": RoleKey.REVIEWER,
+                "is_workspace_admin": False,
+            }
+        )
+
+        page = await SystemService.list_visible(
+            self.session,
+            member_principal,
+            limit=50,
+            offset=0,
+        )
+
+        self.assertEqual(page.total, 1)
+        self.assertEqual(page.items[0].id, first.id)
+
+    async def test_hidden_and_missing_systems_return_same_error(self) -> None:
+        from core.v1.services.system import SystemService
+
+        member = await self._add_workspace_member(RoleKey.REVIEWER)
+        hidden = await SystemService.create(
+            self.session,
+            self.principal,
+            self._create_request(),
+            uuid4(),
+        )
+        member_principal = self.principal.model_copy(
+            update={
+                "user_id": member.user_id,
+                "email": member.email,
+                "workspace_role": RoleKey.REVIEWER,
+                "is_workspace_admin": False,
+            }
+        )
+
+        for system_id in (hidden.id, uuid4()):
+            with self.assertRaisesRegex(NotFoundError, "System not found"):
+                await SystemService.get_visible(
+                    self.session,
+                    member_principal,
+                    system_id,
+                )
+
+    async def test_update_enforces_stage_and_status_transitions(self) -> None:
+        from core.v1.services.system import SystemService
+
+        created = await SystemService.create(
+            self.session,
+            self.principal,
+            self._create_request(),
+            uuid4(),
+        )
+        updated = await SystemService.update(
+            self.session,
+            self.principal,
+            created.id,
+            SystemUpdateRequest(current_stage=LifecycleStage.CONTEXT),
+            uuid4(),
+        )
+        self.assertEqual(updated.current_stage, LifecycleStage.CONTEXT)
+
+        with self.assertRaises(BadRequestError):
+            await SystemService.update(
+                self.session,
+                self.principal,
+                created.id,
+                SystemUpdateRequest(current_stage=LifecycleStage.RELEASE),
+                uuid4(),
+            )
+
+        archived = await SystemService.update(
+            self.session,
+            self.principal,
+            created.id,
+            SystemUpdateRequest(status=SystemStatus.ARCHIVED),
+            uuid4(),
+        )
+        self.assertEqual(archived.status, SystemStatus.ARCHIVED)
+        with self.assertRaises(BadRequestError):
+            await SystemService.update(
+                self.session,
+                self.principal,
+                created.id,
+                SystemUpdateRequest(status=SystemStatus.ACTIVE),
+                uuid4(),
+            )
+
+    async def _add_workspace_member(self, role: RoleKey):
+        from core.v1.services.workspace import AccessService
+
+        suffix = uuid4().hex
+        return await AccessService.add_workspace_member(
+            self.session,
+            self.principal,
+            WorkspaceMemberCreateRequest(
+                tenant_id=f"tenant-{suffix}",
+                object_id=f"object-{suffix}",
+                email=f"member-{suffix}@metlife.com",
+                role_key=role,
+            ),
+            uuid4(),
+        )
+
+    def _create_request(
+        self,
+        *,
+        key: str | None = None,
+        owners: list[SystemOwnerInput] | None = None,
+    ) -> SystemCreateRequest:
+        return SystemCreateRequest(
+            system_key=key or f"system-{uuid4().hex[:8]}",
+            market_code="IN",
+            lifecycle_template_key="aiae-standard",
+            owners=owners or [],
+        )
+
+    async def _related_counts(self) -> tuple[int, int, int, int]:
+        values = []
+        for model in (System, SystemVersion, AccessAssignment, AuditEvent):
+            count = await self.session.scalar(select(func.count(model.id)))
+            values.append(int(count or 0))
+        return tuple(values)
+
+
+class SystemRouteTests(
+    FoundationDatabaseTestCase,
+    unittest.IsolatedAsyncioTestCase,
+):
+    async def asyncSetUp(self) -> None:
+        await self.open_foundation_database()
+        await FoundationSeedService.seed(self.session, self.foundation_config)
+        from core.v1.services.auth import AuthService
+
+        self.principal = await AuthService(
+            self.foundation_config
+        ).resolve_current_principal(self.session)
+
+    async def asyncTearDown(self) -> None:
+        await self.close_foundation_database()
+
+    async def test_system_router_exposes_four_endpoints(self) -> None:
+        from core.v1.api.system.system_api import router
+        from core.v1.services.auth import get_current_principal
+
+        app = FastAPI()
+        app.include_router(router, prefix="/api/v1/systems")
+        app.dependency_overrides[get_db] = self.database_override
+        app.dependency_overrides[get_current_principal] = lambda: self.principal
+
+        paths = {
+            (path, method.upper())
+            for path, operations in app.openapi()["paths"].items()
+            for method in operations
+        }
+        self.assertEqual(
+            paths,
+            {
+                ("/api/v1/systems", "GET"),
+                ("/api/v1/systems", "POST"),
+                ("/api/v1/systems/{system_id}", "GET"),
+                ("/api/v1/systems/{system_id}", "PATCH"),
+            },
+        )
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            response = await client.get("/api/v1/systems")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["total"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
