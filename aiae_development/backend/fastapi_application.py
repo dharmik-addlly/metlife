@@ -13,7 +13,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from config.v1.api_config import api_config
 from config.v1.database import database
-from core import connect_router as connect_router_v1
+from core.fastapi_blueprint import connect_router as connect_router_v1
 from utils.v1.errors import DomainError, InternalServerException
 
 _LOG_CONF = Path(__file__).parent / "config" / "v1" / "logging.conf"

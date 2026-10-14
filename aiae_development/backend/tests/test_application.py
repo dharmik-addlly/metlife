@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.responses import Response
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
@@ -61,6 +61,19 @@ class FakeDatabase:
 
 
 class ApplicationImportTests(unittest.TestCase):
+    def test_fastapi_blueprint_owns_router_composition(self) -> None:
+        import core
+        import core.v1.api.auth as auth_package
+        import core.v1.api.system as system_package
+        import core.v1.api.workspace as workspace_package
+        from core import fastapi_blueprint
+
+        self.assertFalse(hasattr(auth_package, "router"))
+        self.assertFalse(hasattr(system_package, "router"))
+        self.assertFalse(hasattr(workspace_package, "router"))
+        self.assertIsInstance(fastapi_blueprint.connect_router, APIRouter)
+        self.assertIs(fastapi_blueprint.connect_router, core.connect_router)
+
     def test_application_exports_only_application_instance(self) -> None:
         from fastapi_application import application
 

@@ -295,10 +295,12 @@ class SystemMembershipAndVersionTests(
             )
 
     async def test_nested_routes_are_exposed(self) -> None:
-        from core.v1.api.system import router
+        from core.v1.api.system.system_member_api import router as member_router
+        from core.v1.api.system.system_version_api import router as version_router
 
         app = FastAPI()
-        app.include_router(router, prefix="/api/v1/systems")
+        app.include_router(member_router, prefix="/api/v1/systems")
+        app.include_router(version_router, prefix="/api/v1/systems")
         paths = {
             (path, method.upper())
             for path, operations in app.openapi()["paths"].items()

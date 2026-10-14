@@ -1,3 +1,3 @@
-from core.v1.api import router as connect_router
+from fastapi import APIRouter
 
-__all__ = ["connect_router"]
+connect_router = APIRouter()
