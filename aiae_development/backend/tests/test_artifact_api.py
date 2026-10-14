@@ -200,6 +200,30 @@ class ArtifactUploadServiceTests(
         self.assertEqual(after, before)
         self.assertEqual(self._stored_files(), [])
 
+    async def test_cleanup_runs_and_preserves_error_when_rollback_fails(self) -> None:
+        with (
+            patch.object(
+                self.session,
+                "commit",
+                new=AsyncMock(
+                    side_effect=ForcedArtifactCommitFailure("commit failed")
+                ),
+            ),
+            patch.object(
+                self.session,
+                "rollback",
+                new=AsyncMock(side_effect=RuntimeError("rollback failed")),
+            ),
+            self.assertLogs(
+                "core.v1.services.source.artifact_service",
+                level="ERROR",
+            ),
+            self.assertRaisesRegex(ForcedArtifactCommitFailure, "commit failed"),
+        ):
+            await self._upload()
+
+        self.assertEqual(self._stored_files(), [])
+
     async def _create_system(self):
         return await SystemService.create(
             self.session,
@@ -412,6 +436,23 @@ class ArtifactReadServiceTests(
         assert second_row is not None
         first_row.uploaded_at = datetime.now(UTC) - timedelta(hours=1)
         second_row.uploaded_at = datetime.now(UTC)
+        self.session.add(
+            Artifact(
+                system_id=self.system.id,
+                introduced_in_version_id=self.system.working_version_id,
+                source_category_id=None,
+                created_by_id=self.principal.user_id,
+                kind="generated_evidence",
+                ingestion_method="generated",
+                original_filename=None,
+                media_type=None,
+                file_extension=None,
+                scan_status=ArtifactScanStatus.NOT_SCANNED,
+                extraction_status=ArtifactExtractionStatus.PENDING,
+                artifact_revision=1,
+                classification=ArtifactClassification.INTERNAL,
+            )
+        )
         await self.session.commit()
 
         self.reset_statement_count()
@@ -519,16 +560,14 @@ class ArtifactReadServiceTests(
         assert artifact_object is not None
         await self.storage.delete(artifact_object.object_key)
 
-        download = await ArtifactService.get_content(
-            self.session,
-            self.principal,
-            self.system.id,
-            uploaded.id,
-            self.storage,
-        )
         with self.assertRaises(NotFoundError):
-            async for _chunk in download.content:
-                pass
+            await ArtifactService.get_content(
+                self.session,
+                self.principal,
+                self.system.id,
+                uploaded.id,
+                self.storage,
+            )
 
     async def test_active_read_only_roles_can_read_and_download(self) -> None:
         uploaded = await self._upload(content=b"reviewable")
@@ -738,11 +777,37 @@ class ArtifactReadRouteTests(
             "attachment; filename*=UTF-8''Business%20Requirements.pdf",
         )
 
+    async def test_content_route_returns_not_found_before_streaming(self) -> None:
+        artifact_object = await self.session.get(
+            ArtifactObject,
+            self.uploaded.current_object.id,
+        )
+        assert artifact_object is not None
+        await self.storage.delete(artifact_object.object_key)
+
+        async with AsyncClient(
+            transport=ASGITransport(app=self.app),
+            base_url="http://test",
+        ) as client:
+            response = await client.get(
+                f"/api/v1/systems/{self.system.id}/artifacts/"
+                f"{self.uploaded.id}/content"
+            )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            response.json()["message"],
+            "The stored artifact was not found.",
+        )
+
     def _application(self) -> FastAPI:
         from core.v1.api.source.artifact_api import router
         from core.v1.services.auth import get_current_principal
+        from fastapi_application import domain_error_handler
+        from utils.v1.errors import DomainError
 
         app = FastAPI()
+        app.add_exception_handler(DomainError, domain_error_handler)
         app.include_router(router, prefix="/api/v1/systems")
         app.dependency_overrides[get_db] = self.database_override
         app.dependency_overrides[get_current_principal] = lambda: self.principal

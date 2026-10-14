@@ -63,17 +63,26 @@ class LocalArtifactStorage:
             await asyncio.to_thread(temporary.unlink, missing_ok=True)
             raise
 
-    async def stream(self, object_key: str) -> AsyncIterator[bytes]:
+    def stream(self, object_key: str) -> AsyncIterator[bytes]:
         target = self._resolve_object_path(object_key)
-        if not await asyncio.to_thread(target.is_file):
-            raise NotFoundError("The stored artifact was not found.")
-
-        source = await asyncio.to_thread(target.open, "rb")
         try:
-            while chunk := await asyncio.to_thread(source.read, self._chunk_bytes):
-                yield chunk
-        finally:
-            await asyncio.to_thread(source.close)
+            source = target.open("rb")
+        except FileNotFoundError as error:
+            raise NotFoundError("The stored artifact was not found.") from error
+        except IsADirectoryError as error:
+            raise NotFoundError("The stored artifact was not found.") from error
+
+        async def iterate_file() -> AsyncIterator[bytes]:
+            try:
+                while chunk := await asyncio.to_thread(
+                    source.read,
+                    self._chunk_bytes,
+                ):
+                    yield chunk
+            finally:
+                await asyncio.to_thread(source.close)
+
+        return iterate_file()
 
     async def delete(self, object_key: str) -> None:
         target = self._resolve_object_path(object_key)

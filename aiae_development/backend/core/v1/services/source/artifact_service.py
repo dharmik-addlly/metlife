@@ -1,5 +1,6 @@
-"""Governed source-artifact write operations."""
+"""Governed source-artifact operations."""
 
+import logging
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -45,6 +46,7 @@ _UPLOAD_ROLES = {
     RoleKey.DATA_OWNER,
     RoleKey.TECHNICAL_OWNER,
 }
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,9 +152,18 @@ class ArtifactService:
             await session.commit()
             return response
         except BaseException:
-            await session.rollback()
+            try:
+                await session.rollback()
+            except Exception:
+                logger.exception("Artifact transaction rollback failed.")
             if stored_object is not None:
-                await storage.delete(stored_object.object_key)
+                try:
+                    await storage.delete(stored_object.object_key)
+                except Exception:
+                    logger.exception(
+                        "Artifact object cleanup failed: %s",
+                        stored_object.object_key,
+                    )
             raise
         finally:
             await file.close()
@@ -169,8 +180,15 @@ class ArtifactService:
         visibility = ArtifactService._visibility_condition(principal)
         common_conditions = (
             Artifact.system_id == system_id,
+            Artifact.kind == "source_document",
+            Artifact.source_category_id.is_not(None),
             System.workspace_id == principal.workspace_id,
             visibility,
+            exists(
+                select(ArtifactObject.id)
+                .where(ArtifactObject.artifact_id == Artifact.id)
+                .correlate(Artifact)
+            ),
         )
         total = int(
             await session.scalar(

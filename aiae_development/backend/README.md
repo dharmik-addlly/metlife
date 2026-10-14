@@ -20,7 +20,6 @@ cd aiae_development/backend
 cp .env.sample .env
 # Set POSTGRES_PASSWORD in .env to your local PostgreSQL password.
 uv sync --locked
-uv run python -m scripts.seed_source_categories
 uv run uvicorn fastapi_application:application --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -82,6 +81,7 @@ Apply the schema and seed the fixed regional workspace before starting the API:
 ```bash
 uv run alembic -c alembic.ini upgrade head
 uv run python -m scripts.seed_foundation
+uv run python -m scripts.seed_source_categories
 ```
 
 The seed is idempotent. It creates the configured India workspace, one local
@@ -110,13 +110,8 @@ timers, and dormant-lead workers remain outside this foundation slice.
 
 ## Source Intake
 
-Synchronize the source categories before using source APIs:
-
-```bash
-uv run python -m scripts.seed_source_categories
-```
-
-The command is idempotent. It creates or updates these controlled categories:
+The source-category seed in the foundation setup is idempotent. It creates or
+updates these controlled categories:
 
 - business requirements;
 - questionnaires and response sheets;
