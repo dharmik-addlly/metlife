@@ -64,11 +64,13 @@ class ApplicationImportTests(unittest.TestCase):
     def test_fastapi_blueprint_owns_router_composition(self) -> None:
         import core
         import core.v1.api.auth as auth_package
+        import core.v1.api.source as source_package
         import core.v1.api.system as system_package
         import core.v1.api.workspace as workspace_package
         from core import fastapi_blueprint
 
         self.assertFalse(hasattr(auth_package, "router"))
+        self.assertFalse(hasattr(source_package, "router"))
         self.assertFalse(hasattr(system_package, "router"))
         self.assertFalse(hasattr(workspace_package, "router"))
         self.assertIsInstance(fastapi_blueprint.connect_router, APIRouter)
@@ -231,6 +233,7 @@ class FoundationApplicationIntegrationTests(
             ("/api/v1/systems/{system_id}/members", "POST"),
             ("/api/v1/systems/{system_id}/versions", "GET"),
             ("/api/v1/systems/{system_id}/versions", "POST"),
+            ("/api/v1/source-categories", "GET"),
             (
                 "/api/v1/systems/{system_id}/versions/{version_id}/activate",
                 "POST",
