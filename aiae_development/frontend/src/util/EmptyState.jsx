@@ -20,8 +20,18 @@ export default function EmptyState({
   }[tone];
 
   const dims = {
-    md: { wrap: "h-14 w-14", glyph: "h-6 w-6", title: "mt-5 text-[17px] leading-6", pad: "px-6 py-14" },
-    sm: { wrap: "h-11 w-11", glyph: "h-5 w-5", title: "mt-4 text-[15px] leading-5", pad: "px-5 py-10" },
+    md: {
+      wrap: "h-14 w-14",
+      glyph: "h-6 w-6",
+      title: "mt-5 text-[17px] leading-6",
+      pad: "px-6 py-14",
+    },
+    sm: {
+      wrap: "h-11 w-11",
+      glyph: "h-5 w-5",
+      title: "mt-4 text-[15px] leading-5",
+      pad: "px-5 py-10",
+    },
   }[size];
 
   const glyph = isValidElement(Icon) ? (
@@ -43,10 +53,16 @@ export default function EmptyState({
         {glyph}
       </span>
 
-      <h3 className={`font-semibold tracking-[-0.012em] text-ink ${dims.title}`}>{title}</h3>
+      <h3
+        className={`font-semibold tracking-[-0.012em] text-ink ${dims.title}`}
+      >
+        {title}
+      </h3>
 
       {description && (
-        <p className="mt-1.5 max-w-[440px] text-[13px] leading-5 text-ink-2">{description}</p>
+        <p className="mt-1.5 max-w-[440px] text-[13px] leading-5 text-ink-2">
+          {description}
+        </p>
       )}
 
       {action && (
@@ -59,7 +75,11 @@ export default function EmptyState({
               {action.label}
             </Link>
           ) : (
-            <button type="button" onClick={action.onClick} className={actionClass(action)}>
+            <button
+              type="button"
+              onClick={action.onClick}
+              className={actionClass(action)}
+            >
               {action.icon}
               {action.label}
             </button>

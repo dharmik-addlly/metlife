@@ -128,7 +128,7 @@ export default function ApproversSubstitutes({ decisions, people }) {
 
               <td className="px-5 py-3">
                 {approver ? (
-                  <PersonCell person={approver} note={personaNote(approver)} />
+                  <PersonCell person={approver} note={approver.title} />
                 ) : (
                   <span className="text-[13px] text-ink-3">No approver</span>
                 )}
@@ -136,10 +136,7 @@ export default function ApproversSubstitutes({ decisions, people }) {
 
               <td className="px-5 py-3">
                 {substitute ? (
-                  <PersonCell
-                    person={substitute}
-                    note={personaNote(substitute)}
-                  />
+                  <PersonCell person={substitute} note={substitute.title} />
                 ) : (
                   <span className="text-[13px] text-ink-3">No substitute</span>
                 )}
@@ -162,11 +159,4 @@ export default function ApproversSubstitutes({ decisions, people }) {
       />
     </SettingsPanel>
   );
-}
-
-/** Sample personas are labelled as such, the way the approver list shows them. */
-function personaNote(person) {
-  return person.personaNote
-    ? `${person.personaNote} · ${person.title}`
-    : person.title;
 }

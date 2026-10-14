@@ -21,7 +21,10 @@ const systemPrefersDark = () =>
 export function useTheme() {
   const [theme, setThemeState] = useState(() => readStored() ?? "system");
 
-  const resolved = theme === "dark" || (theme === "system" && systemPrefersDark()) ? "dark" : "light";
+  const resolved =
+    theme === "dark" || (theme === "system" && systemPrefersDark())
+      ? "dark"
+      : "light";
 
   useEffect(() => {
     const root = document.documentElement;

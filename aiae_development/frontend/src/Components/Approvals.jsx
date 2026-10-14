@@ -16,11 +16,13 @@ const emptyCopy = {
   },
   others: {
     title: "Nothing waiting on others",
-    description: "Requests you have sent for approval are listed here while they are being reviewed.",
+    description:
+      "Requests you have sent for approval are listed here while they are being reviewed.",
   },
   completed: {
     title: "Nothing completed yet",
-    description: "Approved and returned decisions are kept here as your audit trail.",
+    description:
+      "Approved and returned decisions are kept here as your audit trail.",
   },
 };
 
@@ -31,11 +33,19 @@ export default function Approvals() {
   return (
     <div className="flex flex-col gap-5">
       <header>
-        <h1 className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink">Approvals</h1>
-        <p className="mt-2 text-[15px] leading-6 text-ink-2">Review decisions across this workspace.</p>
+        <h1 className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink">
+          Approvals
+        </h1>
+        <p className="mt-2 text-[15px] leading-6 text-ink-2">
+          Review decisions across this workspace.
+        </p>
       </header>
 
-      <div role="tablist" aria-label="Approvals" className="flex gap-1 border-b border-line">
+      <div
+        role="tablist"
+        aria-label="Approvals"
+        className="flex gap-1 border-b border-line"
+      >
         {tabs.map((t) => {
           const active = tab === t.id;
 

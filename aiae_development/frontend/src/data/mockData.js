@@ -26,12 +26,17 @@ export const systems = [
   {
     id: "sys-001",
     name: "India Lead Nurturing System",
-    release: "Sample release",
+    release: "Release 1.0",
     summary:
       "One system for PNB MetLife India digital leads: captures and de-duplicates web and campaign leads, checks consent per channel and routes qualified enquiries to an advisor.",
     health: "Healthy",
     stage: "Pilot",
+    /** Which lifecycle module this system is in — the switcher shows it. */
+    currentModule: "context",
     contextPercent: 0,
+    /** Stands in for the system's inputs plus the documents AIAE has generated,
+        which is what the header's Files button counts. */
+    fileCount: 6,
     owner: "Advisory",
     journeys: ["J1 Intake", "J2 Nurture", "J3 Revival"],
     channels: ["Email", "WhatsApp", "Web"],
@@ -39,9 +44,137 @@ export const systems = [
     handoffs: 188,
     handoffWindow: "30 days",
     trend: [9, 14, 11, 18, 15, 23, 20, 27, 24, 32, 29, 38],
-    note: "Sample state",
+    note: "Synced 2 hours ago",
   },
 ];
+
+/**
+ * The lifecycle a system moves through, in order.
+ *
+ * Every module is listed from the first day so the rail shows the whole shape of
+ * the work up front; only the module you are in is unlocked, and a module unlocks
+ * once the one before it is approved. `views` become the header's tabs, which is
+ * why a module with a single view shows no tabs at all.
+ *
+ * `Monitor` is deliberately outside the counted stages — it is the steady state
+ * a system settles into once Handover is approved, so the header counts the nine
+ * modules that lead up to it.
+ */
+export const lifecycleModules = [
+  {
+    id: "context",
+    label: "Context",
+    /** Only built modules can be opened; the rail still lists the rest. */
+    built: true,
+    description: "Confirm the starting details for your system.",
+    views: [
+      { id: "clarification", label: "Clarification questions" },
+      { id: "understanding", label: "Understanding" },
+      { id: "package", label: "Context package" },
+    ],
+  },
+  {
+    id: "requirements",
+    label: "Requirements",
+    /** What has to be approved before this module opens. */
+    gate: "Context package",
+    description: null,
+    views: [{ id: "review", label: "Review & approve" }],
+  },
+  {
+    id: "data",
+    label: "Data",
+    /** What has to be approved before this module opens. */
+    gate: "Requirements",
+    description: null,
+    views: [
+      { id: "sources", label: "Sources" },
+      { id: "mapping", label: "Field mapping" },
+      { id: "flow", label: "Data flow" },
+      { id: "model", label: "ER Diagram" },
+    ],
+  },
+  {
+    id: "design",
+    label: "Design",
+    /** What has to be approved before this module opens. */
+    gate: "Data",
+    description: null,
+    views: [
+      { id: "architecture", label: "Architecture" },
+      { id: "prototype", label: "Prototype & versions" },
+    ],
+  },
+  {
+    id: "plan",
+    label: "Plan",
+    /** What has to be approved before this module opens. */
+    gate: "Design",
+    description: null,
+    views: [
+      { id: "plan", label: "Build plan" },
+      { id: "tests", label: "Test scenarios" },
+    ],
+  },
+  {
+    id: "build",
+    label: "Build",
+    /** What has to be approved before this module opens. */
+    gate: "Plan",
+    description: null,
+    views: [
+      { id: "coding", label: "Coding" },
+      { id: "review", label: "Review & approve" },
+      { id: "sandbox", label: "Build Sandbox" },
+      { id: "test-data", label: "Test data generator" },
+    ],
+  },
+  {
+    id: "test",
+    label: "Test",
+    /** What has to be approved before this module opens. */
+    gate: "Build",
+    description: null,
+    views: [
+      { id: "running", label: "Testing" },
+      { id: "evidence", label: "Evidence report" },
+    ],
+  },
+  {
+    id: "uat",
+    label: "User testing",
+    /** What has to be approved before this module opens. */
+    gate: "Test",
+    description: null,
+    views: [{ id: "testing", label: "User testing" }],
+  },
+  {
+    id: "handover",
+    label: "Handover",
+    /** What has to be approved before this module opens. */
+    gate: "User testing",
+    description: null,
+    views: [{ id: "readiness", label: "Handover" }],
+  },
+  {
+    id: "monitor",
+    label: "Monitor",
+    /** What has to be approved before this module opens. */
+    gate: "Handover",
+    description: null,
+    views: [
+      { id: "connections", label: "Connections" },
+      { id: "overview", label: "Overview" },
+      { id: "health", label: "System health" },
+      { id: "campaigns", label: "Campaign performance" },
+    ],
+  },
+];
+
+/** The modules the stage bar counts — Monitor is the one module left out. */
+export const countedLifecycleModules = lifecycleModules.filter(
+  (module) => module.id !== "monitor",
+);
 
 /** Stages that count as live, for the "In use" tile. */
 const liveStages = ["Pilot", "Live"];
@@ -70,7 +203,7 @@ export function summaryStats(items = systems) {
     {
       label: `Advisor handoffs · last 30 days`,
       value: items.reduce((n, s) => n + s.handoffs, 0).toLocaleString("en-IN"),
-      foot: "Systems in use, sample traffic",
+      foot: "Systems in use, live handoffs",
     },
   ];
 }
@@ -155,8 +288,8 @@ export const glossarySections = [
       ],
       ["SSO", "Signing in with your MetLife company account."],
       [
-        "Sample data",
-        "Made-up records used for building, testing and this demo. Nothing connects to MetLife systems or customers.",
+        "Sandbox data",
+        "Non-production records used for building and testing. Nothing connects to MetLife systems or customers.",
       ],
       [
         "Version",
@@ -226,10 +359,7 @@ export const glossarySections = [
         "Data mapping",
         "Which field in each source feeds which field in the new system, and how it is converted.",
       ],
-      [
-        "Prototype",
-        "Clickable sample screens to try before anything is built.",
-      ],
+      ["Prototype", "Clickable screens to review before anything is built."],
       [
         "Architecture",
         "A diagram of the system\u2019s parts and how they talk to each other.",
@@ -241,7 +371,7 @@ export const glossarySections = [
       ["Test scenario", "A situation to try, with the result we expect."],
       [
         "Test sandbox",
-        "A safe, separate copy where the system is built and tested with sample data.",
+        "A safe, separate copy where the system is built and tested with non-production records.",
       ],
       [
         "User testing (UAT)",
@@ -329,21 +459,11 @@ export const keyboardShortcuts = [
   { label: "Search", keys: ["Ctrl", "+", "K", "or", "/"] },
   { label: "Close a menu, drawer or dialog", keys: ["Esc"] },
   { label: "Show keyboard shortcuts", keys: ["?"] },
-  {
-    label: "Demo tour: show or hide the panel",
-    keys: ["Alt", "+", "Shift", "+", "T"],
-  },
-  { label: "Demo tour: next step", keys: ["Page Down", "or", "\u2192"] },
-  { label: "Demo tour: previous step", keys: ["Page Up", "or", "\u2190"] },
-  { label: "Demo tour: back to the first step", keys: ["Home"] },
-  {
-    label: "Demo tour: reset the demo data",
-    keys: ["Alt", "+", "Shift", "+", "R"],
-  },
+  { label: "Move to the next field", keys: ["Tab"] },
 ];
 
 export const shortcutsNote =
-  "Demo tour keys work while the tour panel is open and you are not typing in a field.";
+  "Shortcuts are ignored while you are typing in a field.";
 
 /** Filter options for the registry toolbar. */
 export const systemFilters = [
@@ -578,7 +698,6 @@ export const workspacePeople = [
     initials: "PS",
     name: "Priya Sharma",
     title: "Head of Digital Marketing",
-    personaNote: "Sample persona",
     roles: ["Requester", "Business Owner", "Design Reviewer", "Code Reviewer"],
     accessGroup: "owners",
     isCurrentUser: true,
@@ -589,7 +708,6 @@ export const workspacePeople = [
     initials: "AM",
     name: "Arjun Mehta",
     title: "Customer Data Lead",
-    personaNote: "Sample persona",
     roles: ["Data Owner"],
     accessGroup: "approvers",
   },
@@ -599,7 +717,6 @@ export const workspacePeople = [
     initials: "NI",
     name: "Neha Iyer",
     title: "Solution Architect",
-    personaNote: "Sample persona",
     roles: ["Design Reviewer"],
     accessGroup: "approvers",
   },
@@ -609,7 +726,6 @@ export const workspacePeople = [
     initials: "RG",
     name: "Rohan Gupta",
     title: "QA and Security Lead",
-    personaNote: "Sample persona",
     roles: ["Technical UAT Approver", "Security Owner"],
     accessGroup: "User testing approvers",
   },
@@ -619,7 +735,6 @@ export const workspacePeople = [
     initials: "KR",
     name: "Kavya Reddy",
     title: "Campaign Manager",
-    personaNote: "Sample persona",
     roles: ["Business UAT Approver"],
     accessGroup: "User testing approvers",
   },
@@ -629,7 +744,6 @@ export const workspacePeople = [
     initials: "VS",
     name: "Vikram Singh",
     title: "Release Manager",
-    personaNote: "Sample persona",
     roles: ["Deployment Owner"],
     accessGroup: "Release",
   },
@@ -639,7 +753,6 @@ export const workspacePeople = [
     initials: "AD",
     name: "Ananya Das",
     title: "Platform Operations Lead",
-    personaNote: "Sample persona",
     roles: ["Operations Owner"],
     accessGroup: "Operations",
   },
@@ -649,7 +762,6 @@ export const workspacePeople = [
     initials: "SK",
     name: "Sanjay Kulkarni",
     title: "Compliance Officer",
-    personaNote: "Sample persona",
     roles: ["Compliance"],
     accessGroup: "Compliance",
   },
@@ -659,7 +771,6 @@ export const workspacePeople = [
     initials: "MJ",
     name: "Meera Joshi",
     title: "CRM Platform Lead",
-    personaNote: "Sample persona",
     roles: ["Data Owner"],
     accessGroup: "approvers",
   },
@@ -669,7 +780,6 @@ export const workspacePeople = [
     initials: "RT",
     name: "Rahul Thakur",
     title: "Data Protection Analyst",
-    personaNote: "Sample persona",
     roles: ["Compliance"],
     accessGroup: "Compliance",
   },
@@ -679,7 +789,6 @@ export const workspacePeople = [
     initials: "AN",
     name: "Aditi Nair",
     title: "Brand Manager",
-    personaNote: "Sample persona",
     roles: ["Brand Reviewer"],
     accessGroup: "approvers",
   },
@@ -689,7 +798,6 @@ export const workspacePeople = [
     initials: "SP",
     name: "Suresh Pillai",
     title: "Accessibility Lead",
-    personaNote: "Sample persona",
     roles: ["Accessibility Reviewer"],
     accessGroup: "approvers",
   },
@@ -699,7 +807,6 @@ export const workspacePeople = [
     initials: "NB",
     name: "Nisha Bhandari",
     title: "Legal Counsel",
-    personaNote: "Sample persona",
     roles: ["Legal Reviewer"],
     accessGroup: "Compliance",
   },
@@ -709,7 +816,6 @@ export const workspacePeople = [
     initials: "IK",
     name: "Imtiaz Khan",
     title: "Vendor Manager",
-    personaNote: "Sample persona",
     roles: ["Vendor Owner"],
     accessGroup: "Operations",
   },
@@ -719,7 +825,6 @@ export const workspacePeople = [
     initials: "DR",
     name: "Deepak Rao",
     title: "Product Manager",
-    personaNote: "Sample persona",
     roles: ["Product Owner"],
     accessGroup: "owners",
   },
@@ -729,7 +834,6 @@ export const workspacePeople = [
     initials: "PM",
     name: "Pooja Menon",
     title: "Change Manager",
-    personaNote: "Sample persona",
     roles: ["Change Advisory"],
     accessGroup: "Release",
   },
@@ -739,7 +843,6 @@ export const workspacePeople = [
     initials: "RP",
     name: "Rajesh Pillai",
     title: "Training Lead",
-    personaNote: "Sample persona",
     roles: ["Training Sign-off"],
     accessGroup: "User testing approvers",
   },
@@ -749,7 +852,6 @@ export const workspacePeople = [
     initials: "AV",
     name: "Anjali Verma",
     title: "UX Designer",
-    personaNote: "Sample persona",
     roles: ["Design Reviewer"],
     accessGroup: "approvers",
   },
@@ -759,7 +861,6 @@ export const workspacePeople = [
     initials: "SG",
     name: "Sameer Gupta",
     title: "Backend Engineer",
-    personaNote: "Sample persona",
     roles: ["Code Reviewer"],
     accessGroup: "owners",
   },
@@ -769,7 +870,6 @@ export const workspacePeople = [
     initials: "KP",
     name: "Kiran Patel",
     title: "QA Engineer",
-    personaNote: "Sample persona",
     roles: ["Technical UAT Approver"],
     accessGroup: "User testing approvers",
   },
@@ -779,7 +879,6 @@ export const workspacePeople = [
     initials: "RC",
     name: "Riya Chatterjee",
     title: "Data Engineer",
-    personaNote: "Sample persona",
     roles: ["Data Owner"],
     accessGroup: "approvers",
   },
@@ -789,7 +888,6 @@ export const workspacePeople = [
     initials: "MA",
     name: "Manish Agarwal",
     title: "DevOps Engineer",
-    personaNote: "Sample persona",
     roles: ["Code Reviewer", "Deployment Owner"],
     accessGroup: "Release",
   },
@@ -799,7 +897,6 @@ export const workspacePeople = [
     initials: "SK",
     name: "Sneha Kulkarni",
     title: "Marketing Analyst",
-    personaNote: "Sample persona",
     roles: ["Viewer"],
     accessGroup: "Viewers",
   },
@@ -809,7 +906,6 @@ export const workspacePeople = [
     initials: "AD",
     name: "Arjun Desai",
     title: "Business Analyst",
-    personaNote: "Sample persona",
     roles: ["Viewer"],
     accessGroup: "Viewers",
   },
@@ -982,12 +1078,12 @@ export const dataResidency = {
     {
       id: "ref-001",
       title: "India data protection rules (PDDP Act 2023)",
-      note: "Sample reference — confirm with Compliance",
+      note: "Reference — confirm with Compliance",
     },
     {
       id: "ref-002",
       title: "India telemarketing preferences (TRAI TCCCPR / DND)",
-      note: "Sample reference — confirm with Compliance",
+      note: "Reference — confirm with Compliance",
     },
   ],
 };
@@ -1008,7 +1104,7 @@ export const keyDates = [
   },
 ];
 
-/** Deliberately not built in this phase, so nobody asks for it mid-demo. */
+/** Deliberately not built in this phase, so nobody asks for it mid-build. */
 export const outOfScope = [
   "WhatsApp chatbots",
   "Product recommendation",
@@ -1026,21 +1122,24 @@ export const documentGroups = [
 ];
 
 /**
- * What "Use samples" fills each group with.
+ * The reference documents each group can be filled with.
  *
  * `preview` is what the read-only drawer shows. Uploaded files have none, and
  * the drawer says so rather than showing an empty page.
  */
-export const documentSamples = {
+export const referenceDocuments = {
   requirements: [
     {
       id: "doc-001",
       name: "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
       type: "DOCX",
       size: "208 KB",
-      sample: true,
+      sourceType: "brd",
+      summary:
+        "This source was read to synthesize goals, contact windows, and workflow routing rules.",
+      reference: true,
       preview: {
-        tags: ["Business requirements", "IN", "Sample data"],
+        tags: ["Business requirements", "IN", "Reference"],
         sections: [
           {
             title: "Purpose",
@@ -1070,9 +1169,12 @@ export const documentSamples = {
       name: "IN_Discovery_Workshop_Notes_2026-09.docx",
       type: "DOCX",
       size: "48 KB",
-      sample: true,
+      sourceType: "Workshop notes",
+      summary:
+        "Notes from the discovery session, read to capture decisions the brief left open.",
+      reference: true,
       preview: {
-        tags: ["Discovery", "IN", "Sample data"],
+        tags: ["Discovery", "IN", "Reference"],
         sections: [
           {
             title: "What we agreed",
@@ -1092,9 +1194,12 @@ export const documentSamples = {
       name: "IN_Workflows_and_Segments_v3.xlsx",
       type: "XLSX",
       size: "94 KB",
-      sample: true,
+      sourceType: "Workflow register",
+      summary:
+        "Each segment here became a journey AIAE checks its work against.",
+      reference: true,
       preview: {
-        tags: ["Workflows", "IN", "Sample data"],
+        tags: ["Workflows", "IN", "Reference"],
         sections: [
           {
             title: "Young professional",
@@ -1112,9 +1217,12 @@ export const documentSamples = {
       name: "IN_Approved_Templates_EN_HI.xlsx",
       type: "XLSX",
       size: "60 KB",
-      sample: true,
+      sourceType: "Approved templates",
+      summary:
+        "Wording already signed off, so AIAE reuses it rather than rewriting it.",
+      reference: true,
       preview: {
-        tags: ["Templates", "IN", "Sample data"],
+        tags: ["Templates", "IN", "Reference"],
         sections: [
           {
             title: "English",
@@ -1134,9 +1242,12 @@ export const documentSamples = {
       name: "IN_Consent_DND_Contact_Rules.pdf",
       type: "PDF",
       size: "320 KB",
-      sample: true,
+      sourceType: "Consent rules",
+      summary:
+        "Read for the per-channel consent and do-not-contact rules every journey must respect.",
+      reference: true,
       preview: {
-        tags: ["Compliance", "IN", "Sample data"],
+        tags: ["Compliance", "IN", "Reference"],
         sections: [
           {
             title: "Consent rules",
@@ -1158,9 +1269,12 @@ export const documentSamples = {
       name: "IN_Lead_Intake_Fields.csv",
       type: "CSV",
       size: "4 KB",
-      sample: true,
+      sourceType: "Field list",
+      summary:
+        "The intake fields this system starts from, mapped into the new data model.",
+      reference: true,
       preview: {
-        tags: ["Data dictionary", "IN", "Sample data"],
+        tags: ["Data dictionary", "IN", "Reference"],
         sections: [
           {
             title: "Fields",
@@ -1343,3 +1457,339 @@ export const requirements = [
 /** Said under every search result set, so the limit is never a surprise. */
 export const searchScopeNote =
   "Search is limited to the region workspace assigned through your sign-in.";
+
+/**
+ * The system home page.
+ *
+ * Everything the overview states about a system is gathered here — the blueprint
+ * agreed so far, what has been produced, and who owns it — so the page never
+ * hard-codes facts that the rest of the app also needs to agree with.
+ */
+export const systemOverview = {
+  /**
+   * The next thing to do, which is what the Continue button opens. The question
+   * count is left out on purpose — it is derived from `systemFiles`, so the
+   * overview, the Files panel and the conversation can never disagree about it.
+   */
+  nextStep: {
+    prefix: "Continue the conversation",
+    module: "context",
+    view: "clarification",
+  },
+
+  /** Core operational parameters agreed across discovery and requirements. */
+  blueprint: {
+    rows: [
+      {
+        label: "Target Audiences",
+        value: "Senior customer, Young professional",
+      },
+      { label: "Delivery Channels", value: "WhatsApp, SMS, Email" },
+      {
+        label: "Primary Match Key",
+        value: "phone_e164",
+        mono: true,
+        suffix: "Canonical",
+      },
+      {
+        label: "Contact Window",
+        value: "09:00–21:00 IST",
+        suffix: "Max 3 follow-ups",
+      },
+      {
+        label: "Sales Handoff",
+        value: "Salesforce Queue",
+        suffix: "at priority score ≥ 70 or call request",
+      },
+      { label: "Supported Languages", value: "English, Hindi" },
+    ],
+    /** What the blueprint above was derived from. */
+    basedOn: { documents: 6, answers: 9 },
+  },
+
+  /** Signed-off specifications and who owns them. */
+  deliverables: [
+    {
+      id: "context-package",
+      title: "Context Package",
+      detail: "Version 1 · 4 sections",
+      status: "In review",
+      action: "View",
+      to: "context",
+    },
+    {
+      id: "requirements",
+      title: "Requirements",
+      detail: "10 functional rules",
+      status: "Active",
+      action: "Open",
+      to: "requirements",
+    },
+  ],
+
+  owners: [
+    { label: "Business Owner", personId: "dir-001" },
+    { label: "Data Owner", personId: "dir-002" },
+  ],
+
+  /** Shown as a repository chip, truncated rather than wrapped. */
+  repositoryLabel: "aiae-india-lead-nurtur…",
+};
+
+/**
+ * Settings for one system, as opposed to the workspace settings that apply to
+ * all of them. Defaults here come from the workspace, which is what the note
+ * under People is telling the reader.
+ */
+export const systemSettings = {
+  intro: "Details, people and the code repository for this system.",
+
+  sections: [
+    { id: "general", label: "General" },
+    { id: "people", label: "People" },
+    { id: "repository", label: "Repository" },
+    { id: "archive", label: "Archive" },
+  ],
+
+  general: {
+    blurb: "The name and purpose everyone sees for this system.",
+    nameHint: "Describe the market, journey and outcome.",
+    shortName: "Lead Nurturing System",
+    /** Empty until the owner states an outcome — the field is there to prompt it. */
+    mainGoal: "",
+  },
+
+  people: {
+    blurb:
+      "Who approves each stage of this system. Defaults come from the workspace.",
+    approvers: [
+      { id: "business-owner", role: "Business Owner", personId: "dir-001" },
+      { id: "data-owner", role: "Data Owner", personId: "dir-002" },
+      { id: "design-reviewer", role: "Design Reviewer", personId: "dir-003" },
+      { id: "code-reviewer", role: "Code Reviewer", personId: "dir-001" },
+      {
+        id: "technical-uat",
+        role: "Technical UAT Approver",
+        personId: "dir-004",
+      },
+      {
+        id: "business-uat",
+        role: "Business UAT Approver",
+        personId: "dir-005",
+      },
+      { id: "deployment-owner", role: "Deployment Owner", personId: "dir-006" },
+      { id: "operations-owner", role: "Operations Owner", personId: "dir-007" },
+    ],
+  },
+
+  repository: {
+    blurb:
+      "Where AIAE stores this system’s code. It works on its own branch and proposes every change for code review; it never changes the main branch directly.",
+    provider: "Azure Repos",
+    connectionNote: "Connected",
+    organisation: "pnbmetlife-aiae",
+    area: "Lead Nurturing",
+    repository: "aiae-india-lead-nurturing-system",
+    mainBranch: "main",
+    workingBranch: "aiae/india-lead-nurturing-system",
+    connectedAt: "14 Oct 2026 · 16:03 IST",
+  },
+
+  archive: {
+    blurb:
+      "Archiving hides the system from the portfolio and stops any work in progress. Approvals and decisions are kept.",
+  },
+};
+
+/**
+ * The Files panel: what the system's sources are, what AIAE has made from them,
+ * and what it will make next.
+ *
+ * The upcoming list is the point of the panel — it names the documents ahead so
+ * nobody has to ask what a lifecycle module will actually produce.
+ */
+export const systemFiles = {
+  questionsTotal: 11,
+  questionsAnswered: 0,
+  createdTotal: 11,
+  upcoming: [
+    {
+      id: "context-summary",
+      title: "Context summary",
+      module: "Context",
+      next: true,
+    },
+    { id: "source-register", title: "Source register", module: "Context" },
+    { id: "lead-journey-map", title: "Lead journey map", module: "Context" },
+    { id: "requirements-doc", title: "Requirements", module: "Requirements" },
+    { id: "data-mapping", title: "Data mapping", module: "Data" },
+    { id: "database-design", title: "Database design", module: "Data" },
+    {
+      id: "architecture-diagram",
+      title: "Architecture diagram",
+      module: "Design",
+    },
+    { id: "html-prototype", title: "HTML prototype", module: "Design" },
+    { id: "build-plan", title: "Build plan", module: "Plan" },
+    { id: "test-scenarios", title: "Test scenarios", module: "Plan" },
+    { id: "evidence-report", title: "Evidence report", module: "Test" },
+  ],
+  decisions: [],
+};
+
+/**
+ * The system conversation.
+ *
+ * AIAE answers from what is in this system, so the opening line is built from
+ * the system's own state rather than written here — only the things that are
+ * genuinely fixed about the panel live in this file.
+ */
+export const systemChat = {
+  /** Offered under the opening message, before anything has been asked. */
+  suggestions: [
+    "What should I do next?",
+    "How far along is this system?",
+    "Where are my documents?",
+    "Who approves each stage?",
+  ],
+  composerPlaceholder: "Ask about this system…",
+  footnote:
+    "AIAE answers from this system’s documents and decisions. It never approves anything.",
+};
+
+/**
+ * The clarification questions.
+ *
+ * AIAE asks these because the uploaded documents leave gaps, not because it
+ * wants an interview: each one names the decision it unblocks, and the sources
+ * it was read from, so an answer can be traced back to what was said.
+ */
+export const clarificationQuestions = [
+  {
+    id: "q01",
+    question:
+      "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+    why: "AIAE records this choice and still shows every conflict it finds.",
+    sources: ["doc-001", "doc-003", "doc-005"],
+    options: ["Ask me whenever sources conflict", "Other", "Not sure"],
+  },
+  {
+    id: "q02",
+    question: "Where do your leads and their data come from?",
+    why: "Each confirmed source becomes a node in the data mapping.",
+    options: [
+      "Web / campaign lead forms",
+      "Consent & contact preferences",
+      "Adobe Campaign",
+      "SMS / WhatsApp provider",
+      "Salesforce",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q03",
+    question: "Which channels will contact your leads?",
+    why: "Every channel needs consent, contact rules and approved wording.",
+    options: [
+      "Email",
+      "SMS",
+      "WhatsApp template messages",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q04",
+    question: "Which workflows or lead segments should this system cover?",
+    why: "This defines the journeys included in the first version.",
+    options: [
+      "Young professional",
+      "Life event",
+      "Senior customer",
+      "Dormant revival",
+      "Active buyer",
+      "Face-to-face consultation",
+      "Web-to-call",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q05",
+    question: "Which products are in scope?",
+    why: "Messages may use only approved information for the selected products.",
+    options: [
+      "Term life",
+      "Medical / health insurance",
+      "Retirement",
+      "Savings",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q06",
+    question: "Where should qualified leads go?",
+    why: "The destination receives the lead and the advisor summary.",
+    options: [
+      "Sales / consultation destination",
+      "Salesforce",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q07",
+    question: "What is the main goal and how will success be measured?",
+    why: "AIAE traces requirements and monitoring back to this outcome.",
+    options: [
+      "Higher survey completion",
+      "Faster handoff to advisors / sales",
+      "Re-engage dormant leads",
+      "More completed consultations within the same budget",
+      "Other",
+      "Not sure",
+    ],
+    /** A question can carry a second, narrower set under the first. */
+    groups: [
+      {
+        id: "measures",
+        label: "Success measures",
+        options: [
+          "Survey completion",
+          "Time to sales",
+          "Reply rate",
+          "Unsubscribe rate",
+          "Other",
+          "Not sure",
+        ],
+      },
+    ],
+  },
+  {
+    id: "q08",
+    question:
+      "Are the 6 uploaded items approved references, working drafts, or a mix?",
+    why: "Working drafts are never presented as approved policy or approved message wording.",
+    options: [
+      "Approved references",
+      "Working drafts",
+      "A mix of both",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q09",
+    question:
+      "I found 3 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+    why: "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+    options: [
+      "Use every column as a candidate",
+      "Use only fields confirmed later",
+      "Other",
+      "Not sure",
+    ],
+  },
+];

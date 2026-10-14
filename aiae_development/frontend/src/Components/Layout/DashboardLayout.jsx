@@ -58,7 +58,9 @@ export default function DashboardLayout({ children }) {
         <Sidebar open={navOpen} collapsed={collapsed} onClose={closeNav} />
         <SidebarToggle collapsed={collapsed} onToggle={toggleCollapsed} />
 
-        <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:pt-6 lg:pb-20">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:pt-6 lg:pb-20">
+          {children}
+        </main>
       </div>
     </div>
   );

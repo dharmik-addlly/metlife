@@ -14,8 +14,18 @@ const ICON = { strokeWidth: 1.75 };
 
 const navItems = [
   { id: "systems", label: "Systems", to: "/systems", icon: Squares2X2Icon },
-  { id: "approvals", label: "Approvals", to: "/approvals", icon: ClipboardDocumentCheckIcon },
-  { id: "monitoring", label: "Monitoring", to: "/monitoring", icon: PresentationChartLineIcon },
+  {
+    id: "approvals",
+    label: "Approvals",
+    to: "/approvals",
+    icon: ClipboardDocumentCheckIcon,
+  },
+  {
+    id: "monitoring",
+    label: "Monitoring",
+    to: "/monitoring",
+    icon: PresentationChartLineIcon,
+  },
 ];
 
 const NavIcon = ({ icon: Icon, active, rail }) => (
@@ -47,14 +57,23 @@ function NavItem({ icon, label, to, active, onClick, rail }) {
         />
       )}
       <NavIcon icon={icon} active={isActive} rail={rail} />
-      {rail ? <span className="sr-only">{label}</span> : <span className="min-w-0 flex-1 truncate text-left">{label}</span>}
+      {rail ? (
+        <span className="sr-only">{label}</span>
+      ) : (
+        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+      )}
     </>
   );
 
   if (to) {
     return (
       <li>
-        <NavLink to={to} onClick={onClick} title={rail ? label : undefined} className={({ isActive }) => rowClass(isActive)}>
+        <NavLink
+          to={to}
+          onClick={onClick}
+          title={rail ? label : undefined}
+          className={({ isActive }) => rowClass(isActive)}
+        >
           {({ isActive }) => row(isActive)}
         </NavLink>
       </li>
@@ -99,14 +118,21 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
         {!rail && (
           <div className="mb-1 flex items-center justify-between px-2 lg:hidden">
             <span className="eyebrow">Navigation</span>
-            <button type="button" onClick={onClose} aria-label="Close navigation" className="icon-btn -mr-1">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close navigation"
+              className="icon-btn -mr-1"
+            >
               <XMarkIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
             </button>
           </div>
         )}
 
         <nav className={`flex flex-col ${rail ? "gap-0" : "gap-5"}`}>
-          <ul className={`flex list-none flex-col p-0 ${rail ? "gap-1" : "gap-0.5"}`}>
+          <ul
+            className={`flex list-none flex-col p-0 ${rail ? "gap-1" : "gap-0.5"}`}
+          >
             {navItems.map((item) => (
               <NavItem
                 key={item.id}
@@ -130,9 +156,16 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
                       onClick={onClose}
                       className="flex h-[34px] w-full items-center gap-2 rounded-ctl px-2.5 text-[13px] text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
                     >
-                      <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-success-600" />
-                      <span className="min-w-0 flex-1 truncate text-left">{system.name}</span>
-                      <span className="shrink-0 text-xs text-n-500">{system.stage}</span>
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full bg-success-600"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-left">
+                        {system.name}
+                      </span>
+                      <span className="shrink-0 text-xs text-n-500">
+                        {system.stage}
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -141,7 +174,9 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
           )}
         </nav>
 
-        <div className={`mt-auto border-t border-line ${rail ? "py-2" : "py-2"}`}>
+        <div
+          className={`mt-auto border-t border-line ${rail ? "py-2" : "py-2"}`}
+        >
           <ul className="flex list-none flex-col p-0">
             <NavItem
               icon={Cog6ToothIcon}

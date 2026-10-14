@@ -4,6 +4,7 @@ import Monitoring from "./Components/Monitoring";
 import NewSystem from "./Components/NewSystem/NewSystem";
 import SignIn from "./Components/SignIn";
 import Systems from "./Components/Systems";
+import SystemLayout from "./Components/Layout/SystemLayout";
 import WorkspaceSettings from "./Components/settings/WorkspaceSettings";
 import DashboardLayout from "./Components/Layout/DashboardLayout";
 
@@ -20,6 +21,12 @@ function App() {
             <Systems />
           </DashboardLayout>
         }
+      />
+      <Route path="/systems/:systemId" element={<SystemLayout />} />
+      <Route path="/systems/:systemId/:moduleId" element={<SystemLayout />} />
+      <Route
+        path="/systems/:systemId/:moduleId/:viewId"
+        element={<SystemLayout />}
       />
       <Route
         path="/systems/new"

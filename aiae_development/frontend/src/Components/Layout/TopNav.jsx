@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowRightOnRectangleIcon,
   Bars3Icon,
   BookOpenIcon,
   BellIcon,
   CheckIcon,
-  ChevronDownIcon,
   CommandLineIcon,
   ClipboardDocumentCheckIcon,
   Cog6ToothIcon,
@@ -14,6 +13,7 @@ import {
   LockClosedIcon,
   MagnifyingGlassIcon,
   QuestionMarkCircleIcon,
+  Squares2X2Icon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import metlifeLogo from "../../assets/metlife-logo.svg";
@@ -23,14 +23,19 @@ import {
   gettingStarted,
   glossarySections,
   keyboardShortcuts,
+  lifecycleModules,
   shortcutsNote,
   systems,
   workspace,
 } from "../../data/mockData";
+import Dropdown from "../../util/Dropdown";
 import GlobalSearch from "../../util/GlobalSearch";
 import ThemeToggle from "../../util/ThemeToggle";
 
 const ICON = { strokeWidth: 1.75 };
+
+/** Menu id for the "no system chosen" row, since route params are never empty. */
+const ALL_SYSTEMS = "__all__";
 
 const helpItems = [
   { id: "getting-started", label: "Getting started", icon: ListBulletIcon },
@@ -170,7 +175,7 @@ function GettingStarted() {
             key={title}
             className="flex items-start gap-3 border-b border-line py-3 last:border-0"
           >
-            <span className="mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-success-600 text-white">
+            <span className="mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-solid-success text-on-solid">
               <CheckIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
             </span>
             <div className="min-w-0">
@@ -256,7 +261,34 @@ const panelTitle = {
 
 export default function TopNav({ navOpen = false, onMenuClick }) {
   const navigate = useNavigate();
+  const { systemId } = useParams();
+  const currentSystem = systems.find((item) => item.id === systemId);
+  const systemLabel = currentSystem
+    ? currentSystem.name
+    : workspace.systemLabel;
   const hasSystems = systems.length > 0;
+
+  const systemItems = [
+    {
+      id: ALL_SYSTEMS,
+      label: "All systems",
+      detail: "Workspace overview",
+      icon: Squares2X2Icon,
+      onSelect: () => navigate("/systems"),
+    },
+    ...systems.map((system) => {
+      const module = lifecycleModules.find(
+        (item) => item.id === system.currentModule,
+      );
+      return {
+        id: system.id,
+        label: system.name,
+        detail: module?.label ?? system.stage,
+        badge: workspace.regionCode,
+        onSelect: () => navigate(`/systems/${system.id}`),
+      };
+    }),
+  ];
   const [accountOpen, setAccountOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [panel, setPanel] = useState(null);
@@ -372,20 +404,23 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                 />
               </div>
 
-              <button
-                type="button"
-                className="chrome-field hidden max-w-[260px] gap-1.5 px-3 xl:flex"
-              >
-                <span className="shrink-0 text-chrome-text-2">System:</span>
-                <span className="min-w-0 truncate">
-                  {workspace.systemLabel}
-                </span>
-                <ChevronDownIcon
-                  className="h-3.5 w-3.5 shrink-0 text-chrome-text-2"
-                  aria-hidden="true"
-                  {...ICON}
+              <span className="hidden xl:block">
+                <Dropdown
+                  ariaLabel="Switch system"
+                  selected={systemId ?? ALL_SYSTEMS}
+                  width={320}
+                  items={systemItems}
+                  className="chrome-field max-w-[260px] justify-between gap-2 px-3"
+                  label={
+                    <span className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="shrink-0 text-chrome-text-2">
+                        System:
+                      </span>
+                      <span className="min-w-0 truncate">{systemLabel}</span>
+                    </span>
+                  }
                 />
-              </button>
+              </span>
             </>
           )}
         </div>

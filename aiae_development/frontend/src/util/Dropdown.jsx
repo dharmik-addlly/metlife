@@ -14,15 +14,26 @@ const MAX_HEIGHT = 320;
 const MIN_HEIGHT = 120;
 
 /** One row. Only danger is allowed to differ, and only in colour. */
-const rowClass = (tone) =>
+const rowClass = (tone, selected) =>
   `flex w-full items-center gap-2.5 rounded-ctl px-3 py-2 text-left text-sm transition-colors duration-150 ${
     tone === "danger"
       ? "text-danger-600 hover:bg-danger-50"
-      : "text-ink-2 hover:bg-n-100 hover:text-ink"
+      : selected
+        ? "bg-blue-25 font-semibold text-ink hover:bg-blue-50"
+        : "text-ink-2 hover:bg-n-100 hover:text-ink"
   }`;
 
-const rowInner = ({ icon: RowIcon, label }, selected) => (
+/** A short region or type marker standing in for an icon. */
+const badgeClass =
+  "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[4px] bg-primary text-[10px] leading-none font-semibold text-on-solid";
+
+const rowInner = ({ icon: RowIcon, badge, label, detail }, selected) => (
   <>
+    {badge && (
+      <span aria-hidden="true" className={badgeClass}>
+        {badge}
+      </span>
+    )}
     {RowIcon && (
       <RowIcon
         className="h-[18px] w-[18px] shrink-0"
@@ -30,10 +41,19 @@ const rowInner = ({ icon: RowIcon, label }, selected) => (
         {...ICON}
       />
     )}
-    <span className="min-w-0 flex-1 truncate">{label}</span>
+    <span className="min-w-0 flex-1">
+      <span className="block truncate">{label}</span>
+      {/* A second line, for options that need to say what they are right now —
+          a system's lifecycle module, or where a link takes you. */}
+      {detail && (
+        <span className="mt-px block truncate text-xs leading-4 font-normal text-ink-3">
+          {detail}
+        </span>
+      )}
+    </span>
     {selected && (
       <CheckIcon
-        className="h-4 w-4 shrink-0 text-primary"
+        className="h-4 w-4 shrink-0 text-primary-ink"
         aria-label="Selected"
         {...ICON}
       />
@@ -51,7 +71,7 @@ function DropdownSubmenu({ item, open, onToggle, selected }) {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={onToggle}
-        className={`${rowClass(item.tone)} justify-between`}
+        className={`${rowClass(item.tone, selected)} justify-between`}
       >
         {rowInner(item)}
         <ChevronRightIcon
@@ -76,7 +96,7 @@ function DropdownSubmenu({ item, open, onToggle, selected }) {
                 child.onSelect?.();
                 onToggle();
               }}
-              className={rowClass(child.tone)}
+              className={rowClass(child.tone, child.id === selected)}
             >
               {rowInner(child, child.id === selected)}
             </button>
@@ -103,6 +123,9 @@ export default function Dropdown({
   /** Stretches to its container — used inside panels rather than toolbars. */
   full = false,
   disabled = false,
+  /** An icon-only trigger: no label, no chevron, and it does not stretch to a
+      container it does not have. `ariaLabel` is then the only name it has. */
+  iconOnly = false,
   selected,
   className = "",
   panelClassName = "",
@@ -205,7 +228,7 @@ export default function Dropdown({
   }, [open]);
 
   const triggerClass = [
-    "btn w-full",
+    iconOnly ? "btn" : "btn w-full",
     large ? "btn--lg" : "",
     // A field reads as a select, so its label sits left and the chevron right
     // with even space between them. Everywhere else it is a button, and the
@@ -248,11 +271,13 @@ export default function Dropdown({
             {label}
           </span>
         )}
-        <ChevronDownIcon
-          className="h-4 w-4 shrink-0"
-          aria-hidden="true"
-          {...ICON}
-        />
+        {!iconOnly && (
+          <ChevronDownIcon
+            className="h-4 w-4 shrink-0"
+            aria-hidden="true"
+            {...ICON}
+          />
+        )}
       </button>
 
       {open &&
@@ -280,7 +305,13 @@ export default function Dropdown({
             }}
           >
             {items.map((item) =>
-              item.submenu ? (
+              item.divider ? (
+                <div
+                  key={item.id}
+                  role="separator"
+                  className="my-1.5 border-t border-line"
+                />
+              ) : item.submenu ? (
                 <DropdownSubmenu
                   key={item.id}
                   item={item}
@@ -299,7 +330,7 @@ export default function Dropdown({
                     item.onSelect?.();
                     close();
                   }}
-                  className={rowClass(item.tone)}
+                  className={rowClass(item.tone, item.id === selected)}
                 >
                   {rowInner(item, item.id === selected)}
                 </button>

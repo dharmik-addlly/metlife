@@ -85,8 +85,6 @@ export default function PeopleAccess({ people, onPeopleChange }) {
     const user = directoryUsers.find((u) => u.id === form.directoryId);
     if (!user) return;
 
-    // Reuse the existing record when this directory user is already here, so
-    // their id — and any decision pointing at it — survives the edit.
     const existing = people.find(
       (p) => p.directoryId === user.id || p.name === user.name,
     );
@@ -97,7 +95,6 @@ export default function PeopleAccess({ people, onPeopleChange }) {
       initials: user.initials,
       name: user.name,
       title: user.title,
-      personaNote: existing?.personaNote ?? "Sample persona",
       roles: form.roles,
       accessGroup: form.accessGroup,
       isCurrentUser: existing?.isCurrentUser,
