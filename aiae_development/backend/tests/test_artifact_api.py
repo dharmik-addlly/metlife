@@ -1,4 +1,5 @@
 import unittest
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -363,3 +364,385 @@ class ArtifactUploadRouteTests(
             body["data"]["source_category"]["category_key"],
             "business_requirements",
         )
+
+
+class ArtifactReadServiceTests(
+    FoundationDatabaseTestCase,
+    unittest.IsolatedAsyncioTestCase,
+):
+    async def asyncSetUp(self) -> None:
+        await self.open_foundation_database()
+        await FoundationSeedService.seed(self.session, self.foundation_config)
+        await SourceCategorySeedService.seed(self.session)
+        from core.v1.services.auth import AuthService
+
+        self.principal = await AuthService(
+            self.foundation_config
+        ).resolve_current_principal(self.session)
+        self.system = await self._create_system()
+        self.temporary_directory = TemporaryDirectory()
+        self.storage_root = Path(self.temporary_directory.name)
+        self.storage = LocalArtifactStorage(
+            ArtifactStorageConfig(
+                _env_file=None,
+                LOCAL_ARTIFACT_STORAGE_ROOT=self.storage_root,
+                MAX_ARTIFACT_SIZE_BYTES=1024,
+                ARTIFACT_STREAM_CHUNK_BYTES=4,
+            )
+        )
+
+    async def asyncTearDown(self) -> None:
+        self.temporary_directory.cleanup()
+        await self.close_foundation_database()
+
+    async def test_list_returns_only_system_artifacts_with_fixed_query_count(
+        self,
+    ) -> None:
+        first = await self._upload(filename="first.pdf", content=b"first")
+        second = await self._upload(filename="second.pdf", content=b"second")
+        other_system = await self._create_system()
+        await self._upload(
+            system_id=other_system.id,
+            filename="other.pdf",
+            content=b"other",
+        )
+        first_row = await self.session.get(Artifact, first.id)
+        second_row = await self.session.get(Artifact, second.id)
+        assert first_row is not None
+        assert second_row is not None
+        first_row.uploaded_at = datetime.now(UTC) - timedelta(hours=1)
+        second_row.uploaded_at = datetime.now(UTC)
+        await self.session.commit()
+
+        self.reset_statement_count()
+        page = await ArtifactService.list_visible(
+            self.session,
+            self.principal,
+            self.system.id,
+            limit=10,
+            offset=0,
+        )
+
+        self.assertEqual(self.executed_statements, 2)
+        self.assertEqual(page.total, 2)
+        self.assertEqual(page.limit, 10)
+        self.assertEqual(page.offset, 0)
+        self.assertEqual([item.id for item in page.items], [second.id, first.id])
+
+    async def test_list_uses_latest_object_without_duplicate_artifacts(self) -> None:
+        uploaded = await self._upload()
+        latest_object_id = uuid4()
+        self.session.add(
+            ArtifactObject(
+                id=latest_object_id,
+                artifact_id=uploaded.id,
+                container_name="local-artifacts",
+                object_key="replacement/object.pdf",
+                blob_version_id=str(uuid4()),
+                checksum_sha256="a" * 64,
+                content_type="application/pdf",
+                size_bytes=42,
+                storage_status=ArtifactStorageStatus.AVAILABLE,
+                created_at=uploaded.current_object.created_at + timedelta(seconds=1),
+            )
+        )
+        await self.session.commit()
+
+        page = await ArtifactService.list_visible(
+            self.session,
+            self.principal,
+            self.system.id,
+            limit=10,
+            offset=0,
+        )
+
+        self.assertEqual(page.total, 1)
+        self.assertEqual(len(page.items), 1)
+        self.assertEqual(page.items[0].current_object.id, latest_object_id)
+
+    async def test_detail_hides_artifact_from_another_system(self) -> None:
+        uploaded = await self._upload()
+        other_system = await self._create_system()
+
+        with self.assertRaises(NotFoundError):
+            await ArtifactService.get_visible(
+                self.session,
+                self.principal,
+                other_system.id,
+                uploaded.id,
+            )
+
+    async def test_detail_returns_category_and_current_object_metadata(self) -> None:
+        uploaded = await self._upload(content=b"metadata")
+
+        detail = await ArtifactService.get_visible(
+            self.session,
+            self.principal,
+            self.system.id,
+            uploaded.id,
+        )
+
+        self.assertEqual(detail.id, uploaded.id)
+        self.assertEqual(
+            detail.source_category.category_key,
+            "business_requirements",
+        )
+        self.assertEqual(detail.current_object.id, uploaded.current_object.id)
+        self.assertEqual(detail.current_object.size_bytes, len(b"metadata"))
+
+    async def test_download_streams_original_bytes_and_filename(self) -> None:
+        content = b"downloaded in chunks"
+        uploaded = await self._upload(
+            filename="Business Requirements.pdf",
+            content=content,
+        )
+
+        download = await ArtifactService.get_content(
+            self.session,
+            self.principal,
+            self.system.id,
+            uploaded.id,
+            self.storage,
+        )
+        downloaded = b"".join([chunk async for chunk in download.content])
+
+        self.assertEqual(downloaded, content)
+        self.assertEqual(download.filename, "Business Requirements.pdf")
+        self.assertEqual(download.content_type, "application/pdf")
+
+    async def test_download_returns_not_found_when_object_is_missing(self) -> None:
+        uploaded = await self._upload()
+        artifact_object = await self.session.get(
+            ArtifactObject,
+            uploaded.current_object.id,
+        )
+        assert artifact_object is not None
+        await self.storage.delete(artifact_object.object_key)
+
+        download = await ArtifactService.get_content(
+            self.session,
+            self.principal,
+            self.system.id,
+            uploaded.id,
+            self.storage,
+        )
+        with self.assertRaises(NotFoundError):
+            async for _chunk in download.content:
+                pass
+
+    async def test_active_read_only_roles_can_read_and_download(self) -> None:
+        uploaded = await self._upload(content=b"reviewable")
+        reviewer = await self._system_member_principal(RoleKey.REVIEWER)
+
+        page = await ArtifactService.list_visible(
+            self.session,
+            reviewer,
+            self.system.id,
+            limit=10,
+            offset=0,
+        )
+        detail = await ArtifactService.get_visible(
+            self.session,
+            reviewer,
+            self.system.id,
+            uploaded.id,
+        )
+        download = await ArtifactService.get_content(
+            self.session,
+            reviewer,
+            self.system.id,
+            uploaded.id,
+            self.storage,
+        )
+
+        self.assertEqual(page.total, 1)
+        self.assertEqual(detail.id, uploaded.id)
+        self.assertEqual(
+            b"".join([chunk async for chunk in download.content]),
+            b"reviewable",
+        )
+
+    async def _create_system(self):
+        return await SystemService.create(
+            self.session,
+            self.principal,
+            SystemCreateRequest(
+                system_key=f"system-{uuid4().hex[:8]}",
+                market_code="IN",
+                lifecycle_template_key="aiae-standard",
+                owners=[],
+            ),
+            uuid4(),
+        )
+
+    async def _upload(
+        self,
+        *,
+        system_id: UUID | None = None,
+        filename: str = "requirements.pdf",
+        content: bytes = b"requirements",
+    ):
+        return await ArtifactService.upload(
+            self.session,
+            self.principal,
+            system_id or self.system.id,
+            UploadFile(
+                BytesIO(content),
+                filename=filename,
+                headers=Headers({"content-type": "application/pdf"}),
+            ),
+            "business_requirements",
+            None,
+            ArtifactClassification.INTERNAL,
+            uuid4(),
+            self.storage,
+        )
+
+    async def _system_member_principal(self, role: RoleKey) -> CurrentPrincipal:
+        suffix = uuid4().hex
+        user = User(
+            tenant_id=f"tenant-{suffix}",
+            object_id=f"object-{suffix}",
+            email=f"member-{suffix}@metlife.com",
+            status=UserStatus.ACTIVE,
+        )
+        self.session.add(user)
+        await self.session.flush()
+        self.session.add(
+            AccessAssignment(
+                user_id=user.id,
+                workspace_id=None,
+                system_id=self.system.id,
+                role_key=role,
+                is_primary=False,
+                status=AssignmentStatus.ACTIVE,
+                assigned_by_id=self.principal.user_id,
+            )
+        )
+        await self.session.commit()
+        return self.principal.model_copy(
+            update={
+                "user_id": user.id,
+                "tenant_id": user.tenant_id,
+                "object_id": user.object_id,
+                "email": user.email,
+                "workspace_role": RoleKey.REVIEWER,
+                "is_workspace_admin": False,
+            }
+        )
+
+
+class ArtifactReadRouteTests(
+    FoundationDatabaseTestCase,
+    unittest.IsolatedAsyncioTestCase,
+):
+    async def asyncSetUp(self) -> None:
+        await self.open_foundation_database()
+        await FoundationSeedService.seed(self.session, self.foundation_config)
+        await SourceCategorySeedService.seed(self.session)
+        from core.v1.services.auth import AuthService
+
+        self.principal = await AuthService(
+            self.foundation_config
+        ).resolve_current_principal(self.session)
+        self.system = await SystemService.create(
+            self.session,
+            self.principal,
+            SystemCreateRequest(
+                system_key=f"system-{uuid4().hex[:8]}",
+                market_code="IN",
+                lifecycle_template_key="aiae-standard",
+                owners=[],
+            ),
+            uuid4(),
+        )
+        self.temporary_directory = TemporaryDirectory()
+        self.storage = LocalArtifactStorage(
+            ArtifactStorageConfig(
+                _env_file=None,
+                LOCAL_ARTIFACT_STORAGE_ROOT=Path(
+                    self.temporary_directory.name
+                ),
+                MAX_ARTIFACT_SIZE_BYTES=1024,
+                ARTIFACT_STREAM_CHUNK_BYTES=4,
+            )
+        )
+        self.uploaded = await ArtifactService.upload(
+            self.session,
+            self.principal,
+            self.system.id,
+            UploadFile(
+                BytesIO(b"route download content"),
+                filename="Business Requirements.pdf",
+                headers=Headers({"content-type": "application/pdf"}),
+            ),
+            "business_requirements",
+            None,
+            ArtifactClassification.INTERNAL,
+            uuid4(),
+            self.storage,
+        )
+        self.app = self._application()
+
+    async def asyncTearDown(self) -> None:
+        self.temporary_directory.cleanup()
+        await self.close_foundation_database()
+
+    async def test_list_route_returns_paginated_standard_contract(self) -> None:
+        async with AsyncClient(
+            transport=ASGITransport(app=self.app),
+            base_url="http://test",
+        ) as client:
+            response = await client.get(
+                f"/api/v1/systems/{self.system.id}/artifacts",
+                params={"limit": 5, "offset": 0},
+            )
+
+        body = response.json()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(body["success"], True)
+        self.assertEqual(body["data"]["total"], 1)
+        self.assertEqual(body["data"]["items"][0]["id"], str(self.uploaded.id))
+
+    async def test_detail_route_returns_standard_contract(self) -> None:
+        async with AsyncClient(
+            transport=ASGITransport(app=self.app),
+            base_url="http://test",
+        ) as client:
+            response = await client.get(
+                f"/api/v1/systems/{self.system.id}/artifacts/{self.uploaded.id}"
+            )
+
+        body = response.json()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(body["message"], "Source loaded.")
+        self.assertEqual(body["data"]["id"], str(self.uploaded.id))
+
+    async def test_content_route_streams_bytes_and_safe_filename(self) -> None:
+        async with AsyncClient(
+            transport=ASGITransport(app=self.app),
+            base_url="http://test",
+        ) as client:
+            response = await client.get(
+                f"/api/v1/systems/{self.system.id}/artifacts/"
+                f"{self.uploaded.id}/content"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"route download content")
+        self.assertEqual(response.headers["content-type"], "application/pdf")
+        self.assertEqual(
+            response.headers["content-disposition"],
+            "attachment; filename*=UTF-8''Business%20Requirements.pdf",
+        )
+
+    def _application(self) -> FastAPI:
+        from core.v1.api.source.artifact_api import router
+        from core.v1.services.auth import get_current_principal
+
+        app = FastAPI()
+        app.include_router(router, prefix="/api/v1/systems")
+        app.dependency_overrides[get_db] = self.database_override
+        app.dependency_overrides[get_current_principal] = lambda: self.principal
+        app.dependency_overrides[get_artifact_storage] = lambda: self.storage
+        return app

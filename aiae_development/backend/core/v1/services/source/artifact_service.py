@@ -1,14 +1,19 @@
 """Governed source-artifact write operations."""
 
 import re
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from pathlib import PurePath
 from uuid import UUID, uuid4
 
 from fastapi import UploadFile
-from sqlalchemy import and_, select
+from sqlalchemy import and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.source import (
     ArtifactObjectResponse,
@@ -40,6 +45,13 @@ _UPLOAD_ROLES = {
     RoleKey.DATA_OWNER,
     RoleKey.TECHNICAL_OWNER,
 }
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactDownload:
+    content: AsyncIterator[bytes]
+    content_type: str
+    filename: str
 
 
 class ArtifactService:
@@ -144,6 +156,139 @@ class ArtifactService:
             raise
         finally:
             await file.close()
+
+    @staticmethod
+    async def list_visible(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        *,
+        limit: int,
+        offset: int,
+    ) -> Page[ArtifactResponse]:
+        visibility = ArtifactService._visibility_condition(principal)
+        common_conditions = (
+            Artifact.system_id == system_id,
+            System.workspace_id == principal.workspace_id,
+            visibility,
+        )
+        total = int(
+            await session.scalar(
+                select(func.count(Artifact.id))
+                .join(System, System.id == Artifact.system_id)
+                .where(*common_conditions)
+            )
+            or 0
+        )
+        latest_object_id = ArtifactService._latest_object_id()
+        statement = (
+            select(Artifact, SourceCategory, ArtifactObject)
+            .join(System, System.id == Artifact.system_id)
+            .join(SourceCategory, SourceCategory.id == Artifact.source_category_id)
+            .join(ArtifactObject, ArtifactObject.id == latest_object_id)
+            .where(*common_conditions)
+            .order_by(Artifact.uploaded_at.desc(), Artifact.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        rows = (await session.execute(statement)).all()
+        return Page(
+            items=[ArtifactService._response(*row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    @staticmethod
+    async def get_visible(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        artifact_id: UUID,
+    ) -> ArtifactResponse:
+        row = await ArtifactService._visible_artifact_row(
+            session,
+            principal,
+            system_id,
+            artifact_id,
+        )
+        if row is None:
+            raise NotFoundError("Source artifact not found.")
+        return ArtifactService._response(*row)
+
+    @staticmethod
+    async def get_content(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        artifact_id: UUID,
+        storage: ArtifactStorage,
+    ) -> ArtifactDownload:
+        row = await ArtifactService._visible_artifact_row(
+            session,
+            principal,
+            system_id,
+            artifact_id,
+        )
+        if row is None:
+            raise NotFoundError("Source artifact not found.")
+        artifact, _category, artifact_object = row
+        if artifact_object.storage_status != ArtifactStorageStatus.AVAILABLE:
+            raise NotFoundError("Source artifact content not found.")
+        return ArtifactDownload(
+            content=storage.stream(artifact_object.object_key),
+            content_type=artifact_object.content_type,
+            filename=artifact.original_filename or f"artifact-{artifact.id}",
+        )
+
+    @staticmethod
+    async def _visible_artifact_row(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        artifact_id: UUID,
+    ) -> tuple[Artifact, SourceCategory, ArtifactObject] | None:
+        statement = (
+            select(Artifact, SourceCategory, ArtifactObject)
+            .join(System, System.id == Artifact.system_id)
+            .join(SourceCategory, SourceCategory.id == Artifact.source_category_id)
+            .join(
+                ArtifactObject,
+                ArtifactObject.id == ArtifactService._latest_object_id(),
+            )
+            .where(
+                Artifact.id == artifact_id,
+                Artifact.system_id == system_id,
+                System.workspace_id == principal.workspace_id,
+                ArtifactService._visibility_condition(principal),
+            )
+        )
+        return (await session.execute(statement)).one_or_none()
+
+    @staticmethod
+    def _latest_object_id() -> ScalarSelect[UUID]:
+        return (
+            select(ArtifactObject.id)
+            .where(ArtifactObject.artifact_id == Artifact.id)
+            .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
+            .limit(1)
+            .correlate(Artifact)
+            .scalar_subquery()
+        )
+
+    @staticmethod
+    def _visibility_condition(
+        principal: CurrentPrincipal,
+    ) -> ColumnElement[bool]:
+        if principal.is_workspace_admin:
+            return System.workspace_id == principal.workspace_id
+        return exists(
+            select(AccessAssignment.id).where(
+                AccessAssignment.system_id == System.id,
+                AccessAssignment.user_id == principal.user_id,
+                AccessAssignment.status == AssignmentStatus.ACTIVE,
+            )
+        )
 
     @staticmethod
     async def _upload_scope(

@@ -228,6 +228,12 @@ class FoundationApplicationIntegrationTests(
             ("/api/v1/systems", "GET"),
             ("/api/v1/systems", "POST"),
             ("/api/v1/systems/{system_id}/artifacts", "POST"),
+            ("/api/v1/systems/{system_id}/artifacts", "GET"),
+            ("/api/v1/systems/{system_id}/artifacts/{artifact_id}", "GET"),
+            (
+                "/api/v1/systems/{system_id}/artifacts/{artifact_id}/content",
+                "GET",
+            ),
             ("/api/v1/systems/{system_id}", "GET"),
             ("/api/v1/systems/{system_id}", "PATCH"),
             ("/api/v1/systems/{system_id}/members", "GET"),
