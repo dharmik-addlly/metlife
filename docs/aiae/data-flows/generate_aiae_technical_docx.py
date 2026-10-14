@@ -6,12 +6,21 @@ from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.shared import Inches, Pt, RGBColor
 
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / "MetLife-AIAE-Technical-Data-Architecture.docx"
 LOGO = ROOT / "metlife-logo.png"
+HTML_COMPANION = "MetLife-AIAE-Technical-Data-Architecture.html"
+VISUAL_VIEWS = [
+    ("Data Flow view", ROOT / "visuals" / "data-flow.png"),
+    ("Agent Flow view", ROOT / "visuals" / "agent-flow.png"),
+    ("ER Diagram view", ROOT / "visuals" / "er-diagram.png"),
+    ("Processing Flow view", ROOT / "visuals" / "processing-flow.png"),
+    ("Storage & Outputs view", ROOT / "visuals" / "storage-outputs.png"),
+]
 
 NAVY = "111C36"
 BLUE = "006FD6"
@@ -85,6 +94,42 @@ def add_page_number(paragraph):
     fld_char_2 = OxmlElement("w:fldChar")
     fld_char_2.set(qn("w:fldCharType"), "end")
     run._r.extend([fld_char_1, instr_text, fld_char_2])
+
+
+def add_hyperlink(paragraph, text, target):
+    relationship_id = paragraph.part.relate_to(target, RT.HYPERLINK, is_external=True)
+    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink.set(qn("r:id"), relationship_id)
+    run = OxmlElement("w:r")
+    properties = OxmlElement("w:rPr")
+    color = OxmlElement("w:color")
+    color.set(qn("w:val"), BLUE)
+    underline = OxmlElement("w:u")
+    underline.set(qn("w:val"), "single")
+    properties.extend([color, underline])
+    run.append(properties)
+    text_node = OxmlElement("w:t")
+    text_node.text = text
+    run.append(text_node)
+    hyperlink.append(run)
+    paragraph._p.append(hyperlink)
+
+
+def add_embedded_visual_views(doc):
+    add_small_heading(doc, "Interactive HTML companion")
+    paragraph = doc.add_paragraph(
+        "The five views below are embedded at high resolution. Use Word zoom for detailed reading. "
+        "For live tabs, diagram zoom and drag controls, open "
+    )
+    add_hyperlink(paragraph, HTML_COMPANION, HTML_COMPANION)
+    for title, image_path in VISUAL_VIEWS:
+        if not image_path.exists():
+            raise FileNotFoundError(f"Missing rendered HTML view: {image_path}")
+        doc.add_page_break()
+        add_small_heading(doc, title)
+        picture = doc.add_paragraph()
+        picture.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        picture.add_run().add_picture(str(image_path), width=Inches(7.0))
 
 
 def add_header_footer(section):
@@ -749,6 +794,8 @@ def build_document():
     p = doc.add_paragraph("Prepared for architecture, engineering, data, security and operations reviewers")
     p.paragraph_format.space_before = Pt(18)
     p.runs[0].font.color.rgb = RGBColor.from_string(TEXT_GREY)
+
+    add_embedded_visual_views(doc)
 
     add_section_title(doc, "1", "Data Flow Diagram", "One complete view from user and connected services through AIAE controls, regional persistence, delivery and monitoring.")
     add_small_heading(doc, "DFD entities, processes and data stores")

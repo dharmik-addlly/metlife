@@ -22,6 +22,7 @@ p{margin:0 0 2.1mm}strong{color:var(--navy)}
 .lede{font-size:10pt;color:var(--muted);line-height:1.4;margin-bottom:3mm}
 .section{margin-top:4mm}.section-title{font-size:10.5pt;margin-bottom:2mm;color:var(--navy)}
 .callout{background:var(--soft);border-left:3px solid var(--teal);padding:2.6mm 3.5mm;margin:3mm 0;font-size:9pt}
+.caution{color:#73551a;background:#fff9e8;border-left:3px solid #d2a23a;padding:2.4mm 3.5mm;margin:3mm 0;font-size:8.3pt}
 .metric-row{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin:3.5mm 0;padding:1.5mm;background:#edf5f8}
 .metric{background:#003653;border-radius:1.2mm;padding:2.8mm 3mm;min-height:24mm;color:#fff}
 .metric-head{display:flex;justify-content:space-between;align-items:flex-start;gap:1.5mm;min-height:7mm}
@@ -47,7 +48,6 @@ tr{break-inside:avoid}
 .footnote{font-size:7.8pt;color:var(--muted);line-height:1.3}
 .pagefoot{position:absolute;left:12mm;right:12mm;bottom:5mm;display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:2mm;color:var(--muted);font-size:7.5pt}
 .formula{font-size:9pt;background:var(--wash);padding:2.6mm 3.5mm;margin:2.5mm 0}
-.formula p{margin:1.2mm 0 0}
 .arrow{color:var(--blue);font-weight:bold}
 @page{size:A4;margin:0}
 @media print{body{background:#fff}.paper{margin:0;box-shadow:none}}
@@ -63,8 +63,8 @@ tr{break-inside:avoid}
   <p class="lede">This document estimates the value of building the lead nurturing application for the India pilot with AIAE compared with a traditional, human-led build. It compares the time to launch, the work needed to build it, the time to make later changes, and the work needed to monitor results. The figures are planning estimates for the project team to confirm.</p>
 
   <div class="metric-row" aria-label="Illustrative paired scenario">
-    <div class="metric"><div class="metric-head"><strong>Hands-on effort</strong><small>~35% less</small></div><div class="metric-value"><span class="metric-placeholder">X</span><span class="metric-arrow">→</span><span class="metric-placeholder">X</span><span class="metric-unit">man-weeks</span></div></div>
-    <div class="metric"><div class="metric-head"><strong>Time to launch</strong><small>50% faster</small></div><div class="metric-value"><span>24</span><span class="metric-arrow">→</span><span>12</span><span class="metric-unit">weeks</span></div></div>
+    <div class="metric"><div class="metric-head"><strong>Hands-on effort</strong><small>50% less</small></div><div class="metric-value"><span>24</span><span class="metric-arrow">→</span><span>12</span><span class="metric-unit">man-weeks</span></div></div>
+    <div class="metric"><div class="metric-head"><strong>Time to launch</strong><small>25% faster</small></div><div class="metric-value"><span>24</span><span class="metric-arrow">→</span><span>18</span><span class="metric-unit">weeks</span></div></div>
     <div class="metric"><div class="metric-head"><strong>Time for enhancements</strong><small>67% faster</small></div><div class="metric-value"><span>6</span><span class="metric-arrow">→</span><span>2</span><span class="metric-unit">weeks</span></div></div>
   </div>
   <p class="footnote">Illustrative planning estimates compared with a traditional build, not measured pilot results. “Hands-on work” is the combined time spent by the delivery team; traditional and AIAE man-weeks still need to be confirmed. Both approaches include business reviews, user testing and release approval.</p>
@@ -85,6 +85,7 @@ tr{break-inside:avoid}
   </section>
 
   <div class="callout"><strong>Example:</strong> The business team wants to change when a lead receives a follow-up message. In both approaches, it decides the timing and message. With AIAE, the delivery team can prepare the application change and tests more quickly after that decision.</div>
+  <p class="caution"><strong>What this estimate assumes:</strong> the regional AIAE platform and required system connections are ready. If access, business decisions or connections are delayed, launch may take longer. These are proposed savings, not confirmed results.</p>
   <div class="pagefoot"><span>Working estimate · validate with MetLife India and Addlly delivery leads</span><span>1 / 3</span></div>
 </article>
 
@@ -127,18 +128,18 @@ tr{break-inside:avoid}
 
   <table aria-label="AIAE build estimate by stage">
     <colgroup><col style="width:21%"><col style="width:43%"><col style="width:18%"><col style="width:18%"></colgroup>
-    <thead><tr><th>Stage</th><th>What AIAE helps the team do</th><th style="text-align:right;vertical-align:middle;white-space:normal">Traditional duration<br>(estimate)</th><th style="text-align:right;vertical-align:middle;white-space:normal">Estimated time<br>reduction</th></tr></thead>
+    <thead><tr><th>Stage</th><th>What AIAE helps the team do</th><th style="text-align:right;vertical-align:middle;white-space:normal">Traditional duration<br>(estimate)</th><th style="text-align:right;vertical-align:middle;white-space:normal">Estimated time<br>reduction*</th></tr></thead>
     <tbody>
       <tr><th>Discover what to build</th><td>Business and data owners supply the goal, inputs, expected results, available data, success checks and pilot scope to AIAE. They confirm the final scope.</td><td class="num">3–4 weeks</td><td class="num">Same time</td></tr>
-      <tr><th>Understand the current process</th><td>AIAE reads the supplied information and drafts its understanding of the lead journey and requirements. It asks about missing or unclear points; the business owner confirms the answers.</td><td class="num">2–3 weeks</td><td class="num">About 67%</td></tr>
-      <tr><th>Design the application</th><td>AIAE turns approved rules into draft screens, a lead journey, data connections and tests.</td><td class="num">3–4 weeks</td><td class="num">About 63%</td></tr>
-      <tr><th>Build the application</th><td>AIAE prepares parts of the application from the approved design. Developers review, connect and correct them.</td><td class="num">5–6 weeks</td><td class="num">About 58%</td></tr>
-      <tr><th>Test with business users</th><td>AIAE creates test cases, runs them in a sandbox and produces an evidence report. Business users review the result and approve it.</td><td class="num">3–4 weeks</td><td class="num">About 50%</td></tr>
-      <tr><th>Launch and start monitoring</th><td>AIAE prepares the release record and connects approved monitoring data. The MetLife team approves the launch.</td><td class="num">2–3 weeks</td><td class="num">About 67%</td></tr>
-      <tr class="total"><th>Overall launch time</th><td>Same pilot scope and approval checks as the human-led route.</td><td class="num">18–24 weeks</td><td class="num">About 50%</td></tr>
+      <tr><th>Understand the current process</th><td>AIAE reads the supplied information and drafts its understanding of the lead journey and requirements. It asks about missing or unclear points; the business owner confirms the answers.</td><td class="num">2–3 weeks</td><td class="num">About 50%</td></tr>
+      <tr><th>Design the application</th><td>AIAE turns approved rules into draft screens, a lead journey, data connections and tests.</td><td class="num">3–4 weeks</td><td class="num">About 25%</td></tr>
+      <tr><th>Build the application</th><td>AIAE prepares parts of the application from the approved design. Developers review, connect and correct them.</td><td class="num">5–6 weeks</td><td class="num">About 25%</td></tr>
+      <tr><th>Test with business users</th><td>AIAE creates test cases, runs them in a sandbox and produces an evidence report. Business users review the result and approve it.</td><td class="num">3–4 weeks</td><td class="num">About 20%</td></tr>
+      <tr><th>Launch and start monitoring</th><td>AIAE prepares the release record and connects approved monitoring data. The MetLife team approves the launch.</td><td class="num">2–3 weeks</td><td class="num">About 33%</td></tr>
+      <tr class="total"><th>Overall launch time</th><td>Same pilot scope and approval checks as the human-led route.</td><td class="num">18–24 weeks</td><td class="num">About 25%</td></tr>
     </tbody>
   </table>
-  <p class="footnote">These are indicative planning estimates based on the traditional duration ranges in this table, not exact project measurements. The 24-week launch comparison uses the upper end of those ranges. Discovery requires the same owner input. The busiest build period may need fewer technical contributors, but staffing must be confirmed.</p>
+  <p class="footnote">*These are indicative planning estimates based on the traditional duration ranges in this table, not exact project measurements. The 24-week launch comparison uses the upper end of those ranges. Discovery requires the same owner input. The busiest build period may need fewer technical contributors, but staffing must be confirmed.</p>
 
   <section class="section">
     <h2 class="section-title">After launch, the same work becomes easier to repeat</h2>
@@ -148,9 +149,7 @@ tr{break-inside:avoid}
     </div>
   </section>
 
-  <div class="formula" role="note" aria-label="Disclaimer and planning assumptions"><strong>Disclaimer &amp; Planning Assumptions</strong>
-    <p>These are illustrative planning estimates for building a comparable business application with or without AIAE. The traditional durations are assumed time ranges for work commonly needed in such a build: discovery, requirements understanding, design, development, testing and launch. They are not measured averages for every system, guaranteed savings, or commitments on timing, staffing or cost. Both approaches assume the same approved scope, business reviews, testing, security controls, integrations and release approvals. Actual time depends on requirement clarity, data and system access, integration complexity, platform readiness, team capacity, review cycles and AIAE adoption. MetLife India validate the traditional baseline, person-weeks and time reductions before using them for budgets, staffing or delivery commitments.</p>
-  </div>
+  <p class="formula"><strong>What the estimate means for team capacity:</strong> AIAE is estimated to reduce combined hands-on delivery work by <strong>about 50%</strong>. Discovery still requires the same owner input; the reduction comes from understanding, design, implementation, testing and release preparation.</p>
   <div class="pagefoot"><span>AIAE scenario · estimate to validate with pilot baseline</span><span>3 / 3</span></div>
 </article>
 </main>

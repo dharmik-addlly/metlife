@@ -33,6 +33,18 @@ class TechnicalArchitectureDocxTest(unittest.TestCase):
         self.assertNotIn("ARB Review", self.paragraph_text)
         self.assertNotIn("Architecture decision record", self.paragraph_text)
 
+    def test_embeds_all_five_html_views_and_links_the_interactive_companion(self):
+        self.assertIn("Interactive HTML companion", self.paragraph_text)
+        for view in (
+            "Data Flow view",
+            "Agent Flow view",
+            "ER Diagram view",
+            "Processing Flow view",
+            "Storage & Outputs view",
+        ):
+            self.assertIn(view, self.paragraph_text)
+        self.assertGreaterEqual(len(self.document.inline_shapes), 6)
+
     def test_documents_one_dfd_without_level_labels(self):
         self.assertIn("AIAE Web Application", self.table_text)
         self.assertIn("Technical Monitoring Sources", self.table_text)
