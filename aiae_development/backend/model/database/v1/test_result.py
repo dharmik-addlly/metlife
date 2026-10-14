@@ -1,0 +1,43 @@
+"""Expected-versus-actual results for approved test scenarios."""
+
+import uuid
+
+from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text
+
+from model.database.v1.base import GUID, Base
+
+
+class TestResult(Base):
+    __tablename__ = "test_results"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    test_run_id = Column(
+        GUID(),
+        ForeignKey("test_runs.id", name="fk_test_results_test_run_id_test_runs"),
+        nullable=False,
+    )
+    scenario_work_item_id = Column(
+        GUID(),
+        ForeignKey(
+            "work_items.id",
+            name="fk_test_results_scenario_work_item_id_work_items",
+        ),
+        nullable=False,
+    )
+    status = Column(String(24), nullable=False)
+    expected_summary = Column(Text, nullable=False)
+    actual_summary = Column(Text, nullable=True)
+    evidence_artifact_id = Column(
+        GUID(),
+        ForeignKey(
+            "artifacts.id",
+            name="fk_test_results_evidence_artifact_id_artifacts",
+        ),
+        nullable=True,
+    )
+    executed_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_test_results_run_status", "test_run_id", "status"),
+        Index("ix_test_results_scenario_id", "scenario_work_item_id"),
+    )

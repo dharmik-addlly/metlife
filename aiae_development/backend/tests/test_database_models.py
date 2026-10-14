@@ -10,10 +10,16 @@ from model.database.v1.artifact_object import ArtifactObject
 from model.database.v1.base import Base
 from model.database.v1.conversation import Conversation
 from model.database.v1.evidence_link import EvidenceLink
+from model.database.v1.execution import Execution
+from model.database.v1.integration import Integration
 from model.database.v1.message import Message
+from model.database.v1.release import Release
 from model.database.v1.source_category import SourceCategory
 from model.database.v1.system import System
 from model.database.v1.system_version import SystemVersion
+from model.database.v1.test_result import TestResult
+from model.database.v1.test_run import TestRun
+from model.database.v1.tool_invocation import ToolInvocation
 from model.database.v1.user import User
 from model.database.v1.work_item import WorkItem
 from model.database.v1.workspace import Workspace
@@ -337,6 +343,150 @@ class DatabaseModelTests(unittest.TestCase):
 
     def test_external_blob_storage_is_not_a_database_table(self) -> None:
         self.assertNotIn("blob_storage", Base.metadata.tables)
+
+    def test_delivery_tables_have_exact_columns(self) -> None:
+        expected_columns = {
+            "integrations": {
+                "id",
+                "system_id",
+                "integration_type",
+                "provider_key",
+                "endpoint_ref",
+                "scope_text",
+                "config_artifact_id",
+                "secret_ref",
+                "monitor_type",
+                "source_kind",
+                "source_name",
+                "read_only",
+                "freshness_limit_minutes",
+                "last_checked_at",
+                "check_status",
+                "status",
+            },
+            "executions": {
+                "id",
+                "parent_execution_id",
+                "system_id",
+                "system_version_id",
+                "run_type",
+                "agent_key",
+                "step_key",
+                "status",
+                "input_artifact_id",
+                "output_artifact_id",
+                "result_summary",
+                "input_hash",
+                "output_hash",
+                "thread_id",
+                "checkpoint_id",
+                "correlation_id",
+                "started_at",
+                "completed_at",
+            },
+            "tool_invocations": {
+                "id",
+                "execution_id",
+                "integration_id",
+                "tool_key",
+                "operation",
+                "request_hash",
+                "response_hash",
+                "status",
+                "started_at",
+                "completed_at",
+            },
+            "test_runs": {
+                "id",
+                "system_version_id",
+                "execution_id",
+                "run_kind",
+                "environment_key",
+                "dataset_artifact_id",
+                "evidence_artifact_id",
+                "status",
+                "started_at",
+                "completed_at",
+            },
+            "test_results": {
+                "id",
+                "test_run_id",
+                "scenario_work_item_id",
+                "status",
+                "expected_summary",
+                "actual_summary",
+                "evidence_artifact_id",
+                "executed_at",
+            },
+            "releases": {
+                "id",
+                "system_id",
+                "system_version_id",
+                "deployment_execution_id",
+                "package_ref",
+                "package_digest",
+                "status",
+                "health_status",
+                "runbook_artifact_id",
+                "operations_owner_id",
+                "released_at",
+            },
+        }
+        tables = (
+            Integration.__table__,
+            Execution.__table__,
+            ToolInvocation.__table__,
+            TestRun.__table__,
+            TestResult.__table__,
+            Release.__table__,
+        )
+
+        self.assertEqual({table.name for table in tables}, set(expected_columns))
+        for table in tables:
+            self.assertEqual(set(table.columns.keys()), expected_columns[table.name])
+
+    def test_execution_hierarchy_and_checkpoint_references_are_separate(self) -> None:
+        table = Execution.__table__
+        parent = next(iter(table.c.parent_execution_id.foreign_keys))
+
+        self.assertEqual(parent.target_fullname, "executions.id")
+        self.assertTrue(parent.constraint.name)
+        self.assertFalse(table.c.thread_id.foreign_keys)
+        self.assertFalse(table.c.checkpoint_id.foreign_keys)
+        self.assertTrue(
+            all(
+                not foreign_key.target_fullname.startswith("checkpoint")
+                for foreign_key in table.foreign_keys
+            )
+        )
+
+    def test_integration_stores_only_a_secret_reference(self) -> None:
+        column_names = set(Integration.__table__.columns.keys())
+
+        self.assertIn("secret_ref", column_names)
+        self.assertTrue(
+            all(
+                forbidden not in column_name
+                for column_name in column_names
+                for forbidden in ("password", "token", "credential", "secret_value")
+            )
+        )
+
+    def test_delivery_lookup_indexes_are_named(self) -> None:
+        expected_indexes = {
+            "executions": {
+                "ix_executions_correlation_id",
+                "ix_executions_thread_checkpoint",
+            },
+            "test_runs": {"ix_test_runs_version_status"},
+            "releases": {"ix_releases_system_version"},
+        }
+
+        for table_name, names in expected_indexes.items():
+            actual_names = {
+                index.name for index in Base.metadata.tables[table_name].indexes
+            }
+            self.assertTrue(names.issubset(actual_names))
 
 
 if __name__ == "__main__":
