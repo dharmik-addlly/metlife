@@ -1,6 +1,7 @@
 """Generate source-linked, immutable Context Understanding documents."""
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -48,6 +49,8 @@ _RUN_TYPE = "context_understanding"
 _AGENT_KEY = "understanding_agent"
 _STEP_KEY = "context.understanding"
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True, slots=True)
 class _GroundingRecord:
@@ -61,8 +64,12 @@ class _GroundingRecord:
 class _ClarificationState:
     execution: Execution
     question_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _GroundingState:
+    records: tuple[_GroundingRecord, ...]
     answers: tuple[Message, ...]
-    answer_records: tuple[_GroundingRecord, ...]
 
 
 class UnderstandingService:
@@ -112,10 +119,9 @@ class UnderstandingService:
         grounding = await UnderstandingService._load_grounding(
             session,
             conversation_id,
-            clarification,
         )
         await session.commit()
-        input_hash = InputFingerprint.build(source_context, grounding)
+        input_hash = InputFingerprint.build(source_context, grounding.records)
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -135,13 +141,16 @@ class UnderstandingService:
 
         try:
             result = await provider.generate(
-                UnderstandingService._provider_request(source_context, grounding)
+                UnderstandingService._provider_request(
+                    source_context,
+                    grounding.records,
+                )
             )
             output = UnderstandingService._understanding_output(result)
             markdown = UnderstandingService._render_markdown(
                 output,
                 source_context,
-                clarification.answers,
+                grounding.answers,
             )
         except BaseException as exc:
             await UnderstandingService._fail_provider(session, handle, exc)
@@ -157,6 +166,7 @@ class UnderstandingService:
                 result_summary="Understanding artifact could not be staged.",
             )
             raise
+        assert staged is not None
 
         try:
             await SystemVersionLockService.lock_exact(
@@ -197,13 +207,12 @@ class UnderstandingService:
             current_grounding = await UnderstandingService._load_grounding(
                 session,
                 conversation_id,
-                current_clarification,
             )
             current_hash = InputFingerprint.build_from_state(
                 conversation.system_version_id,
                 current_sources.state_hash,
                 current_sources.selected_artifact_ids,
-                current_grounding,
+                current_grounding.records,
             )
             if current_hash != input_hash:
                 raise ConflictError(
@@ -285,20 +294,20 @@ class UnderstandingService:
             await session.commit()
             return response
         except ConflictError:
-            await session.rollback()
-            await GeneratedArtifactService.discard(storage, staged)
-            await UnderstandingService._fail_execution(
+            await UnderstandingService._cleanup_final_failure(
                 session,
+                storage,
+                staged,
                 handle,
                 error_code="stale_input",
                 result_summary="Understanding rejected because inputs changed.",
             )
             raise
         except BaseException:
-            await session.rollback()
-            await asyncio.shield(GeneratedArtifactService.discard(storage, staged))
-            await UnderstandingService._fail_execution(
+            await UnderstandingService._cleanup_final_failure(
                 session,
+                storage,
+                staged,
                 handle,
                 error_code="persistence_failed",
                 result_summary="Understanding could not be saved.",
@@ -345,7 +354,7 @@ class UnderstandingService:
         )
         question_ids = tuple(question.id for question in questions)
         if not question_ids:
-            return _ClarificationState(execution, (), (), ())
+            return _ClarificationState(execution, ())
         answer_rank = (
             select(
                 Message.id.label("answer_id"),
@@ -363,30 +372,23 @@ class UnderstandingService:
             )
             .subquery()
         )
-        question = aliased(Message)
-        rows = (
-            await session.execute(
-                select(Message, question.body)
-                .join(answer_rank, answer_rank.c.answer_id == Message.id)
-                .join(question, question.id == Message.reply_to_message_id)
-                .where(answer_rank.c.answer_rank == 1)
-                .order_by(Message.sequence_no, Message.id)
-            )
-        ).all()
-        if len(rows) != len(question_ids):
+        answers = tuple(
+            (
+                await session.scalars(
+                    select(Message)
+                    .join(answer_rank, answer_rank.c.answer_id == Message.id)
+                    .where(answer_rank.c.answer_rank == 1)
+                    .order_by(Message.sequence_no, Message.id)
+                )
+            ).all()
+        )
+        if len(answers) != len(question_ids):
             raise ConflictError(
                 "Complete every current clarification answer before Understanding."
             )
-        answers = tuple(row[0] for row in rows)
-        answer_records = tuple(
-            UnderstandingService._answer_record(answer, question_body)
-            for answer, question_body in rows
-        )
         return _ClarificationState(
             execution=execution,
             question_ids=question_ids,
-            answers=answers,
-            answer_records=answer_records,
         )
 
     @staticmethod
@@ -477,8 +479,7 @@ class UnderstandingService:
     async def _load_grounding(
         session: AsyncSession,
         conversation_id: UUID,
-        clarification: _ClarificationState,
-    ) -> tuple[_GroundingRecord, ...]:
+    ) -> _GroundingState:
         history = list(
             (
                 await session.scalars(
@@ -506,8 +507,63 @@ class UnderstandingService:
             )
             for message in history
         ]
-        records.extend(clarification.answer_records)
-        return tuple(sorted(records, key=lambda item: (item.sequence_no, str(item.id))))
+        (
+            answers,
+            answer_records,
+        ) = await UnderstandingService._load_authoritative_answers(
+            session,
+            conversation_id,
+        )
+        records.extend(answer_records)
+        return _GroundingState(
+            records=tuple(
+                sorted(records, key=lambda item: (item.sequence_no, str(item.id)))
+            ),
+            answers=answers,
+        )
+
+    @staticmethod
+    async def _load_authoritative_answers(
+        session: AsyncSession,
+        conversation_id: UUID,
+    ) -> tuple[tuple[Message, ...], tuple[_GroundingRecord, ...]]:
+        question = aliased(Message)
+        answer_rank = (
+            select(
+                Message.id.label("answer_id"),
+                question.body.label("question_body"),
+                func.row_number()
+                .over(
+                    partition_by=Message.reply_to_message_id,
+                    order_by=(Message.sequence_no.desc(), Message.id.desc()),
+                )
+                .label("answer_rank"),
+            )
+            .join(question, question.id == Message.reply_to_message_id)
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+                question.conversation_id == conversation_id,
+                question.message_kind == MessageKind.CLARIFICATION_QUESTION,
+            )
+            .subquery()
+        )
+        rows = (
+            await session.execute(
+                select(Message, answer_rank.c.question_body)
+                .join(answer_rank, answer_rank.c.answer_id == Message.id)
+                .where(answer_rank.c.answer_rank == 1)
+                .order_by(Message.sequence_no, Message.id)
+            )
+        ).all()
+        answers = tuple(row[0] for row in rows)
+        return (
+            answers,
+            tuple(
+                UnderstandingService._answer_record(answer, question_body)
+                for answer, question_body in rows
+            ),
+        )
 
     @staticmethod
     def _provider_request(
@@ -595,10 +651,12 @@ class UnderstandingService:
         answers: tuple[Message, ...],
     ) -> list[str]:
         candidates: dict[str, str] = {}
+        filenames: dict[str, list[str]] = {}
         for source in source_context.sources:
             canonical = f"{source.display_name} | {source.artifact_id}"
-            for accepted in (source.display_name, str(source.artifact_id), canonical):
+            for accepted in (str(source.artifact_id), canonical):
                 candidates[accepted.casefold()] = canonical
+            filenames.setdefault(source.display_name.casefold(), []).append(canonical)
         for answer in answers:
             canonical = f"Conversation answer | {answer.id}"
             for accepted in (str(answer.id), canonical):
@@ -606,13 +664,46 @@ class UnderstandingService:
         canonicalized: list[str] = []
         seen: set[str] = set()
         for reference in references:
-            match = candidates.get(reference.strip().strip("[]").casefold())
+            normalized = reference.strip().strip("[]").casefold()
+            match = candidates.get(normalized)
+            if match is None:
+                filename_matches = filenames.get(normalized, [])
+                if len(filename_matches) == 1:
+                    match = filename_matches[0]
             if match is None:
                 raise ProviderUnavailableError("provider_invalid_response")
             if match not in seen:
                 canonicalized.append(f"[{match}]")
                 seen.add(match)
         return canonicalized
+
+    @staticmethod
+    async def _cleanup_final_failure(
+        session: AsyncSession,
+        storage: ArtifactStorage,
+        staged: StagedGeneratedArtifact,
+        handle: ExecutionHandle,
+        *,
+        error_code: str,
+        result_summary: str,
+    ) -> None:
+        try:
+            await session.rollback()
+        except BaseException:
+            logger.exception("Understanding persistence rollback failed.")
+        try:
+            await asyncio.shield(GeneratedArtifactService.discard(storage, staged))
+        except BaseException:
+            logger.exception("Understanding staged-object cleanup failed.")
+        try:
+            await UnderstandingService._fail_execution(
+                session,
+                handle,
+                error_code=error_code,
+                result_summary=result_summary,
+            )
+        except BaseException:
+            logger.exception("Understanding execution terminalization failed.")
 
     @staticmethod
     def _answer_record(answer: Message, question_body: str) -> _GroundingRecord:
