@@ -4,7 +4,7 @@
 
 **Goal:** Run the complete AIAE Context workflow and governed side chat through one typed, restart-safe LangGraph while preserving the existing FastAPI contracts and domain services.
 
-**Architecture:** One `StateGraph[ContextAgentState]` routes lifecycle, direct-recovery, and chat operations. Four agent-node files delegate to existing Context services; two internal graph gates use `interrupt()` for clarification answers and the Data Owner decision. PostgreSQL checkpoints preserve control state, while AIAE application tables remain authoritative.
+**Architecture:** One `StateGraph[ContextAgentState]` routes lifecycle, revision, direct-recovery, and chat operations. Four agent-node files delegate to existing Context services; two internal graph gates use `interrupt()` for clarification answers and the Data Owner decision. PostgreSQL checkpoints preserve control state, while AIAE application tables remain authoritative.
 
 **Tech Stack:** Python 3.14, FastAPI, LangGraph 1.1.x, LangGraph PostgreSQL checkpointer 3.x, SQLAlchemy asyncio, PostgreSQL, Pydantic, Google Gemini through the existing `AIProvider`.
 
@@ -27,6 +27,7 @@
 
 - A side-chat invocation during a pending lifecycle interrupt must not resume or alter the lifecycle thread.
 - Repeated answer or decision resumes must not duplicate messages, artifacts, approvals, or executions.
+- Chat and file changes after a change request must not mutate the displayed package until the explicit revision action runs.
 - A resumed graph must reject a system, version, conversation, or actor mismatch before touching governed records.
 - Provider timeout, cancellation, malformed output, and authorization errors must leave a terminal execution record and a resumable checkpoint.
 - Stream payloads must never expose document bodies, prompts, credentials, database URLs, or raw provider errors.
@@ -131,13 +132,13 @@
 
 **Interfaces:**
 - Produces: `AgentGraphManager.connect()`, `AgentGraphManager.disconnect()`, `AgentGraphManager.invoke(...)`, `AgentGraphManager.resume_answers(...)`, `AgentGraphManager.resume_decision(...)`, `AgentGraphManager.stream(...)`, and singleton `agent_graph`.
-- The graph routes `lifecycle`, `chat`, `understanding`, and `context_package` operations.
+- The graph routes `lifecycle`, `revision`, `chat`, `understanding`, and `context_package` operations.
 - Internal answer gate calls `ClarificationService.save_answers` only after `interrupt()` resumes, captures its response in the request-local result sink, and checkpoints only its batch/message IDs.
 - Internal decision gate calls `ContextApprovalService.decide` only after `interrupt()` resumes, captures its response in the request-local result sink, and checkpoints only decision/status IDs.
 
 - [ ] **Step 1: Write failing graph tests with an in-memory checkpointer**
 
-  Cover lifecycle topology, question interrupt, answer resume, automatic Understanding and Package generation, decision interrupt, approve-to-end, request-changes-to-new-clarification, direct recovery operations, advisory chat, duplicate resume, and mismatched conversation/version/actor rejection.
+  Cover lifecycle topology, question interrupt, answer resume, automatic Understanding and Package generation, decision interrupt, approve-to-end, request-changes-to-revision-discussion, explicit revision generation, direct recovery operations, advisory chat, duplicate resume, and mismatched conversation/version/actor rejection.
 
 - [ ] **Step 2: Run graph tests and verify failure**
 
@@ -189,12 +190,14 @@
 - Clarification generation invokes the lifecycle graph to the answer interrupt.
 - Answer submission resumes the answer gate and runs to the Data Owner interrupt.
 - Decision submission resumes the decision gate.
+- Request changes records the review comment and returns phase `revision_discussion`; it does not generate or overwrite artifacts.
+- `POST /{system_id}/conversations/{conversation_id}/context-package/revision` runs Understanding and Context Package generation from the latest governed evidence and creates a fresh pending approval.
 - Understanding and Context Package endpoints invoke their recovery operation and stop after that agent.
 - Context response invokes the chat operation with its isolated thread key.
 
 - [ ] **Step 1: Add failing API compatibility tests**
 
-  Assert unchanged response bodies/statuses, full answer-to-package continuation, approval/request-changes routing, provider/storage availability on resume, advisory-only chat, duplicate request behavior, and all review-focus mismatch cases.
+  Assert unchanged response bodies/statuses, full answer-to-package continuation, approval/request-changes routing, no artifact mutation from chat alone, explicit revision creation with prior versions retained, provider/storage availability on resume, advisory-only chat, duplicate request behavior, and all review-focus mismatch cases.
 
 - [ ] **Step 2: Run focused API tests and verify failure**
 
@@ -202,7 +205,7 @@
 
 - [ ] **Step 3: Replace direct service orchestration with graph calls**
 
-  Preserve FastAPI dependency injection and response envelopes. Read each route's existing Pydantic response from the request-local result sink. Add provider and storage dependencies to answer/decision routes because resumed downstream agents may call Gemini and artifact storage.
+  Preserve FastAPI dependency injection and response envelopes. Add a strict `ContextRevisionRequest` and return the existing `ContextPackageResponse` from the revision route. Read each route's Pydantic response from the request-local result sink. Add provider and storage dependencies to answer/decision routes because resumed downstream agents may call Gemini and artifact storage.
 
 - [ ] **Step 4: Verify route modules remain focused and typed**
 
@@ -234,7 +237,7 @@
 
 - [ ] **Step 1: Write failing stream contract tests**
 
-  Test event order, interrupt events, completion/error events, disconnect cancellation, authorization, system/conversation isolation, unknown operation rejection, and payload redaction for documents, prompts, credentials, database URLs, and raw exceptions.
+  Test event order including `revision_discussion`, `revision_started`, and `revision_completed`; interrupt events; completion/error events; disconnect cancellation; authorization; system/conversation isolation; unknown operation rejection; and payload redaction for documents, prompts, credentials, database URLs, and raw exceptions.
 
 - [ ] **Step 2: Run stream tests and verify failure**
 
@@ -295,16 +298,20 @@
 
   While a second lifecycle thread waits for approval, call the Context chat route and confirm the lifecycle checkpoint remains at the decision gate.
 
-- [ ] **Step 6: Document safe Gemini setup**
+- [ ] **Step 6: Verify the governed revision loop**
+
+  Request changes, add chat evidence, confirm the current package remains unchanged, invoke Update Context Package, verify new immutable Understanding/Package/approval records, and approve the new exact revision.
+
+- [ ] **Step 7: Document safe Gemini setup**
 
   Document `GEMINI_ENABLED`, project/location/model settings, and ADC provisioning without embedding credentials. Mark live Gemini verification blocked until the exposed key is revoked and replaced.
 
-- [ ] **Step 7: Review the final diff for scope and secrets**
+- [ ] **Step 8: Review the final diff for scope and secrets**
 
   Run: `git diff --check`
 
   Run: `git grep -n -E 'BEGIN PRIVATE KEY|private_key_id|client_email.*gserviceaccount' -- . ':!uv.lock'`
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 9: Commit**
 
   Commit: `test: verify AIAE LangGraph workflow`

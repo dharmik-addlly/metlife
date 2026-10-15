@@ -52,7 +52,9 @@ Start
   -> Context Package Agent creates the package
   -> Pause for Data Owner decision
        -> Approve: record approval and move the system to Requirements
-       -> Request changes: record comment and return to Clarification
+       -> Request changes: record comment and open revision discussion
+  -> Update Context Package: create new Understanding and Package revisions
+  -> Pause for Data Owner decision on the new exact revision
 ```
 
 Clarification, Understanding, and Context Package are Gemini-backed agent
@@ -60,8 +62,17 @@ steps. Human answers and the Data Owner decision are human steps. Gemini never
 approves work or changes the lifecycle stage.
 
 If changes are requested, the graph does not invent a correction. It records
-the review comment, pauses until the user starts a new clarification pass, then
-uses the latest documents, messages, answers, and review comment as evidence.
+the review comment, reopens Context, and ends the current approval run in a
+`revision_discussion` phase. The side chat opens with that comment as governed
+evidence. Users can discuss the change, answer follow-up questions, or attach
+new files without silently changing the package shown on the main screen.
+
+An explicit **Update Context Package** action starts the revision route. It uses
+the latest selected documents, clarification answers, chat messages, and review
+comment to create a new Understanding and Context Package revision. The main
+screen then shows the newest draft, while prior revisions remain available for
+history. The new package receives its own pending approval and the lifecycle
+cannot advance until a Data Owner approves that exact revision.
 
 ## Side Conversation Route
 
@@ -77,7 +88,9 @@ Validate latest user message
 
 This route can explain documents, identify missing answers, and explain a
 conflict. It cannot answer formal clarification questions on behalf of the
-user, approve a package, or advance the lifecycle.
+user, approve a package, advance the lifecycle, or mutate a Context Package.
+Chat becomes revision evidence only when the user invokes **Update Context
+Package**.
 
 ## Components
 
@@ -146,6 +159,8 @@ Existing endpoint paths and response models remain compatible.
 - The decision endpoint validates the Data Owner and package before resuming
   with `approve` or `request_changes`.
 - The response endpoint invokes the chat route of the same graph.
+- A revision endpoint backs **Update Context Package** and runs Understanding
+  followed by Context Package generation against the latest governed evidence.
 - A Context stream endpoint emits safe graph progress events for the frontend.
 
 No new public workflow-control API is required.
@@ -224,6 +239,9 @@ The stream emits only stable event names and safe identifiers:
 - `understanding_completed`
 - `context_package_completed`
 - `waiting_for_approval`
+- `revision_discussion`
+- `revision_started`
+- `revision_completed`
 - `workflow_completed`
 - `workflow_failed`
 
@@ -236,7 +254,11 @@ Tests must cover:
 - automatic Understanding and Context Package generation after answer resume
 - pause for Data Owner decision
 - approve transition to Requirements
-- request-changes loop back to Clarification
+- request changes ends the approval run in revision discussion without changing
+  existing artifacts
+- chat messages alone do not mutate Understanding or Context Package artifacts
+- Update Context Package creates new immutable Understanding, Package, and
+  pending-approval revisions while retaining the prior versions
 - restart recovery using a persistent checkpointer
 - duplicate and stale resume protection
 - cross-system and cross-version isolation
