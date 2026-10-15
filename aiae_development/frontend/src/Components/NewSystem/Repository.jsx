@@ -34,7 +34,7 @@ function RepositoryTimeline() {
               )}
 
               <PlayCircleIcon
-                className={`relative z-10 h-[19px] w-[19px] shrink-0 ${item.first ? "text-primary" : "text-n-300"}`}
+                className={`relative z-10 h-[19px] w-[19px] shrink-0 ${item.first ? "text-primary-ink" : "text-n-300"}`}
                 aria-hidden="true"
                 {...ICON}
               />

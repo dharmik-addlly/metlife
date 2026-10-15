@@ -35,7 +35,7 @@ const steps = [
 
 function Stepper({ current }) {
   return (
-    <ol className="flex w-full items-center gap-3 sm:gap-4">
+    <ol className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-4">
       {steps.map((step, i) => {
         const index = i + 1;
         const last = i === steps.length - 1;
@@ -45,7 +45,9 @@ function Stepper({ current }) {
         return (
           <li
             key={step.id}
-            className={`flex items-center gap-3 sm:gap-4 ${last ? "" : "flex-1"}`}
+            className={`flex min-w-0 items-center gap-2.5 sm:gap-4 ${
+              last ? "" : "flex-1"
+            }`}
           >
             <span className="flex shrink-0 items-center gap-2">
               <span

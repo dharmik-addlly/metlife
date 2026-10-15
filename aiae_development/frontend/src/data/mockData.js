@@ -26,12 +26,17 @@ export const systems = [
   {
     id: "sys-001",
     name: "India Lead Nurturing System",
-    release: "Sample release",
+    release: "Release 1.0",
     summary:
       "One system for PNB MetLife India digital leads: captures and de-duplicates web and campaign leads, checks consent per channel and routes qualified enquiries to an advisor.",
     health: "Healthy",
     stage: "Pilot",
+    /** Which lifecycle module this system is in — the switcher shows it. */
+    currentModule: "context",
     contextPercent: 0,
+    /** Stands in for the system's inputs plus the documents AIAE has generated,
+        which is what the header's Files button counts. */
+    fileCount: 6,
     owner: "Advisory",
     journeys: ["J1 Intake", "J2 Nurture", "J3 Revival"],
     channels: ["Email", "WhatsApp", "Web"],
@@ -39,9 +44,137 @@ export const systems = [
     handoffs: 188,
     handoffWindow: "30 days",
     trend: [9, 14, 11, 18, 15, 23, 20, 27, 24, 32, 29, 38],
-    note: "Sample state",
+    note: "Synced 2 hours ago",
   },
 ];
+
+/**
+ * The lifecycle a system moves through, in order.
+ *
+ * Every module is listed from the first day so the rail shows the whole shape of
+ * the work up front; only the module you are in is unlocked, and a module unlocks
+ * once the one before it is approved. `views` become the header's tabs, which is
+ * why a module with a single view shows no tabs at all.
+ *
+ * `Monitor` is deliberately outside the counted stages — it is the steady state
+ * a system settles into once Handover is approved, so the header counts the nine
+ * modules that lead up to it.
+ */
+export const lifecycleModules = [
+  {
+    id: "context",
+    label: "Context",
+    /** Every module is listed from day one; which are open is decided by the
+        progress each one has actually made, not by this flag. */
+    description: "Confirm the starting details for your system.",
+    views: [
+      { id: "clarification", label: "Clarification questions" },
+      { id: "understanding", label: "Understanding" },
+      { id: "package", label: "Context package" },
+    ],
+  },
+  {
+    id: "requirements",
+    label: "Requirements",
+    /** What has to be approved before this module opens. */
+    gate: "Context package",
+    description: null,
+    views: [{ id: "review", label: "Review & approve" }],
+  },
+  {
+    id: "data",
+    label: "Data",
+    /** What has to be approved before this module opens. */
+    gate: "Requirements",
+    description: null,
+    views: [
+      { id: "sources", label: "Sources" },
+      { id: "mapping", label: "Field mapping" },
+      { id: "flow", label: "Data flow" },
+      { id: "model", label: "ER Diagram" },
+    ],
+  },
+  {
+    id: "design",
+    label: "Design",
+    /** What has to be approved before this module opens. */
+    gate: "Data",
+    description: null,
+    views: [
+      { id: "architecture", label: "Architecture" },
+      { id: "prototype", label: "Prototype & versions" },
+    ],
+  },
+  {
+    id: "plan",
+    label: "Plan",
+    /** What has to be approved before this module opens. */
+    gate: "Design",
+    description: null,
+    views: [
+      { id: "plan", label: "Build plan" },
+      { id: "tests", label: "Test scenarios" },
+    ],
+  },
+  {
+    id: "build",
+    label: "Build",
+    /** What has to be approved before this module opens. */
+    gate: "Plan",
+    description: null,
+    views: [
+      { id: "coding", label: "Coding" },
+      { id: "review", label: "Review & approve" },
+      { id: "sandbox", label: "Build Sandbox" },
+      { id: "test-data", label: "Test data generator" },
+    ],
+  },
+  {
+    id: "test",
+    label: "Test",
+    /** What has to be approved before this module opens. */
+    gate: "Build",
+    description: null,
+    views: [
+      { id: "running", label: "Testing" },
+      { id: "evidence", label: "Evidence report" },
+    ],
+  },
+  {
+    id: "uat",
+    label: "User testing",
+    /** What has to be approved before this module opens. */
+    gate: "Test",
+    description: null,
+    views: [{ id: "testing", label: "User testing" }],
+  },
+  {
+    id: "handover",
+    label: "Handover",
+    /** What has to be approved before this module opens. */
+    gate: "User testing",
+    description: null,
+    views: [{ id: "readiness", label: "Handover" }],
+  },
+  {
+    id: "monitor",
+    label: "Monitor",
+    /** What has to be approved before this module opens. */
+    gate: "Handover",
+    description: null,
+    views: [
+      { id: "connections", label: "Connections" },
+      { id: "overview", label: "Overview" },
+      { id: "health", label: "System health" },
+      { id: "campaigns", label: "Campaign performance" },
+    ],
+  },
+];
+
+/** The modules the stage bar counts — Monitor is the one module left out. */
+export const countedLifecycleModules = lifecycleModules.filter(
+  (module) => module.id !== "monitor",
+);
 
 /** Stages that count as live, for the "In use" tile. */
 const liveStages = ["Pilot", "Live"];
@@ -70,7 +203,7 @@ export function summaryStats(items = systems) {
     {
       label: `Advisor handoffs · last 30 days`,
       value: items.reduce((n, s) => n + s.handoffs, 0).toLocaleString("en-IN"),
-      foot: "Systems in use, sample traffic",
+      foot: "Systems in use, live handoffs",
     },
   ];
 }
@@ -155,8 +288,8 @@ export const glossarySections = [
       ],
       ["SSO", "Signing in with your MetLife company account."],
       [
-        "Sample data",
-        "Made-up records used for building, testing and this demo. Nothing connects to MetLife systems or customers.",
+        "Sandbox data",
+        "Non-production records used for building and testing. Nothing connects to MetLife systems or customers.",
       ],
       [
         "Version",
@@ -226,10 +359,7 @@ export const glossarySections = [
         "Data mapping",
         "Which field in each source feeds which field in the new system, and how it is converted.",
       ],
-      [
-        "Prototype",
-        "Clickable sample screens to try before anything is built.",
-      ],
+      ["Prototype", "Clickable screens to review before anything is built."],
       [
         "Architecture",
         "A diagram of the system\u2019s parts and how they talk to each other.",
@@ -241,7 +371,7 @@ export const glossarySections = [
       ["Test scenario", "A situation to try, with the result we expect."],
       [
         "Test sandbox",
-        "A safe, separate copy where the system is built and tested with sample data.",
+        "A safe, separate copy where the system is built and tested with non-production records.",
       ],
       [
         "User testing (UAT)",
@@ -329,21 +459,11 @@ export const keyboardShortcuts = [
   { label: "Search", keys: ["Ctrl", "+", "K", "or", "/"] },
   { label: "Close a menu, drawer or dialog", keys: ["Esc"] },
   { label: "Show keyboard shortcuts", keys: ["?"] },
-  {
-    label: "Demo tour: show or hide the panel",
-    keys: ["Alt", "+", "Shift", "+", "T"],
-  },
-  { label: "Demo tour: next step", keys: ["Page Down", "or", "\u2192"] },
-  { label: "Demo tour: previous step", keys: ["Page Up", "or", "\u2190"] },
-  { label: "Demo tour: back to the first step", keys: ["Home"] },
-  {
-    label: "Demo tour: reset the demo data",
-    keys: ["Alt", "+", "Shift", "+", "R"],
-  },
+  { label: "Move to the next field", keys: ["Tab"] },
 ];
 
 export const shortcutsNote =
-  "Demo tour keys work while the tour panel is open and you are not typing in a field.";
+  "Shortcuts are ignored while you are typing in a field.";
 
 /** Filter options for the registry toolbar. */
 export const systemFilters = [
@@ -578,7 +698,6 @@ export const workspacePeople = [
     initials: "PS",
     name: "Priya Sharma",
     title: "Head of Digital Marketing",
-    personaNote: "Sample persona",
     roles: ["Requester", "Business Owner", "Design Reviewer", "Code Reviewer"],
     accessGroup: "owners",
     isCurrentUser: true,
@@ -589,7 +708,6 @@ export const workspacePeople = [
     initials: "AM",
     name: "Arjun Mehta",
     title: "Customer Data Lead",
-    personaNote: "Sample persona",
     roles: ["Data Owner"],
     accessGroup: "approvers",
   },
@@ -599,7 +717,6 @@ export const workspacePeople = [
     initials: "NI",
     name: "Neha Iyer",
     title: "Solution Architect",
-    personaNote: "Sample persona",
     roles: ["Design Reviewer"],
     accessGroup: "approvers",
   },
@@ -609,7 +726,6 @@ export const workspacePeople = [
     initials: "RG",
     name: "Rohan Gupta",
     title: "QA and Security Lead",
-    personaNote: "Sample persona",
     roles: ["Technical UAT Approver", "Security Owner"],
     accessGroup: "User testing approvers",
   },
@@ -619,7 +735,6 @@ export const workspacePeople = [
     initials: "KR",
     name: "Kavya Reddy",
     title: "Campaign Manager",
-    personaNote: "Sample persona",
     roles: ["Business UAT Approver"],
     accessGroup: "User testing approvers",
   },
@@ -629,7 +744,6 @@ export const workspacePeople = [
     initials: "VS",
     name: "Vikram Singh",
     title: "Release Manager",
-    personaNote: "Sample persona",
     roles: ["Deployment Owner"],
     accessGroup: "Release",
   },
@@ -639,7 +753,6 @@ export const workspacePeople = [
     initials: "AD",
     name: "Ananya Das",
     title: "Platform Operations Lead",
-    personaNote: "Sample persona",
     roles: ["Operations Owner"],
     accessGroup: "Operations",
   },
@@ -649,7 +762,6 @@ export const workspacePeople = [
     initials: "SK",
     name: "Sanjay Kulkarni",
     title: "Compliance Officer",
-    personaNote: "Sample persona",
     roles: ["Compliance"],
     accessGroup: "Compliance",
   },
@@ -659,7 +771,6 @@ export const workspacePeople = [
     initials: "MJ",
     name: "Meera Joshi",
     title: "CRM Platform Lead",
-    personaNote: "Sample persona",
     roles: ["Data Owner"],
     accessGroup: "approvers",
   },
@@ -669,7 +780,6 @@ export const workspacePeople = [
     initials: "RT",
     name: "Rahul Thakur",
     title: "Data Protection Analyst",
-    personaNote: "Sample persona",
     roles: ["Compliance"],
     accessGroup: "Compliance",
   },
@@ -679,7 +789,6 @@ export const workspacePeople = [
     initials: "AN",
     name: "Aditi Nair",
     title: "Brand Manager",
-    personaNote: "Sample persona",
     roles: ["Brand Reviewer"],
     accessGroup: "approvers",
   },
@@ -689,7 +798,6 @@ export const workspacePeople = [
     initials: "SP",
     name: "Suresh Pillai",
     title: "Accessibility Lead",
-    personaNote: "Sample persona",
     roles: ["Accessibility Reviewer"],
     accessGroup: "approvers",
   },
@@ -699,7 +807,6 @@ export const workspacePeople = [
     initials: "NB",
     name: "Nisha Bhandari",
     title: "Legal Counsel",
-    personaNote: "Sample persona",
     roles: ["Legal Reviewer"],
     accessGroup: "Compliance",
   },
@@ -709,7 +816,6 @@ export const workspacePeople = [
     initials: "IK",
     name: "Imtiaz Khan",
     title: "Vendor Manager",
-    personaNote: "Sample persona",
     roles: ["Vendor Owner"],
     accessGroup: "Operations",
   },
@@ -719,7 +825,6 @@ export const workspacePeople = [
     initials: "DR",
     name: "Deepak Rao",
     title: "Product Manager",
-    personaNote: "Sample persona",
     roles: ["Product Owner"],
     accessGroup: "owners",
   },
@@ -729,7 +834,6 @@ export const workspacePeople = [
     initials: "PM",
     name: "Pooja Menon",
     title: "Change Manager",
-    personaNote: "Sample persona",
     roles: ["Change Advisory"],
     accessGroup: "Release",
   },
@@ -739,7 +843,6 @@ export const workspacePeople = [
     initials: "RP",
     name: "Rajesh Pillai",
     title: "Training Lead",
-    personaNote: "Sample persona",
     roles: ["Training Sign-off"],
     accessGroup: "User testing approvers",
   },
@@ -749,7 +852,6 @@ export const workspacePeople = [
     initials: "AV",
     name: "Anjali Verma",
     title: "UX Designer",
-    personaNote: "Sample persona",
     roles: ["Design Reviewer"],
     accessGroup: "approvers",
   },
@@ -759,7 +861,6 @@ export const workspacePeople = [
     initials: "SG",
     name: "Sameer Gupta",
     title: "Backend Engineer",
-    personaNote: "Sample persona",
     roles: ["Code Reviewer"],
     accessGroup: "owners",
   },
@@ -769,7 +870,6 @@ export const workspacePeople = [
     initials: "KP",
     name: "Kiran Patel",
     title: "QA Engineer",
-    personaNote: "Sample persona",
     roles: ["Technical UAT Approver"],
     accessGroup: "User testing approvers",
   },
@@ -779,7 +879,6 @@ export const workspacePeople = [
     initials: "RC",
     name: "Riya Chatterjee",
     title: "Data Engineer",
-    personaNote: "Sample persona",
     roles: ["Data Owner"],
     accessGroup: "approvers",
   },
@@ -789,7 +888,6 @@ export const workspacePeople = [
     initials: "MA",
     name: "Manish Agarwal",
     title: "DevOps Engineer",
-    personaNote: "Sample persona",
     roles: ["Code Reviewer", "Deployment Owner"],
     accessGroup: "Release",
   },
@@ -799,7 +897,6 @@ export const workspacePeople = [
     initials: "SK",
     name: "Sneha Kulkarni",
     title: "Marketing Analyst",
-    personaNote: "Sample persona",
     roles: ["Viewer"],
     accessGroup: "Viewers",
   },
@@ -809,7 +906,6 @@ export const workspacePeople = [
     initials: "AD",
     name: "Arjun Desai",
     title: "Business Analyst",
-    personaNote: "Sample persona",
     roles: ["Viewer"],
     accessGroup: "Viewers",
   },
@@ -982,12 +1078,12 @@ export const dataResidency = {
     {
       id: "ref-001",
       title: "India data protection rules (PDDP Act 2023)",
-      note: "Sample reference — confirm with Compliance",
+      note: "Reference — confirm with Compliance",
     },
     {
       id: "ref-002",
       title: "India telemarketing preferences (TRAI TCCCPR / DND)",
-      note: "Sample reference — confirm with Compliance",
+      note: "Reference — confirm with Compliance",
     },
   ],
 };
@@ -1008,7 +1104,7 @@ export const keyDates = [
   },
 ];
 
-/** Deliberately not built in this phase, so nobody asks for it mid-demo. */
+/** Deliberately not built in this phase, so nobody asks for it mid-build. */
 export const outOfScope = [
   "WhatsApp chatbots",
   "Product recommendation",
@@ -1026,21 +1122,24 @@ export const documentGroups = [
 ];
 
 /**
- * What "Use samples" fills each group with.
+ * The reference documents each group can be filled with.
  *
  * `preview` is what the read-only drawer shows. Uploaded files have none, and
  * the drawer says so rather than showing an empty page.
  */
-export const documentSamples = {
+export const referenceDocuments = {
   requirements: [
     {
       id: "doc-001",
       name: "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
       type: "DOCX",
       size: "208 KB",
-      sample: true,
+      sourceType: "brd",
+      summary:
+        "This source was read to synthesize goals, contact windows, and workflow routing rules.",
+      reference: true,
       preview: {
-        tags: ["Business requirements", "IN", "Sample data"],
+        tags: ["Business requirements", "IN", "Reference"],
         sections: [
           {
             title: "Purpose",
@@ -1070,9 +1169,12 @@ export const documentSamples = {
       name: "IN_Discovery_Workshop_Notes_2026-09.docx",
       type: "DOCX",
       size: "48 KB",
-      sample: true,
+      sourceType: "Workshop notes",
+      summary:
+        "Notes from the discovery session, read to capture decisions the brief left open.",
+      reference: true,
       preview: {
-        tags: ["Discovery", "IN", "Sample data"],
+        tags: ["Discovery", "IN", "Reference"],
         sections: [
           {
             title: "What we agreed",
@@ -1092,9 +1194,12 @@ export const documentSamples = {
       name: "IN_Workflows_and_Segments_v3.xlsx",
       type: "XLSX",
       size: "94 KB",
-      sample: true,
+      sourceType: "Workflow register",
+      summary:
+        "Each segment here became a journey AIAE checks its work against.",
+      reference: true,
       preview: {
-        tags: ["Workflows", "IN", "Sample data"],
+        tags: ["Workflows", "IN", "Reference"],
         sections: [
           {
             title: "Young professional",
@@ -1112,9 +1217,12 @@ export const documentSamples = {
       name: "IN_Approved_Templates_EN_HI.xlsx",
       type: "XLSX",
       size: "60 KB",
-      sample: true,
+      sourceType: "Approved templates",
+      summary:
+        "Wording already signed off, so AIAE reuses it rather than rewriting it.",
+      reference: true,
       preview: {
-        tags: ["Templates", "IN", "Sample data"],
+        tags: ["Templates", "IN", "Reference"],
         sections: [
           {
             title: "English",
@@ -1134,9 +1242,12 @@ export const documentSamples = {
       name: "IN_Consent_DND_Contact_Rules.pdf",
       type: "PDF",
       size: "320 KB",
-      sample: true,
+      sourceType: "Consent rules",
+      summary:
+        "Read for the per-channel consent and do-not-contact rules every journey must respect.",
+      reference: true,
       preview: {
-        tags: ["Compliance", "IN", "Sample data"],
+        tags: ["Compliance", "IN", "Reference"],
         sections: [
           {
             title: "Consent rules",
@@ -1158,9 +1269,12 @@ export const documentSamples = {
       name: "IN_Lead_Intake_Fields.csv",
       type: "CSV",
       size: "4 KB",
-      sample: true,
+      sourceType: "Field list",
+      summary:
+        "The intake fields this system starts from, mapped into the new data model.",
+      reference: true,
       preview: {
-        tags: ["Data dictionary", "IN", "Sample data"],
+        tags: ["Data dictionary", "IN", "Reference"],
         sections: [
           {
             title: "Fields",
@@ -1304,26 +1418,27 @@ export const requirements = [
   {
     id: "req-01",
     code: "REQ-01",
-    title: "Capture and de-duplicate leads (phone, email or WhatsApp)",
+    title: "Capture and de-duplicate leads (phone_e164 or email)",
     systemId: "sys-001",
   },
   {
     id: "req-02",
     code: "REQ-02",
-    title: "Respect per-channel consent, opt-out and do-not-contact rules",
+    title: "Respect per-channel consent, opt-out and do-not-contact",
     systemId: "sys-001",
   },
   {
     id: "req-03",
     code: "REQ-03",
-    title: "Segment by journey (young professional / life event / senior)",
+    title:
+      "Segment by journey (young professional / life event / senior / dormant revival)",
     systemId: "sys-001",
   },
   {
     id: "req-04",
     code: "REQ-04",
     title:
-      "Contact window 09:00–21:00 IST (proposed) and at most two messages a week",
+      "Contact window 09:00–21:00 IST (proposed) and at most 3 follow-ups",
     systemId: "sys-001",
   },
   {
@@ -1335,7 +1450,7 @@ export const requirements = [
   {
     id: "req-06",
     code: "REQ-06",
-    title: "Messages in the lead's preferred language (English or Hindi)",
+    title: "Messages in the lead’s preferred language (English or Hindi)",
     systemId: "sys-001",
   },
 ];
@@ -1343,3 +1458,893 @@ export const requirements = [
 /** Said under every search result set, so the limit is never a surprise. */
 export const searchScopeNote =
   "Search is limited to the region workspace assigned through your sign-in.";
+
+/**
+ * The system home page.
+ *
+ * Everything the overview states about a system is gathered here — the blueprint
+ * agreed so far, what has been produced, and who owns it — so the page never
+ * hard-codes facts that the rest of the app also needs to agree with.
+ */
+export const systemOverview = {
+  /**
+   * The next thing to do, which is what the Continue button opens. The question
+   * count is left out on purpose — it is derived from `systemFiles`, so the
+   * overview, the Files panel and the conversation can never disagree about it.
+   */
+  nextStep: {
+    prefix: "Continue the conversation",
+    module: "context",
+    view: "clarification",
+  },
+
+  /** Core operational parameters agreed across discovery and requirements. */
+  blueprint: {
+    rows: [
+      {
+        label: "Target Audiences",
+        value: "Senior customer, Young professional",
+      },
+      { label: "Delivery Channels", value: "WhatsApp, SMS, Email" },
+      {
+        label: "Primary Match Key",
+        value: "phone_e164",
+        mono: true,
+        suffix: "Canonical",
+      },
+      {
+        label: "Contact Window",
+        value: "09:00–21:00 IST",
+        suffix: "Max 3 follow-ups",
+      },
+      {
+        label: "Sales Handoff",
+        value: "Salesforce Queue",
+        suffix: "at priority score ≥ 70 or call request",
+      },
+      { label: "Supported Languages", value: "English, Hindi" },
+    ],
+    /** What the blueprint above was derived from. */
+    basedOn: { documents: 6, answers: 9 },
+  },
+
+  /** Signed-off specifications and who owns them. */
+  deliverables: [
+    {
+      id: "context-package",
+      title: "Context Package",
+      detail: "Version 1 · 4 sections",
+      status: "In review",
+      action: "View",
+      to: "context",
+    },
+    {
+      id: "requirements",
+      title: "Requirements",
+      detail: "10 functional rules",
+      status: "Active",
+      action: "Open",
+      to: "requirements",
+    },
+  ],
+
+  owners: [
+    { label: "Business Owner", personId: "dir-001" },
+    { label: "Data Owner", personId: "dir-002" },
+  ],
+
+  /** Shown as a repository chip, truncated rather than wrapped. */
+  repositoryLabel: "aiae-india-lead-nurtur…",
+};
+
+/**
+ * Settings for one system, as opposed to the workspace settings that apply to
+ * all of them. Defaults here come from the workspace, which is what the note
+ * under People is telling the reader.
+ */
+export const systemSettings = {
+  intro: "Details, people and the code repository for this system.",
+
+  sections: [
+    { id: "general", label: "General" },
+    { id: "people", label: "People" },
+    { id: "repository", label: "Repository" },
+    { id: "archive", label: "Archive" },
+  ],
+
+  general: {
+    blurb: "The name and purpose everyone sees for this system.",
+    nameHint: "Describe the market, journey and outcome.",
+    shortName: "Lead Nurturing System",
+    /** Empty until the owner states an outcome — the field is there to prompt it. */
+    mainGoal: "",
+  },
+
+  people: {
+    blurb:
+      "Who approves each stage of this system. Defaults come from the workspace.",
+    approvers: [
+      { id: "business-owner", role: "Business Owner", personId: "dir-001" },
+      { id: "data-owner", role: "Data Owner", personId: "dir-002" },
+      { id: "design-reviewer", role: "Design Reviewer", personId: "dir-003" },
+      { id: "code-reviewer", role: "Code Reviewer", personId: "dir-001" },
+      {
+        id: "technical-uat",
+        role: "Technical UAT Approver",
+        personId: "dir-004",
+      },
+      {
+        id: "business-uat",
+        role: "Business UAT Approver",
+        personId: "dir-005",
+      },
+      { id: "deployment-owner", role: "Deployment Owner", personId: "dir-006" },
+      { id: "operations-owner", role: "Operations Owner", personId: "dir-007" },
+    ],
+  },
+
+  repository: {
+    blurb:
+      "Where AIAE stores this system’s code. It works on its own branch and proposes every change for code review; it never changes the main branch directly.",
+    provider: "Azure Repos",
+    connectionNote: "Connected",
+    organisation: "pnbmetlife-aiae",
+    area: "Lead Nurturing",
+    repository: "aiae-india-lead-nurturing-system",
+    mainBranch: "main",
+    workingBranch: "aiae/india-lead-nurturing-system",
+    connectedAt: "14 Oct 2026 · 16:03 IST",
+  },
+
+  archive: {
+    blurb:
+      "Archiving hides the system from the portfolio and stops any work in progress. Approvals and decisions are kept.",
+  },
+};
+
+/**
+ * The Files panel: what the system's sources are, what AIAE has made from them,
+ * and what it will make next.
+ *
+ * The upcoming list is the point of the panel — it names the documents ahead so
+ * nobody has to ask what a lifecycle module will actually produce.
+ */
+export const systemFiles = {
+  questionsTotal: 11,
+  questionsAnswered: 0,
+  createdTotal: 11,
+  upcoming: [
+    {
+      id: "context-summary",
+      title: "Context summary",
+      module: "Context",
+      next: true,
+    },
+    { id: "source-register", title: "Source register", module: "Context" },
+    { id: "lead-journey-map", title: "Lead journey map", module: "Context" },
+    { id: "requirements-doc", title: "Requirements", module: "Requirements" },
+    { id: "data-mapping", title: "Data mapping", module: "Data" },
+    { id: "database-design", title: "Database design", module: "Data" },
+    {
+      id: "architecture-diagram",
+      title: "Architecture diagram",
+      module: "Design",
+    },
+    { id: "html-prototype", title: "HTML prototype", module: "Design" },
+    { id: "build-plan", title: "Build plan", module: "Plan" },
+    { id: "test-scenarios", title: "Test scenarios", module: "Plan" },
+    { id: "evidence-report", title: "Evidence report", module: "Test" },
+  ],
+  decisions: [],
+};
+
+/**
+ * The system conversation.
+ *
+ * AIAE answers from what is in this system, so the opening line is built from
+ * the system's own state rather than written here — only the things that are
+ * genuinely fixed about the panel live in this file.
+ */
+export const systemChat = {
+  /** Offered under the opening message, before anything has been asked. */
+  suggestions: [
+    "What should I do next?",
+    "How far along is this system?",
+    "Where are my documents?",
+    "Who approves each stage?",
+  ],
+  composerPlaceholder: "Ask about this system…",
+  footnote:
+    "AIAE answers from this system’s documents and decisions. It never approves anything.",
+};
+
+/**
+ * The clarification questions.
+ *
+ * AIAE asks these because the uploaded documents leave gaps, not because it
+ * wants an interview: each one names the decision it unblocks, and the sources
+ * it was read from, so an answer can be traced back to what was said.
+ */
+export const clarificationQuestions = [
+  {
+    id: "q01",
+    question:
+      "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+    why: "AIAE records this choice and still shows every conflict it finds.",
+    sources: ["doc-001", "doc-003", "doc-005"],
+    options: ["Ask me whenever sources conflict", "Other", "Not sure"],
+  },
+  {
+    id: "q02",
+    question: "Where do your leads and their data come from?",
+    why: "Each confirmed source becomes a node in the data mapping.",
+    options: [
+      "Web / campaign lead forms",
+      "Consent & contact preferences",
+      "Adobe Campaign",
+      "SMS / WhatsApp provider",
+      "Salesforce",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q03",
+    question: "Which channels will contact your leads?",
+    why: "Every channel needs consent, contact rules and approved wording.",
+    options: [
+      "Email",
+      "SMS",
+      "WhatsApp template messages",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q04",
+    question: "Which workflows or lead segments should this system cover?",
+    why: "This defines the journeys included in the first version.",
+    options: [
+      "Young professional",
+      "Life event",
+      "Senior customer",
+      "Dormant revival",
+      "Active buyer",
+      "Face-to-face consultation",
+      "Web-to-call",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q05",
+    question: "Which products are in scope?",
+    why: "Messages may use only approved information for the selected products.",
+    options: [
+      "Term life",
+      "Medical / health insurance",
+      "Retirement",
+      "Savings",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q06",
+    question: "Where should qualified leads go?",
+    why: "The destination receives the lead and the advisor summary.",
+    options: [
+      "Sales / consultation destination",
+      "Salesforce",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q07",
+    question: "What is the main goal and how will success be measured?",
+    why: "AIAE traces requirements and monitoring back to this outcome.",
+    options: [
+      "Higher survey completion",
+      "Faster handoff to advisors / sales",
+      "Re-engage dormant leads",
+      "More completed consultations within the same budget",
+      "Other",
+      "Not sure",
+    ],
+    /** A question can carry a second, narrower set under the first. */
+    groups: [
+      {
+        id: "measures",
+        label: "Success measures",
+        options: [
+          "Survey completion",
+          "Time to sales",
+          "Reply rate",
+          "Unsubscribe rate",
+          "Other",
+          "Not sure",
+        ],
+      },
+    ],
+  },
+  {
+    id: "q08",
+    question:
+      "Are the 6 uploaded items approved references, working drafts, or a mix?",
+    why: "Working drafts are never presented as approved policy or approved message wording.",
+    options: [
+      "Approved references",
+      "Working drafts",
+      "A mix of both",
+      "Other",
+      "Not sure",
+    ],
+  },
+  {
+    id: "q09",
+    question:
+      "I found 3 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+    why: "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+    options: [
+      "Use every column as a candidate",
+      "Use only fields confirmed later",
+      "Other",
+      "Not sure",
+    ],
+  },
+];
+
+/**
+ * What AIAE understood.
+ *
+ * Every statement is kept beside the sources it came from, and a source that
+ * disagrees with another is shown as a conflict rather than quietly resolved —
+ * a decision the owner has not made yet must not look decided.
+ */
+export const understanding = {
+  headline:
+    "Combined from 6 files and 9 clarification answers. Every statement remains linked to its source.",
+  /** Left as a count so it can only ever describe the topics actually listed. */
+  topics: [
+    {
+      id: "goal",
+      category: "Process",
+      label: "Goal & measures",
+      confidence: "high",
+      statement:
+        "Nurture consented leads with approved educational messages and pass ready leads to sales.",
+      sources: ["India BRD v0.9"],
+      evidence: [
+        {
+          quote:
+            "Nurture consented leads with approved educational messages and pass ready leads to sales.",
+          source: "India BRD v0.9",
+        },
+      ],
+    },
+    {
+      id: "journeys",
+      category: "Process",
+      label: "Journeys & scenarios",
+      confidence: "review",
+      statement:
+        "7 proposed journeys, from young professional to web-to-call. Survey reminder only for incomplete surveys.",
+      sources: ["India BRD v0.9", "Journeys sheet"],
+      conflict: {
+        title: "Two sources disagree about the survey reminder",
+        detail: "Answer the clarification question to resolve this.",
+      },
+      evidence: [
+        {
+          quote: "7 proposed journeys, from young professional to web-to-call.",
+          source: "India BRD v0.9",
+        },
+        {
+          quote: "Survey reminder only for incomplete surveys.",
+          source: "Journeys sheet",
+          conflict: true,
+        },
+      ],
+    },
+    {
+      id: "data",
+      category: "Data",
+      label: "Data sources",
+      confidence: "high",
+      statement:
+        "Lead intake has 10 fields including phone_e164 and consent_active. phone_e164 is a better match key than email.",
+      sources: ["Lead intake fields", "Discovery call notes"],
+      evidence: [
+        {
+          quote:
+            "Lead intake has 10 fields including phone_e164 and consent_active.",
+          source: "Lead intake fields",
+        },
+        {
+          quote: "phone_e164 is a better match key than email.",
+          source: "Discovery call notes",
+        },
+      ],
+    },
+    {
+      id: "channels",
+      category: "Channel",
+      label: "Channels",
+      confidence: "high",
+      statement:
+        "Email, SMS and WhatsApp template messages only. Messages in English or Hindi.",
+      sources: ["Consent & DNC rules"],
+      evidence: [
+        {
+          quote: "Email, SMS and WhatsApp template messages only.",
+          source: "Consent & DNC rules",
+        },
+      ],
+    },
+    {
+      id: "consent",
+      category: "Constraint",
+      label: "Consent & contact rules",
+      confidence: "high",
+      statement:
+        "Consent is recorded per channel; consent_active must be true. Do-not-contact list checked before every message. Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
+      sources: ["Consent & DNC rules"],
+      evidence: [
+        {
+          quote:
+            "Consent is recorded per channel; consent_active must be true.",
+          source: "Consent & DNC rules",
+        },
+        {
+          quote: "Do-not-contact list checked before every message.",
+          source: "Consent & DNC rules",
+        },
+        {
+          quote:
+            "Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
+          source: "Consent & DNC rules",
+        },
+      ],
+    },
+    {
+      id: "handoff",
+      category: "Process",
+      label: "Handoff",
+      confidence: "high",
+      statement: "Handoff to sales at a priority score of 80.",
+      sources: ["India BRD v0.9"],
+      evidence: [
+        {
+          quote: "Handoff to sales at a priority score of 80.",
+          source: "India BRD v0.9",
+        },
+      ],
+    },
+    {
+      id: "tests",
+      category: "Test",
+      label: "Tests",
+      confidence: "high",
+      statement: "No existing test cases; AIAE will propose them.",
+      sources: [],
+      evidence: [
+        {
+          quote: "No existing test cases; AIAE will propose them.",
+          source: "India BRD v0.9",
+        },
+      ],
+    },
+  ],
+};
+
+/**
+ * The Context Package — the one document Context ends by producing.
+ *
+ * Each section keeps its own shape because each answers a different question:
+ * what AIAE understood, what it read, the path a lead takes, and what is still
+ * assumed rather than sourced.
+ */
+export const contextPackage = {
+  version: "Version 1",
+  status: "Draft",
+  /** The agent's own account of the work, shown while it is happening. */
+  draftSteps: [
+    "Drafting the context summary…",
+    "Drafting the source register…",
+    "Drafting the lead journey map…",
+    "Drafting the assumptions and open questions…",
+  ],
+  agentNote:
+    "Synthesises verified sources, understanding facts, and journey rules into the executive Context Package",
+  sections: [
+    {
+      id: "summary",
+      title: "Context summary",
+      blurb:
+        "What AIAE understood, with a source for every fact and how conflicts were settled.",
+      summary:
+        "Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on non-production records, times in IST.",
+      keyFacts: [
+        "Consent per channel; do-not-contact checked before every message.",
+        "Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
+        "Handoff to sales at a priority score of 80 (rule-based).",
+      ],
+    },
+    {
+      id: "sources",
+      title: "Source register",
+      blurb: "Each input with its owner, version, date, permission and status.",
+      inputs: [
+        {
+          name: "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+          owner: "Arjun Mehta",
+          version: "v1.0",
+        },
+        {
+          name: "IN_Workflows_and_Segments_v3.xlsx",
+          owner: "Arjun Mehta",
+          version: "v3",
+        },
+        {
+          name: "IN_Consent_DND_Contact_Rules.pdf",
+          owner: "Arjun Mehta",
+          version: "1.0",
+        },
+        {
+          name: "IN_Lead_Intake_Fields.csv",
+          owner: "Arjun Mehta",
+          version: "1.0",
+        },
+        {
+          name: "IN_Discovery_Workshop_Notes_2026-09.docx",
+          owner: "Arjun Mehta",
+          version: "1.0",
+        },
+        {
+          name: "IN_Approved_Templates_EN_HI.xlsx",
+          owner: "Arjun Mehta",
+          version: "1.0",
+        },
+      ],
+      added: "14 Oct 2026",
+      permission: "Internal",
+      read: "Read · 3 facts",
+    },
+    {
+      id: "journeys",
+      title: "Lead journey map",
+      blurb: "Sign-up to advisor handoff, with the rule at each step.",
+      stepNote: "from sign-up to advisor handoff",
+      rule: "Rule taken from your answers; confirmed in the requirements.",
+      steps: [
+        "Web / campaign lead capture",
+        "Consent + do-not-contact check",
+        "Email, SMS, WhatsApp nurture",
+        "Priority score",
+        "Sales / call-centre handoff",
+      ],
+    },
+    {
+      id: "assumptions",
+      title: "Assumptions and open questions",
+      blurb:
+        "Everything not yet backed by a source, shown as assumption or open question.",
+      assumptions: [
+        "Contact window 09:00–21:00 IST is proposed until Compliance confirms.",
+        'Wording without approval is marked "Not approved".',
+      ],
+    },
+  ],
+};
+
+/**
+ * The Requirements stage for the India Lead Nurturing System.
+ *
+ * AIAE drafts these from the approved Context Package, so every requirement
+ * carries where it came from, why it matters and how a tester proves it. The
+ * open questions are the rules the approved sources do not settle on their own;
+ * answering one folds the chosen rule into the requirement it affects.
+ */
+export const requirementDetails = {
+  version: 1,
+  status: "Draft",
+  businessOwner: "Priya Sharma",
+
+  scope: {
+    body: "A lead nurturing system for PNB MetLife India that captures website and campaign leads, contacts each lead only on channels they consented to, sends approved messages in their preferred language and hands ready leads to sales. It runs as a pilot; live use starts only after the pilot decision and release approval.",
+    facts: [
+      { label: "Market", value: "India · pilot · times in IST" },
+      {
+        label: "Channels",
+        value: "Email (Adobe Campaign), SMS, WhatsApp template messages",
+      },
+      { label: "Languages", value: "English and Hindi (Tamil later)" },
+      { label: "Handoff", value: "Sales destination at a priority score of 80" },
+    ],
+    cites: ["India BRD · Goals"],
+  },
+
+  items: [
+    {
+      id: "REQ-01",
+      title: "Capture and de-duplicate leads (phone_e164 or email)",
+      flowStage: "capture",
+      dependencies: [],
+      businessReason:
+        "Creates one trusted lead record before routing, messaging or sales handoff begins.",
+      statement:
+        "Capture website and campaign form leads and keep one record per person, matched by phone number (E.164) or email.",
+      acceptance:
+        "A person who submits two forms with the same phone number is stored once, with both sources recorded.",
+      status: "reviewed",
+      cites: ["Lead form fields · phone_e164"],
+      rewrite: {
+        statement:
+          "Capture every website and campaign lead, and keep a single record per person, matched on phone_e164 or email.",
+        acceptance:
+          "Two forms from the same phone number create one lead that lists both sources.",
+      },
+    },
+    {
+      id: "REQ-02",
+      title: "Respect per-channel consent, opt-out and do-not-contact",
+      flowStage: "consent",
+      dependencies: ["REQ-01"],
+      businessReason:
+        "Prevents contact on a channel the lead has not approved and protects do-not-contact choices.",
+      statement:
+        "Contact a lead on a channel only with valid consent for that channel. Opt-outs and the do-not-contact list are checked before every message.",
+      acceptance:
+        "No email, SMS or WhatsApp message goes to a lead without consent for that channel, or to a lead on the do-not-contact list.",
+      status: "reviewed",
+      cites: ["Consent policy · per channel"],
+      rewrite: {
+        statement:
+          "Before every message, check that the lead consented to that channel, has not opted out and is not on the do-not-contact list.",
+        acceptance:
+          "A lead without consent for a channel, or on the do-not-contact list, never receives a message on it.",
+      },
+    },
+    {
+      status: "drafted",
+      id: "REQ-03",
+      title:
+        "Segment by journey (young professional / life event / senior / dormant revival)",
+      flowStage: "routing",
+      dependencies: ["REQ-01"],
+      businessReason:
+        "Ensures each lead follows one relevant journey instead of receiving conflicting messages.",
+      statement:
+        "Put each lead into one journey using survey answers and age: young professional, life event, senior customer or dormant revival.",
+      acceptance:
+        "Each lead lands in exactly one journey that matches its answers.",
+      cites: ["Journeys · segments"],
+      rewrite: {
+        statement:
+          "Use the survey answers and age to place each lead in one journey: young professional, life event, senior customer or dormant revival.",
+        acceptance:
+          "Every lead is in exactly one journey that fits its answers.",
+      },
+    },
+    {
+      status: "drafted",
+      id: "REQ-04",
+      title:
+        "Contact window 09:00–21:00 IST (proposed) and at most 3 follow-ups",
+      flowStage: "nurture",
+      dependencies: ["REQ-02", "REQ-03"],
+      businessReason:
+        "Controls when and how often the lead is contacted so the journey stays consistent and compliant.",
+      statement:
+        "Send messages only between 09:00 and 21:00 IST (proposed), with at most 3 follow-ups per journey.",
+      acceptance:
+        "A message due at 22:00 IST waits until 09:00 IST, and a 4th follow-up is never sent.",
+      cites: ["Consent policy · contact window"],
+      rewrite: {
+        statement:
+          "Only send between 09:00 and 21:00 IST (proposed), and never more than 3 follow-ups in a journey.",
+        acceptance:
+          "A message due at 22:00 IST is held until 09:00 IST, and no lead gets a 4th follow-up.",
+      },
+    },
+    {
+      status: "drafted",
+      id: "REQ-05",
+      title: "Priority handoff to sales at a score of 80",
+      flowStage: "handoff",
+      dependencies: ["REQ-03", "REQ-04"],
+      businessReason:
+        "Ensures sales receives ready leads with enough context to take the next action.",
+      statement:
+        "Score priority (rule-based) from message opens, clicks and replies. Leads at 80+ go to sales with a handoff summary.",
+      acceptance:
+        "A lead at 80+ reaches the sales destination with its summary and the reasons for its score.",
+      cites: ["India BRD · Sales handoff"],
+      rewrite: {
+        statement:
+          "Raise the priority score (rule-based) on opens, clicks and replies, and send leads at 80+ to sales with a summary.",
+        acceptance:
+          "A lead at 80+ arrives at the sales destination with its summary and score reasons.",
+      },
+    },
+    {
+      status: "drafted",
+      id: "REQ-06",
+      title: "Messages in the lead’s preferred language (English or Hindi)",
+      flowStage: "nurture",
+      dependencies: ["REQ-02", "REQ-03"],
+      businessReason:
+        "Controls when and how often the lead is contacted so the journey stays consistent and compliant.",
+      statement:
+        "Use the lead’s preferred language for every message, English or Hindi, from approved templates. WhatsApp uses template messages only.",
+      acceptance:
+        "A lead who chose Hindi gets every message in Hindi from an approved template.",
+      cites: ["India BRD · Languages"],
+      rewrite: {
+        statement:
+          "Send every message in the language the lead chose (English or Hindi), using approved templates only. WhatsApp messages are templates only.",
+        acceptance:
+          "A lead who prefers Hindi receives every message in Hindi from an approved template.",
+      },
+    },
+  ],
+
+  nonFunctional: [
+    {
+      id: "NFR-01",
+      title: "Use India time consistently",
+      text: "Evaluate contact windows, schedule messages and show business reports in IST.",
+      verification:
+        "Test messages due at 08:59, 09:00, 21:00 and 21:01 IST. The system must send or hold each message at the correct boundary.",
+      status: "Ready to test",
+    },
+    {
+      id: "NFR-02",
+      title: "Keep lead data in India",
+      text: "Store and process lead data, uploaded files, backups and operational logs only in the approved India hosting boundary.",
+      verification:
+        "Review the deployment, storage, backup and logging locations before release and confirm that customer data is not sent outside the approved boundary.",
+      status: "Compliance confirmation required",
+    },
+    {
+      id: "NFR-03",
+      title: "Send approved message versions only",
+      text: "SMS and WhatsApp can use only the active version of a template approved for the selected channel and language.",
+      verification:
+        "An active approved template sends successfully. A missing, retired or unapproved template is blocked and the reason is recorded.",
+      status: "Template owner confirmation required",
+    },
+    {
+      id: "NFR-04",
+      title: "Make every automated decision traceable",
+      text: "Record each send, hold, block and sales handoff with the lead, outcome, rule, rule version and time of the decision.",
+      verification:
+        "Choose one recorded outcome and trace it back to the exact rule version and source information that produced it.",
+      status: "Ready to test",
+    },
+  ],
+
+  measures: [
+    {
+      id: "SM-01",
+      title: "Survey completion rate",
+      text: "Compare the share of eligible nurtured leads who complete the survey with the approved current-campaign baseline.",
+      target:
+        "Improve on the approved baseline; the Business Owner confirms the numeric target before the pilot starts.",
+      calculation:
+        "Completed surveys divided by eligible nurtured leads during the same reporting period.",
+    },
+    {
+      id: "SM-02",
+      title: "Consent breaches",
+      text: "Measure confirmed outbound messages sent without valid channel consent or sent to a do-not-contact lead.",
+      target: "0 confirmed consent breaches.",
+      calculation:
+        "Count confirmed invalid sends. Report messages blocked by the consent check separately as prevented sends.",
+    },
+    {
+      id: "SM-03",
+      title: "Timely sales handoff",
+      text: "Measure how quickly a lead with a priority score of 80 or more reaches the selected sales destination with its handoff summary.",
+      target: "Every eligible lead reaches sales on the same business day.",
+      calculation:
+        "Time the handoff from the first qualifying score to confirmed receipt by the sales destination, and report any failures.",
+    },
+  ],
+
+  assumptions: [
+    {
+      id: "AS-01",
+      title: "The contact window is 09:00–21:00 IST",
+      text: "AIAE uses this proposed window for the draft journeys until Compliance confirms or changes it.",
+      impact:
+        "Message schedules and contact-window tests cannot be finalized until the window is confirmed.",
+      confirmedBy: "Compliance",
+    },
+    {
+      id: "AS-02",
+      title: "SMS and WhatsApp providers will be available",
+      text: "The selected providers, test access, credentials and webhook documentation will be available before channel integration starts.",
+      impact:
+        "SMS and WhatsApp integration and end-to-end testing cannot finish without provider access.",
+      confirmedBy: "Integration Owner",
+    },
+    {
+      id: "AS-03",
+      title: "Version 1 supports English and Hindi",
+      text: "Tamil message templates are outside the pilot and will be added in a later approved version.",
+      impact: "The pilot needs an agreed fallback for a lead who requests Tamil.",
+      confirmedBy: "Business Owner",
+    },
+  ],
+
+  /** Rules the approved sources do not settle. Answering one updates the requirement it affects. */
+  questions: [
+    {
+      id: "RQ-1",
+      affects: "REQ-02",
+      topic: "Consent",
+      text: "If a lead replies STOP to an SMS, should email stop too?",
+      why: "REQ-02 checks consent per channel. A STOP reply is clear for SMS, but the policy does not say whether it covers email.",
+      impact:
+        "This decision controls whether an SMS opt-out also blocks email. Until it is confirmed, AIAE cannot finalize or test the cross-channel suppression rule in REQ-02.",
+      cites: ["Consent policy · opt-out"],
+      options: [
+        {
+          value: "sms",
+          label: "No, SMS only",
+          effect:
+            "A STOP reply to an SMS stops SMS only.",
+        },
+        {
+          value: "all",
+          label: "Yes, every channel",
+          effect: "A STOP reply to an SMS stops every channel.",
+        },
+      ],
+      defaultValue: "sms",
+    },
+    {
+      id: "RQ-2",
+      affects: "REQ-06",
+      topic: "Language",
+      text: "Which language should the first message use when a lead hasn’t chosen one?",
+      why: "REQ-06 uses the preferred language, but some campaign forms do not ask for it.",
+      impact:
+        "This decision sets the default first-message language. Until it is confirmed, AIAE cannot fully test the language fallback in REQ-06.",
+      cites: ["Lead form fields · channel_pref"],
+      options: [
+        {
+          value: "en",
+          label: "English",
+          effect: "Without a preference, the first message is in English.",
+        },
+        {
+          value: "hi",
+          label: "Hindi",
+          effect: "Without a preference, the first message is in Hindi.",
+        },
+        {
+          value: "ask",
+          label: "Ask in the first message",
+          effect:
+            "Without a preference, the first message asks which language the lead prefers.",
+        },
+      ],
+      defaultValue: "en",
+    },
+  ],
+
+  /** What approval hands on to the next stage. */
+  approvesUnlock:
+    "Data design unlocks: AIAE maps your lead sources, consent records and channels to the new system.",
+
+  /** Shown while AIAE prepares the draft the first time the stage is opened. */
+  prepareSteps: [
+    { id: "context", label: "Reading the approved Context Package" },
+    { id: "draft", label: "Drafting requirements and acceptance checks" },
+    { id: "ambiguities", label: "Finding ambiguities that need a decision" },
+    { id: "dependencies", label: "Linking requirement dependencies" },
+  ],
+};

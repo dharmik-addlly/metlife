@@ -10,6 +10,9 @@ export default function Drawer({
   footer,
   bodyRef,
   onClose,
+  side = "right",
+  width = 560,
+  bodyClassName = "",
   children,
 }) {
   const panelRef = useRef(null);
@@ -28,7 +31,11 @@ export default function Drawer({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-[70] flex justify-end">
+    <div
+      className={`fixed inset-0 z-[70] flex ${
+        side === "left" ? "justify-start" : "justify-end"
+      }`}
+    >
       <div
         className="absolute inset-0 bg-[rgb(16 24 40/0.44)]"
         onClick={onClose}
@@ -40,7 +47,8 @@ export default function Drawer({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex h-full w-full max-w-[560px] flex-col overflow-hidden bg-surface shadow-xl"
+        style={{ maxWidth: width }}
+        className="relative flex h-full w-full flex-col overflow-hidden bg-surface shadow-xl"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div className="min-w-0">
@@ -72,7 +80,7 @@ export default function Drawer({
 
         <div
           ref={bodyRef}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5"
+          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 ${bodyClassName}`}
         >
           {children}
         </div>

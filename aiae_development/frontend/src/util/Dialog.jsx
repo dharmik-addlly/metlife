@@ -61,7 +61,7 @@ export default function Dialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex max-h-[min(86vh,720px)] w-full max-w-[520px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-xl"
+        className="relative flex max-h-[min(86dvh,720px)] w-full max-w-[520px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-xl"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div className="min-w-0">

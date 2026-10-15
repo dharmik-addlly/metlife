@@ -1,0 +1,578 @@
+import { NavLink } from "react-router-dom";
+import {
+  ArrowLeftIcon,
+  BeakerIcon,
+  CheckIcon,
+  CircleStackIcon,
+  ClipboardDocumentCheckIcon,
+  Cog6ToothIcon,
+  DocumentMagnifyingGlassIcon,
+  LockClosedIcon,
+  MapIcon,
+  RocketLaunchIcon,
+  SignalIcon,
+  SwatchIcon,
+  UserGroupIcon,
+  WrenchScrewdriverIcon,
+} from "@heroicons/react/24/outline";
+import { countedLifecycleModules, lifecycleModules } from "../../data/mockData";
+import ProgressRing from "../../util/ProgressRing";
+
+const ICON = { strokeWidth: 1.75 };
+
+const MODULE_ICONS = {
+  context: DocumentMagnifyingGlassIcon,
+  requirements: ClipboardDocumentCheckIcon,
+  data: CircleStackIcon,
+  design: SwatchIcon,
+  plan: MapIcon,
+  build: WrenchScrewdriverIcon,
+  test: BeakerIcon,
+  uat: UserGroupIcon,
+  handover: RocketLaunchIcon,
+  monitor: SignalIcon,
+};
+
+const moduleReason = (module, openModuleIds = {}) => {
+  const stillToDo = countedLifecycleModules
+    .filter((item) => item.id !== module.id && openModuleIds[item.id] === undefined)
+    .map((item) => item.label.toLowerCase());
+
+  if (!stillToDo.length) return "Unlocks when the module before it is approved.";
+
+  return `Unlocks when ${stillToDo.join(" and ")} ${stillToDo.length > 1 ? "are" : "is"} approved.`;
+};
+
+export default function SystemSidebar({
+  system,
+  moduleId,
+  viewId,
+  completedViews = [],
+  visitedViews = [],
+  moduleProgress = {},
+  openModuleIds = {},
+  overallPercent = 0,
+  inUse = false,
+  collapsed = false,
+}) {
+  const module = lifecycleModules.find((item) => item.id === moduleId);
+  const counted = countedLifecycleModules.length;
+
+  const openModule = lifecycleModules.find((item) => item.views.length);
+
+  return (
+    <div className="flex h-full flex-col">
+      {collapsed ? (
+        <NavLink
+          to="/systems"
+          title="All systems"
+          className="mx-auto grid h-9 w-9 shrink-0 place-items-center rounded-ctl text-n-600 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+        >
+          <ArrowLeftIcon
+            className="h-[18px] w-[18px]"
+            aria-hidden="true"
+            {...ICON}
+          />
+          <span className="sr-only">All systems</span>
+        </NavLink>
+      ) : (
+        <NavLink
+          to="/systems"
+          className="flex items-center gap-2 rounded-ctl px-2.5 py-2 max-lg:py-2.5 text-[13px] font-medium text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+        >
+          <ArrowLeftIcon
+            className="h-4 w-4 shrink-0"
+            aria-hidden="true"
+            {...ICON}
+          />
+          <span className="truncate">All systems</span>
+        </NavLink>
+      )}
+
+      <NavLink
+        to={`/systems/${system.id}`}
+        title={`${system.name} · ${
+          inUse ? "in use" : `${overallPercent}% overall progress`
+        }`}
+        className={
+          collapsed
+            ? "mx-auto mt-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
+            : "mt-1.5 rounded-card border border-line bg-surface px-3 py-2.5 transition-colors duration-150 hover:border-line-strong hover:bg-n-25"
+        }
+      >
+        {collapsed ? (
+          <ProgressRing
+            percent={inUse ? 100 : overallPercent}
+            size={26}
+            thickness={2.5}
+            tone={inUse ? "success" : "blue"}
+            showValue
+          />
+        ) : (
+          <>
+            <span className="block truncate text-[13px] leading-5 font-semibold text-ink">
+              {system.name}
+            </span>
+            <span className="mt-1 flex items-baseline justify-between gap-2">
+              <span className="truncate text-xs leading-4 text-ink-3">
+                {inUse ? "In use" : "Overall progress"}
+              </span>
+              {!inUse && (
+                <span className="shrink-0 text-xs leading-4 font-semibold text-ink-2 tabular-nums">
+                  {overallPercent}%
+                </span>
+              )}
+            </span>
+
+            {!inUse && (
+              <span
+                role="progressbar"
+                aria-label="Overall progress"
+                aria-valuenow={overallPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="mt-1.5 block h-1 overflow-hidden rounded-full bg-n-200"
+              >
+                <span
+                  className="block h-full rounded-full bg-primary transition-[width] duration-300"
+                  style={{ width: `${overallPercent}%` }}
+                />
+              </span>
+            )}
+          </>
+        )}
+      </NavLink>
+
+      <nav
+        aria-label="Lifecycle"
+        className={`flex min-h-0 flex-1 flex-col ${
+          collapsed ? "mt-3 items-center gap-1" : "mt-5"
+        }`}
+      >
+        {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5">Lifecycle</h2>}
+
+        <ol
+          className={
+            collapsed
+              ? "flex list-none flex-col items-center p-0"
+              : "m-0 flex list-none flex-col gap-0.5 p-0"
+          }
+        >
+          {lifecycleModules.map((item, index) => {
+            const Icon = MODULE_ICONS[item.id];
+            const isCurrent = Boolean(moduleId) && item.id === moduleId;
+            const isCounted = index < counted;
+            const navigable = isCurrent || openModuleIds[item.id] !== undefined;
+            const locked = !navigable;
+            const percent = isCounted ? (moduleProgress[item.id] ?? 0) : 100;            
+            const isDone = isCounted && percent >= 100;
+            const ringPercent = isCounted ? percent : 0;
+            const state = locked
+              ? "locked"
+              : isDone
+                ? "done"
+                : isCurrent || ringPercent > 0
+                  ? "progress"
+                  : "idle";
+
+            const reason = moduleReason(item, openModuleIds);
+            const title = locked
+              ? `${item.label}: ${reason}`
+              : isCounted
+                ? `${item.label} · ${percent}%`
+                : `${item.label} · in use`;
+
+            return (
+              <li key={item.id} className={collapsed ? "contents" : undefined}>
+                {collapsed ? (
+                  <RailItem
+                    Icon={Icon}
+                    label={item.label}
+                    title={title}
+                    to={
+                      navigable
+                        ? `/systems/${system.id}/${item.id}/${item.views[0]?.id ?? ""}`
+                        : null
+                    }
+                    active={isCurrent}
+                    state={state}
+                    percent={ringPercent}
+                    first={index === 0}
+                    last={index === lifecycleModules.length - 1}
+                  />
+                ) : navigable ? (
+                  <NavLink
+                    to={`/systems/${system.id}/${item.id}/${item.views[0]?.id ?? ""}`}
+                    title={title}
+                    aria-current="step"
+                    className={rowClass(isCurrent, collapsed, false, isDone)}
+                  >
+                    <ModuleIcon
+                      Icon={Icon}
+                      state={state}
+                      percent={ringPercent}
+                      active={isCurrent}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {item.label}
+                    </span>
+                    <ModuleMeta
+                      locked={false}
+                      counted={isCounted}
+                      percent={percent}
+                      done={isDone}
+                    />
+                  </NavLink>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {}}
+                    aria-disabled="true"
+                    title={title}
+                    className={rowClass(false, false, locked)}
+                  >
+                    <ModuleIcon Icon={Icon} state={state} />
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {item.label}
+                    </span>
+                    <ModuleMeta
+                      locked={locked}
+                      counted={isCounted}
+                      percent={percent}
+                    />
+                  </button>
+                )}
+
+                {isCurrent && !collapsed && (
+                  <ModuleViews
+                    system={system}
+                    module={item}
+                    viewId={viewId}
+                    completedViews={completedViews}
+                    visitedViews={visitedViews}
+                    openModuleIds={openModuleIds}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      <div
+        className={`border-t border-line ${collapsed ? "pt-2" : "mt-4 pt-2"}`}
+      >
+        <NavLink
+          to={`/systems/${system.id}/settings`}
+          title="Settings for this system"
+          className={({ isActive }) =>
+            collapsed
+              ? "mx-auto grid h-9 w-9 place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
+              : `flex items-center gap-2.5 rounded-ctl px-2.5 py-2 max-lg:py-2.5 text-sm transition-colors duration-150 ${
+                  isActive
+                    ? "bg-blue-25 font-semibold text-blue-800"
+                    : "font-medium text-n-700 hover:bg-n-100 hover:text-ink"
+                }`
+          }
+        >
+          <Cog6ToothIcon
+            className={
+              collapsed ? "h-[18px] w-[18px]" : "h-[18px] w-[18px] shrink-0"
+            }
+            aria-hidden="true"
+            {...ICON}
+          />
+          {!collapsed && <span className="truncate">Settings</span>}
+          {collapsed && <span className="sr-only">Settings</span>}
+        </NavLink>
+      </div>
+
+      {openModule?.description && (
+        <span className="sr-only">{module?.label}</span>
+      )}
+    </div>
+  );
+}
+
+const rowClass = (isCurrent, collapsed, locked, done = false) => {
+  const base = "flex w-full items-center transition-colors duration-150";
+
+  if (collapsed) {
+    const ring = isCurrent
+      ? "bg-blue-25 text-blue-800"
+      : locked
+        ? "text-n-400"
+        : "text-n-600 hover:bg-n-100 hover:text-ink";
+    return `${base} mx-auto h-9 w-9 justify-center rounded-ctl ${ring}`;
+  }
+
+  const tone = isCurrent
+    ? done
+      ? "bg-success-50 font-semibold text-success-700"
+      : "bg-blue-25 font-semibold text-blue-800"
+    : locked
+      ? "cursor-not-allowed text-n-500"
+      : "font-medium text-n-700 hover:bg-n-100 hover:text-ink";
+
+  return `${base} items-center gap-3 rounded-ctl py-1.5 pr-2 pl-2 text-sm ${tone}`;
+};
+
+function ModuleMeta({ locked, counted, percent, done = false }) {
+  if (locked) {
+    return (
+      <LockClosedIcon
+        className="h-4 w-4 shrink-0 text-n-400"
+        aria-hidden="true"
+        {...ICON}
+      />
+    );
+  }
+
+  if (done) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-success-700">
+        <CheckIcon
+          className="h-3.5 w-3.5"
+          aria-hidden="true"
+          strokeWidth={2.5}
+        />
+        Done
+      </span>
+    );
+  }
+
+  return counted ? (
+    <span
+      className={`shrink-0 text-xs font-semibold tabular-nums ${
+        percent > 0 ? "text-blue-700" : "text-ink-3"
+      }`}
+    >
+      {percent}%
+    </span>
+  ) : (
+    <span className="shrink-0 text-xs font-medium text-ink-3">In use</span>
+  );
+}
+
+/** The module's own views, indented under it in the rail. */
+function ModuleViews({
+  system,
+  module,
+  viewId,
+  completedViews,
+  visitedViews,
+  openModuleIds,
+}) {
+  if (!module.views.length) return null;
+
+  const currentIndex = module.views.findIndex((view) => view.id === viewId);
+  const isFinished = (candidateId) => completedViews.includes(candidateId);
+  const isVisited = (candidateId) => visitedViews.includes(candidateId);
+  const followsAFinishedStep = (index) =>
+    index > 0 && isFinished(module.views[index - 1].id);
+  return (
+    <ul className="mt-0.5 mb-1 ml-[26px] flex list-none flex-col gap-0.5 border-l border-line p-0 pl-2.5">
+      {module.views.map((view, index) => {
+        const done =
+          isFinished(view.id) ||
+          (currentIndex > -1 && index < currentIndex && view.id !== viewId);
+        const current = view.id === viewId;
+        const locked =
+          currentIndex > -1 &&
+          index > currentIndex &&
+          !isFinished(view.id) &&
+          !isVisited(view.id) &&
+          !followsAFinishedStep(index);
+
+        return (
+          <li key={view.id}>
+            {locked && !done ? (
+              <button
+                type="button"
+                onClick={() => {}}
+                aria-disabled="true"
+                className="flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-left text-[13px] text-ink-disabled"
+                title={`${view.label}: ${moduleReason(module, openModuleIds)}`}
+              >
+                <span className="min-w-0 flex-1 truncate text-left">
+                  {view.label}
+                </span>
+                <LockClosedIcon
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+              </button>
+            ) : done ? (
+              <NavLink
+                to={`/systems/${system.id}/${module.id}/${view.id}`}
+                title={`${view.label} · done`}
+                aria-current={current ? "page" : undefined}
+                className={`flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] transition-colors duration-150 ${
+                  current
+                    ? "bg-blue-25 font-semibold text-blue-800"
+                    : "text-ink-2 hover:bg-n-100 hover:text-ink"
+                }`}
+              >
+                <CheckIcon
+                  className="h-3.5 w-3.5 shrink-0 text-success-600"
+                  aria-label="Done"
+                  {...ICON}
+                />
+                <span className="min-w-0 flex-1 truncate">{view.label}</span>
+              </NavLink>
+            ) : current ? (
+              <NavLink
+                to={`/systems/${system.id}/${module.id}/${view.id}`}
+                aria-current="page"
+                className="flex items-center gap-2 rounded-ctl bg-blue-25 py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] font-semibold text-blue-800"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600"
+                />
+                <span className="min-w-0 flex-1 truncate">{view.label}</span>
+              </NavLink>
+                ) : (
+                  <NavLink
+                to={`/systems/${system.id}/${module.id}/${view.id}`}
+                title={view.label}
+                className="flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+              >
+                <span className="min-w-0 flex-1 truncate">{view.label}</span>
+              </NavLink>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function RailItem({
+  Icon,
+  label,
+  title,
+  to,
+  active,
+  state,
+  percent,
+  first,
+  last,
+}) {
+  const done = state === "done";
+  const locked = state === "locked";
+  const fill = locked ? 0 : done ? 100 : percent;
+
+  const body = (
+    <>
+      <span
+        aria-hidden="true"
+        className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-n-200"
+        style={first ? { top: "50%" } : last ? { bottom: "50%" } : undefined}
+      />
+      {fill > 0 && !last && (
+        <span
+          aria-hidden="true"
+          className={`absolute bottom-0 left-1/2 w-px -translate-x-1/2 ${
+            done ? "bg-success-600" : "bg-primary"
+          }`}
+          style={{
+            top: first ? "50%" : 0,
+            height: `${fill === 100 ? (first ? 50 : 100) : fill / 2}%`,
+          }}
+        />
+      )}
+
+      <span className="relative z-10">
+        <ModuleIcon
+          Icon={Icon}
+          state={state}
+          percent={percent}
+          active={active}
+          size={36}
+        />
+      </span>
+
+      <span className="sr-only">
+        {label}
+        {done
+          ? " · done"
+          : active
+            ? ` · in progress, ${percent}%`
+            : locked
+              ? " · locked"
+              : ""}
+      </span>
+    </>
+  );
+
+  const className =
+    "relative mx-auto grid h-12 w-full place-items-center rounded-ctl transition-colors duration-150";
+
+  if (to) {
+    return (
+      <NavLink
+        to={to}
+        title={title}
+        aria-current={active ? "step" : undefined}
+        className={className}
+      >
+        {body}
+      </NavLink>
+    );
+  }
+
+  return (
+    <span className={className} title={title}>
+      {body}
+    </span>
+  );
+}
+
+function ModuleIcon({ Icon, state = "idle", percent = 0, active = false, size = 30 }) {
+  const done = state === "done";
+  const locked = state === "locked";
+  const ringPercent = locked ? 0 : done ? 100 : percent;
+  const tone = {
+    done: "bg-success-50 text-success-700",
+    progress: "bg-blue-25 text-blue-700",
+    idle: "bg-sidebar text-n-600",
+    locked: "bg-sidebar text-n-400",
+  }[state];
+  const halo = active
+    ? done
+      ? "ring-[3px] ring-success-200/60"
+      : "ring-[3px] ring-blue-100"
+    : "";
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative grid shrink-0 place-items-center rounded-full ${tone} ${halo}`}
+      style={{ width: size, height: size }}
+    >
+      {ringPercent > 0 && (
+        <span className="absolute inset-0">
+          <ProgressRing
+            percent={ringPercent}
+            size={size}
+            thickness={2.5}
+            tone={done ? "success" : "blue"}
+          />
+        </span>
+      )}
+
+      <Icon
+        style={{ width: Math.round(size * 0.52), height: Math.round(size * 0.52) }}
+        {...ICON}
+      />
+
+      {done && size >= 34 && (
+        <span className="absolute -right-0.5 -bottom-0.5 grid h-4 w-4 place-items-center rounded-full bg-success-600 text-sidebar ring-2 ring-sidebar">
+          <CheckIcon className="h-2.5 w-2.5" strokeWidth={3.5} />
+        </span>
+      )}
+    </span>
+  );
+}

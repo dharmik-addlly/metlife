@@ -12,7 +12,7 @@ import {
 import {
   documentGroups,
   documentRules,
-  documentSamples,
+  referenceDocuments,
 } from "../../data/mockData";
 import Drawer from "../../util/Drawer";
 import PersonPicker from "../../util/PersonPicker";
@@ -104,8 +104,7 @@ function DocumentDrawer({ file, onClose }) {
             No preview for this file.
           </p>
           <p className="mx-auto mt-1 max-w-[320px] text-[13px] leading-5 text-ink-3">
-            Only the sample documents can be previewed. Open this file to read
-            it.
+            Reference documents can be previewed here. Open the file to read it.
           </p>
         </div>
       ) : (
@@ -180,7 +179,7 @@ function FileRow({ file, onRemove, onPreview }) {
         </span>
       </button>
 
-      {file.sample && <span className="tag shrink-0">Sample</span>}
+      {file.reference && <span className="tag shrink-0">Reference</span>}
 
       <span className="flex shrink-0 items-center gap-0.5">
         <button
@@ -204,7 +203,7 @@ function FileRow({ file, onRemove, onPreview }) {
   );
 }
 
-function DocumentGroups({ files, onAdd, onRemove, onUseSamples, footer }) {
+function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
   const [preview, setPreview] = useState(null);
   const [target, setTarget] = useState(null);
   const pickerRef = useRef(null);
@@ -246,14 +245,14 @@ function DocumentGroups({ files, onAdd, onRemove, onUseSamples, footer }) {
         <button
           type="button"
           className="btn btn--secondary btn--sm"
-          onClick={onUseSamples}
+          onClick={onAddReferences}
         >
           <ArrowUpTrayIcon
             className="h-4 w-4 shrink-0"
             aria-hidden="true"
             {...ICON}
           />
-          Use samples
+          Add reference documents
         </button>
       </div>
 
@@ -349,14 +348,14 @@ export default function Inputs({
   onFilesChange,
   footer,
 }) {
-  const useSamples = () =>
+  const addReferences = () =>
     onFilesChange((prev) =>
       Object.fromEntries(
         Object.entries({ ...EMPTY_FILES, ...prev }).map(([group, list]) => [
           group,
           [
             ...list,
-            ...documentSamples[group].filter(
+            ...referenceDocuments[group].filter(
               (s) => !list.some((f) => f.id === s.id),
             ),
           ],
@@ -439,7 +438,7 @@ export default function Inputs({
         files={files}
         onAdd={addFiles}
         onRemove={removeFile}
-        onUseSamples={useSamples}
+        onAddReferences={addReferences}
         footer={footer}
       />
     </>
