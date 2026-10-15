@@ -27,8 +27,10 @@ class InputFingerprint:
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)
 
-        add("aiae-input-fingerprint-v2")
+        add("aiae-input-fingerprint-v3")
         add(source_context.system_version_id)
+        add("source-state")
+        add(source_context.state_hash)
         add("classification")
         add(source_context.classification.value)
         for artifact_id in source_context.selected_artifact_ids:

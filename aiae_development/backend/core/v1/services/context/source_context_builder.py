@@ -1,6 +1,7 @@
 """Prepare deterministic exact-version evidence for provider requests."""
 
 import asyncio
+import hashlib
 from dataclasses import dataclass
 from pathlib import PurePath
 from uuid import UUID
@@ -46,6 +47,7 @@ class SourceObjectIdentity:
 @dataclass(frozen=True, slots=True)
 class SourceContext:
     system_version_id: UUID
+    state_hash: str
     selected_artifact_ids: tuple[UUID, ...]
     sources: tuple[AISource, ...]
     sources_used: tuple[SourceUse, ...]
@@ -97,19 +99,15 @@ class SourceContextBuilder:
         )
         metadata = await self._load_metadata(session, system_id, version_id)
         selected_ids = set(artifact_ids or ())
-        if artifact_ids is not None:
-            visible_ids = {item.artifact_id for item in metadata}
-            if not selected_ids.issubset(visible_ids):
-                await session.commit()
-                raise BadRequestError(
-                    "A selected source is not available in this system version."
-                )
-            metadata = [
-                item
-                for item in metadata
-                if item.artifact_id in selected_ids
-                or item.origin_message_id is not None
-            ]
+        try:
+            metadata = self._select_metadata(
+                metadata,
+                artifact_ids,
+                reject_missing=True,
+            )
+        except BadRequestError:
+            await session.commit()
+            raise
 
         if len(metadata) > self._config.GEMINI_MAX_SOURCE_ARTIFACTS:
             await session.commit()
@@ -127,6 +125,22 @@ class SourceContextBuilder:
             version_id,
             explicitly_selected=selected_ids,
         )
+
+    async def load_state_hash(
+        self,
+        session: AsyncSession,
+        system_id: UUID,
+        version_id: UUID,
+        artifact_ids: list[UUID] | None = None,
+    ) -> str:
+        """Rebuild the exact source identity while the caller holds its lock."""
+        metadata = await self._load_metadata(session, system_id, version_id)
+        selected = self._select_metadata(
+            metadata,
+            artifact_ids,
+            reject_missing=False,
+        )
+        return self._metadata_fingerprint(tuple(selected))
 
     @staticmethod
     async def _load_metadata(
@@ -269,6 +283,7 @@ class SourceContextBuilder:
 
         return SourceContext(
             system_version_id=version_id,
+            state_hash=self._metadata_fingerprint(metadata),
             selected_artifact_ids=tuple(item.artifact_id for item in metadata),
             sources=tuple(sources),
             sources_used=tuple(used),
@@ -276,6 +291,55 @@ class SourceContextBuilder:
             classification=highest_classification,
             object_identities=tuple(identities),
         )
+
+    @staticmethod
+    def _select_metadata(
+        metadata: list[_SourceMetadata],
+        artifact_ids: list[UUID] | None,
+        *,
+        reject_missing: bool,
+    ) -> list[_SourceMetadata]:
+        if artifact_ids is None:
+            return metadata
+        selected_ids = set(artifact_ids)
+        visible_ids = {item.artifact_id for item in metadata}
+        if not selected_ids.issubset(visible_ids):
+            if reject_missing:
+                raise BadRequestError(
+                    "A selected source is not available in this system version."
+                )
+            return []
+        return [
+            item
+            for item in metadata
+            if item.artifact_id in selected_ids or item.origin_message_id is not None
+        ]
+
+    @staticmethod
+    def _metadata_fingerprint(metadata: tuple[_SourceMetadata, ...]) -> str:
+        digest = hashlib.sha256()
+
+        def add(value: object) -> None:
+            encoded = str(value).encode("utf-8")
+            digest.update(len(encoded).to_bytes(8, "big"))
+            digest.update(encoded)
+
+        add("aiae-source-state-v1")
+        for item in metadata:
+            add(item.artifact_id)
+            add(item.filename)
+            add(item.category)
+            add(item.media_type)
+            add(item.extension)
+            add(item.scan_status.value)
+            add(item.classification.value)
+            add(item.origin_message_id or "")
+            add(item.object_id or "")
+            add(item.object_key or "")
+            add(item.checksum_sha256 or "")
+            add(item.size_bytes or "")
+            add(item.storage_status.value if item.storage_status else "")
+        return digest.hexdigest()
 
     def _eligibility_reason(self, item: _SourceMetadata) -> str | None:
         if item.object_id is None or item.object_key is None:

@@ -295,6 +295,16 @@ class FoundationApplicationIntegrationTests(
                 "{conversation_id}/messages",
                 "GET",
             ),
+            (
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/clarifications",
+                "POST",
+            ),
+            (
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/clarifications/answers",
+                "PUT",
+            ),
         }
 
         self.assertEqual({(path, method) for path, method, _ in operations}, expected)
