@@ -480,10 +480,15 @@ class UnderstandingService:
         session: AsyncSession,
         conversation_id: UUID,
     ) -> _GroundingState:
+        generated_execution = aliased(Execution)
         history = list(
             (
                 await session.scalars(
                     select(Message)
+                    .outerjoin(
+                        generated_execution,
+                        generated_execution.id == Message.generated_by_execution_id,
+                    )
                     .where(
                         Message.conversation_id == conversation_id,
                         Message.message_kind.not_in(
@@ -491,6 +496,10 @@ class UnderstandingService:
                                 MessageKind.CLARIFICATION_ANSWER,
                                 MessageKind.UNDERSTANDING,
                             )
+                        ),
+                        or_(
+                            Message.generated_by_execution_id.is_(None),
+                            generated_execution.run_type != "context_package",
                         ),
                     )
                     .order_by(Message.sequence_no.desc(), Message.id.desc())

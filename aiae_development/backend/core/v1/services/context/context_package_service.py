@@ -1,0 +1,576 @@
+"""Generate an immutable Context Package and its Data Owner approval."""
+
+import asyncio
+import logging
+import re
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from config.v1.metiq_config import gemini_config
+from core.v1.ai.contracts import AIMessage, AIProvider, AIRequest, AIResult
+from core.v1.ai.prompts import build_context_package_instruction
+from core.v1.ai.schemas import ContextPackageOutput
+from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
+from core.v1.services.context.generated_artifact_service import (
+    GeneratedArtifactMetadata,
+    GeneratedArtifactService,
+    StagedGeneratedArtifact,
+)
+from core.v1.services.context.input_fingerprint import InputFingerprint
+from core.v1.services.context.source_context_builder import (
+    SourceContext,
+    SourceContextBuilder,
+)
+from core.v1.services.context.understanding_service import UnderstandingService
+from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.system.version_lock_service import SystemVersionLockService
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.context import (
+    ContextPackageGenerateRequest,
+    ContextPackageResponse,
+    SourceUseResponse,
+)
+from model.api.v1.conversation import MessageResponse
+from model.database.v1 import (
+    Approval,
+    Artifact,
+    AuditEvent,
+    Conversation,
+    Execution,
+    Message,
+    System,
+)
+from utils.v1.constant import EVENT_CONTEXT_PACKAGE_CREATED, MAX_MESSAGE_BODY_LENGTH
+from utils.v1.enum import (
+    ApprovalStatus,
+    ArtifactClassification,
+    ConversationStatus,
+    LifecycleStage,
+    MessageKind,
+    MessageSenderType,
+    RoleKey,
+)
+from utils.v1.errors import ConflictError, ProviderUnavailableError
+
+_RUN_TYPE = "context_package"
+_AGENT_KEY = "context_package_agent"
+_STEP_KEY = "context.package"
+_REQUIRED_SECTIONS = (
+    "Goal",
+    "Scope",
+    "Journeys",
+    "Sources and fields",
+    "Channels",
+    "Rules",
+    "Handoff",
+    "Measures",
+    "Assumptions",
+    "Open items",
+)
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class _UnderstandingState:
+    message: Message
+    execution: Execution
+    artifact: Artifact
+
+
+class ContextPackageService:
+    @staticmethod
+    async def generate(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        conversation_id: UUID,
+        request: ContextPackageGenerateRequest,
+        provider: AIProvider,
+        storage: ArtifactStorage,
+        correlation_id: UUID,
+    ) -> ContextPackageResponse:
+        scope = await ConversationScopeService.load_visible(
+            session, principal, system_id, conversation_id=conversation_id
+        )
+        conversation = scope.conversation
+        assert conversation is not None
+        ContextPackageService._require_context(scope.system, conversation)
+        understanding = await ContextPackageService._latest_understanding(
+            session, conversation
+        )
+        await ContextPackageService._require_no_pending(session, conversation)
+        await session.commit()
+
+        builder = SourceContextBuilder()
+        understanding_selection = UnderstandingService._selection_ids(
+            understanding.execution.source_selection_text
+        )
+        understanding_sources = await builder.build(
+            session,
+            principal,
+            system_id,
+            conversation.system_version_id,
+            storage,
+            understanding_selection,
+        )
+        grounding = await UnderstandingService._load_grounding(session, conversation_id)
+        await session.commit()
+        ContextPackageService._require_understanding_fresh(
+            understanding, understanding_sources, grounding.records
+        )
+        package_sources = (
+            understanding_sources
+            if request.artifact_ids == understanding_selection
+            else await builder.build(
+                session,
+                principal,
+                system_id,
+                conversation.system_version_id,
+                storage,
+                request.artifact_ids,
+            )
+        )
+        await session.commit()
+        input_hash = InputFingerprint.build(
+            package_sources, (*grounding.records, understanding.message)
+        )
+        handle = await ExecutionService.start(
+            session,
+            system_id=system_id,
+            system_version_id=conversation.system_version_id,
+            run_type=_RUN_TYPE,
+            agent_key=_AGENT_KEY,
+            step_key=_STEP_KEY,
+            input_hash=input_hash,
+            source_selection_text=UnderstandingService._selection_text(
+                request.artifact_ids
+            ),
+            thread_id=str(conversation_id),
+            model_name=gemini_config.GEMINI_MODEL,
+            prompt_version=gemini_config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
+            correlation_id=correlation_id,
+        )
+        try:
+            result = await provider.generate(
+                ContextPackageService._provider_request(
+                    package_sources, understanding.message, grounding.answers
+                )
+            )
+            markdown = ContextPackageService._render_markdown(
+                result, package_sources, understanding, grounding.answers
+            )
+        except BaseException as exc:
+            await ContextPackageService._fail_provider(session, handle, exc)
+
+        staged: StagedGeneratedArtifact | None = None
+        try:
+            staged = await GeneratedArtifactService.stage_markdown(storage, markdown)
+        except BaseException:
+            await ContextPackageService._fail_execution(
+                session,
+                handle,
+                error_code="persistence_failed",
+                result_summary="Context Package artifact could not be staged.",
+            )
+            raise
+        assert staged is not None
+
+        try:
+            await SystemVersionLockService.lock_exact(
+                session, system_id, conversation.system_version_id
+            )
+            system = await session.scalar(
+                select(System)
+                .where(
+                    System.id == system_id,
+                    System.workspace_id == principal.workspace_id,
+                )
+                .with_for_update()
+            )
+            locked_conversation = await session.scalar(
+                select(Conversation)
+                .where(
+                    Conversation.id == conversation_id,
+                    Conversation.system_id == system_id,
+                    Conversation.system_version_id == conversation.system_version_id,
+                )
+                .with_for_update()
+            )
+            if system is None or locked_conversation is None:
+                raise ConflictError("The Context conversation is no longer current.")
+            ContextPackageService._require_context(system, locked_conversation)
+            await ContextPackageService._require_no_pending(
+                session, locked_conversation
+            )
+            latest = await ContextPackageService._latest_understanding(
+                session, locked_conversation
+            )
+            if latest.message.id != understanding.message.id:
+                raise ConflictError("A newer Understanding is available.")
+            current_grounding = await UnderstandingService._load_grounding(
+                session, conversation_id
+            )
+            current_understanding_sources = await builder.load_fingerprint_state(
+                session,
+                system_id,
+                conversation.system_version_id,
+                understanding_selection,
+            )
+            understanding_hash = InputFingerprint.build_from_state(
+                conversation.system_version_id,
+                current_understanding_sources.state_hash,
+                current_understanding_sources.selected_artifact_ids,
+                current_grounding.records,
+            )
+            if understanding_hash != understanding.execution.input_hash:
+                raise ConflictError("The Understanding is stale. Generate it again.")
+            current_package_sources = await builder.load_fingerprint_state(
+                session,
+                system_id,
+                conversation.system_version_id,
+                request.artifact_ids,
+            )
+            current_hash = InputFingerprint.build_from_state(
+                conversation.system_version_id,
+                current_package_sources.state_hash,
+                current_package_sources.selected_artifact_ids,
+                (*current_grounding.records, latest.message),
+            )
+            if current_hash != input_hash:
+                raise ConflictError(
+                    "Context Package inputs changed during generation. "
+                    "Please try again."
+                )
+            classification = ContextPackageService._most_restrictive(
+                package_sources.classification,
+                ArtifactClassification(understanding.artifact.classification),
+            )
+            artifact = await GeneratedArtifactService.add_models(
+                session,
+                staged,
+                GeneratedArtifactMetadata(
+                    system_id=system_id,
+                    system_version_id=conversation.system_version_id,
+                    created_by_id=principal.user_id,
+                    kind="context_package",
+                    filename="context-package.md",
+                    classification=classification,
+                ),
+            )
+            message = Message(
+                id=uuid4(),
+                conversation_id=conversation_id,
+                sender_id=None,
+                generated_by_execution_id=handle.id,
+                sender_type=MessageSenderType.AGENT,
+                sequence_no=(
+                    int(
+                        await session.scalar(
+                            select(func.max(Message.sequence_no)).where(
+                                Message.conversation_id == conversation_id
+                            )
+                        )
+                        or 0
+                    )
+                    + 1
+                ),
+                body=markdown,
+                message_kind=MessageKind.AGENT_RESPONSE,
+            )
+            approval = Approval(
+                id=uuid4(),
+                approval_group_id=uuid4(),
+                system_id=system_id,
+                system_version_id=conversation.system_version_id,
+                gate_key="context",
+                subject_type="context_package",
+                subject_id=artifact.id,
+                required_role_key=RoleKey.DATA_OWNER,
+                approver_id=None,
+                evidence_artifact_id=artifact.id,
+                requested_by_id=principal.user_id,
+                status=ApprovalStatus.PENDING,
+            )
+            session.add_all([message, approval])
+            await ExecutionService.complete(
+                session,
+                handle,
+                result,
+                checkpoint_id=message.id,
+                result_summary="Context Package created for Data Owner review.",
+            )
+            execution = await session.get(Execution, handle.id)
+            assert execution is not None
+            execution.output_artifact_id = artifact.id
+            session.add(
+                AuditEvent(
+                    workspace_id=principal.workspace_id,
+                    system_id=system_id,
+                    user_id=principal.user_id,
+                    event_type=EVENT_CONTEXT_PACKAGE_CREATED,
+                    subject_type="artifact",
+                    subject_id=artifact.id,
+                    correlation_id=correlation_id,
+                )
+            )
+            await session.flush()
+            response = ContextPackageResponse(
+                message=MessageResponse.model_validate(message).model_copy(
+                    update={"artifact_ids": []}
+                ),
+                artifact_id=artifact.id,
+                approval_id=approval.id,
+                sources_used=[
+                    SourceUseResponse(
+                        artifact_id=item.artifact_id,
+                        filename=item.filename,
+                        reason=item.reason,
+                    )
+                    for item in package_sources.sources_used
+                ],
+                sources_skipped=[
+                    SourceUseResponse(
+                        artifact_id=item.artifact_id,
+                        filename=item.filename,
+                        reason=item.reason,
+                    )
+                    for item in package_sources.sources_skipped
+                ],
+            )
+            await session.commit()
+            return response
+        except ConflictError:
+            await ContextPackageService._cleanup_failure(
+                session,
+                storage,
+                staged,
+                handle,
+                "stale_input",
+                "Context Package rejected because its inputs changed.",
+            )
+            raise
+        except BaseException:
+            await ContextPackageService._cleanup_failure(
+                session,
+                storage,
+                staged,
+                handle,
+                "persistence_failed",
+                "Context Package could not be saved.",
+            )
+            raise
+
+    @staticmethod
+    async def _latest_understanding(
+        session: AsyncSession, conversation: Conversation
+    ) -> _UnderstandingState:
+        row = (
+            await session.execute(
+                select(Message, Execution, Artifact)
+                .join(Execution, Execution.id == Message.generated_by_execution_id)
+                .join(Artifact, Artifact.id == Execution.output_artifact_id)
+                .where(
+                    Message.conversation_id == conversation.id,
+                    Message.message_kind == MessageKind.UNDERSTANDING,
+                    Execution.system_id == conversation.system_id,
+                    Execution.system_version_id == conversation.system_version_id,
+                    Execution.thread_id == str(conversation.id),
+                    Execution.run_type == "context_understanding",
+                    Execution.status == "succeeded",
+                    Artifact.system_id == conversation.system_id,
+                    Artifact.introduced_in_version_id == conversation.system_version_id,
+                    Artifact.kind == "understanding",
+                )
+                .order_by(Message.sequence_no.desc(), Message.id.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+        if row is None:
+            raise ConflictError("Create and review the current Understanding first.")
+        state = _UnderstandingState(*row)
+        if state.execution.checkpoint_id != str(state.message.id):
+            raise ConflictError("The current Understanding evidence is incomplete.")
+        return state
+
+    @staticmethod
+    async def _require_no_pending(
+        session: AsyncSession, conversation: Conversation
+    ) -> None:
+        pending = await session.scalar(
+            select(Approval.id).where(
+                Approval.system_id == conversation.system_id,
+                Approval.system_version_id == conversation.system_version_id,
+                Approval.gate_key == "context",
+                Approval.subject_type == "context_package",
+                Approval.status == ApprovalStatus.PENDING,
+            )
+        )
+        if pending is not None:
+            raise ConflictError("A Context Package is already awaiting review.")
+
+    @staticmethod
+    def _require_understanding_fresh(
+        understanding: _UnderstandingState,
+        sources: SourceContext,
+        grounding,
+    ) -> None:
+        current_hash = InputFingerprint.build(sources, grounding)
+        if current_hash != understanding.execution.input_hash:
+            raise ConflictError("The Understanding is stale. Generate it again.")
+
+    @staticmethod
+    def _provider_request(
+        sources: SourceContext,
+        understanding: Message,
+        answers: tuple[Message, ...],
+    ) -> AIRequest:
+        formal_answers = tuple(
+            AIMessage(
+                role="user",
+                text=f"FORMAL ANSWER [{answer.id}]\n{answer.body}",
+            )
+            for answer in answers
+        )
+        return AIRequest(
+            system_instruction=build_context_package_instruction(),
+            messages=(
+                *formal_answers,
+                AIMessage(
+                    role="user",
+                    text=f"REVIEWED UNDERSTANDING\n{understanding.body}",
+                ),
+            ),
+            sources=sources.sources,
+            response_schema=ContextPackageOutput,
+            model=gemini_config.GEMINI_MODEL,
+            prompt_version=gemini_config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
+            max_output_tokens=gemini_config.GEMINI_MAX_OUTPUT_TOKENS,
+            thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        )
+
+    @staticmethod
+    def _render_markdown(
+        result: AIResult,
+        sources: SourceContext,
+        understanding: _UnderstandingState,
+        answers: tuple[Message, ...],
+    ) -> str:
+        if not isinstance(result.output, ContextPackageOutput):
+            raise ProviderUnavailableError("provider_invalid_response")
+        markdown = result.output.markdown.strip()
+        for heading in _REQUIRED_SECTIONS:
+            if re.search(rf"(?im)^##\s+{re.escape(heading)}\s*$", markdown) is None:
+                raise ProviderUnavailableError("provider_invalid_response")
+        markdown = re.sub(
+            r"(?ims)^##\s+Source register\s*$.*?(?=^##\s+|\Z)",
+            "",
+            markdown,
+        ).rstrip()
+        register = [
+            "## Source register",
+            "",
+            (
+                f"- Reviewed Understanding: "
+                f"[{understanding.artifact.original_filename} | "
+                f"{understanding.artifact.id}]"
+            ),
+        ]
+        register.extend(
+            f"- Source: [{source.display_name} | {source.artifact_id}]"
+            for source in sources.sources
+        )
+        register.extend(
+            f"- Formal answer: [Conversation answer | {answer.id}]"
+            for answer in answers
+        )
+        rendered = f"{markdown.rstrip()}\n\n" + "\n".join(register)
+        if len(rendered) > MAX_MESSAGE_BODY_LENGTH:
+            raise ProviderUnavailableError("provider_invalid_response")
+        return rendered
+
+    @staticmethod
+    def _require_context(system: System, conversation: Conversation) -> None:
+        if system.working_version_id != conversation.system_version_id:
+            raise ConflictError("The conversation is not on the working version.")
+        if (
+            LifecycleStage(system.current_stage) is not LifecycleStage.CONTEXT
+            or LifecycleStage(conversation.stage_key) is not LifecycleStage.CONTEXT
+        ):
+            raise ConflictError("Context Package is available only in Context.")
+        if ConversationStatus(conversation.status) is not ConversationStatus.OPEN:
+            raise ConflictError("Context Package requires an open conversation.")
+
+    @staticmethod
+    def _most_restrictive(
+        first: ArtifactClassification, second: ArtifactClassification
+    ) -> ArtifactClassification:
+        order = {
+            ArtifactClassification.INTERNAL: 0,
+            ArtifactClassification.CONFIDENTIAL: 1,
+            ArtifactClassification.RESTRICTED: 2,
+        }
+        return first if order[first] >= order[second] else second
+
+    @staticmethod
+    async def _fail_provider(
+        session: AsyncSession, handle: ExecutionHandle, exc: BaseException
+    ) -> None:
+        code = (
+            exc.error_code
+            if isinstance(exc, ProviderUnavailableError)
+            else "provider_unavailable"
+        )
+        await ContextPackageService._fail_execution(
+            session, handle, code, "Context Package generation failed."
+        )
+        if isinstance(exc, asyncio.CancelledError):
+            raise exc
+        if isinstance(exc, ProviderUnavailableError):
+            raise exc
+        if isinstance(exc, Exception):
+            raise ProviderUnavailableError("provider_unavailable") from None
+        raise exc
+
+    @staticmethod
+    async def _cleanup_failure(
+        session: AsyncSession,
+        storage: ArtifactStorage,
+        staged: StagedGeneratedArtifact,
+        handle: ExecutionHandle,
+        error_code: str,
+        summary: str,
+    ) -> None:
+        try:
+            await session.rollback()
+        except BaseException:
+            logger.exception("Context Package rollback failed.")
+        try:
+            await asyncio.shield(GeneratedArtifactService.discard(storage, staged))
+        except BaseException:
+            logger.exception("Context Package staged-object cleanup failed.")
+        try:
+            await ContextPackageService._fail_execution(
+                session, handle, error_code, summary
+            )
+        except BaseException:
+            logger.exception("Context Package execution terminalization failed.")
+
+    @staticmethod
+    async def _fail_execution(
+        session: AsyncSession,
+        handle: ExecutionHandle,
+        error_code: str,
+        summary: str,
+    ) -> None:
+        await asyncio.shield(
+            ExecutionService.fail(
+                session,
+                handle,
+                error_code=error_code,
+                result_summary=summary,
+            )
+        )

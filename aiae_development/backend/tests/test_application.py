@@ -315,6 +315,16 @@ class FoundationApplicationIntegrationTests(
                 "{conversation_id}/understanding",
                 "POST",
             ),
+            (
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/context-package",
+                "POST",
+            ),
+            (
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/context-package/decision",
+                "POST",
+            ),
         }
 
         self.assertEqual({(path, method) for path, method, _ in operations}, expected)
