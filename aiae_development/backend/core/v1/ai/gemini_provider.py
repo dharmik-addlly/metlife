@@ -6,9 +6,9 @@ import asyncio
 import hashlib
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Sequence
 from time import perf_counter
-from typing import Any
+from typing import Protocol, cast
 
 from google import genai
 from google.auth.exceptions import DefaultCredentialsError, RefreshError
@@ -25,18 +25,83 @@ logger = logging.getLogger(__name__)
 _PROVIDER_KEY = "google-vertex-ai"
 
 
+class GeminiResponse(Protocol):
+    @property
+    def parsed(self) -> object | None: ...
+
+    @property
+    def usage_metadata(self) -> object | None: ...
+
+    @property
+    def prompt_feedback(self) -> object | None: ...
+
+    @property
+    def candidates(self) -> Sequence[object] | None: ...
+
+
+class GeminiModels(Protocol):
+    async def generate_content(
+        self,
+        *,
+        model: str,
+        contents: list[types.Content],
+        config: types.GenerateContentConfig,
+    ) -> GeminiResponse: ...
+
+
+class GeminiAsyncClient(Protocol):
+    @property
+    def models(self) -> GeminiModels: ...
+
+    async def aclose(self) -> None: ...
+
+
+class GeminiClient(Protocol):
+    @property
+    def aio(self) -> GeminiAsyncClient: ...
+
+
+class GeminiClientFactory(Protocol):
+    def __call__(
+        self,
+        *,
+        vertexai: bool,
+        project: str | None,
+        location: str,
+        http_options: types.HttpOptions,
+    ) -> GeminiClient: ...
+
+
+def _create_gemini_client(
+    *,
+    vertexai: bool,
+    project: str | None,
+    location: str,
+    http_options: types.HttpOptions,
+) -> GeminiClient:
+    return cast(
+        GeminiClient,
+        genai.Client(
+            vertexai=vertexai,
+            project=project,
+            location=location,
+            http_options=http_options,
+        ),
+    )
+
+
 class GeminiProvider:
     def __init__(
         self,
         config: GeminiConfig,
         *,
-        client_factory: Callable[..., Any] = genai.Client,
+        client_factory: GeminiClientFactory = _create_gemini_client,
     ) -> None:
         self._config = config
         self._client_factory = client_factory
-        self._client: Any | None = None
+        self._client: GeminiClient | None = None
 
-    def _get_client(self) -> Any:
+    def _get_client(self) -> GeminiClient:
         if self._client is None:
             self._client = self._client_factory(
                 vertexai=True,
@@ -110,7 +175,7 @@ class GeminiProvider:
     def _build_contents(request: AIRequest) -> list[types.Content]:
         contents = [
             types.Content(
-                role="model" if message.role in {"assistant", "model"} else "user",
+                role="model" if message.role == "assistant" else "user",
                 parts=[types.Part.from_text(text=message.text)],
             )
             for message in request.messages
@@ -140,7 +205,10 @@ class GeminiProvider:
         return types.Content(role="user", parts=parts)
 
     @staticmethod
-    def _validate_output(response: Any, schema: type[BaseModel]) -> BaseModel:
+    def _validate_output(
+        response: GeminiResponse,
+        schema: type[BaseModel],
+    ) -> BaseModel:
         parsed = getattr(response, "parsed", None)
         if parsed is None:
             if GeminiProvider._is_safety_blocked(response):
@@ -156,7 +224,7 @@ class GeminiProvider:
             raise ProviderUnavailableError("provider_invalid_response") from exc
 
     @staticmethod
-    def _is_safety_blocked(response: Any) -> bool:
+    def _is_safety_blocked(response: GeminiResponse) -> bool:
         feedback = getattr(response, "prompt_feedback", None)
         block_reason = getattr(feedback, "block_reason", None)
         block_value = getattr(block_reason, "value", block_reason)

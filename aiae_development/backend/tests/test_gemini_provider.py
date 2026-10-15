@@ -1,17 +1,24 @@
 import asyncio
 import logging
 import unittest
-from collections.abc import Callable
-from types import SimpleNamespace
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, get_args, get_type_hints
 from unittest.mock import patch
 from uuid import UUID
 
+from google.genai import types
 from pydantic import BaseModel
 
 from config.v1.metiq_config import GeminiConfig
 from core.v1.ai.contracts import AIMessage, AIRequest, AISource
 from core.v1.ai.dependencies import get_ai_provider
-from core.v1.ai.gemini_provider import GeminiProvider
+from core.v1.ai.gemini_provider import (
+    GeminiClient,
+    GeminiModels,
+    GeminiProvider,
+    GeminiResponse,
+)
 from core.v1.ai.prompts import (
     build_clarification_instruction,
     build_context_chat_instruction,
@@ -22,26 +29,105 @@ from core.v1.ai.schemas import GroundedChatOutput
 from utils.v1.errors import ProviderUnavailableError
 
 
+@dataclass(frozen=True, slots=True)
+class FakeUsageMetadata:
+    prompt_token_count: int | None = None
+    candidates_token_count: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FakePromptFeedback:
+    block_reason: object | None = None
+    block_reason_message: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FakeCandidate:
+    finish_reason: object | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FakeResponse:
+    parsed: object | None
+    usage_metadata: object | None = None
+    prompt_feedback: object | None = None
+    candidates: Sequence[object] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FakeGenerateCall:
+    model: str
+    contents: list[types.Content]
+    config: types.GenerateContentConfig
+
+
 class FakeModels:
-    def __init__(self, response: object = None, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        response: GeminiResponse | None = None,
+        error: Exception | None = None,
+    ) -> None:
         self.response = response
         self.error = error
-        self.calls: list[dict[str, object]] = []
+        self.calls: list[FakeGenerateCall] = []
 
-    async def generate_content(self, **kwargs: object) -> object:
-        self.calls.append(kwargs)
+    async def generate_content(
+        self,
+        *,
+        model: str,
+        contents: list[types.Content],
+        config: types.GenerateContentConfig,
+    ) -> GeminiResponse:
+        self.calls.append(FakeGenerateCall(model, contents, config))
         if self.error is not None:
             raise self.error
+        if self.response is None:
+            raise AssertionError("FakeModels has no configured response.")
         return self.response
 
 
-class FakeClient:
-    def __init__(self, models: FakeModels) -> None:
-        self.aio = SimpleNamespace(models=models, aclose=self.aclose)
+class FakeAsyncClient:
+    def __init__(self, models: GeminiModels) -> None:
+        self.models = models
         self.closed = False
 
     async def aclose(self) -> None:
         self.closed = True
+
+
+class FakeClient:
+    def __init__(self, models: GeminiModels) -> None:
+        self.aio = FakeAsyncClient(models)
+
+    @property
+    def closed(self) -> bool:
+        return self.aio.closed
+
+    async def aclose(self) -> None:
+        await self.aio.aclose()
+
+
+class FakeClientFactory:
+    def __init__(self, client: GeminiClient) -> None:
+        self.client = client
+        self.vertexai: bool | None = None
+        self.project: str | None = None
+        self.location: str | None = None
+        self.http_options: types.HttpOptions | None = None
+
+    def __call__(
+        self,
+        *,
+        vertexai: bool,
+        project: str | None,
+        location: str,
+        http_options: types.HttpOptions,
+    ) -> GeminiClient:
+        self.vertexai = vertexai
+        self.project = project
+        self.location = location
+        self.http_options = http_options
+        return self.client
 
 
 class ProviderError(Exception):
@@ -51,17 +137,20 @@ class ProviderError(Exception):
 
 
 class NeverReturnsModels(FakeModels):
-    async def generate_content(self, **kwargs: object) -> object:
-        self.calls.append(kwargs)
+    async def generate_content(
+        self,
+        *,
+        model: str,
+        contents: list[types.Content],
+        config: types.GenerateContentConfig,
+    ) -> GeminiResponse:
+        self.calls.append(FakeGenerateCall(model, contents, config))
         await asyncio.Event().wait()
         raise AssertionError("unreachable")
 
 
-def client_factory_with_error(error: Exception) -> Callable[..., FakeClient]:
-    def client_factory(**_kwargs: object) -> FakeClient:
-        return FakeClient(FakeModels(error=error))
-
-    return client_factory
+def client_factory_with_error(error: Exception) -> FakeClientFactory:
+    return FakeClientFactory(FakeClient(FakeModels(error=error)))
 
 
 class InvalidOutput(BaseModel):
@@ -111,38 +200,34 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 "notes.txt | 11111111-1111-1111-1111-111111111111"
             ],
         )
-        response = SimpleNamespace(
+        response = FakeResponse(
             parsed=output,
-            usage_metadata=SimpleNamespace(
+            usage_metadata=FakeUsageMetadata(
                 prompt_token_count=12,
                 candidates_token_count=7,
             ),
         )
         models = FakeModels(response=response)
         client = FakeClient(models)
-        client_arguments: dict[str, object] = {}
-
-        def client_factory(**kwargs: object) -> FakeClient:
-            client_arguments.update(kwargs)
-            return client
+        client_factory = FakeClientFactory(client)
 
         provider = GeminiProvider(self.config, client_factory=client_factory)
 
         result = await provider.generate(self.request())
 
-        self.assertTrue(client_arguments["vertexai"])
-        self.assertEqual(client_arguments["project"], "test-project")
-        self.assertEqual(client_arguments["location"], "global")
-        self.assertEqual(client_arguments["http_options"].api_version, "v1")
+        self.assertTrue(client_factory.vertexai)
+        self.assertEqual(client_factory.project, "test-project")
+        self.assertEqual(client_factory.location, "global")
+        self.assertEqual(client_factory.http_options.api_version, "v1")
         self.assertEqual(len(models.calls), 1)
         call = models.calls[0]
-        self.assertEqual(call["model"], "gemini-3.5-flash-lite")
-        generation_config = call["config"]
+        self.assertEqual(call.model, "gemini-3.5-flash-lite")
+        generation_config = call.config
         self.assertIs(generation_config.response_schema, GroundedChatOutput)
         self.assertEqual(generation_config.response_mime_type, "application/json")
         self.assertEqual(generation_config.max_output_tokens, 4096)
         self.assertEqual(generation_config.thinking_config.thinking_level, "LOW")
-        contents = call["contents"]
+        contents = call.contents
         binary_parts = [
             part
             for content in contents
@@ -159,12 +244,54 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(result.latency_ms, 0)
         self.assertEqual(len(result.response_hash), 64)
 
+    async def test_neutral_role_rejects_model_and_translates_assistant(self) -> None:
+        with self.assertRaisesRegex(ValueError, "role"):
+            AIMessage(role="model", text="provider-specific role")  # type: ignore[arg-type]
+
+        output = GroundedChatOutput(answer="Grounded answer")
+        models = FakeModels(response=FakeResponse(parsed=output))
+        provider = GeminiProvider(
+            self.config,
+            client_factory=FakeClientFactory(FakeClient(models)),
+        )
+        request = self.request()
+        request = AIRequest(
+            system_instruction=request.system_instruction,
+            messages=(
+                AIMessage(role="user", text="Question"),
+                AIMessage(role="assistant", text="Earlier answer"),
+            ),
+            sources=request.sources,
+            response_schema=request.response_schema,
+            model=request.model,
+            prompt_version=request.prompt_version,
+            max_output_tokens=request.max_output_tokens,
+            thinking_level=request.thinking_level,
+        )
+
+        await provider.generate(request)
+
+        contents = models.calls[0].contents
+        self.assertEqual([content.role for content in contents[:2]], ["user", "model"])
+
+    def test_client_factory_and_client_boundary_do_not_use_any(self) -> None:
+        def contains_any(annotation: object) -> bool:
+            return annotation is Any or any(
+                contains_any(argument) for argument in get_args(annotation)
+            )
+
+        constructor_hints = get_type_hints(GeminiProvider.__init__)
+        client_hints = get_type_hints(GeminiProvider._get_client)
+
+        self.assertFalse(contains_any(constructor_hints["client_factory"]))
+        self.assertFalse(contains_any(client_hints["return"]))
+
     async def test_provider_maps_timeout_without_logging_content(self) -> None:
         secret = "DO-NOT-LOG-THIS-PROMPT"
         models = NeverReturnsModels()
         provider = GeminiProvider(
             self.config.model_copy(update={"GEMINI_TIMEOUT_SECONDS": 0.001}),
-            client_factory=lambda **_kwargs: FakeClient(models),
+            client_factory=FakeClientFactory(FakeClient(models)),
         )
 
         with (
@@ -183,14 +310,12 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_provider_rejects_empty_or_malformed_output(self) -> None:
         invalid_responses = (
-            SimpleNamespace(parsed=None, usage_metadata=None),
-            SimpleNamespace(
+            FakeResponse(parsed=None),
+            FakeResponse(
                 parsed={"unexpected": "shape"},
-                usage_metadata=None,
             ),
-            SimpleNamespace(
+            FakeResponse(
                 parsed=InvalidOutput(unexpected="shape"),
-                usage_metadata=None,
             ),
         )
 
@@ -198,8 +323,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(parsed=response.parsed):
                 provider = GeminiProvider(
                     self.config,
-                    client_factory=lambda response=response, **_kwargs: FakeClient(
-                        FakeModels(response=response),
+                    client_factory=FakeClientFactory(
+                        FakeClient(FakeModels(response=response))
                     ),
                 )
                 with self.assertRaises(ProviderUnavailableError) as raised:
@@ -233,17 +358,17 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("sensitive upstream detail", str(raised.exception))
 
     async def test_provider_maps_safety_block_without_exposing_feedback(self) -> None:
-        response = SimpleNamespace(
+        response = FakeResponse(
             parsed=None,
-            prompt_feedback=SimpleNamespace(
+            prompt_feedback=FakePromptFeedback(
                 block_reason="SAFETY",
                 block_reason_message="sensitive moderation detail",
             ),
         )
         provider = GeminiProvider(
             self.config,
-            client_factory=lambda **_kwargs: FakeClient(
-                FakeModels(response=response),
+            client_factory=FakeClientFactory(
+                FakeClient(FakeModels(response=response))
             ),
         )
 
@@ -254,15 +379,14 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sensitive moderation detail", str(raised.exception))
 
     async def test_provider_maps_candidate_safety_finish_reason(self) -> None:
-        response = SimpleNamespace(
+        response = FakeResponse(
             parsed=None,
-            prompt_feedback=None,
-            candidates=[SimpleNamespace(finish_reason="SAFETY")],
+            candidates=[FakeCandidate(finish_reason="SAFETY")],
         )
         provider = GeminiProvider(
             self.config,
-            client_factory=lambda **_kwargs: FakeClient(
-                FakeModels(response=response),
+            client_factory=FakeClientFactory(
+                FakeClient(FakeModels(response=response))
             ),
         )
 

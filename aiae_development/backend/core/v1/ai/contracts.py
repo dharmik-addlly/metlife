@@ -9,8 +9,12 @@ from pydantic import BaseModel
 
 @dataclass(frozen=True, slots=True)
 class AIMessage:
-    role: Literal["user", "assistant", "model"]
+    role: Literal["user", "assistant"]
     text: str
+
+    def __post_init__(self) -> None:
+        if self.role not in {"user", "assistant"}:
+            raise ValueError("AI message role must be user or assistant.")
 
 
 @dataclass(frozen=True, slots=True)
