@@ -374,6 +374,73 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             )
         decide.assert_not_awaited()
 
+    async def test_prepare_answers_rejects_stale_batch_before_streaming(
+        self,
+    ) -> None:
+        clarification = ClarificationBatchResponse(
+            question_batch_id=uuid4(),
+            questions=[],
+        )
+        with patch.object(
+            ClarificationService,
+            "generate",
+            AsyncMock(return_value=clarification),
+        ):
+            updates = await self.manager.prepare_stream(
+                self._state("lifecycle"),
+                self._runtime(),
+            )
+            _ = [update async for update in updates]
+
+        with self.assertRaisesRegex(ConflictError, "current question batch"):
+            await self.manager.prepare_answers_stream(
+                self._state("lifecycle"),
+                ClarificationAnswersRequest(
+                    question_batch_id=uuid4(),
+                    answers=[],
+                ),
+                self._runtime(),
+            )
+
+    async def test_retry_resumes_only_a_failed_pending_agent_task(self) -> None:
+        failed_state = self._state("lifecycle")
+        with patch.object(
+            ClarificationService,
+            "generate",
+            AsyncMock(side_effect=RuntimeError("temporary provider failure")),
+        ):
+            updates = await self.manager.prepare_stream(
+                failed_state,
+                self._runtime(),
+            )
+            with self.assertRaisesRegex(RuntimeError, "temporary provider failure"):
+                _ = [update async for update in updates]
+
+        clarification = ClarificationBatchResponse(
+            question_batch_id=uuid4(),
+            questions=[],
+        )
+        with patch.object(
+            ClarificationService,
+            "generate",
+            AsyncMock(return_value=clarification),
+        ):
+            retry_updates = await self.manager.prepare_retry_stream(
+                failed_state,
+                self._runtime(),
+            )
+            retried = [update async for update in retry_updates]
+
+        self.assertEqual(
+            retried[-1]["__interrupt__"][0].value["kind"],
+            "clarification_answers",
+        )
+        with self.assertRaisesRegex(ConflictError, "no failed agent step"):
+            await self.manager.prepare_retry_stream(
+                failed_state,
+                self._runtime(),
+            )
+
     async def test_direct_recovery_operations_stop_after_requested_agent(self) -> None:
         understanding = self._understanding()
         package = self._package()

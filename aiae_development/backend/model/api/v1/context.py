@@ -166,3 +166,33 @@ ContextAgentStreamRequest = Annotated[
     | ContextRevisionStreamRequest,
     Field(discriminator="operation"),
 ]
+
+
+class StartContextAction(SourceSelectionRequest):
+    action: Literal["start_context"]
+
+
+class SubmitAnswersAction(ClarificationAnswersRequest):
+    action: Literal["submit_answers"]
+
+
+class DecideContextPackageAction(ContextPackageDecisionRequest):
+    action: Literal["decide_context_package"]
+
+
+class ReviseContextPackageAction(SourceSelectionRequest):
+    action: Literal["revise_context_package"]
+
+
+class RetryCurrentStepAction(StrictRequest):
+    action: Literal["retry_current_step"]
+
+
+AgentStreamRequest = Annotated[
+    StartContextAction
+    | SubmitAnswersAction
+    | DecideContextPackageAction
+    | ReviseContextPackageAction
+    | RetryCurrentStepAction,
+    Field(discriminator="action"),
+]

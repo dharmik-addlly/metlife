@@ -321,6 +321,115 @@ class AgentGraphManager:
         ):
             yield cast(dict[str, object], update)
 
+    async def prepare_stream(
+        self,
+        state: ContextAgentState,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Validate a new or revision run before response headers are sent."""
+
+        self._require_initial_scope(state, runtime_context)
+        graph = self._require_graph()
+        config = self._config(state)
+        if state["operation"] == "revision":
+            snapshot = await graph.aget_state(config)
+            self._require_checkpoint_scope(
+                snapshot.values,
+                state,
+                runtime_context,
+            )
+            self._require_phase(snapshot.values, "revision_discussion")
+        return cast(
+            AsyncIterator[dict[str, object]],
+            graph.astream(
+                state,
+                config=config,
+                context=runtime_context,
+                stream_mode="updates",
+            ),
+        )
+
+    async def prepare_answers_stream(
+        self,
+        expected_state: ContextAgentState,
+        request: ClarificationAnswersRequest,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Validate an answer resume before response headers are sent."""
+
+        graph, config, checkpoint = await self._resume_checkpoint(
+            expected_state,
+            runtime_context,
+        )
+        self._require_phase(checkpoint, "waiting_for_answers")
+        if checkpoint.get("question_batch_id") != str(request.question_batch_id):
+            raise ConflictError("Answers must target the current question batch.")
+        return cast(
+            AsyncIterator[dict[str, object]],
+            graph.astream(
+                Command(resume=request.model_dump(mode="json")),
+                config=config,
+                context=runtime_context,
+                stream_mode="updates",
+            ),
+        )
+
+    async def prepare_decision_stream(
+        self,
+        expected_state: ContextAgentState,
+        request: ContextPackageDecisionRequest,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Validate a decision resume before response headers are sent."""
+
+        graph, config, checkpoint = await self._resume_checkpoint(
+            expected_state,
+            runtime_context,
+        )
+        self._require_phase(checkpoint, "waiting_for_approval")
+        if checkpoint.get("context_package_artifact_id") != str(
+            request.package_artifact_id
+        ):
+            raise ConflictError("Decision must target the current Context Package.")
+        return cast(
+            AsyncIterator[dict[str, object]],
+            graph.astream(
+                Command(resume=request.model_dump(mode="json")),
+                config=config,
+                context=runtime_context,
+                stream_mode="updates",
+            ),
+        )
+
+    async def prepare_retry_stream(
+        self,
+        expected_state: ContextAgentState,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Resume only the failed pending task in the current lifecycle thread."""
+
+        self._require_initial_scope(expected_state, runtime_context)
+        graph = self._require_graph()
+        config = self._config(expected_state)
+        snapshot = await graph.aget_state(config)
+        self._require_checkpoint_scope(
+            snapshot.values,
+            expected_state,
+            runtime_context,
+        )
+        failed_tasks = [task for task in snapshot.tasks if task.error is not None]
+        if snapshot.interrupts or len(failed_tasks) != 1:
+            raise ConflictError("The workflow has no failed agent step to retry.")
+        return cast(
+            AsyncIterator[dict[str, object]],
+            graph.astream(
+                None,
+                config=config,
+                context=runtime_context,
+                stream_mode="updates",
+            ),
+        )
+
     async def stream_answers(
         self,
         expected_state: ContextAgentState,
