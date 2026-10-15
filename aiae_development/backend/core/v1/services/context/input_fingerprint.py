@@ -20,6 +20,20 @@ class InputFingerprint:
         source_context: SourceContext,
         messages: Iterable[FingerprintMessage],
     ) -> str:
+        return InputFingerprint.build_from_state(
+            source_context.system_version_id,
+            source_context.state_hash,
+            source_context.selected_artifact_ids,
+            messages,
+        )
+
+    @staticmethod
+    def build_from_state(
+        system_version_id: UUID,
+        source_state_hash: str,
+        selected_artifact_ids: Iterable[UUID],
+        messages: Iterable[FingerprintMessage],
+    ) -> str:
         digest = hashlib.sha256()
 
         def add(value: object) -> None:
@@ -27,30 +41,13 @@ class InputFingerprint:
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)
 
-        add("aiae-input-fingerprint-v3")
-        add(source_context.system_version_id)
+        add("aiae-input-fingerprint-v4")
+        add(system_version_id)
         add("source-state")
-        add(source_context.state_hash)
-        add("classification")
-        add(source_context.classification.value)
-        for artifact_id in source_context.selected_artifact_ids:
+        add(source_state_hash)
+        for artifact_id in selected_artifact_ids:
             add("artifact")
             add(artifact_id)
-        for identity in source_context.object_identities:
-            add("object")
-            add(identity.artifact_id)
-            add(identity.object_id)
-            add(identity.checksum_sha256)
-        for skipped in source_context.sources_skipped:
-            add("skipped")
-            add(skipped.artifact_id)
-            add(skipped.reason or "")
-        for source in source_context.sources:
-            add("source")
-            add(source.artifact_id)
-            add(source.display_name)
-            add(source.category)
-            add(source.media_type)
         ordered_messages = sorted(
             messages,
             key=lambda item: (

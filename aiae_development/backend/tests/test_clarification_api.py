@@ -1,14 +1,21 @@
+import asyncio
 import hashlib
 import unittest
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from starlette.datastructures import Headers, UploadFile
 
 from config.v1.database import get_db
+from config.v1.database_config import db_config
+from config.v1.foundation_config import FoundationConfig
 from core.v1.ai.contracts import AIProvider, AIRequest, AIResult
 from core.v1.ai.dependencies import get_ai_provider
 from core.v1.ai.schemas import (
@@ -18,11 +25,14 @@ from core.v1.ai.schemas import (
 from core.v1.api.context.clarification_api import router as clarification_router
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.clarification_service import ClarificationService
+from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )
 from core.v1.services.system import SystemService
+from core.v1.storage.artifact_storage import StoredArtifactObject
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -30,8 +40,10 @@ from model.api.v1.context import (
     ClarificationAnswersRequest,
     ClarificationGenerateRequest,
 )
-from model.api.v1.system import SystemCreateRequest
+from model.api.v1.conversation import ConversationCreateRequest
+from model.api.v1.system import SystemCreateRequest, SystemUpdateRequest
 from model.database.v1 import (
+    AccessAssignment,
     Artifact,
     ArtifactObject,
     AuditEvent,
@@ -41,6 +53,8 @@ from model.database.v1 import (
     SourceCategory,
     System,
     SystemVersion,
+    User,
+    Workspace,
 )
 from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.constant import (
@@ -111,6 +125,42 @@ class InspectingProvider:
 
     async def aclose(self) -> None:
         return None
+
+
+class ConcurrentArtifactStorage:
+    def __init__(self) -> None:
+        self.values: dict[str, bytes] = {}
+        self.object_saved = asyncio.Event()
+
+    async def save(
+        self,
+        *,
+        object_key: str,
+        content,
+        content_type: str,
+    ) -> StoredArtifactObject:
+        data = bytearray()
+        while chunk := await content.read(1024):
+            data.extend(chunk)
+        value = bytes(data)
+        self.values[object_key] = value
+        self.object_saved.set()
+        return StoredArtifactObject(
+            object_key=object_key,
+            blob_version_id=uuid4().hex,
+            checksum_sha256=hashlib.sha256(value).hexdigest(),
+            content_type=content_type,
+            size_bytes=len(value),
+        )
+
+    def stream(self, object_key: str):
+        async def chunks():
+            yield self.values[object_key]
+
+        return chunks()
+
+    async def delete(self, object_key: str) -> None:
+        self.values.pop(object_key, None)
 
 
 class ClarificationServiceTests(
@@ -337,6 +387,34 @@ class ClarificationServiceTests(
         self.assertEqual(execution.error_code, "provider_unavailable")
         self.assertNotIn("SDK detail", execution.result_summary or "")
 
+    async def test_unsafe_provider_error_codes_are_not_persisted(self) -> None:
+        unsafe_codes = (
+            "credential=super-secret-token",
+            "x" * 500,
+            "provider_timeout\nprivate_key=secret",
+        )
+
+        for error_code in unsafe_codes:
+            correlation_id = uuid4()
+            with (
+                self.subTest(error_code=error_code),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                await self._generate(
+                    InspectingProvider(
+                        self.session,
+                        error=ProviderUnavailableError(error_code),
+                    ),
+                    correlation_id=correlation_id,
+                )
+            execution = await self.session.scalar(
+                select(Execution).where(
+                    Execution.correlation_id == correlation_id,
+                )
+            )
+            assert execution is not None
+            self.assertEqual(execution.error_code, "provider_unavailable")
+
     async def test_generation_rejects_stale_inputs(self) -> None:
         async def append_message() -> None:
             self.session.add(
@@ -422,11 +500,17 @@ class ClarificationServiceTests(
             for index, statement in enumerate(self.executed_sql)
             if "FOR UPDATE OF CONVERSATIONS" in statement
         )
+        version_lock_index = next(
+            index
+            for index, statement in enumerate(self.executed_sql)
+            if "FROM SYSTEM_VERSIONS" in statement and "FOR UPDATE" in statement
+        )
         source_indexes = [
             index
             for index, statement in enumerate(self.executed_sql)
             if "FROM ARTIFACTS JOIN SOURCE_CATEGORIES" in statement
         ]
+        self.assertLess(version_lock_index, lock_index)
         self.assertTrue(any(index > lock_index for index in source_indexes))
 
     async def test_answers_save_atomically(self) -> None:
@@ -530,6 +614,90 @@ class ClarificationServiceTests(
 
         with self.assertRaisesRegex(ConflictError, "current question batch"):
             await self._save_answers(request)
+
+    async def test_answers_reject_batch_after_new_human_comment(self) -> None:
+        batch = await self._generate_default_batch()
+        self.session.add(
+            Message(
+                conversation_id=self.conversation_id,
+                sender_id=self.principal.user_id,
+                sender_type=MessageSenderType.USER,
+                sequence_no=5,
+                body="Use a different consent rule.",
+                message_kind=MessageKind.COMMENT,
+            )
+        )
+        await self.session.commit()
+
+        with self.assertRaisesRegex(ConflictError, "inputs changed"):
+            await self._save_answers(self._not_sure_answers(batch))
+
+        self.assertEqual(await self._answer_count(), 0)
+
+    async def test_answers_reject_batch_after_new_exact_version_source(self) -> None:
+        batch = await self._generate_default_batch()
+        await self._add_source(b"New requirements after generation")
+
+        with self.assertRaisesRegex(ConflictError, "inputs changed"):
+            await self._save_answers(self._not_sure_answers(batch))
+
+        self.assertEqual(await self._answer_count(), 0)
+
+    async def test_answers_reject_batch_after_source_object_changes(self) -> None:
+        artifact, first_object = await self._add_source(b"Initial requirements")
+        batch = await self._generate_default_batch()
+        replacement = b"Changed requirements"
+        object_id = uuid4()
+        object_key = f"memory/{object_id}/requirements.txt"
+        self.storage_values[object_key] = replacement
+        self.session.add(
+            ArtifactObject(
+                id=object_id,
+                artifact_id=artifact.id,
+                container_name="memory",
+                object_key=object_key,
+                blob_version_id=str(object_id),
+                checksum_sha256=hashlib.sha256(replacement).hexdigest(),
+                content_type="text/plain",
+                size_bytes=len(replacement),
+                storage_status=ArtifactStorageStatus.AVAILABLE,
+                created_at=first_object.created_at + timedelta(seconds=1),
+            )
+        )
+        await self.session.commit()
+
+        with self.assertRaisesRegex(ConflictError, "inputs changed"):
+            await self._save_answers(self._not_sure_answers(batch))
+
+        self.assertEqual(await self._answer_count(), 0)
+
+    async def test_latest_batch_uses_completion_order_not_start_order(self) -> None:
+        batch = await self._generate_default_batch()
+        question_execution = await self._latest_execution()
+        assert question_execution.completed_at is not None
+        question_execution.started_at = datetime.now(UTC) - timedelta(seconds=2)
+        empty_batch_id = uuid4()
+        self.session.add(
+            Execution(
+                system_id=self.system_id,
+                system_version_id=self.version_id,
+                run_type="context_clarification",
+                agent_key="clarification_agent",
+                step_key="context.clarification",
+                status="succeeded",
+                thread_id=str(self.conversation_id),
+                checkpoint_id=str(empty_batch_id),
+                input_hash=question_execution.input_hash,
+                correlation_id=uuid4(),
+                started_at=question_execution.started_at + timedelta(seconds=1),
+                completed_at=question_execution.completed_at - timedelta(seconds=1),
+            )
+        )
+        await self.session.commit()
+
+        response = await self._save_answers(self._not_sure_answers(batch))
+
+        self.assertEqual(response.question_batch_id, batch.question_batch_id)
 
     async def test_answers_validate_question_mode(self) -> None:
         batch = await self._generate_default_batch()
@@ -639,8 +807,8 @@ class ClarificationServiceTests(
         self.assertEqual(await self._answer_count(), 0)
 
     async def test_answers_link_owned_same_version_artifact(self) -> None:
-        batch = await self._generate_default_batch()
         artifact, _ = await self._add_source(b"Supporting data dictionary")
+        batch = await self._generate_default_batch()
         request = ClarificationAnswersRequest(
             question_batch_id=batch.question_batch_id,
             answers=[
@@ -664,6 +832,40 @@ class ClarificationServiceTests(
         await self.session.refresh(artifact)
         self.assertEqual(artifact.origin_message_id, response.answers[0].id)
         self.assertEqual(response.answers[0].artifact_ids, [artifact.id])
+
+    async def test_corrected_answers_ignore_own_questions_and_answer_links(
+        self,
+    ) -> None:
+        selected, _ = await self._add_source(b"Selected requirements")
+        answer_attachment, _ = await self._add_source(b"Answer evidence")
+        batch = await self._generate(
+            InspectingProvider(
+                self.session,
+                self._result(
+                    self._question(
+                        "scope",
+                        "What is in scope?",
+                        QuestionAnswerMode.FREE_TEXT,
+                    )
+                ),
+            ),
+            artifact_ids=[selected.id],
+        )
+        first = ClarificationAnswersRequest(
+            question_batch_id=batch.question_batch_id,
+            answers=[
+                ClarificationAnswerItem(
+                    question_id=batch.questions[0].id,
+                    artifact_ids=[answer_attachment.id],
+                )
+            ],
+        )
+        await self._save_answers(first)
+
+        corrected = await self._save_answers(self._not_sure_answers(batch))
+
+        self.assertEqual(corrected.answers[0].body, "Not sure")
+        self.assertEqual(await self._answer_count(), 2)
 
     async def test_answers_hide_cross_version_artifact(self) -> None:
         batch = await self._generate_default_batch()
@@ -729,7 +931,7 @@ class ClarificationServiceTests(
 
         await self._save_answers(request)
 
-        self.assertLessEqual(self.executed_statements, 8)
+        self.assertLessEqual(self.executed_statements, 9)
 
     async def test_routes_use_standard_response_envelopes(self) -> None:
         provider = InspectingProvider(
@@ -814,13 +1016,14 @@ class ClarificationServiceTests(
         provider: AIProvider,
         *,
         correlation_id: UUID | None = None,
+        artifact_ids: list[UUID] | None = None,
     ):
         return await ClarificationService.generate(
             self.session,
             self.principal,
             self.system_id,
             self.conversation_id,
-            ClarificationGenerateRequest(),
+            ClarificationGenerateRequest(artifact_ids=artifact_ids),
             provider,
             self.storage,
             correlation_id or uuid4(),
@@ -834,6 +1037,16 @@ class ClarificationServiceTests(
             self.conversation_id,
             request,
             uuid4(),
+        )
+
+    @staticmethod
+    def _not_sure_answers(batch) -> ClarificationAnswersRequest:
+        return ClarificationAnswersRequest(
+            question_batch_id=batch.question_batch_id,
+            answers=[
+                ClarificationAnswerItem(question_id=item.id, not_sure=True)
+                for item in batch.questions
+            ],
         )
 
     async def _latest_execution(self) -> Execution:
@@ -990,6 +1203,241 @@ class ClarificationServiceTests(
             output_token_count=13,
             latency_ms=7,
             response_hash="a" * 64,
+        )
+
+
+class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.engine = create_async_engine(db_config.get_database_url())
+        suffix = uuid4().hex
+        self.config = FoundationConfig(
+            _env_file=None,
+            AIAE_WORKSPACE_KEY=f"clarification-lock-{suffix}",
+            DEV_IDENTITY_TENANT_ID=f"tenant-{suffix}",
+            DEV_IDENTITY_OBJECT_ID=f"object-{suffix}",
+            DEV_IDENTITY_EMAIL=f"admin-{suffix}@dev.metlife.com",
+        )
+        async with AsyncSession(self.engine, expire_on_commit=False) as session:
+            seed = await FoundationSeedService.seed(session, self.config)
+            await SourceCategorySeedService.seed(session)
+            from core.v1.services.auth import AuthService
+            from core.v1.services.conversation.conversation_service import (
+                ConversationService,
+            )
+
+            self.principal = await AuthService(self.config).resolve_current_principal(
+                session
+            )
+            created = await SystemService.create(
+                session,
+                self.principal,
+                SystemCreateRequest(
+                    system_key=f"clarification-lock-{suffix[:8]}",
+                    market_code="IN",
+                    lifecycle_template_key="aiae-standard",
+                    owners=[],
+                ),
+                uuid4(),
+            )
+            self.system = await SystemService.update(
+                session,
+                self.principal,
+                created.id,
+                SystemUpdateRequest(current_stage=LifecycleStage.CONTEXT),
+                uuid4(),
+            )
+            self.conversation = await ConversationService.create(
+                session,
+                self.principal,
+                self.system.id,
+                self.system.working_version_id,
+                ConversationCreateRequest(stage_key=LifecycleStage.CONTEXT),
+                uuid4(),
+            )
+            self.workspace_id = seed.workspace_id
+            self.user_id = seed.user_id
+        self.storage = ConcurrentArtifactStorage()
+
+    async def asyncTearDown(self) -> None:
+        async with AsyncSession(self.engine) as session:
+            await session.execute(
+                delete(AuditEvent).where(AuditEvent.workspace_id == self.workspace_id)
+            )
+            await session.execute(
+                delete(Message).where(Message.conversation_id == self.conversation.id)
+            )
+            await session.execute(
+                delete(ArtifactObject).where(
+                    ArtifactObject.artifact_id.in_(
+                        select(Artifact.id).where(Artifact.system_id == self.system.id)
+                    )
+                )
+            )
+            await session.execute(
+                delete(Artifact).where(Artifact.system_id == self.system.id)
+            )
+            await session.execute(
+                delete(Execution).where(Execution.system_id == self.system.id)
+            )
+            await session.execute(
+                delete(Conversation).where(Conversation.system_id == self.system.id)
+            )
+            await session.execute(
+                delete(AccessAssignment).where(
+                    (AccessAssignment.workspace_id == self.workspace_id)
+                    | (AccessAssignment.system_id == self.system.id)
+                )
+            )
+            await session.execute(
+                update(System)
+                .where(System.id == self.system.id)
+                .values(working_version_id=None, live_version_id=None)
+            )
+            await session.execute(
+                delete(SystemVersion).where(SystemVersion.system_id == self.system.id)
+            )
+            await session.execute(delete(System).where(System.id == self.system.id))
+            await session.execute(
+                delete(Workspace).where(Workspace.id == self.workspace_id)
+            )
+            await session.execute(delete(User).where(User.id == self.user_id))
+            await session.commit()
+        await self.engine.dispose()
+
+    async def test_source_upload_waits_for_final_generation_commit(self) -> None:
+        source_state_read = asyncio.Event()
+        release_generation = asyncio.Event()
+        completion_order: list[str] = []
+        original_load = SourceContextBuilder.load_fingerprint_state
+
+        async def pause_after_state_read(builder, *args, **kwargs):
+            state = await original_load(builder, *args, **kwargs)
+            completion_order.append("source_state_read")
+            source_state_read.set()
+            await release_generation.wait()
+            return state
+
+        async def generate_batch():
+            async with AsyncSession(self.engine, expire_on_commit=False) as session:
+                response = await ClarificationService.generate(
+                    session,
+                    self.principal,
+                    self.system.id,
+                    self.conversation.id,
+                    ClarificationGenerateRequest(),
+                    InspectingProvider(
+                        session,
+                        ClarificationServiceTests._result(
+                            ClarificationServiceTests._question(
+                                "scope",
+                                "What is in scope?",
+                                QuestionAnswerMode.FREE_TEXT,
+                            )
+                        ),
+                    ),
+                    self.storage,
+                    uuid4(),
+                )
+                completion_order.append("generation_committed")
+                return response
+
+        async def upload_source():
+            async with AsyncSession(self.engine, expire_on_commit=False) as session:
+                response = await ArtifactService.upload(
+                    session,
+                    self.principal,
+                    self.system.id,
+                    UploadFile(
+                        BytesIO(b"requirements added during final validation"),
+                        filename="requirements.txt",
+                        headers=Headers({"content-type": "text/plain"}),
+                    ),
+                    "general_document",
+                    self.system.working_version_id,
+                    ArtifactClassification.INTERNAL,
+                    uuid4(),
+                    self.storage,
+                )
+                completion_order.append("source_committed")
+                return response
+
+        with patch.object(
+            SourceContextBuilder,
+            "load_fingerprint_state",
+            pause_after_state_read,
+        ):
+            generation_task = asyncio.create_task(generate_batch())
+            await asyncio.wait_for(source_state_read.wait(), timeout=5)
+            upload_task = asyncio.create_task(upload_source())
+            await asyncio.wait_for(self.storage.object_saved.wait(), timeout=5)
+            await asyncio.sleep(0.1)
+            self.assertFalse(upload_task.done())
+            release_generation.set()
+            batch, uploaded = await asyncio.gather(generation_task, upload_task)
+
+        self.assertEqual(len(batch.questions), 1)
+        self.assertIsNotNone(uploaded.id)
+        self.assertLess(
+            completion_order.index("generation_committed"),
+            completion_order.index("source_committed"),
+        )
+
+    async def test_reverse_completion_selects_non_empty_current_batch(self) -> None:
+        first_provider_started = asyncio.Event()
+        release_first_provider = asyncio.Event()
+
+        async def hold_first_provider() -> None:
+            first_provider_started.set()
+            await release_first_provider.wait()
+
+        async def generate(result: AIResult, during_generate=None):
+            async with AsyncSession(self.engine, expire_on_commit=False) as session:
+                return await ClarificationService.generate(
+                    session,
+                    self.principal,
+                    self.system.id,
+                    self.conversation.id,
+                    ClarificationGenerateRequest(),
+                    InspectingProvider(
+                        session,
+                        result,
+                        during_generate=during_generate,
+                    ),
+                    self.storage,
+                    uuid4(),
+                )
+
+        non_empty_task = asyncio.create_task(
+            generate(
+                ClarificationServiceTests._result(
+                    ClarificationServiceTests._question(
+                        "scope",
+                        "What is in scope?",
+                        QuestionAnswerMode.FREE_TEXT,
+                    )
+                ),
+                hold_first_provider,
+            )
+        )
+        await asyncio.wait_for(first_provider_started.wait(), timeout=5)
+        empty_batch = await generate(ClarificationServiceTests._result())
+        release_first_provider.set()
+        non_empty_batch = await asyncio.wait_for(non_empty_task, timeout=5)
+
+        async with AsyncSession(self.engine, expire_on_commit=False) as session:
+            answered = await ClarificationService.save_answers(
+                session,
+                self.principal,
+                self.system.id,
+                self.conversation.id,
+                ClarificationServiceTests._not_sure_answers(non_empty_batch),
+                uuid4(),
+            )
+
+        self.assertEqual(empty_batch.questions, [])
+        self.assertEqual(
+            answered.question_batch_id,
+            non_empty_batch.question_batch_id,
         )
 
 

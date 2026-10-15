@@ -382,6 +382,7 @@ class ConversationServiceTests(
             self.system.id,
             RoleKey.REVIEWER,
         )
+        self.reset_statement_count()
         first = await MessageService.create(
             self.session,
             reviewer,
@@ -393,6 +394,17 @@ class ConversationServiceTests(
             ),
             uuid4(),
         )
+        version_lock_index = next(
+            index
+            for index, statement in enumerate(self.executed_sql)
+            if "FROM SYSTEM_VERSIONS" in statement and "FOR UPDATE" in statement
+        )
+        conversation_lock_index = next(
+            index
+            for index, statement in enumerate(self.executed_sql)
+            if "FOR UPDATE OF CONVERSATIONS" in statement
+        )
+        self.assertLess(version_lock_index, conversation_lock_index)
         second = await MessageService.create(
             self.session,
             self.principal,
@@ -706,9 +718,9 @@ class ConcurrentMessageTests(unittest.IsolatedAsyncioTestCase):
                 ConversationService,
             )
 
-            self.principal = await AuthService(
-                self.config
-            ).resolve_current_principal(session)
+            self.principal = await AuthService(self.config).resolve_current_principal(
+                session
+            )
             created = await SystemService.create(
                 session,
                 self.principal,
@@ -741,14 +753,10 @@ class ConcurrentMessageTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         async with AsyncSession(self.engine) as session:
             await session.execute(
-                delete(AuditEvent).where(
-                    AuditEvent.workspace_id == self.workspace_id
-                )
+                delete(AuditEvent).where(AuditEvent.workspace_id == self.workspace_id)
             )
             await session.execute(
-                delete(Message).where(
-                    Message.conversation_id == self.conversation.id
-                )
+                delete(Message).where(Message.conversation_id == self.conversation.id)
             )
             await session.execute(
                 delete(Conversation).where(Conversation.system_id == self.system.id)
@@ -765,9 +773,7 @@ class ConcurrentMessageTests(unittest.IsolatedAsyncioTestCase):
                 .values(working_version_id=None, live_version_id=None)
             )
             await session.execute(
-                delete(SystemVersion).where(
-                    SystemVersion.system_id == self.system.id
-                )
+                delete(SystemVersion).where(SystemVersion.system_id == self.system.id)
             )
             await session.execute(delete(System).where(System.id == self.system.id))
             await session.execute(
@@ -855,8 +861,7 @@ class ConversationRouteTests(
                 f"{self.system.working_version_id}/conversations"
             )
             loaded = await client.get(
-                f"/api/v1/systems/{self.system.id}/conversations/"
-                f"{conversation_id}"
+                f"/api/v1/systems/{self.system.id}/conversations/{conversation_id}"
             )
             message = await client.post(
                 f"/api/v1/systems/{self.system.id}/conversations/"

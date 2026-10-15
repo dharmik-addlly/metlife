@@ -306,9 +306,7 @@ class DatabaseModelTests(unittest.TestCase):
         self.assertEqual(
             tuple(
                 column.name
-                for column in indexes[
-                    "ix_conversations_version_stage_status"
-                ].columns
+                for column in indexes["ix_conversations_version_stage_status"].columns
             ),
             ("system_version_id", "stage_key", "status"),
         )
@@ -353,9 +351,7 @@ class DatabaseModelTests(unittest.TestCase):
         indexes = {index.name: index for index in table.indexes}
         expected_indexes = {
             "ix_messages_reply_to_message_id": ("reply_to_message_id",),
-            "ix_messages_generated_by_execution_id": (
-                "generated_by_execution_id",
-            ),
+            "ix_messages_generated_by_execution_id": ("generated_by_execution_id",),
             "ix_messages_conversation_question_batch": (
                 "conversation_id",
                 "question_batch_id",
@@ -535,6 +531,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "output_artifact_id",
                 "result_summary",
                 "input_hash",
+                "source_selection_text",
                 "output_hash",
                 "thread_id",
                 "checkpoint_id",

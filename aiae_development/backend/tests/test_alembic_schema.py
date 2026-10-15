@@ -17,7 +17,8 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 INITIAL_REVISION = "20261014_01"
 CONTEXT_REVISION = "20261015_01"
 CONVERSATION_CREATED_AT_REVISION = "20261015_02"
-HEAD_REVISION = CONVERSATION_CREATED_AT_REVISION
+EXECUTION_SOURCE_SELECTION_REVISION = "20261015_03"
+HEAD_REVISION = EXECUTION_SOURCE_SELECTION_REVISION
 
 
 class AlembicSchemaTests(unittest.TestCase):
@@ -177,6 +178,7 @@ class AlembicSchemaTests(unittest.TestCase):
         }
         model_tables["messages"] -= context_message_columns
         model_tables["executions"] -= context_execution_columns
+        model_tables["executions"].remove("source_selection_text")
         model_tables["conversations"].remove("created_at")
         model_constraints = {
             constraint.name
@@ -470,6 +472,48 @@ class AlembicSchemaTests(unittest.TestCase):
         self.assertEqual(
             recorder.dropped_columns,
             [("conversations", "created_at")],
+        )
+
+    def test_execution_source_selection_migration_is_nullable(self) -> None:
+        migration_path = (
+            BACKEND_ROOT
+            / "alembic"
+            / "versions"
+            / "20261015_03_add_execution_source_selection.py"
+        )
+        spec = importlib.util.spec_from_file_location(
+            "aiae_execution_source_selection_migration", migration_path
+        )
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        class OperationRecorder:
+            def __init__(self) -> None:
+                self.added_columns: list[tuple[str, str, bool]] = []
+                self.dropped_columns: list[tuple[str, str]] = []
+
+            def add_column(self, table: str, column: Column) -> None:
+                self.added_columns.append((table, column.name, column.nullable))
+
+            def drop_column(self, table: str, column: str) -> None:
+                self.dropped_columns.append((table, column))
+
+        recorder = OperationRecorder()
+        migration.op = recorder
+        migration.upgrade()
+        migration.downgrade()
+
+        self.assertEqual(migration.revision, EXECUTION_SOURCE_SELECTION_REVISION)
+        self.assertEqual(migration.down_revision, CONVERSATION_CREATED_AT_REVISION)
+        self.assertEqual(
+            recorder.added_columns,
+            [("executions", "source_selection_text", True)],
+        )
+        self.assertEqual(
+            recorder.dropped_columns,
+            [("executions", "source_selection_text")],
         )
 
     def test_access_assignment_migration_has_exact_partial_indexes(self) -> None:

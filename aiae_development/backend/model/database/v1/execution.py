@@ -54,6 +54,7 @@ class Execution(Base):
     )
     result_summary = Column(Text, nullable=True)
     input_hash = Column(CHAR(64), nullable=True)
+    source_selection_text = Column(Text, nullable=True)
     output_hash = Column(CHAR(64), nullable=True)
     thread_id = Column(String(128), nullable=True)
     checkpoint_id = Column(String(128), nullable=True)

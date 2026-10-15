@@ -17,7 +17,6 @@ from config.v1.metiq_config import GeminiConfig
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import (
     SourceContextBuilder,
-    SourceObjectIdentity,
 )
 from core.v1.services.foundation_seed_service import FoundationSeedService
 from core.v1.services.source.source_category_seed_service import (
@@ -472,8 +471,10 @@ class SourceContextBuilderTests(
                 self.storage,
             )
 
-    async def test_fingerprint_changes_for_new_object_or_message(self) -> None:
-        artifact = await self._add_source("evidence.txt", b"first")
+    async def test_fingerprint_changes_for_source_state_selection_or_message(
+        self,
+    ) -> None:
+        await self._add_source("evidence.txt", b"first")
         await self.session.commit()
         context = await self.builder.build(
             self.session,
@@ -485,19 +486,12 @@ class SourceContextBuilderTests(
         first_message = FingerprintMessage(uuid4(), 1, "Initial answer")
         baseline = InputFingerprint.build(context, [first_message])
 
-        object_changed = replace(
-            context,
-            object_identities=(
-                SourceObjectIdentity(
-                    artifact_id=artifact.id,
-                    object_id=uuid4(),
-                    checksum_sha256="a" * 64,
-                ),
-            ),
-        )
         self.assertNotEqual(
             baseline,
-            InputFingerprint.build(object_changed, [first_message]),
+            InputFingerprint.build(
+                replace(context, state_hash="a" * 64),
+                [first_message],
+            ),
         )
         self.assertNotEqual(
             baseline,
@@ -506,24 +500,10 @@ class SourceContextBuilderTests(
                 [first_message, FingerprintMessage(uuid4(), 2, "New answer")],
             ),
         )
-        source = context.sources[0]
-        for changed_source in (
-            replace(source, display_name="renamed.txt"),
-            replace(source, category="meeting_transcript"),
-            replace(source, media_type="text/markdown"),
-        ):
-            changed_context = replace(context, sources=(changed_source,))
-            self.assertNotEqual(
-                baseline,
-                InputFingerprint.build(changed_context, [first_message]),
-            )
         self.assertNotEqual(
             baseline,
             InputFingerprint.build(
-                replace(
-                    context,
-                    classification=ArtifactClassification.RESTRICTED,
-                ),
+                replace(context, selected_artifact_ids=()),
                 [first_message],
             ),
         )

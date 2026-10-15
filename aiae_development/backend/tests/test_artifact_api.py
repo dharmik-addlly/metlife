@@ -150,12 +150,24 @@ class ArtifactUploadServiceTests(
         message = await self._create_attachment_message(
             self.system.working_version_id,
         )
+        self.reset_statement_count()
 
         response = await self._upload(origin_message_id=message.id)
 
         artifact = await self.session.get(Artifact, response.id)
         assert artifact is not None
         self.assertEqual(artifact.origin_message_id, message.id)
+        version_lock_index = next(
+            index
+            for index, statement in enumerate(self.executed_sql)
+            if "FROM SYSTEM_VERSIONS" in statement and "FOR UPDATE" in statement
+        )
+        conversation_lock_index = next(
+            index
+            for index, statement in enumerate(self.executed_sql)
+            if "FOR UPDATE OF CONVERSATIONS" in statement
+        )
+        self.assertLess(version_lock_index, conversation_lock_index)
 
     async def test_attachment_rechecks_conversation_after_storage_interleaving(
         self,

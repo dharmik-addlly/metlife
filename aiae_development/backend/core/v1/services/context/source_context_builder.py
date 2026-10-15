@@ -2,7 +2,7 @@
 
 import asyncio
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePath
 from uuid import UUID
 
@@ -54,6 +54,12 @@ class SourceContext:
     sources_skipped: tuple[SourceUse, ...]
     classification: ArtifactClassification
     object_identities: tuple[SourceObjectIdentity, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SourceFingerprintState:
+    state_hash: str
+    selected_artifact_ids: tuple[UUID, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,15 +138,49 @@ class SourceContextBuilder:
         system_id: UUID,
         version_id: UUID,
         artifact_ids: list[UUID] | None = None,
+        *,
+        ignored_origin_message_ids: frozenset[UUID] = frozenset(),
     ) -> str:
         """Rebuild the exact source identity while the caller holds its lock."""
+        state = await self.load_fingerprint_state(
+            session,
+            system_id,
+            version_id,
+            artifact_ids,
+            ignored_origin_message_ids=ignored_origin_message_ids,
+        )
+        return state.state_hash
+
+    async def load_fingerprint_state(
+        self,
+        session: AsyncSession,
+        system_id: UUID,
+        version_id: UUID,
+        artifact_ids: list[UUID] | None = None,
+        *,
+        ignored_origin_message_ids: frozenset[UUID] = frozenset(),
+    ) -> SourceFingerprintState:
+        """Load reconstructible source state while the version row is locked."""
         metadata = await self._load_metadata(session, system_id, version_id)
+        if ignored_origin_message_ids:
+            metadata = [
+                (
+                    replace(item, origin_message_id=None)
+                    if item.origin_message_id in ignored_origin_message_ids
+                    else item
+                )
+                for item in metadata
+            ]
         selected = self._select_metadata(
             metadata,
             artifact_ids,
             reject_missing=False,
         )
-        return self._metadata_fingerprint(tuple(selected))
+        selected_tuple = tuple(selected)
+        return SourceFingerprintState(
+            state_hash=self._metadata_fingerprint(selected_tuple),
+            selected_artifact_ids=tuple(item.artifact_id for item in selected_tuple),
+        )
 
     @staticmethod
     async def _load_metadata(

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import ScalarSelect
 
+from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
@@ -112,6 +113,11 @@ class ArtifactService:
                 object_key=object_key,
                 content=file,
                 content_type=content_type,
+            )
+            await SystemVersionLockService.lock_exact(
+                session,
+                system.id,
+                version.id,
             )
             await ArtifactService._validate_origin_message(
                 session,

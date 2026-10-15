@@ -7,6 +7,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import MessageCreateRequest, MessageResponse
@@ -44,6 +45,11 @@ class MessageService:
                 request.artifact_ids,
             )
 
+            await SystemVersionLockService.lock_exact(
+                session,
+                system_id,
+                conversation.system_version_id,
+            )
             locked_scope = await ConversationScopeService.load_visible(
                 session,
                 principal,
@@ -59,6 +65,12 @@ class MessageService:
                 raise ConflictError(
                     "Messages can be added only in the conversation's lifecycle stage."
                 )
+            await MessageService._validate_artifacts(
+                session,
+                system_id,
+                conversation.system_version_id,
+                request.artifact_ids,
+            )
             latest_sequence = int(
                 await session.scalar(
                     select(func.max(Message.sequence_no)).where(

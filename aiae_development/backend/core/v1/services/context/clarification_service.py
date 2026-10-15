@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -19,6 +19,7 @@ from core.v1.services.context.source_context_builder import (
     SourceUse,
 )
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -104,6 +105,9 @@ class ClarificationService:
             agent_key=_AGENT_KEY,
             step_key=_STEP_KEY,
             input_hash=input_hash,
+            source_selection_text=ClarificationService._selection_text(
+                request.artifact_ids
+            ),
             thread_id=str(conversation_id),
             model_name=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_CLARIFICATION_PROMPT_VERSION,
@@ -132,6 +136,11 @@ class ClarificationService:
             raise ProviderUnavailableError("provider_unavailable") from None
 
         try:
+            await SystemVersionLockService.lock_exact(
+                session,
+                system_id,
+                conversation.system_version_id,
+            )
             locked_scope = await ConversationScopeService.load_visible(
                 session,
                 principal,
@@ -245,6 +254,19 @@ class ClarificationService:
         correlation_id: UUID,
     ) -> ClarificationAnswerBatchResponse:
         try:
+            visible_scope = await ConversationScopeService.load_visible(
+                session,
+                principal,
+                system_id,
+                conversation_id=conversation_id,
+            )
+            visible_conversation = visible_scope.conversation
+            assert visible_conversation is not None
+            await SystemVersionLockService.lock_exact(
+                session,
+                system_id,
+                visible_conversation.system_version_id,
+            )
             scope = await ConversationScopeService.load_visible(
                 session,
                 principal,
@@ -280,6 +302,33 @@ class ClarificationService:
                     )
                 ).all()
             )
+            answer_message_ids = await ClarificationService._batch_answer_ids(
+                session,
+                conversation_id,
+                execution.id,
+            )
+            current_messages = await ClarificationService._load_producing_history(
+                session,
+                conversation_id,
+                execution.id,
+            )
+            source_state = await SourceContextBuilder().load_fingerprint_state(
+                session,
+                system_id,
+                conversation.system_version_id,
+                ClarificationService._selection_ids(execution.source_selection_text),
+                ignored_origin_message_ids=frozenset(answer_message_ids),
+            )
+            current_input_hash = InputFingerprint.build_from_state(
+                conversation.system_version_id,
+                source_state.state_hash,
+                source_state.selected_artifact_ids,
+                current_messages,
+            )
+            if current_input_hash != execution.input_hash:
+                raise ConflictError(
+                    "Clarification inputs changed after generation. Please refresh."
+                )
             answers_by_question = ClarificationService._validate_answer_set(
                 questions,
                 request.answers,
@@ -373,6 +422,63 @@ class ClarificationService:
         )
         recent.reverse()
         return recent
+
+    @staticmethod
+    async def _load_producing_history(
+        session: AsyncSession,
+        conversation_id: UUID,
+        execution_id: UUID,
+    ) -> list[Message]:
+        produced_question_ids = select(Message.id).where(
+            Message.conversation_id == conversation_id,
+            Message.generated_by_execution_id == execution_id,
+            Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+        )
+        recent = list(
+            (
+                await session.scalars(
+                    select(Message)
+                    .where(
+                        Message.conversation_id == conversation_id,
+                        or_(
+                            Message.generated_by_execution_id.is_(None),
+                            Message.generated_by_execution_id != execution_id,
+                        ),
+                        ~and_(
+                            Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+                            Message.reply_to_message_id.in_(produced_question_ids),
+                        ),
+                    )
+                    .order_by(Message.sequence_no.desc(), Message.id.desc())
+                    .limit(gemini_config.GEMINI_HISTORY_MESSAGE_LIMIT)
+                )
+            ).all()
+        )
+        recent.reverse()
+        return recent
+
+    @staticmethod
+    async def _batch_answer_ids(
+        session: AsyncSession,
+        conversation_id: UUID,
+        execution_id: UUID,
+    ) -> list[UUID]:
+        produced_question_ids = select(Message.id).where(
+            Message.conversation_id == conversation_id,
+            Message.generated_by_execution_id == execution_id,
+            Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+        )
+        return list(
+            (
+                await session.scalars(
+                    select(Message.id).where(
+                        Message.conversation_id == conversation_id,
+                        Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+                        Message.reply_to_message_id.in_(produced_question_ids),
+                    )
+                )
+            ).all()
+        )
 
     @staticmethod
     async def _load_answered_topics(
@@ -500,9 +606,26 @@ class ClarificationService:
                 Execution.status == "succeeded",
                 Execution.checkpoint_id.is_not(None),
             )
-            .order_by(Execution.started_at.desc(), Execution.id.desc())
+            .order_by(
+                Execution.completed_at.desc().nulls_last(),
+                Execution.id.desc(),
+            )
             .limit(1)
         )
+
+    @staticmethod
+    def _selection_text(artifact_ids: list[UUID] | None) -> str | None:
+        if artifact_ids is None:
+            return None
+        return "\n".join(str(artifact_id) for artifact_id in artifact_ids)
+
+    @staticmethod
+    def _selection_ids(value: str | None) -> list[UUID] | None:
+        if value is None:
+            return None
+        if not value:
+            return []
+        return [UUID(item) for item in value.splitlines()]
 
     @staticmethod
     def _validate_answer_set(

@@ -10,6 +10,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.v1.ai.contracts import AIResult
 from model.database.v1 import Execution
 
+_SAFE_ERROR_CODES = frozenset(
+    {
+        "provider_authentication",
+        "provider_disabled",
+        "provider_invalid_response",
+        "provider_not_configured",
+        "provider_quota",
+        "provider_safety",
+        "provider_timeout",
+        "provider_unavailable",
+        "stale_input",
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ExecutionHandle:
@@ -28,6 +42,7 @@ class ExecutionService:
         agent_key: str,
         step_key: str,
         input_hash: str,
+        source_selection_text: str | None,
         thread_id: str,
         model_name: str,
         prompt_version: str,
@@ -42,6 +57,7 @@ class ExecutionService:
             step_key=step_key,
             status="running",
             input_hash=input_hash,
+            source_selection_text=source_selection_text,
             thread_id=thread_id,
             model_name=model_name,
             prompt_version=prompt_version,
@@ -94,7 +110,7 @@ class ExecutionService:
                 .where(Execution.id == handle.id)
                 .values(
                     status="failed",
-                    error_code=error_code,
+                    error_code=ExecutionService.safe_error_code(error_code),
                     result_summary=result_summary,
                     completed_at=datetime.now(UTC),
                 )
@@ -103,3 +119,9 @@ class ExecutionService:
         except BaseException:
             await session.rollback()
             raise
+
+    @staticmethod
+    def safe_error_code(error_code: str) -> str:
+        if error_code in _SAFE_ERROR_CODES:
+            return error_code
+        return "provider_unavailable"
