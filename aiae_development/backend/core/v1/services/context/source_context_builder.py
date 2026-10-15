@@ -20,6 +20,7 @@ from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import Artifact, ArtifactObject, SourceCategory
+from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactScanStatus,
@@ -66,6 +67,7 @@ class _SourceMetadata:
     object_id: UUID | None
     object_key: str | None
     checksum_sha256: str | None
+    size_bytes: int | None
     storage_status: ArtifactStorageStatus | None
 
 
@@ -154,6 +156,7 @@ class SourceContextBuilder:
                     ArtifactObject.id,
                     ArtifactObject.object_key,
                     ArtifactObject.checksum_sha256,
+                    ArtifactObject.size_bytes,
                     ArtifactObject.storage_status,
                 )
                 .join(
@@ -182,7 +185,8 @@ class SourceContextBuilder:
                 object_id=row[8],
                 object_key=row[9],
                 checksum_sha256=row[10],
-                storage_status=(ArtifactStorageStatus(row[11]) if row[11] else None),
+                size_bytes=row[11],
+                storage_status=(ArtifactStorageStatus(row[12]) if row[12] else None),
             )
             for row in rows
         ]
@@ -219,16 +223,20 @@ class SourceContextBuilder:
             assert item.object_id is not None
             assert item.object_key is not None
             assert item.checksum_sha256 is not None
+            assert item.size_bytes is not None
             try:
-                data = b"".join(
-                    [chunk async for chunk in storage.stream(item.object_key)]
+                data = await self._read_source_bytes(
+                    storage,
+                    item.object_key,
+                    item.size_bytes,
                 )
                 extracted = await asyncio.to_thread(
                     extract_source,
                     item.filename,
                     data,
+                    max_output_characters=(self._config.GEMINI_MAX_SOURCE_CHARACTERS),
                 )
-            except (SourceExtractionError, NotFoundError, KeyError, OSError):
+            except SourceExtractionError, NotFoundError, KeyError, OSError:
                 reason = "The source could not be read safely."
                 self._reject_or_skip(item, reason, is_explicit, skipped)
                 continue
@@ -272,6 +280,10 @@ class SourceContextBuilder:
     def _eligibility_reason(self, item: _SourceMetadata) -> str | None:
         if item.object_id is None or item.object_key is None:
             return "The source has no stored content."
+        if item.size_bytes is None or item.size_bytes <= 0:
+            return "The source has no stored content."
+        if item.size_bytes > DEFAULT_MAX_ARTIFACT_SIZE_BYTES:
+            return "The source exceeds the allowed byte limit."
         if item.storage_status is not ArtifactStorageStatus.AVAILABLE:
             return "The source content is not available."
         if item.scan_status is ArtifactScanStatus.REJECTED:
@@ -284,6 +296,29 @@ class SourceContextBuilder:
         if item.extension not in SUPPORTED_SOURCE_EXTENSIONS:
             return "The source format is not supported."
         return None
+
+    @staticmethod
+    async def _read_source_bytes(
+        storage: ArtifactStorage,
+        object_key: str,
+        expected_size_bytes: int,
+    ) -> bytes:
+        data = bytearray()
+        async for chunk in storage.stream(object_key):
+            next_size = len(data) + len(chunk)
+            if (
+                next_size > expected_size_bytes
+                or next_size > DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+            ):
+                raise SourceExtractionError(
+                    "The source stream exceeds the allowed byte limit."
+                )
+            data.extend(chunk)
+        if len(data) != expected_size_bytes:
+            raise SourceExtractionError(
+                "The source stream does not match its recorded size."
+            )
+        return bytes(data)
 
     @staticmethod
     def _reject_or_skip(

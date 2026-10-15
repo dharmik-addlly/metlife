@@ -157,6 +157,38 @@ class ArtifactUploadServiceTests(
         assert artifact is not None
         self.assertEqual(artifact.origin_message_id, message.id)
 
+    async def test_attachment_rechecks_conversation_after_storage_interleaving(
+        self,
+    ) -> None:
+        message = await self._create_attachment_message(
+            self.system.working_version_id,
+        )
+        conversation = await self.session.get(Conversation, message.conversation_id)
+        assert conversation is not None
+        original_save = self.storage.save
+
+        async def save_then_resolve(**kwargs):
+            stored = await original_save(**kwargs)
+            conversation.status = ConversationStatus.RESOLVED
+            conversation.resolved_at = datetime.now(UTC)
+            await self.session.flush()
+            return stored
+
+        self.reset_statement_count()
+        with (
+            patch.object(self.storage, "save", side_effect=save_then_resolve),
+            self.assertRaisesRegex(NotFoundError, "Attachment message not found"),
+        ):
+            await self._upload(origin_message_id=message.id)
+
+        self.assertEqual(self._stored_files(), [])
+        self.assertTrue(
+            any(
+                "FOR UPDATE OF CONVERSATIONS" in statement
+                for statement in self.executed_sql
+            )
+        )
+
     async def test_cross_version_attachment_is_hidden(self) -> None:
         other_version = SystemVersion(
             system_id=self.system.id,

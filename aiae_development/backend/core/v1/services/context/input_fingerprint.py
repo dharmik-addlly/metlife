@@ -27,8 +27,10 @@ class InputFingerprint:
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)
 
-        add("aiae-input-fingerprint-v1")
+        add("aiae-input-fingerprint-v2")
         add(source_context.system_version_id)
+        add("classification")
+        add(source_context.classification.value)
         for artifact_id in source_context.selected_artifact_ids:
             add("artifact")
             add(artifact_id)
@@ -41,6 +43,12 @@ class InputFingerprint:
             add("skipped")
             add(skipped.artifact_id)
             add(skipped.reason or "")
+        for source in source_context.sources:
+            add("source")
+            add(source.artifact_id)
+            add(source.display_name)
+            add(source.category)
+            add(source.media_type)
         ordered_messages = sorted(
             messages,
             key=lambda item: (

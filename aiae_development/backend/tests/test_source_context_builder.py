@@ -5,6 +5,7 @@ import zipfile
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from docx import Document
@@ -63,6 +64,24 @@ class MemoryStorage:
             data = self.values[object_key]
             for offset in range(0, len(data), 17):
                 yield data[offset : offset + 17]
+
+        return chunks()
+
+
+class OverrunStorage(MemoryStorage):
+    def __init__(self, values: dict[str, bytes], session) -> None:
+        super().__init__(values, session)
+        self.chunks_yielded = 0
+
+    def stream(self, object_key: str):
+        if self.session.in_transaction():
+            raise AssertionError("source bytes were read inside a database transaction")
+        self.stream_calls.append(object_key)
+
+        async def chunks():
+            for chunk in (b"tiny", b"overflow", b"must-not-be-consumed"):
+                self.chunks_yielded += 1
+                yield chunk
 
         return chunks()
 
@@ -155,6 +174,7 @@ class SourceContextBuilderTests(
         self.assertIn("lead_id", by_name["fields.xlsx"])
         self.assertNotIn("hidden value", by_name["fields.xlsx"])
         self.assertIn("legacy field", by_name["legacy.xls"])
+        self.assertNotIn("hidden legacy value", by_name["legacy.xls"])
         self.assertIn("Journey design", by_name["design.pptx"])
         self.assertIn("table cell", by_name["design.pptx"])
         self.assertIn("Lead source", by_name["architecture.vsdx"])
@@ -191,8 +211,9 @@ class SourceContextBuilderTests(
         await self.session.commit()
 
         for artifact_id in (unsafe.id, wrong_version.id, malformed.id, uuid4()):
-            with self.subTest(artifact_id=artifact_id), self.assertRaises(
-                BadRequestError
+            with (
+                self.subTest(artifact_id=artifact_id),
+                self.assertRaises(BadRequestError),
             ):
                 await self.builder.build(
                     self.session,
@@ -231,6 +252,69 @@ class SourceContextBuilderTests(
             {item.artifact_id for item in context.object_identities},
             {valid.id, rejected.id, malformed.id, unsupported.id},
         )
+
+    async def test_builder_bounds_stream_and_preserves_selection_semantics(
+        self,
+    ) -> None:
+        oversized = await self._add_source("oversized.txt", b"tiny")
+        await self.session.commit()
+        storage = OverrunStorage(self.storage_values, self.session)
+
+        automatic = await self.builder.build(
+            self.session,
+            self.principal,
+            self.system.id,
+            self.system.working_version_id,
+            storage,
+        )
+
+        self.assertEqual(automatic.sources, ())
+        self.assertEqual(automatic.sources_skipped[0].artifact_id, oversized.id)
+        self.assertEqual(storage.chunks_yielded, 2)
+
+        with self.assertRaises(BadRequestError):
+            await self.builder.build(
+                self.session,
+                self.principal,
+                self.system.id,
+                self.system.working_version_id,
+                OverrunStorage(self.storage_values, self.session),
+                artifact_ids=[oversized.id],
+            )
+
+    async def test_builder_rejects_suspicious_zip_before_parser_invocation(
+        self,
+    ) -> None:
+        compressed = await self._add_source(
+            "expanded.docx",
+            self._suspicious_docx_bytes(),
+        )
+        await self.session.commit()
+
+        with patch(
+            "core.v1.services.context.source_extractors.Document"
+        ) as document_parser:
+            automatic = await self.builder.build(
+                self.session,
+                self.principal,
+                self.system.id,
+                self.system.working_version_id,
+                self.storage,
+            )
+            self.assertEqual(automatic.sources, ())
+            self.assertEqual(automatic.sources_skipped[0].artifact_id, compressed.id)
+
+            with self.assertRaises(BadRequestError):
+                await self.builder.build(
+                    self.session,
+                    self.principal,
+                    self.system.id,
+                    self.system.working_version_id,
+                    self.storage,
+                    artifact_ids=[compressed.id],
+                )
+
+        document_parser.assert_not_called()
 
     async def test_builder_enforces_scan_policy_and_development_override(self) -> None:
         unscanned = await self._add_source(
@@ -367,9 +451,7 @@ class SourceContextBuilderTests(
         )
         self.assertEqual(context.classification, ArtifactClassification.RESTRICTED)
 
-        limited = SourceContextBuilder(
-            self._config(GEMINI_MAX_SOURCE_ARTIFACTS=1)
-        )
+        limited = SourceContextBuilder(self._config(GEMINI_MAX_SOURCE_ARTIFACTS=1))
         with self.assertRaisesRegex(BadRequestError, "count"):
             await limited.build(
                 self.session,
@@ -380,9 +462,7 @@ class SourceContextBuilderTests(
                 artifact_ids=[first.id, second.id],
             )
 
-        small = SourceContextBuilder(
-            self._config(GEMINI_MAX_SOURCE_CHARACTERS=5)
-        )
+        small = SourceContextBuilder(self._config(GEMINI_MAX_SOURCE_CHARACTERS=5))
         with self.assertRaisesRegex(BadRequestError, "content"):
             await small.build(
                 self.session,
@@ -424,6 +504,27 @@ class SourceContextBuilderTests(
             InputFingerprint.build(
                 context,
                 [first_message, FingerprintMessage(uuid4(), 2, "New answer")],
+            ),
+        )
+        source = context.sources[0]
+        for changed_source in (
+            replace(source, display_name="renamed.txt"),
+            replace(source, category="meeting_transcript"),
+            replace(source, media_type="text/markdown"),
+        ):
+            changed_context = replace(context, sources=(changed_source,))
+            self.assertNotEqual(
+                baseline,
+                InputFingerprint.build(changed_context, [first_message]),
+            )
+        self.assertNotEqual(
+            baseline,
+            InputFingerprint.build(
+                replace(
+                    context,
+                    classification=ArtifactClassification.RESTRICTED,
+                ),
+                [first_message],
             ),
         )
         self.assertEqual(baseline, InputFingerprint.build(context, [first_message]))
@@ -541,7 +642,17 @@ class SourceContextBuilderTests(
     <Cell><Data ss:Type="String">legacy field</Data></Cell>
     <Cell><Data ss:Type="Number">42</Data></Cell>
   </Row></Table></Worksheet>
+  <Worksheet ss:Name="Hidden" ss:Visible="SheetHidden"><Table><Row>
+    <Cell><Data ss:Type="String">hidden legacy value</Data></Cell>
+  </Row></Table></Worksheet>
 </Workbook>"""
+
+    @staticmethod
+    def _suspicious_docx_bytes() -> bytes:
+        output = BytesIO()
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("word/document.xml", "A" * (2 * 1024 * 1024))
+        return output.getvalue()
 
     @staticmethod
     def _vsdx_bytes() -> bytes:
@@ -569,8 +680,7 @@ class SourceContextBuilderTests(
                 "wordprocessingml.document"
             ),
             ".xlsx": (
-                "application/vnd.openxmlformats-officedocument."
-                "spreadsheetml.sheet"
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             ),
             ".pptx": (
                 "application/vnd.openxmlformats-officedocument."

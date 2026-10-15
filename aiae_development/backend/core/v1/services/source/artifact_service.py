@@ -113,6 +113,13 @@ class ArtifactService:
                 content=file,
                 content_type=content_type,
             )
+            await ArtifactService._validate_origin_message(
+                session,
+                system.id,
+                version.id,
+                origin_message_id,
+                lock_conversation=True,
+            )
 
             artifact = Artifact(
                 id=artifact_id,
@@ -381,10 +388,12 @@ class ArtifactService:
         system_id: UUID,
         version_id: UUID,
         origin_message_id: UUID | None,
+        *,
+        lock_conversation: bool = False,
     ) -> None:
         if origin_message_id is None:
             return
-        message_id = await session.scalar(
+        statement = (
             select(Message.id)
             .join(Conversation, Conversation.id == Message.conversation_id)
             .where(
@@ -396,6 +405,9 @@ class ArtifactService:
                 Conversation.status == ConversationStatus.OPEN,
             )
         )
+        if lock_conversation:
+            statement = statement.with_for_update(of=Conversation)
+        message_id = await session.scalar(statement)
         if message_id is None:
             raise NotFoundError("Attachment message not found.")
 
