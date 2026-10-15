@@ -1,0 +1,93 @@
+"""Pydantic contracts for exact-version conversations and messages."""
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from utils.v1.constant import (
+    MAX_CONVERSATION_VIEW_KEY_LENGTH,
+    MAX_MESSAGE_BODY_LENGTH,
+)
+from utils.v1.enum import (
+    ConversationStatus,
+    LifecycleStage,
+    MessageKind,
+    MessageSenderType,
+    QuestionAnswerMode,
+)
+
+
+class StrictRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class StrictResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+
+class ConversationCreateRequest(StrictRequest):
+    stage_key: LifecycleStage
+    view_key: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_CONVERSATION_VIEW_KEY_LENGTH,
+    )
+
+
+class ConversationStatusUpdateRequest(StrictRequest):
+    status: ConversationStatus
+    resolution_summary: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_MESSAGE_BODY_LENGTH,
+    )
+
+    @model_validator(mode="after")
+    def validate_resolution_summary(self) -> ConversationStatusUpdateRequest:
+        if self.status == ConversationStatus.RESOLVED and not self.resolution_summary:
+            raise ValueError("Resolving a conversation requires a summary.")
+        if (
+            self.status == ConversationStatus.OPEN
+            and self.resolution_summary is not None
+        ):
+            raise ValueError("Reopening a conversation cannot include a summary.")
+        return self
+
+
+class ConversationResponse(StrictResponse):
+    id: UUID
+    system_id: UUID
+    system_version_id: UUID
+    created_by_id: UUID
+    stage_key: LifecycleStage
+    view_key: str | None
+    status: ConversationStatus
+    resolution_summary: str | None
+    resolved_at: datetime | None
+
+
+class MessageCreateRequest(StrictRequest):
+    body: str = Field(min_length=1, max_length=MAX_MESSAGE_BODY_LENGTH)
+    artifact_ids: list[UUID] = Field(default_factory=list)
+
+
+class MessageResponse(StrictResponse):
+    id: UUID
+    conversation_id: UUID
+    sender_id: UUID | None
+    reply_to_message_id: UUID | None
+    generated_by_execution_id: UUID | None
+    sender_type: MessageSenderType
+    sequence_no: int
+    body: str
+    message_kind: MessageKind
+    question_batch_id: UUID | None
+    question_topic: str | None
+    question_reason: str | None
+    question_answer_mode: QuestionAnswerMode | None
+    question_source_references_text: str | None
+    suggested_answers_text: str | None
+    is_required: bool | None
+    artifact_ids: list[UUID] = Field(default_factory=list)
+    created_at: datetime

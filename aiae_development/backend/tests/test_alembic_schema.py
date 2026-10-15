@@ -15,7 +15,8 @@ from model.database.v1 import AIAE_TABLE_NAMES, LANGGRAPH_TABLE_NAMES, Base
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 INITIAL_REVISION = "20261014_01"
-HEAD_REVISION = "20261014_02"
+CONTEXT_REVISION = "20261015_01"
+HEAD_REVISION = CONTEXT_REVISION
 
 
 class AlembicSchemaTests(unittest.TestCase):
@@ -149,20 +150,51 @@ class AlembicSchemaTests(unittest.TestCase):
         migration.op = recorder
         migration.upgrade()
 
+        context_message_columns = {
+            "reply_to_message_id",
+            "generated_by_execution_id",
+            "question_batch_id",
+            "question_topic",
+            "question_reason",
+            "question_answer_mode",
+            "question_source_references_text",
+            "suggested_answers_text",
+            "is_required",
+        }
+        context_execution_columns = {
+            "provider_key",
+            "model_name",
+            "prompt_version",
+            "input_token_count",
+            "output_token_count",
+            "latency_ms",
+            "error_code",
+        }
         model_tables = {
             table.name: set(table.columns.keys())
             for table in Base.metadata.tables.values()
         }
+        model_tables["messages"] -= context_message_columns
+        model_tables["executions"] -= context_execution_columns
         model_constraints = {
             constraint.name
             for table in Base.metadata.tables.values()
             for constraint in table.constraints
             if constraint.name is not None
         }
+        model_constraints -= {
+            "fk_messages_reply_to_message_id_messages",
+            "fk_messages_generated_by_execution_id_executions",
+        }
         model_indexes = {
             index.name
             for table in Base.metadata.tables.values()
             for index in table.indexes
+        }
+        model_indexes -= {
+            "ix_messages_reply_to_message_id",
+            "ix_messages_generated_by_execution_id",
+            "ix_messages_conversation_question_batch",
         }
 
         self.assertEqual(recorder.tables, model_tables)
@@ -172,6 +204,166 @@ class AlembicSchemaTests(unittest.TestCase):
             "uq_access_assignments_user_system_role",
         }
         self.assertEqual(recorder.indexes, model_indexes - follow_up_indexes)
+
+    def test_context_migration_adds_nullable_columns_and_named_lookups(self) -> None:
+        migration_path = (
+            BACKEND_ROOT
+            / "alembic"
+            / "versions"
+            / "20261015_01_add_context_conversation_fields.py"
+        )
+        spec = importlib.util.spec_from_file_location(
+            "aiae_context_conversation_migration", migration_path
+        )
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        class OperationRecorder:
+            def __init__(self) -> None:
+                self.added_columns: list[tuple[str, str, bool]] = []
+                self.created_foreign_keys: list[
+                    tuple[str, str, str, tuple[str, ...], tuple[str, ...]]
+                ] = []
+                self.created_indexes: list[tuple[str, str, tuple[str, ...]]] = []
+                self.dropped_indexes: list[str] = []
+                self.dropped_constraints: list[str] = []
+                self.dropped_columns: list[tuple[str, str]] = []
+
+            def add_column(self, table: str, column: Column) -> None:
+                self.added_columns.append((table, column.name, column.nullable))
+
+            def create_foreign_key(
+                self,
+                name: str,
+                source_table: str,
+                referent_table: str,
+                local_columns: list[str],
+                remote_columns: list[str],
+            ) -> None:
+                self.created_foreign_keys.append(
+                    (
+                        name,
+                        source_table,
+                        referent_table,
+                        tuple(local_columns),
+                        tuple(remote_columns),
+                    )
+                )
+
+            def create_index(
+                self,
+                name: str,
+                table: str,
+                columns: list[str],
+                *,
+                unique: bool,
+            ) -> None:
+                if unique:
+                    raise AssertionError("Context lookup indexes are not unique")
+                self.created_indexes.append((name, table, tuple(columns)))
+
+            def drop_index(self, name: str, **_kwargs) -> None:
+                self.dropped_indexes.append(name)
+
+            def drop_constraint(
+                self,
+                name: str,
+                _table_name: str,
+                **_kwargs,
+            ) -> None:
+                self.dropped_constraints.append(name)
+
+            def drop_column(self, table: str, column: str) -> None:
+                self.dropped_columns.append((table, column))
+
+        recorder = OperationRecorder()
+        migration.op = recorder
+        migration.upgrade()
+        migration.downgrade()
+
+        self.assertEqual(migration.revision, CONTEXT_REVISION)
+        self.assertEqual(migration.down_revision, "20261014_02")
+        self.assertEqual(
+            set(recorder.added_columns),
+            {
+                ("messages", "reply_to_message_id", True),
+                ("messages", "generated_by_execution_id", True),
+                ("messages", "question_batch_id", True),
+                ("messages", "question_topic", True),
+                ("messages", "question_reason", True),
+                ("messages", "question_answer_mode", True),
+                ("messages", "question_source_references_text", True),
+                ("messages", "suggested_answers_text", True),
+                ("messages", "is_required", True),
+                ("executions", "provider_key", True),
+                ("executions", "model_name", True),
+                ("executions", "prompt_version", True),
+                ("executions", "input_token_count", True),
+                ("executions", "output_token_count", True),
+                ("executions", "latency_ms", True),
+                ("executions", "error_code", True),
+            },
+        )
+        self.assertEqual(
+            set(recorder.created_foreign_keys),
+            {
+                (
+                    "fk_messages_reply_to_message_id_messages",
+                    "messages",
+                    "messages",
+                    ("reply_to_message_id",),
+                    ("id",),
+                ),
+                (
+                    "fk_messages_generated_by_execution_id_executions",
+                    "messages",
+                    "executions",
+                    ("generated_by_execution_id",),
+                    ("id",),
+                ),
+            },
+        )
+        self.assertEqual(
+            set(recorder.created_indexes),
+            {
+                (
+                    "ix_messages_reply_to_message_id",
+                    "messages",
+                    ("reply_to_message_id",),
+                ),
+                (
+                    "ix_messages_generated_by_execution_id",
+                    "messages",
+                    ("generated_by_execution_id",),
+                ),
+                (
+                    "ix_messages_conversation_question_batch",
+                    "messages",
+                    ("conversation_id", "question_batch_id"),
+                ),
+            },
+        )
+        self.assertEqual(
+            set(recorder.dropped_indexes),
+            {
+                "ix_messages_reply_to_message_id",
+                "ix_messages_generated_by_execution_id",
+                "ix_messages_conversation_question_batch",
+            },
+        )
+        self.assertEqual(
+            set(recorder.dropped_constraints),
+            {
+                "fk_messages_reply_to_message_id_messages",
+                "fk_messages_generated_by_execution_id_executions",
+            },
+        )
+        self.assertEqual(
+            set(recorder.dropped_columns),
+            {(table, column) for table, column, _nullable in recorder.added_columns},
+        )
 
     def test_access_assignment_migration_has_exact_partial_indexes(self) -> None:
         migration_path = (

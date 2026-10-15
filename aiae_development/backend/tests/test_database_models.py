@@ -230,10 +230,19 @@ class DatabaseModelTests(unittest.TestCase):
                 "id",
                 "conversation_id",
                 "sender_id",
+                "reply_to_message_id",
+                "generated_by_execution_id",
                 "sender_type",
                 "sequence_no",
                 "body",
                 "message_kind",
+                "question_batch_id",
+                "question_topic",
+                "question_reason",
+                "question_answer_mode",
+                "question_source_references_text",
+                "suggested_answers_text",
+                "is_required",
                 "created_at",
             },
             "work_items": {
@@ -278,6 +287,60 @@ class DatabaseModelTests(unittest.TestCase):
         self.assertEqual({table.name for table in tables}, set(expected_columns))
         for table in tables:
             self.assertEqual(set(table.columns.keys()), expected_columns[table.name])
+
+    def test_message_context_columns_and_indexes(self) -> None:
+        table = Message.__table__
+        foreign_keys = {
+            foreign_key.parent.name: (
+                foreign_key.target_fullname,
+                foreign_key.constraint.name,
+            )
+            for foreign_key in table.foreign_keys
+        }
+
+        self.assertEqual(
+            foreign_keys["reply_to_message_id"],
+            (
+                "messages.id",
+                "fk_messages_reply_to_message_id_messages",
+            ),
+        )
+        self.assertEqual(
+            foreign_keys["generated_by_execution_id"],
+            (
+                "executions.id",
+                "fk_messages_generated_by_execution_id_executions",
+            ),
+        )
+        for column_name in (
+            "reply_to_message_id",
+            "generated_by_execution_id",
+            "question_batch_id",
+            "question_topic",
+            "question_reason",
+            "question_answer_mode",
+            "question_source_references_text",
+            "suggested_answers_text",
+            "is_required",
+        ):
+            self.assertTrue(table.c[column_name].nullable)
+
+        indexes = {index.name: index for index in table.indexes}
+        expected_indexes = {
+            "ix_messages_reply_to_message_id": ("reply_to_message_id",),
+            "ix_messages_generated_by_execution_id": (
+                "generated_by_execution_id",
+            ),
+            "ix_messages_conversation_question_batch": (
+                "conversation_id",
+                "question_batch_id",
+            ),
+        }
+        for name, expected_columns in expected_indexes.items():
+            self.assertEqual(
+                tuple(column.name for column in indexes[name].columns),
+                expected_columns,
+            )
 
     def test_lifecycle_business_keys_are_unique(self) -> None:
         expected_constraints = {
@@ -453,6 +516,13 @@ class DatabaseModelTests(unittest.TestCase):
                 "correlation_id",
                 "started_at",
                 "completed_at",
+                "provider_key",
+                "model_name",
+                "prompt_version",
+                "input_token_count",
+                "output_token_count",
+                "latency_ms",
+                "error_code",
             },
             "tool_invocations": {
                 "id",
@@ -514,6 +584,22 @@ class DatabaseModelTests(unittest.TestCase):
         self.assertEqual({table.name for table in tables}, set(expected_columns))
         for table in tables:
             self.assertEqual(set(table.columns.keys()), expected_columns[table.name])
+
+    def test_execution_provider_metadata_columns(self) -> None:
+        table = Execution.__table__
+        expected_columns = {
+            "provider_key",
+            "model_name",
+            "prompt_version",
+            "input_token_count",
+            "output_token_count",
+            "latency_ms",
+            "error_code",
+        }
+
+        self.assertTrue(expected_columns.issubset(table.columns.keys()))
+        for column_name in expected_columns:
+            self.assertTrue(table.c[column_name].nullable)
 
     def test_execution_hierarchy_and_checkpoint_references_are_separate(self) -> None:
         table = Execution.__table__

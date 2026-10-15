@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import CHAR, Column, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import CHAR, Column, DateTime, ForeignKey, Index, Integer, String, Text
 
 from model.database.v1.base import GUID, Base, _utcnow
 
@@ -57,6 +57,13 @@ class Execution(Base):
     output_hash = Column(CHAR(64), nullable=True)
     thread_id = Column(String(128), nullable=True)
     checkpoint_id = Column(String(128), nullable=True)
+    provider_key = Column(String(60), nullable=True)
+    model_name = Column(String(120), nullable=True)
+    prompt_version = Column(String(80), nullable=True)
+    input_token_count = Column(Integer, nullable=True)
+    output_token_count = Column(Integer, nullable=True)
+    latency_ms = Column(Integer, nullable=True)
+    error_code = Column(String(80), nullable=True)
     correlation_id = Column(GUID(), nullable=False, default=uuid.uuid4)
     started_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     completed_at = Column(DateTime(timezone=True), nullable=True)

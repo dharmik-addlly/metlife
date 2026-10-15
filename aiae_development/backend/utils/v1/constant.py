@@ -13,6 +13,9 @@ DEFAULT_ARTIFACT_STREAM_CHUNK_BYTES = 64 * 1024
 
 DEFAULT_PAGE_LIMIT = 50
 MAX_PAGE_LIMIT = 100
+MAX_CONVERSATION_VIEW_KEY_LENGTH = 40
+MAX_MESSAGE_BODY_LENGTH = 10_000
+MAX_QUESTION_SUGGESTED_ANSWERS = 7
 
 EVENT_WORKSPACE_SEEDED = "workspace.seeded"
 EVENT_WORKSPACE_MEMBER_ADDED = "workspace.member_added"
@@ -26,3 +29,12 @@ EVENT_SYSTEM_MEMBER_REACTIVATED = "system.member_reactivated"
 EVENT_SYSTEM_VERSION_CREATED = "system.version_created"
 EVENT_SYSTEM_VERSION_ACTIVATED = "system.version_activated"
 EVENT_ARTIFACT_UPLOADED = "artifact.uploaded"
+EVENT_CONVERSATION_CREATED = "conversation.created"
+EVENT_CONVERSATION_MESSAGE_CREATED = "conversation.message_created"
+EVENT_CONVERSATION_RESOLVED = "conversation.resolved"
+EVENT_CONVERSATION_REOPENED = "conversation.reopened"
+EVENT_CLARIFICATION_BATCH_CREATED = "context.clarification_batch_created"
+EVENT_CLARIFICATION_ANSWERS_SUBMITTED = "context.clarification_answers_submitted"
+EVENT_UNDERSTANDING_CREATED = "context.understanding_created"
+EVENT_CONTEXT_PACKAGE_CREATED = "context.package_created"
+EVENT_CONTEXT_DECISION_RECORDED = "context.decision_recorded"

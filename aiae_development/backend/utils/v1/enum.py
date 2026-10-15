@@ -64,6 +64,42 @@ class SystemVersionStatus(StrEnum):
     SUPERSEDED = "superseded"
 
 
+class ConversationStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+
+
+class MessageSenderType(StrEnum):
+    USER = "user"
+    AGENT = "agent"
+    SYSTEM = "system"
+
+
+class MessageKind(StrEnum):
+    COMMENT = "comment"
+    CLARIFICATION_QUESTION = "clarification_question"
+    CLARIFICATION_ANSWER = "clarification_answer"
+    AGENT_RESPONSE = "agent_response"
+    UNDERSTANDING = "understanding"
+
+
+class QuestionAnswerMode(StrEnum):
+    SINGLE_CHOICE = "single_choice"
+    MULTIPLE_CHOICE = "multiple_choice"
+    FREE_TEXT = "free_text"
+
+
+class ApprovalStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    CHANGES_REQUESTED = "changes_requested"
+
+
+class ContextDecision(StrEnum):
+    APPROVE = "approve"
+    REQUEST_CHANGES = "request_changes"
+
+
 class ArtifactClassification(StrEnum):
     INTERNAL = "internal"
     CONFIDENTIAL = "confidential"

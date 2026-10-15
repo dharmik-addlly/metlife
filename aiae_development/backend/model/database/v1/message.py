@@ -3,6 +3,7 @@
 import uuid
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     ForeignKey,
@@ -33,10 +34,34 @@ class Message(Base):
         ForeignKey("users.id", name="fk_messages_sender_id_users"),
         nullable=True,
     )
+    reply_to_message_id = Column(
+        GUID(),
+        ForeignKey(
+            "messages.id",
+            name="fk_messages_reply_to_message_id_messages",
+        ),
+        nullable=True,
+    )
+    generated_by_execution_id = Column(
+        GUID(),
+        ForeignKey(
+            "executions.id",
+            name="fk_messages_generated_by_execution_id_executions",
+            use_alter=True,
+        ),
+        nullable=True,
+    )
     sender_type = Column(String(20), nullable=False)
     sequence_no = Column(Integer, nullable=False)
     body = Column(Text, nullable=False)
     message_kind = Column(String(24), nullable=False)
+    question_batch_id = Column(GUID(), nullable=True)
+    question_topic = Column(String(100), nullable=True)
+    question_reason = Column(Text, nullable=True)
+    question_answer_mode = Column(String(24), nullable=True)
+    question_source_references_text = Column(Text, nullable=True)
+    suggested_answers_text = Column(Text, nullable=True)
+    is_required = Column(Boolean, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
@@ -46,4 +71,14 @@ class Message(Base):
             name="uq_messages_conversation_sequence",
         ),
         Index("ix_messages_conversation_created", "conversation_id", "created_at"),
+        Index("ix_messages_reply_to_message_id", "reply_to_message_id"),
+        Index(
+            "ix_messages_generated_by_execution_id",
+            "generated_by_execution_id",
+        ),
+        Index(
+            "ix_messages_conversation_question_batch",
+            "conversation_id",
+            "question_batch_id",
+        ),
     )
