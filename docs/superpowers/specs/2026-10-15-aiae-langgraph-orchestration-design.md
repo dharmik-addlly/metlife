@@ -1,0 +1,225 @@
+# AIAE Context LangGraph Orchestration Design
+
+## Purpose
+
+Replace direct API-to-service sequencing for the AIAE Context stage with a
+durable LangGraph workflow. The workflow must read uploaded evidence, ask all
+required clarification questions, wait for human answers, generate the
+Understanding and Context Package, and wait for the Data Owner to approve or
+request changes.
+
+The existing FastAPI contracts, governed database records, source validation,
+Gemini provider, artifact storage, version locking, and audit trail remain the
+authoritative implementation. LangGraph coordinates them; it does not duplicate
+their business rules.
+
+## Current Position
+
+- Source upload and extraction are implemented.
+- Clarification, grounded side chat, Understanding, Context Package, and Data
+  Owner decision services are implemented and tested.
+- Gemini is accessed through the provider-neutral `AIProvider` boundary and
+  Vertex AI application-default credentials.
+- The current APIs invoke each service directly. They do not yet share a durable
+  workflow state or resume through a graph.
+- The lead-nurturing backend contains a working LangGraph reference with
+  PostgreSQL checkpoints and `interrupt()` / `Command(resume=...)`.
+
+## Selected Approach
+
+Use a thin, typed LangGraph orchestration layer around the existing services.
+
+This is preferred over moving business logic into graph nodes because the
+current services already protect exact system versions, validate evidence,
+avoid stale writes, record executions, and preserve atomic database changes.
+It is also preferred over a display-only graph because the AIAE workflow needs
+real pause, resume, and restart recovery.
+
+The implementation will reuse the useful lead-nurturing patterns but will not
+copy its large single graph or `StateGraph(dict)` design.
+
+## Context Workflow
+
+```text
+Start
+  -> Clarification Agent reads selected sources and conversation evidence
+  -> Save one complete question batch
+  -> Pause for human answers
+  -> Human submits all required answers
+  -> Understanding Agent creates the reviewed understanding
+  -> Context Package Agent creates the package
+  -> Pause for Data Owner decision
+       -> Approve: record approval and move the system to Requirements
+       -> Request changes: record comment and return to Clarification
+```
+
+Clarification, Understanding, and Context Package are Gemini-backed agent
+steps. Human answers and the Data Owner decision are human steps. Gemini never
+approves work or changes the lifecycle stage.
+
+If changes are requested, the graph does not invent a correction. It records
+the review comment, pauses until the user starts a new clarification pass, then
+uses the latest documents, messages, answers, and review comment as evidence.
+
+## Side Conversation
+
+The side chat uses a separate small graph:
+
+```text
+Validate latest user message
+  -> Load current governed evidence
+  -> Clarification Agent answers with citations
+  -> Save the response and execution record
+  -> End
+```
+
+This graph can explain documents, identify missing answers, and explain a
+conflict. It cannot answer formal clarification questions on behalf of the
+user, approve a package, or advance the lifecycle.
+
+## Components
+
+### Typed State
+
+`ContextWorkflowState` is a `TypedDict`. It stores identifiers and workflow
+results only:
+
+- workspace, system, system-version, conversation, and actor IDs
+- selected artifact IDs
+- correlation ID
+- current phase
+- question batch ID
+- Understanding and Context Package artifact IDs
+- approval decision and review comment
+- last execution ID and safe error code
+
+It does not store uploaded file contents, prompts, credentials, access tokens,
+or full generated documents. Those remain in governed application storage.
+
+### Graph Nodes
+
+Each node has one responsibility and delegates to an existing domain service:
+
+- `generate_clarifications`
+- `wait_for_answers`
+- `generate_understanding`
+- `generate_context_package`
+- `wait_for_data_owner`
+- `record_decision`
+
+Node functions return partial typed-state updates. Routing functions contain
+only graph decisions, not database or Gemini logic.
+
+### Runtime and Checkpoints
+
+The application owns one async LangGraph PostgreSQL checkpointer for its
+lifetime. Startup initializes the standard LangGraph checkpoint tables with
+`AsyncPostgresSaver.setup()`; shutdown closes the connection cleanly.
+
+The checkpoint thread ID is the Context conversation UUID. A checkpoint
+namespace identifies the graph and system-version UUID, preventing collisions
+between Context workflow and side-chat runs.
+
+Application tables remain the source of truth. Checkpoints make execution
+resumable but never replace `executions`, `messages`, `artifacts`, `approvals`,
+or audit records.
+
+### API Integration
+
+Existing endpoint paths and response models remain compatible.
+
+- Generate clarifications starts or continues the Context graph until the
+  answer interrupt.
+- Save answers validates and persists the complete batch, then resumes the
+  graph through Understanding and Context Package until the decision interrupt.
+- The explicit Understanding and Context Package endpoints remain available
+  for retry and operational recovery, routed through the same graph nodes.
+- The decision endpoint validates the Data Owner and package before resuming
+  with `approve` or `request_changes`.
+- The response endpoint invokes the separate side-chat graph.
+
+No new public workflow-control API is required.
+
+## Dependency Injection
+
+Graph nodes receive request-scoped dependencies through LangGraph runtime
+context: SQLAlchemy session, current principal, AI provider, artifact storage,
+and correlation ID. These objects are not checkpointed.
+
+Gemini remains configured in `metiq_config.py`. The graph does not create a
+second Gemini client. The current request-scoped provider is used by all agent
+nodes and closed by the existing dependency.
+
+## Transactions, Retries, and Idempotency
+
+- Gemini and object-storage network calls do not run inside long database
+  transactions.
+- Existing exact-version locks and input fingerprints continue to reject stale
+  evidence.
+- Durable IDs in graph state allow a resumed node to locate an existing result
+  instead of creating duplicates.
+- A repeated answer submission, decision, or graph resume returns the existing
+  governed result or a clear conflict; it does not duplicate records.
+- Transient provider failures may be retried at the graph node boundary.
+  Validation, authorization, stale evidence, and safety failures are not
+  retried automatically.
+- Unexpected failures remain visible, while the execution record stores a safe
+  error code rather than credentials or provider response content.
+
+## Security
+
+- Google credentials are loaded only through application-default credentials.
+- No service-account JSON or private key is committed, logged, checkpointed, or
+  accepted in an API request.
+- The private key pasted in chat is considered compromised and must be revoked
+  before any live Gemini verification.
+- Existing role checks, Data Owner approval checks, artifact scan rules, and
+  workspace/system scoping continue to apply inside the delegated services.
+
+## Scope Boundary
+
+This change implements the real LangGraph workflow for the currently built
+Context stage. On approval it hands off to the existing Requirements stage.
+It does not create placeholder agents for Requirements, Data, Design, Plan,
+Build, Test, User Testing, Handover, or Monitor. Those stages can be added later
+as tested subgraphs when their domain services exist.
+
+## File Structure
+
+```text
+core/v1/graphs/
+  dependencies.py              request/runtime dependency types
+  checkpoint.py                PostgreSQL checkpointer lifecycle
+  context/
+    state.py                   typed workflow state and commands
+    nodes.py                   thin service-delegating nodes
+    graph.py                   Context topology and routing
+    runtime.py                 invoke/resume helpers
+  context_chat/
+    graph.py                   governed side-chat topology
+```
+
+Existing Context API modules receive the graph runtime dependency and preserve
+their current response envelopes.
+
+## Verification
+
+Tests must cover:
+
+- graph topology and typed state updates
+- pause after question generation and resume after complete answers
+- automatic Understanding and Context Package generation after answer resume
+- pause for Data Owner decision
+- approve transition to Requirements
+- request-changes loop back to Clarification
+- restart recovery using a persistent checkpointer
+- duplicate and stale resume protection
+- cross-system and cross-version isolation
+- Gemini timeout, invalid response, and authentication failure behavior
+- side chat remaining advisory only
+- unchanged API response contracts
+- no secrets or full source contents in checkpoint state
+
+The full backend test suite, Ruff checks, Alembic application migration check,
+and a local PostgreSQL workflow smoke test must pass. A live Gemini smoke test
+is performed only after a replacement credential is provisioned safely.
