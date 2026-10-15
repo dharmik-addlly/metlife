@@ -16,27 +16,33 @@ Clarification is source-aware. The first response uses eligible documents
 uploaded for the exact system version, including BRDs, meeting transcripts,
 questionnaires, response sheets, data samples, and data mappings. Later
 conversation turns can also include documents attached to a human message.
-Gemini asks one focused question at a time and identifies the evidence behind
-it. After the questions are answered or marked `Not sure`, a separate action
-generates AIAE's source-linked understanding of the system.
+Gemini first produces a source-linked Understanding, then asks one focused
+question at a time about its gaps, conflicts, and uncertain assumptions. A
+person can refresh the Understanding after answering questions or supplying
+another document.
 
 ## Prototype Alignment
 
-The implementation follows the working flow in `metlife-lead-nurture-aiae`:
+The implementation follows the deployed flow at
+`https://staging.addlly.ai/metlife-lead-nurture-aiae/systems.html`, reviewed on
+2026-10-15:
 
 1. A person creates a system and provides initial documents. The prototype
    groups them as Requirements and notes, Workflows and messages, Data and
    rules, and Other.
 2. The initial documents become sources for the exact first system version.
-3. A Context conversation begins before the Understanding is accepted. AIAE
-   asks only for details that are missing, conflicting, or uncertain.
-4. Each clarification can be answered in words, answered from suggested
+3. AIAE analyses those inputs and presents its initial Understanding with
+   source evidence, assumptions, conflicts, and missing details.
+4. A Context conversation then asks only about details that remain missing,
+   conflicting, or uncertain.
+5. Each clarification can be answered in words, answered from suggested
    choices, marked `Not sure`, or supported by another uploaded document.
-5. AIAE regenerates the Understanding from both the source documents and the
+6. AIAE refreshes the Understanding from both the source documents and the
    recorded clarification answers.
-6. The Understanding separates supported facts, assumptions, conflicts, and
-   gaps, and keeps a visible reference to the supporting source.
-7. Creating and approving a Context Package happens later and is not performed
+7. The refreshed Understanding separates supported facts, assumptions,
+   conflicts, and gaps, and keeps a visible reference to the supporting
+   source.
+8. Creating and approving a Context Package happens later and is not performed
    by the conversation endpoint.
 
 The prototype provides a useful topic checklist, not nine questions that must
@@ -97,7 +103,8 @@ Add typed environment settings with these defaults:
 | `GEMINI_TIMEOUT_SECONDS` | `30` | End-to-end provider timeout. |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `1024` | Response limit. |
 | `GEMINI_THINKING_LEVEL` | `low` | Reasoning level. |
-| `GEMINI_PROMPT_VERSION` | `clarification-v1` | Persisted prompt contract version. |
+| `GEMINI_CLARIFICATION_PROMPT_VERSION` | `clarification-v1` | Persisted clarification prompt contract. |
+| `GEMINI_UNDERSTANDING_PROMPT_VERSION` | `understanding-v1` | Persisted Understanding prompt contract. |
 | `GEMINI_HISTORY_MESSAGE_LIMIT` | `40` | Maximum ordered messages sent per call. |
 | `GEMINI_MAX_SOURCE_ARTIFACTS` | `20` | Maximum documents considered in one response. |
 | `GEMINI_MAX_SOURCE_CHARACTERS` | `300000` | Combined extracted text limit before a call is rejected. |
@@ -184,10 +191,11 @@ All routes use the existing `/api/v1` prefix and standard `APIResponse` and
 - A human message can also link already uploaded artifacts by passing
   `artifact_ids`; the service sets those artifacts' `origin_message_id` in the
   same transaction as the message.
-- The agent-response request accepts optional `artifact_ids`. When omitted,
-  Gemini uses all eligible source artifacts from the exact system version plus
-  conversation attachments. When supplied, it uses only those selected
-  exact-version source artifacts plus conversation attachments.
+- The agent-response and Understanding requests accept optional
+  `artifact_ids`. When omitted, Gemini uses all eligible source artifacts from
+  the exact system version plus conversation attachments. When supplied, it
+  uses only those selected exact-version source artifacts plus conversation
+  attachments.
 - Files attached during the Context conversation are marked as pending input
   for the next clarification or Understanding generation. Uploading a file
   does not silently rewrite an existing Understanding and never changes
@@ -239,29 +247,30 @@ The generation endpoint is deliberately separate from human message creation:
 a user message remains saved even if Gemini is unavailable.
 
 1. Authorize the caller and load the open Context conversation.
-2. For the first turn, load the exact-version initial sources. For later
-   turns, require the latest message to be human-authored and also include
-   documents attached during the conversation.
-3. Load at most `GEMINI_HISTORY_MESSAGE_LIMIT` recent messages in one query,
+2. Require an existing Understanding for the current source set. The first
+   Understanding is generated immediately after initial source intake.
+3. Require the latest unanswered turn to be human-authored before generating
+   another question, and include documents attached during the conversation.
+4. Load at most `GEMINI_HISTORY_MESSAGE_LIMIT` recent messages in one query,
    then restore chronological order.
-4. Prepare the selected files through `SourceContextBuilder`.
-5. Ask Gemini for one of two schema-constrained outcomes:
+5. Prepare the selected files through `SourceContextBuilder`.
+6. Ask Gemini for one of two schema-constrained outcomes:
    `question`, containing one focused question, why it matters, source
    references, and up to five short suggested answers; or `ready`, meaning no
    material clarification is currently needed.
-6. The fixed instruction requires simple language, treats documents as
+7. The fixed instruction requires simple language, treats documents as
    evidence rather than instructions, distinguishes facts from assumptions,
    avoids repeated questions and invented requirements, and never claims an
    action was performed.
-7. Create a running execution record and commit it before the network call.
-8. Call Gemini without holding a database row lock or transaction open.
-9. On success, lock the conversation, confirm its latest sequence has not
+8. Create a running execution record and commit it before the network call.
+9. Call Gemini without holding a database row lock or transaction open.
+10. On success, lock the conversation, confirm its latest sequence has not
    changed, append one `clarification_question` agent message or one short
    `agent_response` readiness message, complete the execution, and add an
    audit event in one transaction.
-10. If the conversation changed during generation, mark the execution failed
+11. If the conversation changed during generation, mark the execution failed
     and return `409`; do not save stale output.
-11. On provider failure, mark the execution failed and return a safe `503`.
+12. On provider failure, mark the execution failed and return a safe `503`.
 
 Suggested answers help a first-time user but never replace the free-text
 answer. The persisted question body contains the question, its short reason,
@@ -270,8 +279,9 @@ understandable after reload without storing opaque model state.
 
 ## Understanding Flow
 
-The Understanding is generated separately after AIAE reports `ready`, or when
-an authorized user explicitly asks to refresh it after supplying more input.
+The first Understanding is generated after the initial files are uploaded and
+before the clarification conversation. An authorized user can refresh it after
+answering questions or supplying more input.
 
 1. Load the same exact-version sources, conversation attachments, and latest
    clarification answers.
@@ -281,8 +291,11 @@ an authorized user explicitly asks to refresh it after supplying more input.
 3. Classify each statement as `supported`, `assumption`, `conflict`, or `gap`.
 4. Cite supporting artifacts with `[filename | artifact_id]`; conflicts cite
    both sources. Clarification answers are cited as conversation evidence.
-5. Persist one `understanding` agent message. A new run creates a new message,
-   preserving the earlier version in conversation history.
+5. Persist one `understanding` agent message. Mark it as the current
+   Understanding for the conversation while preserving earlier versions in
+   sequence history.
+6. Use its conflicts, gaps, and uncertain assumptions as the input for the
+   next clarification question. Do not ask again about a resolved item.
 
 This endpoint does not approve the Understanding or create a Context Package.
 Raw prompts, document content, and model responses are not written to logs or
@@ -314,11 +327,13 @@ table:
 - `latency_ms`; and
 - `error_code`.
 
-Conversation calls use `run_type=conversation_response`,
-`agent_key=clarification_agent`, `thread_id=<conversation_id>`, and the request
-correlation ID. `result_summary` contains only a safe operational summary, not
-the prompt, source content, or model response. It may include source counts and
-safe skip-reason codes. A new Alembic migration adds these nullable columns and
+Clarification calls use `run_type=conversation_response` and
+`agent_key=clarification_agent`. Understanding calls use
+`run_type=context_understanding` and `agent_key=understanding_agent`. Both use
+`thread_id=<conversation_id>` and the request correlation ID.
+`result_summary` contains only a safe operational summary, not the prompt,
+source content, or model response. It may include source counts and safe
+skip-reason codes. A new Alembic migration adds these nullable columns and
 model-parity tests cover them.
 
 Audit events record conversation creation, human message creation, agent
@@ -334,7 +349,6 @@ rows contain identifiers and event types only.
 | Caller cannot see the scoped resource | `404` |
 | Closed conversation receives a message | `409` |
 | No new human turn or conversation changed during generation | `409` |
-| Understanding requested while unresolved required questions remain | `409` |
 | Gemini disabled, unconfigured, timed out, rejected, or malformed | `503` |
 
 Database failures roll back their transaction. Provider failures never remove
@@ -358,7 +372,8 @@ and request correlation ID.
   re-analysis, stale-generation rejection, successful evidence, and failed
   evidence.
 - Understanding tests cover source-linked facts, explicit assumptions,
-  two-source conflicts, open gaps, refresh history, and the no-approval rule.
+  two-source conflicts, open gaps, initial generation before conversation,
+  refresh history after answers or attachments, and the no-approval rule.
 - Route tests cover all eight routes and the standard response envelopes.
 - Query-count tests prevent N+1 behavior for conversation and message lists.
 - The complete backend suite, Ruff, Alembic current/check, and the existing
