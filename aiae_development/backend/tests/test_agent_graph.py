@@ -527,7 +527,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "core.v1.services.agents.graph.AsyncPostgresSaver.from_conn_string",
+                "core.v1.services.agents.graph_manager.AsyncPostgresSaver.from_conn_string",
                 return_value=checkpoint_context,
             ),
             self.assertRaisesRegex(RuntimeError, "checkpoint setup failed"),
