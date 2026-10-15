@@ -126,6 +126,14 @@ class DatabaseConfigTests(unittest.TestCase):
             "postgresql+asyncpg://postgres:secret@127.0.0.1:5432/AIAE",
         )
 
+    def test_builds_psycopg_checkpoint_connection_string(self) -> None:
+        connection_string = make_config().get_psycopg_connection_string()
+
+        self.assertEqual(
+            connection_string,
+            "postgresql://postgres:secret@127.0.0.1:5432/AIAE",
+        )
+
 
 class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
     async def test_concurrent_connect_creates_one_engine(self) -> None:

@@ -1,0 +1,63 @@
+"""Deterministic fingerprints for exact-version generation inputs."""
+
+import hashlib
+from collections.abc import Iterable
+from typing import Protocol
+from uuid import UUID
+
+from core.v1.services.context.source_context_builder import SourceContext
+
+
+class FingerprintMessage(Protocol):
+    id: UUID
+    sequence_no: int
+    body: str
+
+
+class InputFingerprint:
+    @staticmethod
+    def build(
+        source_context: SourceContext,
+        messages: Iterable[FingerprintMessage],
+    ) -> str:
+        return InputFingerprint.build_from_state(
+            source_context.system_version_id,
+            source_context.state_hash,
+            source_context.selected_artifact_ids,
+            messages,
+        )
+
+    @staticmethod
+    def build_from_state(
+        system_version_id: UUID,
+        source_state_hash: str,
+        selected_artifact_ids: Iterable[UUID],
+        messages: Iterable[FingerprintMessage],
+    ) -> str:
+        digest = hashlib.sha256()
+
+        def add(value: object) -> None:
+            encoded = str(value).encode("utf-8")
+            digest.update(len(encoded).to_bytes(8, "big"))
+            digest.update(encoded)
+
+        add("aiae-input-fingerprint-v4")
+        add(system_version_id)
+        add("source-state")
+        add(source_state_hash)
+        for artifact_id in selected_artifact_ids:
+            add("artifact")
+            add(artifact_id)
+        ordered_messages = sorted(
+            messages,
+            key=lambda item: (
+                int(item.sequence_no),
+                str(item.id),
+            ),
+        )
+        for message in ordered_messages:
+            add("message")
+            add(message.id)
+            body = str(message.body)
+            add(hashlib.sha256(body.encode("utf-8")).hexdigest())
+        return digest.hexdigest()

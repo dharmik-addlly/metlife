@@ -1,0 +1,17 @@
+"""Artifact-storage dependency factory."""
+
+from functools import lru_cache
+
+from config.v1.artifact_storage_config import artifact_storage_config
+from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.local_artifact_storage import LocalArtifactStorage
+
+
+@lru_cache(maxsize=1)
+def get_artifact_storage() -> ArtifactStorage:
+    if artifact_storage_config.ARTIFACT_STORAGE_PROVIDER == "local":
+        return LocalArtifactStorage(artifact_storage_config)
+    raise ValueError(
+        "Unsupported artifact storage provider: "
+        f"{artifact_storage_config.ARTIFACT_STORAGE_PROVIDER}"
+    )

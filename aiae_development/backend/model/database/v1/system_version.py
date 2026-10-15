@@ -1,0 +1,51 @@
+"""Immutable governed versions of an AIAE system."""
+
+import uuid
+
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
+
+from model.database.v1.base import GUID, Base, _utcnow
+
+
+class SystemVersion(Base):
+    __tablename__ = "system_versions"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    system_id = Column(
+        GUID(),
+        ForeignKey("systems.id", name="fk_system_versions_system_id_systems"),
+        nullable=False,
+    )
+    version_no = Column(Integer, nullable=False)
+    based_on_id = Column(
+        GUID(),
+        ForeignKey(
+            "system_versions.id",
+            name="fk_system_versions_based_on_id_system_versions",
+        ),
+        nullable=True,
+    )
+    status = Column(String(24), nullable=False)
+    created_by_id = Column(
+        GUID(),
+        ForeignKey("users.id", name="fk_system_versions_created_by_id_users"),
+        nullable=False,
+    )
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "system_id",
+            "version_no",
+            name="uq_system_versions_system_version",
+        ),
+        Index("ix_system_versions_system_status", "system_id", "status"),
+    )

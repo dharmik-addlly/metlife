@@ -1,0 +1,57 @@
+"""Pydantic response contracts for governed source artifacts."""
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+from utils.v1.enum import (
+    ArtifactClassification,
+    ArtifactExtractionStatus,
+    ArtifactScanStatus,
+    ArtifactStorageStatus,
+)
+
+
+class SourceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SourceCategoryResponse(SourceResponse):
+    id: UUID
+    category_key: str
+    label: str
+    description: str
+    allowed_extensions: list[str]
+    extraction_strategy: str
+    requires_human_review: bool
+    active: bool
+
+
+class ArtifactObjectResponse(SourceResponse):
+    id: UUID
+    blob_version_id: str
+    checksum_sha256: str
+    content_type: str
+    size_bytes: int
+    storage_status: ArtifactStorageStatus
+    created_at: datetime
+
+
+class ArtifactResponse(SourceResponse):
+    id: UUID
+    system_id: UUID
+    introduced_in_version_id: UUID
+    source_category: SourceCategoryResponse
+    created_by_id: UUID
+    kind: str
+    ingestion_method: str
+    original_filename: str | None
+    media_type: str | None
+    file_extension: str | None
+    scan_status: ArtifactScanStatus
+    extraction_status: ArtifactExtractionStatus
+    artifact_revision: int
+    classification: ArtifactClassification
+    uploaded_at: datetime
+    current_object: ArtifactObjectResponse

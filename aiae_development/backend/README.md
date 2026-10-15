@@ -55,8 +55,9 @@ Git so local credentials are not committed.
 
 At application startup, the lifespan handler creates the async connection pool
 and runs `SELECT current_database()` to verify both connectivity and the database
-name. Startup fails if this check fails. During graceful Uvicorn shutdown, the
-handler disposes the pool and closes all of its connections.
+name. It also initializes the LangGraph PostgreSQL checkpointer. Startup fails
+if either check fails. During graceful Uvicorn shutdown, the handler closes the
+checkpointer and disposes the database pool.
 
 The pool defaults to 5 persistent connections with up to 10 overflow
 connections. These values and the pool, connection, command, and recycling
@@ -74,11 +75,95 @@ Run the backend tests with:
 uv run python -m unittest discover -s tests -v
 ```
 
-## Current Scope
+## Prepare the Foundation
 
-Only the operational liveness endpoint is implemented. Authentication, lead
-workflows, database models/migrations, and timer/dormant workers are not
-implemented.
+Apply the schema and seed the fixed regional workspace before starting the API:
+
+```bash
+uv run alembic -c alembic.ini upgrade head
+uv run python -m scripts.seed_foundation
+uv run python -m scripts.seed_source_categories
+```
+
+The seed is idempotent. It creates the configured India workspace, one local
+development identity, and its active `workspace_admin` assignment. It stores
+identity references only; it does not create a password, token, or login flow.
+
+Development identity mode is allowed only when `APP_ENVIRONMENT=development`.
+Microsoft Entra validation can replace this dependency later without changing
+the workspace and system authorization services.
+
+## Current API Scope
+
+The `/api/v1` foundation includes:
+
+- current development identity details at `/auth/me`;
+- fixed-workspace details and workspace membership administration;
+- least-privilege system creation, listing, detail, and lifecycle updates;
+- system membership administration; and
+- governed system-version lineage and working-version activation;
+- controlled source-category reference data;
+- governed source upload, listing, detail, and streamed download; and
+- governed Context clarification, side conversation, Understanding, Context
+  Package, approval, revision, and safe progress-event endpoints.
+
+The API intentionally has no workspace creation, registration, password,
+login, token, refresh-token, or logout endpoint. Agents for Requirements and
+later lifecycle stages, lead journeys, timers, and dormant-lead workers remain
+outside the current implementation.
+
+## Gemini and Context Workflow
+
+Gemini is disabled by default. For local development, authenticate with Google
+Cloud application-default credentials and then set the non-secret values in
+`.env`:
+
+```bash
+gcloud auth application-default login
+
+GEMINI_ENABLED=true
+GOOGLE_CLOUD_PROJECT=your-google-cloud-project
+GOOGLE_CLOUD_LOCATION=global
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+The application uses ADC at runtime. Do not put service-account JSON, private
+keys, access tokens, or credentials in `.env`, source code, API requests,
+checkpoints, or logs. Revoke and replace any credential exposed in chat, email,
+source control, or a ticket before live verification.
+
+The Context graph uses PostgreSQL checkpoints to resume after restarts. One
+authenticated person starts clarification, submits the complete answer batch,
+and approves or requests changes for the exact Context Package during the
+current pilot. Side conversation is advisory and cannot approve or advance the
+lifecycle. A request for changes must be followed by the explicit Context
+Package revision action before the revised package can be approved.
+
+Alembic manages only the AIAE application tables. The LangGraph checkpointer
+creates and upgrades its own `checkpoint_migrations`, `checkpoints`,
+`checkpoint_blobs`, and `checkpoint_writes` tables during application startup.
+
+## Source Intake
+
+The source-category seed in the foundation setup is idempotent. It creates or
+updates these controlled categories:
+
+- business requirements;
+- questionnaires and response sheets;
+- data samples and data mappings;
+- meeting transcripts;
+- architecture documents; and
+- general supporting documents.
+
+Uploads accept only the extensions configured for the selected category and
+are limited to 25 MiB by default. The local development provider streams bytes
+to `.data/artifacts`, calculates a SHA-256 checksum, and keeps file bytes out of
+PostgreSQL. `.data/artifacts` is development storage only; it is not a production
+blob-storage design.
+
+Uploaded files are recorded truthfully with scan status `not_scanned` and
+extraction status `pending`. Malware scanning and document extraction are not
+marked successful because those services are not provisioned yet.
 
 The optional Azure configuration helper is present but unused by the API. Its
 dependency can be installed with `uv sync --extra azure`; Azure credentials are

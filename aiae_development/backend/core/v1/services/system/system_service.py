@@ -1,0 +1,536 @@
+"""Transactional system creation and least-privilege system reads."""
+
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from model.api.v1 import Page
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.system import (
+    SystemCreateRequest,
+    SystemDetailResponse,
+    SystemMemberResponse,
+    SystemSummaryResponse,
+    SystemUpdateRequest,
+)
+from model.database.v1 import (
+    AccessAssignment,
+    AuditEvent,
+    System,
+    SystemVersion,
+    User,
+)
+from utils.v1.constant import (
+    EVENT_SYSTEM_CREATED,
+    EVENT_SYSTEM_MEMBER_ADDED,
+    EVENT_SYSTEM_UPDATED,
+    EVENT_SYSTEM_VERSION_CREATED,
+)
+from utils.v1.enum import (
+    AssignmentStatus,
+    LifecycleStage,
+    RoleKey,
+    SystemStatus,
+    SystemVersionStatus,
+    UserStatus,
+)
+from utils.v1.errors import (
+    AuthorizationError,
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+)
+
+_SYSTEM_ROLES = {
+    RoleKey.BUSINESS_OWNER,
+    RoleKey.DATA_OWNER,
+    RoleKey.TECHNICAL_OWNER,
+    RoleKey.REVIEWER,
+    RoleKey.OPERATIONS_OWNER,
+}
+_STATUS_TRANSITIONS = {
+    SystemStatus.ACTIVE: {
+        SystemStatus.ACTIVE,
+        SystemStatus.PAUSED,
+        SystemStatus.ARCHIVED,
+    },
+    SystemStatus.PAUSED: {
+        SystemStatus.PAUSED,
+        SystemStatus.ACTIVE,
+        SystemStatus.ARCHIVED,
+    },
+    SystemStatus.ARCHIVED: {SystemStatus.ARCHIVED},
+}
+_STAGE_ORDER = list(LifecycleStage)
+
+
+class SystemService:
+    @staticmethod
+    async def create(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        request: SystemCreateRequest,
+        correlation_id: UUID,
+    ) -> SystemDetailResponse:
+        if not principal.is_workspace_admin:
+            raise AuthorizationError("Workspace administrator access is required.")
+        SystemService._validate_owner_roles(request)
+        try:
+            users = await SystemService._load_active_workspace_users(
+                session,
+                principal.workspace_id,
+                {principal.user_id, *(owner.user_id for owner in request.owners)},
+            )
+            expected_user_ids = {
+                principal.user_id,
+                *(owner.user_id for owner in request.owners),
+            }
+            if set(users) != expected_user_ids:
+                raise BadRequestError(
+                    "Every system owner must be an active workspace member."
+                )
+
+            system = System(
+                workspace_id=principal.workspace_id,
+                created_by_id=principal.user_id,
+                system_key=request.system_key,
+                market_code=request.market_code.upper(),
+                status=SystemStatus.ACTIVE,
+                current_stage=LifecycleStage.INTAKE,
+                lifecycle_template_key=request.lifecycle_template_key,
+            )
+            session.add(system)
+            await session.flush()
+
+            version = await SystemService._create_initial_version(
+                session,
+                system,
+                principal.user_id,
+            )
+            system.working_version_id = version.id
+
+            owner_inputs = list(request.owners)
+            creator_key = (principal.user_id, RoleKey.TECHNICAL_OWNER)
+            supplied_keys = {(owner.user_id, owner.role_key) for owner in owner_inputs}
+            if creator_key not in supplied_keys:
+                from model.api.v1.system import SystemOwnerInput
+
+                owner_inputs.append(
+                    SystemOwnerInput(
+                        user_id=principal.user_id,
+                        role_key=RoleKey.TECHNICAL_OWNER,
+                        is_primary=True,
+                    )
+                )
+
+            assignments = [
+                AccessAssignment(
+                    user_id=owner.user_id,
+                    workspace_id=None,
+                    system_id=system.id,
+                    role_key=owner.role_key,
+                    is_primary=owner.is_primary,
+                    status=AssignmentStatus.ACTIVE,
+                    assigned_by_id=principal.user_id,
+                )
+                for owner in owner_inputs
+            ]
+            session.add_all(assignments)
+            await session.flush()
+
+            SystemService._add_audit(
+                session,
+                principal,
+                system.id,
+                "system",
+                system.id,
+                EVENT_SYSTEM_CREATED,
+                correlation_id,
+            )
+            SystemService._add_audit(
+                session,
+                principal,
+                system.id,
+                "system_version",
+                version.id,
+                EVENT_SYSTEM_VERSION_CREATED,
+                correlation_id,
+            )
+            for assignment in assignments:
+                SystemService._add_audit(
+                    session,
+                    principal,
+                    system.id,
+                    "access_assignment",
+                    assignment.id,
+                    EVENT_SYSTEM_MEMBER_ADDED,
+                    correlation_id,
+                )
+            response = SystemService._detail_response(
+                system,
+                version.version_no,
+                assignments,
+                users,
+                principal.user_id,
+            )
+            await session.commit()
+            return response
+        except IntegrityError as error:
+            await session.rollback()
+            raise ConflictError(
+                "A system with this key or owner assignment already exists."
+            ) from error
+        except BaseException:
+            await session.rollback()
+            raise
+
+    @staticmethod
+    async def list_visible(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        *,
+        limit: int,
+        offset: int,
+    ) -> Page[SystemSummaryResponse]:
+        roles = SystemService._roles_subquery(principal.user_id)
+        data_statement = (
+            select(System, SystemVersion.version_no, roles.c.roles)
+            .join(SystemVersion, SystemVersion.id == System.working_version_id)
+            .outerjoin(roles, roles.c.system_id == System.id)
+            .where(System.workspace_id == principal.workspace_id)
+            .order_by(System.system_key)
+            .limit(limit)
+            .offset(offset)
+        )
+        count_statement = select(func.count(System.id)).where(
+            System.workspace_id == principal.workspace_id
+        )
+        if not principal.is_workspace_admin:
+            data_statement = data_statement.where(roles.c.system_id.is_not(None))
+            count_statement = count_statement.join(
+                roles,
+                roles.c.system_id == System.id,
+            )
+
+        total = int(await session.scalar(count_statement) or 0)
+        rows = (await session.execute(data_statement)).all()
+        return Page(
+            items=[
+                SystemService._summary_response(system, version_no, role_values)
+                for system, version_no, role_values in rows
+            ],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    @staticmethod
+    async def get_visible(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+    ) -> SystemDetailResponse:
+        row = await SystemService._visible_system_row(
+            session,
+            principal,
+            system_id,
+        )
+        if row is None:
+            raise NotFoundError("System not found.")
+        system, version_no, role_values = row
+        assignments, users = await SystemService._load_system_members(
+            session,
+            system.id,
+        )
+        return SystemService._detail_response(
+            system,
+            version_no,
+            assignments,
+            users,
+            principal.user_id,
+            role_values,
+        )
+
+    @staticmethod
+    async def update(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        request: SystemUpdateRequest,
+        correlation_id: UUID,
+    ) -> SystemDetailResponse:
+        try:
+            row = await SystemService._visible_system_row(
+                session,
+                principal,
+                system_id,
+            )
+            if row is None:
+                raise NotFoundError("System not found.")
+            system, version_no, role_values = row
+            await SystemService._require_system_manager(
+                session,
+                principal,
+                system.id,
+            )
+            SystemService._validate_transitions(system, request)
+            if request.status is not None:
+                system.status = request.status
+            if request.current_stage is not None:
+                system.current_stage = request.current_stage
+            SystemService._add_audit(
+                session,
+                principal,
+                system.id,
+                "system",
+                system.id,
+                EVENT_SYSTEM_UPDATED,
+                correlation_id,
+            )
+            assignments, users = await SystemService._load_system_members(
+                session,
+                system.id,
+            )
+            response = SystemService._detail_response(
+                system,
+                version_no,
+                assignments,
+                users,
+                principal.user_id,
+                role_values,
+            )
+            await session.commit()
+            return response
+        except BaseException:
+            await session.rollback()
+            raise
+
+    @staticmethod
+    async def _create_initial_version(
+        session: AsyncSession,
+        system: System,
+        creator_id: UUID,
+    ) -> SystemVersion:
+        version = SystemVersion(
+            system_id=system.id,
+            version_no=1,
+            based_on_id=None,
+            status=SystemVersionStatus.DRAFT,
+            created_by_id=creator_id,
+        )
+        session.add(version)
+        await session.flush()
+        return version
+
+    @staticmethod
+    def _roles_subquery(user_id: UUID):
+        return (
+            select(
+                AccessAssignment.system_id,
+                func.array_agg(AccessAssignment.role_key).label("roles"),
+            )
+            .where(
+                AccessAssignment.user_id == user_id,
+                AccessAssignment.system_id.is_not(None),
+                AccessAssignment.status == AssignmentStatus.ACTIVE,
+            )
+            .group_by(AccessAssignment.system_id)
+            .subquery()
+        )
+
+    @staticmethod
+    async def _visible_system_row(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+    ):
+        roles = SystemService._roles_subquery(principal.user_id)
+        statement = (
+            select(System, SystemVersion.version_no, roles.c.roles)
+            .join(SystemVersion, SystemVersion.id == System.working_version_id)
+            .outerjoin(roles, roles.c.system_id == System.id)
+            .where(
+                System.id == system_id,
+                System.workspace_id == principal.workspace_id,
+            )
+        )
+        if not principal.is_workspace_admin:
+            statement = statement.where(roles.c.system_id.is_not(None))
+        return (await session.execute(statement)).one_or_none()
+
+    @staticmethod
+    async def _load_active_workspace_users(
+        session: AsyncSession,
+        workspace_id: UUID,
+        user_ids: set[UUID],
+    ) -> dict[UUID, User]:
+        users = (
+            await session.scalars(
+                select(User)
+                .join(
+                    AccessAssignment,
+                    AccessAssignment.user_id == User.id,
+                )
+                .where(
+                    User.id.in_(user_ids),
+                    User.status == UserStatus.ACTIVE,
+                    AccessAssignment.workspace_id == workspace_id,
+                    AccessAssignment.status == AssignmentStatus.ACTIVE,
+                )
+                .distinct()
+            )
+        ).all()
+        return {user.id: user for user in users}
+
+    @staticmethod
+    async def _load_system_members(
+        session: AsyncSession,
+        system_id: UUID,
+    ) -> tuple[list[AccessAssignment], dict[UUID, User]]:
+        rows = (
+            await session.execute(
+                select(AccessAssignment, User)
+                .join(User, User.id == AccessAssignment.user_id)
+                .where(
+                    AccessAssignment.system_id == system_id,
+                    AccessAssignment.status == AssignmentStatus.ACTIVE,
+                )
+                .order_by(User.email, AccessAssignment.role_key)
+            )
+        ).all()
+        return [row[0] for row in rows], {row[1].id: row[1] for row in rows}
+
+    @staticmethod
+    async def _require_system_manager(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+    ) -> None:
+        if principal.is_workspace_admin:
+            return
+        assignment_id = await session.scalar(
+            select(AccessAssignment.id).where(
+                AccessAssignment.system_id == system_id,
+                AccessAssignment.user_id == principal.user_id,
+                AccessAssignment.role_key.in_(
+                    [RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER]
+                ),
+                AccessAssignment.is_primary.is_(True),
+                AccessAssignment.status == AssignmentStatus.ACTIVE,
+            )
+        )
+        if assignment_id is None:
+            raise AuthorizationError(
+                "A primary business or technical owner is required."
+            )
+
+    @staticmethod
+    def _validate_owner_roles(request: SystemCreateRequest) -> None:
+        invalid = [
+            owner.role_key
+            for owner in request.owners
+            if owner.role_key not in _SYSTEM_ROLES
+        ]
+        if invalid:
+            raise BadRequestError("Workspace roles cannot be assigned to a system.")
+
+    @staticmethod
+    def _validate_transitions(
+        system: System,
+        request: SystemUpdateRequest,
+    ) -> None:
+        current_status = SystemStatus(system.status)
+        if (
+            request.status is not None
+            and request.status not in _STATUS_TRANSITIONS[current_status]
+        ):
+            raise BadRequestError(
+                "The requested system status transition is not allowed."
+            )
+        if request.current_stage is None:
+            return
+        current_stage = LifecycleStage(system.current_stage)
+        current_index = _STAGE_ORDER.index(current_stage)
+        requested_index = _STAGE_ORDER.index(request.current_stage)
+        if requested_index not in {current_index, current_index + 1}:
+            raise BadRequestError(
+                "The system can remain at its current stage or move to the next stage."
+            )
+
+    @staticmethod
+    def _summary_response(
+        system: System,
+        version_no: int,
+        role_values: list[str] | None,
+    ) -> SystemSummaryResponse:
+        return SystemSummaryResponse(
+            id=system.id,
+            system_key=system.system_key,
+            market_code=system.market_code,
+            status=system.status,
+            current_stage=system.current_stage,
+            lifecycle_template_key=system.lifecycle_template_key,
+            working_version_id=system.working_version_id,
+            working_version_no=version_no,
+            current_user_roles=sorted(
+                (RoleKey(role) for role in role_values or []),
+                key=str,
+            ),
+        )
+
+    @staticmethod
+    def _detail_response(
+        system: System,
+        version_no: int,
+        assignments: list[AccessAssignment],
+        users: dict[UUID, User],
+        current_user_id: UUID,
+        role_values: list[str] | None = None,
+    ) -> SystemDetailResponse:
+        roles = role_values
+        if roles is None:
+            roles = [
+                assignment.role_key
+                for assignment in assignments
+                if assignment.user_id == current_user_id
+            ]
+        summary = SystemService._summary_response(system, version_no, roles)
+        return SystemDetailResponse(
+            **summary.model_dump(),
+            owners=[
+                SystemMemberResponse(
+                    assignment_id=assignment.id,
+                    user_id=assignment.user_id,
+                    email=users[assignment.user_id].email,
+                    role_key=assignment.role_key,
+                    is_primary=assignment.is_primary,
+                    status=assignment.status,
+                    assigned_at=assignment.assigned_at,
+                )
+                for assignment in assignments
+            ],
+        )
+
+    @staticmethod
+    def _add_audit(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        subject_type: str,
+        subject_id: UUID,
+        event_type: str,
+        correlation_id: UUID,
+    ) -> None:
+        session.add(
+            AuditEvent(
+                workspace_id=principal.workspace_id,
+                system_id=system_id,
+                user_id=principal.user_id,
+                event_type=event_type,
+                subject_type=subject_type,
+                subject_id=subject_id,
+                correlation_id=correlation_id,
+            )
+        )

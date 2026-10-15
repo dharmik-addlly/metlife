@@ -1,0 +1,302 @@
+"""Record the governed Data Owner decision for a Context Package."""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.context.context_package_service import ContextPackageService
+from core.v1.services.context.input_fingerprint import InputFingerprint
+from core.v1.services.context.source_context_builder import SourceContextBuilder
+from core.v1.services.context.understanding_service import UnderstandingService
+from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.system.version_lock_service import SystemVersionLockService
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.context import (
+    ContextDecisionResponse,
+    ContextPackageDecisionRequest,
+)
+from model.database.v1 import (
+    AccessAssignment,
+    Approval,
+    Artifact,
+    AuditEvent,
+    Conversation,
+    Execution,
+    Message,
+    System,
+)
+from utils.v1.constant import (
+    EVENT_CONTEXT_DECISION_RECORDED,
+    EVENT_CONVERSATION_REOPENED,
+    EVENT_CONVERSATION_RESOLVED,
+)
+from utils.v1.enum import (
+    ApprovalStatus,
+    AssignmentStatus,
+    ContextDecision,
+    ConversationStatus,
+    LifecycleStage,
+    MessageKind,
+    MessageSenderType,
+    RoleKey,
+)
+from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
+
+
+class ContextApprovalService:
+    @staticmethod
+    async def decide(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        conversation_id: UUID,
+        request: ContextPackageDecisionRequest,
+        correlation_id: UUID,
+    ) -> ContextDecisionResponse:
+        scope = await ConversationScopeService.load_visible(
+            session, principal, system_id, conversation_id=conversation_id
+        )
+        conversation = scope.conversation
+        assert conversation is not None
+        version_id = conversation.system_version_id
+        await session.commit()
+
+        try:
+            await SystemVersionLockService.lock_exact(session, system_id, version_id)
+            system = await session.scalar(
+                select(System)
+                .where(
+                    System.id == system_id,
+                    System.workspace_id == principal.workspace_id,
+                )
+                .with_for_update()
+            )
+            locked_conversation = await session.scalar(
+                select(Conversation)
+                .where(
+                    Conversation.id == conversation_id,
+                    Conversation.system_id == system_id,
+                    Conversation.system_version_id == version_id,
+                )
+                .with_for_update()
+            )
+            if system is None or locked_conversation is None:
+                raise NotFoundError("Context Package not found.")
+            ContextApprovalService._require_current_context(system, locked_conversation)
+            package = await session.scalar(
+                select(Artifact).where(
+                    Artifact.id == request.package_artifact_id,
+                    Artifact.system_id == system_id,
+                    Artifact.introduced_in_version_id == version_id,
+                    Artifact.kind == "context_package",
+                )
+            )
+            if package is None:
+                raise NotFoundError("Context Package not found.")
+            approval = await session.scalar(
+                select(Approval)
+                .where(
+                    Approval.system_id == system_id,
+                    Approval.system_version_id == version_id,
+                    Approval.gate_key == "context",
+                    Approval.subject_type == "context_package",
+                    Approval.subject_id == package.id,
+                    Approval.evidence_artifact_id == package.id,
+                )
+                .with_for_update()
+            )
+            if approval is None:
+                raise NotFoundError("Context Package approval not found.")
+            if ApprovalStatus(approval.status) is not ApprovalStatus.PENDING:
+                raise ConflictError("This Context Package has already been decided.")
+            await ContextApprovalService._require_data_owner(
+                session, principal, system_id
+            )
+            latest_package_id = await session.scalar(
+                select(Artifact.id)
+                .where(
+                    Artifact.system_id == system_id,
+                    Artifact.introduced_in_version_id == version_id,
+                    Artifact.kind == "context_package",
+                )
+                .order_by(
+                    Artifact.artifact_revision.desc(),
+                    Artifact.uploaded_at.desc(),
+                    Artifact.id.desc(),
+                )
+                .limit(1)
+            )
+            if latest_package_id != package.id:
+                raise ConflictError("Only the newest Context Package can be decided.")
+            await ContextApprovalService._require_fresh_evidence(
+                session,
+                system_id,
+                locked_conversation,
+                package,
+            )
+
+            now = datetime.now(UTC)
+            approval.approver_id = principal.user_id
+            approval.comment = request.comment
+            approval.decided_at = now
+            if request.decision is ContextDecision.APPROVE:
+                approval.status = ApprovalStatus.APPROVED
+                system.current_stage = LifecycleStage.REQUIREMENTS
+                locked_conversation.status = ConversationStatus.RESOLVED
+                locked_conversation.resolution_summary = (
+                    request.comment or "Context Package approved by the Data Owner."
+                )
+                locked_conversation.resolved_at = now
+                conversation_event_type = EVENT_CONVERSATION_RESOLVED
+            else:
+                approval.status = ApprovalStatus.CHANGES_REQUESTED
+                locked_conversation.status = ConversationStatus.OPEN
+                locked_conversation.resolution_summary = None
+                locked_conversation.resolved_at = None
+                conversation_event_type = EVENT_CONVERSATION_REOPENED
+                session.add(
+                    Message(
+                        id=uuid4(),
+                        conversation_id=conversation_id,
+                        sender_id=principal.user_id,
+                        sender_type=MessageSenderType.USER,
+                        sequence_no=(
+                            int(
+                                await session.scalar(
+                                    select(func.max(Message.sequence_no)).where(
+                                        Message.conversation_id == conversation_id
+                                    )
+                                )
+                                or 0
+                            )
+                            + 1
+                        ),
+                        body=request.comment or "",
+                        message_kind=MessageKind.COMMENT,
+                    )
+                )
+            session.add_all(
+                [
+                    AuditEvent(
+                        workspace_id=principal.workspace_id,
+                        system_id=system_id,
+                        user_id=principal.user_id,
+                        event_type=conversation_event_type,
+                        subject_type="conversation",
+                        subject_id=locked_conversation.id,
+                        correlation_id=correlation_id,
+                    ),
+                    AuditEvent(
+                        workspace_id=principal.workspace_id,
+                        system_id=system_id,
+                        user_id=principal.user_id,
+                        event_type=EVENT_CONTEXT_DECISION_RECORDED,
+                        subject_type="approval",
+                        subject_id=approval.id,
+                        correlation_id=correlation_id,
+                    ),
+                ]
+            )
+            await session.flush()
+            response = ContextDecisionResponse(
+                approval_id=approval.id,
+                status=ApprovalStatus(approval.status),
+                current_stage=LifecycleStage(system.current_stage),
+                conversation_status=ConversationStatus(locked_conversation.status),
+            )
+            await session.commit()
+            return response
+        except BaseException:
+            await session.rollback()
+            raise
+
+    @staticmethod
+    async def _require_data_owner(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+    ) -> None:
+        assignment = await session.scalar(
+            select(AccessAssignment.id).where(
+                AccessAssignment.user_id == principal.user_id,
+                AccessAssignment.system_id == system_id,
+                AccessAssignment.workspace_id.is_(None),
+                AccessAssignment.role_key == RoleKey.DATA_OWNER,
+                AccessAssignment.status == AssignmentStatus.ACTIVE,
+            )
+        )
+        if assignment is None:
+            raise AuthorizationError(
+                "An active Data Owner assignment is required for this decision."
+            )
+
+    @staticmethod
+    async def _require_fresh_evidence(
+        session: AsyncSession,
+        system_id: UUID,
+        conversation: Conversation,
+        package: Artifact,
+    ) -> None:
+        package_execution = await session.scalar(
+            select(Execution).where(
+                Execution.system_id == system_id,
+                Execution.system_version_id == conversation.system_version_id,
+                Execution.thread_id == str(conversation.id),
+                Execution.run_type == "context_package",
+                Execution.status == "succeeded",
+                Execution.output_artifact_id == package.id,
+            )
+        )
+        if package_execution is None or package_execution.input_hash is None:
+            raise ConflictError("Context Package evidence is incomplete.")
+        understanding = await ContextPackageService._latest_understanding(
+            session, conversation
+        )
+        grounding = await UnderstandingService._load_grounding(session, conversation.id)
+        builder = SourceContextBuilder()
+        understanding_selection = UnderstandingService._selection_ids(
+            understanding.execution.source_selection_text
+        )
+        understanding_sources = await builder.load_fingerprint_state(
+            session,
+            system_id,
+            conversation.system_version_id,
+            understanding_selection,
+        )
+        understanding_hash = InputFingerprint.build_from_state(
+            conversation.system_version_id,
+            understanding_sources.state_hash,
+            understanding_sources.selected_artifact_ids,
+            grounding.records,
+        )
+        if understanding_hash != understanding.execution.input_hash:
+            raise ConflictError("The Context Package evidence has changed.")
+        package_selection = UnderstandingService._selection_ids(
+            package_execution.source_selection_text
+        )
+        package_sources = await builder.load_fingerprint_state(
+            session,
+            system_id,
+            conversation.system_version_id,
+            package_selection,
+        )
+        current_hash = InputFingerprint.build_from_state(
+            conversation.system_version_id,
+            package_sources.state_hash,
+            package_sources.selected_artifact_ids,
+            (*grounding.records, understanding.message),
+        )
+        if current_hash != package_execution.input_hash:
+            raise ConflictError("The Context Package evidence has changed.")
+
+    @staticmethod
+    def _require_current_context(system: System, conversation: Conversation) -> None:
+        if system.working_version_id != conversation.system_version_id:
+            raise ConflictError("The Context Package is not on the working version.")
+        if (
+            LifecycleStage(system.current_stage) is not LifecycleStage.CONTEXT
+            or LifecycleStage(conversation.stage_key) is not LifecycleStage.CONTEXT
+        ):
+            raise ConflictError("This Context decision is no longer available.")

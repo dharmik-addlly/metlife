@@ -1,0 +1,58 @@
+"""Versioned requirements, designs, tasks, and test scenarios."""
+
+import uuid
+
+from sqlalchemy import (
+    Column,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+
+from model.database.v1.base import GUID, Base
+
+
+class WorkItem(Base):
+    __tablename__ = "work_items"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    system_version_id = Column(
+        GUID(),
+        ForeignKey(
+            "system_versions.id",
+            name="fk_work_items_system_version_id_system_versions",
+        ),
+        nullable=False,
+    )
+    parent_id = Column(
+        GUID(),
+        ForeignKey("work_items.id", name="fk_work_items_parent_id_work_items"),
+        nullable=True,
+    )
+    item_revision = Column(Integer, nullable=False)
+    item_type = Column(String(40), nullable=False)
+    item_key = Column(String(100), nullable=False)
+    title = Column(String(240), nullable=False)
+    description = Column(Text, nullable=False)
+    acceptance_criteria = Column(Text, nullable=False)
+    status = Column(String(24), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "system_version_id",
+            "item_type",
+            "item_key",
+            "item_revision",
+            name="uq_work_items_version_type_key_revision",
+        ),
+        Index(
+            "ix_work_items_version_type_status",
+            "system_version_id",
+            "item_type",
+            "status",
+        ),
+        Index("ix_work_items_parent_id", "parent_id"),
+    )

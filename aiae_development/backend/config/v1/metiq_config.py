@@ -1,58 +1,40 @@
-"""
-MetIQ ai configuration
-"""
+"""Typed Gemini configuration with no client or credential side effects."""
 
-from __future__ import annotations
+from typing import Literal
 
-import logging
+from pydantic import Field, model_validator
 
 from config.v1 import BaseSettingsWrapper
 
-logger = logging.getLogger(__name__)
+
+class GeminiConfig(BaseSettingsWrapper):
+    APP_ENVIRONMENT: str = "development"
+    GEMINI_ENABLED: bool = False
+    GOOGLE_CLOUD_PROJECT: str | None = None
+    GOOGLE_CLOUD_LOCATION: str = "global"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
+    GEMINI_MAX_OUTPUT_TOKENS: int = Field(default=4096, gt=0)
+    GEMINI_THINKING_LEVEL: Literal["low"] = "low"
+    GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v1"
+    GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v1"
+    GEMINI_UNDERSTANDING_PROMPT_VERSION: str = "understanding-v1"
+    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v1"
+    GEMINI_HISTORY_MESSAGE_LIMIT: int = Field(default=40, gt=0)
+    GEMINI_MAX_SOURCE_ARTIFACTS: int = Field(default=20, gt=0)
+    GEMINI_MAX_SOURCE_CHARACTERS: int = Field(default=300_000, gt=0)
+    GEMINI_ALLOW_UNSCANNED_SOURCES_IN_DEVELOPMENT: bool = False
+
+    @model_validator(mode="after")
+    def validate_unscanned_source_boundary(self) -> GeminiConfig:
+        if (
+            self.GEMINI_ALLOW_UNSCANNED_SOURCES_IN_DEVELOPMENT
+            and self.APP_ENVIRONMENT != "development"
+        ):
+            raise ValueError(
+                "Unscanned Gemini sources are allowed only in development."
+            )
+        return self
 
 
-class AzureOpenAIConfig(BaseSettingsWrapper):
-    """Environment-driven Azure OpenAI settings."""
-
-    AZURE_OPENAI_API_KEY: str | None = None
-    AZURE_OPENAI_ENDPOINT: str | None = None
-    AZURE_OPENAI_API_VERSION: str = "2025-04-01-preview"
-    AZURE_OPENAI_DEPLOYMENT: str = "gpt-5"
-
-    AZURE_OPENAI_TEMPERATURE: float = 0.0
-    AZURE_OPENAI_MAX_TOKENS: int = 2048
-
-    def is_configured(self) -> bool:
-        return bool(self.AZURE_OPENAI_API_KEY and self.AZURE_OPENAI_ENDPOINT)
-
-
-azure_openai_config = AzureOpenAIConfig()
-
-
-def get_llm():
-    """Return an AzureChatOpenAI instance or None if not configured.
-
-    When Azure credentials are missing the graph runs in
-    rule-based / fallback mode with no LLM calls.
-    """
-    if not azure_openai_config.is_configured():
-        logger.warning(
-            "Azure OpenAI not configured — agents will run in fallback mode. "
-            "Set AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT in .env"
-        )
-        return None
-
-    try:
-        from langchain_openai import AzureChatOpenAI
-
-        return AzureChatOpenAI(
-            azure_endpoint=azure_openai_config.AZURE_OPENAI_ENDPOINT,
-            api_key=azure_openai_config.AZURE_OPENAI_API_KEY,
-            api_version=azure_openai_config.AZURE_OPENAI_API_VERSION,
-            azure_deployment=azure_openai_config.AZURE_OPENAI_DEPLOYMENT,
-            temperature=azure_openai_config.AZURE_OPENAI_TEMPERATURE,
-            max_tokens=int(azure_openai_config.AZURE_OPENAI_MAX_TOKENS),
-        )
-    except ImportError:
-        logger.error("langchain-openai not installed. pip install langchain-openai")
-        return None
+gemini_config = GeminiConfig()

@@ -1,0 +1,235 @@
+import unittest
+from datetime import UTC, datetime
+from typing import cast
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+from langgraph.runtime import Runtime
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.agents.nodes.clarification_agent import clarification_agent
+from core.v1.services.agents.nodes.context_chat_agent import context_chat_agent
+from core.v1.services.agents.nodes.context_package_agent import context_package_agent
+from core.v1.services.agents.nodes.understanding_agent import understanding_agent
+from core.v1.services.agents.provider_contracts import AIProvider
+from core.v1.services.agents.state import (
+    AgentOperation,
+    AgentResultSink,
+    AgentRuntimeContext,
+    ContextAgentState,
+    create_context_state,
+)
+from core.v1.services.context.clarification_service import ClarificationService
+from core.v1.services.context.context_chat_service import ContextChatService
+from core.v1.services.context.context_package_service import ContextPackageService
+from core.v1.services.context.understanding_service import UnderstandingService
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.context import (
+    ClarificationBatchResponse,
+    ContextPackageResponse,
+    GeneratedDocumentResponse,
+)
+from model.api.v1.conversation import MessageResponse
+from utils.v1.enum import MessageKind, MessageSenderType, RoleKey
+
+
+class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.workspace_id = uuid4()
+        self.system_id = uuid4()
+        self.version_id = uuid4()
+        self.conversation_id = uuid4()
+        self.actor_id = uuid4()
+        self.correlation_id = uuid4()
+        self.artifact_ids = [uuid4(), uuid4()]
+        self.principal = CurrentPrincipal(
+            user_id=self.actor_id,
+            tenant_id="tenant",
+            object_id="object",
+            email="owner@example.com",
+            workspace_id=self.workspace_id,
+            workspace_role=RoleKey.DATA_OWNER,
+            is_workspace_admin=False,
+        )
+        self.session = cast(AsyncSession, object())
+        self.provider = cast(AIProvider, object())
+        self.storage = cast(ArtifactStorage, object())
+        self.results = AgentResultSink()
+        self.runtime = Runtime(
+            context=AgentRuntimeContext(
+                session=self.session,
+                principal=self.principal,
+                provider=self.provider,
+                storage=self.storage,
+                correlation_id=self.correlation_id,
+                results=self.results,
+            )
+        )
+
+    async def test_clarification_agent_delegates_and_checkpoints_only_ids(self) -> None:
+        response = ClarificationBatchResponse(
+            question_batch_id=uuid4(),
+            questions=[],
+        )
+        service = AsyncMock(return_value=response)
+
+        with patch.object(ClarificationService, "generate", service):
+            update = await clarification_agent(self._state("lifecycle"), self.runtime)
+
+        self.assertEqual(update["question_batch_id"], str(response.question_batch_id))
+        self.assertEqual(update["phase"], "waiting_for_answers")
+        self.assertIs(self.results.require("clarification", type(response)), response)
+        self._assert_generate_call(service)
+        self._assert_safe_update(update)
+
+    async def test_understanding_agent_delegates_and_checkpoints_only_ids(self) -> None:
+        response = GeneratedDocumentResponse(
+            message=self._message(MessageKind.UNDERSTANDING),
+            artifact_id=uuid4(),
+        )
+        service = AsyncMock(return_value=response)
+
+        with patch.object(UnderstandingService, "generate", service):
+            update = await understanding_agent(
+                self._state("understanding"), self.runtime
+            )
+
+        self.assertEqual(update["understanding_message_id"], str(response.message.id))
+        self.assertEqual(update["understanding_artifact_id"], str(response.artifact_id))
+        self.assertEqual(update["phase"], "understanding_completed")
+        self.assertIs(self.results.require("understanding", type(response)), response)
+        self._assert_generate_call(service)
+        self._assert_safe_update(update)
+
+    async def test_agent_preserves_omitted_source_selection(self) -> None:
+        response = ClarificationBatchResponse(
+            question_batch_id=uuid4(),
+            questions=[],
+        )
+        service = AsyncMock(return_value=response)
+        state = create_context_state(
+            operation="lifecycle",
+            workspace_id=self.workspace_id,
+            system_id=self.system_id,
+            system_version_id=self.version_id,
+            conversation_id=self.conversation_id,
+            actor_id=self.actor_id,
+            correlation_id=self.correlation_id,
+        )
+
+        with patch.object(ClarificationService, "generate", service):
+            await clarification_agent(state, self.runtime)
+
+        self.assertIsNone(service.await_args.args[4].artifact_ids)
+
+    async def test_context_package_agent_delegates_and_checkpoints_only_ids(
+        self,
+    ) -> None:
+        response = ContextPackageResponse(
+            message=self._message(MessageKind.AGENT_RESPONSE),
+            artifact_id=uuid4(),
+            approval_id=uuid4(),
+        )
+        service = AsyncMock(return_value=response)
+
+        with patch.object(ContextPackageService, "generate", service):
+            update = await context_package_agent(
+                self._state("context_package"), self.runtime
+            )
+
+        self.assertEqual(update["context_package_message_id"], str(response.message.id))
+        self.assertEqual(
+            update["context_package_artifact_id"], str(response.artifact_id)
+        )
+        self.assertEqual(update["approval_id"], str(response.approval_id))
+        self.assertEqual(update["phase"], "waiting_for_approval")
+        self.assertIs(self.results.require("context_package", type(response)), response)
+        self._assert_generate_call(service)
+        self._assert_safe_update(update)
+
+    async def test_context_chat_agent_is_advisory_and_keeps_lifecycle_fields(
+        self,
+    ) -> None:
+        response = self._message(MessageKind.AGENT_RESPONSE)
+        service = AsyncMock(return_value=response)
+        state = self._state("chat")
+        state["approval_id"] = str(uuid4())
+
+        with patch.object(ContextChatService, "respond", service):
+            update = await context_chat_agent(state, self.runtime)
+
+        self.assertEqual(update["chat_message_id"], str(response.id))
+        self.assertEqual(update["phase"], "chat_completed")
+        self.assertNotIn("approval_id", update)
+        self.assertIs(self.results.require("chat", type(response)), response)
+        self._assert_generate_call(service)
+        self._assert_safe_update(update)
+
+    async def test_agent_propagates_service_failure_without_result_or_content(
+        self,
+    ) -> None:
+        service = AsyncMock(side_effect=RuntimeError("provider failed"))
+
+        with (
+            patch.object(ClarificationService, "generate", service),
+            self.assertRaisesRegex(RuntimeError, "provider failed"),
+        ):
+            await clarification_agent(self._state("lifecycle"), self.runtime)
+
+        with self.assertRaises(LookupError):
+            self.results.require("clarification", ClarificationBatchResponse)
+
+    def _state(self, operation: str) -> ContextAgentState:
+        return create_context_state(
+            operation=cast(AgentOperation, operation),
+            workspace_id=self.workspace_id,
+            system_id=self.system_id,
+            system_version_id=self.version_id,
+            conversation_id=self.conversation_id,
+            actor_id=self.actor_id,
+            correlation_id=self.correlation_id,
+            artifact_ids=self.artifact_ids,
+        )
+
+    def _assert_generate_call(self, service: AsyncMock) -> None:
+        args = service.await_args.args
+        self.assertIs(args[0], self.session)
+        self.assertIs(args[1], self.principal)
+        self.assertEqual(args[2], self.system_id)
+        self.assertEqual(args[3], self.conversation_id)
+        self.assertEqual(args[4].artifact_ids, self.artifact_ids)
+        self.assertIs(args[5], self.provider)
+        self.assertIs(args[6], self.storage)
+        self.assertEqual(args[7], self.correlation_id)
+
+    def _assert_safe_update(self, update: dict[str, object]) -> None:
+        serialized = str(update).lower()
+        for forbidden in ("document body", "prompt", "credential", "provider"):
+            self.assertNotIn(forbidden, serialized)
+
+    def _message(self, kind: MessageKind) -> MessageResponse:
+        return MessageResponse(
+            id=uuid4(),
+            conversation_id=self.conversation_id,
+            sender_id=None,
+            reply_to_message_id=None,
+            generated_by_execution_id=uuid4(),
+            sender_type=MessageSenderType.AGENT,
+            sequence_no=1,
+            body="Generated content that must stay outside checkpoint state.",
+            message_kind=kind,
+            question_batch_id=None,
+            question_topic=None,
+            question_reason=None,
+            question_answer_mode=None,
+            question_source_references_text=None,
+            suggested_answers_text=None,
+            is_required=None,
+            artifact_ids=[],
+            created_at=datetime.now(UTC),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
