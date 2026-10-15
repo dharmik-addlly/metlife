@@ -21,6 +21,7 @@ from core.v1.ai.schemas import (
 )
 from core.v1.api.context.context_document_api import router as context_document_router
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
+from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
@@ -400,6 +401,10 @@ class UnderstandingServiceTests(
         self.assertNotIn("## Lead sources and fields", body)
         request = provider.requests[0]
         self.assertEqual(request.response_schema, UnderstandingOutput)
+        self.assertEqual(
+            request.system_instruction,
+            load_agent_prompt(AgentPromptName.UNDERSTANDING),
+        )
         self.assertEqual(request.prompt_version, "understanding-v1")
         self.assertIn(
             conversation_reference,

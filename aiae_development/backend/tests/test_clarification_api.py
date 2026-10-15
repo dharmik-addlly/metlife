@@ -39,6 +39,7 @@ from core.v1.api.context.clarification_api import (
 )
 from core.v1.api.context.context_document_api import router as context_document_router
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
+from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.source_context_builder import SourceContextBuilder
@@ -371,6 +372,11 @@ class ClarificationServiceTests(
         self.assertEqual(audit.correlation_id, correlation_id)
         self.assertEqual(len(provider.requests), 1)
         self.assertEqual(provider.requests[0].response_schema, ClarificationBatchOutput)
+        self.assertEqual(
+            provider.requests[0].system_instruction,
+            load_agent_prompt(AgentPromptName.CLARIFICATION),
+        )
+        self.assertEqual(provider.requests[0].prompt_version, "clarification-v1")
         self.assertEqual(provider.requests[0].messages[0].role, "user")
 
     async def test_generate_empty_batch_allows_understanding(self) -> None:

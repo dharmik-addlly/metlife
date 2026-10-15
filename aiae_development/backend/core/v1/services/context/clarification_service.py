@@ -9,8 +9,8 @@ from sqlalchemy.orm import aliased
 
 from config.v1.metiq_config import gemini_config
 from core.v1.ai.contracts import AIMessage, AIProvider, AIRequest, AIResult
-from core.v1.ai.prompts import build_clarification_instruction
 from core.v1.ai.schemas import ClarificationBatchOutput, ClarificationQuestionOutput
+from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import (
@@ -506,7 +506,7 @@ class ClarificationService:
         messages: list[Message],
     ) -> AIRequest:
         return AIRequest(
-            system_instruction=build_clarification_instruction(),
+            system_instruction=load_agent_prompt(AgentPromptName.CLARIFICATION),
             messages=tuple(
                 AIMessage(
                     role=(

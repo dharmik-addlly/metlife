@@ -17,6 +17,7 @@ from core.v1.ai.schemas import (
     ContextPackageStatementOutput,
 )
 from core.v1.api.context.context_document_api import router as context_document_router
+from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.auth import AuthService
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.context_package_service import ContextPackageService
@@ -209,6 +210,14 @@ class ContextPackageTests(
         self.assertIn(str(self.understanding_artifact.id), response.message.body)
         provider_text = "\n".join(
             message.text for message in provider.requests[0].messages
+        )
+        self.assertEqual(
+            provider.requests[0].system_instruction,
+            load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
+        )
+        self.assertEqual(
+            provider.requests[0].prompt_version,
+            "context-package-v1",
         )
         self.assertIn("FORMAL ANSWER", provider_text)
         self.assertIn("REVIEWED UNDERSTANDING", provider_text)

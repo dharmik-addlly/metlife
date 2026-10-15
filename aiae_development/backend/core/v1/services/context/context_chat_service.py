@@ -10,8 +10,8 @@ from sqlalchemy.orm import aliased
 
 from config.v1.metiq_config import gemini_config
 from core.v1.ai.contracts import AIMessage, AIProvider, AIRequest, AIResult
-from core.v1.ai.prompts import build_context_chat_instruction
 from core.v1.ai.schemas import GroundedChatOutput
+from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import (
@@ -374,7 +374,7 @@ class ContextChatService:
         grounding: _ChatGrounding,
     ) -> AIRequest:
         return AIRequest(
-            system_instruction=build_context_chat_instruction(),
+            system_instruction=load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
             messages=tuple(
                 AIMessage(
                     role=(
