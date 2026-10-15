@@ -27,6 +27,7 @@ class ClarificationBatchOutput(StructuredOutput):
 
 class GroundedChatOutput(StructuredOutput):
     answer: str = Field(min_length=1)
+    evidence_basis: Literal["documents", "formal_records", "mixed", "none"]
     source_references: list[str] = Field(default_factory=list)
 
 

@@ -1,15 +1,18 @@
 """Grounded, advisory-only responses for an open Context conversation."""
 
+import asyncio
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from config.v1.metiq_config import gemini_config
 from core.v1.ai.contracts import AIMessage, AIProvider, AIRequest, AIResult
 from core.v1.ai.prompts import build_context_chat_instruction
 from core.v1.ai.schemas import GroundedChatOutput
-from core.v1.services.context.execution_service import ExecutionService
+from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import (
     SourceContext,
@@ -35,11 +38,43 @@ from utils.v1.enum import (
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 _RUN_TYPE = "context_chat"
-_AGENT_KEY = "context_chat_agent"
+_AGENT_KEY = "clarification_agent"
 _STEP_KEY = "context.chat"
 _MISSING_EVIDENCE_MESSAGE = (
     "This information is unavailable in the current Context evidence."
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _GroundingRecord:
+    id: UUID
+    sequence_no: int
+    body: str
+    sender_type: MessageSenderType
+
+
+@dataclass(frozen=True, slots=True)
+class _ChatGrounding:
+    latest_message: Message | None
+    history: tuple[_GroundingRecord, ...]
+    formal_answers: tuple[_GroundingRecord, ...]
+    current_understanding: _GroundingRecord | None
+
+    @property
+    def records(self) -> tuple[_GroundingRecord, ...]:
+        combined = [*self.history, *self.formal_answers]
+        if self.current_understanding is not None:
+            combined.append(self.current_understanding)
+        return tuple(
+            sorted(
+                combined,
+                key=lambda item: (item.sequence_no, str(item.id)),
+            )
+        )
+
+    @property
+    def has_formal_records(self) -> bool:
+        return bool(self.formal_answers or self.current_understanding)
 
 
 class ContextChatService:
@@ -66,8 +101,10 @@ class ContextChatService:
             scope.system.current_stage,
             conversation,
         )
-        messages = await ContextChatService._load_history(session, conversation_id)
-        human_turn = ContextChatService._latest_unanswered_human_comment(messages)
+        grounding = await ContextChatService._load_grounding(session, conversation_id)
+        human_turn = ContextChatService._latest_unanswered_human_comment(
+            grounding.latest_message
+        )
         source_builder = SourceContextBuilder()
         source_context = await source_builder.build(
             session,
@@ -77,7 +114,7 @@ class ContextChatService:
             storage,
             request.artifact_ids,
         )
-        input_hash = InputFingerprint.build(source_context, messages)
+        input_hash = InputFingerprint.build(source_context, grounding.records)
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -96,32 +133,35 @@ class ContextChatService:
         )
         try:
             result = await provider.generate(
-                ContextChatService._provider_request(source_context, messages)
+                ContextChatService._provider_request(source_context, grounding)
             )
             output = ContextChatService._chat_output(result)
             response_body = ContextChatService._response_body(
                 output,
                 source_context,
-                messages,
+                grounding,
             )
             if len(response_body) > MAX_MESSAGE_BODY_LENGTH:
                 raise ProviderUnavailableError("provider_invalid_response")
-        except ProviderUnavailableError as exc:
-            await ExecutionService.fail(
+        except BaseException as exc:
+            error_code = (
+                exc.error_code
+                if isinstance(exc, ProviderUnavailableError)
+                else "provider_unavailable"
+            )
+            await ContextChatService._fail_execution(
                 session,
                 handle,
-                error_code=exc.error_code,
+                error_code=error_code,
                 result_summary="Context chat response failed.",
             )
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            if isinstance(exc, ProviderUnavailableError):
+                raise
+            if isinstance(exc, Exception):
+                raise ProviderUnavailableError("provider_unavailable") from None
             raise
-        except Exception:
-            await ExecutionService.fail(
-                session,
-                handle,
-                error_code="provider_unavailable",
-                result_summary="Context chat response failed.",
-            )
-            raise ProviderUnavailableError("provider_unavailable") from None
 
         try:
             await SystemVersionLockService.lock_exact(
@@ -148,7 +188,7 @@ class ContextChatService:
                 conversation.system_version_id,
                 request.artifact_ids,
             )
-            current_messages = await ContextChatService._load_history(
+            current_grounding = await ContextChatService._load_grounding(
                 session,
                 conversation_id,
             )
@@ -156,14 +196,14 @@ class ContextChatService:
                 conversation.system_version_id,
                 current_source_state.state_hash,
                 current_source_state.selected_artifact_ids,
-                current_messages,
+                current_grounding.records,
             )
             if current_hash != input_hash:
                 raise ConflictError(
                     "Context chat inputs changed during generation. Please try again."
                 )
             current_human_turn = ContextChatService._latest_unanswered_human_comment(
-                current_messages
+                current_grounding.latest_message
             )
             if current_human_turn.id != human_turn.id:
                 raise ConflictError(
@@ -211,7 +251,7 @@ class ContextChatService:
             await session.commit()
             return response
         except ConflictError:
-            await ExecutionService.fail(
+            await ContextChatService._fail_execution(
                 session,
                 handle,
                 error_code="stale_input",
@@ -221,43 +261,117 @@ class ContextChatService:
             )
             raise
         except BaseException:
-            await session.rollback()
+            await ContextChatService._fail_execution(
+                session,
+                handle,
+                error_code="persistence_failed",
+                result_summary="Context chat response could not be saved.",
+            )
             raise
 
     @staticmethod
-    async def _load_history(
+    async def _load_grounding(
         session: AsyncSession,
         conversation_id: UUID,
-    ) -> list[Message]:
-        recent = list(
+    ) -> _ChatGrounding:
+        latest_message = await session.scalar(
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.sequence_no.desc(), Message.id.desc())
+            .limit(1)
+        )
+        history_messages = list(
             (
                 await session.scalars(
                     select(Message)
-                    .where(Message.conversation_id == conversation_id)
+                    .where(
+                        Message.conversation_id == conversation_id,
+                        Message.message_kind.not_in(
+                            (
+                                MessageKind.CLARIFICATION_ANSWER,
+                                MessageKind.UNDERSTANDING,
+                            )
+                        ),
+                    )
                     .order_by(Message.sequence_no.desc(), Message.id.desc())
                     .limit(gemini_config.GEMINI_HISTORY_MESSAGE_LIMIT)
                 )
             ).all()
         )
-        recent.reverse()
-        return recent
+        history_messages.reverse()
+
+        ranked_answers = (
+            select(
+                Message.id.label("answer_id"),
+                func.row_number()
+                .over(
+                    partition_by=Message.reply_to_message_id,
+                    order_by=(Message.sequence_no.desc(), Message.id.desc()),
+                )
+                .label("answer_rank"),
+            )
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+                Message.reply_to_message_id.is_not(None),
+            )
+            .subquery()
+        )
+        question = aliased(Message)
+        answer_rows = (
+            await session.execute(
+                select(Message, question.body)
+                .join(ranked_answers, ranked_answers.c.answer_id == Message.id)
+                .join(question, question.id == Message.reply_to_message_id)
+                .where(
+                    ranked_answers.c.answer_rank == 1,
+                    question.conversation_id == conversation_id,
+                    question.message_kind == MessageKind.CLARIFICATION_QUESTION,
+                )
+                .order_by(Message.sequence_no, Message.id)
+            )
+        ).all()
+        understanding = await session.scalar(
+            select(Message)
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.message_kind == MessageKind.UNDERSTANDING,
+            )
+            .order_by(Message.sequence_no.desc(), Message.id.desc())
+            .limit(1)
+        )
+        return _ChatGrounding(
+            latest_message=latest_message,
+            history=tuple(
+                ContextChatService._history_record(message)
+                for message in history_messages
+            ),
+            formal_answers=tuple(
+                ContextChatService._formal_answer_record(answer, question_body)
+                for answer, question_body in answer_rows
+            ),
+            current_understanding=(
+                ContextChatService._understanding_record(understanding)
+                if understanding is not None
+                else None
+            ),
+        )
 
     @staticmethod
-    def _latest_unanswered_human_comment(messages: list[Message]) -> Message:
-        if not messages:
+    def _latest_unanswered_human_comment(message: Message | None) -> Message:
+        if message is None:
             raise ConflictError("AIAE needs a new human comment before responding.")
-        latest = messages[-1]
         if (
-            MessageSenderType(latest.sender_type) is not MessageSenderType.USER
-            or MessageKind(latest.message_kind) is not MessageKind.COMMENT
+            MessageSenderType(message.sender_type) is not MessageSenderType.USER
+            or MessageKind(message.message_kind) is not MessageKind.COMMENT
         ):
             raise ConflictError("AIAE needs a new human comment before responding.")
-        return latest
+        return message
 
     @staticmethod
     def _provider_request(
         source_context: SourceContext,
-        messages: list[Message],
+        grounding: _ChatGrounding,
     ) -> AIRequest:
         return AIRequest(
             system_instruction=build_context_chat_instruction(),
@@ -271,7 +385,7 @@ class ContextChatService:
                     ),
                     text=message.body,
                 )
-                for message in messages
+                for message in grounding.records
             ),
             sources=source_context.sources,
             response_schema=GroundedChatOutput,
@@ -293,14 +407,19 @@ class ContextChatService:
     def _response_body(
         output: GroundedChatOutput,
         source_context: SourceContext,
-        messages: list[Message],
+        grounding: _ChatGrounding,
     ) -> str:
-        has_formal_evidence = any(
-            MessageKind(message.message_kind)
-            in {MessageKind.CLARIFICATION_ANSWER, MessageKind.UNDERSTANDING}
-            for message in messages[:-1]
-        )
-        if not source_context.sources and not has_formal_evidence:
+        if output.evidence_basis == "none":
+            return _MISSING_EVIDENCE_MESSAGE
+        if output.evidence_basis == "formal_records" and not (
+            grounding.has_formal_records
+        ):
+            return _MISSING_EVIDENCE_MESSAGE
+        if output.evidence_basis == "documents" and not source_context.sources:
+            return _MISSING_EVIDENCE_MESSAGE
+        if output.evidence_basis == "mixed" and not (
+            source_context.sources and grounding.has_formal_records
+        ):
             return _MISSING_EVIDENCE_MESSAGE
 
         body = output.answer.strip()
@@ -308,7 +427,7 @@ class ContextChatService:
             output.source_references,
             source_context,
         )
-        if source_context.sources and not citations:
+        if output.evidence_basis in {"documents", "mixed"} and not citations:
             return _MISSING_EVIDENCE_MESSAGE
         missing_citations = [citation for citation in citations if citation not in body]
         if missing_citations:
@@ -336,6 +455,57 @@ class ContextChatService:
                     seen.add(source.artifact_id)
                     break
         return matched
+
+    @staticmethod
+    def _history_record(message: Message) -> _GroundingRecord:
+        return _GroundingRecord(
+            id=message.id,
+            sequence_no=message.sequence_no,
+            body=message.body,
+            sender_type=MessageSenderType(message.sender_type),
+        )
+
+    @staticmethod
+    def _formal_answer_record(
+        answer: Message,
+        question_body: str,
+    ) -> _GroundingRecord:
+        return _GroundingRecord(
+            id=answer.id,
+            sequence_no=answer.sequence_no,
+            body=(
+                "Formal clarification answer\n"
+                f"Question: {question_body}\n"
+                f"Answer: {answer.body}"
+            ),
+            sender_type=MessageSenderType.USER,
+        )
+
+    @staticmethod
+    def _understanding_record(message: Message) -> _GroundingRecord:
+        return _GroundingRecord(
+            id=message.id,
+            sequence_no=message.sequence_no,
+            body=f"Current Understanding\n{message.body}",
+            sender_type=MessageSenderType.AGENT,
+        )
+
+    @staticmethod
+    async def _fail_execution(
+        session: AsyncSession,
+        handle: ExecutionHandle,
+        *,
+        error_code: str,
+        result_summary: str,
+    ) -> None:
+        await asyncio.shield(
+            ExecutionService.fail(
+                session,
+                handle,
+                error_code=error_code,
+                result_summary=result_summary,
+            )
+        )
 
     @staticmethod
     def _selection_text(artifact_ids: list[UUID] | None) -> str | None:

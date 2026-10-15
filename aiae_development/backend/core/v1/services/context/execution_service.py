@@ -20,6 +20,7 @@ _SAFE_ERROR_CODES = frozenset(
         "provider_safety",
         "provider_timeout",
         "provider_unavailable",
+        "persistence_failed",
         "stale_input",
     }
 )

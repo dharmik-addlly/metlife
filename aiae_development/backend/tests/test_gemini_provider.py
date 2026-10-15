@@ -196,9 +196,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
     async def test_provider_uses_vertex_v1_and_structured_output(self) -> None:
         output = GroundedChatOutput(
             answer="The goal is documented.",
-            source_references=[
-                "notes.txt | 11111111-1111-1111-1111-111111111111"
-            ],
+            evidence_basis="documents",
+            source_references=["notes.txt | 11111111-1111-1111-1111-111111111111"],
         )
         response = FakeResponse(
             parsed=output,
@@ -248,7 +247,10 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "role"):
             AIMessage(role="model", text="provider-specific role")  # type: ignore[arg-type]
 
-        output = GroundedChatOutput(answer="Grounded answer")
+        output = GroundedChatOutput(
+            answer="Grounded answer",
+            evidence_basis="formal_records",
+        )
         models = FakeModels(response=FakeResponse(parsed=output))
         provider = GeminiProvider(
             self.config,
@@ -367,9 +369,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         )
         provider = GeminiProvider(
             self.config,
-            client_factory=FakeClientFactory(
-                FakeClient(FakeModels(response=response))
-            ),
+            client_factory=FakeClientFactory(FakeClient(FakeModels(response=response))),
         )
 
         with self.assertRaises(ProviderUnavailableError) as raised:
@@ -385,9 +385,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         )
         provider = GeminiProvider(
             self.config,
-            client_factory=FakeClientFactory(
-                FakeClient(FakeModels(response=response))
-            ),
+            client_factory=FakeClientFactory(FakeClient(FakeModels(response=response))),
         )
 
         with self.assertRaises(ProviderUnavailableError) as raised:
@@ -398,12 +396,15 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
     async def test_dependency_closes_request_scoped_provider(self) -> None:
         provider = FakeClient(FakeModels())
 
-        with patch(
-            "core.v1.ai.dependencies.GeminiProvider",
-            return_value=provider,
-        ), patch(
-            "core.v1.ai.dependencies.gemini_config",
-            self.config,
+        with (
+            patch(
+                "core.v1.ai.dependencies.GeminiProvider",
+                return_value=provider,
+            ),
+            patch(
+                "core.v1.ai.dependencies.gemini_config",
+                self.config,
+            ),
         ):
             dependency = get_ai_provider()
             yielded = await anext(dependency)

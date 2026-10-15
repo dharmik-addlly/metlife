@@ -1,11 +1,13 @@
+import asyncio
 import hashlib
 import unittest
 from collections.abc import Awaitable, Callable
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from config.v1.database import get_db
 from core.v1.ai.contracts import AIProvider, AIRequest, AIResult
@@ -14,6 +16,7 @@ from core.v1.ai.schemas import GroundedChatOutput
 from core.v1.api.context.context_chat_api import router as context_chat_router
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.context_chat_service import ContextChatService
+from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.foundation_seed_service import FoundationSeedService
@@ -72,7 +75,7 @@ class InspectingProvider:
         session,
         result: AIResult | None = None,
         *,
-        error: Exception | None = None,
+        error: BaseException | None = None,
         during_generate: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.session = session
@@ -172,18 +175,26 @@ class ContextChatServiceTests(
         )
         await self._add_message(
             sequence_no=2,
+            body="Which channels are approved?",
+            sender_type=MessageSenderType.AGENT,
+            kind=MessageKind.CLARIFICATION_QUESTION,
+        )
+        question = (await self._messages())[-1]
+        await self._add_message(
+            sequence_no=3,
             body="Email",
             sender_type=MessageSenderType.USER,
             kind=MessageKind.CLARIFICATION_ANSWER,
+            reply_to_message_id=question.id,
         )
         await self._add_message(
-            sequence_no=3,
+            sequence_no=4,
             body="Understanding: Email is currently supported.",
             sender_type=MessageSenderType.AGENT,
             kind=MessageKind.UNDERSTANDING,
         )
         await self._add_message(
-            sequence_no=4,
+            sequence_no=5,
             body="Which channels can we use now?",
             sender_type=MessageSenderType.USER,
             kind=MessageKind.COMMENT,
@@ -195,8 +206,9 @@ class ContextChatServiceTests(
                 [f"india-channels.txt | {source.id}"],
             ),
         )
+        correlation_id = uuid4()
 
-        response = await self._respond(provider)
+        response = await self._respond(provider, correlation_id=correlation_id)
 
         request = provider.requests[0]
         self.assertEqual(request.response_schema, GroundedChatOutput)
@@ -206,10 +218,13 @@ class ContextChatServiceTests(
             ["india-channels.txt"],
         )
         self.assertEqual(
-            [item.text for item in request.messages][-3:],
+            [item.text for item in request.messages][-4:],
             [
-                "Email",
-                "Understanding: Email is currently supported.",
+                "Which channels are approved?",
+                "Formal clarification answer\n"
+                "Question: Which channels are approved?\n"
+                "Answer: Email",
+                "Current Understanding\nUnderstanding: Email is currently supported.",
                 "Which channels can we use now?",
             ],
         )
@@ -219,6 +234,20 @@ class ContextChatServiceTests(
         self.assertEqual(response.sender_type, MessageSenderType.AGENT)
         execution = await self._latest_execution()
         self.assertEqual(execution.status, "succeeded")
+        self.assertEqual(execution.run_type, "context_chat")
+        self.assertEqual(execution.agent_key, "clarification_agent")
+        self.assertEqual(execution.step_key, "context.chat")
+        self.assertEqual(execution.prompt_version, "context-chat-v1")
+        self.assertEqual(execution.thread_id, str(self.conversation_id))
+        self.assertEqual(execution.correlation_id, correlation_id)
+        self.assertEqual(execution.provider_key, "fake-provider")
+        self.assertEqual(execution.model_name, "gemini-test")
+        self.assertEqual(execution.input_token_count, 21)
+        self.assertEqual(execution.output_token_count, 13)
+        self.assertEqual(execution.latency_ms, 7)
+        self.assertEqual(execution.output_hash, "b" * 64)
+        self.assertEqual(execution.checkpoint_id, str(response.id))
+        self.assertIsNotNone(execution.completed_at)
         self.assertEqual(response.generated_by_execution_id, execution.id)
         self.assertNotIn("approved channels", execution.result_summary or "")
         count = await self._agent_response_count()
@@ -254,6 +283,192 @@ class ContextChatServiceTests(
 
         self.assertIn("unavailable", response.body.casefold())
         self.assertNotIn("whatsapp", response.body.casefold())
+
+    async def test_authoritative_grounding_survives_history_limit(self) -> None:
+        question = await self._add_message(
+            sequence_no=2,
+            body="Which channel is approved?",
+            sender_type=MessageSenderType.AGENT,
+            kind=MessageKind.CLARIFICATION_QUESTION,
+        )
+        await self._add_message(
+            sequence_no=3,
+            body="Email",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.CLARIFICATION_ANSWER,
+            reply_to_message_id=question.id,
+        )
+        await self._add_message(
+            sequence_no=4,
+            body="Old understanding",
+            sender_type=MessageSenderType.AGENT,
+            kind=MessageKind.UNDERSTANDING,
+        )
+        await self._add_message(
+            sequence_no=5,
+            body="Email is the approved channel.",
+            sender_type=MessageSenderType.AGENT,
+            kind=MessageKind.UNDERSTANDING,
+        )
+        for sequence_no in range(6, 51):
+            await self._add_message(
+                sequence_no=sequence_no,
+                body=f"Chat turn {sequence_no}",
+                sender_type=MessageSenderType.USER,
+                kind=MessageKind.COMMENT,
+                commit=False,
+            )
+        await self.session.commit()
+        provider = InspectingProvider(
+            self.session,
+            self._result(
+                "Email is approved.",
+                evidence_basis="formal_records",
+            ),
+        )
+
+        await self._respond(provider)
+
+        texts = [item.text for item in provider.requests[0].messages]
+        self.assertEqual(len(texts), 42)
+        self.assertIn(
+            "Formal clarification answer\n"
+            "Question: Which channel is approved?\n"
+            "Answer: Email",
+            texts,
+        )
+        self.assertIn(
+            "Current Understanding\nEmail is the approved channel.",
+            texts,
+        )
+        self.assertNotIn("Old understanding", texts)
+        self.assertEqual(sum("Answer: Email" in text for text in texts), 1)
+
+    async def test_corrected_answer_supersedes_earlier_answer(self) -> None:
+        question = await self._add_message(
+            sequence_no=2,
+            body="Which channel is approved?",
+            sender_type=MessageSenderType.AGENT,
+            kind=MessageKind.CLARIFICATION_QUESTION,
+        )
+        await self._add_message(
+            sequence_no=3,
+            body="SMS",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.CLARIFICATION_ANSWER,
+            reply_to_message_id=question.id,
+        )
+        await self._add_message(
+            sequence_no=4,
+            body="Email",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.CLARIFICATION_ANSWER,
+            reply_to_message_id=question.id,
+        )
+        await self._add_message(
+            sequence_no=5,
+            body="What is the final approved channel?",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        provider = InspectingProvider(
+            self.session,
+            self._result(
+                "Email is approved.",
+                evidence_basis="formal_records",
+            ),
+        )
+
+        await self._respond(provider)
+
+        texts = [item.text for item in provider.requests[0].messages]
+        self.assertIn("Answer: Email", "\n".join(texts))
+        self.assertNotIn("Answer: SMS", "\n".join(texts))
+
+    async def test_formal_record_answer_does_not_require_document_citation(
+        self,
+    ) -> None:
+        await self._add_source(
+            b"This unrelated file describes owner names.",
+            filename="owners.txt",
+        )
+        question = await self._add_message(
+            sequence_no=2,
+            body="Which channel is approved?",
+            sender_type=MessageSenderType.AGENT,
+            kind=MessageKind.CLARIFICATION_QUESTION,
+        )
+        await self._add_message(
+            sequence_no=3,
+            body="Email",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.CLARIFICATION_ANSWER,
+            reply_to_message_id=question.id,
+        )
+        await self._add_message(
+            sequence_no=4,
+            body="Which channel did we approve?",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+
+        response = await self._respond(
+            InspectingProvider(
+                self.session,
+                self._result(
+                    "Email is approved.",
+                    evidence_basis="formal_records",
+                ),
+            )
+        )
+
+        self.assertEqual(response.body, "Email is approved.")
+
+    async def test_authoritative_grounding_change_rejects_stale_response(
+        self,
+    ) -> None:
+        question = await self._add_message(
+            sequence_no=2,
+            body="Which channel is approved?",
+            sender_type=MessageSenderType.AGENT,
+            kind=MessageKind.CLARIFICATION_QUESTION,
+        )
+        answer = await self._add_message(
+            sequence_no=3,
+            body="SMS",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.CLARIFICATION_ANSWER,
+            reply_to_message_id=question.id,
+        )
+        await self._add_message(
+            sequence_no=4,
+            body="Which channel is approved now?",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+
+        async def correct_answer() -> None:
+            await self.session.execute(
+                update(Message).where(Message.id == answer.id).values(body="Email")
+            )
+            await self.session.commit()
+
+        provider = InspectingProvider(
+            self.session,
+            self._result(
+                "SMS is approved.",
+                evidence_basis="formal_records",
+            ),
+            during_generate=correct_answer,
+        )
+
+        with self.assertRaisesRegex(ConflictError, "changed"):
+            await self._respond(provider)
+
+        execution = await self._latest_execution()
+        self.assertEqual(execution.status, "failed")
+        self.assertEqual(execution.error_code, "stale_input")
+        self.assertEqual(await self._agent_response_count(), 0)
 
     async def test_side_chat_cannot_change_form_or_stage(self) -> None:
         question = await self._add_message(
@@ -449,6 +664,41 @@ class ContextChatServiceTests(
         self.assertNotIn("private provider payload", execution.result_summary or "")
         self.assertEqual(await self._agent_response_count(), 0)
 
+    async def test_provider_cancellation_terminalizes_execution(self) -> None:
+        provider = InspectingProvider(
+            self.session,
+            error=asyncio.CancelledError(),
+        )
+
+        with self.assertRaises(asyncio.CancelledError):
+            await self._respond(provider)
+
+        execution = await self._latest_execution()
+        self.assertEqual(execution.status, "failed")
+        self.assertEqual(execution.error_code, "provider_unavailable")
+        self.assertIsNotNone(execution.completed_at)
+        self.assertEqual(await self._agent_response_count(), 0)
+
+    async def test_persistence_failure_terminalizes_execution(self) -> None:
+        provider = InspectingProvider(self.session, self._result("Unavailable."))
+
+        with (
+            patch.object(
+                ExecutionService,
+                "complete",
+                side_effect=RuntimeError("forced persistence failure"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "forced persistence failure"),
+        ):
+            await self._respond(provider)
+
+        execution = await self._latest_execution()
+        self.assertEqual(execution.status, "failed")
+        self.assertEqual(execution.error_code, "persistence_failed")
+        self.assertIsNotNone(execution.completed_at)
+        self.assertNotIn("forced persistence failure", execution.result_summary or "")
+        self.assertEqual(await self._agent_response_count(), 0)
+
     async def test_response_queries_are_bounded_for_large_history(self) -> None:
         for sequence_no in range(2, 32):
             await self._add_message(
@@ -465,7 +715,7 @@ class ContextChatServiceTests(
             InspectingProvider(self.session, self._result("Unavailable."))
         )
 
-        self.assertLessEqual(self.executed_statements, 14)
+        self.assertLessEqual(self.executed_statements, 20)
 
     async def test_route_uses_standard_response_envelope(self) -> None:
         provider = InspectingProvider(self.session, self._result("Unavailable."))
@@ -496,7 +746,12 @@ class ContextChatServiceTests(
     def _latest_human_id(self) -> UUID:
         return getattr(self, "latest_human_id", self.human_message.id)
 
-    async def _respond(self, provider: AIProvider):
+    async def _respond(
+        self,
+        provider: AIProvider,
+        *,
+        correlation_id: UUID | None = None,
+    ):
         messages = await self._messages()
         human_comments = [
             item
@@ -514,7 +769,7 @@ class ContextChatServiceTests(
             ContextResponseGenerateRequest(),
             provider,
             self.storage,
-            uuid4(),
+            correlation_id or uuid4(),
         )
 
     async def _add_message(
@@ -636,11 +891,16 @@ class ContextChatServiceTests(
     def _result(
         answer: str,
         source_references: list[str] | None = None,
+        *,
+        evidence_basis: str | None = None,
     ) -> AIResult:
         return AIResult(
             output=GroundedChatOutput(
                 answer=answer,
                 source_references=source_references or [],
+                evidence_basis=(
+                    evidence_basis or ("documents" if source_references else "none")
+                ),
             ),
             provider="fake-provider",
             model="gemini-test",
