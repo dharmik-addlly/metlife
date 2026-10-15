@@ -310,6 +310,11 @@ class FoundationApplicationIntegrationTests(
                 "{conversation_id}/responses",
                 "POST",
             ),
+            (
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/understanding",
+                "POST",
+            ),
         }
 
         self.assertEqual({(path, method) for path, method, _ in operations}, expected)

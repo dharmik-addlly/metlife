@@ -35,7 +35,8 @@ def build_understanding_instruction() -> str:
 Build a concise Understanding grouped by business goal and measures,
 journeys, lead sources and fields, channels and contact rules, handoff, and
 open items. Omit empty groups. Classify every statement as supported,
-assumption, conflict, or gap; conflicts must cite both sources.
+assumption, conflict, or gap; conflicts must cite both sources. Cite formal
+clarification answers as [Conversation answer | message_id].
 """.strip()
 
 
