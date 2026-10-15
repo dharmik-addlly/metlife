@@ -201,10 +201,11 @@ All routes use the existing `/api/v1` prefix and standard `APIResponse` and
   through a nullable `reply_to_message_id` self-reference on `messages`.
 - Clarification question messages add nullable `question_batch_id`,
   `question_topic`, `question_reason`, `question_answer_mode`,
-  `suggested_answers_text`, and `is_required` fields. The answer mode is one of
-  `single_choice`, `multiple_choice`, or `free_text`. The suggested answers are
-  newline-delimited display labels; they are not queried as document data and
-  do not require another table or JSONB.
+  `question_source_references_text`, `suggested_answers_text`, and `is_required`
+  fields. The answer mode is one of `single_choice`, `multiple_choice`, or
+  `free_text`. Source references and suggested answers are newline-delimited
+  display values; they are not queried as document data and do not require
+  another table or JSONB.
 - Every generated set receives a new UUID `question_batch_id`, shared by all
   questions in that set. The generation response returns this ID so the page
   can display and submit one coherent set.
