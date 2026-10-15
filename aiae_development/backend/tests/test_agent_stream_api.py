@@ -1,17 +1,23 @@
+"""Single governed agent-stream API tests."""
+
 import json
 import unittest
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 
 from config.v1.database import get_db
-from core.v1.api.context.agent_stream_api import _event_body, router
+from core.v1.api.agents.agent_stream_api import _event_body, router
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import get_agent_graph
+from core.v1.services.agents.workflow_service import (
+    AgentStreamEvent,
+    PreparedAgentStream,
+)
 from core.v1.services.auth import get_current_principal
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
@@ -19,37 +25,34 @@ from utils.v1.enum import RoleKey
 from utils.v1.errors import AuthorizationError, DomainError
 
 
+def _iterator(updates: list[dict[str, object]]) -> AsyncIterator[dict[str, object]]:
+    async def iterate() -> AsyncIterator[dict[str, object]]:
+        for update in updates:
+            yield update
+
+    return iterate()
+
+
 class FakeGraph:
     def __init__(self, updates: list[dict[str, object]]) -> None:
         self.updates = updates
-        self.closed = False
 
-    def _updates(self) -> AsyncIterator[dict[str, object]]:
-        async def iterate() -> AsyncIterator[dict[str, object]]:
-            try:
-                for update in self.updates:
-                    yield update
-            finally:
-                self.closed = True
+    async def prepare_stream(self, _state, _runtime):
+        return _iterator(self.updates)
 
-        return iterate()
+    async def prepare_answers_stream(self, _state, _payload, _runtime):
+        return _iterator(self.updates)
 
-    def stream(self, _state, _runtime) -> AsyncIterator[dict[str, object]]:
-        return self._updates()
+    async def prepare_decision_stream(self, _state, _payload, _runtime):
+        return _iterator(self.updates)
 
-    def stream_answers(
-        self, _state, _payload, _runtime
-    ) -> AsyncIterator[dict[str, object]]:
-        return self._updates()
-
-    def stream_decision(
-        self, _state, _payload, _runtime
-    ) -> AsyncIterator[dict[str, object]]:
-        return self._updates()
+    async def prepare_retry_stream(self, _state, _runtime):
+        return _iterator(self.updates)
 
 
 class FailingGraph(FakeGraph):
-    def _updates(self) -> AsyncIterator[dict[str, object]]:
+    @staticmethod
+    def _failure() -> AsyncIterator[dict[str, object]]:
         async def iterate() -> AsyncIterator[dict[str, object]]:
             raise RuntimeError(
                 "postgresql://admin:secret@db/internal prompt PRIVATE KEY"
@@ -57,6 +60,9 @@ class FailingGraph(FakeGraph):
             yield {}
 
         return iterate()
+
+    async def prepare_stream(self, _state, _runtime):
+        return self._failure()
 
 
 def parse_sse(body: str) -> list[tuple[str, dict[str, object]]]:
@@ -107,8 +113,9 @@ class AgentStreamApiTests(unittest.IsolatedAsyncioTestCase):
     ):
         self.app.dependency_overrides[get_agent_graph] = lambda: graph
         with patch(
-            "core.v1.api.context.agent_stream_api.create_agent_invocation",
-            return_value=self.invocation,
+            "core.v1.services.agents.workflow_service."
+            "AgentWorkflowService._create_invocation",
+            AsyncMock(return_value=self.invocation),
         ):
             async with AsyncClient(
                 transport=ASGITransport(app=self.app),
@@ -116,142 +123,158 @@ class AgentStreamApiTests(unittest.IsolatedAsyncioTestCase):
             ) as client:
                 return await client.post(
                     f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/agent-events",
+                    f"{self.conversation_id}/agent-stream",
                     json=payload,
                 )
 
-    async def test_lifecycle_emits_safe_ordered_events(self) -> None:
-        graph = FakeGraph(
-            [
-                {
-                    "clarification_agent": {
-                        "phase": "waiting_for_answers",
-                        "question_batch_id": str(uuid4()),
-                        "prompt": "do not expose",
-                        "document": "private source text",
-                    }
-                },
-                {
-                    "__interrupt__": (
-                        {"kind": "clarification_answers", "credentials": "secret"},
-                    )
-                },
-            ]
-        )
-
-        response = await self._post({"operation": "lifecycle"}, graph)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.headers["content-type"],
-            "text/event-stream; charset=utf-8",
-        )
-        events = parse_sse(response.text)
-        self.assertEqual(
-            [name for name, _ in events],
-            [
-                "clarification_started",
-                "clarification_completed",
-                "waiting_for_answers",
-            ],
-        )
-        serialized = response.text.lower()
-        self.assertNotIn("do not expose", serialized)
-        self.assertNotIn("private source", serialized)
-        self.assertNotIn("credentials", serialized)
-        self.assertTrue(graph.closed)
-
-    async def test_answers_emit_generation_and_approval_wait(self) -> None:
-        graph = FakeGraph(
-            [
-                {"understanding_agent": {"phase": "understanding_completed"}},
-                {"context_package_agent": {"phase": "waiting_for_approval"}},
-                {"__interrupt__": ({"kind": "data_owner_decision"},)},
-            ]
-        )
-        question_id = uuid4()
-
-        response = await self._post(
-            {
-                "operation": "answers",
-                "question_batch_id": str(uuid4()),
-                "answers": [
-                    {
-                        "question_id": str(question_id),
-                        "custom_answer": "Email",
-                    }
-                ],
-            },
-            graph,
-        )
-
-        self.assertEqual(
-            [name for name, _ in parse_sse(response.text)],
-            [
-                "understanding_started",
-                "understanding_completed",
-                "context_package_completed",
-                "waiting_for_approval",
-            ],
-        )
-
-    async def test_decision_and_revision_events_are_explicit(self) -> None:
-        decision_graph = FakeGraph(
-            [{"decision_gate": {"phase": "revision_discussion"}}]
-        )
+    async def test_all_actions_emit_ordered_safe_events(self) -> None:
+        question_batch_id = uuid4()
         package_id = uuid4()
-        decision = await self._post(
-            {
-                "operation": "decision",
-                "package_artifact_id": str(package_id),
-                "decision": "request_changes",
-                "comment": "Correct the channel rules.",
-            },
-            decision_graph,
-        )
-        self.assertEqual(
-            [name for name, _ in parse_sse(decision.text)],
-            ["revision_discussion"],
+        cases = (
+            (
+                {"action": "start_context"},
+                [
+                    {
+                        "clarification_agent": {
+                            "question_batch_id": str(question_batch_id),
+                            "prompt": "do not expose",
+                        }
+                    },
+                    {
+                        "__interrupt__": (
+                            {"kind": "clarification_answers", "secret": "hidden"},
+                        )
+                    },
+                ],
+                [
+                    "clarification_started",
+                    "clarification_completed",
+                    "waiting_for_answers",
+                ],
+            ),
+            (
+                {
+                    "action": "submit_answers",
+                    "question_batch_id": str(question_batch_id),
+                    "answers": [],
+                },
+                [
+                    {"understanding_agent": {"phase": "understanding_completed"}},
+                    {
+                        "context_package_agent": {
+                            "context_package_artifact_id": str(package_id)
+                        }
+                    },
+                    {"__interrupt__": ({"kind": "data_owner_decision"},)},
+                ],
+                [
+                    "understanding_started",
+                    "understanding_completed",
+                    "context_package_completed",
+                    "waiting_for_approval",
+                ],
+            ),
+            (
+                {
+                    "action": "decide_context_package",
+                    "package_artifact_id": str(package_id),
+                    "decision": "request_changes",
+                    "comment": "Correct the channel rules.",
+                },
+                [{"decision_gate": {"phase": "revision_discussion"}}],
+                ["revision_discussion"],
+            ),
+            (
+                {"action": "revise_context_package"},
+                [
+                    {"understanding_agent": {"phase": "understanding_completed"}},
+                    {
+                        "context_package_agent": {
+                            "context_package_artifact_id": str(uuid4())
+                        }
+                    },
+                    {"__interrupt__": ({"kind": "data_owner_decision"},)},
+                ],
+                [
+                    "revision_started",
+                    "understanding_completed",
+                    "context_package_completed",
+                    "revision_completed",
+                    "waiting_for_approval",
+                ],
+            ),
+            (
+                {"action": "retry_current_step"},
+                [
+                    {
+                        "clarification_agent": {
+                            "question_batch_id": str(question_batch_id)
+                        }
+                    },
+                    {"__interrupt__": ({"kind": "clarification_answers"},)},
+                ],
+                ["clarification_completed", "waiting_for_answers"],
+            ),
         )
 
-        revision_graph = FakeGraph(
-            [
-                {"understanding_agent": {"phase": "understanding_completed"}},
-                {"context_package_agent": {"phase": "waiting_for_approval"}},
-                {"__interrupt__": ({"kind": "data_owner_decision"},)},
-            ]
-        )
-        revision = await self._post({"operation": "revision"}, revision_graph)
-        self.assertEqual(
-            [name for name, _ in parse_sse(revision.text)],
-            [
-                "revision_started",
-                "understanding_completed",
-                "context_package_completed",
-                "revision_completed",
-                "waiting_for_approval",
-            ],
-        )
+        for payload, updates, expected_names in cases:
+            with self.subTest(action=payload["action"]):
+                response = await self._post(payload, FakeGraph(updates))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    [name for name, _ in parse_sse(response.text)],
+                    expected_names,
+                )
+                serialized = response.text.lower()
+                self.assertNotIn("do not expose", serialized)
+                self.assertNotIn("secret", serialized)
 
     async def test_approve_emits_workflow_completed(self) -> None:
-        graph = FakeGraph([{"decision_gate": {"phase": "completed"}}])
         response = await self._post(
             {
-                "operation": "decision",
+                "action": "decide_context_package",
                 "package_artifact_id": str(uuid4()),
                 "decision": "approve",
             },
-            graph,
+            FakeGraph([{"decision_gate": {"phase": "completed"}}]),
         )
+
         self.assertEqual(
             [name for name, _ in parse_sse(response.text)],
             ["workflow_completed"],
         )
 
-    async def test_failure_event_redacts_raw_exception(self) -> None:
-        response = await self._post({"operation": "lifecycle"}, FailingGraph([]))
+    async def test_unknown_action_and_cross_action_fields_are_rejected(self) -> None:
+        unknown = await self._post({"action": "unknown"}, FakeGraph([]))
+        extra = await self._post(
+            {"action": "start_context", "question_batch_id": str(uuid4())},
+            FakeGraph([]),
+        )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(unknown.status_code, 422)
+        self.assertEqual(extra.status_code, 422)
+
+    async def test_preflight_domain_and_auth_errors_return_http_status(self) -> None:
+        graph = FakeGraph([])
+        graph.prepare_stream = AsyncMock(
+            side_effect=AuthorizationError("Conversation is outside this system.")
+        )
+        response = await self._post({"action": "start_context"}, graph)
+        self.assertEqual(response.status_code, 403)
+
+        def unauthenticated():
+            raise HTTPException(status_code=401)
+
+        self.app.dependency_overrides[get_current_principal] = unauthenticated
+        response = await self._post({"action": "start_context"}, FakeGraph([]))
+        self.assertEqual(response.status_code, 401)
+
+    async def test_failure_event_redacts_raw_exception(self) -> None:
+        response = await self._post(
+            {"action": "start_context"},
+            FailingGraph([]),
+        )
+
         events = parse_sse(response.text)
         self.assertEqual(events[-1][0], "workflow_failed")
         self.assertEqual(events[-1][1]["error_code"], "workflow_failed")
@@ -259,18 +282,27 @@ class AgentStreamApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("secret", response.text.lower())
         self.assertNotIn("private key", response.text.lower())
 
-    async def test_disconnect_closes_graph_stream_without_more_events(self) -> None:
+    async def test_disconnect_closes_prepared_stream(self) -> None:
         class DisconnectedRequest:
             async def is_disconnected(self) -> bool:
                 return True
 
-        graph = FakeGraph([{"clarification_agent": {"phase": "waiting_for_answers"}}])
+        closed = False
+
+        async def events() -> AsyncIterator[AgentStreamEvent]:
+            nonlocal closed
+            try:
+                yield AgentStreamEvent(name="clarification_started", data={})
+                yield AgentStreamEvent(name="clarification_completed", data={})
+            finally:
+                closed = True
+
+        prepared = PreparedAgentStream(events=events(), updates=_iterator([]))
         chunks = [
             chunk
             async for chunk in _event_body(
                 DisconnectedRequest(),
-                "lifecycle",
-                graph.stream({}, object()),
+                prepared,
                 self.system_id,
                 self.conversation_id,
             )
@@ -278,45 +310,7 @@ class AgentStreamApiTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(chunks), 1)
         self.assertIn(b"event: clarification_started", chunks[0])
-        self.assertTrue(graph.closed)
-
-    async def test_unknown_operation_and_extra_fields_are_rejected(self) -> None:
-        unknown = await self._post({"operation": "unknown"}, FakeGraph([]))
-        extra = await self._post(
-            {"operation": "lifecycle", "private_key": "secret"}, FakeGraph([])
-        )
-
-        self.assertEqual(unknown.status_code, 422)
-        self.assertEqual(extra.status_code, 422)
-
-    async def test_authorization_and_scope_fail_before_streaming(self) -> None:
-        async def unauthorized_invocation(**_kwargs):
-            raise AuthorizationError("Conversation is outside this system.")
-
-        graph = FakeGraph([])
-        self.app.dependency_overrides[get_agent_graph] = lambda: graph
-        with patch(
-            "core.v1.api.context.agent_stream_api.create_agent_invocation",
-            side_effect=unauthorized_invocation,
-        ):
-            async with AsyncClient(
-                transport=ASGITransport(app=self.app), base_url="http://test"
-            ) as client:
-                response = await client.post(
-                    f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/agent-events",
-                    json={"operation": "lifecycle"},
-                )
-
-        self.assertEqual(response.status_code, 403)
-        self.assertFalse(graph.closed)
-
-        def unauthenticated():
-            raise HTTPException(status_code=401)
-
-        self.app.dependency_overrides[get_current_principal] = unauthenticated
-        response = await self._post({"operation": "lifecycle"}, graph)
-        self.assertEqual(response.status_code, 401)
+        self.assertTrue(closed)
 
 
 if __name__ == "__main__":

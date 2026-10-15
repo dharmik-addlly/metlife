@@ -383,42 +383,12 @@ class FoundationApplicationIntegrationTests(
             ),
             (
                 "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/clarifications",
-                "POST",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/clarifications/answers",
-                "PUT",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
                 "{conversation_id}/responses",
                 "POST",
             ),
             (
                 "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/understanding",
-                "POST",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/context-package",
-                "POST",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/context-package/decision",
-                "POST",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/context-package/revision",
-                "POST",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/agent-events",
+                "{conversation_id}/agent-stream",
                 "POST",
             ),
         }

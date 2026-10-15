@@ -1,0 +1,92 @@
+"""Server-sent events for the governed AIAE workflow."""
+
+import json
+import logging
+from collections.abc import AsyncIterator, Mapping
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from config.v1.database import get_db
+from core.v1.integrations.gemini.dependency import get_ai_provider
+from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
+from core.v1.services.agents.provider_contracts import AIProvider
+from core.v1.services.agents.workflow_service import (
+    AgentWorkflowService,
+    PreparedAgentStream,
+)
+from core.v1.services.auth import get_current_principal
+from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.dependencies import get_artifact_storage
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.context import AgentStreamRequest
+from utils.v1.request_context import get_request_correlation_id
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+
+def _encode_event(name: str, data: Mapping[str, object]) -> bytes:
+    serialized = json.dumps(data, separators=(",", ":"))
+    return f"event: {name}\ndata: {serialized}\n\n".encode()
+
+
+async def _event_body(
+    request: Request,
+    prepared: PreparedAgentStream,
+    system_id: UUID,
+    conversation_id: UUID,
+) -> AsyncIterator[bytes]:
+    try:
+        async for event in prepared.events:
+            yield _encode_event(event.name, event.data)
+            if await request.is_disconnected():
+                break
+    except Exception as error:
+        logger.error("Agent workflow stream failed: %s", type(error).__name__)
+        yield _encode_event(
+            "workflow_failed",
+            {
+                "system_id": str(system_id),
+                "conversation_id": str(conversation_id),
+                "error_code": "workflow_failed",
+            },
+        )
+    finally:
+        await prepared.aclose()
+
+
+@router.post(
+    "/{system_id}/conversations/{conversation_id}/agent-stream",
+    response_class=StreamingResponse,
+)
+async def stream_agent_workflow(
+    system_id: UUID,
+    conversation_id: UUID,
+    payload: AgentStreamRequest,
+    request: Request,
+    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+    provider: Annotated[AIProvider, Depends(get_ai_provider)],
+    storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+    graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
+) -> StreamingResponse:
+    prepared = await AgentWorkflowService.prepare_stream(
+        session=session,
+        principal=principal,
+        system_id=system_id,
+        conversation_id=conversation_id,
+        payload=payload,
+        provider=provider,
+        storage=storage,
+        graph=graph,
+        correlation_id=get_request_correlation_id(request),
+    )
+    return StreamingResponse(
+        _event_body(request, prepared, system_id, conversation_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
