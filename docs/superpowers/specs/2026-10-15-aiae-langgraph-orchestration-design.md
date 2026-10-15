@@ -27,7 +27,9 @@ their business rules.
 
 ## Selected Approach
 
-Use a thin, typed LangGraph orchestration layer around the existing services.
+Use one thin, typed LangGraph orchestration layer around the existing services.
+The graph has a Context lifecycle route and a Context chat route selected from
+the requested operation.
 
 This is preferred over moving business logic into graph nodes because the
 current services already protect exact system versions, validate evidence,
@@ -61,9 +63,9 @@ If changes are requested, the graph does not invent a correction. It records
 the review comment, pauses until the user starts a new clarification pass, then
 uses the latest documents, messages, answers, and review comment as evidence.
 
-## Side Conversation
+## Side Conversation Route
 
-The side chat uses a separate small graph:
+The side chat uses a separate route in the same graph:
 
 ```text
 Validate latest user message
@@ -73,7 +75,7 @@ Validate latest user message
   -> End
 ```
 
-This graph can explain documents, identify missing answers, and explain a
+This route can explain documents, identify missing answers, and explain a
 conflict. It cannot answer formal clarification questions on behalf of the
 user, approve a package, or advance the lifecycle.
 
@@ -98,17 +100,17 @@ or full generated documents. Those remain in governed application storage.
 
 ### Graph Nodes
 
-Each node has one responsibility and delegates to an existing domain service:
+Each Gemini agent has one file and delegates to an existing domain service:
 
-- `generate_clarifications`
-- `wait_for_answers`
-- `generate_understanding`
-- `generate_context_package`
-- `wait_for_data_owner`
-- `record_decision`
+- `clarification_agent`
+- `understanding_agent`
+- `context_package_agent`
+- `context_chat_agent`
 
-Node functions return partial typed-state updates. Routing functions contain
-only graph decisions, not database or Gemini logic.
+Human-answer and Data Owner decision gates are small internal graph functions.
+They call `interrupt()` and route the resumed value, but they are not agents and
+do not need separate files. Agent functions return partial typed-state updates.
+Routing contains only graph decisions, not database or Gemini logic.
 
 ### Runtime and Checkpoints
 
@@ -116,9 +118,10 @@ The application owns one async LangGraph PostgreSQL checkpointer for its
 lifetime. Startup initializes the standard LangGraph checkpoint tables with
 `AsyncPostgresSaver.setup()`; shutdown closes the connection cleanly.
 
-The checkpoint thread ID is the Context conversation UUID. A checkpoint
-namespace identifies the graph and system-version UUID, preventing collisions
-between Context workflow and side-chat runs.
+The lifecycle checkpoint thread key is derived from the Context conversation
+UUID. Chat uses a different key derived from the same conversation UUID. This
+prevents chat from resuming a lifecycle graph that is waiting for answers or a
+decision.
 
 Application tables remain the source of truth. Checkpoints make execution
 resumable but never replace `executions`, `messages`, `artifacts`, `approvals`,
@@ -136,7 +139,8 @@ Existing endpoint paths and response models remain compatible.
   for retry and operational recovery, routed through the same graph nodes.
 - The decision endpoint validates the Data Owner and package before resuming
   with `approve` or `request_changes`.
-- The response endpoint invokes the separate side-chat graph.
+- The response endpoint invokes the chat route of the same graph.
+- A Context stream endpoint emits safe graph progress events for the frontend.
 
 No new public workflow-control API is required.
 
@@ -187,20 +191,35 @@ as tested subgraphs when their domain services exist.
 ## File Structure
 
 ```text
-core/v1/graphs/
-  dependencies.py              request/runtime dependency types
-  checkpoint.py                PostgreSQL checkpointer lifecycle
-  context/
-    state.py                   typed workflow state and commands
-    nodes.py                   thin service-delegating nodes
-    graph.py                   Context topology and routing
-    runtime.py                 invoke/resume helpers
-  context_chat/
-    graph.py                   governed side-chat topology
+core/v1/services/agents/
+  __init__.py
+  state.py                     typed LangGraph state
+  graph.py                     topology, gates, routing, checkpoints and runtime
+  nodes/
+    __init__.py
+    clarification_agent.py     generate governed question batches
+    understanding_agent.py     create understanding from sources and answers
+    context_package_agent.py   create the review package
+    context_chat_agent.py      answer from governed Context evidence
+
+core/v1/api/context/
+  agent_stream_api.py          stream safe graph progress events
 ```
 
 Existing Context API modules receive the graph runtime dependency and preserve
 their current response envelopes.
+
+The stream emits only stable event names and safe identifiers:
+
+- `clarification_started`
+- `clarification_completed`
+- `waiting_for_answers`
+- `understanding_started`
+- `understanding_completed`
+- `context_package_completed`
+- `waiting_for_approval`
+- `workflow_completed`
+- `workflow_failed`
 
 ## Verification
 
@@ -217,6 +236,8 @@ Tests must cover:
 - cross-system and cross-version isolation
 - Gemini timeout, invalid response, and authentication failure behavior
 - side chat remaining advisory only
+- chat cannot resume a lifecycle interrupt
+- stream event ordering and secret-safe event payloads
 - unchanged API response contracts
 - no secrets or full source contents in checkpoint state
 
