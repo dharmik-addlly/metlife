@@ -131,7 +131,7 @@ export default function GlobalSearch() {
         visibility: anchor ? "visible" : "hidden",
       }}
     >
-      <div className="max-h-[min(62vh,460px)] overflow-y-auto overscroll-contain">
+      <div className="max-h-[min(62dvh,460px)] overflow-y-auto overscroll-contain">
         {empty ? (
           <div className="px-5 py-8 text-center">
             <MagnifyingGlassIcon

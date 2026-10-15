@@ -13,8 +13,8 @@
    borders and focus indicators meet 3:1 (WCAG 1.4.11). Dark is tuned separately,
    not inverted: it lifts surfaces in steps (page < card < raised), keeps every
    text step at 4.5:1 or better, and swaps pale-on-white fills for deeper ones.
-   Weights: 400 body, 500 controls and labels, 600 headings and emphasis; nothing
-   heavier, because light-on-dark type already blooms.
+   Weights: 450 body (500 in dark), 500 controls and labels, 600 headings and
+   emphasis; nothing heavier.
    No web fonts (dev check forbids @font-face) — the stack is system-native.
    ========================================================================= */
 
@@ -47,13 +47,13 @@
   --n-25: #fbfcfd;
   --n-50: #f4f6f9;
   --n-100: #edf0f5;
-  --n-200: #dce2eb;
-  --n-300: #c3ccd9;
+  --n-200: #d2d9e4;
+  --n-300: #b7c2d2;
   --n-400: #8493a6; /* disabled + locked: 3.2:1, a visible "off" rather than a ghost */
   --n-450: #74829a;
-  --n-500: #64748b;
-  --n-600: #52606f;
-  --n-700: #3e4a58;
+  --n-500: #566579;
+  --n-600: #435062;
+  --n-700: #333f4e;
   --n-800: #2a3441;
   --n-900: #16202b;
 
@@ -85,7 +85,7 @@
   --text-3: var(--n-500);
   --text-disabled: var(--n-400);
   --text-on-solid: #ffffff;
-  --bg-page: #f1f4f8;
+  --bg-page: #e9edf3;
   --bg-surface: var(--n-0);
   --bg-raised: var(--n-0); /* menus, dialogs, popovers */
   --bg-subtle: var(--n-100);
@@ -100,6 +100,17 @@
   --primary-active: var(--blue-900);
   --link: var(--blue-600);
   --focus: var(--blue-600);
+  /* Primary button drop shadow: a theme can retint it to match its own primary. */
+  --primary-shadow: rgb(8 58 114 / 0.28);
+  --primary-shadow-hover: rgb(8 58 114 / 0.3);
+
+  /* The thread along the bottom of the app bar. Default is the MetLife pair; a
+     theme swaps in its own primary and accent. */
+  --thread-a: var(--ml-blue);
+  --thread-b: var(--ml-green);
+
+  /* Sign-in brand panel: the one full-bleed gradient. Themes retint it. */
+  --hero-bg: radial-gradient(120% 90% at 100% 0%, rgba(0, 144, 218, 0.55) 0%, rgba(0, 144, 218, 0) 60%), linear-gradient(160deg, #0a2240 0%, #083a72 55%, #0b57ae 100%);
 
   /* Filled status controls. White text sits on these in both themes. */
   --solid-success: var(--success-600);
@@ -150,33 +161,33 @@
 
   /* Azure ramp. The light steps (25-200) are tints that sit ABOVE the surface, so
      a selected row or hovered chip lifts toward the viewer instead of sinking. */
-  --blue-25: #12243b;
-  --blue-50: #162d4a;
-  --blue-100: #1b3a63;
-  --blue-200: #234f86;
-  --blue-300: #3475c7;
-  --blue-500: #4e96f0;
-  --blue-600: #6ba8f5;
-  --blue-700: #8cc0fa;
-  --blue-800: #b3d4fd;
-  --blue-900: #d8eaff;
+  --blue-25: #1b304d;
+  --blue-50: #1d3658;
+  --blue-100: #224270;
+  --blue-200: #2a5a98;
+  --blue-300: #3a7bd0;
+  --blue-500: #5aa0f5;
+  --blue-600: #75b0f8;
+  --blue-700: #96c6fb;
+  --blue-800: #bbd9fd;
+  --blue-900: #deedff;
 
   /* Slate inverts: n-900 is the brightest step and carries body text.
-     Surfaces climb in even steps (page < card < sidebar < well) and every text
-     step clears 4.5:1 on the card, so small grey copy stays readable. */
+     Surfaces climb in clear steps (page < card < sidebar < well) so a card reads
+     as a distinct plane, and every text step clears 7:1 on the card. */
   --n-0: #0a111c;
-  --n-25: #121c2b;
-  --n-50: #172333;
-  --n-100: #1d2b3e;
-  --n-200: #314660;
-  --n-300: #455b7c;
-  --n-400: #6a7e99;
-  --n-450: #7488a3;
-  --n-500: #92a3ba;
-  --n-600: #aebdd1;
-  --n-700: #c9d4e3;
-  --n-800: #e1e8f1;
-  --n-900: #f4f7fb;
+  --n-25: #172438;
+  --n-50: #1c2c43;
+  --n-100: #233550;
+  --n-200: #384f70;
+  --n-300: #4f698d;
+  --n-400: #7388a4;
+  --n-450: #8397b2;
+  --n-500: #a8b8cd;
+  --n-600: #c4d0e0;
+  --n-700: #d9e2ee;
+  --n-800: #e9eff7;
+  --n-900: #f8fafd;
 
   --success-50: #10301f;
   --success-200: #1d5e3a;
@@ -202,17 +213,19 @@
   /* Roles flip. The primary fill stays a true azure so white text keeps 4.5:1;
      the same hue as text or an icon switches to the bright step. */
   --text-on-solid: #ffffff;
-  --bg-page: #080e17;
+  --text-2: var(--n-700); /* small body copy, labels: 11:1 on the card */
+  --text-3: var(--n-600); /* captions, hints, helper text: 10:1 on the card */
+  --bg-page: #0a111c;
   --bg-surface: var(--n-25);
-  --bg-raised: #192639;
+  --bg-raised: #213350;
   --bg-subtle: var(--n-100);
   --bg-sidebar: var(--n-50);
   --bg-canvas: var(--n-25);
   --primary: #1a72d4;
-  --primary-ink: #82b8fa;
+  --primary-ink: #96c6fb;
   --primary-hover: #125fae;
   --primary-active: #0d4c8f;
-  --link: #82b8fa;
+  --link: #96c6fb;
   --focus: #6ba8f5;
 
   /* White text on the pale 600s would fail here, so filled controls use deeper
@@ -399,6 +412,15 @@
       "cv11" 1,
       "ss03" 1,
       "calt" 1;
+    /* Small copy needs a touch more stroke than 400 to hold up on its background.
+       Variable fonts render 450 exactly; static ones snap to 500. Anything with an
+       explicit font-weight utility is unaffected. */
+    font-weight: 450;
+  }
+
+  .dark body {
+    /* Light-on-dark type thins out optically, so it gets a little more. */
+    font-weight: 500;
   }
 
   ::selection {
@@ -491,12 +513,12 @@
     border-color: color-mix(in srgb, var(--primary) 80%, black);
     color: var(--text-on-solid);
     font-weight: 600;
-    box-shadow: 0 1px 2px rgb(8 58 114 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.14);
+    box-shadow: 0 1px 2px var(--primary-shadow), inset 0 1px 0 rgb(255 255 255 / 0.14);
   }
 
   .btn--primary:hover:not(:disabled):not([aria-disabled="true"]) {
     background: linear-gradient(180deg, var(--primary-hover) 0%, var(--primary-active) 100%);
-    box-shadow: 0 2px 6px rgb(8 58 114 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.12);
+    box-shadow: 0 2px 6px var(--primary-shadow-hover), inset 0 1px 0 rgb(255 255 255 / 0.12);
   }
 
   .btn--primary:active:not(:disabled) {
@@ -770,6 +792,7 @@
     margin-top: 4px;
     font-size: 0.75rem;
     line-height: 16px;
+    font-weight: 500;
     color: var(--text-3);
   }
 
@@ -1031,7 +1054,7 @@
 
   /* Brand thread along the bottom edge of the app bar. */
   .brand-thread {
-    background: linear-gradient(90deg, var(--ml-blue) 0%, var(--ml-blue) 38%, var(--ml-green) 100%);
+    background: linear-gradient(90deg, var(--thread-a) 0%, var(--thread-a) 38%, var(--thread-b) 100%);
   }
 
   /* Sidebar collapse control — pinned to the sidebar's leading edge.
@@ -1072,6 +1095,61 @@
   @media (min-width: 1024px) {
     .sidebar-toggle {
       display: grid;
+    }
+  }
+
+  /* Touch. A fingertip needs about 40px; the pointer-precise sizes above are
+     for a mouse. Phones and any coarse pointer (tablets included) step up, and
+     the visual weight stays put because only the box grows. */
+  @media (pointer: coarse), (max-width: 767px) {
+    .btn {
+      height: 40px;
+    }
+
+    .btn--sm {
+      height: 36px;
+    }
+
+    .btn--lg {
+      height: 48px;
+    }
+
+    .btn--icon {
+      width: 40px;
+    }
+
+    .btn--icon.btn--sm {
+      width: 36px;
+    }
+
+    .btn--icon.btn--lg {
+      width: 48px;
+    }
+
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+    }
+
+    /* Inline links keep their line-height; only the tappable area grows. */
+    .link-btn,
+    .link {
+      position: relative;
+    }
+
+    .link-btn::after,
+    .link::after {
+      content: "";
+      position: absolute;
+      inset: -10px -6px;
+    }
+  }
+
+  /* The smallest phones cannot fit six 40px controls and the logo in the bar,
+     so the icon buttons give back width — never height — to keep the mark whole. */
+  @media (max-width: 359px) {
+    .icon-btn {
+      width: 34px;
     }
   }
 

@@ -422,7 +422,7 @@ function SystemsRegistry() {
               type="button"
               aria-pressed={view === id}
               onClick={() => setView(id)}
-              className={`flex h-8 items-center gap-1.5 rounded-[5px] px-3 text-[13px] transition-colors duration-150 ${
+              className={`flex h-10 items-center gap-1.5 rounded-[5px] md:h-8 px-3 text-[13px] transition-colors duration-150 ${
                 view === id
                   ? "bg-surface font-semibold text-ink shadow-xs"
                   : "font-medium text-ink-2 hover:text-ink"
@@ -466,7 +466,7 @@ function SystemsRegistry() {
 
 function StepCard({ n, phase, title, icon: Icon, tone, approve }) {
   return (
-    <article className="card card--flush flex items-start gap-3.5 bg-ai-25 px-4 py-3.5">
+    <article className="card card--flush flex items-start gap-3.5 px-4 py-3.5">
       <span
         className={`grid h-11 w-11 shrink-0 place-items-center rounded-[8px] ${tileTone[tone]}`}
       >
@@ -584,14 +584,14 @@ export default function Systems() {
         <button
           type="button"
           onClick={() => navigate("/systems/new")}
-          className="btn btn--lg mt-6 border-primary bg-primary font-semibold text-on-solid hover:bg-primary-hover active:bg-primary-active"
+          className="btn btn--lg mt-6 max-w-full border-primary bg-primary font-semibold text-on-solid hover:bg-primary-hover active:bg-primary-active"
         >
           <PlusIcon
             className="h-[18px] w-[18px] shrink-0"
             aria-hidden="true"
             {...ICON}
           />
-          <span className="truncate">Create a lead nurturing system</span>
+          <span className="min-w-0 truncate">Create a lead nurturing system</span>
         </button>
 
         <h2 className="mt-9 text-[13px] leading-4 font-semibold text-ink-2">

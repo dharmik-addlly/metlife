@@ -111,7 +111,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
       <aside
         id="app-sidebar"
         aria-label="Workspace"
-        className={`fixed top-14 bottom-0 left-0 z-50 flex shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-line bg-surface pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100vh-3.5rem)] lg:translate-x-0 ${
+        className={`fixed top-14 bottom-0 left-0 z-50 flex shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-line bg-surface pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${
           rail ? "w-14" : "w-[264px] max-w-[85vw] lg:max-w-none"
         } ${open ? "translate-x-0" : "-translate-x-full"}`}
       >
@@ -154,7 +154,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
                     <button
                       type="button"
                       onClick={onClose}
-                      className="flex h-[34px] w-full items-center gap-2 rounded-ctl px-2.5 text-[13px] text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+                      className="flex h-10 w-full items-center gap-2 rounded-ctl px-2.5 md:h-[34px] text-[13px] text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
                     >
                       <span
                         aria-hidden="true"

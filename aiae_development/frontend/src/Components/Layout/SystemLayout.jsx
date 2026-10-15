@@ -7,18 +7,25 @@ import { SidebarToggle } from "./Sidebar";
 import ClarificationQuestions from "../System/Context/ClarificationQuestions";
 import Understanding from "../System/Context/Understanding";
 import ContextPackage from "../System/Context/ContextPackage";
+import RequirementReview from "../System/Requirement/RequirementReview";
+import useRequirementState, {
+  currentDecisions,
+} from "../System/Requirement/useRequirementState";
 import SystemOverview from "../System/SystemOverview";
 import SystemSettings from "../System/SystemSettings";
 import FilesPanel from "../System/FilesPanel";
 import FilePreview from "../System/FilePreview";
 import ConversationPanel from "../System/ConversationPanel";
 import ConversationHistory from "../System/ConversationHistory";
+import Toast from "../../util/Toast";
+import { createSessionStore } from "../../util/sessionStore";
 import {
   ClockIcon,
   Cog6ToothIcon,
   FolderOpenIcon,
   HomeIcon,
   ShareIcon,
+  XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
   countedLifecycleModules,
@@ -29,6 +36,15 @@ import {
 } from "../../data/mockData";
 
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
+const ICON = { strokeWidth: 1.75 };
+const CONTEXT_VIEWS = ["clarification", "understanding", "package"];
+
+const contextProgress = createSessionStore(() => ({
+  finished: [],
+  visited: [],
+  approved: false,
+  answers: {},
+}));
 
 const inputFiles = documentGroups.flatMap((group) =>
   (referenceDocuments[group.id] ?? []).map((file) => ({
@@ -49,9 +65,59 @@ export default function SystemLayout() {
   const { systemId, moduleId, viewId } = useParams();
   const navigate = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
+  const [navRoute, setNavRoute] = useState(null);
+  const currentRoute = `${moduleId}/${viewId}`;
+  const drawerOpen = navOpen && navRoute === currentRoute;
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [panel, setPanel] = useState(null);
+  const [toast, setToast] = useState(null);
+  const requirements = useRequirementState(systemId);
+  const {
+    finished: finishedViews,
+    visited: visitedViews,
+    approved: contextApproved,
+    answers: clarificationAnswers,
+  } = contextProgress.use(systemId);
   const closeNav = useCallback(() => setNavOpen(false), []);
+
+  const openNav = () => {
+    setNavRoute(currentRoute);
+    setNavOpen(true);
+  };
+
+  const answerQuestion = useCallback(
+    (questionKey, option) =>
+      contextProgress.write(systemId, (current) => ({
+        ...current,
+        answers: { ...current.answers, [questionKey]: option },
+      })),
+    [systemId],
+  );
+
+  const finishView = useCallback(
+    (finishedViewId) =>
+      contextProgress.write(systemId, (current) =>
+        current.finished.includes(finishedViewId)
+          ? current
+          : { ...current, finished: [...current.finished, finishedViewId] },
+      ),
+    [systemId],
+  );
+
+  const reopenView = useCallback(
+    (reopenedViewId) =>
+      contextProgress.write(systemId, (current) => ({
+        ...current,
+        finished: current.finished.filter(
+          (finishedId) =>
+            finishedId !== reopenedViewId &&
+            !CONTEXT_VIEWS.slice(
+              CONTEXT_VIEWS.indexOf(reopenedViewId) + 1,
+            ).includes(finishedId),
+        ),
+      })),
+    [systemId],
+  );
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed((prev) => {
@@ -66,11 +132,43 @@ export default function SystemLayout() {
   }, []);
 
   useEffect(() => {
-    if (!navOpen) return;
+    
+    if (moduleId !== "context" || !CONTEXT_VIEWS.includes(viewId)) return;
+
+    contextProgress.write(systemId, (current) =>
+      current.visited.includes(viewId)
+        ? current
+        : { ...current, visited: [...current.visited, viewId] },
+    );
+  }, [moduleId, viewId, systemId]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
     const onKey = (e) => e.key === "Escape" && closeNav();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navOpen, closeNav]);
+  }, [drawerOpen, closeNav]);
+
+  useEffect(() => {
+    document.body.style.overflow = drawerOpen ? "hidden" : "";
+
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [drawerOpen]);
+
+  const approveContextPackage = useCallback(() => {
+    contextProgress.write(systemId, (current) => ({
+      ...current,
+      approved: true,
+    }));
+    setToast({
+      tone: "success",
+      title: "Context Package approved!",
+      text: "Preparing requirements from the approved package…",
+    });
+    setTimeout(() => setToast(null), 6000);
+  }, [systemId]);
 
   const system = systems.find((item) => item.id === systemId);
   if (!system) return <Navigate to="/systems" replace />;
@@ -78,13 +176,64 @@ export default function SystemLayout() {
   const module = onSettings
     ? null
     : lifecycleModules.find((item) => item.id === moduleId);
-  const firstBuilt = lifecycleModules.find((item) => item.built);
   const hasView = module?.views.some((view) => view.id === viewId);
 
-  if (moduleId && !onSettings && (!module?.built || !hasView)) {
+  const viewIndex = module
+    ? module.views.findIndex((view) => view.id === viewId)
+    : -1;
+
+  const isFinished = (candidateId) => finishedViews.includes(candidateId);
+  const isVisited = (candidateId) => visitedViews.includes(candidateId);
+
+  const followsAFinishedStep = (index) =>
+    index > 0 && isFinished(module?.views[index - 1]?.id);
+
+  const finishedContextSteps = CONTEXT_VIEWS.filter((stepId) =>
+    isFinished(stepId),
+  ).length;
+
+  const contextPercent = Math.round(
+    (finishedContextSteps / CONTEXT_VIEWS.length) * 100,
+  );
+
+  const moduleProgressById = {
+    context: contextPercent,
+    requirements: requirements.percent,
+  };
+  const modulePercent = moduleProgressById[module?.id] ?? 0;
+
+  const countedProgress = countedLifecycleModules.reduce(
+    (total, countedModule) =>
+      total + (moduleProgressById[countedModule.id] ?? 0),
+    0,
+  );
+  const overallPercent = Math.round(
+    countedProgress / countedLifecycleModules.length,
+  );
+
+  const openModuleIds = countedLifecycleModules.reduce((open, item, index) => {
+    const previousFinished = Object.values(open).every(
+      (progress) => progress >= 100,
+    );
+
+    if (index > 0 && !previousFinished) return open;
+
+    return { ...open, [item.id]: moduleProgressById[item.id] ?? 0 };
+  }, {});
+
+  const firstOpenModule =
+    countedLifecycleModules.find(
+      (item) => openModuleIds[item.id] !== undefined,
+    ) ?? countedLifecycleModules[0];
+
+  if (
+    moduleId &&
+    !onSettings &&
+    (openModuleIds[module?.id] === undefined || !hasView)
+  ) {
     return (
       <Navigate
-        to={`/systems/${system.id}/${firstBuilt.id}/${firstBuilt.views[0].id}`}
+        to={`/systems/${system.id}/${firstOpenModule.id}/${firstOpenModule.views[0].id}`}
         replace
       />
     );
@@ -110,10 +259,17 @@ export default function SystemLayout() {
   ];
 
   const tabs = module
-    ? module.views.map((view) => ({
+    ? module.views.map((view, index) => ({
         id: view.id,
         label: view.label,
-        locked: view.id !== viewId,
+        done:
+          isFinished(view.id) ||
+          (index < viewIndex && view.id !== viewId),
+        locked:
+          index > viewIndex &&
+          !isFinished(view.id) &&
+          !isVisited(view.id) &&
+          !followsAFinishedStep(index),
         onSelect: () =>
           navigate(`/systems/${system.id}/${module.id}/${view.id}`),
       }))
@@ -130,10 +286,10 @@ export default function SystemLayout() {
       }
     : null;
 
-  const currentModule = countedLifecycleModules[moduleIndex] ?? firstBuilt;
+  const currentModule = countedLifecycleModules[moduleIndex] ?? firstOpenModule;
 
   const statusLabel = `${currentModule.label} · ${
-    moduleIndex < 0 ? "in use" : `${system.contextPercent}%`
+    moduleIndex < 0 ? "in use" : `${modulePercent}%`
   }`;
 
   const openRepositorySection = () => {
@@ -179,59 +335,135 @@ export default function SystemLayout() {
     },
   ];
 
-  const contextViews = {
-    clarification: ClarificationQuestions,
-    understanding: Understanding,
-    package: ContextPackage,
+  
+  const moduleViews = {
+    context: {
+      clarification: ClarificationQuestions,
+      understanding: Understanding,
+      package: ContextPackage,
+    },
+    requirements: { review: RequirementReview },
   };
 
-  const body = module ? (
-    <ContextView
-      view={contextViews[viewId] ?? ClarificationQuestions}
-      onContinue={() =>
-        navigate(
-          `/systems/${system.id}/${module.id}/${module.views[1]?.id ?? "clarification"}`,
-        )
-      }
-    />
-  ) : onSettings ? (
-    <SystemSettings system={system} />
-  ) : (
-    <SystemOverview
-      system={system}
-      moduleName={currentModule.label}
-      stageIndex={moduleIndex + 1}
-      stageTotal={countedLifecycleModules.length}
-      modulePercent={system.contextPercent}
-    />
-  );
+  const nextViewId = module?.views[1]?.id ?? "clarification";
+
+  const isPackage = module?.id === "context" && viewId === "package";
+
+  const panelDecision = panel?.decisionId
+    ? (currentDecisions(requirements.questions).find(
+        (decision) => decision.id === panel.decisionId,
+      ) ?? null)
+    : null;
+
+  const body =
+    module?.id === "requirements" ? (
+      <RequirementReview
+        system={system}
+        requirements={requirements}
+        onOpenContextPackage={() =>
+          navigate(`/systems/${system.id}/context/package`)
+        }
+        onMakeDecision={(decision) =>
+          setPanel({ kind: "chat", decisionId: decision.id })
+        }
+        onRequestChanges={() => setPanel({ kind: "chat" })}
+        onContinueToData={() => navigate(`/systems/${system.id}`)}
+      />
+    ) : module ? (
+      <ContextView
+        view={moduleViews.context[viewId] ?? ClarificationQuestions}
+        system={system}
+        answers={clarificationAnswers}
+        onAnswer={answerQuestion}
+        completed={isFinished("clarification")}
+        onReopen={() => reopenView("clarification")}
+        onContinue={() => {
+          finishView(viewId);
+          finishView(nextViewId);
+          navigate(`/systems/${system.id}/${module.id}/${nextViewId}`);
+        }}
+        onEditAnswers={() =>
+          navigate(`/systems/${system.id}/${module.id}/clarification`)
+        }
+        onRequestChanges={() => setPanel({ kind: "chat" })}
+        approved={contextApproved}
+        onApprove={approveContextPackage}
+        onContinueToRequirements={() =>
+          navigate(`/systems/${system.id}/requirements/review`)
+        }
+        onCreatePackage={() => {
+          finishView("understanding");
+          finishView("package");
+          navigate(
+            `/systems/${system.id}/${module.id}/${module.views[2]?.id ?? "package"}`,
+            { state: { redraftContextPackage: true } },
+          );
+        }}
+      />
+    ) : onSettings ? (
+      <SystemSettings system={system} />
+    ) : (
+      <SystemOverview
+        system={system}
+        moduleName={currentModule.label}
+        stageIndex={moduleIndex + 1}
+        stageTotal={countedLifecycleModules.length}
+        modulePercent={contextPercent}
+      />
+    );
 
   return (
-    <div className="min-h-screen bg-page">
-      <TopNav navOpen={navOpen} onMenuClick={() => setNavOpen(true)} />
+    <div className="min-h-dvh bg-page">
+      <TopNav navOpen={drawerOpen} onMenuClick={openNav} />
+      <div
+        aria-hidden="true"
+        onClick={closeNav}
+        className={`fixed inset-0 z-40 bg-[rgb(16_24_40/0.44)] transition-opacity duration-200 lg:hidden ${
+          drawerOpen ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      />
 
       <div className="flex">
         <aside
           id="app-system-sidebar"
           aria-label="System"
-          className={`fixed top-14 bottom-0 left-0 z-50 shrink-0 overflow-y-auto overflow-x-hidden border-r border-line bg-sidebar pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100vh-3.5rem)] lg:translate-x-0 ${
+          className={`fixed top-14 bottom-0 left-0 z-50 shrink-0 overflow-y-auto overflow-x-hidden border-r border-line bg-sidebar pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${
             collapsed ? "w-14" : "w-[264px] max-w-[85vw] lg:max-w-none"
-          } ${navOpen ? "translate-x-0" : "-translate-x-full"}`}
+          } ${drawerOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
+          {drawerOpen && (
+            <div className="mb-1 flex items-center justify-between px-2 lg:hidden">
+              <span className="eyebrow">System</span>
+              <button
+                type="button"
+                onClick={closeNav}
+                aria-label="Close navigation"
+                className="icon-btn -mr-1"
+              >
+                <XMarkIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
+              </button>
+            </div>
+          )}
+
           <SystemSidebar
             system={system}
             moduleId={module?.id}
             viewId={viewId}
-            modulePercent={system.contextPercent}
-            overallPercent={system.contextPercent}
+            completedViews={finishedViews}
+            visitedViews={visitedViews}
+            moduleProgress={moduleProgressById}
+            openModuleIds={openModuleIds}
+            overallPercent={overallPercent}
             inUse={system.stage === "Live"}
-            collapsed={collapsed && !navOpen}
+            collapsed={collapsed && !drawerOpen}
           />
         </aside>
 
         <SidebarToggle collapsed={collapsed} onToggle={toggleCollapsed} />
 
-        <main className="min-w-0 flex-1">
+        <main
+          className={`min-w-0 flex-1 ${isPackage ? "flex flex-col lg:h-[calc(100dvh-3.5rem)]" : ""}`}
+        >
           <SystemHeader
             title={system.name}
             filesCount={inputFiles.length}
@@ -243,7 +475,7 @@ export default function SystemLayout() {
             }
             status={{
               name: currentModule.label,
-              percent: moduleIndex < 0 ? 100 : system.contextPercent,
+              percent: moduleIndex < 0 ? 100 : modulePercent,
               inUse: moduleIndex < 0,
               tone: moduleIndex < 0 ? "success" : "blue",
               title: statusLabel,
@@ -253,9 +485,26 @@ export default function SystemLayout() {
             stage={stage}
           />
 
-          <div className="px-4 py-5 sm:px-6 sm:py-6 lg:px-8">{body}</div>
+          <div
+            className={
+              isPackage
+                ? "min-h-0 flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:overflow-y-auto lg:px-8 lg:pb-16"
+                : "px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
+            }
+          >
+            {body}
+          </div>
         </main>
       </div>
+
+      {toast && (
+        <Toast
+          tone={toast.tone}
+          title={toast.title}
+          text={toast.text}
+          onClose={() => setToast(null)}
+        />
+      )}
 
       {panel?.kind === "files" && (
         <FilesPanel
@@ -272,7 +521,13 @@ export default function SystemLayout() {
           moduleName={currentModule.label}
           stageIndex={moduleIndex + 1}
           stageTotal={countedLifecycleModules.length}
-          modulePercent={system.contextPercent}
+          modulePercent={modulePercent}
+          decision={panelDecision}
+          onAnswerDecision={(questionId, value) =>
+            value === null
+              ? requirements.reopenQuestion(questionId)
+              : requirements.answerQuestion(questionId, value)
+          }
           onClose={() => setPanel(null)}
           onOpenHistory={() => setPanel({ kind: "history" })}
         />
@@ -300,6 +555,6 @@ export default function SystemLayout() {
   );
 }
 
-function ContextView({ view: View, onContinue }) {
-  return <View onContinue={onContinue} />;
+function ContextView({ view: View, system, onContinue, ...rest }) {
+  return <View system={system} onContinue={onContinue} {...rest} />;
 }

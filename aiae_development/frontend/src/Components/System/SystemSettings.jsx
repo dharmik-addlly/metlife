@@ -62,8 +62,7 @@ export default function SystemSettings({ system }) {
     <div className="flex flex-col gap-5">
       <p className="text-[13px] leading-5 text-ink-3">{systemSettings.intro}</p>
 
-      <div className="grid gap-5 lg:grid-cols-[180px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
-        
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[180px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
         <nav
           aria-label="Settings sections"
           className="lg:sticky lg:top-[168px] lg:self-start"
@@ -78,7 +77,7 @@ export default function SystemSettings({ system }) {
                     type="button"
                     onClick={() => jumpTo(section.id)}
                     aria-current={isActive ? "true" : undefined}
-                    className={`w-full rounded-ctl px-3 py-2 text-left text-[13px] whitespace-nowrap transition-colors duration-150 ${
+                    className={`w-full rounded-ctl px-3 py-2.5 text-left text-[13px] whitespace-nowrap lg:py-2 transition-colors duration-150 ${
                       isActive
                         ? "bg-blue-25 font-semibold text-blue-800"
                         : "text-ink-2 hover:bg-n-100 hover:text-ink"
@@ -290,7 +289,7 @@ function Card({ id, icon: Icon, title, description, children }) {
     <section
       id={sectionId(id)}
       aria-labelledby={`${sectionId(id)}-title`}
-      className="card scroll-mt-[176px] overflow-hidden"
+      className="card scroll-mt-20 overflow-hidden md:scroll-mt-[176px]"
     >
       <div className="flex items-start gap-3 border-b border-line px-5 py-4">
         <span

@@ -1,5 +1,7 @@
+import { useEffect, useRef } from "react";
 import {
   ChatBubbleLeftRightIcon,
+  CheckIcon,
   EllipsisHorizontalIcon,
   FolderOpenIcon,
   LockClosedIcon,
@@ -23,9 +25,16 @@ export default function SystemHeader({
   stage,
 }) {
   const showTabs = tabs.length >= 2;
+  const tabList = useRef(null);
+
+  useEffect(() => {
+    tabList.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [activeTab]);
 
   return (
-    <header className="sticky top-14 z-20 border-b border-line bg-surface">
+    <header className="z-20 border-b border-line bg-surface md:sticky md:top-14">
       <div className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
         <h1 className="min-w-0 text-[18px] leading-6 font-semibold tracking-[-0.01em] text-ink sm:flex-1 sm:truncate">
           {title}
@@ -45,9 +54,12 @@ export default function SystemHeader({
                 label={status.title}
               />
               <span className="whitespace-nowrap">
-                {status.name}
-                <span aria-hidden="true" className="mx-1 text-ink-3">
-                  ·
+                
+                <span className="max-sm:hidden">
+                  {status.name}
+                  <span aria-hidden="true" className="mx-1 text-ink-3">
+                    ·
+                  </span>
                 </span>
                 {status.inUse ? "In use" : `${status.percent ?? 0}%`}
               </span>
@@ -129,7 +141,10 @@ export default function SystemHeader({
           aria-label={`${title} views`}
           className="border-t border-line px-5"
         >
-          <ul className="-mb-px flex items-center gap-1 overflow-x-auto">
+          <ul
+            ref={tabList}
+            className="-mb-px flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             {tabs.map((tab) => {
               const isActive = tab.id === activeTab;
 
@@ -149,7 +164,14 @@ export default function SystemHeader({
                     }`}
                   >
                     {tab.label}
-                    {tab.locked && (
+                    {tab.done && (
+                      <CheckIcon
+                        className="h-3.5 w-3.5 shrink-0 text-success-600"
+                        aria-label="Done"
+                        {...ICON}
+                      />
+                    )}
+                    {!tab.done && tab.locked && (
                       <LockClosedIcon
                         className="h-3.5 w-3.5 shrink-0"
                         aria-hidden="true"

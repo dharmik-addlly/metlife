@@ -16,7 +16,6 @@ import ProgressRing from "../../util/ProgressRing";
 
 const ICON = { strokeWidth: 1.75 };
 
-
 export default function SystemOverview({
   system,
   moduleName,
@@ -196,7 +195,7 @@ export default function SystemOverview({
 
                   <button
                     type="button"
-                    className="btn btn--secondary h-8 shrink-0 px-3"
+                    className="btn btn--secondary shrink-0 px-3 md:h-8"
                   >
                     {item.action}
                   </button>

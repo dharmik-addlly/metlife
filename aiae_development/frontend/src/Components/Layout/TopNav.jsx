@@ -85,7 +85,7 @@ function HelpDialog({ title, onClose, children }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex max-h-[min(86vh,720px)] w-full max-w-[460px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-xl"
+        className="relative flex max-h-[min(86dvh,720px)] w-full max-w-[460px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-xl"
       >
         <DialogHead title={title} onClose={onClose} />
 
@@ -379,7 +379,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
               aria-hidden="true"
               className="h-6 w-[22px] shrink-0"
             />
-            <span className="shrink-0 text-sm font-semibold text-chrome-text">
+            <span className="shrink-0 text-sm font-semibold text-chrome-text max-[359px]:hidden">
               MetLife
             </span>
             <span aria-hidden="true" className="brand-rule hidden lg:block" />

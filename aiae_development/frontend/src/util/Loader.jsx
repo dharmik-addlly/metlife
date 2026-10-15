@@ -4,6 +4,8 @@ export default function Loader({
   percent = 0,
   size = 44,
   className = "",
+  /** Where the percentage is stated, for callers that want to give it weight. */
+  percentClassName = "text-ink-3",
 }) {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
 
@@ -24,7 +26,9 @@ export default function Loader({
         )}
       </div>
 
-      <span className="shrink-0 text-[13px] leading-5 text-ink-3 tabular-nums">
+      <span
+        className={`shrink-0 text-[13px] leading-5 tabular-nums ${percentClassName}`}
+      >
         {clamped}%
       </span>
     </div>

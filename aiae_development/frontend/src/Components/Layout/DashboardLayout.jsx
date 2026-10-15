@@ -51,7 +51,7 @@ export default function DashboardLayout({ children }) {
   }, [navOpen]);
 
   return (
-    <div className="min-h-screen bg-page">
+    <div className="min-h-dvh bg-page">
       <TopNav navOpen={navOpen} onMenuClick={() => setNavOpen(true)} />
 
       <div className="flex">

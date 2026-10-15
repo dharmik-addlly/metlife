@@ -64,8 +64,8 @@ export const lifecycleModules = [
   {
     id: "context",
     label: "Context",
-    /** Only built modules can be opened; the rail still lists the rest. */
-    built: true,
+    /** Every module is listed from day one; which are open is decided by the
+        progress each one has actually made, not by this flag. */
     description: "Confirm the starting details for your system.",
     views: [
       { id: "clarification", label: "Clarification questions" },
@@ -1418,26 +1418,27 @@ export const requirements = [
   {
     id: "req-01",
     code: "REQ-01",
-    title: "Capture and de-duplicate leads (phone, email or WhatsApp)",
+    title: "Capture and de-duplicate leads (phone_e164 or email)",
     systemId: "sys-001",
   },
   {
     id: "req-02",
     code: "REQ-02",
-    title: "Respect per-channel consent, opt-out and do-not-contact rules",
+    title: "Respect per-channel consent, opt-out and do-not-contact",
     systemId: "sys-001",
   },
   {
     id: "req-03",
     code: "REQ-03",
-    title: "Segment by journey (young professional / life event / senior)",
+    title:
+      "Segment by journey (young professional / life event / senior / dormant revival)",
     systemId: "sys-001",
   },
   {
     id: "req-04",
     code: "REQ-04",
     title:
-      "Contact window 09:00–21:00 IST (proposed) and at most two messages a week",
+      "Contact window 09:00–21:00 IST (proposed) and at most 3 follow-ups",
     systemId: "sys-001",
   },
   {
@@ -1449,7 +1450,7 @@ export const requirements = [
   {
     id: "req-06",
     code: "REQ-06",
-    title: "Messages in the lead's preferred language (English or Hindi)",
+    title: "Messages in the lead’s preferred language (English or Hindi)",
     systemId: "sys-001",
   },
 ];
@@ -1793,3 +1794,557 @@ export const clarificationQuestions = [
     ],
   },
 ];
+
+/**
+ * What AIAE understood.
+ *
+ * Every statement is kept beside the sources it came from, and a source that
+ * disagrees with another is shown as a conflict rather than quietly resolved —
+ * a decision the owner has not made yet must not look decided.
+ */
+export const understanding = {
+  headline:
+    "Combined from 6 files and 9 clarification answers. Every statement remains linked to its source.",
+  /** Left as a count so it can only ever describe the topics actually listed. */
+  topics: [
+    {
+      id: "goal",
+      category: "Process",
+      label: "Goal & measures",
+      confidence: "high",
+      statement:
+        "Nurture consented leads with approved educational messages and pass ready leads to sales.",
+      sources: ["India BRD v0.9"],
+      evidence: [
+        {
+          quote:
+            "Nurture consented leads with approved educational messages and pass ready leads to sales.",
+          source: "India BRD v0.9",
+        },
+      ],
+    },
+    {
+      id: "journeys",
+      category: "Process",
+      label: "Journeys & scenarios",
+      confidence: "review",
+      statement:
+        "7 proposed journeys, from young professional to web-to-call. Survey reminder only for incomplete surveys.",
+      sources: ["India BRD v0.9", "Journeys sheet"],
+      conflict: {
+        title: "Two sources disagree about the survey reminder",
+        detail: "Answer the clarification question to resolve this.",
+      },
+      evidence: [
+        {
+          quote: "7 proposed journeys, from young professional to web-to-call.",
+          source: "India BRD v0.9",
+        },
+        {
+          quote: "Survey reminder only for incomplete surveys.",
+          source: "Journeys sheet",
+          conflict: true,
+        },
+      ],
+    },
+    {
+      id: "data",
+      category: "Data",
+      label: "Data sources",
+      confidence: "high",
+      statement:
+        "Lead intake has 10 fields including phone_e164 and consent_active. phone_e164 is a better match key than email.",
+      sources: ["Lead intake fields", "Discovery call notes"],
+      evidence: [
+        {
+          quote:
+            "Lead intake has 10 fields including phone_e164 and consent_active.",
+          source: "Lead intake fields",
+        },
+        {
+          quote: "phone_e164 is a better match key than email.",
+          source: "Discovery call notes",
+        },
+      ],
+    },
+    {
+      id: "channels",
+      category: "Channel",
+      label: "Channels",
+      confidence: "high",
+      statement:
+        "Email, SMS and WhatsApp template messages only. Messages in English or Hindi.",
+      sources: ["Consent & DNC rules"],
+      evidence: [
+        {
+          quote: "Email, SMS and WhatsApp template messages only.",
+          source: "Consent & DNC rules",
+        },
+      ],
+    },
+    {
+      id: "consent",
+      category: "Constraint",
+      label: "Consent & contact rules",
+      confidence: "high",
+      statement:
+        "Consent is recorded per channel; consent_active must be true. Do-not-contact list checked before every message. Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
+      sources: ["Consent & DNC rules"],
+      evidence: [
+        {
+          quote:
+            "Consent is recorded per channel; consent_active must be true.",
+          source: "Consent & DNC rules",
+        },
+        {
+          quote: "Do-not-contact list checked before every message.",
+          source: "Consent & DNC rules",
+        },
+        {
+          quote:
+            "Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
+          source: "Consent & DNC rules",
+        },
+      ],
+    },
+    {
+      id: "handoff",
+      category: "Process",
+      label: "Handoff",
+      confidence: "high",
+      statement: "Handoff to sales at a priority score of 80.",
+      sources: ["India BRD v0.9"],
+      evidence: [
+        {
+          quote: "Handoff to sales at a priority score of 80.",
+          source: "India BRD v0.9",
+        },
+      ],
+    },
+    {
+      id: "tests",
+      category: "Test",
+      label: "Tests",
+      confidence: "high",
+      statement: "No existing test cases; AIAE will propose them.",
+      sources: [],
+      evidence: [
+        {
+          quote: "No existing test cases; AIAE will propose them.",
+          source: "India BRD v0.9",
+        },
+      ],
+    },
+  ],
+};
+
+/**
+ * The Context Package — the one document Context ends by producing.
+ *
+ * Each section keeps its own shape because each answers a different question:
+ * what AIAE understood, what it read, the path a lead takes, and what is still
+ * assumed rather than sourced.
+ */
+export const contextPackage = {
+  version: "Version 1",
+  status: "Draft",
+  /** The agent's own account of the work, shown while it is happening. */
+  draftSteps: [
+    "Drafting the context summary…",
+    "Drafting the source register…",
+    "Drafting the lead journey map…",
+    "Drafting the assumptions and open questions…",
+  ],
+  agentNote:
+    "Synthesises verified sources, understanding facts, and journey rules into the executive Context Package",
+  sections: [
+    {
+      id: "summary",
+      title: "Context summary",
+      blurb:
+        "What AIAE understood, with a source for every fact and how conflicts were settled.",
+      summary:
+        "Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on non-production records, times in IST.",
+      keyFacts: [
+        "Consent per channel; do-not-contact checked before every message.",
+        "Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
+        "Handoff to sales at a priority score of 80 (rule-based).",
+      ],
+    },
+    {
+      id: "sources",
+      title: "Source register",
+      blurb: "Each input with its owner, version, date, permission and status.",
+      inputs: [
+        {
+          name: "PNBMetLife_Lead_Nurturing_BRD_v1.0.docx",
+          owner: "Arjun Mehta",
+          version: "v1.0",
+        },
+        {
+          name: "IN_Workflows_and_Segments_v3.xlsx",
+          owner: "Arjun Mehta",
+          version: "v3",
+        },
+        {
+          name: "IN_Consent_DND_Contact_Rules.pdf",
+          owner: "Arjun Mehta",
+          version: "1.0",
+        },
+        {
+          name: "IN_Lead_Intake_Fields.csv",
+          owner: "Arjun Mehta",
+          version: "1.0",
+        },
+        {
+          name: "IN_Discovery_Workshop_Notes_2026-09.docx",
+          owner: "Arjun Mehta",
+          version: "1.0",
+        },
+        {
+          name: "IN_Approved_Templates_EN_HI.xlsx",
+          owner: "Arjun Mehta",
+          version: "1.0",
+        },
+      ],
+      added: "14 Oct 2026",
+      permission: "Internal",
+      read: "Read · 3 facts",
+    },
+    {
+      id: "journeys",
+      title: "Lead journey map",
+      blurb: "Sign-up to advisor handoff, with the rule at each step.",
+      stepNote: "from sign-up to advisor handoff",
+      rule: "Rule taken from your answers; confirmed in the requirements.",
+      steps: [
+        "Web / campaign lead capture",
+        "Consent + do-not-contact check",
+        "Email, SMS, WhatsApp nurture",
+        "Priority score",
+        "Sales / call-centre handoff",
+      ],
+    },
+    {
+      id: "assumptions",
+      title: "Assumptions and open questions",
+      blurb:
+        "Everything not yet backed by a source, shown as assumption or open question.",
+      assumptions: [
+        "Contact window 09:00–21:00 IST is proposed until Compliance confirms.",
+        'Wording without approval is marked "Not approved".',
+      ],
+    },
+  ],
+};
+
+/**
+ * The Requirements stage for the India Lead Nurturing System.
+ *
+ * AIAE drafts these from the approved Context Package, so every requirement
+ * carries where it came from, why it matters and how a tester proves it. The
+ * open questions are the rules the approved sources do not settle on their own;
+ * answering one folds the chosen rule into the requirement it affects.
+ */
+export const requirementDetails = {
+  version: 1,
+  status: "Draft",
+  businessOwner: "Priya Sharma",
+
+  scope: {
+    body: "A lead nurturing system for PNB MetLife India that captures website and campaign leads, contacts each lead only on channels they consented to, sends approved messages in their preferred language and hands ready leads to sales. It runs as a pilot; live use starts only after the pilot decision and release approval.",
+    facts: [
+      { label: "Market", value: "India · pilot · times in IST" },
+      {
+        label: "Channels",
+        value: "Email (Adobe Campaign), SMS, WhatsApp template messages",
+      },
+      { label: "Languages", value: "English and Hindi (Tamil later)" },
+      { label: "Handoff", value: "Sales destination at a priority score of 80" },
+    ],
+    cites: ["India BRD · Goals"],
+  },
+
+  items: [
+    {
+      id: "REQ-01",
+      title: "Capture and de-duplicate leads (phone_e164 or email)",
+      flowStage: "capture",
+      dependencies: [],
+      businessReason:
+        "Creates one trusted lead record before routing, messaging or sales handoff begins.",
+      statement:
+        "Capture website and campaign form leads and keep one record per person, matched by phone number (E.164) or email.",
+      acceptance:
+        "A person who submits two forms with the same phone number is stored once, with both sources recorded.",
+      status: "reviewed",
+      cites: ["Lead form fields · phone_e164"],
+      rewrite: {
+        statement:
+          "Capture every website and campaign lead, and keep a single record per person, matched on phone_e164 or email.",
+        acceptance:
+          "Two forms from the same phone number create one lead that lists both sources.",
+      },
+    },
+    {
+      id: "REQ-02",
+      title: "Respect per-channel consent, opt-out and do-not-contact",
+      flowStage: "consent",
+      dependencies: ["REQ-01"],
+      businessReason:
+        "Prevents contact on a channel the lead has not approved and protects do-not-contact choices.",
+      statement:
+        "Contact a lead on a channel only with valid consent for that channel. Opt-outs and the do-not-contact list are checked before every message.",
+      acceptance:
+        "No email, SMS or WhatsApp message goes to a lead without consent for that channel, or to a lead on the do-not-contact list.",
+      status: "reviewed",
+      cites: ["Consent policy · per channel"],
+      rewrite: {
+        statement:
+          "Before every message, check that the lead consented to that channel, has not opted out and is not on the do-not-contact list.",
+        acceptance:
+          "A lead without consent for a channel, or on the do-not-contact list, never receives a message on it.",
+      },
+    },
+    {
+      status: "drafted",
+      id: "REQ-03",
+      title:
+        "Segment by journey (young professional / life event / senior / dormant revival)",
+      flowStage: "routing",
+      dependencies: ["REQ-01"],
+      businessReason:
+        "Ensures each lead follows one relevant journey instead of receiving conflicting messages.",
+      statement:
+        "Put each lead into one journey using survey answers and age: young professional, life event, senior customer or dormant revival.",
+      acceptance:
+        "Each lead lands in exactly one journey that matches its answers.",
+      cites: ["Journeys · segments"],
+      rewrite: {
+        statement:
+          "Use the survey answers and age to place each lead in one journey: young professional, life event, senior customer or dormant revival.",
+        acceptance:
+          "Every lead is in exactly one journey that fits its answers.",
+      },
+    },
+    {
+      status: "drafted",
+      id: "REQ-04",
+      title:
+        "Contact window 09:00–21:00 IST (proposed) and at most 3 follow-ups",
+      flowStage: "nurture",
+      dependencies: ["REQ-02", "REQ-03"],
+      businessReason:
+        "Controls when and how often the lead is contacted so the journey stays consistent and compliant.",
+      statement:
+        "Send messages only between 09:00 and 21:00 IST (proposed), with at most 3 follow-ups per journey.",
+      acceptance:
+        "A message due at 22:00 IST waits until 09:00 IST, and a 4th follow-up is never sent.",
+      cites: ["Consent policy · contact window"],
+      rewrite: {
+        statement:
+          "Only send between 09:00 and 21:00 IST (proposed), and never more than 3 follow-ups in a journey.",
+        acceptance:
+          "A message due at 22:00 IST is held until 09:00 IST, and no lead gets a 4th follow-up.",
+      },
+    },
+    {
+      status: "drafted",
+      id: "REQ-05",
+      title: "Priority handoff to sales at a score of 80",
+      flowStage: "handoff",
+      dependencies: ["REQ-03", "REQ-04"],
+      businessReason:
+        "Ensures sales receives ready leads with enough context to take the next action.",
+      statement:
+        "Score priority (rule-based) from message opens, clicks and replies. Leads at 80+ go to sales with a handoff summary.",
+      acceptance:
+        "A lead at 80+ reaches the sales destination with its summary and the reasons for its score.",
+      cites: ["India BRD · Sales handoff"],
+      rewrite: {
+        statement:
+          "Raise the priority score (rule-based) on opens, clicks and replies, and send leads at 80+ to sales with a summary.",
+        acceptance:
+          "A lead at 80+ arrives at the sales destination with its summary and score reasons.",
+      },
+    },
+    {
+      status: "drafted",
+      id: "REQ-06",
+      title: "Messages in the lead’s preferred language (English or Hindi)",
+      flowStage: "nurture",
+      dependencies: ["REQ-02", "REQ-03"],
+      businessReason:
+        "Controls when and how often the lead is contacted so the journey stays consistent and compliant.",
+      statement:
+        "Use the lead’s preferred language for every message, English or Hindi, from approved templates. WhatsApp uses template messages only.",
+      acceptance:
+        "A lead who chose Hindi gets every message in Hindi from an approved template.",
+      cites: ["India BRD · Languages"],
+      rewrite: {
+        statement:
+          "Send every message in the language the lead chose (English or Hindi), using approved templates only. WhatsApp messages are templates only.",
+        acceptance:
+          "A lead who prefers Hindi receives every message in Hindi from an approved template.",
+      },
+    },
+  ],
+
+  nonFunctional: [
+    {
+      id: "NFR-01",
+      title: "Use India time consistently",
+      text: "Evaluate contact windows, schedule messages and show business reports in IST.",
+      verification:
+        "Test messages due at 08:59, 09:00, 21:00 and 21:01 IST. The system must send or hold each message at the correct boundary.",
+      status: "Ready to test",
+    },
+    {
+      id: "NFR-02",
+      title: "Keep lead data in India",
+      text: "Store and process lead data, uploaded files, backups and operational logs only in the approved India hosting boundary.",
+      verification:
+        "Review the deployment, storage, backup and logging locations before release and confirm that customer data is not sent outside the approved boundary.",
+      status: "Compliance confirmation required",
+    },
+    {
+      id: "NFR-03",
+      title: "Send approved message versions only",
+      text: "SMS and WhatsApp can use only the active version of a template approved for the selected channel and language.",
+      verification:
+        "An active approved template sends successfully. A missing, retired or unapproved template is blocked and the reason is recorded.",
+      status: "Template owner confirmation required",
+    },
+    {
+      id: "NFR-04",
+      title: "Make every automated decision traceable",
+      text: "Record each send, hold, block and sales handoff with the lead, outcome, rule, rule version and time of the decision.",
+      verification:
+        "Choose one recorded outcome and trace it back to the exact rule version and source information that produced it.",
+      status: "Ready to test",
+    },
+  ],
+
+  measures: [
+    {
+      id: "SM-01",
+      title: "Survey completion rate",
+      text: "Compare the share of eligible nurtured leads who complete the survey with the approved current-campaign baseline.",
+      target:
+        "Improve on the approved baseline; the Business Owner confirms the numeric target before the pilot starts.",
+      calculation:
+        "Completed surveys divided by eligible nurtured leads during the same reporting period.",
+    },
+    {
+      id: "SM-02",
+      title: "Consent breaches",
+      text: "Measure confirmed outbound messages sent without valid channel consent or sent to a do-not-contact lead.",
+      target: "0 confirmed consent breaches.",
+      calculation:
+        "Count confirmed invalid sends. Report messages blocked by the consent check separately as prevented sends.",
+    },
+    {
+      id: "SM-03",
+      title: "Timely sales handoff",
+      text: "Measure how quickly a lead with a priority score of 80 or more reaches the selected sales destination with its handoff summary.",
+      target: "Every eligible lead reaches sales on the same business day.",
+      calculation:
+        "Time the handoff from the first qualifying score to confirmed receipt by the sales destination, and report any failures.",
+    },
+  ],
+
+  assumptions: [
+    {
+      id: "AS-01",
+      title: "The contact window is 09:00–21:00 IST",
+      text: "AIAE uses this proposed window for the draft journeys until Compliance confirms or changes it.",
+      impact:
+        "Message schedules and contact-window tests cannot be finalized until the window is confirmed.",
+      confirmedBy: "Compliance",
+    },
+    {
+      id: "AS-02",
+      title: "SMS and WhatsApp providers will be available",
+      text: "The selected providers, test access, credentials and webhook documentation will be available before channel integration starts.",
+      impact:
+        "SMS and WhatsApp integration and end-to-end testing cannot finish without provider access.",
+      confirmedBy: "Integration Owner",
+    },
+    {
+      id: "AS-03",
+      title: "Version 1 supports English and Hindi",
+      text: "Tamil message templates are outside the pilot and will be added in a later approved version.",
+      impact: "The pilot needs an agreed fallback for a lead who requests Tamil.",
+      confirmedBy: "Business Owner",
+    },
+  ],
+
+  /** Rules the approved sources do not settle. Answering one updates the requirement it affects. */
+  questions: [
+    {
+      id: "RQ-1",
+      affects: "REQ-02",
+      topic: "Consent",
+      text: "If a lead replies STOP to an SMS, should email stop too?",
+      why: "REQ-02 checks consent per channel. A STOP reply is clear for SMS, but the policy does not say whether it covers email.",
+      impact:
+        "This decision controls whether an SMS opt-out also blocks email. Until it is confirmed, AIAE cannot finalize or test the cross-channel suppression rule in REQ-02.",
+      cites: ["Consent policy · opt-out"],
+      options: [
+        {
+          value: "sms",
+          label: "No, SMS only",
+          effect:
+            "A STOP reply to an SMS stops SMS only.",
+        },
+        {
+          value: "all",
+          label: "Yes, every channel",
+          effect: "A STOP reply to an SMS stops every channel.",
+        },
+      ],
+      defaultValue: "sms",
+    },
+    {
+      id: "RQ-2",
+      affects: "REQ-06",
+      topic: "Language",
+      text: "Which language should the first message use when a lead hasn’t chosen one?",
+      why: "REQ-06 uses the preferred language, but some campaign forms do not ask for it.",
+      impact:
+        "This decision sets the default first-message language. Until it is confirmed, AIAE cannot fully test the language fallback in REQ-06.",
+      cites: ["Lead form fields · channel_pref"],
+      options: [
+        {
+          value: "en",
+          label: "English",
+          effect: "Without a preference, the first message is in English.",
+        },
+        {
+          value: "hi",
+          label: "Hindi",
+          effect: "Without a preference, the first message is in Hindi.",
+        },
+        {
+          value: "ask",
+          label: "Ask in the first message",
+          effect:
+            "Without a preference, the first message asks which language the lead prefers.",
+        },
+      ],
+      defaultValue: "en",
+    },
+  ],
+
+  /** What approval hands on to the next stage. */
+  approvesUnlock:
+    "Data design unlocks: AIAE maps your lead sources, consent records and channels to the new system.",
+
+  /** Shown while AIAE prepares the draft the first time the stage is opened. */
+  prepareSteps: [
+    { id: "context", label: "Reading the approved Context Package" },
+    { id: "draft", label: "Drafting requirements and acceptance checks" },
+    { id: "ambiguities", label: "Finding ambiguities that need a decision" },
+    { id: "dependencies", label: "Linking requirement dependencies" },
+  ],
+};

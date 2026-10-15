@@ -1,17 +1,19 @@
 import { NavLink } from "react-router-dom";
 import {
   ArrowLeftIcon,
-  BanknotesIcon,
+  BeakerIcon,
+  CheckIcon,
   CircleStackIcon,
-  ClipboardDocumentListIcon,
+  ClipboardDocumentCheckIcon,
   Cog6ToothIcon,
+  DocumentMagnifyingGlassIcon,
   LockClosedIcon,
-  PencilSquareIcon,
-  PresentationChartLineIcon,
-  RectangleGroupIcon,
-  ShieldCheckIcon,
+  MapIcon,
+  RocketLaunchIcon,
   SignalIcon,
-  Squares2X2Icon,
+  SwatchIcon,
+  UserGroupIcon,
+  WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
 import { countedLifecycleModules, lifecycleModules } from "../../data/mockData";
 import ProgressRing from "../../util/ProgressRing";
@@ -19,28 +21,36 @@ import ProgressRing from "../../util/ProgressRing";
 const ICON = { strokeWidth: 1.75 };
 
 const MODULE_ICONS = {
-  context: PencilSquareIcon,
-  requirements: ClipboardDocumentListIcon,
+  context: DocumentMagnifyingGlassIcon,
+  requirements: ClipboardDocumentCheckIcon,
   data: CircleStackIcon,
-  design: RectangleGroupIcon,
-  plan: ClipboardDocumentListIcon,
-  build: Squares2X2Icon,
-  test: ShieldCheckIcon,
-  uat: BanknotesIcon,
-  handover: SignalIcon,
-  monitor: PresentationChartLineIcon,
+  design: SwatchIcon,
+  plan: MapIcon,
+  build: WrenchScrewdriverIcon,
+  test: BeakerIcon,
+  uat: UserGroupIcon,
+  handover: RocketLaunchIcon,
+  monitor: SignalIcon,
 };
 
-const moduleReason = (module) =>
-  module.gate
-    ? `Unlocks when ${module.gate.toLowerCase()} is approved.`
-    : "Unlocks when the module before it is approved.";
+const moduleReason = (module, openModuleIds = {}) => {
+  const stillToDo = countedLifecycleModules
+    .filter((item) => item.id !== module.id && openModuleIds[item.id] === undefined)
+    .map((item) => item.label.toLowerCase());
+
+  if (!stillToDo.length) return "Unlocks when the module before it is approved.";
+
+  return `Unlocks when ${stillToDo.join(" and ")} ${stillToDo.length > 1 ? "are" : "is"} approved.`;
+};
 
 export default function SystemSidebar({
   system,
   moduleId,
   viewId,
-  modulePercent = 0,
+  completedViews = [],
+  visitedViews = [],
+  moduleProgress = {},
+  openModuleIds = {},
   overallPercent = 0,
   inUse = false,
   collapsed = false,
@@ -68,7 +78,7 @@ export default function SystemSidebar({
       ) : (
         <NavLink
           to="/systems"
-          className="flex items-center gap-2 rounded-ctl px-2.5 py-2 text-[13px] font-medium text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+          className="flex items-center gap-2 rounded-ctl px-2.5 py-2 max-lg:py-2.5 text-[13px] font-medium text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
         >
           <ArrowLeftIcon
             className="h-4 w-4 shrink-0"
@@ -144,7 +154,7 @@ export default function SystemSidebar({
         <ol
           className={
             collapsed
-              ? "flex list-none flex-col items-center gap-1 p-0"
+              ? "flex list-none flex-col items-center p-0"
               : "m-0 flex list-none flex-col gap-0.5 p-0"
           }
         >
@@ -152,11 +162,20 @@ export default function SystemSidebar({
             const Icon = MODULE_ICONS[item.id];
             const isCurrent = Boolean(moduleId) && item.id === moduleId;
             const isCounted = index < counted;
-            const navigable = isCurrent || item.built;
+            const navigable = isCurrent || openModuleIds[item.id] !== undefined;
             const locked = !navigable;
-            const percent = isCounted ? modulePercent : 100;
+            const percent = isCounted ? (moduleProgress[item.id] ?? 0) : 100;            
+            const isDone = isCounted && percent >= 100;
+            const ringPercent = isCounted ? percent : 0;
+            const state = locked
+              ? "locked"
+              : isDone
+                ? "done"
+                : isCurrent || ringPercent > 0
+                  ? "progress"
+                  : "idle";
 
-            const reason = moduleReason(item);
+            const reason = moduleReason(item, openModuleIds);
             const title = locked
               ? `${item.label}: ${reason}`
               : isCounted
@@ -164,27 +183,45 @@ export default function SystemSidebar({
                 : `${item.label} · in use`;
 
             return (
-              <li key={item.id}>
-                {navigable ? (
+              <li key={item.id} className={collapsed ? "contents" : undefined}>
+                {collapsed ? (
+                  <RailItem
+                    Icon={Icon}
+                    label={item.label}
+                    title={title}
+                    to={
+                      navigable
+                        ? `/systems/${system.id}/${item.id}/${item.views[0]?.id ?? ""}`
+                        : null
+                    }
+                    active={isCurrent}
+                    state={state}
+                    percent={ringPercent}
+                    first={index === 0}
+                    last={index === lifecycleModules.length - 1}
+                  />
+                ) : navigable ? (
                   <NavLink
                     to={`/systems/${system.id}/${item.id}/${item.views[0]?.id ?? ""}`}
                     title={title}
                     aria-current="step"
-                    className={rowClass(isCurrent, collapsed, false)}
+                    className={rowClass(isCurrent, collapsed, false, isDone)}
                   >
-                    <ModuleIcon Icon={Icon} active collapsed={collapsed} />
-                    {!collapsed && (
-                      <span className="min-w-0 flex-1 truncate text-left">
-                        {item.label}
-                      </span>
-                    )}
-                    {!collapsed && (
-                      <ModuleMeta
-                        locked={false}
-                        counted={isCounted}
-                        percent={percent}
-                      />
-                    )}
+                    <ModuleIcon
+                      Icon={Icon}
+                      state={state}
+                      percent={ringPercent}
+                      active={isCurrent}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {item.label}
+                    </span>
+                    <ModuleMeta
+                      locked={false}
+                      counted={isCounted}
+                      percent={percent}
+                      done={isDone}
+                    />
                   </NavLink>
                 ) : (
                   <button
@@ -192,26 +229,29 @@ export default function SystemSidebar({
                     onClick={() => {}}
                     aria-disabled="true"
                     title={title}
-                    className={rowClass(false, collapsed, locked)}
+                    className={rowClass(false, false, locked)}
                   >
-                    <ModuleIcon Icon={Icon} collapsed={collapsed} />
-                    {!collapsed && (
-                      <span className="min-w-0 flex-1 truncate text-left">
-                        {item.label}
-                      </span>
-                    )}
-                    {!collapsed && (
-                      <ModuleMeta
-                        locked={locked}
-                        counted={isCounted}
-                        percent={percent}
-                      />
-                    )}
+                    <ModuleIcon Icon={Icon} state={state} />
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {item.label}
+                    </span>
+                    <ModuleMeta
+                      locked={locked}
+                      counted={isCounted}
+                      percent={percent}
+                    />
                   </button>
                 )}
 
                 {isCurrent && !collapsed && (
-                  <ModuleViews system={system} module={item} viewId={viewId} />
+                  <ModuleViews
+                    system={system}
+                    module={item}
+                    viewId={viewId}
+                    completedViews={completedViews}
+                    visitedViews={visitedViews}
+                    openModuleIds={openModuleIds}
+                  />
                 )}
               </li>
             );
@@ -228,7 +268,7 @@ export default function SystemSidebar({
           className={({ isActive }) =>
             collapsed
               ? "mx-auto grid h-9 w-9 place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
-              : `flex items-center gap-2.5 rounded-ctl px-2.5 py-2 text-sm transition-colors duration-150 ${
+              : `flex items-center gap-2.5 rounded-ctl px-2.5 py-2 max-lg:py-2.5 text-sm transition-colors duration-150 ${
                   isActive
                     ? "bg-blue-25 font-semibold text-blue-800"
                     : "font-medium text-n-700 hover:bg-n-100 hover:text-ink"
@@ -254,7 +294,7 @@ export default function SystemSidebar({
   );
 }
 
-const rowClass = (isCurrent, collapsed, locked) => {
+const rowClass = (isCurrent, collapsed, locked, done = false) => {
   const base = "flex w-full items-center transition-colors duration-150";
 
   if (collapsed) {
@@ -267,16 +307,17 @@ const rowClass = (isCurrent, collapsed, locked) => {
   }
 
   const tone = isCurrent
-    ? "bg-blue-25 font-semibold text-blue-800"
+    ? done
+      ? "bg-success-50 font-semibold text-success-700"
+      : "bg-blue-25 font-semibold text-blue-800"
     : locked
       ? "cursor-not-allowed text-n-500"
       : "font-medium text-n-700 hover:bg-n-100 hover:text-ink";
-  const pad = isCurrent ? "pr-2 pl-2.5" : "pr-2 pl-2.5";
-  return `${base} items-center gap-2.5 rounded-ctl py-1.5 text-sm ${pad} ${tone}`;
+
+  return `${base} items-center gap-3 rounded-ctl py-1.5 pr-2 pl-2 text-sm ${tone}`;
 };
 
-/** The lock on a closed module, the percentage on the open one. */
-function ModuleMeta({ locked, counted, percent }) {
+function ModuleMeta({ locked, counted, percent, done = false }) {
   if (locked) {
     return (
       <LockClosedIcon
@@ -286,8 +327,26 @@ function ModuleMeta({ locked, counted, percent }) {
       />
     );
   }
+
+  if (done) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-success-700">
+        <CheckIcon
+          className="h-3.5 w-3.5"
+          aria-hidden="true"
+          strokeWidth={2.5}
+        />
+        Done
+      </span>
+    );
+  }
+
   return counted ? (
-    <span className="shrink-0 text-xs font-semibold text-ink-2 tabular-nums">
+    <span
+      className={`shrink-0 text-xs font-semibold tabular-nums ${
+        percent > 0 ? "text-blue-700" : "text-ink-3"
+      }`}
+    >
       {percent}%
     </span>
   ) : (
@@ -296,53 +355,90 @@ function ModuleMeta({ locked, counted, percent }) {
 }
 
 /** The module's own views, indented under it in the rail. */
-function ModuleViews({ system, module, viewId }) {
+function ModuleViews({
+  system,
+  module,
+  viewId,
+  completedViews,
+  visitedViews,
+  openModuleIds,
+}) {
   if (!module.views.length) return null;
 
+  const currentIndex = module.views.findIndex((view) => view.id === viewId);
+  const isFinished = (candidateId) => completedViews.includes(candidateId);
+  const isVisited = (candidateId) => visitedViews.includes(candidateId);
+  const followsAFinishedStep = (index) =>
+    index > 0 && isFinished(module.views[index - 1].id);
   return (
     <ul className="mt-0.5 mb-1 ml-[26px] flex list-none flex-col gap-0.5 border-l border-line p-0 pl-2.5">
       {module.views.map((view, index) => {
-        const locked = view.id !== viewId;
+        const done =
+          isFinished(view.id) ||
+          (currentIndex > -1 && index < currentIndex && view.id !== viewId);
+        const current = view.id === viewId;
+        const locked =
+          currentIndex > -1 &&
+          index > currentIndex &&
+          !isFinished(view.id) &&
+          !isVisited(view.id) &&
+          !followsAFinishedStep(index);
 
         return (
           <li key={view.id}>
-            {locked ? (
+            {locked && !done ? (
               <button
                 type="button"
                 onClick={() => {}}
                 aria-disabled="true"
-                className="flex w-full items-center gap-2 rounded-ctl py-1.5 pl-2 pr-2 text-left text-[13px] text-ink-disabled"
-                title={`${view.label}: ${moduleReason(module)}`}
+                className="flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-left text-[13px] text-ink-disabled"
+                title={`${view.label}: ${moduleReason(module, openModuleIds)}`}
               >
-                {index === 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600"
-                  />
-                )}
                 <span className="min-w-0 flex-1 truncate text-left">
                   {view.label}
                 </span>
-                {index > 0 && (
-                  <LockClosedIcon
-                    className="h-3.5 w-3.5 shrink-0"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                )}
+                <LockClosedIcon
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                  {...ICON}
+                />
               </button>
-            ) : (
+            ) : done ? (
+              <NavLink
+                to={`/systems/${system.id}/${module.id}/${view.id}`}
+                title={`${view.label} · done`}
+                aria-current={current ? "page" : undefined}
+                className={`flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] transition-colors duration-150 ${
+                  current
+                    ? "bg-blue-25 font-semibold text-blue-800"
+                    : "text-ink-2 hover:bg-n-100 hover:text-ink"
+                }`}
+              >
+                <CheckIcon
+                  className="h-3.5 w-3.5 shrink-0 text-success-600"
+                  aria-label="Done"
+                  {...ICON}
+                />
+                <span className="min-w-0 flex-1 truncate">{view.label}</span>
+              </NavLink>
+            ) : current ? (
               <NavLink
                 to={`/systems/${system.id}/${module.id}/${view.id}`}
                 aria-current="page"
-                className="flex items-center gap-2 rounded-ctl bg-blue-25 py-1.5 pl-2 pr-2 text-[13px] font-semibold text-blue-800"
+                className="flex items-center gap-2 rounded-ctl bg-blue-25 py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] font-semibold text-blue-800"
               >
-                {index === 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600"
-                  />
-                )}
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600"
+                />
+                <span className="min-w-0 flex-1 truncate">{view.label}</span>
+              </NavLink>
+                ) : (
+                  <NavLink
+                to={`/systems/${system.id}/${module.id}/${view.id}`}
+                title={view.label}
+                className="flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+              >
                 <span className="min-w-0 flex-1 truncate">{view.label}</span>
               </NavLink>
             )}
@@ -353,20 +449,130 @@ function ModuleViews({ system, module, viewId }) {
   );
 }
 
-/** The ring that marks the module you are in. */
-function ModuleIcon({ Icon, active = false, collapsed = false }) {
-  const size = collapsed ? "h-4 w-4" : "h-3 w-3";
-  const box = collapsed
-    ? "grid h-5 w-5 shrink-0 place-items-center rounded-full border"
-    : "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border";
+function RailItem({
+  Icon,
+  label,
+  title,
+  to,
+  active,
+  state,
+  percent,
+  first,
+  last,
+}) {
+  const done = state === "done";
+  const locked = state === "locked";
+  const fill = locked ? 0 : done ? 100 : percent;
 
-  const tone = active
-    ? "border-blue-600 text-blue-700"
-    : "border-n-300 text-n-500";
+  const body = (
+    <>
+      <span
+        aria-hidden="true"
+        className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-n-200"
+        style={first ? { top: "50%" } : last ? { bottom: "50%" } : undefined}
+      />
+      {fill > 0 && !last && (
+        <span
+          aria-hidden="true"
+          className={`absolute bottom-0 left-1/2 w-px -translate-x-1/2 ${
+            done ? "bg-success-600" : "bg-primary"
+          }`}
+          style={{
+            top: first ? "50%" : 0,
+            height: `${fill === 100 ? (first ? 50 : 100) : fill / 2}%`,
+          }}
+        />
+      )}
+
+      <span className="relative z-10">
+        <ModuleIcon
+          Icon={Icon}
+          state={state}
+          percent={percent}
+          active={active}
+          size={36}
+        />
+      </span>
+
+      <span className="sr-only">
+        {label}
+        {done
+          ? " · done"
+          : active
+            ? ` · in progress, ${percent}%`
+            : locked
+              ? " · locked"
+              : ""}
+      </span>
+    </>
+  );
+
+  const className =
+    "relative mx-auto grid h-12 w-full place-items-center rounded-ctl transition-colors duration-150";
+
+  if (to) {
+    return (
+      <NavLink
+        to={to}
+        title={title}
+        aria-current={active ? "step" : undefined}
+        className={className}
+      >
+        {body}
+      </NavLink>
+    );
+  }
 
   return (
-    <span aria-hidden="true" className={`${box} ${tone}`}>
-      <Icon className={size} {...ICON} />
+    <span className={className} title={title}>
+      {body}
+    </span>
+  );
+}
+
+function ModuleIcon({ Icon, state = "idle", percent = 0, active = false, size = 30 }) {
+  const done = state === "done";
+  const locked = state === "locked";
+  const ringPercent = locked ? 0 : done ? 100 : percent;
+  const tone = {
+    done: "bg-success-50 text-success-700",
+    progress: "bg-blue-25 text-blue-700",
+    idle: "bg-sidebar text-n-600",
+    locked: "bg-sidebar text-n-400",
+  }[state];
+  const halo = active
+    ? done
+      ? "ring-[3px] ring-success-200/60"
+      : "ring-[3px] ring-blue-100"
+    : "";
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative grid shrink-0 place-items-center rounded-full ${tone} ${halo}`}
+      style={{ width: size, height: size }}
+    >
+      {ringPercent > 0 && (
+        <span className="absolute inset-0">
+          <ProgressRing
+            percent={ringPercent}
+            size={size}
+            thickness={2.5}
+            tone={done ? "success" : "blue"}
+          />
+        </span>
+      )}
+
+      <Icon
+        style={{ width: Math.round(size * 0.52), height: Math.round(size * 0.52) }}
+        {...ICON}
+      />
+
+      {done && size >= 34 && (
+        <span className="absolute -right-0.5 -bottom-0.5 grid h-4 w-4 place-items-center rounded-full bg-success-600 text-sidebar ring-2 ring-sidebar">
+          <CheckIcon className="h-2.5 w-2.5" strokeWidth={3.5} />
+        </span>
+      )}
     </span>
   );
 }

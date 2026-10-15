@@ -37,7 +37,6 @@ const OUTCOME_ICONS = {
   "Evidence report": DocumentIcon,
 };
 
-
 export default function FilesPanel({ system, files, onClose, onPreview }) {
   const [open, setOpen] = useState({
     inputs: true,
@@ -232,15 +231,15 @@ function FileRow({ file, onPreview }) {
         type="button"
         onClick={() => onPreview(file)}
         title="Preview uploaded document"
-        className="btn btn--preview h-8 shrink-0 px-2.5 text-[12px]"
+        aria-label={`Preview ${file.name}`}
+        className="btn btn--preview shrink-0 px-2.5 text-[12px] max-sm:w-10 max-sm:px-0 sm:h-8"
       >
         <EyeIcon
           className="h-3.5 w-3.5 shrink-0"
           aria-hidden="true"
           {...ICON}
         />
-        Preview
-        <span className="sr-only">{file.name}</span>
+        <span className="max-sm:sr-only">Preview</span>
       </button>
     </li>
   );

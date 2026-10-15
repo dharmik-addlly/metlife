@@ -226,7 +226,7 @@ export default function FilterBar({
               top: anchor?.top ?? 0,
               left: anchor?.left ?? 0,
               width,
-              maxHeight: anchor?.maxHeight ?? "min(70vh, 560px)",
+              maxHeight: anchor?.maxHeight ?? "min(70dvh, 560px)",
               // Measured on first paint; hidden until the anchor is known.
               visibility: anchor ? "visible" : "hidden",
             }}

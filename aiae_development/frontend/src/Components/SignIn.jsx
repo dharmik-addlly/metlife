@@ -137,21 +137,18 @@ function SignIn() {
   const handleSignIn = () => navigate("/systems");
 
   return (
-    <>
+    <div className="flex min-h-dvh flex-col">
       <div className="bg-surface px-6 py-5 min-[1100px]:hidden">
         <div className="mx-auto w-full max-w-[400px]">
           <BrandHeader tone="light" />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 min-[1100px]:min-h-screen min-[1100px]:grid-cols-[minmax(0,55fr)_minmax(440px,45fr)]">
+      <div className="grid flex-1 grid-cols-1 min-[1100px]:grid-cols-[minmax(0,55fr)_minmax(440px,45fr)]">
         <section
           aria-label="About AIAE Lead Nurturing"
           className="relative order-2 flex flex-col gap-6 overflow-hidden px-8 py-10 text-white md:px-12 md:py-10 min-[1100px]:order-1"
-          style={{
-            background:
-              "radial-gradient(120% 90% at 100% 0%, rgba(0,144,218,.55) 0%, rgba(0,144,218,0) 60%), linear-gradient(160deg, #0A2240 0%, #083A72 55%, #0B57AE 100%)",
-          }}
+          style={{ background: "var(--hero-bg)" }}
         >
           <span
             aria-hidden="true"
@@ -162,7 +159,7 @@ function SignIn() {
             <BrandHeader tone="dark" />
           </div>
 
-          <div className="relative z-10 flex max-w-[620px] flex-1 flex-col justify-center gap-6">
+          <div className="relative z-10 flex w-full max-w-[620px] flex-1 flex-col justify-center gap-6 max-[1099px]:mx-auto">
             <h2 className="text-2xl font-semibold leading-8 tracking-[-0.01em] text-white lg:text-[32px] lg:leading-10">
               Design, deliver, and monitor lead nurturing systems with AI
               assistance and human approval.
@@ -276,7 +273,7 @@ function SignIn() {
           </footer>
         </section>
       </div>
-    </>
+    </div>
   );
 }
 
