@@ -266,6 +266,35 @@ class FoundationApplicationIntegrationTests(
                 "/api/v1/systems/{system_id}/versions/{version_id}/activate",
                 "POST",
             ),
+            (
+                "/api/v1/systems/{system_id}/versions/"
+                "{version_id}/conversations",
+                "POST",
+            ),
+            (
+                "/api/v1/systems/{system_id}/versions/"
+                "{version_id}/conversations",
+                "GET",
+            ),
+            (
+                "/api/v1/systems/{system_id}/conversations/{conversation_id}",
+                "GET",
+            ),
+            (
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/status",
+                "PATCH",
+            ),
+            (
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/messages",
+                "POST",
+            ),
+            (
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/messages",
+                "GET",
+            ),
         }
 
         self.assertEqual({(path, method) for path, method, _ in operations}, expected)
