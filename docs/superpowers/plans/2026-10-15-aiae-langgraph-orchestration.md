@@ -28,7 +28,7 @@
 - A side-chat invocation during a pending lifecycle interrupt must not resume or alter the lifecycle thread.
 - Repeated answer or decision resumes must not duplicate messages, artifacts, approvals, or executions.
 - Chat and file changes after a change request must not mutate the displayed package until the explicit revision action runs.
-- A resumed graph must reject a workspace, system, version, or conversation mismatch before touching governed records; the delegated service authorizes the current actor for each human action.
+- A resumed graph must reject an actor, workspace, system, version, or conversation mismatch before touching governed records; delegated services still enforce role permissions for each human action.
 - Provider timeout, cancellation, malformed output, and authorization errors must leave a terminal execution record and a resumable checkpoint.
 - Stream payloads must never expose document bodies, prompts, credentials, database URLs, or raw provider errors.
 

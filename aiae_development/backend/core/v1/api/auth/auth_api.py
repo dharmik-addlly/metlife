@@ -7,9 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.database import get_db
 from config.v1.foundation_config import foundation_config
-
 from core.v1.services.auth import AuthService, get_current_principal
-
 from model.api.v1 import APIResponse
 from model.api.v1.auth import CurrentPrincipal, CurrentUserResponse
 

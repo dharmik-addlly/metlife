@@ -55,8 +55,9 @@ Git so local credentials are not committed.
 
 At application startup, the lifespan handler creates the async connection pool
 and runs `SELECT current_database()` to verify both connectivity and the database
-name. Startup fails if this check fails. During graceful Uvicorn shutdown, the
-handler disposes the pool and closes all of its connections.
+name. It also initializes the LangGraph PostgreSQL checkpointer. Startup fails
+if either check fails. During graceful Uvicorn shutdown, the handler closes the
+checkpointer and disposes the database pool.
 
 The pool defaults to 5 persistent connections with up to 10 overflow
 connections. These values and the pool, connection, command, and recycling
@@ -101,12 +102,46 @@ The `/api/v1` foundation includes:
 - least-privilege system creation, listing, detail, and lifecycle updates;
 - system membership administration; and
 - governed system-version lineage and working-version activation;
-- controlled source-category reference data; and
-- governed source upload, listing, detail, and streamed download.
+- controlled source-category reference data;
+- governed source upload, listing, detail, and streamed download; and
+- governed Context clarification, side conversation, Understanding, Context
+  Package, approval, revision, and safe progress-event endpoints.
 
 The API intentionally has no workspace creation, registration, password,
-login, token, refresh-token, or logout endpoint. Agent execution, lead journeys,
-timers, and dormant-lead workers remain outside this foundation slice.
+login, token, refresh-token, or logout endpoint. Agents for Requirements and
+later lifecycle stages, lead journeys, timers, and dormant-lead workers remain
+outside the current implementation.
+
+## Gemini and Context Workflow
+
+Gemini is disabled by default. For local development, authenticate with Google
+Cloud application-default credentials and then set the non-secret values in
+`.env`:
+
+```bash
+gcloud auth application-default login
+
+GEMINI_ENABLED=true
+GOOGLE_CLOUD_PROJECT=your-google-cloud-project
+GOOGLE_CLOUD_LOCATION=global
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+The application uses ADC at runtime. Do not put service-account JSON, private
+keys, access tokens, or credentials in `.env`, source code, API requests,
+checkpoints, or logs. Revoke and replace any credential exposed in chat, email,
+source control, or a ticket before live verification.
+
+The Context graph uses PostgreSQL checkpoints to resume after restarts. One
+authenticated person starts clarification, submits the complete answer batch,
+and approves or requests changes for the exact Context Package during the
+current pilot. Side conversation is advisory and cannot approve or advance the
+lifecycle. A request for changes must be followed by the explicit Context
+Package revision action before the revised package can be approved.
+
+Alembic manages only the AIAE application tables. The LangGraph checkpointer
+creates and upgrades its own `checkpoint_migrations`, `checkpoints`,
+`checkpoint_blobs`, and `checkpoint_writes` tables during application startup.
 
 ## Source Intake
 
