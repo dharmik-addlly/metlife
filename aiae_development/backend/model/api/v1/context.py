@@ -143,31 +143,6 @@ class ContextDecisionResponse(StrictResponse):
     conversation_status: ConversationStatus
 
 
-class ContextLifecycleStreamRequest(SourceSelectionRequest):
-    operation: Literal["lifecycle"]
-
-
-class ContextAnswersStreamRequest(ClarificationAnswersRequest):
-    operation: Literal["answers"]
-
-
-class ContextDecisionStreamRequest(ContextPackageDecisionRequest):
-    operation: Literal["decision"]
-
-
-class ContextRevisionStreamRequest(SourceSelectionRequest):
-    operation: Literal["revision"]
-
-
-ContextAgentStreamRequest = Annotated[
-    ContextLifecycleStreamRequest
-    | ContextAnswersStreamRequest
-    | ContextDecisionStreamRequest
-    | ContextRevisionStreamRequest,
-    Field(discriminator="operation"),
-]
-
-
 class StartContextAction(SourceSelectionRequest):
     action: Literal["start_context"]
 

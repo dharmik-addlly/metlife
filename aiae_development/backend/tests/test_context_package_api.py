@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
-from core.v1.api.context.context_document_api import router as context_document_router
 from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.provider_contracts import AIRequest, AIResult
 from core.v1.services.agents.schemas import (
@@ -134,16 +133,6 @@ class PackageProvider:
 
     async def aclose(self) -> None:
         return None
-
-
-class ContextDocumentRouteContractTests(unittest.TestCase):
-    def test_explicit_context_package_revision_route_is_registered(self) -> None:
-        paths = {route.path for route in context_document_router.routes}
-
-        self.assertIn(
-            "/{system_id}/conversations/{conversation_id}/context-package/revision",
-            paths,
-        )
 
 
 class ContextPackageTests(

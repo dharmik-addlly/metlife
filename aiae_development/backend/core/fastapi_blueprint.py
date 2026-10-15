@@ -1,9 +1,9 @@
 """Compose the version-one FastAPI routes in one explicit blueprint."""
 
 from core import connect_router
+from core.v1.api.agents.agent_chat_api import router as agent_chat
 from core.v1.api.agents.agent_stream_api import router as agent_stream
 from core.v1.api.auth.auth_api import router as authentication
-from core.v1.api.context.context_chat_api import router as context_chat
 from core.v1.api.conversation.conversation_api import router as conversations
 from core.v1.api.conversation.message_api import router as conversation_messages
 from core.v1.api.source.artifact_api import router as artifacts
@@ -54,7 +54,7 @@ connect_router.include_router(
     tags=["Context"],
 )
 connect_router.include_router(
-    context_chat,
+    agent_chat,
     prefix="/systems",
     tags=["Context"],
 )

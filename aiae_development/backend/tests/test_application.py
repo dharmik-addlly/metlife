@@ -383,7 +383,7 @@ class FoundationApplicationIntegrationTests(
             ),
             (
                 "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/responses",
+                "{conversation_id}/agent-chat",
                 "POST",
             ),
             (

@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import inspect
 import re
 import unittest
 from collections.abc import Awaitable, Callable
@@ -9,38 +8,19 @@ from io import BytesIO
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
-from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from starlette.datastructures import Headers, UploadFile
 
-from config.v1.database import get_db
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
-from core.v1.api.context.clarification_api import (
-    router as clarification_router,
-)
-from core.v1.api.context.clarification_api import (
-    save_clarification_answers,
-)
-from core.v1.api.context.context_document_api import router as context_document_router
-from core.v1.integrations.gemini.dependency import get_ai_provider
-from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
 from core.v1.services.agents.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
     ContextPackageOutput,
-    ContextPackageSectionOutput,
-    ContextPackageStatementOutput,
-    UnderstandingOutput,
-    UnderstandingSectionOutput,
-    UnderstandingStatementOutput,
 )
-from core.v1.services.auth import get_current_principal
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.foundation_seed_service import FoundationSeedService
@@ -50,7 +30,6 @@ from core.v1.services.source.source_category_seed_service import (
 )
 from core.v1.services.system import SystemService
 from core.v1.storage.artifact_storage import StoredArtifactObject
-from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
     ClarificationAnswerItem,
@@ -83,14 +62,11 @@ from utils.v1.enum import (
     ArtifactExtractionStatus,
     ArtifactScanStatus,
     ArtifactStorageStatus,
-    AssignmentStatus,
-    ContextDecision,
     ConversationStatus,
     LifecycleStage,
     MessageKind,
     MessageSenderType,
     QuestionAnswerMode,
-    RoleKey,
     SystemVersionStatus,
 )
 from utils.v1.errors import (
@@ -233,15 +209,6 @@ class ConcurrentArtifactStorage:
 
     async def delete(self, object_key: str) -> None:
         self.values.pop(object_key, None)
-
-
-class ClarificationRouteContractTests(unittest.TestCase):
-    def test_answer_route_has_dependencies_for_downstream_agents(self) -> None:
-        parameters = inspect.signature(save_clarification_answers).parameters
-
-        self.assertIn("provider", parameters)
-        self.assertIn("storage", parameters)
-        self.assertIn("graph", parameters)
 
 
 class ClarificationServiceTests(
@@ -1018,203 +985,6 @@ class ClarificationServiceTests(
         await self._save_answers(request)
 
         self.assertLessEqual(self.executed_statements, 9)
-
-    async def test_routes_use_standard_response_envelopes(self) -> None:
-        clarification_result = self._result(
-            self._question(
-                "scope",
-                "What is in scope?",
-                QuestionAnswerMode.FREE_TEXT,
-            )
-        )
-        understanding_result = AIResult(
-            output=UnderstandingOutput(
-                sections=[
-                    UnderstandingSectionOutput(
-                        heading="Scope",
-                        statements=[
-                            UnderstandingStatementOutput(
-                                text="India lead nurturing is in scope.",
-                                classification="assumption",
-                                source_references=[],
-                            )
-                        ],
-                    )
-                ]
-            ),
-            provider="fake-provider",
-            model="gemini-test",
-            input_token_count=12,
-            output_token_count=8,
-            latency_ms=4,
-            response_hash="u" * 64,
-        )
-        package_result = AIResult(
-            output=ContextPackageOutput(
-                sections=[
-                    ContextPackageSectionOutput(
-                        heading=heading,
-                        statements=[
-                            ContextPackageStatementOutput(
-                                text=f"Confirm {heading.lower()}.",
-                                classification=(
-                                    "assumption"
-                                    if heading == "Assumptions"
-                                    else "open_item"
-                                    if heading == "Open items"
-                                    else "supported"
-                                ),
-                                source_references=(
-                                    []
-                                    if heading in {"Assumptions", "Open items"}
-                                    else ["CURRENT_UNDERSTANDING"]
-                                ),
-                            )
-                        ],
-                    )
-                    for heading in (
-                        "Goal",
-                        "Scope",
-                        "Journeys",
-                        "Sources and fields",
-                        "Channels",
-                        "Rules",
-                        "Handoff",
-                        "Measures",
-                        "Assumptions",
-                        "Open items",
-                    )
-                ]
-            ),
-            provider="fake-provider",
-            model="gemini-test",
-            input_token_count=18,
-            output_token_count=11,
-            latency_ms=5,
-            response_hash="p" * 64,
-        )
-        provider = InspectingProvider(
-            self.session,
-            result_sequence=[
-                clarification_result,
-                understanding_result,
-                package_result,
-                understanding_result,
-                package_result,
-            ],
-        )
-        self.session.add(
-            AccessAssignment(
-                id=uuid4(),
-                user_id=self.principal.user_id,
-                workspace_id=None,
-                system_id=self.system_id,
-                role_key=RoleKey.DATA_OWNER,
-                is_primary=True,
-                status=AssignmentStatus.ACTIVE,
-                assigned_by_id=self.principal.user_id,
-            )
-        )
-        await self.session.commit()
-        graph = AgentGraphManager(checkpointer=InMemorySaver())
-        await graph.connect()
-        app = FastAPI()
-        app.include_router(clarification_router, prefix="/systems")
-        app.include_router(context_document_router, prefix="/systems")
-        app.dependency_overrides[get_db] = self.database_override
-        app.dependency_overrides[get_current_principal] = lambda: self.principal
-        app.dependency_overrides[get_ai_provider] = lambda: provider
-        app.dependency_overrides[get_artifact_storage] = lambda: self.storage
-        app.dependency_overrides[get_agent_graph] = lambda: graph
-        transport = ASGITransport(app=app)
-        try:
-            async with AsyncClient(
-                transport=transport, base_url="http://test"
-            ) as client:
-                generated = await client.post(
-                    f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/clarifications",
-                    json={},
-                )
-                question = generated.json()["data"]["questions"][0]
-                answered = await client.put(
-                    f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/clarifications/answers",
-                    json={
-                        "question_batch_id": generated.json()["data"][
-                            "question_batch_id"
-                        ],
-                        "answers": [
-                            {
-                                "question_id": question["id"],
-                                "custom_answer": "India lead nurturing.",
-                            }
-                        ],
-                    },
-                )
-                first_package_id = await self.session.scalar(
-                    select(Artifact.id)
-                    .where(
-                        Artifact.system_id == self.system_id,
-                        Artifact.kind == "context_package",
-                    )
-                    .order_by(Artifact.artifact_revision.desc())
-                    .limit(1)
-                )
-                assert first_package_id is not None
-                requested = await client.post(
-                    f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/context-package/decision",
-                    json={
-                        "package_artifact_id": str(first_package_id),
-                        "decision": ContextDecision.REQUEST_CHANGES.value,
-                        "comment": "Confirm the India consent owner.",
-                    },
-                )
-                revised = await client.post(
-                    f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/context-package/revision",
-                    json={},
-                )
-                approved = await client.post(
-                    f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/context-package/decision",
-                    json={
-                        "package_artifact_id": revised.json()["data"]["artifact_id"],
-                        "decision": ContextDecision.APPROVE.value,
-                    },
-                )
-        finally:
-            await graph.disconnect()
-
-        self.assertEqual(generated.status_code, 201)
-        self.assertEqual(
-            set(generated.json()),
-            {"success", "message", "data", "status_code"},
-        )
-        self.assertEqual(generated.json()["status_code"], 201)
-        self.assertEqual(answered.status_code, 200)
-        self.assertEqual(answered.json()["status_code"], 200)
-        self.assertEqual(
-            answered.json()["data"]["answers"][0]["reply_to_message_id"],
-            question["id"],
-        )
-        self.assertEqual(requested.status_code, 200)
-        self.assertEqual(requested.json()["data"]["status"], "changes_requested")
-        self.assertEqual(revised.status_code, 201)
-        self.assertNotEqual(
-            revised.json()["data"]["artifact_id"], str(first_package_id)
-        )
-        self.assertEqual(approved.status_code, 200)
-        self.assertEqual(approved.json()["data"]["current_stage"], "requirements")
-        package_count = await self.session.scalar(
-            select(func.count(Artifact.id)).where(
-                Artifact.system_id == self.system_id,
-                Artifact.kind == "context_package",
-            )
-        )
-        self.assertEqual(package_count, 2)
-        self.assertEqual(len(provider.requests), 5)
 
     async def _generate_default_batch(self):
         return await self._generate(

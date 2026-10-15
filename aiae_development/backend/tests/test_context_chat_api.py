@@ -11,7 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select, update
 
 from config.v1.database import get_db
-from core.v1.api.context.context_chat_api import router as context_chat_router
+from core.v1.api.agents.agent_chat_api import router as context_chat_router
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
@@ -743,7 +743,7 @@ class ContextChatServiceTests(
             ) as client:
                 response = await client.post(
                     f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/responses",
+                    f"{self.conversation_id}/agent-chat",
                     json={},
                 )
         finally:

@@ -1,4 +1,4 @@
-"""Grounded advisory response route for Context conversations."""
+"""Advisory-only chat endpoint for an AIAE conversation."""
 
 from typing import Annotated
 from uuid import UUID
@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.database import get_db
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
-from core.v1.services.agents.invocation import create_agent_invocation
 from core.v1.services.agents.provider_contracts import AIProvider
+from core.v1.services.agents.workflow_service import AgentWorkflowService
 from core.v1.services.auth import get_current_principal
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
@@ -24,11 +24,11 @@ router = APIRouter()
 
 
 @router.post(
-    "/{system_id}/conversations/{conversation_id}/responses",
+    "/{system_id}/conversations/{conversation_id}/agent-chat",
     response_model=APIResponse[MessageResponse],
     status_code=status.HTTP_201_CREATED,
 )
-async def create_context_response(
+async def create_agent_chat_response(
     system_id: UUID,
     conversation_id: UUID,
     payload: ContextResponseGenerateRequest,
@@ -39,19 +39,17 @@ async def create_context_response(
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
     graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
 ) -> APIResponse[MessageResponse]:
-    invocation = await create_agent_invocation(
-        operation="chat",
+    message = await AgentWorkflowService.chat(
         session=session,
         principal=principal,
         system_id=system_id,
         conversation_id=conversation_id,
+        payload=payload,
         provider=provider,
         storage=storage,
+        graph=graph,
         correlation_id=get_request_correlation_id(request),
-        artifact_ids=payload.artifact_ids,
     )
-    run = await graph.invoke(invocation.state, invocation.runtime)
-    message = run.results.require("chat", MessageResponse)
     return APIResponse(
         success=True,
         message="Context response created.",

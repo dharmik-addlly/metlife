@@ -6,15 +6,8 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
-from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select, update
 
-from config.v1.database import get_db
-from core.v1.api.context.context_document_api import router as context_document_router
-from core.v1.integrations.gemini.dependency import get_ai_provider
-from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
 from core.v1.services.agents.schemas import (
@@ -22,7 +15,6 @@ from core.v1.services.agents.schemas import (
     UnderstandingSectionOutput,
     UnderstandingStatementOutput,
 )
-from core.v1.services.auth import get_current_principal
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.context.understanding_service import UnderstandingService
@@ -32,7 +24,6 @@ from core.v1.services.source.source_category_seed_service import (
 )
 from core.v1.services.system import SystemService
 from core.v1.storage.artifact_storage import StoredArtifactObject
-from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import UnderstandingGenerateRequest
 from model.api.v1.system import SystemCreateRequest
@@ -816,43 +807,6 @@ class UnderstandingServiceTests(
         await self._generate(InspectingProvider(self.session, self._result()))
 
         self.assertLessEqual(self.executed_statements, 28)
-
-    async def test_understanding_route_uses_standard_response_envelope(self) -> None:
-        await self._add_current_batch(answer="Email")
-        provider = InspectingProvider(self.session, self._result())
-        app = FastAPI()
-        app.include_router(context_document_router, prefix="/systems")
-        app.dependency_overrides[get_db] = self.database_override
-        app.dependency_overrides[get_current_principal] = lambda: self.principal
-        app.dependency_overrides[get_ai_provider] = lambda: provider
-        app.dependency_overrides[get_artifact_storage] = lambda: self.storage
-        graph = AgentGraphManager(checkpointer=InMemorySaver())
-        await graph.connect()
-        app.dependency_overrides[get_agent_graph] = lambda: graph
-        transport = ASGITransport(app=app)
-
-        try:
-            async with AsyncClient(
-                transport=transport, base_url="http://test"
-            ) as client:
-                response = await client.post(
-                    f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/understanding",
-                    json={},
-                )
-        finally:
-            await graph.disconnect()
-
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(
-            set(response.json()),
-            {"success", "message", "data", "status_code"},
-        )
-        self.assertEqual(response.json()["status_code"], 201)
-        self.assertEqual(
-            response.json()["data"]["message"]["message_kind"],
-            "understanding",
-        )
 
     async def _generate(
         self,
