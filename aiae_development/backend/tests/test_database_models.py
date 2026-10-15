@@ -225,6 +225,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "status",
                 "resolution_summary",
                 "resolved_at",
+                "created_at",
             },
             "messages": {
                 "id",
@@ -287,6 +288,30 @@ class DatabaseModelTests(unittest.TestCase):
         self.assertEqual({table.name for table in tables}, set(expected_columns))
         for table in tables:
             self.assertEqual(set(table.columns.keys()), expected_columns[table.name])
+
+    def test_conversation_created_at_is_required_and_indexed_for_listing(self) -> None:
+        table = Conversation.__table__
+
+        self.assertFalse(table.c.created_at.nullable)
+        self.assertIsNotNone(table.c.created_at.default)
+        self.assertTrue(table.c.created_at.default.is_callable)
+        indexes = {index.name: index for index in table.indexes}
+        self.assertEqual(
+            tuple(
+                column.name
+                for column in indexes["ix_conversations_version_created"].columns
+            ),
+            ("system_version_id", "created_at", "id"),
+        )
+        self.assertEqual(
+            tuple(
+                column.name
+                for column in indexes[
+                    "ix_conversations_version_stage_status"
+                ].columns
+            ),
+            ("system_version_id", "stage_key", "status"),
+        )
 
     def test_message_context_columns_and_indexes(self) -> None:
         table = Message.__table__

@@ -4,7 +4,7 @@ import uuid
 
 from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text
 
-from model.database.v1.base import GUID, Base
+from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Conversation(Base):
@@ -34,6 +34,7 @@ class Conversation(Base):
     status = Column(String(20), nullable=False)
     resolution_summary = Column(Text, nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
         Index(
@@ -41,5 +42,11 @@ class Conversation(Base):
             "system_version_id",
             "stage_key",
             "status",
+        ),
+        Index(
+            "ix_conversations_version_created",
+            "system_version_id",
+            "created_at",
+            "id",
         ),
     )

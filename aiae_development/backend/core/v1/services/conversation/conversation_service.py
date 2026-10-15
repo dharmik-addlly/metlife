@@ -104,24 +104,13 @@ class ConversationService:
             )
             or 0
         )
-        created_at = (
-            select(AuditEvent.occurred_at)
-            .where(
-                AuditEvent.subject_id == Conversation.id,
-                AuditEvent.event_type == EVENT_CONVERSATION_CREATED,
-            )
-            .order_by(AuditEvent.occurred_at.desc())
-            .limit(1)
-            .correlate(Conversation)
-            .scalar_subquery()
-        )
         conversations = list(
             (
                 await session.scalars(
                     select(Conversation)
                     .where(*conditions)
                     .order_by(
-                        created_at.desc().nullslast(),
+                        Conversation.created_at.desc(),
                         Conversation.id.desc(),
                     )
                     .limit(limit)

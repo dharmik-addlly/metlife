@@ -16,7 +16,8 @@ from model.database.v1 import AIAE_TABLE_NAMES, LANGGRAPH_TABLE_NAMES, Base
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 INITIAL_REVISION = "20261014_01"
 CONTEXT_REVISION = "20261015_01"
-HEAD_REVISION = CONTEXT_REVISION
+CONVERSATION_CREATED_AT_REVISION = "20261015_02"
+HEAD_REVISION = CONVERSATION_CREATED_AT_REVISION
 
 
 class AlembicSchemaTests(unittest.TestCase):
@@ -176,6 +177,7 @@ class AlembicSchemaTests(unittest.TestCase):
         }
         model_tables["messages"] -= context_message_columns
         model_tables["executions"] -= context_execution_columns
+        model_tables["conversations"].remove("created_at")
         model_constraints = {
             constraint.name
             for table in Base.metadata.tables.values()
@@ -195,6 +197,7 @@ class AlembicSchemaTests(unittest.TestCase):
             "ix_messages_reply_to_message_id",
             "ix_messages_generated_by_execution_id",
             "ix_messages_conversation_question_batch",
+            "ix_conversations_version_created",
         }
 
         self.assertEqual(recorder.tables, model_tables)
@@ -363,6 +366,110 @@ class AlembicSchemaTests(unittest.TestCase):
         self.assertEqual(
             set(recorder.dropped_columns),
             {(table, column) for table, column, _nullable in recorder.added_columns},
+        )
+
+    def test_conversation_created_at_migration_backfills_and_indexes(self) -> None:
+        migration_path = (
+            BACKEND_ROOT
+            / "alembic"
+            / "versions"
+            / "20261015_02_add_conversation_created_at.py"
+        )
+        spec = importlib.util.spec_from_file_location(
+            "aiae_conversation_created_at_migration", migration_path
+        )
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        class OperationRecorder:
+            def __init__(self) -> None:
+                self.added_columns: list[tuple[str, str, bool]] = []
+                self.statements: list[str] = []
+                self.altered_columns: list[tuple[str, str, bool]] = []
+                self.created_indexes: list[tuple[str, str, tuple[str, ...]]] = []
+                self.dropped_indexes: list[str] = []
+                self.dropped_columns: list[tuple[str, str]] = []
+
+            def add_column(self, table: str, column: Column) -> None:
+                self.added_columns.append((table, column.name, column.nullable))
+
+            def execute(self, statement) -> None:
+                self.statements.append(str(statement))
+
+            def alter_column(
+                self,
+                table: str,
+                column: str,
+                *,
+                nullable: bool,
+                **_kwargs,
+            ) -> None:
+                self.altered_columns.append((table, column, nullable))
+
+            def create_index(
+                self,
+                name: str,
+                table: str,
+                columns: list[str],
+                *,
+                unique: bool,
+            ) -> None:
+                if unique:
+                    raise AssertionError("Conversation ordering index is not unique")
+                self.created_indexes.append((name, table, tuple(columns)))
+
+            def drop_index(self, name: str, **_kwargs) -> None:
+                self.dropped_indexes.append(name)
+
+            def drop_column(self, table: str, column: str) -> None:
+                self.dropped_columns.append((table, column))
+
+        recorder = OperationRecorder()
+        migration.op = recorder
+        migration.upgrade()
+        migration.downgrade()
+
+        self.assertEqual(migration.revision, CONVERSATION_CREATED_AT_REVISION)
+        self.assertEqual(migration.down_revision, CONTEXT_REVISION)
+        self.assertEqual(
+            recorder.added_columns,
+            [("conversations", "created_at", True)],
+        )
+        self.assertEqual(len(recorder.statements), 1)
+        backfill = recorder.statements[0]
+        for required_sql in (
+            "MIN(audit_event.occurred_at)",
+            "audit_event.subject_type = 'conversation'",
+            "audit_event.event_type = 'conversation.created'",
+            "audit_event.subject_id = conversation.id",
+            "audit_event.system_id = conversation.system_id",
+            "audit_event.workspace_id = source_system.workspace_id",
+            "CURRENT_TIMESTAMP",
+        ):
+            self.assertIn(required_sql, backfill)
+        self.assertEqual(
+            recorder.altered_columns,
+            [("conversations", "created_at", False)],
+        )
+        self.assertEqual(
+            recorder.created_indexes,
+            [
+                (
+                    "ix_conversations_version_created",
+                    "conversations",
+                    ("system_version_id", "created_at", "id"),
+                )
+            ],
+        )
+        self.assertEqual(
+            recorder.dropped_indexes,
+            ["ix_conversations_version_created"],
+        )
+        self.assertEqual(
+            recorder.dropped_columns,
+            [("conversations", "created_at")],
         )
 
     def test_access_assignment_migration_has_exact_partial_indexes(self) -> None:

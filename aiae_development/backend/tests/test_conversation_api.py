@@ -1,11 +1,13 @@
 import asyncio
 import unittest
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from config.v1.database import get_db
@@ -98,6 +100,7 @@ class ConversationServiceTests(
         self.assertEqual(stored.system_id, self.system.id)
         self.assertEqual(stored.system_version_id, self.system.working_version_id)
         self.assertEqual(stored.created_by_id, self.principal.user_id)
+        self.assertIsNotNone(stored.created_at)
         self.assertEqual(created.status, ConversationStatus.OPEN)
         self.assertEqual(audit.correlation_id, correlation_id)
 
@@ -273,6 +276,17 @@ class ConversationServiceTests(
         first = await self._create_conversation(view_key="first")
         second = await self._create_conversation(view_key="second")
         third = await self._create_conversation(view_key="third")
+        baseline = datetime(2026, 1, 1, tzinfo=UTC)
+        timestamps = {
+            first.id: baseline + timedelta(days=3),
+            second.id: baseline + timedelta(days=1),
+            third.id: baseline + timedelta(days=2),
+        }
+        for conversation_id, created_at in timestamps.items():
+            stored = await self.session.get(Conversation, conversation_id)
+            assert stored is not None
+            stored.created_at = created_at
+        await self.session.commit()
 
         page = await ConversationService.list_visible(
             self.session,
@@ -292,8 +306,8 @@ class ConversationServiceTests(
         )
 
         self.assertEqual(page.total, 3)
-        self.assertEqual([item.id for item in page.items], [third.id, second.id])
-        self.assertEqual([item.id for item in next_page.items], [first.id])
+        self.assertEqual([item.id for item in page.items], [first.id, third.id])
+        self.assertEqual([item.id for item in next_page.items], [second.id])
 
     async def test_conversation_lists_use_fixed_query_counts(self) -> None:
         from core.v1.services.conversation.conversation_service import (
@@ -405,7 +419,7 @@ class ConversationServiceTests(
         self.assertEqual([item.id for item in page.items], [first.id, second.id])
         self.assertEqual(page.total, 2)
 
-    async def test_message_rejects_closed_or_cross_version_artifacts(self) -> None:
+    async def test_message_rejects_closed_or_cross_system_artifacts(self) -> None:
         from core.v1.services.conversation.conversation_service import (
             ConversationService,
         )
@@ -450,6 +464,118 @@ class ConversationServiceTests(
                 MessageCreateRequest(body="Too late."),
                 uuid4(),
             )
+
+    async def test_message_rejects_artifact_from_different_version(self) -> None:
+        from core.v1.services.conversation.message_service import MessageService
+
+        conversation = await self._create_conversation()
+        other_version = SystemVersion(
+            system_id=self.system.id,
+            version_no=2,
+            based_on_id=self.system.working_version_id,
+            status="draft",
+            created_by_id=self.principal.user_id,
+        )
+        self.session.add(other_version)
+        await self.session.commit()
+        artifact = await self._create_artifact(other_version.id)
+
+        with self.assertRaisesRegex(NotFoundError, "Source artifact not found"):
+            await MessageService.create(
+                self.session,
+                self.principal,
+                self.system.id,
+                conversation.id,
+                MessageCreateRequest(
+                    body="Reject a same-system artifact from another version.",
+                    artifact_ids=[artifact.id],
+                ),
+                uuid4(),
+            )
+
+    async def test_message_rejects_artifact_already_linked_to_message(self) -> None:
+        from core.v1.services.conversation.message_service import MessageService
+
+        conversation = await self._create_conversation()
+        artifact = await self._create_artifact(self.system.working_version_id)
+        first = await MessageService.create(
+            self.session,
+            self.principal,
+            self.system.id,
+            conversation.id,
+            MessageCreateRequest(body="First link.", artifact_ids=[artifact.id]),
+            uuid4(),
+        )
+
+        with self.assertRaisesRegex(
+            ConflictError,
+            "already linked to another message",
+        ):
+            await MessageService.create(
+                self.session,
+                self.principal,
+                self.system.id,
+                conversation.id,
+                MessageCreateRequest(body="Second link.", artifact_ids=[artifact.id]),
+                uuid4(),
+            )
+
+        await self.session.refresh(artifact)
+        message_count = await self.session.scalar(
+            select(func.count(Message.id)).where(
+                Message.conversation_id == conversation.id
+            )
+        )
+        self.assertEqual(artifact.origin_message_id, first.id)
+        self.assertEqual(message_count, 1)
+
+    async def test_message_failure_rolls_back_artifact_message_and_audit(self) -> None:
+        from core.v1.services.conversation.message_service import MessageService
+
+        conversation = await self._create_conversation()
+        artifact = await self._create_artifact(self.system.working_version_id)
+        audit_count_before = await self.session.scalar(
+            select(func.count(AuditEvent.id)).where(
+                AuditEvent.system_id == self.system.id,
+                AuditEvent.event_type == "conversation.message_created",
+            )
+        )
+
+        with (
+            patch.object(
+                self.session,
+                "commit",
+                AsyncMock(side_effect=RuntimeError("injected commit failure")),
+            ),
+            self.assertRaisesRegex(RuntimeError, "injected commit failure"),
+        ):
+            await MessageService.create(
+                self.session,
+                self.principal,
+                self.system.id,
+                conversation.id,
+                MessageCreateRequest(
+                    body="This transaction must disappear.",
+                    artifact_ids=[artifact.id],
+                ),
+                uuid4(),
+            )
+
+        await self.session.refresh(artifact)
+        message_count = await self.session.scalar(
+            select(func.count(Message.id)).where(
+                Message.conversation_id == conversation.id
+            )
+        )
+        audit_count_after = await self.session.scalar(
+            select(func.count(AuditEvent.id)).where(
+                AuditEvent.system_id == self.system.id,
+                AuditEvent.event_type == "conversation.message_created",
+            )
+        )
+        self.assertIsNone(artifact.origin_message_id)
+        self.assertEqual(message_count, 0)
+        self.assertEqual(audit_count_after, audit_count_before)
 
     def test_message_body_limits_and_resolution_summary_are_strict(self) -> None:
         for body in ("", "   ", "x" * 10_001):
