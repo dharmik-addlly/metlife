@@ -9,10 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.database import get_db
 from core.v1.ai.contracts import AIProvider
 from core.v1.ai.dependencies import get_ai_provider
+from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
+from core.v1.services.agents.invocation import create_agent_invocation
 from core.v1.services.auth import get_current_principal
-from core.v1.services.context.context_approval_service import ContextApprovalService
-from core.v1.services.context.context_package_service import ContextPackageService
-from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1 import APIResponse
@@ -22,6 +21,7 @@ from model.api.v1.context import (
     ContextPackageDecisionRequest,
     ContextPackageGenerateRequest,
     ContextPackageResponse,
+    ContextRevisionRequest,
     GeneratedDocumentResponse,
     UnderstandingGenerateRequest,
 )
@@ -44,17 +44,21 @@ async def generate_understanding(
     session: Annotated[AsyncSession, Depends(get_db)],
     provider: Annotated[AIProvider, Depends(get_ai_provider)],
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+    graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
 ) -> APIResponse[GeneratedDocumentResponse]:
-    document = await UnderstandingService.generate(
-        session,
-        principal,
-        system_id,
-        conversation_id,
-        payload,
-        provider,
-        storage,
-        get_request_correlation_id(request),
+    invocation = await create_agent_invocation(
+        operation="understanding",
+        session=session,
+        principal=principal,
+        system_id=system_id,
+        conversation_id=conversation_id,
+        provider=provider,
+        storage=storage,
+        correlation_id=get_request_correlation_id(request),
+        artifact_ids=payload.artifact_ids,
     )
+    run = await graph.invoke(invocation.state, invocation.runtime)
+    document = run.results.require("understanding", GeneratedDocumentResponse)
     return APIResponse(
         success=True,
         message="Understanding created.",
@@ -77,17 +81,21 @@ async def generate_context_package(
     session: Annotated[AsyncSession, Depends(get_db)],
     provider: Annotated[AIProvider, Depends(get_ai_provider)],
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+    graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
 ) -> APIResponse[ContextPackageResponse]:
-    package = await ContextPackageService.generate(
-        session,
-        principal,
-        system_id,
-        conversation_id,
-        payload,
-        provider,
-        storage,
-        get_request_correlation_id(request),
+    invocation = await create_agent_invocation(
+        operation="context_package",
+        session=session,
+        principal=principal,
+        system_id=system_id,
+        conversation_id=conversation_id,
+        provider=provider,
+        storage=storage,
+        correlation_id=get_request_correlation_id(request),
+        artifact_ids=payload.artifact_ids,
     )
+    run = await graph.invoke(invocation.state, invocation.runtime)
+    package = run.results.require("context_package", ContextPackageResponse)
     return APIResponse(
         success=True,
         message="Context Package created for Data Owner review.",
@@ -107,15 +115,26 @@ async def decide_context_package(
     request: Request,
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
+    provider: Annotated[AIProvider, Depends(get_ai_provider)],
+    storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+    graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
 ) -> APIResponse[ContextDecisionResponse]:
-    decision = await ContextApprovalService.decide(
-        session,
-        principal,
-        system_id,
-        conversation_id,
-        payload,
-        get_request_correlation_id(request),
+    invocation = await create_agent_invocation(
+        operation="lifecycle",
+        session=session,
+        principal=principal,
+        system_id=system_id,
+        conversation_id=conversation_id,
+        provider=provider,
+        storage=storage,
+        correlation_id=get_request_correlation_id(request),
     )
+    run = await graph.resume_decision(
+        invocation.state,
+        payload,
+        invocation.runtime,
+    )
+    decision = run.results.require("decision", ContextDecisionResponse)
     return APIResponse(
         success=True,
         message=(
@@ -125,4 +144,41 @@ async def decide_context_package(
         ),
         data=decision,
         status_code=status.HTTP_200_OK,
+    )
+
+
+@router.post(
+    "/{system_id}/conversations/{conversation_id}/context-package/revision",
+    response_model=APIResponse[ContextPackageResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+async def revise_context_package(
+    system_id: UUID,
+    conversation_id: UUID,
+    payload: ContextRevisionRequest,
+    request: Request,
+    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+    provider: Annotated[AIProvider, Depends(get_ai_provider)],
+    storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+    graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
+) -> APIResponse[ContextPackageResponse]:
+    invocation = await create_agent_invocation(
+        operation="revision",
+        session=session,
+        principal=principal,
+        system_id=system_id,
+        conversation_id=conversation_id,
+        provider=provider,
+        storage=storage,
+        correlation_id=get_request_correlation_id(request),
+        artifact_ids=payload.artifact_ids,
+    )
+    run = await graph.invoke(invocation.state, invocation.runtime)
+    package = run.results.require("context_package", ContextPackageResponse)
+    return APIResponse(
+        success=True,
+        message="Context Package revision created for Data Owner review.",
+        data=package,
+        status_code=status.HTTP_201_CREATED,
     )

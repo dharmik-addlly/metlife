@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select, update
 
 from config.v1.database import get_db
@@ -14,6 +15,7 @@ from core.v1.ai.contracts import AIProvider, AIRequest, AIResult
 from core.v1.ai.dependencies import get_ai_provider
 from core.v1.ai.schemas import GroundedChatOutput
 from core.v1.api.context.context_chat_api import router as context_chat_router
+from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.services.context.execution_service import ExecutionService
@@ -725,14 +727,22 @@ class ContextChatServiceTests(
         app.dependency_overrides[get_current_principal] = lambda: self.principal
         app.dependency_overrides[get_ai_provider] = lambda: provider
         app.dependency_overrides[get_artifact_storage] = lambda: self.storage
+        graph = AgentGraphManager(checkpointer=InMemorySaver())
+        await graph.connect()
+        app.dependency_overrides[get_agent_graph] = lambda: graph
         transport = ASGITransport(app=app)
 
-        async with AsyncClient(transport=transport, base_url="http://test") as client:
-            response = await client.post(
-                f"/systems/{self.system_id}/conversations/"
-                f"{self.conversation_id}/responses",
-                json={},
-            )
+        try:
+            async with AsyncClient(
+                transport=transport, base_url="http://test"
+            ) as client:
+                response = await client.post(
+                    f"/systems/{self.system_id}/conversations/"
+                    f"{self.conversation_id}/responses",
+                    json={},
+                )
+        finally:
+            await graph.disconnect()
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(

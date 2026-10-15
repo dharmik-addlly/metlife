@@ -83,6 +83,8 @@ class UnderstandingService:
         provider: AIProvider,
         storage: ArtifactStorage,
         correlation_id: UUID,
+        *,
+        allow_post_batch_evidence: bool = False,
     ) -> GeneratedDocumentResponse:
         scope = await ConversationScopeService.load_visible(
             session,
@@ -100,11 +102,12 @@ class UnderstandingService:
             session,
             conversation,
         )
-        await UnderstandingService._require_current_batch(
-            session,
-            conversation,
-            clarification,
-        )
+        if not allow_post_batch_evidence:
+            await UnderstandingService._require_current_batch(
+                session,
+                conversation,
+                clarification,
+            )
         await session.commit()
 
         source_builder = SourceContextBuilder()
@@ -193,11 +196,12 @@ class UnderstandingService:
                     locked_conversation,
                 )
             )
-            await UnderstandingService._require_current_batch(
-                session,
-                locked_conversation,
-                current_clarification,
-            )
+            if not allow_post_batch_evidence:
+                await UnderstandingService._require_current_batch(
+                    session,
+                    locked_conversation,
+                    current_clarification,
+                )
             current_sources = await source_builder.load_fingerprint_state(
                 session,
                 system_id,

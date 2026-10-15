@@ -111,6 +111,10 @@ class ContextPackageGenerateRequest(SourceSelectionRequest):
     pass
 
 
+class ContextRevisionRequest(SourceSelectionRequest):
+    pass
+
+
 class ContextPackageResponse(GeneratedDocumentResponse):
     approval_id: UUID
 

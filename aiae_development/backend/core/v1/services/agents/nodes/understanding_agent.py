@@ -29,6 +29,7 @@ async def understanding_agent(
         context.provider,
         context.storage,
         context.correlation_id,
+        allow_post_batch_evidence=state["operation"] == "revision",
     )
     context.results.set("understanding", response)
     return {

@@ -411,3 +411,9 @@ class AgentGraphManager:
 
 
 agent_graph = AgentGraphManager()
+
+
+def get_agent_graph() -> AgentGraphManager:
+    """Return the application-owned graph manager for FastAPI injection."""
+
+    return agent_graph

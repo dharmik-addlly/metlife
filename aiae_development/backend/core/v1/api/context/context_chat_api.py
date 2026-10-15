@@ -9,8 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.database import get_db
 from core.v1.ai.contracts import AIProvider
 from core.v1.ai.dependencies import get_ai_provider
+from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
+from core.v1.services.agents.invocation import create_agent_invocation
 from core.v1.services.auth import get_current_principal
-from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1 import APIResponse
@@ -36,17 +37,21 @@ async def create_context_response(
     session: Annotated[AsyncSession, Depends(get_db)],
     provider: Annotated[AIProvider, Depends(get_ai_provider)],
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+    graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
 ) -> APIResponse[MessageResponse]:
-    message = await ContextChatService.respond(
-        session,
-        principal,
-        system_id,
-        conversation_id,
-        payload,
-        provider,
-        storage,
-        get_request_correlation_id(request),
+    invocation = await create_agent_invocation(
+        operation="chat",
+        session=session,
+        principal=principal,
+        system_id=system_id,
+        conversation_id=conversation_id,
+        provider=provider,
+        storage=storage,
+        correlation_id=get_request_correlation_id(request),
+        artifact_ids=payload.artifact_ids,
     )
+    run = await graph.invoke(invocation.state, invocation.runtime)
+    message = run.results.require("chat", MessageResponse)
     return APIResponse(
         success=True,
         message="Context response created.",

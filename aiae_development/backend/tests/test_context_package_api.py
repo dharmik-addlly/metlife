@@ -16,6 +16,7 @@ from core.v1.ai.schemas import (
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
 )
+from core.v1.api.context.context_document_api import router as context_document_router
 from core.v1.services.auth import AuthService
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.context_package_service import ContextPackageService
@@ -132,6 +133,17 @@ class PackageProvider:
 
     async def aclose(self) -> None:
         return None
+
+
+class ContextDocumentRouteContractTests(unittest.TestCase):
+    def test_explicit_context_package_revision_route_is_registered(self) -> None:
+        paths = {route.path for route in context_document_router.routes}
+
+        self.assertIn(
+            "/{system_id}/conversations/{conversation_id}/"
+            "context-package/revision",
+            paths,
+        )
 
 
 class ContextPackageTests(
