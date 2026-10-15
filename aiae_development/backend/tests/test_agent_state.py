@@ -54,6 +54,19 @@ class AgentStateTests(unittest.TestCase):
         self.assertEqual(chat, f"context-chat:{conversation_id}")
         self.assertNotEqual(lifecycle, chat)
 
+    def test_initial_state_preserves_omitted_source_selection(self) -> None:
+        state = create_context_state(
+            operation="lifecycle",
+            workspace_id=uuid4(),
+            system_id=uuid4(),
+            system_version_id=uuid4(),
+            conversation_id=uuid4(),
+            actor_id=uuid4(),
+            correlation_id=uuid4(),
+        )
+
+        self.assertNotIn("artifact_ids", state)
+
     def test_result_sink_is_request_local_and_not_checkpointed(self) -> None:
         sink = AgentResultSink()
         result = _Result(value="generated body")

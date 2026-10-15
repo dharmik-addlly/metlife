@@ -106,7 +106,7 @@ def create_context_state(
 ) -> ContextAgentState:
     """Create a JSON-serializable initial state for one graph invocation."""
 
-    return ContextAgentState(
+    state = ContextAgentState(
         operation=operation,
         phase="starting",
         workspace_id=str(workspace_id),
@@ -115,8 +115,10 @@ def create_context_state(
         conversation_id=str(conversation_id),
         actor_id=str(actor_id),
         correlation_id=str(correlation_id),
-        artifact_ids=[str(artifact_id) for artifact_id in artifact_ids or ()],
     )
+    if artifact_ids is not None:
+        state["artifact_ids"] = [str(artifact_id) for artifact_id in artifact_ids]
+    return state
 
 
 def lifecycle_thread_id(conversation_id: UUID) -> str:

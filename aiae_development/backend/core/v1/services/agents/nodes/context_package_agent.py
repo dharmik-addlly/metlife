@@ -1,0 +1,39 @@
+"""Context Package Agent LangGraph node."""
+
+from uuid import UUID
+
+from langgraph.runtime import Runtime
+
+from core.v1.services.agents.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.context.context_package_service import ContextPackageService
+from model.api.v1.context import ContextPackageGenerateRequest
+
+
+async def context_package_agent(
+    state: ContextAgentState,
+    runtime: Runtime[AgentRuntimeContext],
+) -> dict[str, object]:
+    """Create an immutable Context Package and pending approval."""
+
+    context = runtime.context
+    if context is None:
+        raise RuntimeError("Agent runtime context is required.")
+    selected = state.get("artifact_ids")
+    artifact_ids = None if selected is None else [UUID(value) for value in selected]
+    response = await ContextPackageService.generate(
+        context.session,
+        context.principal,
+        UUID(state["system_id"]),
+        UUID(state["conversation_id"]),
+        ContextPackageGenerateRequest(artifact_ids=artifact_ids),
+        context.provider,
+        context.storage,
+        context.correlation_id,
+    )
+    context.results.set("context_package", response)
+    return {
+        "context_package_message_id": str(response.message.id),
+        "context_package_artifact_id": str(response.artifact_id),
+        "approval_id": str(response.approval_id),
+        "phase": "waiting_for_approval",
+    }
