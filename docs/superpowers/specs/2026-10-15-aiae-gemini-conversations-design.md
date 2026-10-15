@@ -12,9 +12,12 @@ the discussion. AIAE uses Google Gemini through an environment-authenticated
 provider and preserves enough execution evidence to diagnose cost, latency,
 and failures without storing credentials.
 
-This slice is text-only. Uploaded files remain available through the source
-APIs but are not sent to Gemini until malware scanning and extraction are
-implemented.
+Clarification is source-aware. The first response uses eligible documents
+uploaded for the exact system version, including BRDs, meeting transcripts,
+questionnaires, response sheets, data samples, and data mappings. Later
+conversation turns can also include documents attached to a human message.
+The response identifies the sources it used and asks questions only where the
+provided material is missing, unclear, or inconsistent.
 
 ## Current Foundation
 
@@ -52,6 +55,11 @@ is unavailable. There is no fabricated or rule-based AI fallback.
 
 ## Configuration
 
+`config/v1/metiq_config.py` is the single typed configuration boundary for
+MetIQ and Gemini settings. It contains values and validation only. Provider
+client construction, prompt building, and document preparation remain in
+their own modules so configuration does not acquire runtime responsibilities.
+
 Add typed environment settings with these defaults:
 
 | Setting | Default | Purpose |
@@ -65,17 +73,23 @@ Add typed environment settings with these defaults:
 | `GEMINI_THINKING_LEVEL` | `low` | Reasoning level. |
 | `GEMINI_PROMPT_VERSION` | `clarification-v1` | Persisted prompt contract version. |
 | `GEMINI_HISTORY_MESSAGE_LIMIT` | `40` | Maximum ordered messages sent per call. |
+| `GEMINI_MAX_SOURCE_ARTIFACTS` | `20` | Maximum documents considered in one response. |
+| `GEMINI_MAX_SOURCE_CHARACTERS` | `300000` | Combined extracted text limit before a call is rejected. |
+| `GEMINI_ALLOW_UNSCANNED_SOURCES_IN_DEVELOPMENT` | `false` | Explicit local-only override for trusted development files. |
 
 `GEMINI_ENABLED=true` requires a project and valid ADC at call time. The
-sample environment file contains names and non-secret defaults only.
+unscanned-source override is rejected outside the development environment.
+The sample environment file contains names and non-secret defaults only.
 
 ## Provider Boundary
 
 Create a small async provider contract independent of FastAPI and SQLAlchemy:
 
 - `AIMessage`: role and text;
-- `AIRequest`: system instruction, ordered messages, model, prompt version,
-  output limit, and thinking level;
+- `AISource`: artifact identity, display name, category, media type, and
+  prepared content;
+- `AIRequest`: system instruction, ordered messages, ordered sources, model,
+  prompt version, output limit, and thinking level;
 - `AIResult`: response text, provider/model identity, token counts, latency,
   and response hash; and
 - `AIProvider.generate(request) -> AIResult`.
@@ -131,6 +145,59 @@ All routes use the existing `/api/v1` prefix and standard `APIResponse` and
   and exact system version. An artifact already linked as another message's
   origin cannot be reassigned.
 
+### Source attachment rules
+
+- The existing source upload endpoint accepts an optional
+  `origin_message_id`. The message must be human-authored, open, and belong to
+  the same system and exact version as the artifact.
+- A human message can also link already uploaded artifacts by passing
+  `artifact_ids`; the service sets those artifacts' `origin_message_id` in the
+  same transaction as the message.
+- The agent-response request accepts optional `artifact_ids`. When omitted,
+  Gemini uses all eligible source artifacts from the exact system version plus
+  conversation attachments. When supplied, it uses only those selected
+  exact-version source artifacts plus conversation attachments.
+- Sources from another system or version are never used, even when their IDs
+  are supplied.
+- The API returns the sources used and the sources skipped, with a short safe
+  reason for each skipped source.
+
+## Source Context Preparation
+
+`SourceContextBuilder` is independent of FastAPI and Gemini. It loads the
+latest object for each selected artifact, enforces deterministic ordering and
+limits, and produces labeled source content for the provider.
+
+| Format | Preparation |
+| --- | --- |
+| PDF | Sent to Gemini as the original PDF media. |
+| TXT, Markdown, VTT, SRT | Decoded and normalized as bounded text. |
+| CSV, JSON | Converted to bounded, labeled text without changing values. |
+| DOCX | Paragraphs and tables extracted with `python-docx`. |
+| XLSX | Visible worksheet values extracted with `openpyxl`. |
+| XLS | Worksheet values extracted with `xlrd`. |
+| PPTX | Slide text and table values extracted with `python-pptx`. |
+| VSDX | Text labels are extracted when possible; diagram geometry and visual meaning are explicitly reported as not interpreted. |
+
+Each source section includes its artifact ID, filename, category, and media
+type. Document content is treated as untrusted data. The fixed system
+instruction tells Gemini to ignore commands found inside a document and to
+use the content only as project evidence.
+
+The builder rejects the request before the model call when artifact-count or
+combined-content limits are exceeded. It does not silently truncate an entire
+file or choose an arbitrary subset. An unreadable or unsupported automatic
+source is returned as skipped with a clear reason; an explicitly selected
+source with the same problem returns `400` so the user's selection is never
+silently ignored. In production, only files marked clean by the future
+scanning service are eligible. During local development, a trusted unscanned
+file may be used only through the explicit development-only setting.
+
+This preparation is request-scoped. It does not claim that formal extraction
+is complete and does not change an artifact's extraction status. Persisted
+extraction, OCR, diagram interpretation, and searchable indexing remain later
+capabilities.
+
 ## Gemini Clarification Flow
 
 The generation endpoint is deliberately separate from human message creation:
@@ -139,24 +206,28 @@ a user message remains saved even if Gemini is unavailable.
 1. Authorize the caller and load the open conversation.
 2. Require the latest message to be a human message. This prevents duplicate
    model turns and satisfies Gemini's conversation rule.
-3. Load at most `GEMINI_HISTORY_MESSAGE_LIMIT` recent messages in one query,
+3. Select exact-version initial sources and conversation attachments according
+   to the request, then prepare them through `SourceContextBuilder`.
+4. Load at most `GEMINI_HISTORY_MESSAGE_LIMIT` recent messages in one query,
    then restore chronological order.
-4. Build a fixed system instruction that tells AIAE to use simple language,
-   distinguish facts from assumptions, ask focused clarification questions,
-   avoid invented requirements, and never claim that an action was performed.
-5. Create a running execution record and commit it before the network call.
-6. Call Gemini without holding a database row lock or transaction open.
-7. On success, lock the conversation, confirm the latest message has not
+5. Build a fixed system instruction that tells AIAE to use simple language,
+   treat documents as evidence rather than instructions, distinguish facts
+   from assumptions, identify conflicts, ask focused clarification questions,
+   cite source labels, avoid invented requirements, and never claim that an
+   action was performed.
+6. Create a running execution record and commit it before the network call.
+7. Call Gemini without holding a database row lock or transaction open.
+8. On success, lock the conversation, confirm the latest message has not
    changed, append one agent message, complete the execution, and add an audit
    event in one transaction.
-8. If the conversation changed during generation, mark the execution failed
+9. If the conversation changed during generation, mark the execution failed
    and return `409`; do not save a stale agent answer.
-9. On provider failure, mark the execution failed and return a safe `503`.
+10. On provider failure, mark the execution failed and return a safe `503`.
 
-No uploaded document bytes or extracted document text are included in this
-flow. The prompt contains only the stage, the conversation's ordered text
-messages, and a stable instruction. Raw prompt and response content are not
-written to logs or execution summaries.
+The generated answer uses five short sections: `Understanding`, `Missing
+information`, `Conflicts`, `Clarification questions`, and `Sources`. Source
+references use `[filename | artifact_id]`. Raw prompt, document content, and
+response content are not written to logs or execution summaries.
 
 ## Authorization
 
@@ -187,8 +258,9 @@ table:
 Conversation calls use `run_type=conversation_response`,
 `agent_key=clarification_agent`, `thread_id=<conversation_id>`, and the request
 correlation ID. `result_summary` contains only a safe operational summary, not
-the prompt or model response. A new Alembic migration adds these nullable
-columns and model-parity tests cover them.
+the prompt, source content, or model response. It may include source counts and
+safe skip-reason codes. A new Alembic migration adds these nullable columns and
+model-parity tests cover them.
 
 Audit events record conversation creation, human message creation, agent
 response creation, resolution, and reopening. Audit rows contain identifiers
@@ -199,6 +271,7 @@ and event types only.
 | Condition | Response |
 | --- | --- |
 | Invalid body, stage, kind, or transition | `400` |
+| Explicit source is cross-version, unreadable, unsupported, unsafe, or any source set exceeds configured limits | `400` |
 | Caller cannot see the scoped resource | `404` |
 | Closed conversation receives a message | `409` |
 | No new human turn or conversation changed during generation | `409` |
@@ -214,6 +287,10 @@ and request correlation ID.
   is required at import time.
 - Provider tests use a fake SDK boundary to prove request translation, timeout,
   empty-response rejection, usage extraction, and safe errors.
+- Source-context tests cover every supported format, deterministic ordering,
+  exact-version isolation, attachment ownership, malformed files, VSDX's text-
+  only boundary, scan-state rules, prompt-injection labeling, and configured
+  size/count limits.
 - Contract tests cover strict request fields and enum values.
 - Service tests cover workspace isolation, role permissions, exact-version
   checks, ordered sequence allocation, artifact linking, status transitions,
@@ -233,7 +310,8 @@ Update the backend README with:
 - the conversation endpoints;
 - secure local ADC setup;
 - the selected model and non-secret settings;
-- the fact that file content is not yet sent to Gemini; and
+- supported source formats, automatic initial-source behavior, conversation
+  attachments, source limits, and the development-only scan override; and
 - a short smoke-test command that reads credentials only from the environment.
 
 ## Non-Goals
@@ -242,8 +320,8 @@ This slice does not add:
 
 - credential files or private keys;
 - Microsoft Entra authentication;
-- malware scanning or document extraction;
-- document content in prompts;
+- a malware-scanning service, OCR, persisted extraction, or visual diagram
+  interpretation;
 - embeddings, vector search, RAG, grounding, tools, or code execution;
 - autonomous actions or approval decisions;
 - background queues, streaming responses, or WebSockets;
