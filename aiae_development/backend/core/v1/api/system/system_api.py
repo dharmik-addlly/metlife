@@ -30,6 +30,7 @@ async def list_systems(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> APIResponse[Page[SystemSummaryResponse]]:
+    """Return the systems the signed-in user can access."""
     systems = await SystemService.list_visible(
         session,
         principal,
@@ -55,6 +56,7 @@ async def create_system(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[SystemDetailResponse]:
+    """Create a system and its first working version."""
     system = await SystemService.create(
         session,
         principal,
@@ -78,6 +80,7 @@ async def get_system(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[SystemDetailResponse]:
+    """Return one system and its current version details."""
     system = await SystemService.get_visible(session, principal, system_id)
     return APIResponse(
         success=True,
@@ -98,6 +101,7 @@ async def update_system(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[SystemDetailResponse]:
+    """Update the editable details of a system."""
     system = await SystemService.update(
         session,
         principal,

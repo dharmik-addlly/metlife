@@ -74,6 +74,7 @@ async def stream_agent_workflow(
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
     graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
 ) -> StreamingResponse:
+    """Run or continue the AIAE workflow and send progress updates."""
     prepared = await AgentWorkflowService.prepare_stream(
         session=session,
         principal=principal,

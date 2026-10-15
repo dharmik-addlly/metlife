@@ -28,6 +28,7 @@ async def get_workspace(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[WorkspaceResponse]:
+    """Return the fixed regional workspace."""
     workspace = await WorkspaceService.get_current(session, principal)
     return APIResponse(
         success=True,
@@ -47,6 +48,7 @@ async def list_workspace_members(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> APIResponse[Page[WorkspaceMemberResponse]]:
+    """Return the people who can access the workspace."""
     members = await AccessService.list_workspace_members(
         session,
         principal,
@@ -72,6 +74,7 @@ async def add_workspace_member(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[WorkspaceMemberResponse]:
+    """Give a person access to the workspace."""
     member = await AccessService.add_workspace_member(
         session,
         principal,
@@ -97,6 +100,7 @@ async def update_workspace_member(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[WorkspaceMemberResponse]:
+    """Change a workspace member's role or access."""
     member = await AccessService.update_workspace_member(
         session,
         principal,
@@ -122,6 +126,7 @@ async def revoke_workspace_member(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[WorkspaceMemberResponse]:
+    """Remove a person's workspace access."""
     member = await AccessService.revoke_workspace_member(
         session,
         principal,

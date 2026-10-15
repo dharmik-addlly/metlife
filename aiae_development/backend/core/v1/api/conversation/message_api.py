@@ -31,6 +31,7 @@ async def create_message(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[MessageResponse]:
+    """Save a human message in the conversation."""
     message = await MessageService.create(
         session,
         principal,
@@ -59,6 +60,7 @@ async def list_messages(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> APIResponse[Page[MessageResponse]]:
+    """Return the conversation's messages in order."""
     messages = await MessageService.list_visible(
         session,
         principal,

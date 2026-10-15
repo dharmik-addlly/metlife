@@ -29,6 +29,7 @@ async def list_system_members(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[list[SystemMemberResponse]]:
+    """Return the people assigned to a system."""
     members = await AccessService.list_system_members(
         session,
         principal,
@@ -54,6 +55,7 @@ async def add_system_member(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[SystemMemberResponse]:
+    """Assign a workspace member to a system."""
     member = await AccessService.add_system_member(
         session,
         principal,

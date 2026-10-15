@@ -41,22 +41,22 @@ connect_router.include_router(
 connect_router.include_router(
     conversations,
     prefix="/systems",
-    tags=["Context"],
+    tags=["Conversations"],
 )
 connect_router.include_router(
     conversation_messages,
     prefix="/systems",
-    tags=["Context"],
+    tags=["Messages"],
 )
 connect_router.include_router(
     agent_stream,
     prefix="/systems",
-    tags=["Context"],
+    tags=["AIAE Agents"],
 )
 connect_router.include_router(
     agent_chat,
     prefix="/systems",
-    tags=["Context"],
+    tags=["AIAE Agents"],
 )
 connect_router.include_router(
     source_categories,

@@ -368,11 +368,6 @@ class FoundationApplicationIntegrationTests(
             ),
             (
                 "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/status",
-                "PATCH",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
                 "{conversation_id}/messages",
                 "POST",
             ),
@@ -401,6 +396,51 @@ class FoundationApplicationIntegrationTests(
             any(word in path.lower() for path, _, _ in operations for word in forbidden)
         )
         self.assertNotIn(("/api/v1/workspace", "POST"), expected)
+
+    async def test_openapi_groups_conversation_routes_by_purpose(self) -> None:
+        schema = fastapi_application.application.openapi()
+        paths = schema["paths"]
+
+        self.assertEqual(
+            paths[
+                "/api/v1/systems/{system_id}/versions/"
+                "{version_id}/conversations"
+            ]["post"]["tags"],
+            ["Conversations"],
+        )
+        self.assertEqual(
+            paths[
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/messages"
+            ]["post"]["tags"],
+            ["Messages"],
+        )
+        self.assertEqual(
+            paths[
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/agent-chat"
+            ]["post"]["tags"],
+            ["AIAE Agents"],
+        )
+        self.assertEqual(
+            paths[
+                "/api/v1/systems/{system_id}/conversations/"
+                "{conversation_id}/agent-stream"
+            ]["post"]["tags"],
+            ["AIAE Agents"],
+        )
+
+    async def test_every_public_api_has_a_clear_description(self) -> None:
+        schema = fastapi_application.application.openapi()
+        missing = [
+            f"{method.upper()} {path}"
+            for path, methods in schema["paths"].items()
+            if path.startswith("/api/v1")
+            for method, details in methods.items()
+            if not details.get("description", "").strip()
+        ]
+
+        self.assertEqual(missing, [])
 
     async def test_domain_errors_use_one_response_contract(self) -> None:
         from core.v1.services.auth import get_current_principal

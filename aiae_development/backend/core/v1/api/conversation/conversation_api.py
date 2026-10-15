@@ -1,4 +1,4 @@
-"""Conversation creation, lookup, listing, and status routes."""
+"""Conversation creation, lookup, and listing routes."""
 
 from typing import Annotated
 from uuid import UUID
@@ -14,7 +14,6 @@ from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import (
     ConversationCreateRequest,
     ConversationResponse,
-    ConversationStatusUpdateRequest,
 )
 from utils.v1.constant import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from utils.v1.request_context import get_request_correlation_id
@@ -35,6 +34,7 @@ async def create_conversation(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[ConversationResponse]:
+    """Create a conversation for one system version and work stage."""
     conversation = await ConversationService.create(
         session,
         principal,
@@ -63,6 +63,7 @@ async def list_conversations(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> APIResponse[Page[ConversationResponse]]:
+    """Return conversations for one system version."""
     conversations = await ConversationService.list_visible(
         session,
         principal,
@@ -89,6 +90,7 @@ async def get_conversation(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[ConversationResponse]:
+    """Return one conversation the signed-in user can access."""
     conversation = await ConversationService.get_visible(
         session,
         principal,
@@ -98,34 +100,6 @@ async def get_conversation(
     return APIResponse(
         success=True,
         message="Conversation loaded.",
-        data=conversation,
-        status_code=status.HTTP_200_OK,
-    )
-
-
-@router.patch(
-    "/{system_id}/conversations/{conversation_id}/status",
-    response_model=APIResponse[ConversationResponse],
-)
-async def change_conversation_status(
-    system_id: UUID,
-    conversation_id: UUID,
-    payload: ConversationStatusUpdateRequest,
-    request: Request,
-    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
-    session: Annotated[AsyncSession, Depends(get_db)],
-) -> APIResponse[ConversationResponse]:
-    conversation = await ConversationService.change_status(
-        session,
-        principal,
-        system_id,
-        conversation_id,
-        payload,
-        get_request_correlation_id(request),
-    )
-    return APIResponse(
-        success=True,
-        message="Conversation status updated.",
         data=conversation,
         status_code=status.HTTP_200_OK,
     )

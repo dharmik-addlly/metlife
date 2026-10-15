@@ -845,7 +845,7 @@ class ConversationRouteTests(
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
 
-    async def test_six_routes_use_standard_envelopes(self) -> None:
+    async def test_five_routes_use_standard_envelopes(self) -> None:
         async with AsyncClient(
             transport=ASGITransport(app=self.app),
             base_url="http://test",
@@ -872,22 +872,13 @@ class ConversationRouteTests(
                 f"/api/v1/systems/{self.system.id}/conversations/"
                 f"{conversation_id}/messages"
             )
-            resolved = await client.patch(
-                f"/api/v1/systems/{self.system.id}/conversations/"
-                f"{conversation_id}/status",
-                json={
-                    "status": "resolved",
-                    "resolution_summary": "Review complete.",
-                },
-            )
-
         self.assertEqual(created.status_code, 201)
         self.assertEqual(message.status_code, 201)
-        for response in (listed, loaded, messages, resolved):
+        for response in (listed, loaded, messages):
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.json()["success"])
 
-    async def test_conversation_routers_expose_exactly_six_routes(self) -> None:
+    async def test_conversation_routers_expose_exactly_five_routes(self) -> None:
         paths = {
             (path, method.upper())
             for path, operations in self.app.openapi()["paths"].items()
@@ -907,11 +898,6 @@ class ConversationRouteTests(
                 (
                     "/api/v1/systems/{system_id}/conversations/{conversation_id}",
                     "GET",
-                ),
-                (
-                    "/api/v1/systems/{system_id}/conversations/"
-                    "{conversation_id}/status",
-                    "PATCH",
                 ),
                 (
                     "/api/v1/systems/{system_id}/conversations/"

@@ -19,6 +19,7 @@ async def list_source_categories(
     _principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[list[SourceCategoryResponse]]:
+    """Return the supported categories for uploaded source files."""
     categories = await SourceCategoryService.list_active(session)
     return APIResponse(
         success=True,

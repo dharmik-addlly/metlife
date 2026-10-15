@@ -29,6 +29,7 @@ async def list_system_versions(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[list[SystemVersionResponse]]:
+    """Return all versions of a system."""
     versions = await VersionService.list_versions(
         session,
         principal,
@@ -54,6 +55,7 @@ async def create_system_version(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[SystemVersionResponse]:
+    """Create a working version from an existing system version."""
     version = await VersionService.create_version(
         session,
         principal,
@@ -80,6 +82,7 @@ async def activate_system_version(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[SystemVersionResponse]:
+    """Make the selected version the system's active working version."""
     version = await VersionService.activate_working_version(
         session,
         principal,

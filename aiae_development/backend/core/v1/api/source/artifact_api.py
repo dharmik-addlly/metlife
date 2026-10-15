@@ -42,6 +42,7 @@ async def list_artifacts(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> APIResponse[Page[ArtifactResponse]]:
+    """Return the source files available to a system."""
     artifacts = await ArtifactService.list_visible(
         session,
         principal,
@@ -68,6 +69,7 @@ async def download_artifact(
     session: Annotated[AsyncSession, Depends(get_db)],
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
 ) -> StreamingResponse:
+    """Download the stored content of one source file."""
     download = await ArtifactService.get_content(
         session,
         principal,
@@ -95,6 +97,7 @@ async def get_artifact(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[ArtifactResponse]:
+    """Return the saved details of one source file."""
     artifact = await ArtifactService.get_visible(
         session,
         principal,
@@ -128,6 +131,7 @@ async def upload_artifact(
         ArtifactClassification.INTERNAL
     ),
 ) -> APIResponse[ArtifactResponse]:
+    """Upload a source file and link it to a system version."""
     artifact = await ArtifactService.upload(
         session,
         principal,

@@ -23,6 +23,7 @@ async def get_current_user(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[CurrentUserResponse]:
+    """Return the signed-in user and their accessible system count."""
     system_count = await AuthService(foundation_config).count_accessible_systems(
         session, principal
     )

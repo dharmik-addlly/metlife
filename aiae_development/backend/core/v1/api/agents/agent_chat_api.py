@@ -39,6 +39,7 @@ async def create_agent_chat_response(
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
     graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
 ) -> APIResponse[MessageResponse]:
+    """Create an AIAE reply without approving work or moving to the next stage."""
     message = await AgentWorkflowService.chat(
         session=session,
         principal=principal,
