@@ -46,5 +46,16 @@ class UnderstandingOutput(StructuredOutput):
     sections: list[UnderstandingSectionOutput] = Field(min_length=1)
 
 
+class ContextPackageStatementOutput(StructuredOutput):
+    text: str = Field(min_length=1)
+    classification: Literal["supported", "assumption", "open_item"]
+    source_references: list[str] = Field(default_factory=list)
+
+
+class ContextPackageSectionOutput(StructuredOutput):
+    heading: str = Field(min_length=1)
+    statements: list[ContextPackageStatementOutput] = Field(min_length=1)
+
+
 class ContextPackageOutput(StructuredOutput):
-    markdown: str = Field(min_length=1)
+    sections: list[ContextPackageSectionOutput] = Field(min_length=1)

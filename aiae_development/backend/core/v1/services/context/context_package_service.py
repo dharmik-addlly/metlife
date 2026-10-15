@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import re
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -12,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import gemini_config
 from core.v1.ai.contracts import AIMessage, AIProvider, AIRequest, AIResult
 from core.v1.ai.prompts import build_context_package_instruction
-from core.v1.ai.schemas import ContextPackageOutput
+from core.v1.ai.schemas import ContextPackageOutput, ContextPackageStatementOutput
 from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
 from core.v1.services.context.generated_artifact_service import (
     GeneratedArtifactMetadata,
@@ -57,7 +56,7 @@ from utils.v1.enum import (
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 _RUN_TYPE = "context_package"
-_AGENT_KEY = "context_package_agent"
+_AGENT_KEY = "discovery_agent"
 _STEP_KEY = "context.package"
 _REQUIRED_SECTIONS = (
     "Goal",
@@ -157,7 +156,7 @@ class ContextPackageService:
         try:
             result = await provider.generate(
                 ContextPackageService._provider_request(
-                    package_sources, understanding.message, grounding.answers
+                    package_sources, understanding, grounding.answers
                 )
             )
             markdown = ContextPackageService._render_markdown(
@@ -425,13 +424,15 @@ class ContextPackageService:
     @staticmethod
     def _provider_request(
         sources: SourceContext,
-        understanding: Message,
+        understanding: _UnderstandingState,
         answers: tuple[Message, ...],
     ) -> AIRequest:
         formal_answers = tuple(
             AIMessage(
                 role="user",
-                text=f"FORMAL ANSWER [{answer.id}]\n{answer.body}",
+                text=(
+                    f"FORMAL ANSWER [Conversation answer | {answer.id}]\n{answer.body}"
+                ),
             )
             for answer in answers
         )
@@ -441,7 +442,11 @@ class ContextPackageService:
                 *formal_answers,
                 AIMessage(
                     role="user",
-                    text=f"REVIEWED UNDERSTANDING\n{understanding.body}",
+                    text=(
+                        f"REVIEWED UNDERSTANDING "
+                        f"[Understanding | {understanding.artifact.id}]\n"
+                        f"{understanding.message.body}"
+                    ),
                 ),
             ),
             sources=sources.sources,
@@ -461,22 +466,51 @@ class ContextPackageService:
     ) -> str:
         if not isinstance(result.output, ContextPackageOutput):
             raise ProviderUnavailableError("provider_invalid_response")
-        markdown = result.output.markdown.strip()
-        for heading in _REQUIRED_SECTIONS:
-            if re.search(rf"(?im)^##\s+{re.escape(heading)}\s*$", markdown) is None:
+        sections: dict[str, tuple[str, list[ContextPackageStatementOutput]]] = {}
+        canonical_headings = {
+            heading.casefold(): heading for heading in _REQUIRED_SECTIONS
+        }
+        for section in result.output.sections:
+            normalized = section.heading.strip().casefold()
+            heading = canonical_headings.get(normalized)
+            if heading is None or normalized in sections:
                 raise ProviderUnavailableError("provider_invalid_response")
-        markdown = re.sub(
-            r"(?ims)^##\s+Source register\s*$.*?(?=^##\s+|\Z)",
-            "",
-            markdown,
-        ).rstrip()
+            sections[normalized] = (heading, section.statements)
+        if set(sections) != set(canonical_headings):
+            raise ProviderUnavailableError("provider_invalid_response")
+
+        lines = ["# Context Package"]
+        for required_heading in _REQUIRED_SECTIONS:
+            _, statements = sections[required_heading.casefold()]
+            expected_classification = (
+                "assumption"
+                if required_heading == "Assumptions"
+                else "open_item"
+                if required_heading == "Open items"
+                else "supported"
+            )
+            if any(
+                statement.classification != expected_classification
+                for statement in statements
+            ):
+                raise ProviderUnavailableError("provider_invalid_response")
+            rendered_statements = [
+                ContextPackageService._render_statement(
+                    statement,
+                    sources,
+                    understanding,
+                    answers,
+                )
+                for statement in statements
+            ]
+            lines.extend(("", f"## {required_heading}", "", *rendered_statements))
         register = [
+            "",
             "## Source register",
             "",
             (
                 f"- Reviewed Understanding: "
-                f"[{understanding.artifact.original_filename} | "
-                f"{understanding.artifact.id}]"
+                f"[Understanding | {understanding.artifact.id}]"
             ),
         ]
         register.extend(
@@ -487,10 +521,82 @@ class ContextPackageService:
             f"- Formal answer: [Conversation answer | {answer.id}]"
             for answer in answers
         )
-        rendered = f"{markdown.rstrip()}\n\n" + "\n".join(register)
+        rendered = "\n".join((*lines, *register)).strip()
         if len(rendered) > MAX_MESSAGE_BODY_LENGTH:
             raise ProviderUnavailableError("provider_invalid_response")
         return rendered
+
+    @staticmethod
+    def _render_statement(
+        statement: ContextPackageStatementOutput,
+        sources: SourceContext,
+        understanding: _UnderstandingState,
+        answers: tuple[Message, ...],
+    ) -> str:
+        citations = ContextPackageService._canonical_references(
+            statement.source_references,
+            sources,
+            understanding,
+            answers,
+        )
+        if statement.classification == "supported" and not citations:
+            raise ProviderUnavailableError("provider_invalid_response")
+        label = statement.classification.replace("_", " ").capitalize()
+        suffix = f" {' '.join(citations)}" if citations else ""
+        return f"- **{label}:** {statement.text.strip()}{suffix}"
+
+    @staticmethod
+    def _canonical_references(
+        references: list[str],
+        sources: SourceContext,
+        understanding: _UnderstandingState,
+        answers: tuple[Message, ...],
+    ) -> list[str]:
+        candidates: dict[str, str] = {}
+        filenames: dict[str, list[str]] = {}
+        for source in sources.sources:
+            canonical = f"{source.display_name} | {source.artifact_id}"
+            for accepted in (str(source.artifact_id), canonical):
+                candidates[accepted.casefold()] = canonical
+            filenames.setdefault(source.display_name.casefold(), []).append(canonical)
+        understanding_reference = f"Understanding | {understanding.artifact.id}"
+        for accepted in (
+            str(understanding.artifact.id),
+            understanding_reference,
+        ):
+            candidates[accepted.casefold()] = understanding_reference
+        for answer in answers:
+            canonical = f"Conversation answer | {answer.id}"
+            for accepted in (str(answer.id), canonical):
+                candidates[accepted.casefold()] = canonical
+
+        canonicalized: list[str] = []
+        seen: set[str] = set()
+        for reference in references:
+            normalized = ContextPackageService._normalize_reference(reference)
+            match = candidates.get(normalized.casefold())
+            if match is None:
+                filename_matches = filenames.get(normalized.casefold(), [])
+                if len(filename_matches) == 1:
+                    match = filename_matches[0]
+            if match is None or match in seen:
+                raise ProviderUnavailableError("provider_invalid_response")
+            canonicalized.append(f"[{match}]")
+            seen.add(match)
+        return canonicalized
+
+    @staticmethod
+    def _normalize_reference(reference: str) -> str:
+        normalized = reference.strip()
+        starts_bracket = normalized.startswith("[")
+        ends_bracket = normalized.endswith("]")
+        if starts_bracket != ends_bracket:
+            raise ProviderUnavailableError("provider_invalid_response")
+        if starts_bracket:
+            normalized = normalized[1:-1].strip()
+        if not normalized or "[" in normalized or "]" in normalized:
+            raise ProviderUnavailableError("provider_invalid_response")
+        return normalized
 
     @staticmethod
     def _require_context(system: System, conversation: Conversation) -> None:

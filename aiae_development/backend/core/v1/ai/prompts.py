@@ -43,8 +43,12 @@ clarification answers as [Conversation answer | message_id].
 def build_context_package_instruction() -> str:
     return f"""{_EVIDENCE_BOUNDARY}
 
-Return concise Markdown for the governed Context Package. Include the agreed
-goal, scope, journeys, sources and fields, channels, rules, handoff, measures,
-assumptions, open items, and source register. Do not approve the package or
-advance the lifecycle.
+Return structured sections that will be rendered as the governed Context
+Package Markdown. Include goal, scope, journeys, sources and fields, channels,
+rules, handoff, measures, assumptions, and open items. Classify statements in
+the first eight sections as supported and cite every one. Use assumption only
+in Assumptions and open_item only in Open items. Valid references are
+[filename | artifact_id],
+[Conversation answer | message_id], and [Understanding | artifact_id]. Do not
+create a source register, approve the package, or advance the lifecycle.
 """.strip()

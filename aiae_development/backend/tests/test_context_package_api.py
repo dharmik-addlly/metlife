@@ -11,7 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
 from core.v1.ai.contracts import AIRequest, AIResult
-from core.v1.ai.schemas import ContextPackageOutput
+from core.v1.ai.schemas import (
+    ContextPackageOutput,
+    ContextPackageSectionOutput,
+    ContextPackageStatementOutput,
+)
 from core.v1.services.auth import AuthService
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.context_package_service import ContextPackageService
@@ -41,6 +45,7 @@ from model.database.v1 import (
     Conversation,
     Execution,
     Message,
+    SourceCategory,
     System,
     SystemVersion,
     User,
@@ -62,7 +67,11 @@ from utils.v1.enum import (
     QuestionAnswerMode,
     RoleKey,
 )
-from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.errors import (
+    AuthorizationError,
+    ConflictError,
+    ProviderUnavailableError,
+)
 
 
 class MemoryStorage:
@@ -102,48 +111,17 @@ class MemoryStorage:
 
 
 class PackageProvider:
-    def __init__(self, session) -> None:
+    def __init__(self, session, output: ContextPackageOutput) -> None:
         self.session = session
+        self.output = output
         self.requests: list[AIRequest] = []
 
     async def generate(self, request: AIRequest) -> AIResult:
         if self.session.in_transaction():
             raise AssertionError("provider call occurred inside a transaction")
         self.requests.append(request)
-        markdown = """# Context Package
-
-## Goal
-Nurture eligible leads.
-
-## Scope
-India dormant-lead revival.
-
-## Journeys
-Dormant revival.
-
-## Sources and fields
-Approved lead file and propensity score.
-
-## Channels
-Email.
-
-## Rules
-Use approved consent rules.
-
-## Handoff
-Send qualified leads to the assigned team.
-
-## Measures
-Response and conversion.
-
-## Assumptions
-Channel connection remains pending.
-
-## Open items
-Confirm campaign tool.
-"""
         return AIResult(
-            output=ContextPackageOutput(markdown=markdown),
+            output=self.output,
             provider="fake-provider",
             model="gemini-test",
             input_token_count=23,
@@ -201,7 +179,7 @@ class ContextPackageTests(
         await self.close_foundation_database()
 
     async def test_package_creates_pending_data_owner_approval(self) -> None:
-        provider = PackageProvider(self.session)
+        provider = PackageProvider(self.session, self._package_output())
         response = await self._generate_package(provider)
 
         approval = await self.session.get(Approval, response.approval_id)
@@ -222,7 +200,80 @@ class ContextPackageTests(
         )
         self.assertIn("FORMAL ANSWER", provider_text)
         self.assertIn("REVIEWED UNDERSTANDING", provider_text)
+        self.assertIn(
+            f"Understanding | {self.understanding_artifact.id}", provider_text
+        )
         self.assertNotIn("Create an India dormant-lead journey", provider_text)
+        execution = await self.session.scalar(
+            select(Execution).where(
+                Execution.output_artifact_id == response.artifact_id
+            )
+        )
+        assert execution is not None
+        self.assertEqual(execution.agent_key, "discovery_agent")
+
+    async def test_package_canonicalizes_all_supported_evidence_types(self) -> None:
+        source, _ = await self._add_source(
+            b"Approved campaign rules.", filename="rules.txt"
+        )
+        await self._refresh_understanding_fingerprint()
+        output = self._package_output(
+            goal_references=[
+                str(source.id),
+                str(self.answer.id),
+                str(self.understanding_artifact.id),
+            ]
+        )
+
+        response = await self._generate_package(PackageProvider(self.session, output))
+
+        self.assertIn(f"[rules.txt | {source.id}]", response.message.body)
+        self.assertIn(
+            f"[Conversation answer | {self.answer.id}]", response.message.body
+        )
+        self.assertIn(
+            f"[Understanding | {self.understanding_artifact.id}]",
+            response.message.body,
+        )
+
+    async def test_package_rejects_supported_statement_without_evidence(self) -> None:
+        output = self._package_output(goal_references=[])
+
+        await self._assert_invalid_provider_output(output)
+
+    async def test_package_rejects_unknown_evidence_id(self) -> None:
+        output = self._package_output(goal_references=[str(uuid4())])
+
+        await self._assert_invalid_provider_output(output)
+
+    async def test_package_rejects_malformed_evidence_reference(self) -> None:
+        output = self._package_output(goal_references=["not-a-reference"])
+
+        await self._assert_invalid_provider_output(output)
+
+    async def test_package_rejects_ambiguous_duplicate_bare_filename(self) -> None:
+        await self._add_source(b"Email is approved.", filename="rules.txt")
+        await self._add_source(b"SMS is approved.", filename="rules.txt")
+        await self._refresh_understanding_fingerprint()
+        output = self._package_output(goal_references=["rules.txt"])
+
+        await self._assert_invalid_provider_output(output)
+
+    async def test_duplicate_filenames_accept_canonical_references(self) -> None:
+        first, _ = await self._add_source(b"Email is approved.", filename="rules.txt")
+        second, _ = await self._add_source(b"SMS is approved.", filename="rules.txt")
+        await self._refresh_understanding_fingerprint()
+        output = self._package_output(
+            goal_references=[
+                f"rules.txt | {first.id}",
+                str(second.id),
+            ]
+        )
+
+        response = await self._generate_package(PackageProvider(self.session, output))
+
+        self.assertIn(f"[rules.txt | {first.id}]", response.message.body)
+        self.assertIn(f"[rules.txt | {second.id}]", response.message.body)
 
     async def test_workspace_admin_cannot_approve_without_data_owner_role(self) -> None:
         package = await self._generate_package()
@@ -279,11 +330,13 @@ class ContextPackageTests(
     async def test_approve_advances_stage_atomically(self) -> None:
         package = await self._generate_package()
         await self._grant_data_owner()
+        correlation_id = uuid4()
 
         response = await self._decide(
             package.artifact_id,
             ContextDecision.APPROVE,
             comment="Context is complete.",
+            correlation_id=correlation_id,
         )
 
         await self.session.refresh(self.system)
@@ -295,6 +348,20 @@ class ContextPackageTests(
         self.assertEqual(self.conversation.status, ConversationStatus.RESOLVED)
         self.assertEqual(approval.approver_id, self.principal.user_id)
         self.assertIsNotNone(approval.decided_at)
+        events = list(
+            (
+                await self.session.scalars(
+                    select(AuditEvent).where(
+                        AuditEvent.correlation_id == correlation_id
+                    )
+                )
+            ).all()
+        )
+        self.assertEqual(
+            {event.event_type for event in events},
+            {"context.decision_recorded", "conversation.resolved"},
+        )
+        self.assertEqual({event.correlation_id for event in events}, {correlation_id})
 
     async def test_request_changes_reopens_context(self) -> None:
         package = await self._generate_package()
@@ -303,11 +370,13 @@ class ContextPackageTests(
         self.conversation.resolution_summary = "Earlier review"
         self.conversation.resolved_at = datetime.now(UTC)
         await self.session.commit()
+        correlation_id = uuid4()
 
         response = await self._decide(
             package.artifact_id,
             ContextDecision.REQUEST_CHANGES,
             comment="Confirm the campaign tool.",
+            correlation_id=correlation_id,
         )
 
         await self.session.refresh(self.conversation)
@@ -322,6 +391,40 @@ class ContextPackageTests(
         )
         self.assertIsNotNone(comment)
         self.assertIsNotNone(await self.session.get(Artifact, package.artifact_id))
+        events = list(
+            (
+                await self.session.scalars(
+                    select(AuditEvent).where(
+                        AuditEvent.correlation_id == correlation_id
+                    )
+                )
+            ).all()
+        )
+        self.assertEqual(
+            {event.event_type for event in events},
+            {"context.decision_recorded", "conversation.reopened"},
+        )
+        self.assertEqual({event.correlation_id for event in events}, {correlation_id})
+
+    async def test_package_generation_queries_are_bounded_for_large_evidence(
+        self,
+    ) -> None:
+        await self._add_large_evidence_history()
+        self.reset_statement_count()
+
+        await self._generate_package()
+
+        self.assertLessEqual(self.executed_statements, 28)
+
+    async def test_package_decision_queries_are_bounded_for_large_history(self) -> None:
+        await self._add_large_evidence_history()
+        package = await self._generate_package()
+        await self._grant_data_owner()
+        self.reset_statement_count()
+
+        await self._decide(package.artifact_id, ContextDecision.APPROVE)
+
+        self.assertLessEqual(self.executed_statements, 20)
 
     async def test_old_or_stale_package_cannot_be_decided(self) -> None:
         package = await self._generate_package()
@@ -392,7 +495,7 @@ class ContextPackageTests(
             self.system.id,
             self.conversation.id,
             ContextPackageGenerateRequest(),
-            provider or PackageProvider(self.session),
+            provider or PackageProvider(self.session, self._package_output()),
             self.storage,
             uuid4(),
         )
@@ -402,6 +505,7 @@ class ContextPackageTests(
         artifact_id: UUID,
         decision: ContextDecision,
         comment: str | None = None,
+        correlation_id: UUID | None = None,
     ):
         return await ContextApprovalService.decide(
             self.session,
@@ -413,8 +517,191 @@ class ContextPackageTests(
                 decision=decision,
                 comment=comment,
             ),
-            uuid4(),
+            correlation_id or uuid4(),
         )
+
+    def _package_output(
+        self,
+        *,
+        goal_references: list[str] | None = None,
+    ) -> ContextPackageOutput:
+        supported_reference = f"Understanding | {self.understanding_artifact.id}"
+        sections = []
+        for heading in (
+            "Goal",
+            "Scope",
+            "Journeys",
+            "Sources and fields",
+            "Channels",
+            "Rules",
+            "Handoff",
+            "Measures",
+        ):
+            sections.append(
+                ContextPackageSectionOutput(
+                    heading=heading,
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text=f"Confirmed {heading.lower()}.",
+                            classification="supported",
+                            source_references=(
+                                goal_references
+                                if heading == "Goal" and goal_references is not None
+                                else [supported_reference]
+                            ),
+                        )
+                    ],
+                )
+            )
+        sections.extend(
+            (
+                ContextPackageSectionOutput(
+                    heading="Assumptions",
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text="Channel connection remains pending.",
+                            classification="assumption",
+                            source_references=[],
+                        )
+                    ],
+                ),
+                ContextPackageSectionOutput(
+                    heading="Open items",
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text="Confirm the campaign tool.",
+                            classification="open_item",
+                            source_references=[],
+                        )
+                    ],
+                ),
+            )
+        )
+        return ContextPackageOutput(sections=sections)
+
+    async def _assert_invalid_provider_output(
+        self, output: ContextPackageOutput
+    ) -> None:
+        stored_keys = set(self.storage.values)
+        with self.assertRaises(ProviderUnavailableError):
+            await self._generate_package(PackageProvider(self.session, output))
+        execution = await self.session.scalar(
+            select(Execution)
+            .where(
+                Execution.system_id == self.system_id,
+                Execution.run_type == "context_package",
+            )
+            .order_by(Execution.started_at.desc())
+        )
+        assert execution is not None
+        self.assertEqual(execution.status, "failed")
+        self.assertEqual(execution.error_code, "provider_invalid_response")
+        self.assertEqual(set(self.storage.values), stored_keys)
+
+    async def _add_source(
+        self, content: bytes, *, filename: str
+    ) -> tuple[Artifact, ArtifactObject]:
+        category = await self.session.scalar(
+            select(SourceCategory).where(
+                SourceCategory.category_key == "general_document"
+            )
+        )
+        assert category is not None
+        artifact = Artifact(
+            id=uuid4(),
+            system_id=self.system_id,
+            introduced_in_version_id=self.version_id,
+            source_category_id=category.id,
+            created_by_id=self.principal.user_id,
+            kind="source_document",
+            ingestion_method="upload",
+            original_filename=filename,
+            media_type="text/plain",
+            file_extension=".txt",
+            scan_status=ArtifactScanStatus.CLEAN,
+            extraction_status=ArtifactExtractionStatus.PENDING,
+            artifact_revision=1,
+            classification=ArtifactClassification.INTERNAL,
+        )
+        object_id = uuid4()
+        object_key = f"memory/{object_id}/{filename}"
+        self.storage.values[object_key] = content
+        artifact_object = ArtifactObject(
+            id=object_id,
+            artifact_id=artifact.id,
+            container_name="memory",
+            object_key=object_key,
+            blob_version_id=str(object_id),
+            checksum_sha256=hashlib.sha256(content).hexdigest(),
+            content_type="text/plain",
+            size_bytes=len(content),
+            storage_status=ArtifactStorageStatus.AVAILABLE,
+        )
+        self.session.add_all([artifact, artifact_object])
+        await self.session.commit()
+        return artifact, artifact_object
+
+    async def _refresh_understanding_fingerprint(self) -> None:
+        sources = await SourceContextBuilder().build(
+            self.session,
+            self.principal,
+            self.system.id,
+            self.version_id,
+            self.storage,
+        )
+        grounding = await UnderstandingService._load_grounding(
+            self.session, self.conversation.id
+        )
+        self.understanding_execution.input_hash = InputFingerprint.build(
+            sources, grounding.records
+        )
+        await self.session.commit()
+
+    async def _add_large_evidence_history(self) -> None:
+        for index in range(12):
+            await self._add_source(
+                f"Source evidence {index}".encode(),
+                filename=f"source-{index}.txt",
+            )
+        next_sequence = 5
+        for index in range(20):
+            question = Message(
+                id=uuid4(),
+                conversation_id=self.conversation.id,
+                sender_type=MessageSenderType.AGENT,
+                sequence_no=next_sequence,
+                body=f"Question {index}?",
+                message_kind=MessageKind.CLARIFICATION_QUESTION,
+                question_batch_id=uuid4(),
+                question_topic=f"topic-{index}",
+                question_reason="Required evidence.",
+                question_answer_mode=QuestionAnswerMode.FREE_TEXT,
+                is_required=True,
+            )
+            answer = Message(
+                id=uuid4(),
+                conversation_id=self.conversation.id,
+                sender_id=self.principal.user_id,
+                reply_to_message_id=question.id,
+                sender_type=MessageSenderType.USER,
+                sequence_no=next_sequence + 1,
+                body=f"Answer {index}",
+                message_kind=MessageKind.CLARIFICATION_ANSWER,
+                question_batch_id=question.question_batch_id,
+            )
+            note = Message(
+                id=uuid4(),
+                conversation_id=self.conversation.id,
+                sender_id=self.principal.user_id,
+                sender_type=MessageSenderType.USER,
+                sequence_no=next_sequence + 2,
+                body=f"History note {index}",
+                message_kind=MessageKind.COMMENT,
+            )
+            self.session.add_all([question, answer, note])
+            next_sequence += 3
+        await self.session.commit()
+        await self._refresh_understanding_fingerprint()
 
     async def _grant_data_owner(self) -> None:
         self.session.add(
@@ -557,6 +844,8 @@ class ContextPackageTests(
             [understanding_execution, understanding, artifact, artifact_object]
         )
         await self.session.commit()
+        self.answer = answer
+        self.understanding_execution = understanding_execution
         self.understanding_artifact = artifact
 
 

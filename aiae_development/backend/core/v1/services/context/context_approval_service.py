@@ -27,7 +27,11 @@ from model.database.v1 import (
     Message,
     System,
 )
-from utils.v1.constant import EVENT_CONTEXT_DECISION_RECORDED
+from utils.v1.constant import (
+    EVENT_CONTEXT_DECISION_RECORDED,
+    EVENT_CONVERSATION_REOPENED,
+    EVENT_CONVERSATION_RESOLVED,
+)
 from utils.v1.enum import (
     ApprovalStatus,
     AssignmentStatus,
@@ -145,11 +149,13 @@ class ContextApprovalService:
                     request.comment or "Context Package approved by the Data Owner."
                 )
                 locked_conversation.resolved_at = now
+                conversation_event_type = EVENT_CONVERSATION_RESOLVED
             else:
                 approval.status = ApprovalStatus.CHANGES_REQUESTED
                 locked_conversation.status = ConversationStatus.OPEN
                 locked_conversation.resolution_summary = None
                 locked_conversation.resolved_at = None
+                conversation_event_type = EVENT_CONVERSATION_REOPENED
                 session.add(
                     Message(
                         id=uuid4(),
@@ -171,16 +177,27 @@ class ContextApprovalService:
                         message_kind=MessageKind.COMMENT,
                     )
                 )
-            session.add(
-                AuditEvent(
-                    workspace_id=principal.workspace_id,
-                    system_id=system_id,
-                    user_id=principal.user_id,
-                    event_type=EVENT_CONTEXT_DECISION_RECORDED,
-                    subject_type="approval",
-                    subject_id=approval.id,
-                    correlation_id=correlation_id,
-                )
+            session.add_all(
+                [
+                    AuditEvent(
+                        workspace_id=principal.workspace_id,
+                        system_id=system_id,
+                        user_id=principal.user_id,
+                        event_type=conversation_event_type,
+                        subject_type="conversation",
+                        subject_id=locked_conversation.id,
+                        correlation_id=correlation_id,
+                    ),
+                    AuditEvent(
+                        workspace_id=principal.workspace_id,
+                        system_id=system_id,
+                        user_id=principal.user_id,
+                        event_type=EVENT_CONTEXT_DECISION_RECORDED,
+                        subject_type="approval",
+                        subject_id=approval.id,
+                        correlation_id=correlation_id,
+                    ),
+                ]
             )
             await session.flush()
             response = ContextDecisionResponse(
