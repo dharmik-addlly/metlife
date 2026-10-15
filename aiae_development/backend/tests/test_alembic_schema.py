@@ -203,9 +203,7 @@ class AlembicSchemaTests(unittest.TestCase):
                 postgresql_where,
             ) -> None:
                 self.assert_unique(unique)
-                self.created.append(
-                    (name, tuple(columns), str(postgresql_where))
-                )
+                self.created.append((name, tuple(columns), str(postgresql_where)))
 
             def drop_index(self, name: str, **_kwargs) -> None:
                 self.dropped.append(name)

@@ -23,6 +23,5 @@ def can_manage_system_members(
     if workspace_role is RoleKey.WORKSPACE_ADMIN:
         return True
     return bool(
-        primary_system_roles
-        & {RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER}
+        primary_system_roles & {RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER}
     )

@@ -85,9 +85,7 @@ class VersionService:
                 select(SystemVersion).where(SystemVersion.id == base_id)
             )
             if base is None or base.system_id != system.id:
-                raise BadRequestError(
-                    "The base version must belong to this system."
-                )
+                raise BadRequestError("The base version must belong to this system.")
             max_version = await session.scalar(
                 select(func.max(SystemVersion.version_no)).where(
                     SystemVersion.system_id == system.id

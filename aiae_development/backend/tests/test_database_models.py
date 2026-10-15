@@ -168,13 +168,9 @@ class DatabaseModelTests(unittest.TestCase):
         )
 
     def test_access_assignment_roles_are_unique_within_each_scope(self) -> None:
-        indexes = {
-            index.name: index for index in AccessAssignment.__table__.indexes
-        }
+        indexes = {index.name: index for index in AccessAssignment.__table__.indexes}
 
-        workspace_index = indexes[
-            "uq_access_assignments_user_workspace_role"
-        ]
+        workspace_index = indexes["uq_access_assignments_user_workspace_role"]
         system_index = indexes["uq_access_assignments_user_system_role"]
 
         self.assertTrue(workspace_index.unique)

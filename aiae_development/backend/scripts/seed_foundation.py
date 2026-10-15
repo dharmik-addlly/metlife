@@ -13,10 +13,7 @@ async def seed_foundation() -> None:
         async with database.session() as session:
             result = await FoundationSeedService.seed(session, foundation_config)
         action = "created" if result.created else "already present"
-        print(
-            f"Foundation {action}: "
-            f"workspace={foundation_config.AIAE_WORKSPACE_KEY}"
-        )
+        print(f"Foundation {action}: workspace={foundation_config.AIAE_WORKSPACE_KEY}")
     finally:
         await database.disconnect()
 

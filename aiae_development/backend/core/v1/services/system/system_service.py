@@ -113,9 +113,7 @@ class SystemService:
 
             owner_inputs = list(request.owners)
             creator_key = (principal.user_id, RoleKey.TECHNICAL_OWNER)
-            supplied_keys = {
-                (owner.user_id, owner.role_key) for owner in owner_inputs
-            }
+            supplied_keys = {(owner.user_id, owner.role_key) for owner in owner_inputs}
             if creator_key not in supplied_keys:
                 from model.api.v1.system import SystemOwnerInput
 

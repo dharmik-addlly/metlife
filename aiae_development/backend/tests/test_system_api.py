@@ -154,9 +154,7 @@ class SystemServiceTests(
             patch.object(
                 SystemService,
                 "_create_initial_version",
-                new=AsyncMock(
-                    side_effect=ForcedCreationFailure("version failed")
-                ),
+                new=AsyncMock(side_effect=ForcedCreationFailure("version failed")),
             ),
             self.assertRaises(ForcedCreationFailure),
         ):

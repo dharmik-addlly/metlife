@@ -257,9 +257,7 @@ class SystemMembershipAndVersionTests(
                 self.session,
                 self.principal,
                 self.system.id,
-                SystemVersionCreateRequest(
-                    based_on_id=other.working_version_id
-                ),
+                SystemVersionCreateRequest(based_on_id=other.working_version_id),
                 uuid4(),
             )
 

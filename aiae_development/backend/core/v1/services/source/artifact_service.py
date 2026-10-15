@@ -94,9 +94,7 @@ class ArtifactService:
             )
             artifact_id = uuid4()
             object_id = uuid4()
-            object_key = (
-                f"{system.id}/{artifact_id}/{object_id}/{safe_filename}"
-            )
+            object_key = f"{system.id}/{artifact_id}/{object_id}/{safe_filename}"
             content_type = file.content_type or "application/octet-stream"
             stored_object = await storage.save(
                 object_key=object_key,

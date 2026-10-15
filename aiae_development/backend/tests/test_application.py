@@ -85,8 +85,7 @@ class ApplicationImportTests(unittest.TestCase):
         artifact_upload_routes = [
             route
             for route in artifact_router.routes
-            if getattr(route, "path", None)
-            == "/{system_id}/artifacts"
+            if getattr(route, "path", None) == "/{system_id}/artifacts"
             and "POST" in (getattr(route, "methods", None) or set())
         ]
         category_upload_routes = [
@@ -294,6 +293,7 @@ class FoundationApplicationIntegrationTests(
             base_url="http://test",
         ) as client:
             for error, expected_status in error_cases:
+
                 def raise_error(current_error=error):
                     raise current_error
 

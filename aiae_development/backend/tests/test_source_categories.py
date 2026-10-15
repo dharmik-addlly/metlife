@@ -132,9 +132,7 @@ class SourceCategoryServiceTests(
         self,
     ) -> None:
         category = await self.session.scalar(
-            select(SourceCategory).where(
-                SourceCategory.category_key == "questionnaire"
-            )
+            select(SourceCategory).where(SourceCategory.category_key == "questionnaire")
         )
         assert category is not None
         category.active = False

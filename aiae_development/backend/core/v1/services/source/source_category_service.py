@@ -19,6 +19,5 @@ class SourceCategoryService:
         )
         categories = (await session.scalars(statement)).all()
         return [
-            SourceCategoryResponse.model_validate(category)
-            for category in categories
+            SourceCategoryResponse.model_validate(category) for category in categories
         ]

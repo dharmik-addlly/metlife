@@ -80,9 +80,7 @@ async def download_artifact(
         download.content,
         media_type=download.content_type,
         headers={
-            "Content-Disposition": (
-                f"attachment; filename*=UTF-8''{encoded_filename}"
-            )
+            "Content-Disposition": (f"attachment; filename*=UTF-8''{encoded_filename}")
         },
     )
 

@@ -95,8 +95,7 @@ class FoundationSeedService:
             created = True
         elif (
             user.object_id != config.DEV_IDENTITY_OBJECT_ID
-            or str(user.email).lower()
-            != str(config.DEV_IDENTITY_EMAIL).lower()
+            or str(user.email).lower() != str(config.DEV_IDENTITY_EMAIL).lower()
             or user.status != UserStatus.ACTIVE
         ):
             raise ConflictError(
@@ -123,10 +122,7 @@ class FoundationSeedService:
             session.add(assignment)
             await session.flush()
             created = True
-        elif (
-            assignment.status != AssignmentStatus.ACTIVE
-            or not assignment.is_primary
-        ):
+        elif assignment.status != AssignmentStatus.ACTIVE or not assignment.is_primary:
             raise ConflictError(
                 "The existing development administrator assignment is not active "
                 "and primary."

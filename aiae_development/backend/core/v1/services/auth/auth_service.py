@@ -53,8 +53,7 @@ class AuthService:
                 User.email == str(self._config.DEV_IDENTITY_EMAIL),
                 User.status == UserStatus.ACTIVE,
                 Workspace.workspace_key == self._config.AIAE_WORKSPACE_KEY,
-                Workspace.environment
-                == self._config.AIAE_WORKSPACE_ENVIRONMENT,
+                Workspace.environment == self._config.AIAE_WORKSPACE_ENVIRONMENT,
                 Workspace.status == WorkspaceStatus.ACTIVE,
                 AccessAssignment.system_id.is_(None),
                 AccessAssignment.status == AssignmentStatus.ACTIVE,

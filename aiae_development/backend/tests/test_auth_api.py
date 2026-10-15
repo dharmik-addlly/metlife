@@ -35,9 +35,9 @@ class AuthServiceTests(
         from core.v1.services.auth.auth_service import AuthService
 
         self.reset_statement_count()
-        principal = await AuthService(
-            self.foundation_config
-        ).resolve_current_principal(self.session)
+        principal = await AuthService(self.foundation_config).resolve_current_principal(
+            self.session
+        )
 
         self.assertEqual(self.executed_statements, 1)
         self.assertEqual(principal.user_id, self.seed.user_id)
@@ -53,9 +53,9 @@ class AuthServiceTests(
         await self.session.flush()
 
         with self.assertRaises(AuthenticationError):
-            await AuthService(
-                self.foundation_config
-            ).resolve_current_principal(self.session)
+            await AuthService(self.foundation_config).resolve_current_principal(
+                self.session
+            )
 
     async def test_revoked_workspace_assignment_is_rejected(self) -> None:
         from core.v1.services.auth.auth_service import AuthService
@@ -68,9 +68,9 @@ class AuthServiceTests(
         await self.session.flush()
 
         with self.assertRaises(AuthenticationError):
-            await AuthService(
-                self.foundation_config
-            ).resolve_current_principal(self.session)
+            await AuthService(self.foundation_config).resolve_current_principal(
+                self.session
+            )
 
     async def test_missing_seed_is_rejected(self) -> None:
         from config.v1.foundation_config import FoundationConfig
@@ -104,9 +104,9 @@ class AuthServiceTests(
         await self.session.flush()
 
         with self.assertRaises(AuthenticationError):
-            await AuthService(
-                self.foundation_config
-            ).resolve_current_principal(self.session)
+            await AuthService(self.foundation_config).resolve_current_principal(
+                self.session
+            )
 
 
 class AuthRouteTests(
@@ -158,9 +158,9 @@ class AuthRouteTests(
         app.dependency_overrides[get_db] = self.database_override
 
         async def principal_override():
-            return await AuthService(
-                self.foundation_config
-            ).resolve_current_principal(self.session)
+            return await AuthService(self.foundation_config).resolve_current_principal(
+                self.session
+            )
 
         app.dependency_overrides[get_current_principal] = principal_override
 

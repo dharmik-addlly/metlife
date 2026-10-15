@@ -172,9 +172,7 @@ class AccessService:
                 assignment.assigned_by_id = principal.user_id
                 event_type = EVENT_SYSTEM_MEMBER_REACTIVATED
             else:
-                raise ConflictError(
-                    "This user already has the requested system role."
-                )
+                raise ConflictError("This user already has the requested system role.")
             await session.flush()
             AccessService._add_system_audit_event(
                 session,
@@ -449,9 +447,7 @@ class AccessService:
     @staticmethod
     def _require_admin(principal: CurrentPrincipal) -> None:
         if not can_manage_workspace_members(principal.workspace_role):
-            raise AuthorizationError(
-                "Workspace administrator access is required."
-            )
+            raise AuthorizationError("Workspace administrator access is required.")
 
     @staticmethod
     def _add_audit_event(

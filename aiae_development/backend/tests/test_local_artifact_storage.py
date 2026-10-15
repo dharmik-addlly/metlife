@@ -110,9 +110,7 @@ class LocalArtifactStorageTests(unittest.IsolatedAsyncioTestCase):
 
         chunks = [
             chunk
-            async for chunk in self.storage.stream(
-                "system/artifact/object/file.bin"
-            )
+            async for chunk in self.storage.stream("system/artifact/object/file.bin")
         ]
 
         self.assertEqual(chunks, [b"123", b"456", b"78"])
