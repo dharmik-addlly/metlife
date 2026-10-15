@@ -17,7 +17,7 @@ from google.genai import types
 from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import GeminiConfig
-from core.v1.ai.contracts import AIRequest, AIResult, AISource
+from core.v1.services.agents.provider_contracts import AIRequest, AIResult, AISource
 from utils.v1.errors import ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ def _create_gemini_client(
     )
 
 
-class GeminiProvider:
+class GeminiAIProvider:
     def __init__(
         self,
         config: GeminiConfig,
@@ -181,7 +181,7 @@ class GeminiProvider:
             for message in request.messages
         ]
         contents.extend(
-            GeminiProvider._source_content(source) for source in request.sources
+            GeminiAIProvider._source_content(source) for source in request.sources
         )
         return contents
 
@@ -211,7 +211,7 @@ class GeminiProvider:
     ) -> BaseModel:
         parsed = getattr(response, "parsed", None)
         if parsed is None:
-            if GeminiProvider._is_safety_blocked(response):
+            if GeminiAIProvider._is_safety_blocked(response):
                 raise ProviderUnavailableError("provider_safety")
             raise ProviderUnavailableError("provider_invalid_response")
         if isinstance(parsed, schema):

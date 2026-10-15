@@ -10,14 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
-from core.v1.ai.contracts import AIRequest, AIResult
-from core.v1.ai.schemas import (
+from core.v1.api.context.context_document_api import router as context_document_router
+from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.provider_contracts import AIRequest, AIResult
+from core.v1.services.agents.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
 )
-from core.v1.api.context.context_document_api import router as context_document_router
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.auth import AuthService
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.context_package_service import ContextPackageService
@@ -141,8 +141,7 @@ class ContextDocumentRouteContractTests(unittest.TestCase):
         paths = {route.path for route in context_document_router.routes}
 
         self.assertIn(
-            "/{system_id}/conversations/{conversation_id}/"
-            "context-package/revision",
+            "/{system_id}/conversations/{conversation_id}/context-package/revision",
             paths,
         )
 

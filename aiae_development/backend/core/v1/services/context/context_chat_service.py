@@ -9,9 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from config.v1.metiq_config import gemini_config
-from core.v1.ai.contracts import AIMessage, AIProvider, AIRequest, AIResult
-from core.v1.ai.schemas import GroundedChatOutput
 from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.provider_contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AIResult,
+)
+from core.v1.services.agents.schemas import GroundedChatOutput
 from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import (

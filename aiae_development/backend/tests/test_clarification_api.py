@@ -19,9 +19,18 @@ from starlette.datastructures import Headers, UploadFile
 from config.v1.database import get_db
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
-from core.v1.ai.contracts import AIProvider, AIRequest, AIResult
-from core.v1.ai.dependencies import get_ai_provider
-from core.v1.ai.schemas import (
+from core.v1.api.context.clarification_api import (
+    router as clarification_router,
+)
+from core.v1.api.context.clarification_api import (
+    save_clarification_answers,
+)
+from core.v1.api.context.context_document_api import router as context_document_router
+from core.v1.integrations.gemini.dependency import get_ai_provider
+from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
+from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
+from core.v1.services.agents.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
     ContextPackageOutput,
@@ -31,15 +40,6 @@ from core.v1.ai.schemas import (
     UnderstandingSectionOutput,
     UnderstandingStatementOutput,
 )
-from core.v1.api.context.clarification_api import (
-    router as clarification_router,
-)
-from core.v1.api.context.clarification_api import (
-    save_clarification_answers,
-)
-from core.v1.api.context.context_document_api import router as context_document_router
-from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.source_context_builder import SourceContextBuilder

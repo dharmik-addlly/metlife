@@ -3,7 +3,7 @@
 from collections import deque
 from collections.abc import Iterable
 
-from core.v1.ai.contracts import AIRequest, AIResult
+from core.v1.services.agents.provider_contracts import AIRequest, AIResult
 
 
 class FakeAIProvider:

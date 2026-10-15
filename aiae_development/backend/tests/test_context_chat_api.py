@@ -11,12 +11,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select, update
 
 from config.v1.database import get_db
-from core.v1.ai.contracts import AIProvider, AIRequest, AIResult
-from core.v1.ai.dependencies import get_ai_provider
-from core.v1.ai.schemas import GroundedChatOutput
 from core.v1.api.context.context_chat_api import router as context_chat_router
+from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
+from core.v1.services.agents.schemas import GroundedChatOutput
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.services.context.execution_service import ExecutionService

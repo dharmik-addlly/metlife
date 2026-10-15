@@ -7,11 +7,11 @@ from uuid import uuid4
 from langgraph.runtime import Runtime
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.ai.contracts import AIProvider
 from core.v1.services.agents.nodes.clarification_agent import clarification_agent
 from core.v1.services.agents.nodes.context_chat_agent import context_chat_agent
 from core.v1.services.agents.nodes.context_package_agent import context_package_agent
 from core.v1.services.agents.nodes.understanding_agent import understanding_agent
+from core.v1.services.agents.provider_contracts import AIProvider
 from core.v1.services.agents.state import (
     AgentOperation,
     AgentResultSink,
@@ -95,9 +95,7 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
                 self._state("understanding"), self.runtime
             )
 
-        self.assertEqual(
-            update["understanding_message_id"], str(response.message.id)
-        )
+        self.assertEqual(update["understanding_message_id"], str(response.message.id))
         self.assertEqual(update["understanding_artifact_id"], str(response.artifact_id))
         self.assertEqual(update["phase"], "understanding_completed")
         self.assertIs(self.results.require("understanding", type(response)), response)
@@ -140,9 +138,7 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
                 self._state("context_package"), self.runtime
             )
 
-        self.assertEqual(
-            update["context_package_message_id"], str(response.message.id)
-        )
+        self.assertEqual(update["context_package_message_id"], str(response.message.id))
         self.assertEqual(
             update["context_package_artifact_id"], str(response.artifact_id)
         )

@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.database import get_db
-from core.v1.ai.contracts import AIProvider
-from core.v1.ai.dependencies import get_ai_provider
+from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.invocation import create_agent_invocation
+from core.v1.services.agents.provider_contracts import AIProvider
 from core.v1.services.auth import get_current_principal
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage

@@ -11,21 +11,19 @@ from google.genai import types
 from pydantic import BaseModel
 
 from config.v1.metiq_config import GeminiConfig
-from core.v1.ai.contracts import AIMessage, AIRequest, AISource
-from core.v1.ai.dependencies import get_ai_provider
-from core.v1.ai.gemini_provider import (
+from core.v1.integrations.gemini.dependency import get_ai_provider
+from core.v1.integrations.gemini.provider import (
+    GeminiAIProvider,
     GeminiClient,
     GeminiModels,
-    GeminiProvider,
     GeminiResponse,
 )
-from core.v1.ai.prompts import (
-    build_clarification_instruction,
-    build_context_chat_instruction,
-    build_context_package_instruction,
-    build_understanding_instruction,
+from core.v1.services.agents.prompt_loader import (
+    AgentPromptName,
+    load_agent_prompt,
 )
-from core.v1.ai.schemas import GroundedChatOutput
+from core.v1.services.agents.provider_contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.schemas import GroundedChatOutput
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -210,7 +208,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         client = FakeClient(models)
         client_factory = FakeClientFactory(client)
 
-        provider = GeminiProvider(self.config, client_factory=client_factory)
+        provider = GeminiAIProvider(self.config, client_factory=client_factory)
 
         result = await provider.generate(self.request())
 
@@ -252,7 +250,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             evidence_basis="formal_records",
         )
         models = FakeModels(response=FakeResponse(parsed=output))
-        provider = GeminiProvider(
+        provider = GeminiAIProvider(
             self.config,
             client_factory=FakeClientFactory(FakeClient(models)),
         )
@@ -282,8 +280,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 contains_any(argument) for argument in get_args(annotation)
             )
 
-        constructor_hints = get_type_hints(GeminiProvider.__init__)
-        client_hints = get_type_hints(GeminiProvider._get_client)
+        constructor_hints = get_type_hints(GeminiAIProvider.__init__)
+        client_hints = get_type_hints(GeminiAIProvider._get_client)
 
         self.assertFalse(contains_any(constructor_hints["client_factory"]))
         self.assertFalse(contains_any(client_hints["return"]))
@@ -291,14 +289,14 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
     async def test_provider_maps_timeout_without_logging_content(self) -> None:
         secret = "DO-NOT-LOG-THIS-PROMPT"
         models = NeverReturnsModels()
-        provider = GeminiProvider(
+        provider = GeminiAIProvider(
             self.config.model_copy(update={"GEMINI_TIMEOUT_SECONDS": 0.001}),
             client_factory=FakeClientFactory(FakeClient(models)),
         )
 
         with (
             self.assertLogs(
-                "core.v1.ai.gemini_provider",
+                "core.v1.integrations.gemini.provider",
                 logging.WARNING,
             ) as logs,
             self.assertRaises(ProviderUnavailableError) as raised,
@@ -323,7 +321,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
 
         for response in invalid_responses:
             with self.subTest(parsed=response.parsed):
-                provider = GeminiProvider(
+                provider = GeminiAIProvider(
                     self.config,
                     client_factory=FakeClientFactory(
                         FakeClient(FakeModels(response=response))
@@ -342,7 +340,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
 
         for status_code, expected_code in cases:
             with self.subTest(status_code=status_code):
-                provider = GeminiProvider(
+                provider = GeminiAIProvider(
                     self.config,
                     client_factory=client_factory_with_error(
                         ProviderError(status_code)
@@ -350,7 +348,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 )
                 with (
                     self.assertLogs(
-                        "core.v1.ai.gemini_provider",
+                        "core.v1.integrations.gemini.provider",
                         logging.WARNING,
                     ),
                     self.assertRaises(ProviderUnavailableError) as raised,
@@ -367,7 +365,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 block_reason_message="sensitive moderation detail",
             ),
         )
-        provider = GeminiProvider(
+        provider = GeminiAIProvider(
             self.config,
             client_factory=FakeClientFactory(FakeClient(FakeModels(response=response))),
         )
@@ -383,7 +381,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             parsed=None,
             candidates=[FakeCandidate(finish_reason="SAFETY")],
         )
-        provider = GeminiProvider(
+        provider = GeminiAIProvider(
             self.config,
             client_factory=FakeClientFactory(FakeClient(FakeModels(response=response))),
         )
@@ -398,11 +396,11 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "core.v1.ai.dependencies.GeminiProvider",
+                "core.v1.integrations.gemini.dependency.GeminiAIProvider",
                 return_value=provider,
             ),
             patch(
-                "core.v1.ai.dependencies.gemini_config",
+                "core.v1.integrations.gemini.dependency.gemini_config",
                 self.config,
             ),
         ):
@@ -415,10 +413,10 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
 
     def test_prompt_instructions_define_safety_and_authority_boundaries(self) -> None:
         instructions = (
-            build_clarification_instruction(),
-            build_context_chat_instruction(),
-            build_understanding_instruction(),
-            build_context_package_instruction(),
+            load_agent_prompt(AgentPromptName.CLARIFICATION),
+            load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
+            load_agent_prompt(AgentPromptName.UNDERSTANDING),
+            load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
         )
 
         for instruction in instructions:

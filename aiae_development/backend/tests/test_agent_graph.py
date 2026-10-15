@@ -7,8 +7,8 @@ from uuid import UUID, uuid4
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.ai.contracts import AIProvider
 from core.v1.services.agents.graph import AgentGraphManager
+from core.v1.services.agents.provider_contracts import AIProvider
 from core.v1.services.agents.state import (
     AgentOperation,
     AgentResultSink,
@@ -258,9 +258,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(return_value=new_package),
             ),
         ):
-            revised = await self.manager.invoke(
-                self._state("revision"), runtime
-            )
+            revised = await self.manager.invoke(self._state("revision"), runtime)
 
         self.assertEqual(revised.state["phase"], "waiting_for_approval")
         self.assertEqual(
@@ -338,9 +336,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
         ):
             await self.manager.resume_answers(
                 self._state("lifecycle"),
-                ClarificationAnswersRequest(
-                    question_batch_id=uuid4(), answers=[]
-                ),
+                ClarificationAnswersRequest(question_batch_id=uuid4(), answers=[]),
                 self._runtime(),
             )
         save_answers.assert_not_awaited()

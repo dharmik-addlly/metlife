@@ -72,7 +72,7 @@ class GeminiConfigTests(unittest.TestCase):
         }
 
         with patch.dict(os.environ, clean_environment, clear=True):
-            module = importlib.import_module("core.v1.ai.dependencies")
+            module = importlib.import_module("core.v1.integrations.gemini.dependency")
             importlib.reload(module)
 
         self.assertTrue(callable(module.get_ai_provider))

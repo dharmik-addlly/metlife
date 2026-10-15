@@ -9,8 +9,8 @@ from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 
 from config.v1.database import get_db
-from core.v1.ai.dependencies import get_ai_provider
 from core.v1.api.context.agent_stream_api import _event_body, router
+from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import get_agent_graph
 from core.v1.services.auth import get_current_principal
 from core.v1.storage.dependencies import get_artifact_storage
@@ -264,9 +264,7 @@ class AgentStreamApiTests(unittest.IsolatedAsyncioTestCase):
             async def is_disconnected(self) -> bool:
                 return True
 
-        graph = FakeGraph(
-            [{"clarification_agent": {"phase": "waiting_for_answers"}}]
-        )
+        graph = FakeGraph([{"clarification_agent": {"phase": "waiting_for_answers"}}])
         chunks = [
             chunk
             async for chunk in _event_body(

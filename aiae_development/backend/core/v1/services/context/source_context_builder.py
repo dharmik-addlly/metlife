@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import GeminiConfig, gemini_config
-from core.v1.ai.contracts import AISource
+from core.v1.services.agents.provider_contracts import AISource
 from core.v1.services.context.source_extractors import (
     SUPPORTED_SOURCE_EXTENSIONS,
     SourceExtractionError,

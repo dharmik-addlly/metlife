@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.ai.contracts import AIProvider
+from core.v1.services.agents.provider_contracts import AIProvider
 from core.v1.services.agents.state import (
     AgentOperation,
     AgentResultSink,

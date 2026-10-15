@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.ai.contracts import AIResult
+from core.v1.services.agents.provider_contracts import AIResult
 from model.database.v1 import Execution
 
 _SAFE_ERROR_CODES = frozenset(

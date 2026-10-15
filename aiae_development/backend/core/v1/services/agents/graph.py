@@ -393,11 +393,9 @@ class AgentGraphManager:
         state: ContextAgentState,
         runtime_context: AgentRuntimeContext,
     ) -> None:
-        if (
-            state.get("actor_id") != str(runtime_context.principal.user_id)
-            or state.get("workspace_id")
-            != str(runtime_context.principal.workspace_id)
-        ):
+        if state.get("actor_id") != str(runtime_context.principal.user_id) or state.get(
+            "workspace_id"
+        ) != str(runtime_context.principal.workspace_id):
             raise ConflictError("Agent request does not match the authenticated scope.")
 
     @staticmethod

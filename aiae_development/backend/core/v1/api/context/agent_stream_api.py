@@ -11,10 +11,10 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.database import get_db
-from core.v1.ai.contracts import AIProvider
-from core.v1.ai.dependencies import get_ai_provider
+from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.invocation import create_agent_invocation
+from core.v1.services.agents.provider_contracts import AIProvider
 from core.v1.services.auth import get_current_principal
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
@@ -135,9 +135,13 @@ async def stream_context_agent_events(
 ) -> StreamingResponse:
     operation = payload.operation
     graph_operation = "lifecycle" if operation in {"answers", "decision"} else operation
-    artifact_ids = payload.artifact_ids if isinstance(
-        payload, (ContextLifecycleStreamRequest, ContextRevisionStreamRequest)
-    ) else None
+    artifact_ids = (
+        payload.artifact_ids
+        if isinstance(
+            payload, (ContextLifecycleStreamRequest, ContextRevisionStreamRequest)
+        )
+        else None
+    )
     invocation = await create_agent_invocation(
         operation=graph_operation,
         session=session,
