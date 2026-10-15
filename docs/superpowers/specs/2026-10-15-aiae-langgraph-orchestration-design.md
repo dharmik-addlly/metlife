@@ -61,6 +61,12 @@ Clarification, Understanding, and Context Package are Gemini-backed agent
 steps. Human answers and the Data Owner decision are human steps. Gemini never
 approves work or changes the lifecycle stage.
 
+For the current pilot, the same authenticated person completes the
+clarification answers and the Data Owner decision. A resumed lifecycle must
+therefore match the checkpoint's actor, workspace, system, version, and
+conversation before it can continue. A future multi-reviewer model can replace
+this rule with explicit task assignment.
+
 If changes are requested, the graph does not invent a correction. It records
 the review comment, reopens Context, and ends the current approval run in a
 `revision_discussion` phase. The side chat opens with that comment as governed

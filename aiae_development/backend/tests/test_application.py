@@ -60,6 +60,29 @@ class FakeDatabase:
             raise self.disconnect_error
 
 
+class FakeAgentGraph:
+    def __init__(
+        self,
+        events: list[str],
+        *,
+        connect_error: Exception | None = None,
+        disconnect_error: Exception | None = None,
+    ) -> None:
+        self.events = events
+        self.connect_error = connect_error
+        self.disconnect_error = disconnect_error
+
+    async def connect(self) -> None:
+        self.events.append("graph_connect")
+        if self.connect_error:
+            raise self.connect_error
+
+    async def disconnect(self) -> None:
+        self.events.append("graph_disconnect")
+        if self.disconnect_error:
+            raise self.disconnect_error
+
+
 class ApplicationImportTests(unittest.TestCase):
     def test_fastapi_blueprint_owns_router_composition(self) -> None:
         import core
@@ -109,13 +132,52 @@ class ApplicationLifespanTests(unittest.IsolatedAsyncioTestCase):
         from fastapi_application import application, lifespan
 
         database = FakeDatabase()
-        with patch("fastapi_application.database", database):
+        graph = FakeAgentGraph(database.events)
+        with (
+            patch("fastapi_application.database", database),
+            patch("fastapi_application.agent_graph", graph, create=True),
+        ):
             async with lifespan(application):
                 database.events.append("serve")
 
         self.assertEqual(
             database.events,
-            ["connect", "check", "serve", "disconnect"],
+            [
+                "connect",
+                "check",
+                "graph_connect",
+                "serve",
+                "graph_disconnect",
+                "disconnect",
+            ],
+        )
+
+    async def test_graph_startup_failure_cleans_graph_and_database(self) -> None:
+        from fastapi_application import application, lifespan
+
+        database = FakeDatabase()
+        graph = FakeAgentGraph(
+            database.events,
+            connect_error=StartupFailure("checkpoint unavailable"),
+        )
+        with (
+            patch("fastapi_application.database", database),
+            patch("fastapi_application.agent_graph", graph, create=True),
+            self.assertLogs("fastapi_application", level="ERROR"),
+            self.assertRaisesRegex(StartupFailure, "checkpoint unavailable"),
+        ):
+            async with lifespan(application):
+                pass
+
+        self.assertEqual(
+            database.events,
+            [
+                "connect",
+                "check",
+                "graph_connect",
+                "graph_disconnect",
+                "disconnect",
+            ],
         )
 
     async def test_startup_cleanup_preserves_original_error(self) -> None:
@@ -125,8 +187,10 @@ class ApplicationLifespanTests(unittest.IsolatedAsyncioTestCase):
             check_error=StartupFailure("database unavailable"),
             disconnect_error=CleanupFailure("cleanup unavailable"),
         )
+        graph = FakeAgentGraph(database.events)
         with (
             patch("fastapi_application.database", database),
+            patch("fastapi_application.agent_graph", graph, create=True),
             self.assertLogs("fastapi_application", level="ERROR"),
             self.assertRaisesRegex(StartupFailure, "database unavailable"),
         ):
@@ -139,29 +203,51 @@ class ApplicationLifespanTests(unittest.IsolatedAsyncioTestCase):
         from fastapi_application import application, lifespan
 
         database = FakeDatabase(disconnect_error=CleanupFailure("cleanup unavailable"))
+        graph = FakeAgentGraph(database.events)
         with (
             patch("fastapi_application.database", database),
+            patch("fastapi_application.agent_graph", graph, create=True),
             self.assertLogs("fastapi_application", level="ERROR"),
             self.assertRaisesRegex(ServingFailure, "request serving failed"),
         ):
             async with lifespan(application):
                 raise ServingFailure("request serving failed")
 
-        self.assertEqual(database.events, ["connect", "check", "disconnect"])
+        self.assertEqual(
+            database.events,
+            [
+                "connect",
+                "check",
+                "graph_connect",
+                "graph_disconnect",
+                "disconnect",
+            ],
+        )
 
     async def test_shutdown_cleanup_failure_is_reported(self) -> None:
         from fastapi_application import application, lifespan
 
         database = FakeDatabase(disconnect_error=CleanupFailure("cleanup unavailable"))
+        graph = FakeAgentGraph(database.events)
         with (
             patch("fastapi_application.database", database),
+            patch("fastapi_application.agent_graph", graph, create=True),
             self.assertLogs("fastapi_application", level="ERROR"),
             self.assertRaisesRegex(CleanupFailure, "cleanup unavailable"),
         ):
             async with lifespan(application):
                 pass
 
-        self.assertEqual(database.events, ["connect", "check", "disconnect"])
+        self.assertEqual(
+            database.events,
+            [
+                "connect",
+                "check",
+                "graph_connect",
+                "graph_disconnect",
+                "disconnect",
+            ],
+        )
 
 
 class RequestMiddlewareTests(unittest.IsolatedAsyncioTestCase):

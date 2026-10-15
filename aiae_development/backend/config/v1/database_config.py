@@ -33,5 +33,17 @@ class DatabaseConfig(BaseSettingsWrapper):
             database=self.POSTGRES_DB_NAME,
         )
 
+    def get_psycopg_connection_string(self) -> str:
+        """Build the psycopg URL used by the LangGraph checkpoint saver."""
+
+        return URL.create(
+            drivername="postgresql",
+            username=self.POSTGRES_USER,
+            password=self.POSTGRES_PASSWORD.get_secret_value(),
+            host=self.POSTGRES_HOST,
+            port=self.POSTGRES_PORT,
+            database=self.POSTGRES_DB_NAME,
+        ).render_as_string(hide_password=False)
+
 
 db_config = DatabaseConfig()

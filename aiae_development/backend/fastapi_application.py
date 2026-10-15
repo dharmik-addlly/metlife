@@ -14,6 +14,7 @@ from starlette.middleware.cors import CORSMiddleware
 from config.v1.api_config import api_config
 from config.v1.database import database
 from core.fastapi_blueprint import connect_router as connect_router_v1
+from core.v1.services.agents.graph import agent_graph
 from utils.v1.errors import DomainError, InternalServerException
 
 _LOG_CONF = Path(__file__).parent / "config" / "v1" / "logging.conf"
@@ -42,12 +43,23 @@ async def lifespan(application_instance: FastAPI):
     """Manage startup and shutdown resources for the application."""
     logger.info("Starting application...")
 
+    graph_start_attempted = False
     try:
         await database.connect()
         await database.check_connection()
         logger.info("Database startup check completed successfully.")
+        graph_start_attempted = True
+        await agent_graph.connect()
+        logger.info("Agent graph checkpointing initialized successfully.")
     except Exception:
-        logger.exception("Database startup check failed.")
+        logger.exception("Application startup failed.")
+        if graph_start_attempted:
+            try:
+                await agent_graph.disconnect()
+            except Exception:
+                logger.exception(
+                    "Agent graph cleanup after failed startup also failed."
+                )
         try:
             await database.disconnect()
         except Exception:
@@ -62,14 +74,22 @@ async def lifespan(application_instance: FastAPI):
         raise
     finally:
         logger.info("Shutting down application...")
+        cleanup_error: BaseException | None = None
+        try:
+            await agent_graph.disconnect()
+        except BaseException as error:
+            cleanup_error = error
+            logger.exception("Agent graph cleanup during shutdown failed.")
         try:
             await database.disconnect()
-        except Exception:
+        except BaseException as error:
+            if cleanup_error is None:
+                cleanup_error = error
             logger.exception("Database cleanup during shutdown failed.")
-            if serving_error is None:
-                raise
-        else:
+        if cleanup_error is None:
             logger.info("Application shutdown completed.")
+        elif serving_error is None:
+            raise cleanup_error
 
 
 application = FastAPI(
