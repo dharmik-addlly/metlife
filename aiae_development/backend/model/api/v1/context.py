@@ -1,5 +1,6 @@
 """Pydantic contracts for governed Context-stage generation and decisions."""
 
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -140,3 +141,28 @@ class ContextDecisionResponse(StrictResponse):
     status: ApprovalStatus
     current_stage: LifecycleStage
     conversation_status: ConversationStatus
+
+
+class ContextLifecycleStreamRequest(SourceSelectionRequest):
+    operation: Literal["lifecycle"]
+
+
+class ContextAnswersStreamRequest(ClarificationAnswersRequest):
+    operation: Literal["answers"]
+
+
+class ContextDecisionStreamRequest(ContextPackageDecisionRequest):
+    operation: Literal["decision"]
+
+
+class ContextRevisionStreamRequest(SourceSelectionRequest):
+    operation: Literal["revision"]
+
+
+ContextAgentStreamRequest = Annotated[
+    ContextLifecycleStreamRequest
+    | ContextAnswersStreamRequest
+    | ContextDecisionStreamRequest
+    | ContextRevisionStreamRequest,
+    Field(discriminator="operation"),
+]

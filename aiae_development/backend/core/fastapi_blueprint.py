@@ -2,6 +2,7 @@
 
 from core import connect_router
 from core.v1.api.auth.auth_api import router as authentication
+from core.v1.api.context.agent_stream_api import router as agent_stream
 from core.v1.api.context.clarification_api import router as clarifications
 from core.v1.api.context.context_chat_api import router as context_chat
 from core.v1.api.context.context_document_api import router as context_documents
@@ -51,6 +52,11 @@ connect_router.include_router(
 )
 connect_router.include_router(
     clarifications,
+    prefix="/systems",
+    tags=["Context"],
+)
+connect_router.include_router(
+    agent_stream,
     prefix="/systems",
     tags=["Context"],
 )

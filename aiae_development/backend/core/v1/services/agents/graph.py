@@ -321,6 +321,52 @@ class AgentGraphManager:
         ):
             yield cast(dict[str, object], update)
 
+    async def stream_answers(
+        self,
+        expected_state: ContextAgentState,
+        request: ClarificationAnswersRequest,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Stream the governed work triggered by one complete answer batch."""
+
+        graph, config, checkpoint = await self._resume_checkpoint(
+            expected_state, runtime_context
+        )
+        self._require_phase(checkpoint, "waiting_for_answers")
+        if checkpoint.get("question_batch_id") != str(request.question_batch_id):
+            raise ConflictError("Answers must target the current question batch.")
+        async for update in graph.astream(
+            Command(resume=request.model_dump(mode="json")),
+            config=config,
+            context=runtime_context,
+            stream_mode="updates",
+        ):
+            yield cast(dict[str, object], update)
+
+    async def stream_decision(
+        self,
+        expected_state: ContextAgentState,
+        request: ContextPackageDecisionRequest,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Stream the result of the same user's exact-package decision."""
+
+        graph, config, checkpoint = await self._resume_checkpoint(
+            expected_state, runtime_context
+        )
+        self._require_phase(checkpoint, "waiting_for_approval")
+        if checkpoint.get("context_package_artifact_id") != str(
+            request.package_artifact_id
+        ):
+            raise ConflictError("Decision must target the current Context Package.")
+        async for update in graph.astream(
+            Command(resume=request.model_dump(mode="json")),
+            config=config,
+            context=runtime_context,
+            stream_mode="updates",
+        ):
+            yield cast(dict[str, object], update)
+
     async def _resume_checkpoint(
         self,
         expected_state: ContextAgentState,
