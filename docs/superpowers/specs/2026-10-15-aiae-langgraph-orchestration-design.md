@@ -98,6 +98,12 @@ results only:
 It does not store uploaded file contents, prompts, credentials, access tokens,
 or full generated documents. Those remain in governed application storage.
 
+Each invocation also receives a request-local result sink through runtime
+context. Nodes place their strict Pydantic API result in that sink so existing
+routes can return it without adding generated content to checkpoint state. The
+sink, database session, principal, provider, and storage client are never
+checkpointed.
+
 ### Graph Nodes
 
 Each Gemini agent has one file and delegates to an existing domain service:
