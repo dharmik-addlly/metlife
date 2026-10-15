@@ -37,3 +37,13 @@ class NotFoundError(DomainError):
 
 class ConflictError(DomainError):
     status_code = 409
+
+
+class ProviderUnavailableError(DomainError):
+    """Safe provider failure with an internal operational code."""
+
+    status_code = 503
+
+    def __init__(self, error_code: str) -> None:
+        self.error_code = error_code
+        super().__init__("AI provider is temporarily unavailable.")
