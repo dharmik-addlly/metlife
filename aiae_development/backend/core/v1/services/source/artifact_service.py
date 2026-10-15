@@ -26,6 +26,8 @@ from model.database.v1 import (
     Artifact,
     ArtifactObject,
     AuditEvent,
+    Conversation,
+    Message,
     SourceCategory,
     System,
     SystemVersion,
@@ -37,6 +39,8 @@ from utils.v1.enum import (
     ArtifactScanStatus,
     ArtifactStorageStatus,
     AssignmentStatus,
+    ConversationStatus,
+    MessageSenderType,
     RoleKey,
 )
 from utils.v1.errors import AuthorizationError, BadRequestError, NotFoundError
@@ -68,6 +72,8 @@ class ArtifactService:
         classification: ArtifactClassification,
         correlation_id: UUID,
         storage: ArtifactStorage,
+        *,
+        origin_message_id: UUID | None = None,
     ) -> ArtifactResponse:
         stored_object = None
         try:
@@ -89,6 +95,12 @@ class ArtifactService:
                 source_category_key,
                 system_version_id,
             )
+            await ArtifactService._validate_origin_message(
+                session,
+                system.id,
+                version.id,
+                origin_message_id,
+            )
             original_filename, safe_filename, extension = (
                 ArtifactService._validate_filename(file, category)
             )
@@ -107,7 +119,7 @@ class ArtifactService:
                 system_id=system.id,
                 introduced_in_version_id=version.id,
                 work_item_id=None,
-                origin_message_id=None,
+                origin_message_id=origin_message_id,
                 source_category_id=category.id,
                 created_by_id=principal.user_id,
                 kind="source_document",
@@ -362,6 +374,30 @@ class ArtifactService:
         if version is None:
             raise BadRequestError("Select a version that belongs to this system.")
         return category, version
+
+    @staticmethod
+    async def _validate_origin_message(
+        session: AsyncSession,
+        system_id: UUID,
+        version_id: UUID,
+        origin_message_id: UUID | None,
+    ) -> None:
+        if origin_message_id is None:
+            return
+        message_id = await session.scalar(
+            select(Message.id)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(
+                Message.id == origin_message_id,
+                Message.sender_type == MessageSenderType.USER,
+                Message.sender_id.is_not(None),
+                Conversation.system_id == system_id,
+                Conversation.system_version_id == version_id,
+                Conversation.status == ConversationStatus.OPEN,
+            )
+        )
+        if message_id is None:
+            raise NotFoundError("Attachment message not found.")
 
     @staticmethod
     def _validate_filename(

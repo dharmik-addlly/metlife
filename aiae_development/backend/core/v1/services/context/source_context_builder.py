@@ -1,0 +1,309 @@
+"""Prepare deterministic exact-version evidence for provider requests."""
+
+import asyncio
+from dataclasses import dataclass
+from pathlib import PurePath
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from config.v1.metiq_config import GeminiConfig, gemini_config
+from core.v1.ai.contracts import AISource
+from core.v1.services.context.source_extractors import (
+    SUPPORTED_SOURCE_EXTENSIONS,
+    SourceExtractionError,
+    extract_source,
+    label_untrusted_text,
+)
+from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.auth import CurrentPrincipal
+from model.database.v1 import Artifact, ArtifactObject, SourceCategory
+from utils.v1.enum import (
+    ArtifactClassification,
+    ArtifactScanStatus,
+    ArtifactStorageStatus,
+)
+from utils.v1.errors import BadRequestError, NotFoundError
+
+
+@dataclass(frozen=True, slots=True)
+class SourceUse:
+    artifact_id: UUID
+    filename: str
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SourceObjectIdentity:
+    artifact_id: UUID
+    object_id: UUID
+    checksum_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class SourceContext:
+    system_version_id: UUID
+    selected_artifact_ids: tuple[UUID, ...]
+    sources: tuple[AISource, ...]
+    sources_used: tuple[SourceUse, ...]
+    sources_skipped: tuple[SourceUse, ...]
+    classification: ArtifactClassification
+    object_identities: tuple[SourceObjectIdentity, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceMetadata:
+    artifact_id: UUID
+    filename: str
+    category: str
+    media_type: str
+    extension: str
+    scan_status: ArtifactScanStatus
+    classification: ArtifactClassification
+    origin_message_id: UUID | None
+    object_id: UUID | None
+    object_key: str | None
+    checksum_sha256: str | None
+    storage_status: ArtifactStorageStatus | None
+
+
+class SourceContextBuilder:
+    def __init__(self, config: GeminiConfig = gemini_config) -> None:
+        self._config = config
+
+    async def build(
+        self,
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        version_id: UUID,
+        storage: ArtifactStorage,
+        artifact_ids: list[UUID] | None = None,
+    ) -> SourceContext:
+        if artifact_ids is not None and len(artifact_ids) != len(set(artifact_ids)):
+            raise BadRequestError("Each selected source artifact may appear once.")
+        if session.new or session.dirty or session.deleted:
+            raise RuntimeError("Source preparation requires a clean database session.")
+
+        await ConversationScopeService.load_visible(
+            session,
+            principal,
+            system_id,
+            version_id=version_id,
+        )
+        metadata = await self._load_metadata(session, system_id, version_id)
+        selected_ids = set(artifact_ids or ())
+        if artifact_ids is not None:
+            visible_ids = {item.artifact_id for item in metadata}
+            if not selected_ids.issubset(visible_ids):
+                await session.commit()
+                raise BadRequestError(
+                    "A selected source is not available in this system version."
+                )
+            metadata = [
+                item
+                for item in metadata
+                if item.artifact_id in selected_ids
+                or item.origin_message_id is not None
+            ]
+
+        if len(metadata) > self._config.GEMINI_MAX_SOURCE_ARTIFACTS:
+            await session.commit()
+            raise BadRequestError(
+                "The selected source count exceeds the allowed limit."
+            )
+
+        snapshots = tuple(metadata)
+        if session.in_transaction():
+            await session.commit()
+
+        return await self._prepare(
+            snapshots,
+            storage,
+            version_id,
+            explicitly_selected=selected_ids,
+        )
+
+    @staticmethod
+    async def _load_metadata(
+        session: AsyncSession,
+        system_id: UUID,
+        version_id: UUID,
+    ) -> list[_SourceMetadata]:
+        latest_object_id = (
+            select(ArtifactObject.id)
+            .where(ArtifactObject.artifact_id == Artifact.id)
+            .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
+            .limit(1)
+            .correlate(Artifact)
+            .scalar_subquery()
+        )
+        rows = (
+            await session.execute(
+                select(
+                    Artifact.id,
+                    Artifact.original_filename,
+                    SourceCategory.category_key,
+                    Artifact.media_type,
+                    Artifact.file_extension,
+                    Artifact.scan_status,
+                    Artifact.classification,
+                    Artifact.origin_message_id,
+                    ArtifactObject.id,
+                    ArtifactObject.object_key,
+                    ArtifactObject.checksum_sha256,
+                    ArtifactObject.storage_status,
+                )
+                .join(
+                    SourceCategory,
+                    SourceCategory.id == Artifact.source_category_id,
+                )
+                .outerjoin(ArtifactObject, ArtifactObject.id == latest_object_id)
+                .where(
+                    Artifact.system_id == system_id,
+                    Artifact.introduced_in_version_id == version_id,
+                    Artifact.kind == "source_document",
+                )
+                .order_by(Artifact.uploaded_at, Artifact.id)
+            )
+        ).all()
+        return [
+            _SourceMetadata(
+                artifact_id=row[0],
+                filename=row[1] or f"artifact-{row[0]}",
+                category=row[2],
+                media_type=row[3] or "application/octet-stream",
+                extension=(row[4] or PurePath(row[1] or "").suffix).lower(),
+                scan_status=ArtifactScanStatus(row[5]),
+                classification=ArtifactClassification(row[6]),
+                origin_message_id=row[7],
+                object_id=row[8],
+                object_key=row[9],
+                checksum_sha256=row[10],
+                storage_status=(ArtifactStorageStatus(row[11]) if row[11] else None),
+            )
+            for row in rows
+        ]
+
+    async def _prepare(
+        self,
+        metadata: tuple[_SourceMetadata, ...],
+        storage: ArtifactStorage,
+        version_id: UUID,
+        *,
+        explicitly_selected: set[UUID],
+    ) -> SourceContext:
+        sources: list[AISource] = []
+        used: list[SourceUse] = []
+        skipped: list[SourceUse] = []
+        identities: list[SourceObjectIdentity] = []
+        total_content = 0
+        highest_classification = ArtifactClassification.INTERNAL
+
+        for item in metadata:
+            is_explicit = item.artifact_id in explicitly_selected
+            if item.object_id is not None and item.checksum_sha256 is not None:
+                identities.append(
+                    SourceObjectIdentity(
+                        artifact_id=item.artifact_id,
+                        object_id=item.object_id,
+                        checksum_sha256=item.checksum_sha256,
+                    )
+                )
+            reason = self._eligibility_reason(item)
+            if reason is not None:
+                self._reject_or_skip(item, reason, is_explicit, skipped)
+                continue
+            assert item.object_id is not None
+            assert item.object_key is not None
+            assert item.checksum_sha256 is not None
+            try:
+                data = b"".join(
+                    [chunk async for chunk in storage.stream(item.object_key)]
+                )
+                extracted = await asyncio.to_thread(
+                    extract_source,
+                    item.filename,
+                    data,
+                )
+            except (SourceExtractionError, NotFoundError, KeyError, OSError):
+                reason = "The source could not be read safely."
+                self._reject_or_skip(item, reason, is_explicit, skipped)
+                continue
+
+            content_length = len(extracted)
+            total_content += content_length
+            if total_content > self._config.GEMINI_MAX_SOURCE_CHARACTERS:
+                raise BadRequestError(
+                    "The selected source content exceeds the allowed limit."
+                )
+            content = (
+                label_untrusted_text(extracted)
+                if isinstance(extracted, str)
+                else extracted
+            )
+            sources.append(
+                AISource(
+                    artifact_id=item.artifact_id,
+                    display_name=item.filename,
+                    category=item.category,
+                    media_type=item.media_type,
+                    content=content,
+                )
+            )
+            used.append(SourceUse(item.artifact_id, item.filename))
+            highest_classification = self._most_restrictive(
+                highest_classification,
+                item.classification,
+            )
+
+        return SourceContext(
+            system_version_id=version_id,
+            selected_artifact_ids=tuple(item.artifact_id for item in metadata),
+            sources=tuple(sources),
+            sources_used=tuple(used),
+            sources_skipped=tuple(skipped),
+            classification=highest_classification,
+            object_identities=tuple(identities),
+        )
+
+    def _eligibility_reason(self, item: _SourceMetadata) -> str | None:
+        if item.object_id is None or item.object_key is None:
+            return "The source has no stored content."
+        if item.storage_status is not ArtifactStorageStatus.AVAILABLE:
+            return "The source content is not available."
+        if item.scan_status is ArtifactScanStatus.REJECTED:
+            return "The source did not pass the safety scan."
+        if item.scan_status is not ArtifactScanStatus.CLEAN and not (
+            self._config.APP_ENVIRONMENT == "development"
+            and self._config.GEMINI_ALLOW_UNSCANNED_SOURCES_IN_DEVELOPMENT
+        ):
+            return "The source has not passed the safety scan."
+        if item.extension not in SUPPORTED_SOURCE_EXTENSIONS:
+            return "The source format is not supported."
+        return None
+
+    @staticmethod
+    def _reject_or_skip(
+        item: _SourceMetadata,
+        reason: str,
+        is_explicit: bool,
+        skipped: list[SourceUse],
+    ) -> None:
+        if is_explicit:
+            raise BadRequestError(reason)
+        skipped.append(SourceUse(item.artifact_id, item.filename, reason))
+
+    @staticmethod
+    def _most_restrictive(
+        first: ArtifactClassification,
+        second: ArtifactClassification,
+    ) -> ArtifactClassification:
+        rank = {
+            ArtifactClassification.INTERNAL: 0,
+            ArtifactClassification.CONFIDENTIAL: 1,
+            ArtifactClassification.RESTRICTED: 2,
+        }
+        return first if rank[first] >= rank[second] else second

@@ -123,6 +123,7 @@ async def upload_artifact(
     session: Annotated[AsyncSession, Depends(get_db)],
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
     system_version_id: Annotated[UUID | None, Form()] = None,
+    origin_message_id: Annotated[UUID | None, Form()] = None,
     classification: Annotated[ArtifactClassification, Form()] = (
         ArtifactClassification.INTERNAL
     ),
@@ -137,6 +138,7 @@ async def upload_artifact(
         classification,
         get_request_correlation_id(request),
         storage,
+        origin_message_id=origin_message_id,
     )
     return APIResponse(
         success=True,

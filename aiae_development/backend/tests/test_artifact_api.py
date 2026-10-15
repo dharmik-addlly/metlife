@@ -28,6 +28,9 @@ from model.database.v1 import (
     Artifact,
     ArtifactObject,
     AuditEvent,
+    Conversation,
+    Message,
+    SystemVersion,
     User,
 )
 from tests.foundation_fakes import FoundationDatabaseTestCase
@@ -37,7 +40,12 @@ from utils.v1.enum import (
     ArtifactScanStatus,
     ArtifactStorageStatus,
     AssignmentStatus,
+    ConversationStatus,
+    LifecycleStage,
+    MessageKind,
+    MessageSenderType,
     RoleKey,
+    SystemVersionStatus,
     UserStatus,
 )
 from utils.v1.errors import AuthorizationError, BadRequestError, NotFoundError
@@ -138,6 +146,84 @@ class ArtifactUploadServiceTests(
         )
         self.assertEqual(response.classification, ArtifactClassification.INTERNAL)
 
+    async def test_upload_links_same_version_human_message(self) -> None:
+        message = await self._create_attachment_message(
+            self.system.working_version_id,
+        )
+
+        response = await self._upload(origin_message_id=message.id)
+
+        artifact = await self.session.get(Artifact, response.id)
+        assert artifact is not None
+        self.assertEqual(artifact.origin_message_id, message.id)
+
+    async def test_cross_version_attachment_is_hidden(self) -> None:
+        other_version = SystemVersion(
+            system_id=self.system.id,
+            version_no=2,
+            based_on_id=self.system.working_version_id,
+            status=SystemVersionStatus.DRAFT,
+            created_by_id=self.principal.user_id,
+        )
+        self.session.add(other_version)
+        await self.session.commit()
+        message = await self._create_attachment_message(other_version.id)
+
+        with self.assertRaisesRegex(NotFoundError, "Attachment message not found"):
+            await self._upload(origin_message_id=message.id)
+
+        self.assertEqual(self._stored_files(), [])
+
+    async def test_attachment_requires_open_human_message(self) -> None:
+        closed = await self._create_attachment_message(
+            self.system.working_version_id,
+            status=ConversationStatus.RESOLVED,
+        )
+        agent = await self._create_attachment_message(
+            self.system.working_version_id,
+            sender_type=MessageSenderType.AGENT,
+        )
+
+        message_ids = (closed.id, agent.id)
+        for message_id in message_ids:
+            with (
+                self.subTest(message_id=message_id),
+                self.assertRaisesRegex(NotFoundError, "Attachment message not found"),
+            ):
+                await self._upload(origin_message_id=message_id)
+
+        self.assertEqual(self._stored_files(), [])
+
+    async def test_attachment_message_from_another_system_is_hidden(self) -> None:
+        other_system = await self._create_system()
+        conversation = Conversation(
+            system_id=other_system.id,
+            system_version_id=other_system.working_version_id,
+            created_by_id=self.principal.user_id,
+            stage_key=LifecycleStage.CONTEXT,
+            view_key="clarification",
+            status=ConversationStatus.OPEN,
+        )
+        self.session.add(conversation)
+        await self.session.flush()
+        message = Message(
+            conversation_id=conversation.id,
+            sender_id=self.principal.user_id,
+            reply_to_message_id=None,
+            generated_by_execution_id=None,
+            sender_type=MessageSenderType.USER,
+            sequence_no=1,
+            body="Cross-system evidence must remain hidden.",
+            message_kind=MessageKind.COMMENT,
+        )
+        self.session.add(message)
+        await self.session.commit()
+
+        with self.assertRaisesRegex(NotFoundError, "Attachment message not found"):
+            await self._upload(origin_message_id=message.id)
+
+        self.assertEqual(self._stored_files(), [])
+
     async def test_upload_rejects_inactive_or_unknown_category(self) -> None:
         from model.database.v1 import SourceCategory
 
@@ -182,6 +268,10 @@ class ArtifactUploadServiceTests(
             await self._upload(principal=outsider)
 
     async def test_database_failure_deletes_stored_object(self) -> None:
+        message = await self._create_attachment_message(
+            self.system.working_version_id,
+        )
+        message_id = message.id
         before = await self.session.scalar(select(func.count(Artifact.id)))
 
         with (
@@ -192,7 +282,7 @@ class ArtifactUploadServiceTests(
             ),
             self.assertRaises(ForcedArtifactCommitFailure),
         ):
-            await self._upload()
+            await self._upload(origin_message_id=message_id)
 
         after = await self.session.scalar(select(func.count(Artifact.id)))
         self.assertEqual(after, before)
@@ -243,6 +333,7 @@ class ArtifactUploadServiceTests(
         system_version_id: UUID | None = None,
         principal: CurrentPrincipal | None = None,
         correlation_id: UUID | None = None,
+        origin_message_id: UUID | None = None,
     ):
         return await ArtifactService.upload(
             self.session,
@@ -254,7 +345,50 @@ class ArtifactUploadServiceTests(
             ArtifactClassification.INTERNAL,
             correlation_id or uuid4(),
             self.storage,
+            origin_message_id=origin_message_id,
         )
+
+    async def _create_attachment_message(
+        self,
+        version_id: UUID,
+        *,
+        status: ConversationStatus = ConversationStatus.OPEN,
+        sender_type: MessageSenderType = MessageSenderType.USER,
+    ) -> Message:
+        conversation = Conversation(
+            system_id=self.system.id,
+            system_version_id=version_id,
+            created_by_id=self.principal.user_id,
+            stage_key=LifecycleStage.CONTEXT,
+            view_key="clarification",
+            status=status,
+        )
+        self.session.add(conversation)
+        await self.session.flush()
+        message = Message(
+            conversation_id=conversation.id,
+            sender_id=(
+                self.principal.user_id
+                if sender_type is MessageSenderType.USER
+                else None
+            ),
+            reply_to_message_id=None,
+            generated_by_execution_id=None,
+            sender_type=sender_type,
+            sequence_no=1,
+            body="Please review the attached requirements.",
+            message_kind=MessageKind.COMMENT,
+            question_batch_id=None,
+            question_topic=None,
+            question_reason=None,
+            question_answer_mode=None,
+            question_source_references_text=None,
+            suggested_answers_text=None,
+            is_required=None,
+        )
+        self.session.add(message)
+        await self.session.commit()
+        return message
 
     async def _system_member_principal(self, role: RoleKey) -> CurrentPrincipal:
         principal = await self._user_principal()
