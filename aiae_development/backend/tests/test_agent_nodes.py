@@ -154,6 +154,8 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
         response = self._message(MessageKind.AGENT_RESPONSE)
         service = AsyncMock(return_value=response)
         state = self._state("chat")
+        request_message_id = uuid4()
+        state["request_message_id"] = str(request_message_id)
         state["approval_id"] = str(uuid4())
 
         with patch.object(ContextChatService, "respond", service):
@@ -163,7 +165,12 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(update["phase"], "chat_completed")
         self.assertNotIn("approval_id", update)
         self.assertIs(self.results.require("chat", type(response)), response)
-        self._assert_generate_call(service)
+        self.assertEqual(service.await_args.args[4], request_message_id)
+        args = service.await_args.args
+        self.assertEqual(args[5].artifact_ids, self.artifact_ids)
+        self.assertIs(args[6], self.provider)
+        self.assertIs(args[7], self.storage)
+        self.assertEqual(args[8], self.correlation_id)
         self._assert_safe_update(update)
 
     async def test_agent_propagates_service_failure_without_result_or_content(

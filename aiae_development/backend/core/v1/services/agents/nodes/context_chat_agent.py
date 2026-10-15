@@ -18,6 +18,9 @@ async def context_chat_agent(
     context = runtime.context
     if context is None:
         raise RuntimeError("Agent runtime context is required.")
+    request_message_id = state.get("request_message_id")
+    if request_message_id is None:
+        raise RuntimeError("Context chat requires the accepted message ID.")
     selected = state.get("artifact_ids")
     artifact_ids = None if selected is None else [UUID(value) for value in selected]
     response = await ContextChatService.respond(
@@ -25,6 +28,7 @@ async def context_chat_agent(
         context.principal,
         UUID(state["system_id"]),
         UUID(state["conversation_id"]),
+        UUID(request_message_id),
         ContextResponseGenerateRequest(artifact_ids=artifact_ids),
         context.provider,
         context.storage,

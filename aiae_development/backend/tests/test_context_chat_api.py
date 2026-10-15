@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import json
 import unittest
 from collections.abc import Awaitable, Callable
 from unittest.mock import patch
@@ -11,12 +12,13 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select, update
 
 from config.v1.database import get_db
-from core.v1.api.agents.agent_chat_api import router as context_chat_router
+from core.v1.api.agents.agent_stream_api import router as agent_stream_router
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
 from core.v1.services.agents.schemas import GroundedChatOutput
+from core.v1.services.agents.workflow_service import AgentWorkflowService
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.services.context.execution_service import ExecutionService
@@ -29,7 +31,7 @@ from core.v1.services.source.source_category_seed_service import (
 from core.v1.services.system import SystemService
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
-from model.api.v1.context import ContextResponseGenerateRequest
+from model.api.v1.context import ChatAction, ContextResponseGenerateRequest
 from model.api.v1.system import SystemCreateRequest
 from model.database.v1 import (
     Approval,
@@ -610,6 +612,32 @@ class ContextChatServiceTests(
         self.assertNotIn("Old answer", execution.result_summary or "")
         self.assertEqual(await self._agent_response_count(), 0)
 
+    async def test_side_chat_answers_only_the_accepted_human_message(self) -> None:
+        accepted_message_id = self.human_message.id
+        await self._add_message(
+            sequence_no=2,
+            body="A newer request is already waiting.",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        provider = InspectingProvider(self.session, self._result("Wrong answer"))
+
+        with self.assertRaisesRegex(ConflictError, "changed"):
+            await ContextChatService.respond(
+                self.session,
+                self.principal,
+                self.system_id,
+                self.conversation_id,
+                accepted_message_id,
+                ContextResponseGenerateRequest(),
+                provider,
+                self.storage,
+                uuid4(),
+            )
+
+        self.assertEqual(provider.requests, [])
+        self.assertEqual(await self._agent_response_count(), 0)
+
     async def test_repeated_response_without_new_human_comment_is_rejected(
         self,
     ) -> None:
@@ -625,6 +653,7 @@ class ContextChatServiceTests(
                 self.principal,
                 self.system_id,
                 self.conversation_id,
+                self._latest_human_id,
                 ContextResponseGenerateRequest(artifact_ids=[uuid4()]),
                 provider,
                 self.storage,
@@ -724,10 +753,10 @@ class ContextChatServiceTests(
 
         self.assertLessEqual(self.executed_statements, 20)
 
-    async def test_route_uses_standard_response_envelope(self) -> None:
+    async def test_stream_route_starts_and_continues_one_conversation(self) -> None:
         provider = InspectingProvider(self.session, self._result("Unavailable."))
         app = FastAPI()
-        app.include_router(context_chat_router, prefix="/systems")
+        app.include_router(agent_stream_router, prefix="/systems")
         app.dependency_overrides[get_db] = self.database_override
         app.dependency_overrides[get_current_principal] = lambda: self.principal
         app.dependency_overrides[get_ai_provider] = lambda: provider
@@ -741,21 +770,97 @@ class ContextChatServiceTests(
             async with AsyncClient(
                 transport=transport, base_url="http://test"
             ) as client:
-                response = await client.post(
-                    f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/agent-chat",
-                    json={},
+                started = await client.post(
+                    f"/systems/{self.system_id}/agent-stream",
+                    json={
+                        "action": "chat",
+                        "message": "What information is missing?",
+                    },
+                )
+                started_events = self._parse_sse(started.text)
+                conversation_id = UUID(
+                    str(started_events[0][1]["conversation_id"])
+                )
+                continued = await client.post(
+                    f"/systems/{self.system_id}/agent-stream",
+                    json={
+                        "action": "chat",
+                        "conversation_id": str(conversation_id),
+                        "message": "Use the uploaded BRD as well.",
+                    },
                 )
         finally:
             await graph.disconnect()
 
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(started.status_code, 200)
+        self.assertEqual(continued.status_code, 200)
         self.assertEqual(
-            set(response.json()),
-            {"success", "message", "data", "status_code"},
+            [name for name, _ in started_events],
+            ["conversation_started", "message_accepted", "chat_completed"],
         )
-        self.assertEqual(response.json()["status_code"], 201)
-        self.assertEqual(response.json()["data"]["message_kind"], "agent_response")
+        self.assertEqual(
+            [name for name, _ in self._parse_sse(continued.text)],
+            ["message_accepted", "chat_completed"],
+        )
+        conversation = await self.session.get(Conversation, conversation_id)
+        assert conversation is not None
+        self.assertEqual(conversation.system_version_id, self.version_id)
+        messages = list(
+            (
+                await self.session.scalars(
+                    select(Message)
+                    .where(Message.conversation_id == conversation_id)
+                    .order_by(Message.sequence_no)
+                )
+            ).all()
+        )
+        self.assertEqual(len(messages), 4)
+        self.assertEqual(messages[0].body, "What information is missing?")
+        self.assertEqual(messages[2].body, "Use the uploaded BRD as well.")
+
+    async def test_failed_first_chat_setup_leaves_no_hidden_conversation(self) -> None:
+        class FailingGraph:
+            async def prepare_stream(self, _state, _runtime):
+                raise RuntimeError("graph setup failed")
+
+        before = int(
+            await self.session.scalar(select(func.count(Conversation.id))) or 0
+        )
+        with self.assertRaisesRegex(RuntimeError, "graph setup failed"):
+            await AgentWorkflowService.prepare_stream(
+                session=self.session,
+                principal=self.principal,
+                system_id=self.system_id,
+                payload=ChatAction(
+                    action="chat",
+                    message="Start a new conversation.",
+                ),
+                provider=InspectingProvider(
+                    self.session,
+                    self._result("Unavailable."),
+                ),
+                storage=self.storage,
+                graph=FailingGraph(),
+                correlation_id=uuid4(),
+            )
+
+        after = int(
+            await self.session.scalar(select(func.count(Conversation.id))) or 0
+        )
+        self.assertEqual(after, before)
+
+    @staticmethod
+    def _parse_sse(body: str) -> list[tuple[str, dict[str, object]]]:
+        events: list[tuple[str, dict[str, object]]] = []
+        for frame in body.strip().split("\n\n"):
+            lines = frame.splitlines()
+            events.append(
+                (
+                    lines[0].removeprefix("event: "),
+                    json.loads(lines[1].removeprefix("data: ")),
+                )
+            )
+        return events
 
     @property
     def _latest_human_id(self) -> UUID:
@@ -781,6 +886,7 @@ class ContextChatServiceTests(
             self.principal,
             self.system_id,
             self.conversation_id,
+            self._latest_human_id,
             ContextResponseGenerateRequest(),
             provider,
             self.storage,

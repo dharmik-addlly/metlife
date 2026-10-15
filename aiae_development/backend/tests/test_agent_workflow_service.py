@@ -64,6 +64,7 @@ class AgentActionContractTests(unittest.TestCase):
             (
                 {
                     "action": "submit_answers",
+                    "conversation_id": str(uuid4()),
                     "question_batch_id": str(uuid4()),
                     "answers": [
                         {
@@ -77,13 +78,26 @@ class AgentActionContractTests(unittest.TestCase):
             (
                 {
                     "action": "decide_context_package",
+                    "conversation_id": str(uuid4()),
                     "package_artifact_id": str(package_id),
                     "decision": "approve",
                 },
                 DecideContextPackageAction,
             ),
-            ({"action": "revise_context_package"}, ReviseContextPackageAction),
-            ({"action": "retry_current_step"}, RetryCurrentStepAction),
+            (
+                {
+                    "action": "revise_context_package",
+                    "conversation_id": str(uuid4()),
+                },
+                ReviseContextPackageAction,
+            ),
+            (
+                {
+                    "action": "retry_current_step",
+                    "conversation_id": str(uuid4()),
+                },
+                RetryCurrentStepAction,
+            ),
         )
 
         for payload, expected_type in cases:
@@ -116,10 +130,51 @@ class AgentActionContractTests(unittest.TestCase):
             self.adapter.validate_python(
                 {
                     "action": "decide_context_package",
+                    "conversation_id": str(uuid4()),
                     "package_artifact_id": str(uuid4()),
                     "decision": "request_changes",
                 }
             )
+
+    def test_chat_action_can_start_or_continue_one_conversation(self) -> None:
+        started = self.adapter.validate_python(
+            {
+                "action": "chat",
+                "message": "What information is still missing?",
+            }
+        )
+        conversation_id = uuid4()
+        continued = self.adapter.validate_python(
+            {
+                "action": "chat",
+                "conversation_id": str(conversation_id),
+                "message": "Use the uploaded BRD as well.",
+            }
+        )
+
+        self.assertIsNone(started.conversation_id)
+        self.assertEqual(started.message, "What information is still missing?")
+        self.assertEqual(continued.conversation_id, conversation_id)
+
+    def test_continuation_actions_require_a_conversation(self) -> None:
+        for payload in (
+            {
+                "action": "submit_answers",
+                "question_batch_id": str(uuid4()),
+                "answers": [],
+            },
+            {
+                "action": "decide_context_package",
+                "package_artifact_id": str(uuid4()),
+                "decision": "approve",
+            },
+            {"action": "revise_context_package"},
+            {"action": "retry_current_step"},
+        ):
+            with self.subTest(action=payload["action"]), self.assertRaises(
+                ValidationError
+            ):
+                self.adapter.validate_python(payload)
 
     def test_only_start_and_revision_accept_artifact_selection(self) -> None:
         artifact_id = uuid4()
@@ -130,6 +185,7 @@ class AgentActionContractTests(unittest.TestCase):
         revision = self.adapter.validate_python(
             {
                 "action": "revise_context_package",
+                "conversation_id": str(uuid4()),
                 "artifact_ids": [str(artifact_id)],
             }
         )
@@ -163,19 +219,30 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_each_action_dispatches_through_one_exact_scope(self) -> None:
         actions = (
-            StartContextAction(action="start_context"),
+            StartContextAction(
+                action="start_context",
+                conversation_id=self.conversation_id,
+            ),
             SubmitAnswersAction(
                 action="submit_answers",
+                conversation_id=self.conversation_id,
                 question_batch_id=uuid4(),
                 answers=[],
             ),
             DecideContextPackageAction(
                 action="decide_context_package",
+                conversation_id=self.conversation_id,
                 package_artifact_id=uuid4(),
                 decision=ContextDecision.APPROVE,
             ),
-            ReviseContextPackageAction(action="revise_context_package"),
-            RetryCurrentStepAction(action="retry_current_step"),
+            ReviseContextPackageAction(
+                action="revise_context_package",
+                conversation_id=self.conversation_id,
+            ),
+            RetryCurrentStepAction(
+                action="retry_current_step",
+                conversation_id=self.conversation_id,
+            ),
         )
         expected_calls = ("start", "answers", "decision", "start", "retry")
 
@@ -190,7 +257,6 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
                         session=self.session,
                         principal=self.principal,
                         system_id=self.system_id,
-                        conversation_id=self.conversation_id,
                         payload=action,
                         provider=self.provider,
                         storage=self.storage,
@@ -226,9 +292,9 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
                 session=self.session,
                 principal=self.principal,
                 system_id=self.system_id,
-                conversation_id=self.conversation_id,
                 payload=SubmitAnswersAction(
                     action="submit_answers",
+                    conversation_id=self.conversation_id,
                     question_batch_id=uuid4(),
                     answers=[],
                 ),
@@ -239,8 +305,17 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_retry_request_cannot_choose_a_graph_node(self) -> None:
-        payload = RetryCurrentStepAction(action="retry_current_step")
-        self.assertEqual(payload.model_dump(), {"action": "retry_current_step"})
+        payload = RetryCurrentStepAction(
+            action="retry_current_step",
+            conversation_id=self.conversation_id,
+        )
+        self.assertEqual(
+            payload.model_dump(),
+            {
+                "action": "retry_current_step",
+                "conversation_id": self.conversation_id,
+            },
+        )
 
         with patch(
             "core.v1.services.agents.workflow_service."
@@ -251,7 +326,6 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
                 session=self.session,
                 principal=self.principal,
                 system_id=self.system_id,
-                conversation_id=self.conversation_id,
                 payload=payload,
                 provider=self.provider,
                 storage=self.storage,

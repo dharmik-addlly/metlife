@@ -1,11 +1,9 @@
 """Compose the version-one FastAPI routes in one explicit blueprint."""
 
 from core import connect_router
-from core.v1.api.agents.agent_chat_api import router as agent_chat
 from core.v1.api.agents.agent_stream_api import router as agent_stream
 from core.v1.api.auth.auth_api import router as authentication
 from core.v1.api.conversation.conversation_api import router as conversations
-from core.v1.api.conversation.message_api import router as conversation_messages
 from core.v1.api.source.artifact_api import router as artifacts
 from core.v1.api.source.source_category_api import router as source_categories
 from core.v1.api.system.system_api import router as systems
@@ -44,19 +42,9 @@ connect_router.include_router(
     tags=["Conversations"],
 )
 connect_router.include_router(
-    conversation_messages,
-    prefix="/systems",
-    tags=["Messages"],
-)
-connect_router.include_router(
     agent_stream,
     prefix="/systems",
-    tags=["AIAE Agents"],
-)
-connect_router.include_router(
-    agent_chat,
-    prefix="/systems",
-    tags=["AIAE Agents"],
+    tags=["Conversations"],
 )
 connect_router.include_router(
     source_categories,

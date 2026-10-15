@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from model.api.v1.conversation import MessageResponse, StrictRequest, StrictResponse
 from utils.v1.constant import (
+    MAX_CONVERSATION_VIEW_KEY_LENGTH,
     MAX_MESSAGE_BODY_LENGTH,
     MAX_QUESTION_SUGGESTED_ANSWERS,
 )
@@ -145,22 +146,44 @@ class ContextDecisionResponse(StrictResponse):
 
 class StartContextAction(SourceSelectionRequest):
     action: Literal["start_context"]
+    conversation_id: UUID | None = None
+    view_key: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_CONVERSATION_VIEW_KEY_LENGTH,
+    )
 
 
 class SubmitAnswersAction(ClarificationAnswersRequest):
     action: Literal["submit_answers"]
+    conversation_id: UUID
 
 
 class DecideContextPackageAction(ContextPackageDecisionRequest):
     action: Literal["decide_context_package"]
+    conversation_id: UUID
 
 
 class ReviseContextPackageAction(SourceSelectionRequest):
     action: Literal["revise_context_package"]
+    conversation_id: UUID
 
 
 class RetryCurrentStepAction(StrictRequest):
     action: Literal["retry_current_step"]
+    conversation_id: UUID
+
+
+class ChatAction(SourceSelectionRequest):
+    action: Literal["chat"]
+    conversation_id: UUID | None = None
+    stage_key: LifecycleStage | None = None
+    view_key: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_CONVERSATION_VIEW_KEY_LENGTH,
+    )
+    message: str = Field(min_length=1, max_length=MAX_MESSAGE_BODY_LENGTH)
 
 
 AgentStreamRequest = Annotated[
@@ -168,6 +191,7 @@ AgentStreamRequest = Annotated[
     | SubmitAnswersAction
     | DecideContextPackageAction
     | ReviseContextPackageAction
-    | RetryCurrentStepAction,
+    | RetryCurrentStepAction
+    | ChatAction,
     Field(discriminator="action"),
 ]

@@ -16,7 +16,6 @@ from sqlalchemy import func, select
 
 from config.v1.database import get_db
 from core.v1.api.agents.agent_stream_api import _event_body, router
-from core.v1.api.conversation.message_api import router as message_router
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.provider_contracts import AIRequest, AIResult
@@ -35,6 +34,7 @@ from core.v1.services.agents.workflow_service import (
     PreparedAgentStream,
 )
 from core.v1.services.auth import AuthService, get_current_principal
+from core.v1.services.conversation.message_service import MessageService
 from core.v1.services.foundation_seed_service import FoundationSeedService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
@@ -43,6 +43,7 @@ from core.v1.services.system import SystemService
 from core.v1.storage.artifact_storage import AsyncReadable, StoredArtifactObject
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.conversation import MessageCreateRequest
 from model.api.v1.system import SystemCreateRequest
 from model.database.v1 import AccessAssignment, Artifact, Conversation, Message, System
 from tests.foundation_fakes import FoundationDatabaseTestCase
@@ -291,6 +292,7 @@ class AgentStreamApiTests(unittest.IsolatedAsyncioTestCase):
         payload: dict[str, object],
         graph: FakeGraph,
     ):
+        payload = {"conversation_id": str(self.conversation_id), **payload}
         self.app.dependency_overrides[get_agent_graph] = lambda: graph
         with patch(
             "core.v1.services.agents.workflow_service."
@@ -302,8 +304,7 @@ class AgentStreamApiTests(unittest.IsolatedAsyncioTestCase):
                 base_url="http://test",
             ) as client:
                 return await client.post(
-                    f"/systems/{self.system_id}/conversations/"
-                    f"{self.conversation_id}/agent-stream",
+                    f"/systems/{self.system_id}/agent-stream",
                     json=payload,
                 )
 
@@ -477,14 +478,17 @@ class AgentStreamApiTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 closed = True
 
-        prepared = PreparedAgentStream(events=events(), updates=_iterator([]))
+        prepared = PreparedAgentStream(
+            conversation_id=self.conversation_id,
+            events=events(),
+            updates=_iterator([]),
+        )
         chunks = [
             chunk
             async for chunk in _event_body(
                 DisconnectedRequest(),
                 prepared,
                 self.system_id,
-                self.conversation_id,
             )
         ]
 
@@ -591,7 +595,6 @@ class AgentLifecycleRegressionTests(
             )
 
         self.app.include_router(router, prefix="/systems")
-        self.app.include_router(message_router, prefix="/systems")
         self.app.dependency_overrides[get_db] = self.database_override
         self.app.dependency_overrides[get_current_principal] = lambda: self.principal
         self.app.dependency_overrides[get_ai_provider] = lambda: self.provider
@@ -608,9 +611,9 @@ class AgentLifecycleRegressionTests(
         await self.close_foundation_database()
 
     async def _stream(self, payload: dict[str, object]):
+        payload = {"conversation_id": str(self.conversation.id), **payload}
         return await self.client.post(
-            f"/systems/{self.system.id}/conversations/"
-            f"{self.conversation.id}/agent-stream",
+            f"/systems/{self.system.id}/agent-stream",
             json=payload,
         )
 
@@ -686,12 +689,17 @@ class AgentLifecycleRegressionTests(
         )
         self.assertEqual(changes.status_code, 200)
         self.assertEqual(parse_sse(changes.text)[-1][0], "revision_discussion")
-        feedback = await self.client.post(
-            f"/systems/{self.system.id}/conversations/"
-            f"{self.conversation.id}/messages",
-            json={"body": "The approved channel for this version is SMS."},
+        feedback = await MessageService.create(
+            self.session,
+            self.principal,
+            self.system.id,
+            self.conversation.id,
+            MessageCreateRequest(
+                body="The approved channel for this version is SMS."
+            ),
+            uuid4(),
         )
-        self.assertEqual(feedback.status_code, 201)
+        self.assertEqual(feedback.body, "The approved channel for this version is SMS.")
 
         revised = await self._stream({"action": "revise_context_package"})
         self.assertEqual(revised.status_code, 200)

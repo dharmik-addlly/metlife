@@ -115,6 +115,36 @@ class ConversationServiceTests(
                 uuid4(),
             )
 
+    async def test_create_current_locks_the_working_version_pointer(self) -> None:
+        from core.v1.services.conversation.conversation_service import (
+            ConversationService,
+        )
+
+        self.reset_statement_count()
+        created = await ConversationService.create_current(
+            self.session,
+            self.principal,
+            self.system.id,
+            stage_key=LifecycleStage.CONTEXT,
+            view_key="context-chat",
+            correlation_id=uuid4(),
+        )
+
+        stored = await self.session.get(Conversation, created.id)
+        assert stored is not None
+        self.assertEqual(stored.system_version_id, self.system.working_version_id)
+        version_lock_index = next(
+            index
+            for index, statement in enumerate(self.executed_sql)
+            if "FROM SYSTEM_VERSIONS" in statement and "FOR UPDATE" in statement
+        )
+        system_lock_index = next(
+            index
+            for index, statement in enumerate(self.executed_sql)
+            if "FOR UPDATE OF SYSTEMS" in statement
+        )
+        self.assertLess(version_lock_index, system_lock_index)
+
     async def test_create_requires_current_lifecycle_stage(self) -> None:
         from core.v1.services.conversation.conversation_service import (
             ConversationService,
@@ -292,7 +322,6 @@ class ConversationServiceTests(
             self.session,
             self.principal,
             self.system.id,
-            self.system.working_version_id,
             limit=2,
             offset=0,
         )
@@ -300,7 +329,6 @@ class ConversationServiceTests(
             self.session,
             self.principal,
             self.system.id,
-            self.system.working_version_id,
             limit=2,
             offset=2,
         )
@@ -331,7 +359,6 @@ class ConversationServiceTests(
             self.session,
             self.principal,
             self.system.id,
-            self.system.working_version_id,
             limit=1,
             offset=0,
         )
@@ -341,7 +368,6 @@ class ConversationServiceTests(
             self.session,
             self.principal,
             self.system.id,
-            self.system.working_version_id,
             limit=3,
             offset=0,
         )
@@ -845,40 +871,59 @@ class ConversationRouteTests(
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
 
-    async def test_five_routes_use_standard_envelopes(self) -> None:
+    async def test_two_read_routes_return_conversations_and_messages(self) -> None:
+        from core.v1.services.conversation.conversation_service import (
+            ConversationService,
+        )
+        from core.v1.services.conversation.message_service import MessageService
+
+        conversation = await ConversationService.create(
+            self.session,
+            self.principal,
+            self.system.id,
+            self.system.working_version_id,
+            ConversationCreateRequest(
+                stage_key=LifecycleStage.CONTEXT,
+                view_key="context-review",
+            ),
+            uuid4(),
+        )
+        await MessageService.create(
+            self.session,
+            self.principal,
+            self.system.id,
+            conversation.id,
+            MessageCreateRequest(body="What evidence is missing?"),
+            uuid4(),
+        )
+
         async with AsyncClient(
             transport=ASGITransport(app=self.app),
             base_url="http://test",
         ) as client:
-            created = await client.post(
-                f"/api/v1/systems/{self.system.id}/versions/"
-                f"{self.system.working_version_id}/conversations",
-                json={"stage_key": "context", "view_key": "context-review"},
-            )
-            conversation_id = created.json()["data"]["id"]
             listed = await client.get(
-                f"/api/v1/systems/{self.system.id}/versions/"
-                f"{self.system.working_version_id}/conversations"
+                f"/api/v1/systems/{self.system.id}/conversations"
             )
             loaded = await client.get(
-                f"/api/v1/systems/{self.system.id}/conversations/{conversation_id}"
-            )
-            message = await client.post(
                 f"/api/v1/systems/{self.system.id}/conversations/"
-                f"{conversation_id}/messages",
-                json={"body": "What evidence is missing?"},
+                f"{conversation.id}"
             )
-            messages = await client.get(
-                f"/api/v1/systems/{self.system.id}/conversations/"
-                f"{conversation_id}/messages"
-            )
-        self.assertEqual(created.status_code, 201)
-        self.assertEqual(message.status_code, 201)
-        for response in (listed, loaded, messages):
+
+        for response in (listed, loaded):
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.json()["success"])
+        self.assertEqual(listed.json()["data"]["items"][0]["id"], str(conversation.id))
+        self.assertNotIn(
+            "system_version_id",
+            listed.json()["data"]["items"][0],
+        )
+        self.assertNotIn("system_version_id", loaded.json()["data"])
+        self.assertEqual(
+            loaded.json()["data"]["messages"]["items"][0]["body"],
+            "What evidence is missing?",
+        )
 
-    async def test_conversation_routers_expose_exactly_five_routes(self) -> None:
+    async def test_conversation_router_exposes_exactly_two_read_routes(self) -> None:
         paths = {
             (path, method.upper())
             for path, operations in self.app.openapi()["paths"].items()
@@ -888,25 +933,11 @@ class ConversationRouteTests(
             paths,
             {
                 (
-                    "/api/v1/systems/{system_id}/versions/{version_id}/conversations",
-                    "POST",
-                ),
-                (
-                    "/api/v1/systems/{system_id}/versions/{version_id}/conversations",
+                    "/api/v1/systems/{system_id}/conversations",
                     "GET",
                 ),
                 (
                     "/api/v1/systems/{system_id}/conversations/{conversation_id}",
-                    "GET",
-                ),
-                (
-                    "/api/v1/systems/{system_id}/conversations/"
-                    "{conversation_id}/messages",
-                    "POST",
-                ),
-                (
-                    "/api/v1/systems/{system_id}/conversations/"
-                    "{conversation_id}/messages",
                     "GET",
                 ),
             },
@@ -916,7 +947,6 @@ class ConversationRouteTests(
         from core.v1.api.conversation.conversation_api import (
             router as conversation_router,
         )
-        from core.v1.api.conversation.message_api import router as message_router
         from core.v1.services.auth import get_current_principal
         from fastapi_application import domain_error_handler
         from utils.v1.errors import DomainError
@@ -924,7 +954,6 @@ class ConversationRouteTests(
         app = FastAPI()
         app.add_exception_handler(DomainError, domain_error_handler)
         app.include_router(conversation_router, prefix="/api/v1/systems")
-        app.include_router(message_router, prefix="/api/v1/systems")
         app.dependency_overrides[get_db] = self.database_override
         app.dependency_overrides[get_current_principal] = lambda: self.principal
         return app

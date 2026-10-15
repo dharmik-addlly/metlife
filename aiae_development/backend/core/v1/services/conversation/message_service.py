@@ -26,6 +26,8 @@ class MessageService:
         conversation_id: UUID,
         request: MessageCreateRequest,
         correlation_id: UUID,
+        *,
+        commit: bool = True,
     ) -> MessageResponse:
         try:
             if len(request.artifact_ids) != len(set(request.artifact_ids)):
@@ -129,7 +131,8 @@ class MessageService:
             )
             await session.flush()
             response = MessageService._response(message, request.artifact_ids)
-            await session.commit()
+            if commit:
+                await session.commit()
             return response
         except BaseException:
             await session.rollback()

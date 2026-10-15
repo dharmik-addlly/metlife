@@ -275,7 +275,12 @@ class AgentGraphManager:
         if checkpoint.get("question_batch_id") != str(request.question_batch_id):
             raise ConflictError("Answers must target the current question batch.")
         output = await graph.ainvoke(
-            Command(resume=request.model_dump(mode="json", exclude={"action"})),
+            Command(
+                resume=request.model_dump(
+                    mode="json",
+                    exclude={"action", "conversation_id"},
+                )
+            ),
             config=config,
             context=runtime_context,
         )
@@ -298,7 +303,12 @@ class AgentGraphManager:
         ):
             raise ConflictError("Decision must target the current Context Package.")
         output = await graph.ainvoke(
-            Command(resume=request.model_dump(mode="json", exclude={"action"})),
+            Command(
+                resume=request.model_dump(
+                    mode="json",
+                    exclude={"action", "conversation_id"},
+                )
+            ),
             config=config,
             context=runtime_context,
         )
@@ -367,7 +377,12 @@ class AgentGraphManager:
         return cast(
             AsyncIterator[dict[str, object]],
             graph.astream(
-                Command(resume=request.model_dump(mode="json", exclude={"action"})),
+                Command(
+                    resume=request.model_dump(
+                        mode="json",
+                        exclude={"action", "conversation_id"},
+                    )
+                ),
                 config=config,
                 context=runtime_context,
                 stream_mode="updates",
@@ -394,7 +409,12 @@ class AgentGraphManager:
         return cast(
             AsyncIterator[dict[str, object]],
             graph.astream(
-                Command(resume=request.model_dump(mode="json", exclude={"action"})),
+                Command(
+                    resume=request.model_dump(
+                        mode="json",
+                        exclude={"action", "conversation_id"},
+                    )
+                ),
                 config=config,
                 context=runtime_context,
                 stream_mode="updates",
@@ -445,7 +465,12 @@ class AgentGraphManager:
         if checkpoint.get("question_batch_id") != str(request.question_batch_id):
             raise ConflictError("Answers must target the current question batch.")
         async for update in graph.astream(
-            Command(resume=request.model_dump(mode="json", exclude={"action"})),
+            Command(
+                resume=request.model_dump(
+                    mode="json",
+                    exclude={"action", "conversation_id"},
+                )
+            ),
             config=config,
             context=runtime_context,
             stream_mode="updates",
@@ -469,7 +494,12 @@ class AgentGraphManager:
         ):
             raise ConflictError("Decision must target the current Context Package.")
         async for update in graph.astream(
-            Command(resume=request.model_dump(mode="json", exclude={"action"})),
+            Command(
+                resume=request.model_dump(
+                    mode="json",
+                    exclude={"action", "conversation_id"},
+                )
+            ),
             config=config,
             context=runtime_context,
             stream_mode="updates",

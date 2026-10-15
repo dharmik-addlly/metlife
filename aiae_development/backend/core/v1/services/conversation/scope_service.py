@@ -97,13 +97,36 @@ class ConversationScopeService:
                     System.workspace_id == principal.workspace_id,
                 )
             )
+            if for_update:
+                statement = statement.with_for_update(of=System)
             row = (await session.execute(statement)).one_or_none()
             if row is None:
                 raise NotFoundError("Conversation not found.")
             system, version, role_values = row
             conversation = None
         else:
-            raise NotFoundError("Conversation not found.")
+            statement = (
+                select(System, SystemVersion, roles.c.roles)
+                .join(
+                    SystemVersion,
+                    and_(
+                        SystemVersion.id == System.working_version_id,
+                        SystemVersion.system_id == System.id,
+                    ),
+                )
+                .outerjoin(roles, roles.c.system_id == System.id)
+                .where(
+                    System.id == system_id,
+                    System.workspace_id == principal.workspace_id,
+                )
+            )
+            if for_update:
+                statement = statement.with_for_update(of=System)
+            row = (await session.execute(statement)).one_or_none()
+            if row is None:
+                raise NotFoundError("Conversation not found.")
+            system, version, role_values = row
+            conversation = None
 
         system_roles = frozenset(RoleKey(value) for value in role_values or [])
         if not can_view_system(

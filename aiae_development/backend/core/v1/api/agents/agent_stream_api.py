@@ -38,7 +38,6 @@ async def _event_body(
     request: Request,
     prepared: PreparedAgentStream,
     system_id: UUID,
-    conversation_id: UUID,
 ) -> AsyncIterator[bytes]:
     try:
         async for event in prepared.events:
@@ -51,7 +50,7 @@ async def _event_body(
             "workflow_failed",
             {
                 "system_id": str(system_id),
-                "conversation_id": str(conversation_id),
+                "conversation_id": str(prepared.conversation_id),
                 "error_code": "workflow_failed",
             },
         )
@@ -60,12 +59,11 @@ async def _event_body(
 
 
 @router.post(
-    "/{system_id}/conversations/{conversation_id}/agent-stream",
+    "/{system_id}/agent-stream",
     response_class=StreamingResponse,
 )
 async def stream_agent_workflow(
     system_id: UUID,
-    conversation_id: UUID,
     payload: AgentStreamRequest,
     request: Request,
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
@@ -79,7 +77,6 @@ async def stream_agent_workflow(
         session=session,
         principal=principal,
         system_id=system_id,
-        conversation_id=conversation_id,
         payload=payload,
         provider=provider,
         storage=storage,
@@ -87,7 +84,7 @@ async def stream_agent_workflow(
         correlation_id=get_request_correlation_id(request),
     )
     return StreamingResponse(
-        _event_body(request, prepared, system_id, conversation_id),
+        _event_body(request, prepared, system_id),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

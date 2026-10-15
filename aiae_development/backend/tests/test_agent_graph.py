@@ -596,6 +596,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             actor_id=actor_id or self.actor_id,
             correlation_id=self.correlation_id,
             artifact_ids=self.artifact_ids,
+            request_message_id=(uuid4() if operation == "chat" else None),
         )
 
     def _runtime(self, *, actor_id: UUID | None = None) -> AgentRuntimeContext:

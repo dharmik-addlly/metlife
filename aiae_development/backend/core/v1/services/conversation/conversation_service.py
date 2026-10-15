@@ -7,10 +7,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import (
     ConversationCreateRequest,
+    ConversationDetailResponse,
     ConversationResponse,
     ConversationStatusUpdateRequest,
 )
@@ -21,7 +23,12 @@ from utils.v1.constant import (
     EVENT_CONVERSATION_RESOLVED,
 )
 from utils.v1.enum import ConversationStatus, LifecycleStage, RoleKey
-from utils.v1.errors import AuthorizationError, BadRequestError, ConflictError
+from utils.v1.errors import (
+    AuthorizationError,
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+)
 
 _STATUS_ROLES = {
     RoleKey.BUSINESS_OWNER,
@@ -32,6 +39,61 @@ _STATUS_ROLES = {
 
 class ConversationService:
     @staticmethod
+    async def create_current(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        *,
+        stage_key: LifecycleStage | None,
+        view_key: str | None,
+        correlation_id: UUID,
+        commit: bool = True,
+    ) -> ConversationResponse:
+        """Create a conversation against the system's current working version."""
+
+        try:
+            scope = await ConversationScopeService.load_visible(
+                session,
+                principal,
+                system_id,
+            )
+            if scope.version is None:
+                raise NotFoundError("The system has no working version.")
+            version_id = scope.version.id
+            await SystemVersionLockService.lock_exact(
+                session,
+                system_id,
+                version_id,
+            )
+            locked_scope = await ConversationScopeService.load_visible(
+                session,
+                principal,
+                system_id,
+                version_id=version_id,
+                for_update=True,
+            )
+            if locked_scope.system.working_version_id != version_id:
+                raise ConflictError(
+                    "The working system version changed. Please try again."
+                )
+            current_stage = LifecycleStage(locked_scope.system.current_stage)
+            return await ConversationService.create(
+                session,
+                principal,
+                system_id,
+                version_id,
+                ConversationCreateRequest(
+                    stage_key=stage_key or current_stage,
+                    view_key=view_key,
+                ),
+                correlation_id,
+                commit=commit,
+            )
+        except BaseException:
+            await session.rollback()
+            raise
+
+    @staticmethod
     async def create(
         session: AsyncSession,
         principal: CurrentPrincipal,
@@ -39,6 +101,8 @@ class ConversationService:
         version_id: UUID,
         request: ConversationCreateRequest,
         correlation_id: UUID,
+        *,
+        commit: bool = True,
     ) -> ConversationResponse:
         try:
             scope = await ConversationScopeService.load_visible(
@@ -72,7 +136,8 @@ class ConversationService:
                 correlation_id,
             )
             response = ConversationService._response(conversation)
-            await session.commit()
+            if commit:
+                await session.commit()
             return response
         except BaseException:
             await session.rollback()
@@ -83,7 +148,6 @@ class ConversationService:
         session: AsyncSession,
         principal: CurrentPrincipal,
         system_id: UUID,
-        version_id: UUID,
         *,
         limit: int,
         offset: int,
@@ -92,12 +156,8 @@ class ConversationService:
             session,
             principal,
             system_id,
-            version_id=version_id,
         )
-        conditions = (
-            Conversation.system_id == system_id,
-            Conversation.system_version_id == version_id,
-        )
+        conditions = (Conversation.system_id == system_id,)
         total = int(
             await session.scalar(
                 select(func.count(Conversation.id)).where(*conditions)
@@ -140,6 +200,39 @@ class ConversationService:
         )
         assert scope.conversation is not None
         return ConversationService._response(scope.conversation)
+
+    @staticmethod
+    async def get_detail(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        conversation_id: UUID,
+        *,
+        message_limit: int,
+        message_offset: int,
+    ) -> ConversationDetailResponse:
+        """Return one visible conversation with its ordered messages."""
+
+        from core.v1.services.conversation.message_service import MessageService
+
+        conversation = await ConversationService.get_visible(
+            session,
+            principal,
+            system_id,
+            conversation_id,
+        )
+        messages = await MessageService.list_visible(
+            session,
+            principal,
+            system_id,
+            conversation_id,
+            limit=message_limit,
+            offset=message_offset,
+        )
+        return ConversationDetailResponse(
+            **conversation.model_dump(),
+            messages=messages,
+        )
 
     @staticmethod
     async def change_status(

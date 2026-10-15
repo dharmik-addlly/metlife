@@ -89,6 +89,7 @@ class ContextChatService:
         principal: CurrentPrincipal,
         system_id: UUID,
         conversation_id: UUID,
+        request_message_id: UUID,
         request: ContextResponseGenerateRequest,
         provider: AIProvider,
         storage: ArtifactStorage,
@@ -110,6 +111,10 @@ class ContextChatService:
         human_turn = ContextChatService._latest_unanswered_human_comment(
             grounding.latest_message
         )
+        if human_turn.id != request_message_id:
+            raise ConflictError(
+                "Context chat inputs changed before generation. Please try again."
+            )
         source_builder = SourceContextBuilder()
         source_context = await source_builder.build(
             session,

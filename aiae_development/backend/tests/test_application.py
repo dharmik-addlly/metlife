@@ -352,40 +352,12 @@ class FoundationApplicationIntegrationTests(
                 "/api/v1/systems/{system_id}/versions/{version_id}/activate",
                 "POST",
             ),
-            (
-                "/api/v1/systems/{system_id}/versions/"
-                "{version_id}/conversations",
-                "POST",
-            ),
-            (
-                "/api/v1/systems/{system_id}/versions/"
-                "{version_id}/conversations",
-                "GET",
-            ),
+            ("/api/v1/systems/{system_id}/conversations", "GET"),
             (
                 "/api/v1/systems/{system_id}/conversations/{conversation_id}",
                 "GET",
             ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/messages",
-                "POST",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/messages",
-                "GET",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/agent-chat",
-                "POST",
-            ),
-            (
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/agent-stream",
-                "POST",
-            ),
+            ("/api/v1/systems/{system_id}/agent-stream", "POST"),
         }
 
         self.assertEqual({(path, method) for path, method, _ in operations}, expected)
@@ -397,38 +369,19 @@ class FoundationApplicationIntegrationTests(
         )
         self.assertNotIn(("/api/v1/workspace", "POST"), expected)
 
-    async def test_openapi_groups_conversation_routes_by_purpose(self) -> None:
+    async def test_openapi_exposes_one_clean_conversation_group(self) -> None:
         schema = fastapi_application.application.openapi()
         paths = schema["paths"]
+        conversation_paths = {
+            "/api/v1/systems/{system_id}/conversations": "get",
+            "/api/v1/systems/{system_id}/conversations/"
+            "{conversation_id}": "get",
+            "/api/v1/systems/{system_id}/agent-stream": "post",
+        }
 
-        self.assertEqual(
-            paths[
-                "/api/v1/systems/{system_id}/versions/"
-                "{version_id}/conversations"
-            ]["post"]["tags"],
-            ["Conversations"],
-        )
-        self.assertEqual(
-            paths[
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/messages"
-            ]["post"]["tags"],
-            ["Messages"],
-        )
-        self.assertEqual(
-            paths[
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/agent-chat"
-            ]["post"]["tags"],
-            ["AIAE Agents"],
-        )
-        self.assertEqual(
-            paths[
-                "/api/v1/systems/{system_id}/conversations/"
-                "{conversation_id}/agent-stream"
-            ]["post"]["tags"],
-            ["AIAE Agents"],
-        )
+        for path, method in conversation_paths.items():
+            with self.subTest(path=path):
+                self.assertEqual(paths[path][method]["tags"], ["Conversations"])
 
     async def test_every_public_api_has_a_clear_description(self) -> None:
         schema = fastapi_application.application.openapi()

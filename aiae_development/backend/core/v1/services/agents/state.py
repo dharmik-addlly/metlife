@@ -54,6 +54,7 @@ class ContextAgentState(TypedDict, total=False):
     approval_id: str
     decision: str
     review_comment: str
+    request_message_id: str
     chat_message_id: str
     last_execution_id: str
     error_code: str
@@ -103,6 +104,7 @@ def create_context_state(
     actor_id: UUID,
     correlation_id: UUID,
     artifact_ids: list[UUID] | None = None,
+    request_message_id: UUID | None = None,
 ) -> ContextAgentState:
     """Create a JSON-serializable initial state for one graph invocation."""
 
@@ -118,6 +120,8 @@ def create_context_state(
     )
     if artifact_ids is not None:
         state["artifact_ids"] = [str(artifact_id) for artifact_id in artifact_ids]
+    if request_message_id is not None:
+        state["request_message_id"] = str(request_message_id)
     return state
 
 

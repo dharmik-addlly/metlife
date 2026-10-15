@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from model.api.v1 import Page
 from utils.v1.constant import (
     MAX_CONVERSATION_VIEW_KEY_LENGTH,
     MAX_MESSAGE_BODY_LENGTH,
@@ -58,7 +59,6 @@ class ConversationStatusUpdateRequest(StrictRequest):
 class ConversationResponse(StrictResponse):
     id: UUID
     system_id: UUID
-    system_version_id: UUID
     created_by_id: UUID
     stage_key: LifecycleStage
     view_key: str | None
@@ -91,3 +91,7 @@ class MessageResponse(StrictResponse):
     is_required: bool | None
     artifact_ids: list[UUID] = Field(default_factory=list)
     created_at: datetime
+
+
+class ConversationDetailResponse(ConversationResponse):
+    messages: Page[MessageResponse]
