@@ -127,7 +127,7 @@ function Dependencies({ item, requirements }) {
                 <a
                   href={`#requirement-${name.id}`}
                   title={name.title}
-                  className="inline-flex items-center rounded-xs bg-n-100 px-2 py-1 max-md:py-2.5 text-[12px] leading-4 font-medium text-ink-2 transition-colors duration-150 hover:bg-n-200 hover:text-ink"
+                  className="inline-flex items-center rounded-xs bg-n-100 px-2 py-1 max-md:py-2.5 pointer-coarse:py-2.5 text-[12px] leading-4 font-medium text-ink-2 transition-colors duration-150 hover:bg-n-200 hover:text-ink"
                 >
                   {name.id}
                 </a>

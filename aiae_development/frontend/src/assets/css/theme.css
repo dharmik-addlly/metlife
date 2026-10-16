@@ -1236,3 +1236,12 @@
   width: 24px;
   height: 24px;
 }
+
+/* The zoom controls on the diagrams are 26px, which is a fingertip miss on a
+   touch screen. Unlayered so it beats the library's own stylesheet. */
+@media (pointer: coarse), (max-width: 767px) {
+  .react-flow__controls .react-flow__controls-button {
+    width: 36px;
+    height: 36px;
+  }
+}

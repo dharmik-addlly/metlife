@@ -23,12 +23,13 @@ export default function ConversationPanel({
   stageTotal,
   modulePercent,
   decision = null,
+  ask = "",
   onAnswerDecision,
   onClose,
   onOpenHistory,
 }) {
   const [messages, setMessages] = useState([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(ask);
   const threadRef = useRef(null);
   const inputRef = useRef(null);
 

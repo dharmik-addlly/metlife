@@ -195,7 +195,7 @@ export default function SystemOverview({
 
                   <button
                     type="button"
-                    className="btn btn--secondary shrink-0 px-3 md:h-8"
+                    className="btn btn--secondary shrink-0 px-3 pointer-fine:md:h-8"
                   >
                     {item.action}
                   </button>
