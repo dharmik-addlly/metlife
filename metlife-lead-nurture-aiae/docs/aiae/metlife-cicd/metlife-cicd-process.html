@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>MetLife CI/CD Process</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<style>
+/* ── RESET ─────────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+
+/* ── TOKENS ────────────────────────────────────────────────── */
+:root{
+  --bg:#0d1117;
+  --s1:#161b22;
+  --s2:#21262d;
+  --border:#30363d;
+  --blue:#58a6ff;
+  --green:#3fb950;
+  --purple:#a371f7;
+  --amber:#d29922;
+  --red:#f85149;
+  --txt:#c9d1d9;
+  --muted:#8b949e;
+  --head:#e6edf3;
+  --r:10px;
+}
+
+/* ── BASE ──────────────────────────────────────────────────── */
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+     background:var(--bg);color:var(--txt);font-size:14.5px;line-height:1.65}
+
+/* ── NAV ───────────────────────────────────────────────────── */
+nav{
+  position:sticky;top:0;z-index:99;
+  background:rgba(13,17,23,.94);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:2rem;padding:0 2rem;height:52px;
+}
+.nav-brand{font-weight:700;font-size:.95rem;color:var(--head);white-space:nowrap}
+.nav-brand em{color:var(--blue);font-style:normal}
+nav ul{list-style:none;display:flex;gap:1.4rem;overflow-x:auto}
+nav a{color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:500;
+      white-space:nowrap;transition:color .18s}
+nav a:hover{color:var(--blue)}
+
+/* ── HERO ──────────────────────────────────────────────────── */
+.hero{
+  background:linear-gradient(160deg,#0d1117 0%,#0c233f 55%,#0d1117 100%);
+  border-bottom:1px solid var(--border);padding:4.5rem 2rem 3.5rem;text-align:center;
+}
+.tag{display:inline-block;background:rgba(88,166,255,.1);border:1px solid rgba(88,166,255,.3);
+     border-radius:20px;padding:.2rem .8rem;font-size:.7rem;color:var(--blue);
+     text-transform:uppercase;letter-spacing:1.2px;margin-bottom:1rem}
+.hero h1{font-size:clamp(1.5rem,3.5vw,2.4rem);color:var(--head);font-weight:700;line-height:1.2}
+.hero p{margin-top:.7rem;color:var(--muted);max-width:620px;margin-inline:auto;font-size:.9rem}
+
+/* ── LAYOUT ────────────────────────────────────────────────── */
+.wrap{max-width:1200px;margin:0 auto;padding:0 2rem}
+section{padding:3.5rem 0;border-bottom:1px solid var(--border)}
+section:last-of-type{border-bottom:none}
+
+h2{font-size:1.3rem;color:var(--head);font-weight:700;margin-bottom:1.4rem;
+   display:flex;align-items:center;gap:.5rem}
+h3{font-size:.95rem;font-weight:700;color:var(--blue);margin:1.8rem 0 .7rem;
+   text-transform:uppercase;letter-spacing:.6px}
+p{margin-bottom:.8rem}
+strong{color:var(--head)}
+code{background:var(--s2);border:1px solid var(--border);border-radius:4px;
+     padding:.1rem .35rem;font-size:.82rem;font-family:'SF Mono','Fira Code',monospace;color:var(--amber)}
+
+/* ── SECTION INTRO ─────────────────────────────────────────── */
+.section-intro{
+  background:var(--s1);border:1px solid var(--border);border-radius:var(--r);
+  padding:1rem 1.3rem;font-size:.87rem;color:var(--muted);margin-bottom:2rem;
+  border-left:3px solid var(--blue);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   PIPELINE FLOW VISUALISER
+══════════════════════════════════════════════════════════════ */
+.pipeline-block{margin:1rem 0 1.6rem}
+.pipeline-label{font-size:.72rem;text-transform:uppercase;letter-spacing:1px;
+                 color:var(--muted);margin-bottom:.5rem;font-weight:600}
+.pipeline-steps{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem}
+.ps{
+  display:inline-flex;align-items:center;gap:.35rem;
+  padding:.38rem .75rem;border-radius:6px;font-size:.8rem;font-weight:600;
+  border:1px solid;white-space:nowrap;
+}
+.ps-default{background:var(--s2);border-color:var(--border);color:var(--head)}
+.ps-sec    {background:rgba(248,81,73,.07);border-color:rgba(248,81,73,.4);color:#f97066}
+.ps-build  {background:rgba(63,185,80,.07);border-color:rgba(63,185,80,.4);color:var(--green)}
+.ps-deploy {background:rgba(88,166,255,.07);border-color:rgba(88,166,255,.4);color:var(--blue)}
+.ps-gate   {background:rgba(210,153,34,.07);border-color:rgba(210,153,34,.4);color:var(--amber)}
+.arrow{color:var(--muted);font-size:.85rem;flex-shrink:0}
+
+/* ══════════════════════════════════════════════════════════════
+   PHASE TIMELINE (CI/CD)
+══════════════════════════════════════════════════════════════ */
+.timeline{position:relative;padding-left:2rem;margin-top:1rem}
+.timeline::before{
+  content:'';position:absolute;left:.65rem;top:.5rem;bottom:.5rem;
+  width:2px;background:linear-gradient(to bottom,var(--blue),var(--purple));
+  border-radius:2px;
+}
+.tl-item{position:relative;margin-bottom:1.6rem}
+.tl-item:last-child{margin-bottom:0}
+.tl-dot{
+  position:absolute;left:-1.65rem;top:.25rem;
+  width:14px;height:14px;border-radius:50%;border:2px solid;
+  background:var(--bg);
+}
+.dot-blue  {border-color:var(--blue)}
+.dot-amber {border-color:var(--amber)}
+.dot-green {border-color:var(--green)}
+.dot-purple{border-color:var(--purple)}
+.dot-red   {border-color:var(--red)}
+.tl-head{display:flex;align-items:center;gap:.6rem;margin-bottom:.4rem}
+.tl-num{font-size:.68rem;background:var(--s2);border:1px solid var(--border);
+        border-radius:4px;padding:.1rem .4rem;color:var(--muted);font-weight:600}
+.tl-title{font-size:.95rem;font-weight:700;color:var(--head)}
+.tl-body{font-size:.85rem;color:var(--txt);padding-left:.1rem}
+.tl-body ul{padding-left:1.1rem;margin:.3rem 0 0}
+.tl-body li{margin-bottom:.25rem}
+
+/* ══════════════════════════════════════════════════════════════
+   CONTAINER GEN CARDS
+══════════════════════════════════════════════════════════════ */
+.step-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:1rem;margin-top:1rem}
+.step-card{background:var(--s1);border:1px solid var(--border);border-radius:var(--r);padding:1.1rem}
+.step-card:hover{border-color:var(--blue)}
+.step-num{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.8px;
+          color:var(--muted);margin-bottom:.4rem}
+.step-icon{font-size:1.5rem;margin-bottom:.4rem}
+.step-card h4{font-size:.88rem;font-weight:700;color:var(--head);margin-bottom:.4rem}
+.step-card p{font-size:.82rem;color:var(--muted);margin:0}
+
+/* ══════════════════════════════════════════════════════════════
+   MERMAID DIAGRAM
+══════════════════════════════════════════════════════════════ */
+.diagram-frame{
+  background:var(--s1);border:1px solid var(--border);border-radius:var(--r);
+  padding:1.5rem;overflow-x:auto;margin-top:1rem;
+}
+.mermaid{min-width:760px}
+
+/* ══════════════════════════════════════════════════════════════
+   DEVSECOPS STAGES
+══════════════════════════════════════════════════════════════ */
+.stages-grid{display:flex;flex-direction:column;gap:.8rem;margin-top:1rem}
+.stage-row{
+  display:grid;grid-template-columns:180px 1fr;
+  background:var(--s1);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;
+}
+@media(max-width:600px){.stage-row{grid-template-columns:1fr}}
+.stage-meta{
+  background:var(--s2);border-right:1px solid var(--border);
+  padding:1rem 1.1rem;display:flex;flex-direction:column;justify-content:center;gap:.3rem;
+}
+@media(max-width:600px){.stage-meta{border-right:none;border-bottom:1px solid var(--border)}}
+.stage-meta .snum{font-size:.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;font-weight:600}
+.stage-meta .stitle{font-size:.88rem;font-weight:700;color:var(--head);line-height:1.3}
+.stage-meta .spill{display:inline-block;margin-top:.3rem;padding:.15rem .5rem;
+                   border-radius:20px;font-size:.68rem;font-weight:700;width:fit-content}
+.stage-body-inner{padding:1rem 1.2rem}
+.stage-body-inner ul{padding-left:1.2rem;margin:.2rem 0 0}
+.stage-body-inner li{font-size:.84rem;margin-bottom:.3rem}
+
+/* ══════════════════════════════════════════════════════════════
+   TECH STACK TABLE
+══════════════════════════════════════════════════════════════ */
+.tbl-wrap{overflow-x:auto;margin-top:1rem;border-radius:var(--r);border:1px solid var(--border)}
+table{width:100%;border-collapse:collapse;font-size:.83rem}
+thead tr{background:var(--s2)}
+th{padding:.75rem 1rem;text-align:left;color:var(--muted);font-size:.72rem;
+   text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border)}
+td{padding:.7rem 1rem;border-bottom:1px solid var(--border);vertical-align:top}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:rgba(255,255,255,.02)}
+td:nth-child(1){color:var(--blue);font-weight:600;white-space:nowrap}
+td:nth-child(2){color:var(--head)}
+td:nth-child(3){color:var(--muted)}
+td:nth-child(4){color:var(--txt)}
+
+/* ══════════════════════════════════════════════════════════════
+   PROMOTION LIFECYCLE
+══════════════════════════════════════════════════════════════ */
+.lifecycle{
+  display:flex;flex-direction:column;gap:0;margin-top:1rem;
+  border:1px solid var(--border);border-radius:var(--r);overflow:hidden;
+}
+.lc-row{
+  display:grid;grid-template-columns:180px 1fr;border-bottom:1px solid var(--border);
+}
+.lc-row:last-child{border-bottom:none}
+.lc-left{
+  background:var(--s2);padding:.85rem 1.1rem;border-right:1px solid var(--border);
+  display:flex;flex-direction:column;justify-content:center;
+}
+.lc-left .lc-step{font-size:.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;font-weight:600}
+.lc-left .lc-name{font-size:.85rem;font-weight:700;color:var(--head);margin-top:.15rem}
+.lc-right{padding:.85rem 1.2rem;display:flex;align-items:center}
+.lc-right p{font-size:.84rem;color:var(--txt);margin:0}
+.lc-right.gate-row{background:rgba(210,153,34,.05)}
+.lc-right.prod-row{background:rgba(248,81,73,.05)}
+
+/* ══════════════════════════════════════════════════════════════
+   AIAE — OVERVIEW PILLS
+══════════════════════════════════════════════════════════════ */
+.info-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.9rem;margin-top:1rem}
+.info-card{background:var(--s1);border:1px solid var(--border);border-radius:var(--r);padding:1rem 1.1rem}
+.info-card .ic-icon{font-size:1.3rem;margin-bottom:.35rem}
+.info-card h4{font-size:.85rem;font-weight:700;color:var(--head);margin-bottom:.25rem}
+.info-card p{font-size:.8rem;color:var(--muted);margin:0}
+
+/* ══════════════════════════════════════════════════════════════
+   AIAE — AGENT STAGES
+══════════════════════════════════════════════════════════════ */
+.agent-stages{display:flex;flex-direction:column;gap:.7rem;margin-top:1rem}
+.agent-stage{background:var(--s1);border:1px solid var(--border);border-radius:var(--r);padding:1rem 1.2rem}
+.as-header{display:flex;align-items:center;gap:.7rem;margin-bottom:.6rem}
+.as-badge{padding:.2rem .6rem;border-radius:20px;font-size:.68rem;font-weight:700;border:1px solid;white-space:nowrap}
+.as-title{font-size:.9rem;font-weight:700;color:var(--head)}
+.as-desc{font-size:.82rem;color:var(--muted);margin-bottom:.6rem}
+.chips{display:flex;flex-wrap:wrap;gap:.35rem}
+.chip{display:inline-block;padding:.18rem .6rem;border-radius:20px;font-size:.72rem;
+      font-weight:600;border:1px solid}
+
+/* ══════════════════════════════════════════════════════════════
+   AIAE — GUARDRAILS
+══════════════════════════════════════════════════════════════ */
+.guardrails{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:.8rem;margin-top:1rem}
+.gr{background:var(--s1);border:1px solid var(--border);border-radius:var(--r);
+    padding:.85rem 1rem;border-left:3px solid var(--amber)}
+.gr-id{font-size:.68rem;font-weight:700;color:var(--amber);text-transform:uppercase;letter-spacing:.8px;margin-bottom:.25rem}
+.gr h4{font-size:.85rem;font-weight:700;color:var(--head);margin-bottom:.25rem}
+.gr p{font-size:.8rem;color:var(--muted);margin:0}
+
+/* ══════════════════════════════════════════════════════════════
+   AIAE — MILESTONES
+══════════════════════════════════════════════════════════════ */
+.milestones{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.9rem;margin-top:1rem}
+.ms{background:var(--s1);border:1px solid var(--border);border-radius:var(--r);padding:1rem 1.1rem}
+.ms-date{font-size:.72rem;color:var(--blue);font-weight:700;text-transform:uppercase;
+         letter-spacing:.5px;margin-bottom:.3rem}
+.ms h4{font-size:.88rem;font-weight:700;color:var(--head);margin-bottom:.3rem}
+.ms p{font-size:.8rem;color:var(--muted);margin:0}
+
+/* ── FOOTER ────────────────────────────────────────────────── */
+footer{text-align:center;padding:2rem 1rem;color:var(--muted);font-size:.78rem;border-top:1px solid var(--border)}
+
+/* ── PILL COLOUR HELPERS ───────────────────────────────────── */
+.p-blue  {background:rgba(88,166,255,.1);color:var(--blue);border-color:rgba(88,166,255,.35)}
+.p-green {background:rgba(63,185,80,.1);color:var(--green);border-color:rgba(63,185,80,.35)}
+.p-amber {background:rgba(210,153,34,.1);color:var(--amber);border-color:rgba(210,153,34,.35)}
+.p-purple{background:rgba(163,113,247,.1);color:var(--purple);border-color:rgba(163,113,247,.35)}
+.p-red   {background:rgba(248,81,73,.1);color:var(--red);border-color:rgba(248,81,73,.35)}
+</style>
+</head>
+<body>
+
+<!-- ═══ NAV ════════════════════════════════════════════════════ -->
+<nav>
+  <div class="nav-brand">MetLife <em>CI/CD Process</em></div>
+  <ul>
+    <li><a href="#cicd">CI/CD Workflow</a></li>
+    <li><a href="#container">Container Generation</a></li>
+    <li><a href="#diagram">Architecture Diagram</a></li>
+    <li><a href="#stages">Pipeline Stages</a></li>
+    <li><a href="#tech">Tech Stack</a></li>
+    <li><a href="#lifecycle">Promotion Lifecycle</a></li>
+    <li><a href="#aiae">AIAE Platform</a></li>
+  </ul>
+</nav>
+
+<!-- ═══ HERO ════════════════════════════════════════════════════ -->
+<div class="hero">
+  <div class="tag">MetLife · Regional Solution</div>
+  <h1>CI/CD Custom Image Deployment<br/>and Azure DevSecOps Reference Architecture</h1>
+  <p>End-to-end containerised deployment workflow — from developer workspace through security scanning, container registry, and regional production.</p>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     PART 1 — CI/CD WORKFLOW
+═══════════════════════════════════════════════════════════════ -->
+<section id="cicd">
+<div class="wrap">
+  <h2>🔄 Standard CI/CD Practice Workflow</h2>
+  <div class="section-intro">
+    Three sequential pipelines are automatically triggered in order: PR Pipeline → CI Pipeline → CD Pipeline.<br/>
+    Each phase only starts when the previous one succeeds and required approvals are granted.
+  </div>
+
+  <div class="timeline">
+
+    <!-- Phase 1 -->
+    <div class="tl-item">
+      <div class="tl-dot dot-blue"></div>
+      <div class="tl-head">
+        <span class="tl-num">Phase 1</span>
+        <span class="tl-title">Feature Branch & Pull Request</span>
+      </div>
+      <div class="tl-body">
+        <p>Developer finishes work on a <strong>feature branch</strong> and raises a PR targeting <code>develop</code>, <code>release/*</code>, or <code>master</code>. Creating the PR <strong>automatically triggers</strong> the PR pipeline below.</p>
+      </div>
+    </div>
+
+    <!-- Phase 2 -->
+    <div class="tl-item">
+      <div class="tl-dot dot-amber"></div>
+      <div class="tl-head">
+        <span class="tl-num">Phase 2</span>
+        <span class="tl-title">PR Pipeline — Build Validation</span>
+      </div>
+      <div class="tl-body">
+        <p>Runs automatically on every PR. All five stages must pass before the MetLife Build Validation Check clears the PR for merge.</p>
+        <div class="pipeline-block">
+          <div class="pipeline-steps">
+            <span class="ps ps-default">📥 Checkout</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-build">🧪 Test</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-build">🔨 Build</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-sec">🔍 SonarQube</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-sec">🛡 Veracode PipelineScan (SAST)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 3 -->
+    <div class="tl-item">
+      <div class="tl-dot dot-green"></div>
+      <div class="tl-head">
+        <span class="tl-num">Phase 3</span>
+        <span class="tl-title">PR Completion — Merge</span>
+      </div>
+      <div class="tl-body">
+        <p>Once the PR passes all validation checks, the developer <strong>completes the PR</strong>, merging code into the target branch. The merge event <strong>automatically triggers</strong> the CI pipeline.</p>
+      </div>
+    </div>
+
+    <!-- Phase 4 -->
+    <div class="tl-item">
+      <div class="tl-dot dot-green"></div>
+      <div class="tl-head">
+        <span class="tl-num">Phase 4</span>
+        <span class="tl-title">CI Pipeline — Continuous Integration</span>
+      </div>
+      <div class="tl-body">
+        <p>Triggered by the merge event. Runs the full build and packaging pipeline, including container image creation.</p>
+        <div class="pipeline-block">
+          <div class="pipeline-steps">
+            <span class="ps ps-default">📥 Checkout</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-build">🧪 Test</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-build">🔨 Build</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-sec">🔍 SonarQube</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-sec">🛡 Veracode Sandbox</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-build">🐳 Build Image</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-deploy">📦 Publish</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 5 -->
+    <div class="tl-item">
+      <div class="tl-dot dot-purple"></div>
+      <div class="tl-head">
+        <span class="tl-num">Phase 5</span>
+        <span class="tl-title">CD Pipeline — Continuous Deployment</span>
+      </div>
+      <div class="tl-body">
+        <p>A successful CI run automatically triggers the CD pipeline. Deployment progresses through environments, with mandatory approval gates at each promotion boundary.</p>
+        <div class="pipeline-block">
+          <div class="pipeline-steps">
+            <span class="ps ps-deploy">🌐 DEV</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-gate">✅ Approvals & Checks</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-sec">🛡 Veracode Policy Scan</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-deploy">🌐 INT / SIT / UAT</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-gate">✅ Approvals & Checks</span>
+            <span class="arrow">→</span>
+            <span class="ps ps-deploy">🚀 PROD</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /.timeline -->
+</div>
+</section>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     PART 2 — REGIONAL CONTAINER GENERATION
+═══════════════════════════════════════════════════════════════ -->
+<section id="container">
+<div class="wrap">
+  <h2>🐳 Regional Solution Container Generation</h2>
+  <div class="section-intro">
+    Inside the CI pipeline's Build &amp; Test stage, this four-step process generates and validates an <strong>immutable custom Docker image</strong> before it reaches the registry.
+  </div>
+
+  <div class="step-cards">
+    <div class="step-card">
+      <div class="step-num">Step 1</div>
+      <div class="step-icon">📝</div>
+      <h4>Configuration & Code Review</h4>
+      <p>DevOps Agent writes Dockerfiles and pipeline build files to a <strong>Git feature branch</strong>. Code Review Agent enforces source, security, and dependency checks before authorising the build.</p>
+    </div>
+    <div class="step-card">
+      <div class="step-num">Step 2</div>
+      <div class="step-icon">🏗️</div>
+      <h4>Isolated Build</h4>
+      <p>Azure Pipelines builds on an <strong>isolated regional runner</strong> using Docker + BuildKit. Only approved base images and packages from <strong>JFrog Artifactory</strong> are allowed.</p>
+    </div>
+    <div class="step-card">
+      <div class="step-num">Step 3</div>
+      <div class="step-icon">🔬</div>
+      <h4>Image Scanning</h4>
+      <p>Automated dependency and vulnerability scans run against the new image. <strong>Vulnerability Review Agent</strong> assesses findings — the image must pass all checks to proceed.</p>
+    </div>
+    <div class="step-card">
+      <div class="step-num">Step 4</div>
+      <div class="step-icon">🗄️</div>
+      <h4>Registry & Execution</h4>
+      <p>Clean image stored in <strong>Azure Container Registry (ACR)</strong>. Sandbox Environment Agent pulls the exact image and deploys to MetLife-managed regional capacity (AKS or Azure Container Apps) for testing.</p>
+    </div>
+  </div>
+</div>
+</section>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     PART 3 — ARCHITECTURE DIAGRAM
+═══════════════════════════════════════════════════════════════ -->
+<section id="diagram">
+<div class="wrap">
+  <h2>🗺 System Architecture Diagram</h2>
+  <div class="section-intro">
+    Full end-to-end flow: developer workspace → source scanning → CI (build, test, SAST, container build, CSA) → ACR → CD (staging, DAST, approval gate) → Production.
+  </div>
+  <div class="diagram-frame">
+    <div class="mermaid">
+flowchart TD
+
+  subgraph DEV["Developer and Workspace"]
+    DevBox["Microsoft Dev Box
+VS Code / Visual Studio / IntelliJ"]
+    AAD["Azure Active Directory
+Entra ID"]
+    Boards["Azure Boards
+Work Tracking"]
+  end
+
+  subgraph SRC["Source Repository and Shift-Left Scans"]
+    Repo["Azure Repos - Git
+Feature Branches"]
+    SecretScan["Secret Scan"]
+    DepScan["Dependency Scan"]
+  end
+
+  subgraph CIPIPE["CI Pipeline - Azure Pipelines"]
+    Build["Compile and Build"]
+    UnitTest["Automated Unit Tests"]
+    Sonar["SonarCloud
+Code Quality"]
+    SAST["SAST Security Scan"]
+    DockerBuild["Build Docker Image
+BuildKit"]
+    CSA["Container Scan CSA
+Vulnerability Assessment"]
+  end
+
+  subgraph REG["Registry and Artifact Management"]
+    ACR["Azure Container Registry
+ACR"]
+    Defender["Microsoft Defender for Cloud
+Continuous Scanning"]
+    Jfrog["JFrog Artifactory
+and Azure Artifacts"]
+  end
+
+  subgraph CDPIPE["CD Pipeline - Azure Pipelines"]
+    Staging["Staging Environment
+Any Cloud - AKS or ACA"]
+    DAST["Penetration Testing DAST"]
+    Gate{"Approvals and Checks
+Human Gate"}
+    Prod["Production Environment
+Any Cloud - AKS or ACA"]
+  end
+
+  Trigger["Pipeline Trigger
+PR or Merge or Branch"]
+
+  DevBox -->|Manage tasks| Boards
+  AAD <-->|SSO and RBAC| DevBox
+  AAD <-->|Identity and access| Repo
+  AAD <-->|Service connections| CIPIPE
+  DevBox -->|Commit and raise PR| Repo
+  Repo -->|On push or PR| SecretScan
+  Repo -->|On push or PR| DepScan
+  SecretScan -->|Pass| CIPIPE
+  DepScan -->|Pass| CIPIPE
+
+  Build --> UnitTest --> Sonar --> SAST --> DockerBuild --> CSA
+
+  CSA -->|Push verified image| ACR
+  DockerBuild -->|Publish artifacts| Jfrog
+  Defender <-->|Continuous posture| ACR
+
+  ACR -->|Pull image| Staging
+  Jfrog -->|Pull packages| Staging
+
+  Staging --> DAST --> Gate -->|Approved| Prod
+  ACR -.->|Exact digest promoted| Prod
+
+  Trigger -.->|Configurable| CIPIPE
+  Trigger -.->|Configurable| CDPIPE
+
+  classDef dev     fill:#1f3a60,stroke:#58a6ff,color:#e6edf3,stroke-width:1.5px
+  classDef sec     fill:#3d0f0f,stroke:#f85149,color:#e6edf3,stroke-width:1.5px
+  classDef pipe    fill:#0e3d1e,stroke:#3fb950,color:#e6edf3,stroke-width:1.5px
+  classDef reg     fill:#3b2f00,stroke:#d29922,color:#e6edf3,stroke-width:1.5px
+  classDef cdstyle fill:#1c1c35,stroke:#a371f7,color:#e6edf3,stroke-width:1.5px
+  classDef trig    fill:#21262d,stroke:#8b949e,color:#e6edf3,stroke-width:1.5px
+
+  class DevBox,AAD,Boards dev
+  class SecretScan,DepScan,Sonar,SAST,CSA,Defender,DAST sec
+  class Build,UnitTest,DockerBuild pipe
+  class ACR,Jfrog reg
+  class Staging,Gate,Prod cdstyle
+  class Trigger trig
+    </div>
+  </div>
+</div>
+</section>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     PART 4 — DEVSECOPS PIPELINE STAGES
+═══════════════════════════════════════════════════════════════ -->
+<section id="stages">
+<div class="wrap">
+  <h2>📋 DevSecOps Pipeline Stages — Detail</h2>
+  <div class="section-intro">Each stage maps to a subgraph in the architecture diagram above.</div>
+
+  <div class="stages-grid">
+
+    <div class="stage-row">
+      <div class="stage-meta">
+        <span class="snum">Stage 1</span>
+        <span class="stitle">Dev Workspace & Work Management</span>
+        <span class="spill p-blue">Developer</span>
+      </div>
+      <div class="stage-body-inner">
+        <ul>
+          <li><strong>Dev Box & IDEs</strong> — Engineers and AI agents use Microsoft Dev Box and enterprise IDEs (VS Code, Visual Studio, IntelliJ) in pre-configured, isolated environments.</li>
+          <li><strong>Identity (Azure AD / Entra ID)</strong> — Manages all SSO, OIDC, and RBAC across developers, agent service principals, and infrastructure.</li>
+          <li><strong>Azure Boards</strong> — All epics, user stories, tasks, and bugs are tracked here; work items link to PRs for full auditability.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="stage-row">
+      <div class="stage-meta">
+        <span class="snum">Stage 2</span>
+        <span class="stitle">Source Control & Shift-Left Scanning</span>
+        <span class="spill p-red">Security</span>
+      </div>
+      <div class="stage-body-inner">
+        <ul>
+          <li><strong>Isolated Feature Branches</strong> — All application code, Dockerfiles, and IaC templates are written to protected Git branches in Azure Repos. Direct commits to <code>main</code> are blocked.</li>
+          <li><strong>Secret Scanning</strong> — Evaluates every push and PR for tokens, private keys, or API credentials; commit is rejected on detection.</li>
+          <li><strong>Dependency Scanning</strong> — Checks manifests and package references against known SBOM risk databases before the build starts.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="stage-row">
+      <div class="stage-meta">
+        <span class="snum">Stage 3</span>
+        <span class="stitle">Continuous Integration</span>
+        <span class="spill p-green">CI</span>
+      </div>
+      <div class="stage-body-inner">
+        <ul>
+          <li><strong>Configurable frequency</strong> — On every PR, on branch merge, or on merge to designated release branches.</li>
+          <li><strong>Compile & Unit Tests</strong> — Clean source compiled and tested immediately to catch regressions.</li>
+          <li><strong>SonarCloud</strong> — Static code quality: smells, cyclomatic complexity, coverage thresholds, maintainability gates.</li>
+          <li><strong>SAST</strong> — Scans code paths for OWASP Top 10 and CWE vulnerabilities. Zero critical/high tolerance before packaging.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="stage-row">
+      <div class="stage-meta">
+        <span class="snum">Stage 4</span>
+        <span class="stitle">Container Build & Image Security</span>
+        <span class="spill p-amber">Container</span>
+      </div>
+      <div class="stage-body-inner">
+        <ul>
+          <li><strong>Docker + BuildKit</strong> — Immutable image built on an isolated regional runner; non-root execution, minimal base images enforced.</li>
+          <li><strong>Approved sources only</strong> — All base images and packages sourced exclusively from JFrog Artifactory or Azure Artifacts (pinned versions).</li>
+          <li><strong>Container Scan (CSA)</strong> — Scans OS-level packages, app layers, and config. Unpatched CVEs block registry publication.</li>
+          <li><strong>ACR + Defender for Cloud</strong> — Images pushed to ACR; Defender provides continuous vulnerability monitoring, runtime alerts, and compliance auditing.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="stage-row">
+      <div class="stage-meta">
+        <span class="snum">Stage 5</span>
+        <span class="stitle">Continuous Deployment & DAST</span>
+        <span class="spill p-purple">CD + DAST</span>
+      </div>
+      <div class="stage-body-inner">
+        <ul>
+          <li><strong>Staging Deployment</strong> — Verified image deployed to an isolated staging environment (AKS, Azure Container Apps, or multi-cloud).</li>
+          <li><strong>Penetration Testing (DAST)</strong> — Dynamic scans against the live runtime: misconfigured headers, authentication bypass, and endpoint exposure.</li>
+          <li><strong>Human Approval Gate</strong> — Mandatory sign-off by technical/business approvers after DAST evidence is reviewed. Agents cannot self-approve.</li>
+          <li><strong>Production Promotion</strong> — The <em>exact</em> container digest that passed staging is deployed to Production — no rebuilds.</li>
+        </ul>
+      </div>
+    </div>
+
+  </div>
+</div>
+</section>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     PART 5 — TECH STACK TABLE
+═══════════════════════════════════════════════════════════════ -->
+<section id="tech">
+<div class="wrap">
+  <h2>🛠 Technology Stack</h2>
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Layer</th>
+          <th>Tool / Component</th>
+          <th>Role in Pipeline</th>
+          <th>Security / Governance Gate</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Workspaces & IDEs</td><td>Microsoft Dev Box · VS Code · Visual Studio · IntelliJ</td><td>Standardised cloud developer environments for engineers and AI agents.</td><td>Managed identities, private VNet, ephemeral sandbox lifecycles.</td></tr>
+        <tr><td>Identity & Access</td><td>Azure Active Directory (Entra ID)</td><td>SSO, OIDC/PKCE, service principal management.</td><td>MFA, conditional access, RBAC across all actors.</td></tr>
+        <tr><td>Work Tracking</td><td>Azure Boards</td><td>Epics, stories, tasks, sprint planning.</td><td>Work items linked to PRs and releases for end-to-end traceability.</td></tr>
+        <tr><td>Source Control</td><td>Azure Repos (Git)</td><td>Feature branches for all code, Dockerfiles, and IaC templates.</td><td>Branch protection on main; signed commits; mandatory PR reviews.</td></tr>
+        <tr><td>Shift-Left Security</td><td>Secret Scan · Dependency Scan</td><td>Pre-merge checks for credentials and unapproved packages.</td><td>Commit rejected on secrets or non-compliant licence detection.</td></tr>
+        <tr><td>CI/CD Orchestration</td><td>Azure Pipelines</td><td>Multi-stage automated build, test, and release on regional runners.</td><td>Frequency configurable per PR, merge, or release branch.</td></tr>
+        <tr><td>Code Quality</td><td>SonarCloud</td><td>Static analysis: coverage, code smells, duplication, maintainability.</td><td>Quality gate blocks build if thresholds are breached.</td></tr>
+        <tr><td>App Security (SAST)</td><td>Veracode PipelineScan · Veracode Sandbox · Veracode Policy</td><td>SAST in PR pipeline; deeper Sandbox scan in CI; Policy scan in CD.</td><td>Zero critical/high vulnerability tolerance before packaging.</td></tr>
+        <tr><td>Container Engine</td><td>Docker · BuildKit</td><td>Multi-stage reproducible image builds on isolated runners.</td><td>Non-root execution; minimal base images enforced.</td></tr>
+        <tr><td>Image Scan (CSA)</td><td>Container Security Assessment (CSA)</td><td>Scans OS packages, app layers, and container config post-build.</td><td>Unpatched CVEs block ACR publication.</td></tr>
+        <tr><td>Artifact Storage</td><td>Azure Container Registry (ACR) · JFrog Artifactory · Azure Artifacts</td><td>Immutable image storage; approved package feeds.</td><td>Private link, content trust signing, geo-replication.</td></tr>
+        <tr><td>Cloud Workload Defense</td><td>Microsoft Defender for Cloud</td><td>Continuous posture management, registry threat detection, runtime alerts.</td><td>Real-time alerts and automated remediation recommendations.</td></tr>
+        <tr><td>Dynamic Security (DAST)</td><td>Penetration Testing Tools</td><td>Live runtime testing of staging endpoints.</td><td>Deployment blocked if runtime vulnerabilities are found.</td></tr>
+        <tr><td>Compute Targets</td><td>Azure Kubernetes Service (AKS) · Azure Container Apps (ACA)</td><td>MetLife-managed regional capacity for staging and production.</td><td>Regional isolation; runtime telemetry; zero unapproved cross-border transfer.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+</section>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     PART 6 — PROMOTION LIFECYCLE
+═══════════════════════════════════════════════════════════════ -->
+<section id="lifecycle">
+<div class="wrap">
+  <h2>🔁 Pipeline Promotion Lifecycle</h2>
+  <div class="section-intro">
+    The exact sequence from first commit to production — each row is one discrete handoff point.
+  </div>
+
+  <div class="lifecycle">
+    <div class="lc-row">
+      <div class="lc-left"><div class="lc-step">Step 1</div><div class="lc-name">Feature Ingress</div></div>
+      <div class="lc-right"><p>Developer codes against an Azure Boards work item using Dev Box. Code is committed to a <strong>feature branch</strong> in Azure Repos.</p></div>
+    </div>
+    <div class="lc-row">
+      <div class="lc-left"><div class="lc-step">Step 2</div><div class="lc-name">Shift-Left Scan</div></div>
+      <div class="lc-right"><p><strong>Secret Scan</strong> and <strong>Dependency Scan</strong> run automatically on push/PR creation. Failures block the pipeline immediately.</p></div>
+    </div>
+    <div class="lc-row">
+      <div class="lc-left"><div class="lc-step">Step 3</div><div class="lc-name">Build Validation (PR)</div></div>
+      <div class="lc-right"><p>PR triggers the validation pipeline: <strong>Compile → Unit Tests → SonarCloud → SAST</strong>. PR cannot be merged until MetLife Build Validation Check passes.</p></div>
+    </div>
+    <div class="lc-row">
+      <div class="lc-left"><div class="lc-step">Step 4</div><div class="lc-name">Merge & CI Pipeline</div></div>
+      <div class="lc-right"><p>Merged code triggers CI: full <strong>Build → Test → Sonar → Veracode Sandbox → Docker BuildKit → Container Scan (CSA)</strong>.</p></div>
+    </div>
+    <div class="lc-row">
+      <div class="lc-left"><div class="lc-step">Step 5</div><div class="lc-name">Publish to ACR</div></div>
+      <div class="lc-right"><p>Image passing all CSA checks is pushed to <strong>Azure Container Registry</strong>. Microsoft Defender for Cloud monitors it continuously.</p></div>
+    </div>
+    <div class="lc-row">
+      <div class="lc-left"><div class="lc-step">Step 6</div><div class="lc-name">Staging + DAST</div></div>
+      <div class="lc-right"><p>CD pipeline pulls the exact ACR image to <strong>Staging</strong>. Full <strong>penetration testing (DAST)</strong> runs against the live staging endpoint.</p></div>
+    </div>
+    <div class="lc-row">
+      <div class="lc-left"><div class="lc-step">Step 7</div><div class="lc-name" style="color:var(--amber)">Human Approval Gate</div></div>
+      <div class="lc-right gate-row"><p>⚠️ <strong>Mandatory human sign-off.</strong> Technical and business approvers review DAST evidence and test reports before production promotion is unlocked.</p></div>
+    </div>
+    <div class="lc-row">
+      <div class="lc-left"><div class="lc-step">Step 8</div><div class="lc-name" style="color:var(--red)">Production Deployment</div></div>
+      <div class="lc-right prod-row"><p>🚀 The <strong>exact container digest</strong> verified in staging is deployed to Production. No new build. No changes. Same image.</p></div>
+    </div>
+  </div>
+</div>
+</section>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     PART 7 — AIAE LEAD NURTURING PLATFORM
+═══════════════════════════════════════════════════════════════ -->
+<section id="aiae">
+<div class="wrap">
+  <h2>🤖 AIAE Lead Nurturing Platform</h2>
+  <div class="section-intro">
+    An AI-first adaptive engineering solution that uses AI agents to build, modify, and improve MetLife's lead-nurturing applications — with mandatory human approval at every key milestone. If the AIAE platform is unavailable, the lead-nurturing applications continue running independently.
+  </div>
+
+  <!-- Overview -->
+  <h3>Overview</h3>
+  <div class="info-grid">
+    <div class="info-card">
+      <div class="ic-icon">🌏</div>
+      <h4>Regional Separation</h4>
+      <p>Japan (POC) and India (Pilot) each have a completely separate AIAE instance. No shared database, cross-region search, memory, logs, or unapproved overseas model processing.</p>
+    </div>
+    <div class="info-card">
+      <div class="ic-icon">👤</div>
+      <h4>Human-Requested Changes</h4>
+      <p>Users submit requests (new products, customer segments, local rules) via documents or descriptions. Agents clarify requirements and produce a plan for human approval.</p>
+    </div>
+    <div class="info-card">
+      <div class="ic-icon">📊</div>
+      <h4>Operational Changes</h4>
+      <p>Agents monitor approved application data, logs, and KPIs on a schedule and propose data-driven improvements (e.g. lower scoring cutoffs, adjusted wait times).</p>
+    </div>
+    <div class="info-card">
+      <div class="ic-icon">🖥</div>
+      <h4>AIAE Workspace UI</h4>
+      <p>React-based portal where users submit requests, chat with agents, preview designs, and approve work — accessed via Microsoft Entra ID SSO.</p>
+    </div>
+    <div class="info-card">
+      <div class="ic-icon">⚙️</div>
+      <h4>Shared Runtime Services</h4>
+      <p><strong>FastAPI</strong> (auth/validation) · <strong>LangGraph Orchestrator</strong> (parallel tasks, checkpoints) · <strong>MetIQ Model Gateway</strong> (routes context to approved AI models) · <strong>Tool Broker + OPA</strong> (permission enforcement).</p>
+    </div>
+    <div class="info-card">
+      <div class="ic-icon">🗃</div>
+      <h4>Data & Delivery Infrastructure</h4>
+      <p><strong>PostgreSQL</strong> (platform + app DBs) · <strong>Azure Blob Storage</strong> (files, test evidence) · <strong>Azure Service Bus</strong> (job queues) · <strong>Azure Repos</strong> + <strong>Azure Pipelines</strong> + <strong>JFrog Artifactory</strong> + <strong>ACR</strong> for delivery.</p>
+    </div>
+  </div>
+
+  <!-- Agent Stages -->
+  <h3>Workflow Stages & Agent Roles — 28 Agents across 5 Stages</h3>
+  <div class="agent-stages">
+
+    <div class="agent-stage">
+      <div class="as-header">
+        <span class="as-badge p-blue">Stage 02</span>
+        <span class="as-title">Discover</span>
+      </div>
+      <div class="as-desc">Agents read approved sources, confirm requirements, and validate feasibility before any work begins.</div>
+      <div class="chips">
+        <span class="chip p-blue">Intake & Understanding</span>
+        <span class="chip p-blue">Discovery</span>
+        <span class="chip p-blue">Data Mapping & Feasibility</span>
+      </div>
+    </div>
+
+    <div class="agent-stage">
+      <div class="as-header">
+        <span class="as-badge p-amber">Stage 03</span>
+        <span class="as-title">Design & Plan</span>
+      </div>
+      <div class="as-desc">Agents produce screen prototypes, architecture diagrams, database schemas, and expected test outcomes — all subject to human review.</div>
+      <div class="chips">
+        <span class="chip p-amber">Planning</span>
+        <span class="chip p-amber">HTML Prototype</span>
+        <span class="chip p-amber">Architecture</span>
+        <span class="chip p-amber">Database / Schema Design</span>
+        <span class="chip p-amber">Architecture Review</span>
+      </div>
+    </div>
+
+    <div class="agent-stage">
+      <div class="as-header">
+        <span class="as-badge p-green">Stage 04</span>
+        <span class="as-title">Build & Test</span>
+      </div>
+      <div class="as-desc">Coding agents write application code on an isolated feature branch. Review agents independently verify security, quality, correctness, and dependencies.</div>
+      <div class="chips">
+        <span class="chip p-green">Frontend Coding</span>
+        <span class="chip p-green">Backend / API Coding</span>
+        <span class="chip p-green">Data / Integration</span>
+        <span class="chip p-green">AI / LLM</span>
+        <span class="chip p-green">DevOps</span>
+        <span class="chip p-red">Security Review</span>
+        <span class="chip p-red">Vulnerability Review</span>
+        <span class="chip p-red">Quality Review</span>
+        <span class="chip p-red">Correctness Review</span>
+        <span class="chip p-red">Dependency Review</span>
+        <span class="chip p-red">IaC Review</span>
+      </div>
+    </div>
+
+    <div class="agent-stage">
+      <div class="as-header">
+        <span class="as-badge p-purple">Stage 05</span>
+        <span class="as-title">UAT & Handover</span>
+      </div>
+      <div class="as-desc">Agents prepare isolated sandboxes, run regression and acceptance scenarios, and produce handover documentation.</div>
+      <div class="chips">
+        <span class="chip p-purple">Sandbox Environment</span>
+        <span class="chip p-purple">Testing & Evidence</span>
+        <span class="chip p-purple">Documentation</span>
+      </div>
+    </div>
+
+    <div class="agent-stage">
+      <div class="as-header">
+        <span class="as-badge p-green">Ongoing</span>
+        <span class="as-title">Monitor & Improve</span>
+      </div>
+      <div class="as-desc">Continuously monitor live applications and propose data-driven operational improvements for human review.</div>
+      <div class="chips">
+        <span class="chip p-green">Technical Monitoring</span>
+        <span class="chip p-green">Business Performance</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Guardrails -->
+  <h3>Guardrails & Security Controls</h3>
+  <div class="guardrails">
+    <div class="gr">
+      <div class="gr-id">Human Approval Gates</div>
+      <h4>Mandatory Sign-off at Every Milestone</h4>
+      <p>Required for: Input Use, Requirements, Design & Plan, UAT, Pull Requests, and Final Release. <strong>Agents cannot approve their own work.</strong></p>
+    </div>
+    <div class="gr">
+      <div class="gr-id">G05 — Source Verification</div>
+      <h4>Facts Linked to Source Documents</h4>
+      <p>Every fact or rule must be explicitly linked to an approved source document. Unsupported details are flagged as questions — never treated as assumptions.</p>
+    </div>
+    <div class="gr">
+      <div class="gr-id">G14 — Sandbox Isolation</div>
+      <h4>Isolated Environments for Every Stage</h4>
+      <p>Previews, builds, tests, and UAT each run in their own isolated environment — separate from the core AIAE platform and from one another.</p>
+    </div>
+    <div class="gr">
+      <div class="gr-id">G12 / G13 — Code Protection</div>
+      <h4>Feature-Branch-Only Code Generation</h4>
+      <p>All agent code generation targets a feature branch. The main branch is protected — human PR approval and passing security/package checks are required before merge.</p>
+    </div>
+    <div class="gr">
+      <div class="gr-id">G15 — Infrastructure Check</div>
+      <h4>Agents Cannot Change Cloud Infrastructure</h4>
+      <p>Agents may write and validate Terraform templates, but they <strong>cannot apply or destroy</strong> any cloud infrastructure.</p>
+    </div>
+  </div>
+
+  <!-- Milestones -->
+  <h3>Delivery Milestones</h3>
+  <div class="milestones">
+    <div class="ms">
+      <div class="ms-date">Stage 1 · Sep – Oct 2026</div>
+      <h4>Scope, Discovery & Design</h4>
+      <p>Concludes with platform design approval and agent approvals signed off.</p>
+    </div>
+    <div class="ms">
+      <div class="ms-date">Stage 2 · Oct – Dec 2026</div>
+      <h4>Platform Build & Technical UAT</h4>
+      <p>Culminates in platform UAT sign-offs from all stakeholders.</p>
+    </div>
+    <div class="ms">
+      <div class="ms-date">Stage 3 · Dec 2026 – Feb 2027</div>
+      <h4>Japan POC & India Pilot Validation</h4>
+      <p>Both regional solutions validated through simulated change cycles.</p>
+    </div>
+    <div class="ms">
+      <div class="ms-date">Stage 4 · Feb 2027 Onward</div>
+      <h4>Final Validation & Handover</h4>
+      <p>India pilot decision target: <strong>11–12 February 2027</strong>. Pilot deployment and full handover to MetLife teams.</p>
+    </div>
+  </div>
+
+</div>
+</section>
+
+<!-- ═══ FOOTER ══════════════════════════════════════════════════ -->
+<footer>
+  MetLife · Regional Solution DevSecOps Reference Architecture &nbsp;|&nbsp; CI/CD Custom Image Deployment Workflow &nbsp;|&nbsp; AIAE Lead Nurturing Platform &nbsp;|&nbsp; Oct 2026
+</footer>
+
+<script>
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: 'dark',
+    themeVariables: {
+      fontSize: '12px',
+      primaryColor: '#1f3a60',
+      primaryTextColor: '#e6edf3',
+      primaryBorderColor: '#58a6ff',
+      lineColor: '#58a6ff',
+      secondaryColor: '#0e3d1e',
+      tertiaryColor: '#21262d',
+      background: '#161b22',
+      mainBkg: '#161b22',
+      clusterBkg: 'rgba(13,17,23,0.7)',
+      clusterBorder: '#30363d',
+      titleColor: '#e6edf3',
+      edgeLabelBackground: '#21262d'
+    }
+  });
+</script>
+</body>
+</html>
