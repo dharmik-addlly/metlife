@@ -117,7 +117,7 @@ export default function Pagination({
               type="button"
               onClick={() => go(p - 1)}
               aria-current={p === page + 1 ? "page" : undefined}
-              className={`h-10 min-w-10 rounded-ctl px-2 md:h-7 md:min-w-7 text-[13px] tabular-nums transition-colors duration-150 ${
+              className={`h-10 min-w-10 rounded-ctl px-2 pointer-fine:md:h-7 pointer-fine:md:min-w-7 text-[13px] tabular-nums transition-colors duration-150 ${
                 p === page + 1
                   ? "bg-primary font-semibold text-on-solid"
                   : "font-medium text-ink-2 hover:bg-n-100 hover:text-ink"

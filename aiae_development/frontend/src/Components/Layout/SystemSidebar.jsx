@@ -54,6 +54,7 @@ export default function SystemSidebar({
   overallPercent = 0,
   inUse = false,
   collapsed = false,
+  devMode = false,
 }) {
   const module = lifecycleModules.find((item) => item.id === moduleId);
   const counted = countedLifecycleModules.length;
@@ -251,6 +252,7 @@ export default function SystemSidebar({
                     completedViews={completedViews}
                     visitedViews={visitedViews}
                     openModuleIds={openModuleIds}
+                    devMode={devMode}
                   />
                 )}
               </li>
@@ -362,6 +364,7 @@ function ModuleViews({
   completedViews,
   visitedViews,
   openModuleIds,
+  devMode = false,
 }) {
   if (!module.views.length) return null;
 
@@ -378,6 +381,7 @@ function ModuleViews({
           (currentIndex > -1 && index < currentIndex && view.id !== viewId);
         const current = view.id === viewId;
         const locked =
+          !devMode &&
           currentIndex > -1 &&
           index > currentIndex &&
           !isFinished(view.id) &&

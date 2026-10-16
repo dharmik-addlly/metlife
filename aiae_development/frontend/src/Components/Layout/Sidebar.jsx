@@ -154,7 +154,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
                     <button
                       type="button"
                       onClick={onClose}
-                      className="flex h-10 w-full items-center gap-2 rounded-ctl px-2.5 md:h-[34px] text-[13px] text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+                      className="flex h-10 w-full items-center gap-2 rounded-ctl px-2.5 pointer-fine:md:h-[34px] text-[13px] text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
                     >
                       <span
                         aria-hidden="true"

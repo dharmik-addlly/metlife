@@ -31,8 +31,12 @@ import {
 import Dropdown from "../../util/Dropdown";
 import GlobalSearch from "../../util/GlobalSearch";
 import ThemeToggle from "../../util/ThemeToggle";
+import DevToggle from "../../util/DevToggle";
 
 const ICON = { strokeWidth: 1.75 };
+
+/** Dev-only: stripped from the bundle on a production build. */
+const DEV_MODE_AVAILABLE = import.meta.env.DEV;
 
 /** Menu id for the "no system chosen" row, since route params are never empty. */
 const ALL_SYSTEMS = "__all__";
@@ -503,6 +507,10 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
               </div>
             )}
           </div>
+
+          {DEV_MODE_AVAILABLE && (
+            <DevToggle variant="chrome" className="max-[399px]:hidden" />
+          )}
 
           <ThemeToggle variant="chrome" />
 

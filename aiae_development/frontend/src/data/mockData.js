@@ -2348,3 +2348,930 @@ export const requirementDetails = {
     { id: "dependencies", label: "Linking requirement dependencies" },
   ],
 };
+
+/**
+ * The Data stage: where leads come from before anything can be built on them.
+ *
+ * AIAE reads the schemas out of the approved Context Package, so each source
+ * says where its fields came from and who owns it. A source stays "AI
+ * Discovered" until someone confirms it, and the stage is not approvable until
+ * every one of them has been.
+ */
+export const dataSources = {
+  sources: [
+    {
+      id: "src-web",
+      name: "Web / campaign lead forms",
+      system: "Web lead forms",
+      table: "Lead form submissions",
+      icon: "globe",
+      direction: "in",
+      owner: "Arjun Mehta",
+      /** A schema that arrived as a file can be replaced; one AIAE read from prose cannot. */
+      fromFile: true,
+      confirmed: true,
+      fieldLabel: "fields",
+      cite: "Lead form field list",
+      fields: [
+        { id: "lead_id", label: "Lead ID", type: "id", samples: ["IN-L-20931"] },
+        { id: "full_name", label: "Full name", type: "text", pii: true, samples: ["Ananya Rao"] },
+        { id: "email", label: "Email", type: "email", pii: true, samples: ["ananya.rao@example.in"] },
+        { id: "phone_e164", label: "Phone (E.164)", type: "phone", pii: true, samples: ["98201 23456"] },
+        { id: "source", label: "Campaign source", type: "code", samples: ["term-search"] },
+        { id: "product_interest", label: "Product interest", type: "code", samples: ["Term life"] },
+        { id: "survey_life_event", label: "Life event", type: "code", samples: ["new job"] },
+        { id: "consent_active", label: "Consent (one flag)", type: "bool", samples: ["true"] },
+        { id: "consent_timestamp", label: "Consent time", type: "time", samples: ["2026-09-12 11:05"] },
+        { id: "channel_pref", label: "Preferred channel", type: "code", samples: ["WhatsApp"] },
+      ],
+    },
+    {
+      id: "src-prefs",
+      name: "Consent & contact preferences",
+      system: "Consent store",
+      table: "Per-channel preferences",
+      icon: "shield",
+      direction: "in",
+      owner: "Arjun Mehta",
+      cite: "Consent policy",
+      fields: [
+        { id: "consent_status", label: "Consent per channel", type: "code", samples: ["email:yes sms:no"] },
+        { id: "dnd_flag", label: "Do not contact", type: "bool", samples: ["false"] },
+        { id: "updated_at", label: "Last updated", type: "time", samples: ["2026-09-20 10:00"] },
+      ],
+    },
+    {
+      id: "src-campaign",
+      name: "Adobe Campaign",
+      system: "Adobe Campaign",
+      table: "Email tracking logs",
+      icon: "mail",
+      direction: "in",
+      owner: "Kavya Reddy",
+      cite: "India BRD",
+      fields: [
+        { id: "open_time", label: "Email opened", type: "time", samples: ["2026-09-17 12:04"] },
+        { id: "click_url", label: "Link clicked", type: "url", samples: ["/term-plans"] },
+        { id: "unsubscribe", label: "Unsubscribed", type: "time", samples: ["2026-09-20 09:15"] },
+      ],
+    },
+    {
+      id: "src-messaging",
+      name: "SMS / WhatsApp provider",
+      system: "Messaging provider",
+      table: "Delivery receipts and replies",
+      icon: "sms",
+      direction: "in",
+      owner: "Kavya Reddy",
+      cite: "India BRD",
+      gap: "Provider confirmed in discovery. WhatsApp uses template messages only.",
+      fields: [
+        { id: "delivery_status", label: "Delivery status", type: "code", samples: ["delivered"] },
+        { id: "reply_keyword", label: "Reply keyword", type: "text", samples: ["STOP"] },
+      ],
+    },
+    {
+      id: "src-salesforce",
+      name: "Sales destination",
+      system: "Salesforce",
+      table: "Sales / consultation queue",
+      icon: "handoff",
+      direction: "out",
+      owner: "Ananya Das",
+      cite: "India BRD",
+      gap: "Handoff destination. Confirm the queue in discovery.",
+      /** Named in the documents, but its column list has not been supplied yet. */
+      fieldCount: 8,
+      fieldLabel: "handoff fields",
+      fields: [],
+    },
+  ],
+};
+
+/**
+ * Field mapping: how the fields read off each source land in the lead
+ * nurturing data model.
+ *
+ * A mapping is Confirmed, an AI suggestion waiting on a yes, or a Conflict
+ * where two sources disagree about the same target. Edges that pass through a
+ * conversion rule are drawn in two parts, so the rule sits between them.
+ */
+export const fieldMapping = {
+  nodes: [
+    {
+      id: "web",
+      source: "src-web",
+      title: "Web / campaign lead forms",
+      subtitle: "Web lead forms · submissions",
+      icon: "globe",
+      fields: [
+        { id: "lead_id", label: "Lead ID", type: "id" },
+        { id: "full_name", label: "Full name", type: "text", pii: true },
+        { id: "email", label: "Email", type: "email", pii: true },
+        { id: "phone_e164", label: "Phone (E.164)", type: "phone", pii: true },
+        { id: "source", label: "Campaign source", type: "code" },
+        { id: "product_interest", label: "Product interest", type: "code" },
+        { id: "survey_life_event", label: "Life event", type: "code" },
+        { id: "consent_active", label: "Consent (one flag)", type: "bool" },
+        { id: "consent_timestamp", label: "Consent time", type: "time" },
+        { id: "channel_pref", label: "Preferred channel", type: "code" },
+      ],
+    },
+    {
+      id: "prefs",
+      source: "src-prefs",
+      title: "Consent & contact preferences",
+      subtitle: "Consent store · per channel",
+      icon: "shield",
+      fields: [
+        { id: "consent_status", label: "Consent per channel", type: "code" },
+        { id: "dnd_flag", label: "Do not contact", type: "bool" },
+        { id: "updated_at", label: "Last updated", type: "time", state: "unmapped" },
+      ],
+    },
+    {
+      id: "campaign",
+      source: "src-campaign",
+      title: "Adobe Campaign",
+      subtitle: "Adobe Campaign · tracking logs",
+      icon: "mail",
+      fields: [
+        { id: "open_time", label: "Email opened", type: "time" },
+        { id: "click_url", label: "Link clicked", type: "url" },
+        { id: "unsubscribe", label: "Unsubscribed", type: "time" },
+      ],
+    },
+    {
+      id: "messaging",
+      source: "src-messaging",
+      title: "SMS / WhatsApp provider",
+      subtitle: "Provider · receipts and replies",
+      icon: "sms",
+      fields: [
+        { id: "delivery_status", label: "Delivery status", type: "code" },
+        { id: "reply_keyword", label: "Reply keyword", type: "text", state: "unmapped" },
+      ],
+    },
+  ],
+
+  transforms: [
+    { id: "T-PHONE", title: "Normalise phone to E.164", rule: "Add +91 and remove spaces" },
+    { id: "T-IDENTITY", title: "Match identity", rule: "Same phone or email = one lead" },
+    { id: "T-CONSENT", title: "Consent per channel", rule: "Consent and do-not-contact checked per channel" },
+    { id: "T-SEGMENT", title: "Segment by journey", rule: "Survey answers + age → 1 journey" },
+    { id: "T-PRIORITY", title: "Priority rules", rule: "Opens, clicks and replies raise the score" },
+    { id: "T-CAMPAIGN", title: "Map campaign source", rule: "Source code → campaign" },
+  ],
+
+  targets: [
+    {
+      id: "lead",
+      title: "Lead",
+      tech: "lead",
+      icon: "user",
+      fields: [
+        { id: "lead_id", label: "Lead ID", type: "id" },
+        { id: "full_name", label: "Full name", type: "text", pii: true },
+        { id: "email", label: "Email", type: "email", pii: true },
+        { id: "phone_e164", label: "Phone (E.164)", type: "phone", pii: true, required: true },
+        { id: "product_interest", label: "Product interest", type: "code" },
+        { id: "preferred_channel", label: "Preferred channel", type: "code" },
+        { id: "language", label: "Language", type: "code", state: "none" },
+        { id: "source_code", label: "Campaign", type: "code" },
+        { id: "created_at", label: "Created", type: "time", state: "none" },
+      ],
+    },
+    {
+      id: "consent",
+      title: "Consent",
+      tech: "consent",
+      icon: "shield",
+      fields: [
+        { id: "consent_id", label: "Consent ID", type: "id", state: "none" },
+        { id: "lead_id", label: "Lead", type: "id", state: "none" },
+        { id: "email_consent", label: "Email consent", type: "bool", required: true },
+        { id: "sms_consent", label: "SMS consent", type: "bool", required: true },
+        {
+          id: "whatsapp_template_consent",
+          label: "WhatsApp consent",
+          type: "bool",
+          required: true,
+          state: "none",
+        },
+        { id: "dnd", label: "Do not contact", type: "bool", required: true },
+        { id: "recorded_at", label: "Recorded", type: "time" },
+        { id: "withdrawn_at", label: "Withdrawn", type: "time" },
+      ],
+    },
+    {
+      id: "journey_assignment",
+      title: "Journey assignment",
+      tech: "journey_assignment",
+      icon: "route",
+      fields: [
+        { id: "assignment_id", label: "Assignment ID", type: "id", state: "none" },
+        { id: "lead_id", label: "Lead", type: "id", state: "none" },
+        { id: "journey", label: "Journey", type: "code", state: "rule" },
+        { id: "life_event", label: "Life event", type: "code" },
+      ],
+    },
+    {
+      id: "message_event",
+      title: "Message event",
+      tech: "message_event",
+      icon: "message",
+      fields: [
+        { id: "event_id", label: "Event ID", type: "id", state: "none" },
+        { id: "lead_id", label: "Lead", type: "id", state: "none" },
+        { id: "channel", label: "Channel", type: "code", state: "none" },
+        { id: "opened_at", label: "Opened", type: "time" },
+        { id: "clicked_url", label: "Link clicked", type: "url" },
+        { id: "delivery_status", label: "Delivery status", type: "code" },
+      ],
+    },
+    {
+      id: "priority_score",
+      title: "Priority score",
+      tech: "priority_score",
+      icon: "target",
+      fields: [
+        { id: "score_id", label: "Score ID", type: "id", state: "none" },
+        { id: "lead_id", label: "Lead", type: "id", state: "none" },
+        { id: "score", label: "Score", type: "int", state: "rule" },
+        { id: "opens", label: "Opens", type: "int" },
+        { id: "clicks", label: "Clicks", type: "int" },
+        { id: "reasons", label: "Reasons", type: "text", state: "none" },
+      ],
+    },
+    {
+      id: "campaign",
+      title: "Campaign",
+      tech: "campaign",
+      icon: "megaphone",
+      fields: [
+        { id: "source_code", label: "Source code", type: "code" },
+        { id: "name", label: "Campaign name", type: "text", state: "none" },
+      ],
+    },
+  ],
+
+  /** from is a source field, to a target field, via an optional conversion rule. */
+  edges: [
+    { id: "MAP-LEAD-ID", from: "web.lead_id", to: "lead.lead_id", status: "confirmed", confidence: 99 },
+    { id: "MAP-NAME", from: "web.full_name", to: "lead.full_name", status: "confirmed", confidence: 98 },
+    { id: "MAP-EMAIL", from: "web.email", to: "lead.email", via: ["T-IDENTITY"], status: "confirmed", confidence: 98 },
+    { id: "MAP-PHONE", from: "web.phone_e164", to: "lead.phone_e164", via: ["T-PHONE"], status: "suggested", confidence: 96 },
+    { id: "MAP-SOURCE", from: "web.source", to: "campaign.source_code", via: ["T-CAMPAIGN"], status: "suggested", confidence: 93 },
+    { id: "MAP-PRODUCT", from: "web.product_interest", to: "lead.product_interest", status: "suggested", confidence: 91 },
+    { id: "MAP-LIFE", from: "web.survey_life_event", to: "journey_assignment.life_event", via: ["T-SEGMENT"], status: "suggested", confidence: 94 },
+    { id: "MAP-CONSENT", from: "web.consent_active", to: "consent.sms_consent", via: ["T-CONSENT"], status: "conflict", confidence: 0 },
+    { id: "MAP-CTIME", from: "web.consent_timestamp", to: "consent.recorded_at", status: "suggested", confidence: 88 },
+    { id: "MAP-CHPREF", from: "web.channel_pref", to: "lead.preferred_channel", status: "suggested", confidence: 90 },
+    { id: "MAP-PREFS", from: "prefs.consent_status", to: "consent.email_consent", via: ["T-CONSENT"], status: "confirmed", confidence: 97 },
+    { id: "MAP-DND", from: "prefs.dnd_flag", to: "consent.dnd", via: ["T-CONSENT"], status: "confirmed", confidence: 98 },
+    { id: "MAP-OPEN", from: "campaign.open_time", to: "message_event.opened_at", status: "confirmed", confidence: 99 },
+    { id: "MAP-OPEN-S", from: "campaign.open_time", to: "priority_score.opens", via: ["T-PRIORITY"], status: "confirmed", confidence: 95 },
+    { id: "MAP-CLICK", from: "campaign.click_url", to: "message_event.clicked_url", status: "confirmed", confidence: 99 },
+    { id: "MAP-CLICK-S", from: "campaign.click_url", to: "priority_score.clicks", via: ["T-PRIORITY"], status: "confirmed", confidence: 95 },
+    { id: "MAP-UNSUB", from: "campaign.unsubscribe", to: "consent.withdrawn_at", via: ["T-CONSENT"], status: "suggested", confidence: 87 },
+    { id: "MAP-DELIVERY", from: "messaging.delivery_status", to: "message_event.delivery_status", status: "suggested", confidence: 92 },
+  ],
+
+  /** Fields on either side that still have nowhere to go. */
+  tray: {
+    unmapped: [
+      { ref: "prefs.updated_at", label: "updated_at", system: "Consent & contact preferences" },
+      { ref: "messaging.reply_keyword", label: "reply_keyword", system: "SMS / WhatsApp provider" },
+    ],
+    required: [
+      {
+        ref: "consent.whatsapp_template_consent",
+        label: "WhatsApp consent",
+        system: "Consent",
+        why: "No form or store records consent for WhatsApp template messages.",
+      },
+    ],
+  },
+
+  /**
+   * What a mapping is made of, read when one is selected.
+   *
+   * A suggestion says why AIAE paired the two fields; a conflict says why it
+   * will not settle on one, and what each side does with the value.
+   */
+  details: {
+    "MAP-CONSENT": {
+      rationale: "Two sources, one field, different meaning.",
+      issue:
+        "consent_active is one flag for every channel, but the consent store records SMS consent per channel. Both feed Consent · SMS consent.",
+      rule: "Per-channel consent: confirm with Compliance.",
+      usedIn: ["consent"],
+      codes: [
+        ["true (form)", "Only if the store agrees"],
+        ["false (form)", "No"],
+        ["sms:yes (store)", "Yes"],
+        ["sms:no (store)", "No"],
+      ],
+      samples: [
+        ["Ananya Rao · form true, store sms:no", "No SMS"],
+        ["Rahul Verma · form true, store sms:yes", "SMS allowed"],
+        ["Meera Pillai · form false", "No SMS"],
+      ],
+      precedence: [
+        {
+          value: "store",
+          label: "Consent store wins",
+          help: "Recommended. It records consent per channel.",
+        },
+        {
+          value: "recent",
+          label: "Most recent wins",
+          help: "Uses whichever was updated last.",
+        },
+        {
+          value: "form",
+          label: "Form wins",
+          help: "Treats the form flag as consent for every channel.",
+        },
+      ],
+    },
+    "MAP-PHONE": {
+      rationale: "Mixed formats in the sample; normalising gives one key.",
+      rule: "Phone is personal data: only sales sees it.",
+      usedIn: ["capture", "handoff"],
+      samples: [
+        ["98201 23456", "+919820123456"],
+        ["+91 99876 54321", "+919987654321"],
+        ["9123456780", "+919123456780"],
+      ],
+    },
+    "MAP-EMAIL": {
+      rationale: "One of the two identity keys (REQ-01).",
+      usedIn: ["capture"],
+      samples: [
+        ["ananya.rao@example.in", "ananya.rao@example.in"],
+        ["rahul.v@example.in", "rahul.v@example.in"],
+        ["meera.p@example.in", "meera.p@example.in"],
+      ],
+    },
+    "MAP-LEAD-ID": {
+      rationale: "Same name in the form field list.",
+      usedIn: ["capture"],
+      samples: [
+        ["IN-L-20931", "IN-L-20931"],
+        ["IN-L-20944", "IN-L-20944"],
+        ["IN-L-20957", "IN-L-20957"],
+      ],
+    },
+    "MAP-PREFS": {
+      rationale: "Per-channel consent from the consent store.",
+      usedIn: ["consent"],
+      samples: [
+        ["email:yes sms:no", "Email allowed"],
+        ["email:yes sms:yes", "Email allowed"],
+        ["email:no sms:no", "No email"],
+      ],
+    },
+    "MAP-DND": {
+      rationale: "Do-not-contact is checked before every message (REQ-02).",
+      usedIn: ["consent"],
+      samples: [
+        ["false", "Can contact"],
+        ["false", "Can contact"],
+        ["true", "Do not contact"],
+      ],
+    },
+    "MAP-OPEN-S": {
+      rationale: "Opens are a priority score input (REQ-05).",
+      usedIn: ["priority"],
+      samples: [
+        ["3 opens", "+6 points"],
+        ["1 open", "+2 points"],
+        ["0 opens", "No change"],
+      ],
+    },
+    "MAP-CLICK-S": {
+      rationale: "Clicks are a priority score input (REQ-05).",
+      usedIn: ["priority"],
+      samples: [
+        ["/term-plans", "+20 points"],
+        ["/health-cover", "+10 points"],
+        ["", "No change"],
+      ],
+    },
+    "MAP-UNSUB": {
+      rationale: "An email unsubscribe withdraws email consent.",
+      usedIn: ["consent"],
+      samples: [
+        ["", "Not withdrawn"],
+        ["2026-09-20 09:15", "Withdrawn 2026-09-20 09:15 IST"],
+        ["", "Not withdrawn"],
+      ],
+    },
+    "MAP-SOURCE": {
+      rationale: "Values match campaign names in the BRD.",
+      usedIn: ["capture"],
+      samples: [
+        ["term-search", "Term life search"],
+        ["health-social", "Health social"],
+        ["term-search", "Term life search"],
+      ],
+    },
+    "MAP-LIFE": {
+      rationale: "Used by the journey rules.",
+      usedIn: ["routing"],
+      samples: [
+        ["new job", "Young professional"],
+        ["marriage", "Life event"],
+        ["none", "Default journey"],
+      ],
+    },
+    "MAP-CTIME": {
+      rationale: "Consent is given on the form.",
+      usedIn: ["consent"],
+      samples: [
+        ["2026-09-12 11:05", "2026-09-12 11:05 IST"],
+        ["2026-09-13 18:40", "2026-09-13 18:40 IST"],
+        ["2026-09-14 09:12", "2026-09-14 09:12 IST"],
+      ],
+    },
+    "MAP-DELIVERY": {
+      rationale: "Provider delivery receipts.",
+      usedIn: ["nurture"],
+      samples: [
+        ["delivered", "Delivered"],
+        ["failed", "Failed"],
+        ["delivered", "Delivered"],
+      ],
+    },
+  },
+
+  /** Shown while AIAE matches the two sides together. */
+  prepareSteps: [
+    { id: "read", label: "Reading the field lists of 4 sources" },
+    { id: "compare", label: "Comparing 18 fields with the lead nurturing data model" },
+    { id: "codes", label: "Checking codes and types · 1 conflict found" },
+    { id: "gaps", label: "Listing fields that still need a source" },
+  ],
+};
+
+/**
+ * The lead end to end: what enters, what the system does with it, where it
+ * leaves. The stages run left to right and the lanes say whose the data is —
+ * the sources that bring it in, the system that works on it, and the
+ * destinations that take it away.
+ */
+export const dataFlow = {
+  lanes: [
+    { id: "src", label: "Sources" },
+    { id: "sys", label: "Lead nurturing system" },
+    { id: "dst", label: "Destinations" },
+  ],
+
+  stages: [
+    {
+      id: "capture",
+      label: "Capture",
+      cards: [
+        {
+          id: "capture-src",
+          lane: "src",
+          title: "Web / campaign lead forms",
+          body: "Form submissions",
+          tone: "data",
+          icon: "document",
+        },
+        {
+          id: "capture-sys",
+          lane: "sys",
+          title: "Capture the lead",
+          body: "Phone normalised to E.164 (+91)",
+          req: ["REQ-01"],
+        },
+      ],
+      does: "Every form submission becomes a lead with a normalised phone number.",
+      reads: ["web.lead_id", "web.full_name", "web.phone_e164", "web.source"],
+      writes: [
+        "lead.lead_id",
+        "lead.full_name",
+        "lead.phone_e164",
+        "campaign.source_code",
+      ],
+      rules: ["Phone numbers are stored in E.164 (+91)"],
+    },
+    {
+      id: "match",
+      label: "Match",
+      cards: [
+        {
+          id: "match-sys",
+          lane: "sys",
+          title: "Check for duplicates",
+          body: "Same phone or email = one lead",
+          req: ["REQ-01"],
+        },
+      ],
+      does: "Leads with the same phone number or email are kept once.",
+      reads: ["web.email", "web.phone_e164"],
+      writes: ["lead.email"],
+      rules: ["Same phone or email = one lead"],
+    },
+    {
+      id: "consent",
+      label: "Consent check",
+      cards: [
+        {
+          id: "consent-src",
+          lane: "src",
+          title: "Consent & contact preferences",
+          body: "Per channel · do-not-contact",
+          tone: "data",
+          icon: "document",
+        },
+        {
+          id: "consent-sys",
+          lane: "sys",
+          title: "Consent for this channel?",
+          body: "Yes → continue · No or do-not-contact → no message",
+          tone: "decision",
+          icon: "git-branch",
+          req: ["REQ-02"],
+        },
+      ],
+      does: "Consent and the do-not-contact list are checked per channel before every message.",
+      reads: [
+        "web.consent_active",
+        "prefs.consent_status",
+        "prefs.dnd_flag",
+        "campaign.unsubscribe",
+      ],
+      writes: [
+        "consent.email_consent",
+        "consent.sms_consent",
+        "consent.dnd",
+        "consent.withdrawn_at",
+      ],
+      rules: [
+        "No contact without consent for that channel",
+        "Do-not-contact checked before every message",
+      ],
+      edgeLabel: "Consent given",
+    },
+    {
+      id: "routing",
+      label: "Journey",
+      cards: [
+        {
+          id: "routing-sys",
+          lane: "sys",
+          title: "Segment by journey",
+          body: "Survey answers and age",
+          req: ["REQ-03"],
+        },
+      ],
+      does: "Each lead joins one journey based on survey answers and age.",
+      reads: ["web.survey_life_event"],
+      writes: ["journey_assignment.life_event"],
+      rules: ["Each lead lands in exactly one journey"],
+    },
+    {
+      id: "nurture",
+      label: "Nurture",
+      cards: [
+        {
+          id: "nurture-sys",
+          lane: "sys",
+          title: "Send approved messages",
+          body: "09:00–21:00 IST (proposed) · up to 3 follow-ups",
+          req: ["REQ-04", "REQ-06"],
+        },
+        {
+          id: "nurture-dst-1",
+          lane: "dst",
+          title: "Adobe Campaign",
+          body: "Email",
+          tone: "system",
+          icon: "plug",
+        },
+        {
+          id: "nurture-dst-2",
+          lane: "dst",
+          title: "SMS / WhatsApp provider",
+          body: "Template messages only",
+          tone: "system",
+          icon: "plug",
+        },
+      ],
+      does: "Approved templates go out in the lead’s language, inside the contact window.",
+      reads: [
+        "web.channel_pref",
+        "campaign.open_time",
+        "campaign.click_url",
+        "messaging.delivery_status",
+      ],
+      writes: [
+        "lead.preferred_channel",
+        "message_event.opened_at",
+        "message_event.clicked_url",
+        "message_event.delivery_status",
+      ],
+      rules: [
+        "Contact window 09:00–21:00 IST (proposed)",
+        "At most 3 follow-ups",
+        "WhatsApp: template messages only",
+      ],
+    },
+    {
+      id: "priority",
+      label: "Priority",
+      cards: [
+        {
+          id: "priority-sys",
+          lane: "sys",
+          title: "Update the priority score",
+          body: "Rule-based; every change is explained",
+          req: ["REQ-05"],
+        },
+      ],
+      does: "Opens, clicks and replies raise the priority score (rule-based).",
+      reads: ["campaign.open_time", "campaign.click_url"],
+      writes: ["priority_score.opens", "priority_score.clicks"],
+      rules: ["Every score change lists its events"],
+    },
+    {
+      id: "handoff",
+      label: "Handoff",
+      cards: [
+        {
+          id: "handoff-sys",
+          lane: "sys",
+          title: "Hand off to sales at 80+",
+          body: "Summary with the score reasons",
+          req: ["REQ-05"],
+        },
+        {
+          id: "handoff-dst",
+          lane: "dst",
+          title: "Sales destination",
+          body: "Confirm in discovery",
+          tone: "system",
+          icon: "plug",
+        },
+      ],
+      does: "Leads at 80+ go to sales with a summary and the reasons for their score.",
+      reads: ["web.product_interest", "web.full_name"],
+      writes: ["lead.product_interest"],
+      rules: ["Priority 80+ goes to sales the same day"],
+    },
+  ],
+
+  everyStep:
+    "Every message, hold and handoff is logged with its rule and version.",
+
+  prepareSteps: [
+    { id: "ingress", label: "Reading capture and match contracts" },
+    { id: "gates", label: "Tracing consent gates · 1 rule needs a decision" },
+    { id: "journeys", label: "Following nurture journeys and cadence" },
+    { id: "handoff", label: "Checking the handoff to sales" },
+  ],
+};
+
+/**
+ * How the lanes join up, worked out from the stages so the links follow the
+ * cards: a source feeds the step in its column, the step carries on to the next
+ * one, and anything it hands off leaves from there.
+ */
+export const dataFlowGraph = (() => {
+  const cards = dataFlow.stages.flatMap((stage, index) =>
+    stage.cards.map((card) => ({ ...card, stage: stage.id, number: index + 1 })),
+  );
+  const byId = Object.fromEntries(cards.map((card) => [card.id, card]));
+  const edges = [];
+
+  let previousStep = null;
+
+  dataFlow.stages.forEach((stage) => {
+    const inLane = (lane) => stage.cards.filter((card) => card.lane === lane);
+    const [step] = inLane("sys");
+
+    inLane("src").forEach((source) => {
+      if (step) edges.push({ from: source.id, to: step.id, kind: "data" });
+    });
+
+    if (step && previousStep) {
+      edges.push({
+        from: previousStep.id,
+        to: step.id,
+        kind: "control",
+        label: stage.edgeLabel ?? "",
+      });
+    }
+
+    inLane("dst").forEach((destination) => {
+      if (step) edges.push({ from: step.id, to: destination.id, kind: "data" });
+    });
+
+    if (step) previousStep = step;
+  });
+
+  return { cards, edges, byId };
+})();
+
+/**
+ * The relational side of the design: seven tables, what keys them, and what
+ * they point at. Read alongside the field mapping — this is where a field that
+ * had no source gets settled by a rule instead, so every column here says where
+ * it comes from.
+ */
+export const dataModel = {
+  entities: [
+    {
+      id: "lead",
+      title: "Lead",
+      icon: "user",
+      fields: [
+        { id: "lead_id", label: "Lead ID", type: "id", pk: true, from: "system" },
+        { id: "full_name", label: "Full name", type: "text", pii: true },
+        { id: "email", label: "Email", type: "email", pii: true },
+        { id: "phone_e164", label: "Phone (E.164)", type: "phone", pii: true, required: true },
+        { id: "product_interest", label: "Product interest", type: "code" },
+        { id: "preferred_channel", label: "Preferred channel", type: "code" },
+        { id: "language", label: "Language", type: "code", rule: "REQ-06" },
+        { id: "source_code", label: "Campaign", type: "code", fk: "campaign.source_code" },
+        { id: "created_at", label: "Created", type: "time", from: "system" },
+      ],
+    },
+    {
+      id: "consent",
+      title: "Consent",
+      icon: "shield",
+      fields: [
+        { id: "consent_id", label: "Consent ID", type: "id", pk: true, from: "system" },
+        { id: "lead_id", label: "Lead", type: "id", fk: "lead.lead_id", from: "system" },
+        { id: "email_consent", label: "Email consent", type: "bool", required: true },
+        { id: "sms_consent", label: "SMS consent", type: "bool", required: true },
+        {
+          id: "whatsapp_template_consent",
+          label: "WhatsApp consent",
+          type: "bool",
+          required: true,
+          gap: true,
+        },
+        { id: "dnd", label: "Do not contact", type: "bool", required: true },
+        { id: "recorded_at", label: "Recorded", type: "time" },
+        { id: "withdrawn_at", label: "Withdrawn", type: "time" },
+      ],
+    },
+    {
+      id: "journey_assignment",
+      title: "Journey assignment",
+      icon: "route",
+      fields: [
+        { id: "assignment_id", label: "Assignment ID", type: "id", pk: true, from: "system" },
+        { id: "lead_id", label: "Lead", type: "id", fk: "lead.lead_id", from: "system" },
+        { id: "journey", label: "Journey", type: "code", rule: "REQ-03" },
+        { id: "life_event", label: "Life event", type: "code" },
+      ],
+    },
+    {
+      id: "message_event",
+      title: "Message event",
+      icon: "message",
+      fields: [
+        { id: "event_id", label: "Event ID", type: "id", pk: true, from: "system" },
+        { id: "lead_id", label: "Lead", type: "id", fk: "lead.lead_id", from: "system" },
+        { id: "channel", label: "Channel", type: "code", from: "system" },
+        { id: "opened_at", label: "Opened", type: "time" },
+        { id: "clicked_url", label: "Link clicked", type: "url" },
+        { id: "delivery_status", label: "Delivery status", type: "code" },
+      ],
+    },
+    {
+      id: "priority_score",
+      title: "Priority score",
+      icon: "target",
+      fields: [
+        { id: "score_id", label: "Score ID", type: "id", pk: true, from: "system" },
+        { id: "lead_id", label: "Lead", type: "id", fk: "lead.lead_id", from: "system" },
+        { id: "score", label: "Score", type: "int", rule: "REQ-05" },
+        { id: "opens", label: "Opens", type: "int" },
+        { id: "clicks", label: "Clicks", type: "int" },
+        { id: "reasons", label: "Reasons", type: "text", rule: "REQ-05" },
+      ],
+    },
+    {
+      id: "sales_handoff",
+      title: "Sales handoff",
+      icon: "handoff",
+      fields: [
+        { id: "handoff_id", label: "Handoff ID", type: "id", pk: true, from: "system" },
+        { id: "lead_id", label: "Lead", type: "id", fk: "lead.lead_id", from: "system" },
+        { id: "summary", label: "Handoff summary", type: "text", rule: "REQ-05" },
+        { id: "destination", label: "Sales destination", type: "text", from: "system" },
+        { id: "sent_at", label: "Sent", type: "time", from: "system" },
+      ],
+    },
+    {
+      id: "campaign",
+      title: "Campaign",
+      icon: "megaphone",
+      fields: [
+        { id: "source_code", label: "Source code", type: "code", pk: true },
+        { id: "name", label: "Campaign name", type: "text", reference: true },
+      ],
+    },
+  ],
+
+  relations: [
+    {
+      from: "lead.source_code",
+      to: "campaign.source_code",
+      card: "many-one",
+      label: "One campaign brings in many leads",
+    },
+    {
+      from: "consent.lead_id",
+      to: "lead.lead_id",
+      card: "many-one",
+      label: "One lead has a consent record per channel",
+    },
+    {
+      from: "journey_assignment.lead_id",
+      to: "lead.lead_id",
+      card: "many-one",
+      label: "One lead has one current journey, with its history",
+    },
+    {
+      from: "message_event.lead_id",
+      to: "lead.lead_id",
+      card: "many-one",
+      label: "One lead has many message events",
+    },
+    {
+      from: "priority_score.lead_id",
+      to: "lead.lead_id",
+      card: "zero-one",
+      label: "One lead has at most one current priority score",
+    },
+    {
+      from: "sales_handoff.lead_id",
+      to: "lead.lead_id",
+      card: "many-one",
+      label: "One lead can be handed to sales more than once",
+    },
+  ],
+
+  protection: [
+    {
+      id: "PR-1",
+      title: "India data protection rules",
+      detail:
+        "Personal data is handled under India data protection rules (DPDP Act 2023).",
+      icon: "shield",
+    },
+    {
+      id: "PR-2",
+      title: "Data stays in the India instance",
+      detail: "Lead records are stored and processed only in the India AIAE instance.",
+      icon: "globe",
+    },
+    {
+      id: "PR-3",
+      title: "Consent recorded per channel",
+      detail:
+        "Email, SMS and WhatsApp consent are stored separately, with the time each was given.",
+      icon: "shield",
+    },
+    {
+      id: "PR-4",
+      title: "Retention",
+      detail:
+        "Lead and consent records are kept for 3 years after the last activity (proposed).",
+      icon: "clock",
+    },
+    {
+      id: "PR-5",
+      title: "Masking in reports",
+      detail:
+        "Names, emails and phone numbers are masked in campaign reports.",
+      icon: "mask",
+    },
+    {
+      id: "PR-6",
+      title: "Who sees phone numbers",
+      detail:
+        "Only the assigned sales person and the system team see phone numbers.",
+      icon: "people",
+    },
+  ],
+
+  complianceNote:
+    "Confirm each item with Compliance (Sanjay Kulkarni) before the pilot.",
+
+  prepareSteps: [
+    { id: "schema", label: "Compiling canonical entity structures" },
+    { id: "keys", label: "Establishing foreign keys and relational cardinality" },
+    { id: "provenance", label: "Tracing field-level provenance and source linkages" },
+    { id: "protection", label: "Applying data protection and retention policies" },
+  ],
+};

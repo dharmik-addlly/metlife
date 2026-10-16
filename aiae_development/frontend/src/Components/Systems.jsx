@@ -422,7 +422,7 @@ function SystemsRegistry() {
               type="button"
               aria-pressed={view === id}
               onClick={() => setView(id)}
-              className={`flex h-10 items-center gap-1.5 rounded-[5px] md:h-8 px-3 text-[13px] transition-colors duration-150 ${
+              className={`flex h-10 items-center gap-1.5 rounded-[5px] pointer-fine:md:h-8 px-3 text-[13px] transition-colors duration-150 ${
                 view === id
                   ? "bg-surface font-semibold text-ink shadow-xs"
                   : "font-medium text-ink-2 hover:text-ink"

@@ -6,11 +6,10 @@ import {
   CheckIcon,
   CommandLineIcon,
   SparklesIcon,
-  StopIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { contextPackage } from "../../../data/mockData";
-import Loader, { Spinner } from "../../../util/Loader";
+import Loader from "../../../util/Loader";
 
 const ICON = { strokeWidth: 1.75 };
 const TICK = 620;
@@ -115,19 +114,17 @@ export default function ContextPackage({
 
   if (drafting) {
     return (
-      <div className="mx-auto flex max-w-[1000px] flex-col gap-4">
+      <div className="flex flex-col items-center gap-4">
         <Loader
           title="Drafting Context Package"
-          detail="Discovery agent is synthesising approved documents, data sources, lead journeys, and assumptions into the consolidated Context Package."
-          percent={(step / total) * 100}
-          percentClassName="text-[15px] font-semibold text-primary"
-          className="w-full"
-        />
-
-        <AgentPanel
-          note={contextPackage.agentNote}
-          steps={steps}
-          step={step}
+          subtitle="Synthesising approved documents, data sources, lead journeys, and assumptions into the consolidated Context Package."
+          lines={steps}
+          current={step}
+          agent={{
+            title: "Discovery agent",
+            icon: SparklesIcon,
+            desc: contextPackage.agentNote,
+          }}
           onStop={() => setDrafting(false)}
         />
 
@@ -599,111 +596,6 @@ function LeadFlow({ section }) {
 }
 
 /** What the agent is doing, and what is left to do. */
-function AgentPanel({ note, steps, step, onStop }) {
-  const percent = (step / steps.length) * 100;
-
-  return (
-    <section className="card overflow-hidden">
-      <header className="flex flex-wrap items-start gap-3 px-5 py-4">
-        <span
-          aria-hidden="true"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-ctl bg-ai-50 text-ai-600"
-        >
-          <SparklesIcon className="h-[18px] w-[18px]" {...ICON} />
-        </span>
-
-        <div className="min-w-0 flex-[1_1_12rem]">
-          <p className="text-[15px] leading-5 font-semibold text-ink">
-            Discovery agent
-          </p>
-          <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{note}</p>
-        </div>
-
-        <span className="tag shrink-0" data-tone="ai">
-          <Spinner size={12} />
-          AI working
-        </span>
-      </header>
-
-      <div
-        role="progressbar"
-        aria-valuenow={Math.round(percent)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label="Context Package drafting"
-        className="h-1 w-full bg-n-100"
-      >
-        <div
-          className="h-full bg-ai-500 transition-[width] duration-500"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pt-3.5 text-[13px] leading-5 text-ink-2">
-        <Spinner size={16} />
-        <span className="min-w-0 truncate">
-          {steps[Math.min(step, steps.length - 1)]}
-        </span>
-        <span className="text-ink-3">
-          · {Math.min(step + 1, steps.length)} of {steps.length}
-        </span>
-      </div>
-
-      <div className="flex items-center justify-between gap-3 px-5 py-3">
-        <span className="text-[12px] leading-4 text-ink-3">
-          Started just now
-        </span>
-        <button
-          type="button"
-          onClick={onStop}
-          className="btn btn--ghost h-8 px-2 text-[13px]"
-        >
-          <StopIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-          Stop
-        </button>
-      </div>
-
-      <ul className="m-0 flex list-none flex-col gap-0.5 border-t border-line px-5 py-4 p-0">
-        {steps.map((item, index) => {
-          const done = index < step;
-          const current = index === step;
-
-          return (
-            <li key={item} className="flex items-center gap-2.5 py-0.5">
-              {done ? (
-                <CheckIcon
-                  className="h-4 w-4 shrink-0 text-success-600"
-                  aria-label="Done"
-                  {...ICON}
-                />
-              ) : current ? (
-                <Spinner size={16} />
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="h-4 w-4 shrink-0 rounded-full border border-line-strong"
-                />
-              )}
-
-              <span
-                className={`text-[13px] leading-5 ${
-                  current
-                    ? "font-semibold text-ai-700"
-                    : done
-                      ? "text-ink-2"
-                      : "text-ink-3"
-                }`}
-              >
-                {item}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
 function Notice({ onClose }) {
   return (
     <aside className="fixed right-4 bottom-4 z-[60] w-[300px] rounded-card border border-line bg-surface p-4 shadow-lg">

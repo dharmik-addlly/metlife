@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import {
-  ClipboardDocumentCheckIcon,
   ChevronDownIcon,
   Square2StackIcon,
   SparklesIcon,
 } from "@heroicons/react/24/outline";
-import Loader, { Spinner } from "../../../util/Loader";
+import Loader from "../../../util/Loader";
 import { requirementDetails } from "../../../data/mockData";
 import { currentDecisions } from "./useRequirementState";
 import RequirementCard from "./RequirementCard";
@@ -15,15 +14,12 @@ import RequirementDecisionBar from "./RequirementDecisionBar";
 const ICON = { strokeWidth: 1.75 };
 const TICK = 620;
 
-// Systems whose requirements have already been prepared this session. The
-// draft is built once; stepping back to Context and returning opens the
-// requirements that are already here.
 const preparedSystems = new Set();
 
 const SOURCE_CHIP =
   "inline-flex items-center gap-1.5 rounded-xs bg-blue-50 px-2 py-1 text-[12px] leading-4 text-blue-800";
 
-/** One line of the scope fact grid, such as Market or Languages. */
+
 function ScopeFact({ label, value }) {
   return (
     <div className="border-l-2 border-line pl-3">
@@ -36,79 +32,19 @@ function ScopeFact({ label, value }) {
 }
 
 /** What AIAE is doing the first time the stage is opened. */
-function PreparingRequirements({ step, total }) {
+function PreparingRequirements({ step }) {
   return (
-    <div className="mx-auto flex max-w-[1000px] flex-col gap-4">
-      <Loader
-        title="Preparing requirements"
-        detail="Discovery agent is reading the approved Context Package and drafting the requirements, their acceptance checks and any rules that still need a decision."
-        percent={Math.round((step / total) * 100)}
-        percentClassName="text-[15px] font-semibold text-primary"
-        className="w-full"
-      />
-
-      <section className="card px-0 py-0">
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-4 sm:px-6">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl bg-ai-50 text-ai-700">
-            <SparklesIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-          </span>
-          <div className="min-w-0 flex-[1_1_12rem]">
-            <h2 className="text-[15px] leading-6 font-semibold text-ink">
-              Discovery agent
-            </h2>
-            <p className="text-[13px] leading-5 text-ink-3">
-              Turns the approved Context Package into requirements a business
-              owner can check
-            </p>
-          </div>
-          <span className="tag shrink-0" data-tone="ai">
-            AI working
-          </span>
-        </header>
-
-        <ol className="m-0 flex list-none flex-col p-0">
-          {requirementDetails.prepareSteps.map((step, index) => {
-            const done = index < step;
-            const running = index === step;
-
-            return (
-              <li
-                key={step.id}
-                className="flex items-center gap-3 border-t border-line px-5 py-3 sm:px-6"
-              >
-                {done ? (
-                  <ClipboardDocumentCheckIcon
-                    className="h-4 w-4 shrink-0 text-success-600"
-                    aria-hidden="true"
-                    {...ICON}
-                  />
-                ) : running ? (
-                  <Spinner className="h-4 w-4 shrink-0 text-primary" />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className="h-4 w-4 shrink-0 rounded-full border border-line-strong"
-                  />
-                )}
-
-                <span
-                  className={`text-[14px] leading-6 ${
-                    running ? "font-semibold text-ink" : "text-ink-2"
-                  }`}
-                >
-                  {step.label}
-                  {running && (
-                    <span aria-hidden="true" className="text-ink-3">
-                      …
-                    </span>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
-    </div>
+    <Loader
+      title="Preparing requirements"
+      subtitle="Reading the approved Context Package and drafting the requirements, their acceptance checks and any rules that still need a decision."
+      lines={requirementDetails.prepareSteps}
+      current={step}
+      agent={{
+        title: "Discovery agent",
+        icon: SparklesIcon,
+        desc: "Turns the approved Context Package into requirements a business owner can check",
+      }}
+    />
   );
 }
 

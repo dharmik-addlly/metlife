@@ -232,7 +232,7 @@ function FileRow({ file, onPreview }) {
         onClick={() => onPreview(file)}
         title="Preview uploaded document"
         aria-label={`Preview ${file.name}`}
-        className="btn btn--preview shrink-0 px-2.5 text-[12px] max-sm:w-10 max-sm:px-0 sm:h-8"
+        className="btn btn--preview shrink-0 px-2.5 text-[12px] max-sm:w-10 max-sm:px-0 pointer-fine:sm:h-8"
       >
         <EyeIcon
           className="h-3.5 w-3.5 shrink-0"

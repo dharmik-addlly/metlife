@@ -11,6 +11,11 @@ import RequirementReview from "../System/Requirement/RequirementReview";
 import useRequirementState, {
   currentDecisions,
 } from "../System/Requirement/useRequirementState";
+import {
+  dataStagePercent,
+  flowProgress,
+  modelProgress,
+} from "../System/Data/dataProgress";
 import SystemOverview from "../System/SystemOverview";
 import SystemSettings from "../System/SystemSettings";
 import FilesPanel from "../System/FilesPanel";
@@ -19,6 +24,11 @@ import ConversationPanel from "../System/ConversationPanel";
 import ConversationHistory from "../System/ConversationHistory";
 import Toast from "../../util/Toast";
 import { createSessionStore } from "../../util/sessionStore";
+import { useDevMode } from "../../hooks/useDevMode";
+import Sources from "../System/Data/Sources";
+import FieldMapping from "../System/Data/FieldMapping";
+import DataFlow from "../System/Data/DataFlow";
+import ERDiagram from "../System/Data/ERDiagram";
 import {
   ClockIcon,
   Cog6ToothIcon,
@@ -71,7 +81,10 @@ export default function SystemLayout() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [panel, setPanel] = useState(null);
   const [toast, setToast] = useState(null);
+  const { on: devMode } = useDevMode();
   const requirements = useRequirementState(systemId);
+  const flowApproved = flowProgress.use(systemId).approved;
+  const model = modelProgress.use(systemId);
   const {
     finished: finishedViews,
     visited: visitedViews,
@@ -132,7 +145,6 @@ export default function SystemLayout() {
   }, []);
 
   useEffect(() => {
-    
     if (moduleId !== "context" || !CONTEXT_VIEWS.includes(viewId)) return;
 
     contextProgress.write(systemId, (current) =>
@@ -176,6 +188,7 @@ export default function SystemLayout() {
   const module = onSettings
     ? null
     : lifecycleModules.find((item) => item.id === moduleId);
+
   const hasView = module?.views.some((view) => view.id === viewId);
 
   const viewIndex = module
@@ -199,6 +212,7 @@ export default function SystemLayout() {
   const moduleProgressById = {
     context: contextPercent,
     requirements: requirements.percent,
+    data: dataStagePercent(systemId),
   };
   const modulePercent = moduleProgressById[module?.id] ?? 0;
 
@@ -211,12 +225,14 @@ export default function SystemLayout() {
     countedProgress / countedLifecycleModules.length,
   );
 
-  const openModuleIds = countedLifecycleModules.reduce((open, item, index) => {
+  const openModuleIds = (
+    devMode ? lifecycleModules : countedLifecycleModules
+  ).reduce((open, item, index) => {
     const previousFinished = Object.values(open).every(
       (progress) => progress >= 100,
     );
 
-    if (index > 0 && !previousFinished) return open;
+    if (!devMode && index > 0 && !previousFinished) return open;
 
     return { ...open, [item.id]: moduleProgressById[item.id] ?? 0 };
   }, {});
@@ -231,9 +247,11 @@ export default function SystemLayout() {
     !onSettings &&
     (openModuleIds[module?.id] === undefined || !hasView)
   ) {
+    const fallback = devMode && module ? module : firstOpenModule;
+
     return (
       <Navigate
-        to={`/systems/${system.id}/${firstOpenModule.id}/${firstOpenModule.views[0].id}`}
+        to={`/systems/${system.id}/${fallback.id}/${fallback.views[0].id}`}
         replace
       />
     );
@@ -262,10 +280,9 @@ export default function SystemLayout() {
     ? module.views.map((view, index) => ({
         id: view.id,
         label: view.label,
-        done:
-          isFinished(view.id) ||
-          (index < viewIndex && view.id !== viewId),
+        done: isFinished(view.id) || (index < viewIndex && view.id !== viewId),
         locked:
+          !devMode &&
           index > viewIndex &&
           !isFinished(view.id) &&
           !isVisited(view.id) &&
@@ -335,7 +352,6 @@ export default function SystemLayout() {
     },
   ];
 
-  
   const moduleViews = {
     context: {
       clarification: ClarificationQuestions,
@@ -343,6 +359,12 @@ export default function SystemLayout() {
       package: ContextPackage,
     },
     requirements: { review: RequirementReview },
+    data: {
+      sources: Sources,
+      mapping: FieldMapping,
+      flow: DataFlow,
+      model: ERDiagram,
+    },
   };
 
   const nextViewId = module?.views[1]?.id ?? "clarification";
@@ -369,6 +391,77 @@ export default function SystemLayout() {
         onRequestChanges={() => setPanel({ kind: "chat" })}
         onContinueToData={() => navigate(`/systems/${system.id}`)}
       />
+    ) : module?.id === "data" ? (
+      moduleViews.data[viewId] ? (
+        <ModuleView
+          view={moduleViews.data[viewId]}
+          system={system}
+          onRequestChanges={() => setPanel({ kind: "chat" })}
+          onAskAiae={(field) =>
+            setPanel({
+              kind: "chat",
+              ask: `Which target field should ${field.label} (${field.ref}) map to?`,
+            })
+          }
+          onContinueToMapping={() => {
+            finishView("sources");
+            finishView("mapping");
+            navigate(`/systems/${system.id}/data/mapping`, {
+              state: { startMapping: true },
+            });
+          }}
+          approved={viewId === "flow" ? flowApproved : model.approved}
+          protectionChecked={model.protection}
+          onToggleProtection={(itemId) =>
+            modelProgress.write(system.id, (current) => ({
+              ...current,
+              protection: current.protection.includes(itemId)
+                ? current.protection.filter((id) => id !== itemId)
+                : [...current.protection, itemId],
+            }))
+          }
+      
+          onApprove={() => {
+            if (viewId === "mapping") {
+              finishView("mapping");
+              finishView("flow");
+              navigate(`/systems/${system.id}/data/flow`, {
+                state: { startFlow: true },
+              });
+              return;
+            }
+
+            if (viewId === "flow") {
+              flowProgress.write(system.id, { approved: true });
+              finishView("flow");
+              navigate(`/systems/${system.id}/data/model`, {
+                state: { startErd: true },
+              });
+              return;
+            }
+
+            modelProgress.write(system.id, { approved: true });
+            finishView("model");
+            setToast({
+              tone: "success",
+              title: "Data Model approved!",
+              text: "Phase 3 is signed off. Design & Architecture unlocked.",
+            });
+            setTimeout(() => setToast(null), 6000);
+            navigate(`/systems/${system.id}`);
+          }}
+          onContinueToModel={() => {
+            finishView("flow");
+            navigate(`/systems/${system.id}/data/model`, {
+              state: { startErd: true },
+            });
+          }}
+          onContinueToDesign={() => {
+            finishView("model");
+            navigate(`/systems/${system.id}`);
+          }}
+        />
+      ) : null
     ) : module ? (
       <ContextView
         view={moduleViews.context[viewId] ?? ClarificationQuestions}
@@ -456,6 +549,7 @@ export default function SystemLayout() {
             overallPercent={overallPercent}
             inUse={system.stage === "Live"}
             collapsed={collapsed && !drawerOpen}
+            devMode={devMode}
           />
         </aside>
 
@@ -523,6 +617,7 @@ export default function SystemLayout() {
           stageTotal={countedLifecycleModules.length}
           modulePercent={modulePercent}
           decision={panelDecision}
+          ask={panel?.ask ?? ""}
           onAnswerDecision={(questionId, value) =>
             value === null
               ? requirements.reopenQuestion(questionId)
@@ -557,4 +652,8 @@ export default function SystemLayout() {
 
 function ContextView({ view: View, system, onContinue, ...rest }) {
   return <View system={system} onContinue={onContinue} {...rest} />;
+}
+
+function ModuleView({ view: View, ...rest }) {
+  return <View {...rest} />;
 }

@@ -6,6 +6,7 @@ import {
   DocumentIcon,
   PencilSquareIcon,
   PlusIcon,
+  SparklesIcon,
   TableCellsIcon,
   XCircleIcon,
 } from "@heroicons/react/24/outline";
@@ -124,9 +125,17 @@ export default function ClarificationQuestions({
       <div className="flex justify-center py-10">
         <Loader
           title="Analysing your files"
-          detail={`${filesRead} of ${files.length} files read`}
-          percent={(filesRead / files.length) * 100}
-          className="w-full max-w-[520px]"
+          subtitle={`${filesRead} of ${files.length} files read. Naming the people, systems and decisions in each one.`}
+          lines={files.map((file) => ({
+            id: file.id,
+            label: `Reading ${file.name}`,
+          }))}
+          current={filesRead}
+          agent={{
+            title: "Discovery agent",
+            icon: SparklesIcon,
+            desc: "Reads each file and pulls out the answers AIAE still needs from you",
+          }}
         />
       </div>
     );
@@ -159,7 +168,7 @@ export default function ClarificationQuestions({
               <button
                 type="button"
                 onClick={() => setShowAllFiles(true)}
-                className="rounded-full border border-line bg-surface px-3 py-1 text-[12px] leading-4 text-ink-2 max-md:py-2.5 transition-colors duration-150 hover:border-line-strong hover:bg-n-50 hover:text-ink"
+                className="rounded-full border border-line bg-surface px-3 py-1 text-[12px] leading-4 text-ink-2 max-md:py-2.5 pointer-coarse:py-2.5 transition-colors duration-150 hover:border-line-strong hover:bg-n-50 hover:text-ink"
               >
                 +{extra} more
                 <span className="sr-only"> input files</span>

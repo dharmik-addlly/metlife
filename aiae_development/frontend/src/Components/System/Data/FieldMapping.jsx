@@ -1,0 +1,1301 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
+import {
+  BaseEdge,
+  Background,
+  BackgroundVariant,
+  Controls,
+  EdgeLabelRenderer,
+  Handle,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  getBezierPath,
+} from "@xyflow/react";
+import {
+  ArrowRightIcon,
+  ChatBubbleLeftRightIcon,
+  CheckIcon,
+  CircleStackIcon,
+  EnvelopeIcon,
+  ExclamationTriangleIcon,
+  GlobeAltIcon,
+  MapIcon,
+  ShieldCheckIcon,
+  SignalIcon,
+  SparklesIcon,
+  SpeakerWaveIcon,
+  SwatchIcon,
+  UserIcon,
+} from "@heroicons/react/24/outline";
+import "@xyflow/react/dist/style.css";
+import Loader from "../../../util/Loader";
+import { fieldMapping } from "../../../data/mockData";
+import { mappingProgress } from "./dataProgress";
+
+const ICON = { strokeWidth: 1.75 };
+
+const NODE_ICON = {
+  globe: GlobeAltIcon,
+  shield: ShieldCheckIcon,
+  mail: EnvelopeIcon,
+  sms: ShieldCheckIcon,
+  user: UserIcon,
+  route: MapIcon,
+  message: SpeakerWaveIcon,
+  target: SignalIcon,
+  megaphone: SpeakerWaveIcon,
+};
+
+const EDGE_STROKE = {
+  confirmed: "#0f9d58",
+  suggested: "#7c5cff",
+  review: "#d97706",
+  conflict: "#dc2626",
+};
+
+const mappedSystems = new Set();
+
+const STATUS_LABEL = {
+  confirmed: "Confirmed",
+  suggested: "AI suggestion",
+  conflict: "Conflict",
+  review: "Needs review",
+};
+
+const TypeChip = ({ type }) => (
+  <span className="rounded-xs bg-n-100 px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
+    {{ bool: "yes/no", int: "number" }[type] ?? type}
+  </span>
+);
+
+const PiiMark = () => (
+  <span
+    className="text-ink-300"
+    title="Personal data"
+    aria-label="Personal data"
+  >
+    <svg
+      viewBox="0 0 16 16"
+      className="h-2.5 w-2.5"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M8 1a3 3 0 0 0-3 3v2H4.5A1.5 1.5 0 0 0 3 7.5v6A1.5 1.5 0 0 0 4.5 15h7a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 11.5 6H11V4a3 3 0 0 0-3-3Zm0 1.5A1.5 1.5 0 0 1 9.5 4v2h-3V4A1.5 1.5 0 0 1 8 2.5Z" />
+    </svg>
+  </span>
+);
+
+function SourceNode({ data }) {
+  const Icon = NODE_ICON[data.icon] ?? CircleStackIcon;
+
+  return (
+    <div
+      className={`w-[248px] overflow-hidden rounded-card border bg-surface shadow-xs transition-opacity duration-150 ${
+        data.lit ? "border-blue-400" : "border-line"
+      }`}
+      style={{ opacity: data.dimmed ? 0.18 : 1 }}
+    >
+      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-600">
+          <Icon className="h-4 w-4" {...ICON} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] leading-5 font-semibold text-ink">
+            {data.title}
+          </span>
+          <span className="block truncate text-[11px] leading-4 text-ink-3">
+            {data.subtitle}
+          </span>
+        </span>
+      </header>
+
+      <ul className="m-0 flex list-none flex-col p-0">
+        {data.fields.map((field) => (
+          <li
+            key={field.id}
+            className={`relative flex h-7 items-center gap-2 border-b border-line px-3 text-[12px] ${
+              data.litField === field.id ? "bg-blue-50" : ""
+            }`}
+          >
+            <Handle
+              type="source"
+              position={Position.Right}
+              id={field.id}
+              className="!h-2 !w-2 !border-2 !border-surface"
+              style={{ background: field.portTone }}
+            />
+            <span className="min-w-0 flex-1 truncate font-mono text-ink-2">
+              {field.id}
+            </span>
+            {field.state === "unmapped" && (
+              <span className="text-[10px] text-warning-700">Not mapped</span>
+            )}
+            <TypeChip type={field.type} />
+            {field.pii && <PiiMark />}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function TargetNode({ data }) {
+  const Icon = NODE_ICON[data.icon] ?? SwatchIcon;
+
+  return (
+    <div
+      className={`w-[248px] overflow-hidden rounded-card border bg-surface shadow-xs transition-opacity duration-150 ${
+        data.lit ? "border-blue-400" : "border-line"
+      }`}
+      style={{ opacity: data.dimmed ? 0.18 : 1 }}
+    >
+      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-ctl bg-success-50 text-success-700">
+          <Icon className="h-4 w-4" {...ICON} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] leading-5 font-semibold text-ink">
+            {data.title}
+          </span>
+          <span className="block truncate font-mono text-[11px] leading-4 text-ink-3">
+            {data.tech}
+          </span>
+        </span>
+      </header>
+
+      <ul className="m-0 flex list-none flex-col p-0">
+        {data.fields.map((field) => (
+          <li
+            key={field.id}
+            className={`relative flex h-7 items-center gap-2 border-b border-line px-3 text-[12px] ${
+              data.litField === field.id ? "bg-blue-50" : ""
+            }`}
+          >
+            <Handle
+              type="target"
+              position={Position.Left}
+              id={field.id}
+              className="!h-2 !w-2 !border-2 !border-surface"
+              style={{ background: field.portTone }}
+            />
+            <span className="min-w-0 flex-1 truncate text-ink">
+              {field.label}
+              {field.required && <span className="text-danger-600"> *</span>}
+            </span>
+            {field.state === "none" && (
+              <span className="text-[10px] text-warning-700">No source</span>
+            )}
+            {field.state === "rule" && (
+              <span className="text-[10px] text-ai-700">Rule</span>
+            )}
+            <TypeChip type={field.type} />
+            {field.pii && <PiiMark />}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function TransformNode({ data }) {
+  return (
+    <div
+      className={`flex h-[62px] w-[200px] items-center gap-2 rounded-ctl border border-dashed bg-surface px-2.5 transition-opacity duration-150 ${
+        data.tone === "conflict"
+          ? "border-danger-400"
+          : data.tone === "confirmed"
+            ? "border-success-400"
+            : "border-line-strong"
+      } ${data.lit ? "shadow-md ring-2 ring-blue-200" : ""}`}
+      style={{ opacity: data.dimmed ? 0.18 : 1 }}
+    >
+      <Handle
+        id="in"
+        type="target"
+        position={Position.Left}
+        className="!h-2 !w-2 !border-2 !border-surface !bg-ink-3"
+      />
+      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-ctl bg-n-100 text-ink-2">
+        <SwatchIcon className="h-3.5 w-3.5" {...ICON} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[12px] leading-4 font-semibold text-ink">
+          {data.title}
+        </span>
+        <span className="block truncate text-[11px] leading-4 text-ink-3">
+          {data.rule}
+        </span>
+      </span>
+      <Handle
+        id="out"
+        type="source"
+        position={Position.Right}
+        className="!h-2 !w-2 !border-2 !border-surface !bg-ink-3"
+      />
+    </div>
+  );
+}
+
+const PRO = { hideAttribution: true };
+
+const nodeTypes = {
+  source: SourceNode,
+  target: TargetNode,
+  transform: TransformNode,
+};
+
+function MappingEdge({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  data,
+}) {
+  const [path, labelX, labelY] = getBezierPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition,
+  });
+
+  const status = data.status;
+
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={path}
+        style={{
+          stroke: EDGE_STROKE[status] ?? EDGE_STROKE.confirmed,
+          strokeWidth: data.lit ? 2.5 : 1.75,
+          strokeDasharray: status === "suggested" ? "5 4" : undefined,
+          opacity: data.dimmed ? 0.25 : 1,
+        }}
+      />
+
+      {(data.badge || data.conflict) && (
+        <EdgeLabelRenderer>
+          <div
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              pointerEvents: "all",
+              opacity: data.dimmed ? 0.25 : 1,
+              transition: "opacity 150ms",
+            }}
+            className="nodrag nopan"
+          >
+            {data.conflict ? (
+              <span className="grid h-5 w-5 place-items-center rounded-full bg-danger-600 text-[11px] font-bold text-white">
+                !
+              </span>
+            ) : (
+              <span className="rounded-full border border-ai-200 bg-ai-50 px-2 py-0.5 text-[10px] font-semibold text-ai-700">
+                {data.badge}
+              </span>
+            )}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
+const edgeTypes = { mapping: MappingEdge };
+
+
+const ROW = 28;
+const HEAD = 46;
+const GAP = 28;
+const COLUMN = 260;
+
+const portTone = (status) =>
+  ({
+    confirmed: "#0f9d58",
+    suggested: "#7c5cff",
+    conflict: "#dc2626",
+  })[status] ?? "#c8cdd6";
+
+
+function repaint(nodes, edges, settled, focus) {
+  const ports = new Set();
+  fieldMapping.edges.forEach((edge) => {
+    if (settled.has(edge.id)) (ports.add(edge.from), ports.add(edge.to));
+  });
+
+  const settlePorts = (node) => {
+    if (!node.data?.fields) return node.data?.fields;
+
+    const group = node.id.replace(/^(source|target)-/, "");
+
+    return node.data.fields.map((field) =>
+      ports.has(`${group}.${field.id}`)
+        ? { ...field, portTone: portTone("confirmed") }
+        : field,
+    );
+  };
+
+  if (!focus) {
+    return {
+      nodes: nodes.map((node) => ({
+        ...node,
+        data: {
+          ...node.data,
+          lit: false,
+          litField: null,
+          dimmed: false,
+          fields: settlePorts(node),
+        },
+      })),
+      edges: edges.map((edge) => ({
+        ...edge,
+        data: {
+          ...edge.data,
+          status: settled.has(edge.data?.mappingId)
+            ? "confirmed"
+            : edge.data?.status,
+          dimmed: false,
+        },
+      })),
+    };
+  }
+
+  const open = fieldMapping.edges.find((entry) => entry.id === focus);
+  const [fromGroup, fromField] = open.from.split(".");
+  const [toGroup, toField] = open.to.split(".");
+  const litMappings = new Set([open.id]);
+  const litRules = new Set(open.via ?? []);
+  fieldMapping.edges.forEach((entry) => {
+    if ((entry.via ?? []).some((ruleId) => litRules.has(ruleId))) {
+      litMappings.add(entry.id);
+    }
+  });
+
+  const litNodes = new Set([`source-${fromGroup}`, `target-${toGroup}`]);
+  (open.via ?? []).forEach((ruleId) => litNodes.add(`transform-${ruleId}`));
+
+  return {
+    nodes: nodes.map((node) => {
+      const group = node.id.replace(/^(source|target)-/, "");
+      const lit = litNodes.has(node.id);
+
+      return {
+        ...node,
+        data: {
+          ...node.data,
+          lit,
+          litField:
+            lit && group === fromGroup
+              ? fromField
+              : lit && group === toGroup
+                ? toField
+                : null,
+          dimmed: !lit,
+          fields: settlePorts(node),
+        },
+      };
+    }),
+    edges: edges.map((edge) => {
+      const lit = litMappings.has(edge.data?.mappingId);
+
+      return {
+        ...edge,
+        data: {
+          ...edge.data,
+          status: settled.has(edge.data?.mappingId)
+            ? "confirmed"
+            : edge.data?.status,
+          lit,
+          dimmed: !lit,
+        },
+      };
+    }),
+  };
+}
+
+function buildGraph(edgesByRef) {
+  const nodes = [];
+  const edges = [];
+  const transformTone = {};
+
+  let y = 0;
+  fieldMapping.targets.forEach((target) => {
+    nodes.push({
+      id: `target-${target.id}`,
+      type: "target",
+      position: { x: COLUMN * 2 + 240, y },
+      data: {
+        title: target.title,
+        tech: target.tech,
+        icon: target.icon,
+        fields: target.fields.map((field) => ({
+          ...field,
+          portTone: portTone(
+            (edgesByRef[`${target.id}.${field.id}`] ?? [])[0]?.status,
+          ),
+        })),
+      },
+    });
+    y += HEAD + target.fields.length * ROW + GAP;
+  });
+
+  const targetHeights = Object.fromEntries(
+    fieldMapping.targets.map((target) => [
+      target.id,
+      HEAD + target.fields.length * ROW,
+    ]),
+  );
+
+  y = 0;
+  fieldMapping.nodes.forEach((node) => {
+    nodes.push({
+      id: `source-${node.id}`,
+      type: "source",
+      position: { x: 0, y },
+      data: {
+        title: node.title,
+        subtitle: node.subtitle,
+        icon: node.icon,
+        fields: node.fields.map((field) => ({
+          ...field,
+          portTone: portTone(
+            (edgesByRef[`${node.id}.${field.id}`] ?? [])[0]?.status,
+          ),
+        })),
+      },
+    });
+    y += HEAD + node.fields.length * ROW + GAP;
+  });
+
+  const portY = (ref) => {
+    const [group, fieldId] = ref.split(".");
+    const sourceSide = fieldMapping.nodes.some((node) => node.id === group);
+    const list = sourceSide
+      ? fieldMapping.nodes.find((node) => node.id === group)
+      : fieldMapping.targets.find((target) => target.id === group);
+    if (!list) return 0;
+
+    const index = list.fields.findIndex((field) => field.id === fieldId);
+    if (index < 0) return 0;
+
+    const stack = sourceSide ? fieldMapping.nodes : fieldMapping.targets;
+    const top = stack
+      .slice(0, stack.indexOf(list))
+      .reduce(
+        (total, node) => total + HEAD + node.fields.length * ROW + GAP,
+        0,
+      );
+
+    return top + HEAD + index * ROW + ROW / 2;
+  };
+
+  const centres = {};
+  fieldMapping.transforms.forEach((rule) => {
+    const touching = fieldMapping.edges.filter((edge) =>
+      (edge.via ?? []).includes(rule.id),
+    );
+    const mean = touching.length
+      ? touching.reduce(
+          (total, edge) => total + portY(edge.from) + portY(edge.to),
+          0,
+        ) /
+        touching.length /
+        2
+      : 120;
+
+    centres[rule.id] = mean;
+    transformTone[rule.id] = touching.length
+      ? touching.reduce(
+          (worstSoFar, edge) =>
+            edge.status === "conflict" || edge.status === "confirmed"
+              ? edge.status
+              : worstSoFar,
+          "idle",
+        )
+      : "idle";
+
+    nodes.push({
+      id: `transform-${rule.id}`,
+      type: "transform",
+      position: { x: COLUMN + 110, y: mean - 31 },
+      data: {
+        title: rule.title,
+        rule: rule.rule,
+        tone: transformTone[rule.id],
+      },
+    });
+  });
+
+  fieldMapping.edges.forEach((edge) => {
+    const [fromGroup, fromField] = edge.from.split(".");
+    const [toGroup, toField] = edge.to.split(".");
+    const via = (edge.via ?? []).filter((rule) => centres[rule] !== undefined);
+
+    if (via.length) {
+      edges.push({
+        id: `${edge.id}-in`,
+        source: `source-${fromGroup}`,
+        sourceHandle: fromField,
+        target: `transform-${via[0]}`,
+        targetHandle: "in",
+        type: "mapping",
+        data: {
+          status: edge.status,
+          mappingId: edge.id,
+          badge:
+            edge.status === "suggested" || edge.status === "review"
+              ? `AI · ${edge.confidence ?? 0}%`
+              : null,
+          conflict: edge.status === "conflict",
+        },
+      });
+      edges.push({
+        id: `${edge.id}-out`,
+        source: `transform-${via.at(-1)}`,
+        sourceHandle: "out",
+        target: `target-${toGroup}`,
+        targetHandle: toField,
+        type: "mapping",
+        data: { status: edge.status, mappingId: edge.id },
+      });
+      return;
+    }
+
+    edges.push({
+      id: edge.id,
+      source: `source-${fromGroup}`,
+      sourceHandle: fromField,
+      target: `target-${toGroup}`,
+      targetHandle: toField,
+      type: "mapping",
+      data: {
+        status: edge.status,
+        mappingId: edge.id,
+        badge:
+          edge.status === "suggested" || edge.status === "review"
+            ? `AI · ${edge.confidence ?? 0}%`
+            : null,
+        conflict: edge.status === "conflict",
+      },
+    });
+  });
+
+  return { nodes, edges, targetHeights };
+}
+
+const groupByRef = (edges) => {
+  const byRef = {};
+
+  edges.forEach((edge) => {
+    (byRef[edge.from] ??= []).push(edge);
+    (byRef[edge.to] ??= []).push(edge);
+  });
+
+  return byRef;
+};
+
+function MappingInspector({ mapping, onClose, onResolve }) {
+  const details = fieldMapping.details[mapping.id] ?? {};
+  const [choice, setChoice] = useState(null);
+
+  return (
+    <aside
+      aria-label="Mapping details"
+      className="absolute inset-y-0 right-0 z-10 w-[360px] max-w-full overflow-y-auto border-l border-line bg-surface/95 shadow-lg backdrop-blur-sm"
+    >
+      <header className="flex items-start gap-2 border-b border-line px-4 py-3">
+        <span
+          className="tag shrink-0"
+          data-tone={
+            mapping.status === "conflict"
+              ? "danger"
+              : mapping.status === "suggested"
+                ? "ai"
+                : "success"
+          }
+        >
+          {mapping.status === "conflict" && (
+            <ExclamationTriangleIcon
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+          )}
+          {mapping.status === "suggested" && (
+            <SparklesIcon
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+          )}
+          {STATUS_LABEL[mapping.status]}
+        </span>
+
+        {details.usedIn?.map((use) => (
+          <span key={use} className="tag shrink-0">
+            Used in {use}
+          </span>
+        ))}
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="link ml-auto shrink-0 text-[12px]"
+        >
+          Close
+        </button>
+      </header>
+
+      <div className="flex flex-col gap-3 px-4 py-3 text-[13px]">
+        <div>
+          <p className="text-[11px] font-semibold text-ink-3 uppercase">From</p>
+          <p className="mt-0.5 font-mono text-ink-2">{mapping.from}</p>
+        </div>
+
+        <div>
+          <p className="text-[11px] font-semibold text-ink-3 uppercase">To</p>
+          <p className="mt-0.5 text-ink-2">{mapping.to}</p>
+        </div>
+
+        {mapping.via?.length > 0 && (
+          <div>
+            <p className="text-[11px] font-semibold text-ink-3 uppercase">
+              Conversion rule
+            </p>
+            <p className="mt-0.5 text-ink-2">
+              {fieldMapping.transforms
+                .filter((rule) => mapping.via.includes(rule.id))
+                .map((rule) => `${rule.title}: ${rule.rule}`)
+                .join(" · ")}
+            </p>
+          </div>
+        )}
+
+        {details.issue && (
+          <div className="rounded-ctl border border-danger-200 bg-danger-50 px-3 py-2.5">
+            <p className="flex items-center gap-1.5 font-semibold text-danger-800">
+              <ExclamationTriangleIcon
+                className="h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Why this is a conflict
+            </p>
+            <p className="mt-1 leading-5 text-ink-2">{details.issue}</p>
+          </div>
+        )}
+
+        {!details.issue && details.rationale && (
+          <p className="flex items-start gap-1.5 leading-5 text-ink-2">
+            <SparklesIcon
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ai-600"
+              aria-hidden="true"
+              {...ICON}
+            />
+            {details.rationale}
+          </p>
+        )}
+
+        {details.codes && (
+          <ValueTable
+            title="How the values line up"
+            rows={details.codes}
+            first="Source value"
+            second="Result"
+          />
+        )}
+        {details.samples && (
+          <ValueTable
+            title="Sample records"
+            rows={details.samples}
+            first="Source"
+            second="Lands as"
+          />
+        )}
+
+        {details.precedence && (
+          <fieldset className="mt-1">
+            <legend className="text-[11px] font-semibold text-ink-3 uppercase">
+              Which source wins?
+            </legend>
+            <div className="mt-2 flex flex-col gap-1.5">
+              {details.precedence.map((option) => (
+                <label
+                  key={option.value}
+                  className={`flex cursor-pointer items-start gap-2 rounded-ctl border px-3 py-2 transition-colors duration-150 ${
+                    choice === option.value
+                      ? "border-primary bg-blue-25"
+                      : "border-line hover:border-line-strong"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="precedence"
+                    checked={choice === option.value}
+                    onChange={() => setChoice(option.value)}
+                    className="mt-1 h-3.5 w-3.5 accent-[var(--color-primary)]"
+                  />
+                  <span>
+                    <span className="block font-medium text-ink">
+                      {option.label}
+                    </span>
+                    <span className="block text-[12px] text-ink-3">
+                      {option.help}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        {details.rule && (
+          <p className="text-[12px] text-ink-3">Rule: {details.rule}</p>
+        )}
+      </div>
+
+      <footer className="border-t border-line px-4 py-3">
+        {details.precedence ? (
+          <button
+            type="button"
+            disabled={!choice}
+            onClick={() => onResolve(mapping.id, choice)}
+            className="btn btn--primary w-full"
+          >
+            <CheckIcon
+              className="h-4 w-4 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+            Resolve conflict
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onResolve(mapping.id, "confirmed")}
+            className="btn btn--primary w-full"
+          >
+            <CheckIcon
+              className="h-4 w-4 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+            Looks right
+          </button>
+        )}
+      </footer>
+    </aside>
+  );
+}
+
+function ValueTable({ title, rows, first, second }) {
+  return (
+    <div>
+      <p className="text-[11px] font-semibold text-ink-3 uppercase">{title}</p>
+      <table className="mt-1.5 w-full border-collapse text-left">
+        <thead>
+          <tr className="border-b border-line">
+            <th
+              scope="col"
+              className="py-1 pr-2 text-[11px] font-medium text-ink-3"
+            >
+              {first}
+            </th>
+            <th scope="col" className="py-1 text-[11px] font-medium text-ink-3">
+              {second}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([left, right]) => (
+            <tr
+              key={`${left}-${right}`}
+              className="border-b border-line last:border-b-0"
+            >
+              <td className="py-1 pr-2 font-mono text-[11px] text-ink-2">
+                {left}
+              </td>
+              <td className="py-1 text-[12px] text-ink-2">{right}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const countsOf = (edges) => {
+  const byRef = groupByRef(edges);
+  const suggestions = edges.filter(
+    (edge) => edge.status === "suggested",
+  ).length;
+  const conflicts = edges.filter((edge) => edge.status === "conflict").length;
+  const sourceFields = fieldMapping.nodes.reduce(
+    (total, node) => total + node.fields.length,
+    0,
+  );
+
+  return { byRef, suggestions, conflicts, sourceFields };
+};
+
+function MatchingFields({ step }) {
+  return (
+    <Loader
+      title="Matching fields to the lead data model"
+      subtitle="Comparing discovered source fields with canonical lead entities and proposing transformation rules."
+      lines={fieldMapping.prepareSteps}
+      current={step}
+      agent={{
+        title: "Data Mapping agent",
+        icon: SparklesIcon,
+        desc: "Analyzes schemas, compares values, and generates conversion rules",
+      }}
+    />
+  );
+}
+
+function MapLook({ nodes, edges }) {
+  const { setNodes, setEdges } = useReactFlow();
+  const first = useRef(true);
+
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+
+    setNodes(nodes);
+    setEdges(edges);
+  }, [nodes, edges, setNodes, setEdges]);
+
+  return null;
+}
+
+export default function FieldMapping({
+  system,
+  onRequestChanges,
+  onAskAiae,
+  onApprove,
+}) {
+  const location = useLocation();
+
+  const { byRef, suggestions, conflicts, sourceFields } = useMemo(
+    () => countsOf(fieldMapping.edges),
+    [],
+  );
+
+  const { nodes: startNodes, edges: startEdges } = useMemo(
+    () => buildGraph(byRef),
+    [byRef],
+  );
+
+  const [selected, setSelected] = useState(null);
+  const [resolved, setResolved] = useState([]);
+
+  const graph = useMemo(
+    () => repaint(startNodes, startEdges, new Set(resolved), selected?.id),
+    [startNodes, startEdges, resolved, selected],
+  );
+
+  const onNodesChange = useCallback(() => {}, []);
+  const [preparing, setPreparing] = useState(
+    () =>
+      location.state?.startMapping === true && !mappedSystems.has(system.id),
+  );
+  const [step, setStep] = useState(0);
+
+  useEffect(() => {
+    if (!preparing) return undefined;
+
+    const steps = fieldMapping.prepareSteps.length;
+    const timer = setInterval(
+      () => setStep((current) => Math.min(current + 1, steps)),
+      620,
+    );
+    const done = setTimeout(
+      () => {
+        mappedSystems.add(system.id);
+        setPreparing(false);
+      },
+      620 * (steps + 1),
+    );
+
+    return () => {
+      clearInterval(timer);
+      clearTimeout(done);
+    };
+  }, [preparing, system.id]);
+
+  const settle = useCallback((mappingId) => {
+    setResolved((current) =>
+      current.includes(mappingId) ? current : [...current, mappingId],
+    );
+  }, []);
+
+  const acceptAll = useCallback(() => {
+    setResolved((current) => [
+      ...new Set([
+        ...current,
+        ...fieldMapping.edges
+          .filter(
+            (edge) =>
+              edge.status === "suggested" && (edge.confidence ?? 0) >= 90,
+          )
+          .map((edge) => edge.id),
+      ]),
+    ]);
+  }, []);
+
+  const approve = useCallback(() => {
+    mappingProgress.write(system.id, { approved: true });
+    onApprove?.();
+  }, [system.id, onApprove]);
+
+  const openMapping = useCallback((mappingId) => {
+    const mapping = fieldMapping.edges.find((entry) => entry.id === mappingId);
+    if (mapping) setSelected(mapping);
+  }, []);
+
+  const onEdgeClick = useCallback(
+    (_, edge) => openMapping(edge.data?.mappingId),
+    [openMapping],
+  );
+  
+  const onNodeClick = useCallback(
+    (_, node) => {
+      const first = fieldMapping.edges.find((entry) =>
+        node.id === `source-${entry.from.split(".")[0]}`
+          ? true
+          : node.id === `target-${entry.to.split(".")[0]}`
+            ? true
+            : (entry.via ?? []).includes(node.id.replace("transform-", "")),
+      );
+
+      openMapping(first?.id);
+    },
+    [openMapping],
+  );
+
+  const activeMapping = selected
+    ? {
+        ...selected,
+        status: resolved.includes(selected.id) ? "confirmed" : selected.status,
+      }
+    : null;
+
+  const total = sourceFields;
+  const outstanding =
+    fieldMapping.tray.unmapped.length + fieldMapping.tray.required.length;
+  const mapped = total - outstanding;
+  const remainingConflicts = conflicts - resolved.length;
+  const highConfidence = fieldMapping.edges.filter(
+    (edge) => edge.status === "suggested" && (edge.confidence ?? 0) >= 90,
+  ).length;
+
+  if (preparing) {
+    return <MatchingFields step={step} />;
+  }
+
+  return (
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Data Design · Phase 3
+            </p>
+            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              Field Mapping &amp; Transformation
+            </h2>
+            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+              Map discovered source fields to canonical lead entities with AI
+              confidence matching and conversion rules.
+            </p>
+          </div>
+
+          <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { label: "Mapped", value: `${mapped}/${total}` },
+              { label: "Conflicts", value: remainingConflicts },
+              { label: "Suggestions", value: suggestions },
+              { label: "Status", value: "In Review" },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="min-w-0 rounded-ctl border border-line bg-n-25 px-3 py-2 text-center sm:min-w-[86px]"
+              >
+                <dt className="eyebrow">{stat.label}</dt>
+                <dd className="mt-1 text-[15px] leading-5 font-semibold text-ink tabular-nums">
+                  {stat.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </header>
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-6">
+          <span className="tag" data-tone="success">
+            <CheckIcon
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+            {mapped} of {total} mapped
+          </span>
+          <span className="tag" data-tone="ai">
+            <SparklesIcon
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+            {suggestions} AI matched
+          </span>
+          {remainingConflicts > 0 && (
+            <span className="tag" data-tone="danger">
+              <ExclamationTriangleIcon
+                className="h-3 w-3 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              {remainingConflicts} conflict
+            </span>
+          )}
+          <span className="tag" data-tone="warning">
+            {outstanding} need decision
+          </span>
+
+          <span className="flex-1" />
+
+          {remainingConflicts > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setSelected(
+                  fieldMapping.edges.find((edge) => edge.status === "conflict"),
+                )
+              }
+              className="btn btn--secondary btn--sm"
+            >
+              <ExclamationTriangleIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Resolve conflict
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={acceptAll}
+            disabled={highConfidence === 0}
+            className="btn btn--secondary btn--sm"
+          >
+            <CheckIcon
+              className="h-4 w-4 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+            Accept all ≥90% ({highConfidence})
+          </button>
+        </div>
+
+        <div className="flex">
+          <div className="min-w-0 flex-1">
+            <div className="relative">
+              <div className="h-[560px] bg-n-25 md:h-[760px]">
+                <ReactFlowProvider>
+                <ReactFlow
+                  defaultNodes={startNodes}
+                  defaultEdges={startEdges}
+                  nodeTypes={nodeTypes}
+                  edgeTypes={edgeTypes}
+                  fitView
+                  fitViewOptions={{ padding: 0.04, minZoom: 0.54 }}
+                  onEdgeClick={onEdgeClick}
+                  onNodeClick={onNodeClick}
+                  onPaneClick={() => setSelected(null)}
+                  onNodesChange={onNodesChange}
+
+                  minZoom={0.4}
+                  maxZoom={1.6}
+                  proOptions={PRO}
+                  className="bg-transparent"
+                >
+                  <Background
+                    variant={BackgroundVariant.Dots}
+                    gap={18}
+                    size={1.5}
+                    color="var(--border)"
+                  />
+                  <Controls showInteractive={false} position="bottom-right" />
+                  <MapLook nodes={graph.nodes} edges={graph.edges} />
+                </ReactFlow>
+                </ReactFlowProvider>
+              </div>
+
+              {activeMapping && (
+                <MappingInspector
+                  mapping={activeMapping}
+                  onClose={() => setSelected(null)}
+                  onResolve={settle}
+                />
+              )}
+            </div>
+            <ul className="m-0 flex list-none flex-wrap items-center gap-4 border-t border-line px-5 py-3 sm:px-6">
+              {[
+                ["suggested", "AI suggestion"],
+                ["confirmed", "Confirmed"],
+                ["conflict", "Conflict"],
+              ].map(([status, label]) => (
+                <li key={status} className="flex items-center gap-1.5">
+                  <svg width="28" height="10" aria-hidden="true">
+                    <path
+                      d="M1 5 H27"
+                      fill="none"
+                      stroke={EDGE_STROKE[status]}
+                      strokeWidth="1.75"
+                      strokeDasharray={
+                        status === "suggested" ? "5 4" : undefined
+                      }
+                    />
+                  </svg>
+                  <span className="text-[12px] text-ink-2">{label}</span>
+                </li>
+              ))}
+              <li className="flex items-center gap-1.5 text-[12px] text-ink-2">
+                <PiiMark />
+                Personal data
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <section className="border-t border-line px-5 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="flex items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
+              <ExclamationTriangleIcon
+                className="h-4 w-4 shrink-0 text-warning-600"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Not mapped yet
+              <span className="rounded-full bg-warning-100 px-2 py-0.5 text-[12px] font-semibold text-warning-700 tabular-nums">
+                {outstanding}
+              </span>
+            </h3>
+            <p className="text-[13px] leading-5 text-ink-3">
+              Ask AIAE to match the remaining fields.
+            </p>
+          </div>
+
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            <div>
+              <p className="text-[12px] leading-4 font-semibold text-ink-3">
+                Source fields without a target
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {fieldMapping.tray.unmapped.map((chip) => (
+                  <li key={chip.ref}>
+                    <button
+                      type="button"
+                      onClick={() => onAskAiae?.(chip)}
+                      className="inline-flex items-center gap-1.5 rounded-ctl border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-2 max-md:py-2.5 pointer-coarse:py-2.5 transition-colors duration-150 hover:border-line-strong hover:text-ink"
+                    >
+                      <CircleStackIcon
+                        className="h-3.5 w-3.5 shrink-0 text-ink-3"
+                        aria-hidden="true"
+                        {...ICON}
+                      />
+                      <span className="font-mono">{chip.label}</span>
+                      <span className="text-ink-3">{chip.system}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <p className="text-[12px] leading-4 font-semibold text-ink-3">
+                Required fields without a source
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {fieldMapping.tray.required.map((chip) => (
+                  <li key={chip.ref} title={chip.why}>
+                    <button
+                      type="button"
+                      onClick={() => onAskAiae?.(chip)}
+                      className="inline-flex items-center gap-1.5 rounded-ctl border border-danger-200 bg-danger-50 px-2.5 py-1.5 text-[12px] text-danger-800 max-md:py-2.5 pointer-coarse:py-2.5 transition-colors duration-150 hover:border-danger-400"
+                    >
+                      <ExclamationTriangleIcon
+                        className="h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                        {...ICON}
+                      />
+                      <span className="font-semibold">{chip.label}</span>
+                      <span className="text-danger-600">{chip.system}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <p className="text-[13px] leading-5 font-semibold text-ink">
+              Review &amp; sign off
+            </p>
+            <p className="mt-0.5 max-w-[460px] text-[13px] leading-5 text-ink-3">
+              Confirm field mappings and conversion rules to unlock the Lead
+              Data Flow view.
+            </p>
+          </div>
+
+          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={onRequestChanges}
+              className="btn btn--secondary"
+            >
+              <ChatBubbleLeftRightIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Request changes
+            </button>
+            <button
+              type="button"
+              onClick={approve}
+              className="btn btn--approve"
+            >
+              <CheckIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Approve Field Mapping
+              <ArrowRightIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+            </button>
+          </div>
+        </footer>
+      </article>
+    </div>
+  );
+}
