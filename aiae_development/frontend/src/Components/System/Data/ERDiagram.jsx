@@ -23,15 +23,14 @@ import {
   Background,
   BackgroundVariant,
   BaseEdge,
-  Controls,
   Handle,
   Position,
   ReactFlow,
   ReactFlowProvider,
   getSmoothStepPath,
-  useStore,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import DiagramControls from "../../../util/DiagramControls";
 import Loader from "../../../util/Loader";
 import { dataModel } from "../../../data/mockData";
 
@@ -78,7 +77,7 @@ function TableNode({ data }) {
   return (
     <div
       className={`overflow-hidden rounded-card border bg-surface shadow-xs transition-all duration-150 ${
-        data.lit ? "border-blue-400 shadow-md" : "border-line"
+        data.lit ? "border-blue-500 shadow-md" : "border-line"
       }`}
       style={{ width: NODE_W, opacity: data.dimmed ? 0.3 : 1 }}
     >
@@ -217,16 +216,6 @@ function RelationEdge({
 
 const nodeTypes = { table: TableNode };
 const edgeTypes = { relation: RelationEdge };
-
-function ZoomReadout() {
-  const zoom = useStore((state) => state.transform[2]);
-
-  return (
-    <span className="rounded-ctl border border-line bg-surface px-2 py-1 text-[12px] font-medium text-ink-2 tabular-nums">
-      {Math.round(zoom * 100)}%
-    </span>
-  );
-}
 
 export default function ERDiagram({
   system,
@@ -404,7 +393,7 @@ export default function ERDiagram({
                 aria-pressed={technical === value}
                 className={`px-3 py-2.5 text-[12px] font-medium transition-colors duration-150 max-sm:flex-1 pointer-fine:md:py-1.5 ${
                   technical === value
-                    ? "bg-ink text-surface"
+                    ? "bg-primary text-surface"
                     : "bg-surface text-ink-2 hover:bg-n-50"
                 }`}
               >
@@ -439,10 +428,9 @@ export default function ERDiagram({
                   color="var(--border)"
                 />
               </ReactFlow>
-              <div className="absolute right-4 bottom-4 flex items-center gap-2">
-                <ZoomReadout />
-                <Controls showInteractive={false} position="bottom-right" />
-            </div>
+              <div className="absolute right-4 bottom-4">
+                <DiagramControls />
+              </div>
             </div>
 
             <ul className="m-0 pointer-events-none flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line bg-surface px-4 py-2.5 text-[12px] text-ink-2 md:absolute md:bottom-4 md:left-4 md:rounded-ctl md:border md:px-3 md:py-2 md:shadow-xs">

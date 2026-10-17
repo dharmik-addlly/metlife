@@ -152,10 +152,6 @@ function Dependencies({ item, requirements }) {
   );
 }
 
-/**
- * A rule the approved sources do not settle. It sits inside the requirement it
- * affects, because approving the requirement means settling its rule too.
- */
 function DecisionBlock({ decision, onOpenChat }) {
   const answered = decision.status === "answered";
 
@@ -259,7 +255,7 @@ function Diff({ before, after }) {
                 return (
                   <del
                     key={index}
-                    className="rounded-xs bg-danger-50 text-danger-700 line-through decoration-danger-400"
+                    className="rounded-xs bg-danger-50 text-danger-700 line-through decoration-danger-600"
                   >
                     {part.text}
                   </del>

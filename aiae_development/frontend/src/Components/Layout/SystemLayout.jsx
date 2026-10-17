@@ -11,11 +11,11 @@ import RequirementReview from "../System/Requirement/RequirementReview";
 import useRequirementState, {
   currentDecisions,
 } from "../System/Requirement/useRequirementState";
+import { dataStagePercent, flowProgress, modelProgress } from "../System/Data/dataProgress";
 import {
-  dataStagePercent,
-  flowProgress,
-  modelProgress,
-} from "../System/Data/dataProgress";
+  designProgress,
+  prototypeProgress,
+} from "../Design/designProgress";
 import SystemOverview from "../System/SystemOverview";
 import SystemSettings from "../System/SystemSettings";
 import FilesPanel from "../System/FilesPanel";
@@ -29,6 +29,8 @@ import Sources from "../System/Data/Sources";
 import FieldMapping from "../System/Data/FieldMapping";
 import DataFlow from "../System/Data/DataFlow";
 import ERDiagram from "../System/Data/ERDiagram";
+import Architecture from "../System/Design/Architecture";
+import PrototypeAndVersions from "../System/Design/PrototypeAndVersions";
 import {
   ClockIcon,
   Cog6ToothIcon,
@@ -85,6 +87,8 @@ export default function SystemLayout() {
   const requirements = useRequirementState(systemId);
   const flowApproved = flowProgress.use(systemId).approved;
   const model = modelProgress.use(systemId);
+  const design = designProgress.use(systemId);
+  const prototype = prototypeProgress.use(systemId);
   const {
     finished: finishedViews,
     visited: visitedViews,
@@ -157,8 +161,16 @@ export default function SystemLayout() {
   useEffect(() => {
     if (!drawerOpen) return;
     const onKey = (e) => e.key === "Escape" && closeNav();
+    // The drawer only exists below a desktop. Widening the window while it is
+    // open has to close it, or the page stays locked with no drawer in sight.
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onWide = (e) => e.matches && closeNav();
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    wide.addEventListener("change", onWide);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      wide.removeEventListener("change", onWide);
+    };
   }, [drawerOpen, closeNav]);
 
   useEffect(() => {
@@ -213,6 +225,12 @@ export default function SystemLayout() {
     context: contextPercent,
     requirements: requirements.percent,
     data: dataStagePercent(systemId),
+    design:
+      design.approved && prototype.approved
+        ? 100
+        : design.approved
+          ? 50
+          : 0,
   };
   const modulePercent = moduleProgressById[module?.id] ?? 0;
 
@@ -359,6 +377,10 @@ export default function SystemLayout() {
       package: ContextPackage,
     },
     requirements: { review: RequirementReview },
+    design: {
+      architecture: Architecture,
+      prototype: PrototypeAndVersions,
+    },
     data: {
       sources: Sources,
       mapping: FieldMapping,
@@ -445,10 +467,12 @@ export default function SystemLayout() {
             setToast({
               tone: "success",
               title: "Data Model approved!",
-              text: "Phase 3 is signed off. Design & Architecture unlocked.",
+              text: "Phase 3 is signed off. Building the architecture now.",
             });
             setTimeout(() => setToast(null), 6000);
-            navigate(`/systems/${system.id}`);
+            navigate(`/systems/${system.id}/design/architecture`, {
+              state: { startArchitecture: true },
+            });
           }}
           onContinueToModel={() => {
             finishView("flow");
@@ -458,7 +482,40 @@ export default function SystemLayout() {
           }}
           onContinueToDesign={() => {
             finishView("model");
+            navigate(`/systems/${system.id}/design/architecture`, {
+              state: { startArchitecture: true },
+            });
+          }}
+        />
+      ) : null
+    ) : module?.id === "design" ? (
+      moduleViews.design[viewId] ? (
+        <ModuleView
+          view={moduleViews.design[viewId]}
+          system={system}
+          approved={viewId === "architecture" ? design.approved : prototype.approved}
+          onRequestChanges={() => setPanel({ kind: "chat" })}
+          onApprove={() => {
+            if (viewId === "architecture") {
+              designProgress.write(system.id, { approved: true });
+              finishView("architecture");
+              navigate(`/systems/${system.id}/design/prototype`);
+              return;
+            }
+
+            prototypeProgress.write(system.id, { approved: true });
+            finishView("prototype");
+            setToast({
+              tone: "success",
+              title: "Prototype approved!",
+              text: "Design is signed off. Planning and build are next.",
+            });
+            setTimeout(() => setToast(null), 6000);
             navigate(`/systems/${system.id}`);
+          }}
+          onContinue={() => {
+            finishView("architecture");
+            navigate(`/systems/${system.id}/design/prototype`);
           }}
         />
       ) : null

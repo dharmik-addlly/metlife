@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowRightOnRectangleIcon,
@@ -295,6 +295,8 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
   ];
   const [accountOpen, setAccountOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const dismissSearch = useCallback(() => setSearchOpen(false), []);
   const [panel, setPanel] = useState(null);
   const accountRef = useRef(null);
   const helpRef = useRef(null);
@@ -395,7 +397,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
           {hasSystems && (
             <>
               <div className="chrome-field hidden max-w-[280px] gap-2 py-0 pl-1.5 pr-2 xl:flex">
-                <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-xs bg-warning-50 text-xs leading-none font-semibold tracking-[0.02em] text-warning-700">
+                <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-xs bg-primary text-xs leading-none font-semibold tracking-[0.02em] text-on-solid">
                   {workspace.regionCode}
                 </span>
                 <span className="min-w-0 truncate">
@@ -439,8 +441,14 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
           {hasSystems && (
             <button
               type="button"
-              aria-label="Search"
-              className="icon-btn icon-btn--chrome lg:hidden"
+              data-search-toggle
+              onClick={() => setSearchOpen((open) => !open)}
+              aria-label={searchOpen ? "Close search" : "Search"}
+              aria-expanded={searchOpen}
+              aria-controls="app-mobile-search"
+              className={`icon-btn icon-btn--chrome lg:hidden ${
+                searchOpen ? "bg-chrome-fill-hover text-chrome-text" : ""
+              }`}
             >
               <MagnifyingGlassIcon
                 className="h-5 w-5"
@@ -581,6 +589,24 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
             )}
           </div>
         </div>
+
+        {hasSystems && searchOpen && (
+          <div
+            id="app-mobile-search"
+            role="search"
+            className="absolute inset-x-0 top-full border-b border-chrome-line px-3 py-2 shadow-[var(--chrome-shadow)] lg:hidden"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              backgroundImage: "var(--chrome-bar)",
+            }}
+          >
+            <GlobalSearch
+              autoFocus
+              fullWidth
+              onDismiss={dismissSearch}
+            />
+          </div>
+        )}
       </header>
 
       {panel && (

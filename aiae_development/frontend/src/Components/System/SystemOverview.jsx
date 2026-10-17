@@ -55,7 +55,7 @@ export default function SystemOverview({
             <span className="tag">
               <span
                 aria-hidden="true"
-                className="grid h-4 w-4 shrink-0 place-items-center rounded-xs bg-warning-50 text-[10px] leading-none font-bold text-warning-700"
+                className="grid h-4 w-4 shrink-0 place-items-center rounded-xs bg-primary text-[10px] leading-none font-bold text-on-solid"
               >
                 {workspace.regionCode}
               </span>

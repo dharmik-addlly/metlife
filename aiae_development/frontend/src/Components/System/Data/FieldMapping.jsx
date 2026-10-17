@@ -4,7 +4,6 @@ import {
   BaseEdge,
   Background,
   BackgroundVariant,
-  Controls,
   EdgeLabelRenderer,
   Handle,
   Position,
@@ -30,6 +29,7 @@ import {
   UserIcon,
 } from "@heroicons/react/24/outline";
 import "@xyflow/react/dist/style.css";
+import DiagramControls from "../../../util/DiagramControls";
 import Loader from "../../../util/Loader";
 import { fieldMapping } from "../../../data/mockData";
 import { mappingProgress } from "./dataProgress";
@@ -93,7 +93,7 @@ function SourceNode({ data }) {
   return (
     <div
       className={`w-[248px] overflow-hidden rounded-card border bg-surface shadow-xs transition-opacity duration-150 ${
-        data.lit ? "border-blue-400" : "border-line"
+        data.lit ? "border-blue-500" : "border-line"
       }`}
       style={{ opacity: data.dimmed ? 0.18 : 1 }}
     >
@@ -147,7 +147,7 @@ function TargetNode({ data }) {
   return (
     <div
       className={`w-[248px] overflow-hidden rounded-card border bg-surface shadow-xs transition-opacity duration-150 ${
-        data.lit ? "border-blue-400" : "border-line"
+        data.lit ? "border-blue-500" : "border-line"
       }`}
       style={{ opacity: data.dimmed ? 0.18 : 1 }}
     >
@@ -204,9 +204,9 @@ function TransformNode({ data }) {
     <div
       className={`flex h-[62px] w-[200px] items-center gap-2 rounded-ctl border border-dashed bg-surface px-2.5 transition-opacity duration-150 ${
         data.tone === "conflict"
-          ? "border-danger-400"
+          ? "border-danger-600"
           : data.tone === "confirmed"
-            ? "border-success-400"
+            ? "border-success-600"
             : "border-line-strong"
       } ${data.lit ? "shadow-md ring-2 ring-blue-200" : ""}`}
       style={{ opacity: data.dimmed ? 0.18 : 1 }}
@@ -680,7 +680,7 @@ function MappingInspector({ mapping, onClose, onResolve }) {
 
         {details.issue && (
           <div className="rounded-ctl border border-danger-200 bg-danger-50 px-3 py-2.5">
-            <p className="flex items-center gap-1.5 font-semibold text-danger-800">
+            <p className="flex items-center gap-1.5 font-semibold text-danger-700">
               <ExclamationTriangleIcon
                 className="h-3.5 w-3.5 shrink-0"
                 aria-hidden="true"
@@ -1138,9 +1138,12 @@ export default function FieldMapping({
                     size={1.5}
                     color="var(--border)"
                   />
-                  <Controls showInteractive={false} position="bottom-right" />
                   <MapLook nodes={graph.nodes} edges={graph.edges} />
                 </ReactFlow>
+
+                <div className="absolute right-4 bottom-4">
+                  <DiagramControls />
+                </div>
                 </ReactFlowProvider>
               </div>
 
@@ -1190,7 +1193,7 @@ export default function FieldMapping({
                 {...ICON}
               />
               Not mapped yet
-              <span className="rounded-full bg-warning-100 px-2 py-0.5 text-[12px] font-semibold text-warning-700 tabular-nums">
+              <span className="rounded-full bg-warning-50 px-2 py-0.5 text-[12px] font-semibold text-warning-700 tabular-nums">
                 {outstanding}
               </span>
             </h3>
@@ -1235,7 +1238,7 @@ export default function FieldMapping({
                     <button
                       type="button"
                       onClick={() => onAskAiae?.(chip)}
-                      className="inline-flex items-center gap-1.5 rounded-ctl border border-danger-200 bg-danger-50 px-2.5 py-1.5 text-[12px] text-danger-800 max-md:py-2.5 pointer-coarse:py-2.5 transition-colors duration-150 hover:border-danger-400"
+                      className="inline-flex items-center gap-1.5 rounded-ctl border border-danger-200 bg-danger-50 px-2.5 py-1.5 text-[12px] text-danger-700 max-md:py-2.5 pointer-coarse:py-2.5 transition-colors duration-150 hover:border-danger-600"
                     >
                       <ExclamationTriangleIcon
                         className="h-3.5 w-3.5 shrink-0"

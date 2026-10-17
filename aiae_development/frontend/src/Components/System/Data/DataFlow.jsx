@@ -35,7 +35,7 @@ function FlowCard({ card, register, highlighted }) {
     <div
       ref={(node) => register(node, card.id)}
       className={`rounded-ctl border bg-surface px-2.5 py-2 transition-shadow duration-150 ${
-        highlighted ? "border-blue-400 shadow-md" : "border-line shadow-xs"
+        highlighted ? "border-blue-500 shadow-md" : "border-line shadow-xs"
       }`}
     >
       <p className="flex items-center gap-1.5 text-[12px] leading-4 font-semibold text-ink">

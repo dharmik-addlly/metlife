@@ -20,7 +20,7 @@ import Loader from "../../../util/Loader";
 const ICON = { strokeWidth: 1.75 };
 
 const FILE_KINDS = {
-  DOCX: { Icon: DocumentIcon, box: "bg-blue-50 text-blue-600" },
+  DOCX: { Icon: DocumentIcon, box: "bg-ai-50 accent-ink" },
   PDF: { Icon: DocumentIcon, box: "bg-danger-50 text-danger-600" },
   XLSX: { Icon: TableCellsIcon, box: "bg-success-50 text-success-600" },
   CSV: { Icon: TableCellsIcon, box: "bg-ai-50 text-ai-600" },
@@ -402,18 +402,18 @@ function OptionRow({
                 className="peer sr-only"
               />
               <span
-                className={`block rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] leading-5 transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-600 ${
+                className={`block rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] leading-5 transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ai-600 ${
                   isChoice
-                    ? "border-blue-500 bg-blue-50 font-semibold text-blue-800"
+                    ? "accent-chip"
                     : reviewing
                       ? "border-line bg-n-25 text-ink-3"
-                      : "text-ink-2 hover:border-line-strong hover:bg-n-50 hover:text-ink peer-checked:border-blue-500 peer-checked:bg-blue-50 peer-checked:font-semibold peer-checked:text-blue-800"
+                      : "pickable text-ink-2 hover:border-line-strong hover:bg-n-50 hover:text-ink"
                 }`}
               >
                 {isChoice ? (
                   <span className="inline-flex items-center gap-1.5">
                     <CheckIcon
-                      className="h-3.5 w-3.5 shrink-0 text-blue-600"
+                      className="h-3.5 w-3.5 shrink-0 accent-ink"
                       aria-hidden="true"
                       {...ICON}
                     />
