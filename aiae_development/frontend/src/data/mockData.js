@@ -3275,3 +3275,1846 @@ export const dataModel = {
     { id: "protection", label: "Applying data protection and retention policies" },
   ],
 };
+
+/**
+ * The Design stage: the same lead, now as parts and the lines between them.
+ *
+ * Three views of one architecture — the application itself, what it runs on,
+ * and what AIAE does inside it. Each is a set of tiers with the components that
+ * live in them and what passes between them.
+ */
+export const architecture = {
+  version: "v1",
+  region: "India instance",
+  decisions: 5,
+
+  views: [
+    {
+      id: "system",
+      title: "System architecture",
+      blurb: "Application flow, integrations, data, controls, and AI delivery",
+      summary:
+        "Channel intake, deduplication, consent verification, journey routing, cadence scheduling, scoring rules, and advisor handoff.",
+      bands: [
+        { label: "Channel & Customer Intake Tier · Real-Time Lead Ingestion", x: 16, y: 16, w: 1148, h: 156 },
+        { label: "Core Business Logic & Nurturing Engine · Rules, Consent & Scoring", x: 16, y: 190, w: 1148, h: 285 },
+        { label: "Data Stores & Downstream Enterprise Integrations · India Instance", x: 16, y: 495, w: 1148, h: 165 },
+      ],
+
+      tiers: [
+        {
+          label: "Channel & Customer Intake Tier · Real-Time Lead Ingestion",
+          nodes: [
+            {
+              id: "signupform",
+              w: 230,
+              x: 40,
+              y: 44,
+              title: "Lead form",
+              sub: "English and Hindi",
+              badge: "Web Forms",
+              reqs: ["REQ-01", "REQ-06"],
+              icon: "device",
+            },
+            {
+              id: "messaging",
+              w: 220,
+              x: 315,
+              y: 44,
+              title: "SMS / WhatsApp Gateway",
+              sub: "Multi-channel outbound & templates",
+              badge: "WhatsApp / SMS",
+              reqs: ["REQ-02", "REQ-06"],
+              icon: "chat",
+            },
+            {
+              id: "ingest",
+              w: 230,
+              x: 580,
+              y: 44,
+              title: "Lead capture",
+              sub: "Web and campaign forms",
+              badge: "Phone E.164",
+              reqs: ["REQ-01"],
+              icon: "upload",
+            },
+            {
+              id: "identity",
+              w: 230,
+              x: 855,
+              y: 44,
+              title: "Duplicate check",
+              sub: "phone_e164 or email",
+              badge: "Deduplication",
+              reqs: ["REQ-01"],
+              icon: "users",
+            },
+            {
+              id: "consent",
+              w: 230,
+              x: 40,
+              y: 218,
+              title: "Consent + do-not-contact",
+              sub: "Per channel",
+              badge: "Per Channel",
+              reqs: ["REQ-02"],
+              icon: "shield",
+            },
+            {
+              id: "router",
+              w: 220,
+              x: 315,
+              y: 218,
+              title: "Journey segmenter",
+              sub: "4 journeys",
+              badge: "4 Journeys",
+              reqs: ["REQ-03"],
+              icon: "route",
+            },
+            {
+              id: "cadence",
+              w: 230,
+              x: 580,
+              y: 218,
+              title: "Contact scheduler",
+              sub: "09:00–21:00 IST window",
+              badge: "09:00-21:00 IST",
+              reqs: ["REQ-04", "REQ-06"],
+              icon: "clock",
+            },
+            {
+              id: "advisorapp",
+              w: 230,
+              x: 855,
+              y: 218,
+              title: "Sales web app",
+              sub: "Lead queue and profile",
+              badge: "MetLife SSO",
+              reqs: ["REQ-05"],
+              icon: "computer",
+            },
+            {
+              id: "priority",
+              w: 220,
+              x: 315,
+              y: 350,
+              title: "Priority rules",
+              sub: "Priority score (rule-based)",
+              badge: "Rule-Based",
+              reqs: ["REQ-05"],
+              icon: "target",
+            },
+            {
+              id: "handoff",
+              w: 230,
+              x: 580,
+              y: 350,
+              title: "Sales handoff",
+              sub: "Score 80+",
+              badge: "Score 80+",
+              reqs: ["REQ-05"],
+              icon: "arrow",
+            },
+            {
+              id: "leaddb",
+              w: 205,
+              x: 40,
+              y: 525,
+              title: "Lead store",
+              sub: "Lead, consent, journey",
+              badge: "Encrypted",
+              reqs: ["REQ-01"],
+              icon: "database",
+            },
+            {
+              id: "consentstore",
+              w: 200,
+              x: 265,
+              y: 525,
+              title: "Consent & Contact Preferences",
+              sub: "Per-channel consent records",
+              badge: "Audit Trail",
+              reqs: ["REQ-02"],
+              icon: "shield",
+            },
+            {
+              id: "decisionlog",
+              w: 200,
+              x: 485,
+              y: 525,
+              title: "Decision log",
+              sub: "Rule + version",
+              badge: "Immutable",
+              reqs: ["REQ-02"],
+              icon: "document",
+            },
+            {
+              id: "campaign",
+              w: 215,
+              x: 705,
+              y: 525,
+              title: "Adobe Campaign",
+              sub: "Email",
+              badge: "Adobe",
+              reqs: ["REQ-04"],
+              icon: "mail",
+            },
+            {
+              id: "salesforce",
+              w: 205,
+              x: 940,
+              y: 525,
+              title: "Salesforce",
+              sub: "Sales destination",
+              badge: "Sales CRM",
+              reqs: ["REQ-05"],
+              icon: "arrow",
+            },
+          ],
+          edges: [
+            ["signupform", "messaging", "right", "left", "Form Post", "default"],
+            ["messaging", "ingest", "right", "left", "Inbound Webhook", "control"],
+            ["ingest", "identity", "right", "left", "Normalised Lead", "control"],
+            ["identity", "advisorapp", "bottom", "top", "Identity Matched", "default"],
+            ["signupform", "consent", "bottom", "top", "Opt-in Payloads", "control"],
+            ["consent", "router", "right", "left", "Consent Verified", "control"],
+            ["router", "cadence", "right", "left", "Assigned Journey", "control"],
+            ["router", "priority", "bottom", "top", "Interaction Signals", "default"],
+            ["priority", "handoff", "right", "left", "Score >= 80 Trigger", "control"],
+            ["handoff", "advisorapp", "right", "left", "Queue Allocation", "control"],
+            ["consent", "leaddb", "bottom", "top", "Customer State", "data"],
+            ["consent", "consentstore", "bottom", "top", "Tamper-Ev Consent", "data"],
+            ["priority", "decisionlog", "bottom", "top", "Explainable Score", "data"],
+            ["cadence", "campaign", "bottom", "top", "Bilingual Nurture", "default"],
+            ["handoff", "salesforce", "bottom", "top", "Ready Handoff", "control"],
+          ],
+        },
+      ],
+    },
+
+    {
+      id: "infrastructure",
+      title: "Infrastructure architecture",
+      blurb:
+        "Azure services, hosting, deployment, security, and monitoring",
+      summary:
+        "Edge and security perimeter, private networking, container hosting, encrypted data stores, and enterprise observability.",
+      bands: [
+        { label: "Edge & Security Perimeter · Central India (Pune)", x: 16, y: 16, w: 1148, h: 156 },
+        { label: "Virtual Network (VNet Central India 10.2.0.0/16 · Private Subnets)", x: 16, y: 190, w: 1148, h: 285 },
+        { label: "External Connected Systems & Enterprise Observability", x: 16, y: 495, w: 1148, h: 165 },
+      ],
+
+      tiers: [
+        {
+          label: "Edge & Security Perimeter · Central India (Pune)",
+          nodes: [
+            {
+              id: "az-appgw",
+              w: 230,
+              x: 40,
+              y: 44,
+              title: "Azure Application Gateway",
+              sub: "WAF v2 · SSL termination",
+              badge: "Edge Gateway",
+              reqs: ["REQ-01"],
+              icon: "shield",
+            },
+            {
+              id: "az-dns",
+              w: 220,
+              x: 315,
+              y: 44,
+              title: "Azure Private DNS",
+              sub: "Private link resolution",
+              badge: "Private Link",
+              reqs: ["REQ-01"],
+              icon: "globe",
+            },
+            {
+              id: "az-entra",
+              w: 230,
+              x: 580,
+              y: 44,
+              title: "Microsoft Entra ID (SSO)",
+              sub: "Enterprise SSO · MFA · RBAC",
+              badge: "Identity & SSO",
+              reqs: ["REQ-05"],
+              icon: "lock",
+            },
+            {
+              id: "az-keyvault",
+              w: 230,
+              x: 855,
+              y: 44,
+              title: "Azure Key Vault (HSM)",
+              sub: "Keys & connection secrets",
+              badge: "HSM Secrets",
+              reqs: ["REQ-02"],
+              icon: "key",
+            },
+            {
+              id: "az-aca",
+              w: 230,
+              x: 40,
+              y: 218,
+              title: "Azure Container Apps",
+              sub: "Ingest API & journey services",
+              reqs: ["REQ-01", "REQ-02"],
+              icon: "server",
+            },
+            {
+              id: "az-servicebus",
+              w: 220,
+              x: 315,
+              y: 218,
+              title: "Azure Service Bus",
+              sub: "Async queues & pub/sub",
+              reqs: ["REQ-04"],
+              icon: "queue",
+            },
+            {
+              id: "az-func",
+              w: 230,
+              x: 580,
+              y: 218,
+              title: "Azure Functions",
+              sub: "Cadence scheduler & triggers",
+              reqs: ["REQ-04", "REQ-06"],
+              icon: "clock",
+            },
+            {
+              id: "az-redis",
+              w: 230,
+              x: 855,
+              y: 218,
+              title: "Azure Cache (Redis)",
+              sub: "Dedupe locks & rate limits",
+              reqs: ["REQ-01"],
+              icon: "database",
+            },
+            {
+              id: "az-sql",
+              w: 235,
+              x: 175,
+              y: 350,
+              title: "Azure SQL Database",
+              sub: "Lead, consent & journey store",
+              badge: "Encrypted",
+              reqs: ["REQ-01", "REQ-02"],
+              icon: "database",
+            },
+            {
+              id: "az-blob",
+              w: 235,
+              x: 450,
+              y: 350,
+              title: "Azure Blob Storage",
+              sub: "Document context & audit store",
+              badge: "Immutable",
+              reqs: ["REQ-08"],
+              icon: "document",
+            },
+            {
+              id: "az-cosmos",
+              w: 235,
+              x: 725,
+              y: 350,
+              title: "Azure Cosmos DB",
+              sub: "Session state & interactions",
+              reqs: ["REQ-08"],
+              icon: "database",
+            },
+            {
+              id: "ext-sf",
+              w: 205,
+              x: 40,
+              y: 525,
+              title: "Salesforce CRM",
+              sub: "Sales destination queue",
+              reqs: ["REQ-05"],
+              icon: "arrow",
+            },
+            {
+              id: "ext-adobe",
+              w: 200,
+              x: 265,
+              y: 525,
+              title: "Adobe Campaign",
+              sub: "Email & event webhooks",
+              reqs: ["REQ-04"],
+              icon: "mail",
+            },
+            {
+              id: "ext-wa",
+              w: 200,
+              x: 485,
+              y: 525,
+              title: "WhatsApp / SMS Gateway",
+              sub: "Template messages only",
+              reqs: ["REQ-02", "REQ-06"],
+              icon: "chat",
+            },
+            {
+              id: "az-monitor",
+              w: 215,
+              x: 705,
+              y: 525,
+              title: "Azure Monitor & APM",
+              sub: "Tracing · APM · SLA alerts",
+              reqs: ["REQ-08"],
+              icon: "chart",
+            },
+            {
+              id: "az-loganalytics",
+              w: 205,
+              x: 940,
+              y: 525,
+              title: "Azure Log Analytics",
+              sub: "Audit workspace & decision logs",
+              reqs: ["REQ-08"],
+              icon: "document",
+            },
+          ],
+          edges: [
+            ["az-appgw", "az-aca", "bottom", "top", "WAF Filtered HTTPS", "control"],
+            ["az-entra", "az-func", "bottom", "top", "OAuth 2.0 / SSO", "default"],
+            ["az-keyvault", "az-redis", "bottom", "top", "CMEK Secrets", "data"],
+            ["az-aca", "az-servicebus", "right", "left", "Async Queue", "default"],
+            ["az-servicebus", "az-func", "right", "left", "Worker Triggers", "control"],
+            ["az-func", "az-redis", "right", "left", "Dedupe Locks", "data"],
+            ["az-aca", "az-sql", "bottom", "top", "Private Link · TDS", "data"],
+            ["az-func", "az-blob", "bottom", "top", "Audit Archive", "data"],
+            ["az-aca", "ext-sf", "bottom", "top", "Score 80+ Handoff", "control"],
+            ["az-func", "ext-adobe", "bottom", "top", "mTLS Outbound", "default"],
+            ["az-func", "ext-wa", "bottom", "top", "09:00-21:00 IST", "default"],
+            ["az-cosmos", "az-monitor", "bottom", "top", "APM Metrics", "data"],
+            ["az-redis", "az-loganalytics", "bottom", "top", "Append-Only Ledger", "data"],
+          ],
+        },
+      ],
+    },
+
+    {
+      id: "ai",
+      title: "AI architecture",
+      blurb: "MeloQ, LangGraph, RAG pipeline, safety, and observability",
+      summary:
+        "How AIAE reasons over the approved work, what it is allowed to see, and how every decision is traced.",
+      bands: [
+        { label: "Lead & Advisor Experience Tier", x: 16, y: 16, w: 1148, h: 156 },
+        { label: "Reasoning, Multi-Agent Orchestration & Knowledge (MetIQ)", x: 16, y: 190, w: 1148, h: 285 },
+        { label: "AI Governance, Observability & Human-in-the-Loop Gate", x: 16, y: 495, w: 1148, h: 165 },
+      ],
+
+      tiers: [
+        {
+          label: "Lead & Advisor Experience Tier",
+          nodes: [
+            {
+              id: "ai-intake",
+              w: 230,
+              x: 40,
+              y: 44,
+              title: "Inbound Lead Context",
+              sub: "Intake forms, clicks & interactions",
+              reqs: ["REQ-01"],
+              icon: "device",
+            },
+            {
+              id: "ai-safety",
+              w: 230,
+              x: 315,
+              y: 44,
+              title: "Azure AI Content Safety",
+              sub: "Prompt defense & moderation",
+              badge: "Safety Filter",
+              reqs: ["REQ-02"],
+              icon: "shield",
+            },
+            {
+              id: "ai-pii",
+              w: 230,
+              x: 580,
+              y: 44,
+              title: "PII Redaction Engine",
+              sub: "DPDP masking & tokenization",
+              badge: "DPDP Masking",
+              reqs: ["REQ-02"],
+              icon: "lock",
+            },
+            {
+              id: "ai-copilot",
+              w: 230,
+              x: 855,
+              y: 44,
+              title: "Advisor Copilot UI",
+              sub: "Lead 360 summary & guidance",
+              badge: "Advisor UI",
+              reqs: ["REQ-05"],
+              icon: "computer",
+            },
+            {
+              id: "ai-langgraph",
+              w: 230,
+              x: 40,
+              y: 218,
+              title: "LangGraph Agent Orchestrator",
+              sub: "Multi-agent state workflow",
+              reqs: ["REQ-03"],
+              icon: "route",
+            },
+            {
+              id: "ai-metiq",
+              w: 230,
+              x: 315,
+              y: 218,
+              title: "MetIQ LLM Engine",
+              sub: "Private enterprise LLM",
+              badge: "MetIQ",
+              reqs: ["REQ-06"],
+              icon: "sparkles",
+            },
+            {
+              id: "ai-rag",
+              w: 230,
+              x: 580,
+              y: 218,
+              title: "RAG Context Retriever",
+              sub: "Hybrid semantic & lexical search",
+              reqs: ["REQ-06"],
+              icon: "document",
+            },
+            {
+              id: "ai-vector",
+              w: 230,
+              x: 855,
+              y: 218,
+              title: "Azure AI Search (Vectors)",
+              sub: "Embeddings & semantic index",
+              reqs: ["REQ-03"],
+              icon: "database",
+            },
+            {
+              id: "ai-scoring",
+              w: 235,
+              x: 175,
+              y: 350,
+              title: "Explainable Scoring Agent",
+              sub: "Rule + behavioral score (80+)",
+              reqs: ["REQ-05"],
+              icon: "target",
+            },
+            {
+              id: "ai-bilingual",
+              w: 235,
+              x: 450,
+              y: 350,
+              title: "Bilingual Personalizer",
+              sub: "English & Hindi adaptation",
+              reqs: ["REQ-06"],
+              icon: "chat",
+            },
+            {
+              id: "ai-corpus",
+              w: 235,
+              x: 725,
+              y: 350,
+              title: "Approved Evidence Store",
+              sub: "Grounding corpus",
+              badge: "Grounded",
+              reqs: ["REQ-06"],
+              icon: "document",
+            },
+            {
+              id: "ai-hitl",
+              w: 260,
+              x: 120,
+              y: 525,
+              title: "Human-in-the-Loop Gate",
+              sub: "Advisor sign-off before action",
+              reqs: ["REQ-05"],
+              icon: "users",
+            },
+            {
+              id: "ai-langsmith",
+              w: 260,
+              x: 440,
+              y: 525,
+              title: "LangSmith Tracing",
+              sub: "Tokens, latency & evaluation",
+              reqs: ["REQ-08"],
+              icon: "chart",
+            },
+            {
+              id: "ai-audit",
+              w: 260,
+              x: 760,
+              y: 525,
+              title: "AI Decision Audit Trail",
+              sub: "Linked to model & version",
+              reqs: ["REQ-08"],
+              icon: "document",
+            },
+          ],
+          edges: [
+            ["ai-intake", "ai-safety", "right", "left", "Raw Context", "control"],
+            ["ai-safety", "ai-pii", "right", "left", "Screened", "control"],
+            ["ai-pii", "ai-langgraph", "bottom", "top", "Masked Context", "default"],
+            ["ai-langgraph", "ai-metiq", "right", "left", "Private Link", "control"],
+            ["ai-metiq", "ai-rag", "right", "left", "Context Fetch", "data"],
+            ["ai-rag", "ai-vector", "right", "left", "Semantic Query", "data"],
+            ["ai-rag", "ai-corpus", "bottom", "top", "Grounding Evidence", "data"],
+            ["ai-langgraph", "ai-scoring", "bottom", "top", "Engagement Signals", "default"],
+            ["ai-metiq", "ai-bilingual", "bottom", "top", "Template Prompt", "default"],
+            ["ai-scoring", "ai-hitl", "bottom", "top", "Score 80+ Gate", "control"],
+            ["ai-hitl", "ai-copilot", "bottom", "top", "Advisor Summary", "control"],
+            ["ai-bilingual", "ai-langsmith", "bottom", "top", "Step Traces", "data"],
+            ["ai-corpus", "ai-audit", "bottom", "top", "Model Version Hash", "data"],
+          ],
+        },
+      ],
+    },
+  ],
+
+  prepareSteps: [
+    { id: "requirements", label: "Reading 6 approved requirements" },
+    { id: "parts", label: "Choosing system parts" },
+    { id: "flow", label: "Mapping the lead flow" },
+    { id: "controls", label: "Applying consent and contact-window controls" },
+    { id: "diagram", label: "Drawing the diagram" },
+  ],
+};
+
+/**
+ * What a component is for, read when one is opened on the diagram.
+ *
+ * The same sentence the architecture was drawn from: what the part does, which
+ * requirements it carries, the data it touches, and the controls it holds
+ * itself to. Anything still open is listed with the part.
+ */
+export const componentDetail = {
+  reqTitles: {
+    "REQ-01": "Capture leads without duplicates",
+    "REQ-02": "Check consent before every message",
+    "REQ-03": "Route each lead to one journey",
+    "REQ-04": "Respect contact times and follow-up limits",
+    "REQ-05": "Send qualified leads to sales",
+    "REQ-06": "Use approved messages in the preferred language",
+    "REQ-08": "Keep an explainable audit trail"
+  },
+  parts: {
+  "signupform": {
+    what: "Customer form with a consent choice per channel.",
+    data: ["Lead", "Consent"],
+    controls: ["Per-channel consent", "unticked by default"],
+    questions: [],
+  },
+  "messaging": {
+    what: "Sends approved SMS and WhatsApp template messages in compliance with regulations and quiet hours.",
+    data: ["Message event", "Delivery receipts"],
+    controls: ["Template messages only", "Quiet hours 09:00-21:00 IST"],
+    questions: [],
+  },
+  "ingest": {
+    what: "Receives leads from web and campaign forms and normalises phone numbers to phone_e164.",
+    data: ["lead_id", "phone_e164", "email"],
+    controls: ["Sample data only in the sandbox"],
+    questions: [],
+  },
+  "identity": {
+    what: "Keeps one lead per person, matching on phone_e164 or email.",
+    data: ["Lead"],
+    controls: ["Both sources recorded"],
+    questions: [],
+  },
+  "consent": {
+    what: "Checks consent per channel (email, SMS, WhatsApp) and the do-not-contact list before every message.",
+    data: ["Consent", "consent_active", "channel_pref"],
+    controls: ["Checked before every send", "Opt-out stops that channel at once"],
+    questions: ["Confirm the do-not-contact source with Compliance."],
+  },
+  "router": {
+    what: "Places each lead in young professional, life event, senior or dormant revival.",
+    data: ["Journey assignment", "survey_life_event"],
+    controls: ["One journey per lead"],
+    questions: [],
+  },
+  "cadence": {
+    what: "Sends inside the 09:00–21:00 IST window (proposed), at most 3 follow-ups, in the lead\\'s preferred language.",
+    data: ["Message event"],
+    controls: ["Contact window 09:00–21:00 IST (proposed)", "At most 3 follow-ups", "English or Hindi templates"],
+    questions: ["Confirm the contact window with Compliance."],
+  },
+  "advisorapp": {
+    what: "Sales staff sign in with MetLife SSO and see leads by priority score.",
+    data: ["Lead", "Priority score"],
+    controls: ["MetLife SSO"],
+    questions: [],
+  },
+  "priority": {
+    what: "Scores replies, clicks and form completions. Every change is explained.",
+    data: ["Priority score"],
+    controls: ["Rule-based and explainable"],
+    questions: [],
+  },
+  "handoff": {
+    what: "Sends ready leads to the sales destination in Salesforce with a summary.",
+    data: ["Advisor handoff"],
+    controls: ["Threshold 80"],
+    questions: ["Which Salesforce queue receives pilot leads?"],
+  },
+  "leaddb": {
+    what: "Holds leads, consent per channel and journey assignments.",
+    data: ["Lead", "Consent"],
+    controls: ["Personal data", "Data stays in the India instance"],
+    questions: [],
+  },
+  "consentstore": {
+    what: "Central repository of consent timestamps, channel opt-ins, and do-not-contact flags.",
+    data: ["consent_active", "consent_timestamp", "channel_pref"],
+    controls: ["Checked before every message", "Tamper-evident logs"],
+    questions: [],
+  },
+  "decisionlog": {
+    what: "Records every send, hold and handoff decision with its rule and version.",
+    data: ["Decision record"],
+    controls: ["Kept in the India instance"],
+    questions: [],
+  },
+  "campaign": {
+    what: "Sends email and returns events.",
+    data: ["Message event"],
+    controls: ["Test workspace in the pilot"],
+    questions: [],
+  },
+  "salesforce": {
+    what: "Receives ready leads.",
+    data: ["Advisor handoff"],
+    controls: ["Sandbox in the pilot"],
+    questions: [],
+  },
+  "az-appgw": {
+    what: "Layer 7 load balancer with Web Application Firewall (WAF v2), SSL offloading, and automated threat protection.",
+    data: ["HTTPS traffic", "Client IP", "Request headers"],
+    controls: ["TLS 1.3 enforced", "DDoS Network Protection enabled", "WAF Prevention mode"],
+    questions: [],
+  },
+  "az-dns": {
+    what: "Resolves internal service endpoints within the Central India VNet without exposing any database or messaging IP to the public internet.",
+    data: ["Internal DNS records", "Private Link IPs"],
+    controls: ["VNet-linked only", "No public resolution"],
+    questions: [],
+  },
+  "az-entra": {
+    what: "Enterprise identity provider managing MetLife advisor and manager authentication via SAML/OIDC with conditional access and role-based permissions.",
+    data: ["User identity", "Roles", "Session tokens"],
+    controls: ["MFA required", "Single Sign-On (SSO)", "Conditional access policies"],
+    questions: [],
+  },
+  "az-keyvault": {
+    what: "FIPS 140-2 Level 2 Hardware Security Module (HSM) storing database credentials, external API tokens, and customer-managed encryption keys (CMEK).",
+    data: ["Secrets", "Certificates", "Encryption keys"],
+    controls: ["Private endpoint only", "Automated key rotation (90 days)", "Audit logging to Log Analytics"],
+    questions: [],
+  },
+  "az-aca": {
+    what: "Serverless container platform hosting the Lead Nurturing core APIs, ingestion endpoints, and business logic with auto-scaling from 1 to 10 replicas.",
+    data: ["Lead payload", "Consent flags", "Survey data"],
+    controls: ["Managed identity authentication", "Internal ingress only via App Gateway", "Runs in Central India"],
+    questions: [],
+  },
+  "az-servicebus": {
+    what: "Enterprise message broker with FIFO queues and dead-letter handling ensuring at-least-once delivery for email, SMS, and WhatsApp dispatch jobs.",
+    data: ["Message dispatch jobs", "Delivery receipts"],
+    controls: ["Encrypted with CMEK", "Dead-letter queue for failed deliveries", "Private Link enabled"],
+    questions: [],
+  },
+  "az-func": {
+    what: "Serverless event-driven execution for scheduled cadence dispatches, quiet hours queue flush (09:00 IST), and webhook callbacks.",
+    data: ["Cadence events", "Message queue items"],
+    controls: ["09:00–21:00 IST window enforcement", "Isolated in private subnet", "Retry with exponential backoff"],
+    questions: [],
+  },
+  "az-redis": {
+    what: "In-memory Redis cache for sub-millisecond duplicate lead detection, rate limiting, and ephemeral session tracking.",
+    data: ["phone_e164 hash", "Idempotency keys"],
+    controls: ["TLS in transit", "No PII stored in plaintext", "Auto-eviction TTL 24h"],
+    questions: [],
+  },
+  "az-sql": {
+    what: "Primary relational database storing normalized leads, immutable consent history, and journey state. Resident exclusively in Azure Central India (Pune).",
+    data: ["lead_id", "phone_e164", "email", "consent_active", "journey_id"],
+    controls: ["Transparent Data Encryption (TDE)", "Dynamic Data Masking for phone/email", "India data residency (DPDP Act)"],
+    questions: [],
+  },
+  "az-blob": {
+    what: "Immutable object storage for uploaded requirements, data dictionary specs, campaign brochures, and monthly compliance audit archives.",
+    data: ["Uploaded PDFs", "BRD specifications", "System snapshots"],
+    controls: ["Immutable WORM policy", "256-bit AES encryption at rest", "Private endpoints only"],
+    questions: [],
+  },
+  "az-cosmos": {
+    what: "High-performance document database holding multi-channel customer session state, touchpoint payloads, and real-time interaction ledgers.",
+    data: ["Session tokens", "Touchpoint event JSON", "State flags"],
+    controls: ["Private Link connected", "Central India region", "Encryption at rest"],
+    questions: [],
+  },
+  "ext-sf": {
+    what: "MetLife sales cloud environment receiving prioritized leads with full 8-field customer dossiers and consultation notes within 5 minutes.",
+    data: ["Advisor handoff payload", "Lead score", "Survey answers"],
+    controls: ["Mutual TLS (mTLS) authentication", "Restricted IP range", "Field-level security"],
+    questions: [],
+  },
+  "ext-adobe": {
+    what: "Enterprise marketing automation sending personalized nurture emails and returning delivery, open, click, and unsubscribe events via webhooks.",
+    data: ["Email message", "Event tracking IDs"],
+    controls: ["DKIM / SPF authentication", "Opt-out webhook synchronization"],
+    questions: [],
+  },
+  "ext-wa": {
+    what: "Meta-verified WhatsApp enterprise gateway delivering pre-approved utility and transactional templates in English and Hindi with explicit opt-out.",
+    data: ["WhatsApp template payloads", "Read receipts", "STOP opt-out replies"],
+    controls: ["Template messages only", "09:00–21:00 IST window", "Instant opt-out processing"],
+    questions: [],
+  },
+  "az-monitor": {
+    what: "Application performance monitoring (APM), real-time error tracking, API latency metrics, and SLA breach alert dispatching to operations.",
+    data: ["HTTP metrics", "Exception logs", "Latency percentiles"],
+    controls: ["No PII in monitoring strings", "Alert rules for 99.9% uptime SLA"],
+    questions: [],
+  },
+  "az-loganalytics": {
+    what: "Centralized workspace holding append-only audit records of every lead send, hold, and advisor handoff decision for 7-year regulatory retention.",
+    data: ["Decision records", "Audit events", "Access logs"],
+    controls: ["Append-only immutable tables", "7-year retention policy for MetLife Compliance"],
+    questions: [],
+  },
+  "ai-intake": {
+    what: "Gathers multi-channel customer inputs, life-event indicators, product inquiries, and campaign touchpoint signals for AI context enrichment.",
+    data: ["Survey answers", "Interaction history", "Life-stage indicators"],
+    controls: ["Encrypted payload", "PII isolation"],
+    questions: [],
+  },
+  "ai-safety": {
+    what: "Enterprise guardrail scanning prompts and inputs for prompt-injection attacks, jailbreaks, malicious payloads, and toxic language before reaching the LLM.",
+    data: ["Prompt text", "Safety classification scores"],
+    controls: ["Zero data retention in safety filter", "Strict threshold blocking"],
+    questions: [],
+  },
+  "ai-pii": {
+    what: "Detects and masks sensitive personal identifiers (Aadhaar, PAN, phone, email, full address) into surrogate tokens before external reasoning.",
+    data: ["Redacted tokens", "De-identification mapping"],
+    controls: ["Runs entirely inside India instance", "DPDP Act compliant"],
+    questions: [],
+  },
+  "ai-copilot": {
+    what: "Assists MetLife advisors with AI-generated prospect dossiers, recommended conversation talking points, and tailored policy options.",
+    data: ["Lead summary", "Key triggers", "Objection handling notes"],
+    controls: ["Advisors see only assigned leads", "MetLife SSO authenticated"],
+    questions: [],
+  },
+  "ai-langgraph": {
+    what: "Deterministic state machine directing specialized AI agents (Context Retriever, Scoring Agent, Bilingual Personalizer) through approved verification steps.",
+    data: ["Agent state graph", "Step history", "Transition conditions"],
+    controls: ["Deterministic transitions", "Human-in-the-loop checkpoints"],
+    questions: [],
+  },
+  "ai-metiq": {
+    what: "MetLife\\'s enterprise-approved language model deployed on dedicated private capacity in Azure Central India with zero customer data retention.",
+    data: ["Grounded prompt contexts", "Generated drafts"],
+    controls: ["Private Endpoint only", "No model training on enterprise data", "Audit logged"],
+    questions: [],
+  },
+  "ai-rag": {
+    what: "Fetches approved insurance product terms, regulatory disclaimers, and journey templates matching customer profile and life events.",
+    data: ["Retrieved chunk passages", "Similarity scores", "Source document IDs"],
+    controls: ["Only approved documentation indexed", "Source citation enforced"],
+    questions: [],
+  },
+  "ai-vector": {
+    what: "Vector database storing dense embeddings of MetLife India insurance offerings, customer life-stage taxonomies, and policy benefit guides.",
+    data: ["1536-dim vector embeddings", "Metadata filters"],
+    controls: ["Private Link enabled", "Central India residency"],
+    questions: [],
+  },
+  "ai-scoring": {
+    what: "Evaluates behavioral engagement signals (opens, quote requests, life event milestones) into an explainable 0–100 score with human-readable rationale.",
+    data: ["Score factor weights", "Event ledger", "Explanatory bullet points"],
+    controls: ["Rule-governed floor/ceiling", "Deterministic 80+ sales trigger"],
+    questions: [],
+  },
+  "ai-bilingual": {
+    what: "Adapts pre-approved nurture templates into natural English and Hindi matching the customer\\'s preferred language and detected life stage.",
+    data: ["Bilingual template variants", "Tone constraints"],
+    controls: ["Approved template boundaries strictly preserved", "No fabricated policy terms"],
+    questions: [],
+  },
+  "ai-corpus": {
+    what: "The authoritative repository of verified MetLife insurance rules, underwriting guides, and IRDAI-approved policy disclosures.",
+    data: ["Approved policy documents", "IRDAI filing disclaimers"],
+    controls: ["Version-controlled", "Legal & Compliance signed-off"],
+    questions: [],
+  },
+  "ai-hitl": {
+    what: "Ensures high-intent actions and high-touch outbound consultations require explicit advisor confirmation before dispatching.",
+    data: ["Advisor approval timestamp", "Sign-off decision"],
+    controls: ["Non-bypassable for high-priority leads"],
+    questions: [],
+  },
+  "ai-langsmith": {
+    what: "Comprehensive observability platform capturing prompt tokens, completions, latency, tool calls, and model cost across all agent invocations.",
+    data: ["Trace spans", "Latency profiles", "Token counts"],
+    controls: ["Redacted traces", "Exported to Azure Log Analytics"],
+    questions: [],
+  },
+  "ai-audit": {
+    what: "Permanent audit ledger binding every generated message and scoring decision to the exact model checkpoint, prompt template, and evidence version.",
+    data: ["Model hash", "Prompt version ID", "Decision timestamp"],
+    controls: ["Immutable ledger", "MetLife AI Governance compliant"],
+    questions: [],
+  },
+  },
+};
+
+/**
+ * The prototype built from the approved architecture: every screen someone will
+ * actually see, grouped by who uses it. Each carries the path it lives at, so
+ * the version can be opened as a whole or one screen at a time.
+ */
+export const prototypeScreens = {
+  version: "V1",
+  groups: [
+    { id: "customer", label: "Customer" },
+    { id: "advisor", label: "Advisor" },
+    { id: "manager", label: "Manager" },
+  ],
+  screens: [
+    {
+      id: "signin",
+      group: "advisor",
+      category: "Security & access",
+      title: "Sign in with MetLife SSO",
+      path: "/preview/signin",
+      about:
+        "Single Sign-On (SSO) authentication portal for MetLife sales advisors and managers with role-based access control.",
+      frame: "signin",
+    },
+    {
+      id: "campaign-dashboard",
+      group: "manager",
+      category: "Analytics & ops",
+      title: "Campaign dashboard",
+      path: "/manager/campaign-dashboard",
+      about:
+        "Executive operations cockpit tracking conversion velocity, channel efficiency, funnel bottlenecks, and advisor quota metrics.",
+      frame: "chart",
+    },
+    {
+      id: "queue",
+      group: "advisor",
+      category: "Sales workspace",
+      title: "Lead queue",
+      path: "/advisor/queue",
+      about:
+        "Prioritized lead distribution workbench with rule-based priority scores, conversion readiness, and response SLAs.",
+      frame: "list",
+    },
+    {
+      id: "lead-profile",
+      group: "advisor",
+      category: "Customer 360",
+      title: "Lead profile",
+      path: "/advisor/lead-profile",
+      about:
+        "360-degree customer prospect view with enriched demographic data, life stage triggers, and product affinity indicators.",
+      frame: "profile",
+    },
+    {
+      id: "signup",
+      group: "customer",
+      category: "Customer intake",
+      title: "Newsletter & quote sign-up",
+      path: "/preview/signup",
+      about:
+        "Multi-channel lead intake form with mobile consent, life-event questionnaire, and instant insurance quote calculation.",
+      frame: "form",
+    },
+    {
+      id: "preferences",
+      group: "customer",
+      category: "Consent & privacy",
+      title: "Email preferences & consent",
+      path: "/preview/preferences",
+      about:
+        "Self-service communication preference center, quiet hours agreement, and opt-in/opt-out granular consents.",
+      frame: "toggles",
+    },
+    {
+      id: "thanks",
+      group: "customer",
+      category: "Customer journey",
+      title: "Thank you",
+      path: "/preview/thanks",
+      about:
+        "Personalized post-submission confirmation screen with next-step journey expectations and localized thank-you notes.",
+      frame: "thankyou",
+    },
+    {
+      id: "timeline",
+      group: "advisor",
+      category: "Audit ledger",
+      title: "Nurture timeline",
+      path: "/advisor/timeline",
+      about:
+        "Interactive multichannel touchpoint ledger showing email, SMS, and WhatsApp event activity with delivery timestamps.",
+      frame: "timeline",
+    },
+    {
+      id: "handoff",
+      group: "advisor",
+      category: "Sales CRM",
+      title: "Advisor handoff",
+      path: "/advisor/handoff",
+      about:
+        "Seamless advisor consultation transfer protocol with CRM auto-sync, warm-transfer notes, and scheduling confirmation.",
+      frame: "handoff",
+    },
+  ],
+};
+
+/**
+ * What AIAE builds once Design is approved: the tasks that deliver the approved
+ * requirements, and the scenarios that prove each one of them.
+ *
+ * The two are produced together and reviewed together, so they sit in one place
+ * — every task carries the requirements it answers and the scenarios that cover
+ * it, which is what makes the pair reviewable side by side.
+ */
+export const buildPlan = {
+  version: 1,
+  estimateDays: 6,
+
+  /** What the plan was made from, so the reviewer can trace it back. */
+  inputs: [
+    { id: "requirements", label: "Requirements", detail: "Version 1 · 6 requirements" },
+    { id: "data", label: "Data design", detail: "Field mapping and database design" },
+    { id: "architecture", label: "Architecture", detail: "Version 1" },
+    { id: "prototype", label: "Prototype", detail: "Version V1 · 9 screens" },
+  ],
+
+  /** The two agents that run in parallel, and the steps each one works through. */
+  agents: [
+    {
+      id: "plan",
+      title: "Build plan agent",
+      job: "Build plan",
+      desc: "Creates tasks, dependencies, owners and estimates for each requirement",
+      steps: [
+        "Reading 6 approved requirements",
+        "Mapping REQ-02 consent to tasks",
+        "Ordering work by the lead flow",
+        "Estimating 14 tasks across 5 phases",
+        "Linking every task to its requirement",
+      ],
+    },
+    {
+      id: "tests",
+      title: "Test design agent",
+      job: "Test scenarios",
+      desc: "Creates scenarios for each requirement, with four case types per scenario",
+      steps: [
+        "Reading the approved prototype",
+        "Drafting contact-window scenario 22:00 IST",
+        "Adding do-not-contact cases",
+        "Linking scenarios to requirements",
+      ],
+    },
+  ],
+
+  /** The order the work happens in; the tasks sit inside these. */
+  phases: [
+    {
+      n: 1,
+      label: "Prepare sandbox",
+      days: 0.5,
+      owner: "AIAE",
+      summary: "Isolated environment, sample leads, safety rules",
+    },
+    {
+      n: 2,
+      label: "Build capture, consent and segments",
+      days: 1.5,
+      owner: "AIAE",
+      summary: "Lead capture, duplicate check, consent and do-not-contact",
+    },
+    {
+      n: 3,
+      label: "Build messages, language and handoff",
+      days: 2,
+      owner: "AIAE",
+      summary: "Contact window, follow-ups, language, sales handoff",
+    },
+    {
+      n: 4,
+      label: "Test in sandbox",
+      days: 1,
+      owner: "AIAE",
+      summary: "All scenarios on sample data, evidence report",
+    },
+    {
+      n: 5,
+      label: "Release to user testing",
+      days: 1,
+      owner: "People",
+      summary: "Test app for the user testers, sign-off",
+    },
+  ],
+
+  tasks: [
+    {
+      id: "T-01",
+      phase: 1,
+      title: "Create the isolated test sandbox",
+      owner: "AIAE",
+      estimate: "2 h",
+      reqs: ["REQ-02", "REQ-04"],
+      scenarios: [],
+      deps: [],
+      description: "Prepare a safe environment for building and testing.",
+      detail:
+        "Create a private environment and apply the approved controls before any build starts.",
+    },
+    {
+      id: "T-02",
+      phase: 1,
+      title: "Load sample Indian leads",
+      owner: "AIAE",
+      estimate: "1 h",
+      reqs: ["REQ-01"],
+      scenarios: ["SC-01"],
+      deps: ["T-01"],
+      description: "Add realistic sample leads for the build and tests.",
+      detail:
+        "Load sample records shaped like the web and campaign lead forms. No customer data is used.",
+    },
+    {
+      id: "T-03",
+      phase: 2,
+      title: "Lead capture from web and campaign forms",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-01"],
+      scenarios: ["SC-01", "SC-02"],
+      deps: ["T-02"],
+      description: "Build the lead intake flow for web and campaign submissions.",
+      detail:
+        "Read lead_id, full_name, email, phone_e164 and channel_pref from each approved source.",
+    },
+    {
+      id: "T-04",
+      phase: 2,
+      title: "Duplicate check by phone_e164 or email",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-01"],
+      scenarios: ["SC-02", "SC-03"],
+      deps: ["T-03"],
+      description: "Prevent duplicate lead records across sources.",
+      detail:
+        "Match by phone_e164 first and email second so one person has one lead record.",
+    },
+    {
+      id: "T-05",
+      phase: 2,
+      title: "Consent, opt-out and do-not-contact check",
+      owner: "AIAE",
+      estimate: "4 h",
+      reqs: ["REQ-02"],
+      scenarios: ["SC-04", "SC-05", "SC-06"],
+      deps: ["T-04"],
+      description: "Block contact when the lead has not given permission.",
+      detail:
+        "Check consent for the selected channel, opt-out status and the do-not-contact list before every message.",
+    },
+    {
+      id: "T-06",
+      phase: 2,
+      title: "Journey segments",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-03"],
+      scenarios: ["SC-07", "SC-08", "SC-09"],
+      deps: ["T-04"],
+      description: "Route each lead into the correct nurturing journey.",
+      detail:
+        "Place leads into young professional, life event, senior or dormant revival journeys.",
+    },
+    {
+      id: "T-07",
+      phase: 3,
+      title: "Contact window and follow-up cap",
+      owner: "AIAE",
+      estimate: "4 h",
+      reqs: ["REQ-04"],
+      scenarios: ["SC-10", "SC-11", "SC-12"],
+      deps: ["T-05", "T-06"],
+      description: "Keep every message within the approved contact limits.",
+      detail:
+        "Allow messages only from 09:00 to 21:00 IST and stop after three follow-ups.",
+    },
+    {
+      id: "T-08",
+      phase: 3,
+      title: "Preferred language templates",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-06"],
+      scenarios: ["SC-16", "SC-17", "SC-18"],
+      deps: ["T-07"],
+      description: "Send each message in the lead’s preferred language.",
+      detail:
+        "Select an approved English or Hindi template. Use approved template messages for WhatsApp.",
+    },
+    {
+      id: "T-09",
+      phase: 3,
+      title: "Priority rules and sales handoff",
+      owner: "AIAE",
+      estimate: "4 h",
+      reqs: ["REQ-05"],
+      scenarios: ["SC-13", "SC-14", "SC-15"],
+      deps: ["T-07"],
+      description: "Identify sales-ready leads and hand them to the sales team.",
+      detail:
+        "Calculate the rule-based priority score and send leads scoring 80 or more with a complete handoff record.",
+    },
+    {
+      id: "T-10",
+      phase: 3,
+      title: "Sales screens: lead queue and lead profile",
+      owner: "AIAE",
+      estimate: "4 h",
+      reqs: ["REQ-05"],
+      scenarios: ["SC-15"],
+      deps: ["T-09"],
+      description: "Create the screens sales users need to review priority leads.",
+      detail:
+        "Build the approved lead queue and lead profile screens from Prototype V1.",
+    },
+    {
+      id: "T-11",
+      phase: 3,
+      title: "Review the code changes",
+      owner: "Design Reviewer",
+      estimate: "1 h",
+      reqs: ["REQ-01", "REQ-02", "REQ-03", "REQ-04", "REQ-05", "REQ-06"],
+      scenarios: [],
+      deps: ["T-08", "T-09", "T-10"],
+      description: "Check that the build matches every approved requirement.",
+      detail:
+        "Present a plain summary of the changes by flow step before code approval.",
+    },
+    {
+      id: "T-12",
+      phase: 4,
+      title: "Decision log for every message and handoff",
+      owner: "AIAE",
+      estimate: "2 h",
+      reqs: ["REQ-02", "REQ-05"],
+      scenarios: ["SC-06", "SC-15"],
+      deps: ["T-11"],
+      description: "Make each automated decision traceable.",
+      detail:
+        "Record the rule, workflow and version behind every send, block and handoff decision.",
+    },
+    {
+      id: "T-13",
+      phase: 4,
+      title: "Run all scenarios and write the evidence report",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-01", "REQ-02", "REQ-03", "REQ-04", "REQ-05", "REQ-06"],
+      scenarios: [],
+      deps: ["T-12"],
+      description: "Prove the build satisfies the approved requirements.",
+      detail:
+        "Run the approved scenarios against the exact build version and save the results in one report.",
+    },
+    {
+      id: "T-14",
+      phase: 5,
+      title: "Release to user testing",
+      owner: "Design Reviewer",
+      estimate: "1 day",
+      reqs: ["REQ-04"],
+      scenarios: [],
+      deps: ["T-13"],
+      description: "Prepare the approved build for user testing.",
+      detail:
+        "Publish the tested version with sample data so user testers can review and sign off.",
+    },
+  ],
+
+  /** Said under the plan, so nobody has to work out what to look at. */
+  whatToCheck: [
+    "Every approved requirement has at least one task and one scenario behind it.",
+    "Consent, opt-out and do-not-contact are enforced before any message is prepared.",
+    "The contact window is in IST and stays marked proposed until Compliance confirms.",
+    "No task in this plan contacts a real customer.",
+  ],
+};
+
+/**
+ * The scenarios the plan is checked against, grouped by the requirement each one
+ * proves. Four cases per scenario: the expected path, an invalid input, the exact
+ * rule limit, and an unusual but valid variation.
+ */
+export const testScenarios = {
+  version: 1,
+  caseTypes: [
+    { id: "positive", label: "Positive" },
+    { id: "negative", label: "Negative" },
+    { id: "boundary", label: "Boundary" },
+    { id: "edge", label: "Edge" },
+  ],
+  scenarios: [
+    {
+      id: "SC-01",
+      req: "REQ-01",
+      type: "happy",
+      title: "A new web lead is captured once",
+      given: "a lead submits the website form",
+      when: "it is ingested",
+      then: "one lead record exists with its source",
+      data: "web form · +91 98xxx xxx01",
+    },
+    {
+      id: "SC-02",
+      req: "REQ-01",
+      type: "edge",
+      title: "Same phone number from two campaigns is merged",
+      given: "two leads arrive with the same phone_e164",
+      when: "the duplicate check runs",
+      then: "they are stored as one lead with both sources",
+      data: "phone_e164 match",
+    },
+    {
+      id: "SC-03",
+      req: "REQ-01",
+      type: "edge",
+      title: "Lead with email but no phone is kept",
+      given: "a campaign lead has an email and no phone",
+      when: "it is ingested",
+      then: "it is kept and matched by email",
+      data: "email only",
+    },
+    {
+      id: "SC-04",
+      req: "REQ-02",
+      type: "happy",
+      title: "Consented lead receives an email",
+      given: "a lead has consent_active for email",
+      when: "the first email is due",
+      then: "it is queued and logged",
+      data: "consent email = yes",
+    },
+    {
+      id: "SC-05",
+      req: "REQ-02",
+      type: "compliance",
+      title: "No SMS without SMS consent",
+      given: "a lead has email consent but no SMS consent",
+      when: "an SMS becomes due",
+      then: "no SMS is sent and the block is logged",
+      data: "consent sms = no",
+    },
+    {
+      id: "SC-06",
+      req: "REQ-02",
+      type: "compliance",
+      title: "Do-not-contact number gets no message",
+      given: "a lead’s number is on the do-not-contact list",
+      when: "any message becomes due",
+      then: "nothing is sent and the block is logged",
+      data: "DND listed",
+    },
+    {
+      id: "SC-07",
+      req: "REQ-03",
+      type: "happy",
+      title: "Young professional is placed in the right journey",
+      given: "a lead aged 27 shows interest in term life",
+      when: "segmenting runs",
+      then: "the lead lands in the young professional journey",
+      data: "age 27 · term life",
+    },
+    {
+      id: "SC-08",
+      req: "REQ-03",
+      type: "happy",
+      title: "Life event answer routes to the life event journey",
+      given: "a lead reports a new child",
+      when: "segmenting runs",
+      then: "the lead lands in the life event journey",
+      data: "survey_life_event = new child",
+    },
+    {
+      id: "SC-09",
+      req: "REQ-03",
+      type: "edge",
+      title: "Inactive lead moves to dormant revival",
+      given: "a lead has had no activity for 180 days",
+      when: "segmenting runs",
+      then: "the lead lands in the dormant revival journey",
+      data: "inactive 180 days",
+    },
+    {
+      id: "SC-10",
+      req: "REQ-04",
+      type: "compliance",
+      title: "Message due at 22:00 IST waits until 09:00 IST",
+      given: "a follow-up is due at 22:00 IST",
+      when: "the scheduler runs",
+      then: "it is held and sent at 09:00 IST",
+      data: "due 22:00 IST",
+    },
+    {
+      id: "SC-11",
+      req: "REQ-04",
+      type: "compliance",
+      title: "A 4th follow-up is never sent",
+      given: "a lead has received 3 follow-ups",
+      when: "a 4th would be due",
+      then: "nothing is sent and the cap is logged",
+      data: "follow-ups sent: 3",
+    },
+    {
+      id: "SC-12",
+      req: "REQ-04",
+      type: "happy",
+      title: "Message inside the window is sent on time",
+      given: "a follow-up is due at 11:00 IST",
+      when: "the scheduler runs",
+      then: "it is sent at 11:00 IST",
+      data: "due 11:00 IST",
+    },
+    {
+      id: "SC-13",
+      req: "REQ-05",
+      type: "happy",
+      title: "Lead at priority 80 goes to sales",
+      given: "a lead’s score reaches 80",
+      when: "the handoff runs",
+      then: "the lead reaches the sales destination with a complete record",
+      data: "score 80",
+    },
+    {
+      id: "SC-14",
+      req: "REQ-05",
+      type: "negative",
+      title: "Lead below 80 stays in nurture",
+      given: "a lead’s score is 65",
+      when: "the handoff check runs",
+      then: "the lead stays in nurture",
+      data: "score 65",
+    },
+    {
+      id: "SC-15",
+      req: "REQ-05",
+      type: "happy",
+      title: "Handoff record lists consent per channel",
+      given: "a lead is handed to sales",
+      when: "the record is created",
+      then: "it includes consent for each channel",
+      data: "handoff record",
+    },
+    {
+      id: "SC-16",
+      req: "REQ-06",
+      type: "happy",
+      title: "Hindi-preferring lead gets the Hindi template",
+      given: "a lead prefers Hindi",
+      when: "a message is due",
+      then: "the approved Hindi template is used",
+      data: "language = hi",
+    },
+    {
+      id: "SC-17",
+      req: "REQ-06",
+      type: "happy",
+      title: "English is the default when no preference is set",
+      given: "a lead has no language preference",
+      when: "a message is due",
+      then: "the approved English template is used",
+      data: "language empty",
+    },
+    {
+      id: "SC-18",
+      req: "REQ-06",
+      type: "compliance",
+      title: "WhatsApp uses template messages only",
+      given: "a WhatsApp message is due",
+      when: "it is prepared",
+      then: "only an approved template message is sent",
+      data: "channel = whatsapp",
+    },
+  ],
+};
+
+/**
+ * The coding agent's run: the capability it implements, in the order it works
+ * through them. One line per step becomes one row in the coding task table and
+ * one line in the technical log, so the reviewer can see what was done and in
+ * what order.
+ */
+export const codingRun = {
+  id: "#1",
+  branch: "aiae/india-lead-nurturing-system",
+  filesChanged: 8,
+  requirementsImplemented: 6,
+  tasks: [
+    { id: "capture", label: "Lead capture", detail: "Web and campaign forms" },
+    { id: "dedupe", label: "Duplicate check", detail: "phone_e164 or email" },
+    {
+      id: "consent",
+      label: "Consent and do-not-contact",
+      detail: "Per channel, before every message",
+    },
+    { id: "segment", label: "Journey segments", detail: "Four journeys" },
+    {
+      id: "window",
+      label: "Contact window and follow-up cap",
+      detail: "09:00–21:00 IST; 3 follow-ups max",
+    },
+    {
+      id: "language",
+      label: "Preferred language",
+      detail: "English or Hindi templates",
+    },
+    {
+      id: "handoff",
+      label: "Sales handoff",
+      detail: "Priority 80, complete record",
+    },
+    {
+      id: "tests",
+      label: "Tests",
+      detail: "Consent, window and handoff checks",
+    },
+  ],
+};
+
+/**
+ * What the coding agent changed, as it would arrive from the repository.
+ *
+ * Each file carries the code before and after the run, so the review screen can
+ * diff it the way a repository would: a new file has nothing before it, an
+ * edited file has both sides.
+ */
+export const codeReview = {
+  repo: "pnbmetlife-aiae/aiae-india-lead-nurturing-system",
+  branch: "aiae/india-lead-nurturing-system",
+  build: "#1",
+  note: "A pull request is opened in Azure Repos after approval.",
+  files: [
+    {
+      id: "lead_capture",
+      name: "lead_capture.py",
+      dir: "src/capture/",
+      status: "A",
+      before: "",
+      after: `"""Capture web and campaign leads; match by phone_e164 or email (REQ-01)."""
+from typing import Optional
+
+
+def capture(form: dict) -> str:
+    phone = to_e164(form.get("phone"), default_region="IN")
+    lead = leads.find(phone_e164=phone) or leads.find(email=form.get("email"))
+    if lead is None:
+        lead = leads.create(full_name=form["full_name"], phone_e164=phone, email=form.get("email"))
+        lead.add_source(form["source"])
+    return lead.lead_id
+`,
+    },
+    {
+      id: "consent_check",
+      name: "consent_check.py",
+      dir: "src/consent/",
+      status: "A",
+      before: "",
+      after: `"""Consent, opt-out and do-not-contact before every message (REQ-02)."""
+
+from dnd import is_listed
+
+
+def may_contact(lead, channel: str) -> bool:
+    if is_listed(lead.phone_e164) or lead.opted_out:
+        log_block(lead.lead_id, channel, "do-not-contact")
+        return False
+    return lead.consent_active(channel)
+`,
+    },
+    {
+      id: "journey_segment",
+      name: "journey_segment.py",
+      dir: "src/segment/",
+      status: "A",
+      before: "",
+      after: `"""Place each lead in one journey (REQ-03)."""
+
+JOURNEYS = ("young_professional", "life_event", "senior", "dormant_revival")
+
+
+def segment(lead) -> str:
+    if lead.days_since_activity >= 180:
+        return "dormant_revival"
+    if lead.age >= 60:
+        return "senior"
+    if lead.survey_life_event:
+        return "life_event"
+    return "young_professional"
+`,
+    },
+    {
+      id: "contact_window",
+      name: "contact_window.py",
+      dir: "src/nurture/",
+      status: "A",
+      before: "",
+      after: `"""Contact window 09:00-21:00 IST and at most three follow-ups (REQ-04)."""
+
+WINDOW = (time(9), time(21))
+FOLLOW_UP_CAP = 3
+
+
+def due(lead, at: datetime) -> bool:
+    if not WINDOW[0] <= at.time() < WINDOW[1]:
+        return False
+    return lead.follow_ups_sent < FOLLOW_UP_CAP
+`,
+    },
+    {
+      id: "templates",
+      name: "templates.py",
+      dir: "src/nurture/",
+      status: "M",
+      before: `"""Approved message templates."""
+
+TEMPLATES = {"en": ["welcome", "follow_up", "reminder"]}
+
+
+def pick_template(lead, step):
+    return TEMPLATES["en"][step]
+
+
+def render(step, variables):
+    return TEMPLATES["en"][step].format(**variables)
+
+
+def steps_for(lead):
+    return ["welcome", "follow_up", "reminder"]
+`,
+      after: `"""Approved message templates, per language and per channel (REQ-04, REQ-06)."""
+
+LANGUAGES = ("en", "hi")
+DEFAULT_LANGUAGE = "en"
+WHATSAPP_TEMPLATE_PREFIX = "aiae_tpl_"
+
+TEMPLATES = {
+    "en": ["welcome", "follow_up", "reminder", "consent_needed", "advisor_intro"],
+    "hi": ["welcome", "follow_up", "reminder", "consent_needed", "advisor_intro"],
+}
+APPROVED_WHATSAPP = {lang: list(steps) for lang, steps in TEMPLATES.items()}
+
+CHANNEL_RULES = {
+    "email": {"template_only": False, "max_length": 1200},
+    "sms": {"template_only": False, "max_length": 480},
+    "whatsapp": {"template_only": True, "max_length": 1024},
+}
+
+
+def pick_template(lead, step, channel):
+    lang = lead.preferred_language if lead.preferred_language in LANGUAGES else DEFAULT_LANGUAGE
+    if channel == "whatsapp":
+        return APPROVED_WHATSAPP[lang][step]  # template messages only
+    return TEMPLATES[lang][step]
+
+
+def render(lead, step, channel, variables):
+    body = pick_template(lead, step, channel)
+    rendered = body.format(**variables)
+
+    rules = CHANNEL_RULES.get(channel, CHANNEL_RULES["email"])
+    if len(rendered) > rules["max_length"]:
+        raise TemplateTooLong(channel, len(rendered), rules["max_length"])
+
+    if rules["template_only"] and not rendered.startswith(WHATSAPP_TEMPLATE_PREFIX):
+        raise UnapprovedWhatsAppTemplate(rendered[:40])
+
+    return rendered
+
+
+def steps_for(lead):
+    steps = ["welcome", "follow_up", "reminder"]
+    if lead.channel_pref == "whatsapp":
+        return [WHATSAPP_TEMPLATE_PREFIX + step for step in steps]
+    return steps
+
+
+def preview(lead, channel):
+    return [render(lead, step, channel, {}) for step in steps_for(lead)]
+`,
+    },
+    {
+      id: "sales_handoff",
+      name: "sales_handoff.py",
+      dir: "src/handoff/",
+      status: "A",
+      before: "",
+      after: `"""Rule-based priority and the handoff record (REQ-05)."""
+
+HANDOFF_SCORE = 80
+
+
+def priority(lead) -> int:
+    return lead.score  # rule-based, capped at 100
+
+
+def handoff(lead) -> Optional[dict]:
+    if priority(lead) < HANDOFF_SCORE:
+        return None
+    return {
+        "lead_id": lead.lead_id,
+        "consent": {c: lead.consent_active(c) for c in ("email", "sms", "whatsapp")},
+        "score": priority(lead),
+    }
+`,
+    },
+    {
+      id: "lead_queue",
+      name: "LeadQueue.tsx",
+      dir: "web/sales/",
+      status: "M",
+      before: `export function LeadQueue({ leads }) {
+  return (
+    <ul>
+      {leads.map((lead) => (
+        <li key={lead.id}>{lead.name}</li>
+      ))}
+    </ul>
+  );
+}
+`,
+      after: `export function LeadQueue({ leads }) {
+  return (
+    <ul>
+      {leads.map((lead) => (
+        <li key={lead.id}>
+          <Link to={\`/advisor/lead-profile/\${lead.id}\`}>{lead.name}</Link>
+          <SlaBadge remaining={lead.slaRemaining} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+`,
+    },
+    {
+      id: "test_consent_and_window",
+      name: "test_consent_and_window.py",
+      dir: "tests/",
+      status: "A",
+      before: "",
+      after: `def test_sms_blocked_without_sms_consent(lead):
+    assert may_contact(lead, "sms") is False
+
+
+def test_follow_up_after_10pm_waits(lead):
+    assert due(lead, at=datetime(2026, 10, 19, 22, 0)) is False
+
+
+def test_fourth_follow_up_never_sent(lead_with_three):
+    assert due(lead_with_three, at=NOW) is False
+`,
+    },
+  ],
+};
+
+/**
+ * The test sandbox the approved code is deployed into.
+ *
+ * It is created isolated from production, which is the whole point of it, and
+ * the two steps below are what the environment agent does before any sample
+ * data is seeded.
+ */
+export const sandboxBuild = {
+  banner: {
+    title: "Sample data only",
+    body: "Only generated sample data is used and production access is blocked. No production systems or production records are accessed.",
+  },
+  agent: {
+    title: "Sandbox steps",
+    sub: "Environment agent · isolated from production",
+  },
+  steps: [
+    {
+      id: "create",
+      label: "Create sandbox",
+      detail: "Create isolated test sandbox (no production access)",
+    },
+    {
+      id: "schema",
+      label: "Apply database schema",
+      detail: "Apply DDL/migrations to isolated schema",
+    },
+  ],
+  ready: {
+    title: "Sandbox created and schema applied",
+    body: "The schema is applied on approved existing capacity. No production systems are touched. Next, generate the sample data.",
+  },
+};
+
+/**
+ * The sample data the sandbox is tested with.
+ *
+ * Everything here is generated: the records are made up, they are never read
+ * from a production system, and they exist so the approved test scenarios have
+ * something to run against.
+ */
+export const sampleDataRun = {
+  banner: {
+    title: "Sample data only",
+    body: "Only generated sample data is used and production access is blocked. No production systems or production records are accessed.",
+  },
+  agent: {
+    title: "Data steps",
+    sub: "Made-up records only \u00b7 production records are never read",
+  },
+  steps: [
+    {
+      id: "seed",
+      label: "Seed sample data",
+      detail: "Generate and load only made-up records",
+    },
+    {
+      id: "validate",
+      label: "Validate records",
+      detail: "Referential integrity, constraints, counts",
+    },
+    {
+      id: "coverage",
+      label: "Confirm test coverage",
+      detail: "Smoke checks and required scenario coverage",
+    },
+    {
+      id: "ready",
+      label: "Ready",
+      detail: "Sandbox ready with sample data",
+    },
+  ],
+  ready: {
+    title: "Sample data is seeded, validated and covered",
+    body: "Records passed validation and every approved test scenario has the data it needs. Only sample data is used and production access is blocked.",
+  },
+};

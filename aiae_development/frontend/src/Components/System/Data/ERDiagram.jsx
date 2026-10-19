@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   ArrowRightIcon,
+  ArrowsPointingOutIcon,
   ChatBubbleLeftRightIcon,
   CheckIcon,
   ClockIcon,
@@ -23,15 +24,15 @@ import {
   Background,
   BackgroundVariant,
   BaseEdge,
-  Controls,
   Handle,
   Position,
   ReactFlow,
   ReactFlowProvider,
   getSmoothStepPath,
-  useStore,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import DiagramControls from "../../../util/DiagramControls";
+import Dialog from "../../../util/Dialog";
 import Loader from "../../../util/Loader";
 import { dataModel } from "../../../data/mockData";
 
@@ -78,7 +79,7 @@ function TableNode({ data }) {
   return (
     <div
       className={`overflow-hidden rounded-card border bg-surface shadow-xs transition-all duration-150 ${
-        data.lit ? "border-blue-400 shadow-md" : "border-line"
+        data.lit ? "border-blue-500 shadow-md" : "border-line"
       }`}
       style={{ width: NODE_W, opacity: data.dimmed ? 0.3 : 1 }}
     >
@@ -218,14 +219,112 @@ function RelationEdge({
 const nodeTypes = { table: TableNode };
 const edgeTypes = { relation: RelationEdge };
 
-function ZoomReadout() {
-  const zoom = useStore((state) => state.transform[2]);
-
+/**
+ * The schema canvas, drawn once and reused.
+ *
+ * The page gives it a fixed height it fits inside; the fullscreen dialog gives
+ * it the height of the dialog instead, so both show the same graph rather than
+ * the modal being a second, separately kept copy of it.
+ */
+/** The key to the schema symbols, placed by whoever is showing it. */
+function ERDLegend({ className = "" }) {
   return (
-    <span className="rounded-ctl border border-line bg-surface px-2 py-1 text-[12px] font-medium text-ink-2 tabular-nums">
-      {Math.round(zoom * 100)}%
-    </span>
+    <ul
+      className={`m-0 pointer-events-none flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-ink-2 ${className}`}
+    >
+      <li className="flex items-center gap-1.5">
+        <KeyIcon className="h-3.5 w-3.5 text-warning-600" {...ICON} />
+        Key
+      </li>
+      <li className="flex items-center gap-1.5">
+        <LinkIcon className="h-3.5 w-3.5 text-warning-600" {...ICON} />
+        Link to another record
+      </li>
+      <li className="flex items-center gap-1.5">
+        <span className="text-ink-300">
+          <svg
+            viewBox="0 0 16 16"
+            className="h-3 w-3"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M8 1a3 3 0 0 0-3 3v2H4.5A1.5 1.5 0 0 0 3 7.5v6A1.5 1.5 0 0 0 4.5 15h7a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 11.5 6H11V4a3 3 0 0 0-3-3Zm0 1.5A1.5 1.5 0 0 1 9.5 4v2h-3V4A1.5 1.5 0 0 1 8 2.5Z" />
+          </svg>
+        </span>
+        Personal data
+      </li>
+      <li className="flex items-center gap-1.5">
+        <svg width="26" height="12" aria-hidden="true">
+          <path
+            d="M25 6 H12 M17 2 L12 6 L17 10"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.25"
+          />
+        </svg>
+        Many
+      </li>
+    </ul>
   );
+}
+
+/**
+ * The schema canvas, drawn once and reused.
+ *
+ * The page gives it a fixed height it fits inside; the fullscreen dialog gives
+ * it a height of its own and carries the key and the zoom control in its
+ * footer, so both show the same graph rather than the modal being a second,
+ * separately kept copy of it.
+ */
+function ERDCanvas({
+  nodes,
+  edges,
+  nodeTypes,
+  onLit,
+  /** Fullscreen supplies its own provider, so the footer can hold the controls. */
+  provider = true,
+  controls = true,
+  legend = false,
+  className,
+}) {
+  const canvas = (
+    <div className={className}>
+      <ReactFlow
+        nodes={nodes}
+        nodeTypes={nodeTypes}
+        edges={edges}
+        edgeTypes={edgeTypes}
+        onNodeMouseEnter={(_, node) => onLit(node.id)}
+        onNodeMouseLeave={() => onLit(null)}
+        onPaneClick={() => onLit(null)}
+        fitView
+        fitViewOptions={{ padding: 0.1, minZoom: 0.5 }}
+        minZoom={0.3}
+        maxZoom={1.5}
+        proOptions={PRO}
+        className="bg-transparent"
+      >
+        <Background
+          variant={BackgroundVariant.Dots}
+          gap={18}
+          size={1.5}
+          color="var(--border)"
+        />
+      </ReactFlow>
+
+      {controls && (
+        <div className="absolute right-4 bottom-4">
+          <DiagramControls />
+        </div>
+      )}
+
+      {legend && (
+        <ERDLegend className="border-t border-line bg-surface px-4 py-2.5 md:absolute md:bottom-4 md:left-4 md:rounded-ctl md:border md:px-3 md:py-2 md:shadow-xs" />
+      )}
+    </div>
+  );
+
+  return provider ? <ReactFlowProvider>{canvas}</ReactFlowProvider> : canvas;
 }
 
 export default function ERDiagram({
@@ -244,6 +343,7 @@ export default function ERDiagram({
   const [step, setStep] = useState(0);
   const [technical, setTechnical] = useState(false);
   const [lit, setLit] = useState(null);
+  const [fullScreen, setFullScreen] = useState(false);
 
   useEffect(() => {
     if (!drawing) return undefined;
@@ -388,11 +488,26 @@ export default function ERDiagram({
             </p>
           </div>
 
-          <div
-            role="group"
-            aria-label="Column names"
-            className="flex shrink-0 overflow-hidden rounded-ctl border border-line max-sm:w-full"
-          >
+<div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFullScreen(true)}
+              className="btn btn--secondary btn--sm shrink-0"
+              aria-haspopup="dialog"
+            >
+              <ArrowsPointingOutIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Fullscreen
+            </button>
+
+            <div
+              role="group"
+              aria-label="Column names"
+              className="flex shrink-0 overflow-hidden rounded-ctl border border-line max-sm:w-full"
+            >
             {[
               [false, "Business names"],
               [true, "Technical schema (PK/FK)"],
@@ -404,82 +519,27 @@ export default function ERDiagram({
                 aria-pressed={technical === value}
                 className={`px-3 py-2.5 text-[12px] font-medium transition-colors duration-150 max-sm:flex-1 pointer-fine:md:py-1.5 ${
                   technical === value
-                    ? "bg-ink text-surface"
+                    ? "bg-primary text-surface"
                     : "bg-surface text-ink-2 hover:bg-n-50"
                 }`}
               >
                 {label}
               </button>
             ))}
+            </div>
           </div>
         </div>
 
         <div className="relative border-t border-line">
-          <ReactFlowProvider>
-            <div className="relative h-[480px] sm:h-[560px] lg:h-[620px]">
-              <ReactFlow
-                nodes={nodes}
-                nodeTypes={nodeTypes}
-                edges={edges}
-                edgeTypes={edgeTypes}
-                onNodeMouseEnter={(_, node) => setLit(node.id)}
-                onNodeMouseLeave={() => setLit(null)}
-                onPaneClick={() => setLit(null)}
-                fitView
-                fitViewOptions={{ padding: 0.1, minZoom: 0.5 }}
-                minZoom={0.3}
-                maxZoom={1.5}
-                proOptions={PRO}
-                className="bg-transparent"
-              >
-                <Background
-                  variant={BackgroundVariant.Dots}
-                  gap={18}
-                  size={1.5}
-                  color="var(--border)"
-                />
-              </ReactFlow>
-              <div className="absolute right-4 bottom-4 flex items-center gap-2">
-                <ZoomReadout />
-                <Controls showInteractive={false} position="bottom-right" />
-            </div>
-            </div>
+          <ERDCanvas
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onLit={setLit}
+            legend
+            className="relative h-[480px] sm:h-[560px] lg:h-[620px]"
+          />
 
-            <ul className="m-0 pointer-events-none flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line bg-surface px-4 py-2.5 text-[12px] text-ink-2 md:absolute md:bottom-4 md:left-4 md:rounded-ctl md:border md:px-3 md:py-2 md:shadow-xs">
-              <li className="flex items-center gap-1.5">
-                <KeyIcon className="h-3.5 w-3.5 text-warning-600" {...ICON} />
-                Key
-              </li>
-              <li className="flex items-center gap-1.5">
-                <LinkIcon className="h-3.5 w-3.5 text-warning-600" {...ICON} />
-                Link to another record
-              </li>
-              <li className="flex items-center gap-1.5">
-                <span className="text-ink-300">
-                  <svg
-                    viewBox="0 0 16 16"
-                    className="h-3 w-3"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d="M8 1a3 3 0 0 0-3 3v2H4.5A1.5 1.5 0 0 0 3 7.5v6A1.5 1.5 0 0 0 4.5 15h7a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 11.5 6H11V4a3 3 0 0 0-3-3Zm0 1.5A1.5 1.5 0 0 1 9.5 4v2h-3V4A1.5 1.5 0 0 1 8 2.5Z" />
-                  </svg>
-                </span>
-                Personal data
-              </li>
-              <li className="flex items-center gap-1.5">
-                <svg width="26" height="12" aria-hidden="true">
-                  <path
-                    d="M25 6 H12 M17 2 L12 6 L17 10"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.25"
-                  />
-                </svg>
-                Many
-              </li>
-            </ul>
-          </ReactFlowProvider>
         </div>
 
         <section className="border-t border-line px-5 py-4 sm:px-6">
@@ -609,6 +669,40 @@ export default function ERDiagram({
           </div>
         </footer>
       </article>
+
+      {fullScreen && (
+        <ReactFlowProvider>
+          <Dialog
+            title="Entity Relationship Diagram"
+            description="Visual schema canvas showing primary/foreign keys and table relationships."
+            onClose={() => setFullScreen(false)}
+            footer={
+              <>
+                <ERDLegend />
+                <DiagramControls />
+                <button
+                  type="button"
+                  onClick={() => setFullScreen(false)}
+                  className="btn btn--secondary"
+                >
+                  Close
+                </button>
+              </>
+            }
+            wide
+          >
+            <ERDCanvas
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              onLit={setLit}
+              provider={false}
+              controls={false}
+              className="relative h-[min(66dvh,620px)]"
+            />
+          </Dialog>
+        </ReactFlowProvider>
+      )}
     </div>
   );
 }

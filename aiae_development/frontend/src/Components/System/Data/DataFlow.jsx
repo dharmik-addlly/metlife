@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useLocation } from "react-router-dom";
 import {
   ArrowRightIcon,
+  ArrowsPointingOutIcon,
   ChatBubbleLeftRightIcon,
   CheckIcon,
   CircleStackIcon,
@@ -12,6 +13,7 @@ import {
   SignalIcon,
 } from "@heroicons/react/24/outline";
 import Loader from "../../../util/Loader";
+import Dialog from "../../../util/Dialog";
 import { dataFlow, dataFlowGraph } from "../../../data/mockData";
 import { flowProgress } from "./dataProgress";
 
@@ -35,7 +37,7 @@ function FlowCard({ card, register, highlighted }) {
     <div
       ref={(node) => register(node, card.id)}
       className={`rounded-ctl border bg-surface px-2.5 py-2 transition-shadow duration-150 ${
-        highlighted ? "border-blue-400 shadow-md" : "border-line shadow-xs"
+        highlighted ? "border-blue-500 shadow-md" : "border-line shadow-xs"
       }`}
     >
       <p className="flex items-center gap-1.5 text-[12px] leading-4 font-semibold text-ink">
@@ -417,6 +419,7 @@ export default function DataFlow({
       location.state?.startFlow === true && !tracedSystems.has(system.id),
   );
   const [step, setStep] = useState(0);
+  const [fullScreen, setFullScreen] = useState(false);
 
   useEffect(() => {
     if (!tracing) return undefined;
@@ -504,9 +507,26 @@ export default function DataFlow({
               {dataFlow.stages.length}
             </span>
           </h3>
-          <p className="text-[13px] leading-5 text-ink-3">
-            Visual lifecycle graph and per-stage input/output data contracts.
-          </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-[13px] leading-5 text-ink-3">
+              Visual lifecycle graph and per-stage input/output data contracts.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setFullScreen(true)}
+              className="btn btn--secondary btn--sm shrink-0"
+              aria-haspopup="dialog"
+            >
+              <ArrowsPointingOutIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Fullscreen
+            </button>
+          </div>
         </div>
 
         <Pipeline />
@@ -576,6 +596,29 @@ export default function DataFlow({
           </div>
         </footer>
       </article>
+
+      {fullScreen && (
+        <Dialog
+          title="Data flow · Pipeline"
+          description="Visual lifecycle graph and per-stage input/output data contracts."
+          onClose={() => setFullScreen(false)}
+          footer={
+            <button
+              type="button"
+              onClick={() => setFullScreen(false)}
+              className="btn btn--secondary"
+            >
+              Close
+            </button>
+          }
+          wide
+          fit
+        >
+          <div className="overflow-x-auto rounded-ctl border border-line">
+            <Pipeline />
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

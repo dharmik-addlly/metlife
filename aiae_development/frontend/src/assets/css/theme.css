@@ -79,6 +79,13 @@
   --ai-600: #6e56cf;
   --ai-700: #5b3fc4;
 
+  /* Diff rows under the pointer. A shade stronger than the row's own tint, so
+     the line the reader is on is clear without the highlight becoming the
+     thing they read. */
+  --diff-hover-plain: #edf1f7;
+  --diff-hover-added: #d3eddd;
+  --diff-hover-removed: #fbd8d5;
+
   /* Roles */
   --text: var(--n-900);
   --text-2: var(--n-600);
@@ -209,6 +216,10 @@
   --ai-500: #9b87f5;
   --ai-600: #b3a3f8;
   --ai-700: #cfc4fb;
+
+  --diff-hover-plain: #1b2a40;
+  --diff-hover-added: #16432a;
+  --diff-hover-removed: #4a1d1b;
 
   /* Roles flip. The primary fill stays a true azure so white text keeps 4.5:1;
      the same hue as text or an icon switches to the bright step. */
@@ -370,6 +381,9 @@
   --color-ai-500: var(--ai-500);
   --color-ai-600: var(--ai-600);
   --color-ai-700: var(--ai-700);
+  --color-diff-hover-plain: var(--diff-hover-plain);
+  --color-diff-hover-added: var(--diff-hover-added);
+  --color-diff-hover-removed: var(--diff-hover-removed);
 
   /* Radius — one family. Cards 10, controls 6, tags 5. */
   --radius-xs: 3px;
@@ -1237,10 +1251,109 @@
   height: 24px;
 }
 
+/* Connection labels sit between the components they join, so they have to be
+   drawn over them rather than under them. */
+.react-flow__edgelabel-renderer {
+  z-index: 5;
+  pointer-events: none;
+}
+
+
+/* Accent — the parts of a screen that carry the theme's own colour.
+   Written against the tokens rather than a fixed palette, so a chosen theme is
+   honoured wherever an accent appears: a chosen answer, a selected view, a
+   control on a diagram. */
+.accent-chip {
+  border-color: var(--blue-500);
+  background: var(--blue-50);
+  color: var(--blue-800);
+}
+
+.accent-mark {
+  background: var(--blue-600);
+}
+
+.accent-ink {
+  color: var(--blue-700);
+}
+
+.accent-panel {
+  background: var(--blue-600);
+  color: #fff;
+}
+
+.accent-hairline {
+  border-color: var(--blue-300);
+}
+
+/* A choice sitting next to its own checkbox or radio takes the accent when it
+   is on. Written here rather than as a variant, so it applies to any control. */
+input:checked ~ .pickable {
+  border-color: var(--blue-500);
+  background: var(--blue-50);
+  color: var(--blue-800);
+}
+
+input:checked ~ .pickable .accent-ink {
+  color: var(--blue-800);
+}
+
+/* Diagram controls — the zoom cluster on the canvases. Built here rather than
+   taken from the library so the reading sits in the same cluster and the whole
+   thing follows the surfaces and colours of whichever theme is on. */
+.diagram-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--bg-surface);
+  box-shadow: var(--sh-sm);
+}
+
+.diagram-controls button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.diagram-controls button:hover {
+  background: var(--n-100);
+  color: var(--text);
+}
+
+.diagram-controls button:focus-visible {
+  outline: 2px solid var(--ai-500);
+  outline-offset: 1px;
+}
+
+.diagram-zoom {
+  display: inline-flex;
+  height: 26px;
+  align-items: center;
+  padding: 0 8px;
+  border-right: 1px solid var(--border);
+  font-size: 0.75rem;
+  line-height: 1;
+  font-weight: 500;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The zoom controls on the diagrams are 26px, which is a fingertip miss on a
    touch screen. Unlayered so it beats the library's own stylesheet. */
 @media (pointer: coarse), (max-width: 767px) {
-  .react-flow__controls .react-flow__controls-button {
+  .diagram-controls button {
     width: 36px;
     height: 36px;
   }

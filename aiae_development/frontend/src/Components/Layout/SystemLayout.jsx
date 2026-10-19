@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import TopNav from "./TopNav";
 import SystemHeader from "./SystemHeader";
@@ -11,11 +11,11 @@ import RequirementReview from "../System/Requirement/RequirementReview";
 import useRequirementState, {
   currentDecisions,
 } from "../System/Requirement/useRequirementState";
+import { dataStagePercent, flowProgress, modelProgress } from "../System/Data/dataProgress";
 import {
-  dataStagePercent,
-  flowProgress,
-  modelProgress,
-} from "../System/Data/dataProgress";
+  designProgress,
+  prototypeProgress,
+} from "../Design/designProgress";
 import SystemOverview from "../System/SystemOverview";
 import SystemSettings from "../System/SystemSettings";
 import FilesPanel from "../System/FilesPanel";
@@ -23,12 +23,24 @@ import FilePreview from "../System/FilePreview";
 import ConversationPanel from "../System/ConversationPanel";
 import ConversationHistory from "../System/ConversationHistory";
 import Toast from "../../util/Toast";
+import { Spinner } from "../../util/Loader";
 import { createSessionStore } from "../../util/sessionStore";
 import { useDevMode } from "../../hooks/useDevMode";
-import Sources from "../System/Data/Sources";
-import FieldMapping from "../System/Data/FieldMapping";
-import DataFlow from "../System/Data/DataFlow";
-import ERDiagram from "../System/Data/ERDiagram";
+import BuildPlan, {
+  planProgress,
+  planStagePercent,
+} from "../System/Plan/BuildPlan";
+import TestScenarios from "../System/Plan/TestScenarios";
+import Coding, { codingRunProgress } from "../System/Build/Coding";
+import BuildSandbox, { sandboxRunProgress } from "../System/Build/BuildSandbox";
+import SampleDataGenerator, {
+  sampleDataProgress,
+} from "../System/Build/SampleDataGenerator";
+import ReviewAndApprove, {
+  approvedWhen,
+  codeReviewProgress,
+} from "../System/Build/ReviewAndApprove";
+
 import {
   ClockIcon,
   Cog6ToothIcon,
@@ -44,6 +56,15 @@ import {
   referenceDocuments,
   systems,
 } from "../../data/mockData";
+
+const Sources = lazy(() => import("../System/Data/Sources"));
+const FieldMapping = lazy(() => import("../System/Data/FieldMapping"));
+const DataFlow = lazy(() => import("../System/Data/DataFlow"));
+const ERDiagram = lazy(() => import("../System/Data/ERDiagram"));
+const Architecture = lazy(() => import("../System/Design/Architecture"));
+const PrototypeAndVersions = lazy(
+  () => import("../System/Design/PrototypeAndVersions"),
+);
 
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
 const ICON = { strokeWidth: 1.75 };
@@ -85,6 +106,14 @@ export default function SystemLayout() {
   const requirements = useRequirementState(systemId);
   const flowApproved = flowProgress.use(systemId).approved;
   const model = modelProgress.use(systemId);
+  const design = designProgress.use(systemId);
+  const prototype = prototypeProgress.use(systemId);
+  const plan = planProgress.use(systemId);
+  const coding = codingRunProgress.use(systemId);
+  const codeReview = codeReviewProgress.use(systemId);
+  const sandbox = sandboxRunProgress.use(systemId);
+  const sampleData = sampleDataProgress.use(systemId);
+
   const {
     finished: finishedViews,
     visited: visitedViews,
@@ -157,8 +186,16 @@ export default function SystemLayout() {
   useEffect(() => {
     if (!drawerOpen) return;
     const onKey = (e) => e.key === "Escape" && closeNav();
+    // The drawer only exists below a desktop. Widening the window while it is
+    // open has to close it, or the page stays locked with no drawer in sight.
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onWide = (e) => e.matches && closeNav();
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    wide.addEventListener("change", onWide);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      wide.removeEventListener("change", onWide);
+    };
   }, [drawerOpen, closeNav]);
 
   useEffect(() => {
@@ -213,6 +250,22 @@ export default function SystemLayout() {
     context: contextPercent,
     requirements: requirements.percent,
     data: dataStagePercent(systemId),
+    design:
+      design.approved && prototype.approved
+        ? 100
+        : design.approved
+          ? 50
+          : 0,
+    plan: planStagePercent(systemId),
+    build: sampleData.done
+      ? 100
+      : sandbox.done
+        ? 75
+        : codeReview.approved
+          ? 50
+          : coding.done
+            ? 25
+            : 0,
   };
   const modulePercent = moduleProgressById[module?.id] ?? 0;
 
@@ -260,8 +313,8 @@ export default function SystemLayout() {
   const moduleIndex = module
     ? countedLifecycleModules.findIndex((item) => item.id === module.id)
     : countedLifecycleModules.findIndex(
-        (item) => item.id === system.currentModule,
-      );
+      (item) => item.id === system.currentModule,
+    );
 
   const systemTabs = [
     {
@@ -278,36 +331,35 @@ export default function SystemLayout() {
 
   const tabs = module
     ? module.views.map((view, index) => ({
-        id: view.id,
-        label: view.label,
-        done: isFinished(view.id) || (index < viewIndex && view.id !== viewId),
-        locked:
-          !devMode &&
-          index > viewIndex &&
-          !isFinished(view.id) &&
-          !isVisited(view.id) &&
-          !followsAFinishedStep(index),
-        onSelect: () =>
-          navigate(`/systems/${system.id}/${module.id}/${view.id}`),
-      }))
+      id: view.id,
+      label: view.label,
+      done: isFinished(view.id) || (index < viewIndex && view.id !== viewId),
+      locked:
+        !devMode &&
+        index > viewIndex &&
+        !isFinished(view.id) &&
+        !isVisited(view.id) &&
+        !followsAFinishedStep(index),
+      onSelect: () =>
+        navigate(`/systems/${system.id}/${module.id}/${view.id}`),
+    }))
     : systemTabs;
 
   const activeTab = module ? viewId : moduleId ? "settings" : "overview";
 
   const stage = module
     ? {
-        index: moduleIndex + 1,
-        total: countedLifecycleModules.length,
-        name: module.label,
-        description: module.description,
-      }
+      index: moduleIndex + 1,
+      total: countedLifecycleModules.length,
+      name: module.label,
+      description: module.description,
+    }
     : null;
 
   const currentModule = countedLifecycleModules[moduleIndex] ?? firstOpenModule;
 
-  const statusLabel = `${currentModule.label} · ${
-    moduleIndex < 0 ? "in use" : `${modulePercent}%`
-  }`;
+  const statusLabel = `${currentModule.label} · ${moduleIndex < 0 ? "in use" : `${modulePercent}%`
+    }`;
 
   const openRepositorySection = () => {
     navigate(`/systems/${system.id}/settings`);
@@ -359,11 +411,25 @@ export default function SystemLayout() {
       package: ContextPackage,
     },
     requirements: { review: RequirementReview },
+    design: {
+      architecture: Architecture,
+      prototype: PrototypeAndVersions,
+    },
     data: {
       sources: Sources,
       mapping: FieldMapping,
       flow: DataFlow,
       model: ERDiagram,
+    },
+    plan: {
+      plan: BuildPlan,
+      tests: TestScenarios
+    },
+    build: {
+      coding: Coding,
+      review: ReviewAndApprove,
+      sandbox: BuildSandbox,
+      "test-data": SampleDataGenerator,
     },
   };
 
@@ -373,8 +439,8 @@ export default function SystemLayout() {
 
   const panelDecision = panel?.decisionId
     ? (currentDecisions(requirements.questions).find(
-        (decision) => decision.id === panel.decisionId,
-      ) ?? null)
+      (decision) => decision.id === panel.decisionId,
+    ) ?? null)
     : null;
 
   const body =
@@ -420,7 +486,7 @@ export default function SystemLayout() {
                 : [...current.protection, itemId],
             }))
           }
-      
+
           onApprove={() => {
             if (viewId === "mapping") {
               finishView("mapping");
@@ -445,10 +511,12 @@ export default function SystemLayout() {
             setToast({
               tone: "success",
               title: "Data Model approved!",
-              text: "Phase 3 is signed off. Design & Architecture unlocked.",
+              text: "Phase 3 is signed off. Building the architecture now.",
             });
             setTimeout(() => setToast(null), 6000);
-            navigate(`/systems/${system.id}`);
+            navigate(`/systems/${system.id}/design/architecture`, {
+              state: { startArchitecture: true },
+            });
           }}
           onContinueToModel={() => {
             finishView("flow");
@@ -458,11 +526,150 @@ export default function SystemLayout() {
           }}
           onContinueToDesign={() => {
             finishView("model");
-            navigate(`/systems/${system.id}`);
+            navigate(`/systems/${system.id}/design/architecture`, {
+              state: { startArchitecture: true },
+            });
           }}
         />
       ) : null
-    ) : module ? (
+    ) : module?.id === "design" ? (
+      moduleViews.design[viewId] ? (
+        <ModuleView
+          view={moduleViews.design[viewId]}
+          system={system}
+          approved={viewId === "architecture" ? design.approved : prototype.approved}
+          onRequestChanges={() => setPanel({ kind: "chat" })}
+          onApprove={() => {
+            if (viewId === "architecture") {
+              designProgress.write(system.id, { approved: true });
+              finishView("architecture");
+              navigate(`/systems/${system.id}/design/prototype`);
+              return;
+            }
+
+            prototypeProgress.write(system.id, { approved: true });
+            finishView("prototype");
+            setToast({
+              tone: "success",
+              title: "Prototype approved!",
+              text: "Design is signed off. Creating the build plan now.",
+            });
+            setTimeout(() => setToast(null), 6000);
+            navigate(`/systems/${system.id}/plan/plan`, {
+              state: { startPlan: true },
+            });
+          }}
+          onContinue={() => {
+            finishView("architecture");
+            navigate(`/systems/${system.id}/design/prototype`);
+          }}
+          onContinueToPlan={() =>
+            navigate(`/systems/${system.id}/plan/plan`)
+          }
+        />
+      ) : null
+    ) : module?.id === "plan" ? (
+      moduleViews.plan[viewId] ? (
+        <ModuleView
+          view={moduleViews.plan[viewId]}
+          system={system}
+          approved={
+            plan.approved
+              ? { by: "Priya Sharma", version: 1, at: plan.approvedAt }
+              : false
+          }
+          onRequestChanges={() => setPanel({ kind: "chat" })}
+          onApprove={() => {
+            planProgress.write(system.id, (state) => ({
+              ...state,
+              created: true,
+              testsCreated: true,
+              approved: true,
+              approvedAt: Date.now(),
+            }));
+            finishView("plan");
+            finishView("tests");
+            setToast({
+              tone: "success",
+              title: "Build plan approved!",
+              text: "Running every test case before you review the scenarios.",
+            });
+            setTimeout(() => setToast(null), 6000);
+            navigate(`/systems/${system.id}/plan/tests`, {
+              state: { startCases: true },
+            });
+          }}
+          onReopen={() => {
+            planProgress.write(system.id, (state) => ({
+              ...state,
+              approved: false,
+              approvedAt: null,
+            }));
+            setToast({
+              tone: "warning",
+              title: "Plan reopened",
+              text: "The tasks and scenarios are open for changes again.",
+            });
+            setTimeout(() => setToast(null), 6000);
+          }}
+          onStartBuild={() =>
+            navigate(`/systems/${system.id}/build/coding`, {
+              state: { startCoding: true },
+            })
+          }
+        />
+      ) : null
+    ) : module?.id === "build" ? (
+      moduleViews.build[viewId] ? (
+        <ModuleView
+          view={moduleViews.build[viewId]}
+          system={system}
+          approved={
+            codeReview.approved
+              ? {
+                  by: "Priya Sharma",
+                  version: "v1",
+                  when: approvedWhen(codeReview.approvedAt),
+                }
+              : false
+          }
+          onRequestChanges={() => setPanel({ kind: "chat" })}
+          onApprove={() => {
+            codeReviewProgress.write(system.id, (current) => ({
+              ...current,
+              approved: true,
+              approvedAt: Date.now(),
+            }));
+            finishView("review");
+            setToast({
+              tone: "success",
+              title: "Code changes approved!",
+              text: "Next, create the test sandbox and seed the sample data.",
+            });
+            setTimeout(() => setToast(null), 6000);
+          }}
+          onContinue={() => {
+            /* Every Build screen hands off to the next one — review to sandbox,
+               sandbox to the sample data generator — and the last one hands off
+               to the first screen of the module after Build. */
+            const next =
+              module.views[module.views.findIndex((view) => view.id === viewId) + 1];
+
+            if (next) navigate(`/systems/${system.id}/build/${next.id}`);
+            else navigate(`/systems/${system.id}/test/running`);
+          }}
+          onReCode={() =>
+            codingRunProgress.write(system.id, {
+              step: 0,
+              done: false,
+              stopped: false,
+              startedAt: Date.now(),
+              finishedAt: null,
+            })
+          }
+        />
+      ) : null
+    ) : module?.id === "context" ? (
       <ContextView
         view={moduleViews.context[viewId] ?? ClarificationQuestions}
         system={system}
@@ -493,6 +700,8 @@ export default function SystemLayout() {
           );
         }}
       />
+    ) : module ? (
+      <StagePlaceholder module={module} viewId={viewId} />
     ) : onSettings ? (
       <SystemSettings system={system} />
     ) : (
@@ -511,18 +720,16 @@ export default function SystemLayout() {
       <div
         aria-hidden="true"
         onClick={closeNav}
-        className={`fixed inset-0 z-40 bg-[rgb(16_24_40/0.44)] transition-opacity duration-200 lg:hidden ${
-          drawerOpen ? "opacity-100" : "pointer-events-none opacity-0"
-        }`}
+        className={`fixed inset-0 z-40 bg-[rgb(16_24_40/0.44)] transition-opacity duration-200 lg:hidden ${drawerOpen ? "opacity-100" : "pointer-events-none opacity-0"
+          }`}
       />
 
       <div className="flex">
         <aside
           id="app-system-sidebar"
           aria-label="System"
-          className={`fixed top-14 bottom-0 left-0 z-50 shrink-0 overflow-y-auto overflow-x-hidden border-r border-line bg-sidebar pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${
-            collapsed ? "w-14" : "w-[264px] max-w-[85vw] lg:max-w-none"
-          } ${drawerOpen ? "translate-x-0" : "-translate-x-full"}`}
+          className={`fixed top-14 bottom-0 left-0 z-50 shrink-0 overflow-y-auto overflow-x-hidden border-r border-line bg-sidebar pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${collapsed ? "w-14" : "w-[264px] max-w-[85vw] lg:max-w-none"
+            } ${drawerOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
           {drawerOpen && (
             <div className="mb-1 flex items-center justify-between px-2 lg:hidden">
@@ -654,6 +861,40 @@ function ContextView({ view: View, system, onContinue, ...rest }) {
   return <View system={system} onContinue={onContinue} {...rest} />;
 }
 
+/** The stages past Plan have no screens yet, so they say so rather than
+    borrowing another stage's view. */
+function StagePlaceholder({ module, viewId }) {
+  const view = module.views.find((entry) => entry.id === viewId);
+
+  return (
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <article className="card px-5 py-6 sm:px-6">
+        <p className="eyebrow">
+          Stage {countedLifecycleModules.findIndex((item) => item.id === module.id) + 1}{" "}
+          of {countedLifecycleModules.length} · {module.label}
+        </p>
+        <h2 className="mt-2 text-[20px] leading-7 font-semibold tracking-[-0.02em] text-ink">
+          {view?.label ?? module.label}
+        </h2>
+        <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+          This stage opens once {module.gate ?? "the stage before it"} is
+          approved. Nothing to review here yet.
+        </p>
+      </article>
+    </div>
+  );
+}
+
 function ModuleView({ view: View, ...rest }) {
-  return <View {...rest} />;
+  return (
+    <Suspense
+      fallback={
+        <div className="grid min-h-[40dvh] place-items-center">
+          <Spinner />
+        </div>
+      }
+    >
+      <View {...rest} />
+    </Suspense>
+  );
 }

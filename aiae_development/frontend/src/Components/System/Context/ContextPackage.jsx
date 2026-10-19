@@ -368,7 +368,7 @@ function Section({ index, section, approved }) {
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex items-start gap-3">
-          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-xs bg-ai-50 text-[12px] leading-none font-semibold text-ai-700 tabular-nums">
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-xs bg-blue-50 text-[12px] leading-none font-semibold text-blue-700 tabular-nums">
             {String(index + 1).padStart(2, "0")}
           </span>
           <div className="min-w-0">
@@ -572,7 +572,7 @@ function LeadFlow({ section }) {
                 />
               )}
 
-              <span className="relative z-10 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ai-500 text-[13px] leading-none font-semibold text-white tabular-nums">
+              <span className="relative z-10 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-[13px] leading-none font-semibold text-on-solid tabular-nums">
                 {index + 1}
               </span>
 
@@ -581,7 +581,7 @@ function LeadFlow({ section }) {
                   {item}
                 </p>
                 <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px] leading-5 text-ink-3">
-                  <span className="rounded-xs bg-ai-50 px-1.5 py-0.5 text-[11px] leading-4 font-semibold tracking-[0.04em] text-ai-700 uppercase">
+                  <span className="rounded-xs bg-blue-50 px-1.5 py-0.5 text-[11px] leading-4 font-semibold tracking-[0.04em] text-blue-700 uppercase">
                     Rule
                   </span>
                   {section.rule}

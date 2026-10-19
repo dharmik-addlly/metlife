@@ -1,10 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
   DocumentTextIcon,
   MagnifyingGlassIcon,
   Squares2X2Icon,
+  XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
   requirements,
@@ -17,14 +25,20 @@ const ICON = { strokeWidth: 1.75 };
 
 const hit = (text, q) => text.toLowerCase().includes(q);
 
-export default function GlobalSearch() {
-  const [open, setOpen] = useState(false);
+
+export default function GlobalSearch({
+  autoFocus = false,
+  fullWidth = false,
+  onDismiss,
+}) {
+  const [open, setOpen] = useState(autoFocus);
   const [query, setQuery] = useState("");
   const [anchor, setAnchor] = useState(null);
-  const close = () => {
+  const close = useCallback(() => {
     setOpen(false);
     setAnchor(null);
-  };
+    onDismiss?.();
+  }, [onDismiss]);
 
   const rootRef = useRef(null);
   const inputRef = useRef(null);
@@ -42,6 +56,10 @@ export default function GlobalSearch() {
       }),
     };
   }, [q]);
+
+  useEffect(() => {
+    if (autoFocus) inputRef.current?.focus();
+  }, [autoFocus]);
 
   const empty =
     !q || (results.systems.length === 0 && results.requirements.length === 0);
@@ -86,6 +104,8 @@ export default function GlobalSearch() {
         return;
       }
 
+      if (!rootRef.current?.getClientRects().length) return;
+
       const typing = ["INPUT", "TEXTAREA"].includes(
         document.activeElement?.tagName,
       );
@@ -100,19 +120,20 @@ export default function GlobalSearch() {
 
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, close]);
 
   // Clicking away closes it.
   useEffect(() => {
     if (!open) return undefined;
 
     const onPointerDown = (e) => {
+      if (e.target.closest?.("[data-search-toggle]")) return;
       if (!rootRef.current?.contains(e.target)) close();
     };
 
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open]);
+  }, [open, close]);
 
   const systemName = (id) =>
     systems.find((s) => s.id === id)?.name ?? "Unassigned system";
@@ -221,8 +242,11 @@ export default function GlobalSearch() {
 
   return (
     <>
-      <div ref={rootRef} className="relative w-full max-w-[420px]">
-        <div className="chrome-field gap-2 py-0 pr-2 pl-3">
+      <div
+        ref={rootRef}
+        className={`relative w-full ${fullWidth ? "" : "max-w-[420px]"}`}
+      >
+        <div className="chrome-field w-full gap-2 py-0 pr-2 pl-3">
           <MagnifyingGlassIcon
             className="h-4 w-4 shrink-0 text-chrome-text-2"
             aria-hidden="true"
@@ -248,7 +272,7 @@ export default function GlobalSearch() {
                 ? `Search ${workspace.regionName} · ${workspace.workspaceName}`
                 : "Search systems, documents, requirements"
             }
-            className="min-w-0 flex-1 bg-transparent text-sm text-chrome-text outline-none placeholder:text-chrome-text-2"
+            className="min-w-0 flex-1 bg-transparent text-sm text-chrome-text outline-none placeholder:text-chrome-text-2 max-lg:text-base"
           />
 
           {open ? (
@@ -259,9 +283,15 @@ export default function GlobalSearch() {
                 inputRef.current?.blur();
               }}
               aria-label="Close search"
-              className="kbd h-5 shrink-0 cursor-pointer border-chrome-line bg-chrome-fill px-1.5 leading-5 text-chrome-text-2 transition-colors duration-150 hover:bg-chrome-fill-hover hover:text-chrome-text"
+              className="kbd h-5 shrink-0 cursor-pointer border-chrome-line bg-chrome-fill px-1.5 leading-5 text-chrome-text-2 transition-colors duration-150 hover:bg-chrome-fill-hover hover:text-chrome-text max-lg:-mr-1 max-lg:grid max-lg:h-9 max-lg:w-9 max-lg:place-items-center max-lg:border-0 max-lg:bg-transparent max-lg:px-0 max-lg:shadow-none"
             >
-              Esc
+
+              <span className="max-lg:hidden">Esc</span>
+              <XMarkIcon
+                className="h-5 w-5 lg:hidden"
+                aria-hidden="true"
+                {...ICON}
+              />
             </button>
           ) : (
             <kbd className="kbd hidden h-5 shrink-0 border-chrome-line bg-chrome-fill px-1.5 leading-5 text-chrome-text-2 2xl:inline-flex">

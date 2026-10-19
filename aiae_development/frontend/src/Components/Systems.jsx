@@ -555,7 +555,7 @@ export default function Systems() {
             <span className="tag gap-1.5 bg-surface">
               <span
                 aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-[#EB6834]"
+                className="h-1.5 w-1.5 rounded-full bg-primary"
               />
               <span className="font-bold text-ink">{workspace.regionCode}</span>
               <span className="font-medium text-ink-3">
