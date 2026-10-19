@@ -33,6 +33,8 @@ export default function Dialog({
   footer,
   /** A dialog holding something wide, such as a diagram. */
   wide = false,
+  /** Let the dialog be as tall as its content instead of filling the window. */
+  fit = false,
   children,
 }) {
   const panelRef = useRef(null);
@@ -65,7 +67,9 @@ export default function Dialog({
         aria-label={title}
         className={`relative flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-xl ${
           wide
-            ? "h-[min(90dvh,880px)] max-w-[1240px]"
+            ? fit
+              ? "h-auto max-h-[90dvh] max-w-[1240px]"
+              : "h-[min(90dvh,880px)] max-w-[1240px]"
             : "max-h-[min(86dvh,720px)] max-w-[520px]"
         }`}
       >

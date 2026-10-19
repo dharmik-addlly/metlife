@@ -79,6 +79,13 @@
   --ai-600: #6e56cf;
   --ai-700: #5b3fc4;
 
+  /* Diff rows under the pointer. A shade stronger than the row's own tint, so
+     the line the reader is on is clear without the highlight becoming the
+     thing they read. */
+  --diff-hover-plain: #edf1f7;
+  --diff-hover-added: #d3eddd;
+  --diff-hover-removed: #fbd8d5;
+
   /* Roles */
   --text: var(--n-900);
   --text-2: var(--n-600);
@@ -209,6 +216,10 @@
   --ai-500: #9b87f5;
   --ai-600: #b3a3f8;
   --ai-700: #cfc4fb;
+
+  --diff-hover-plain: #1b2a40;
+  --diff-hover-added: #16432a;
+  --diff-hover-removed: #4a1d1b;
 
   /* Roles flip. The primary fill stays a true azure so white text keeps 4.5:1;
      the same hue as text or an icon switches to the bright step. */
@@ -370,6 +381,9 @@
   --color-ai-500: var(--ai-500);
   --color-ai-600: var(--ai-600);
   --color-ai-700: var(--ai-700);
+  --color-diff-hover-plain: var(--diff-hover-plain);
+  --color-diff-hover-added: var(--diff-hover-added);
+  --color-diff-hover-removed: var(--diff-hover-removed);
 
   /* Radius — one family. Cards 10, controls 6, tags 5. */
   --radius-xs: 3px;

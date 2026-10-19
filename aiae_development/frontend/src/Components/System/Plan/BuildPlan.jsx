@@ -1,0 +1,768 @@
+/* eslint-disable react-refresh/only-export-components --
+   The plan stage keeps its store, its run and both of its views in one place,
+   so this file also exports the progress the lifecycle rail reads. */
+import { useCallback, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import {
+  ArrowRightIcon,
+  BeakerIcon,
+  ChatBubbleLeftRightIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ClockIcon,
+  ListBulletIcon,
+  LockOpenIcon,
+  ShieldCheckIcon,
+  UserIcon,
+} from "@heroicons/react/24/outline";
+import Dialog from "../../../util/Dialog";
+import Loader from "../../../util/Loader";
+import { createSessionStore } from "../../../util/sessionStore";
+import {
+  buildPlan,
+  requirements,
+  testScenarios,
+} from "../../../data/mockData";
+
+const ICON = { strokeWidth: 1.75 };
+
+/**
+ * The Plan stage's sign-off.
+ *
+ * The build plan and the test scenarios are produced together and reviewed
+ * together, so one approval covers both. It lives outside the views so moving
+ * between the two tabs, or leaving the system and coming back, does not lose the
+ * sign-off. Nothing is written to storage.
+ */
+export const planProgress = createSessionStore(() => ({
+  created: false,
+  testsCreated: false,
+  planStep: 0,
+  testsStep: 0,
+  caseStep: 0,
+  casesRun: false,
+  approved: false,
+  approvedAt: null,
+}));
+
+/** How much of the Plan stage is done, as a share of the whole stage. */
+export const planStagePercent = (systemId) => {
+  const state = planProgress.read(systemId);
+  if (state.approved) return 100;
+
+  return state.created && state.testsCreated ? 50 : 0;
+};
+
+/**
+ * The runs that produce and then check the plan.
+ *
+ * Both are kept in the session store rather than in module state, so a tab that
+ * remounts, a StrictMode double-effect or a second tab all read the same run
+ * instead of starting another one. Nothing is written to storage.
+ */
+const TICK = 620;
+const CASE_TICK = 780;
+
+const PLAN_STEPS = buildPlan.agents.map((agent) => agent.steps.length);
+
+const caseSteps = requirements.map((requirement) => {
+  const scenarios = testScenarios.scenarios.filter(
+    (scenario) => scenario.req === requirement.code,
+  );
+
+  return `Running ${requirement.code} · ${scenarios.length} scenarios · ${
+    scenarios.length * 4
+  } cases`;
+});
+
+const planDone = (state) =>
+  state.planStep >= PLAN_STEPS[0] && state.testsStep >= PLAN_STEPS[1];
+
+const casesDone = (state) => state.caseStep >= caseSteps.length;
+
+/** The run that writes the build plan and the test scenarios, in parallel. */
+export function usePlanRun(systemId) {
+  const location = useLocation();
+  const state = planProgress.use(systemId);
+  const asked = location.state?.startPlan === true && !state.created;
+
+  useEffect(() => {
+    if (!asked) return undefined;
+
+    const timer = setInterval(() => {
+      let done = false;
+
+      planProgress.write(systemId, (current) => {
+        const next = {
+          ...current,
+          planStep: Math.min(current.planStep + 1, PLAN_STEPS[0]),
+          testsStep: Math.min(current.testsStep + 1, PLAN_STEPS[1]),
+        };
+
+        done = planDone(next);
+        return done ? { ...next, created: true, testsCreated: true } : next;
+      });
+
+      if (done) clearInterval(timer);
+    }, TICK);
+
+    return () => clearInterval(timer);
+  }, [asked, systemId]);
+
+  const stop = useCallback(() => {
+    planProgress.write(systemId, (current) => ({
+      ...current,
+      planStep: PLAN_STEPS[0],
+      testsStep: PLAN_STEPS[1],
+      created: true,
+      testsCreated: true,
+    }));
+  }, [systemId]);
+
+  return {
+    running: asked,
+    steps: { plan: state.planStep, tests: state.testsStep },
+    stop,
+  };
+}
+
+/**
+ * The run that happens once the plan is signed off: every scenario is walked
+ * through with its four cases, requirement by requirement. Approving the plan
+ * lands here rather than jumping ahead to Build.
+ */
+export function useCaseRun(systemId) {
+  const location = useLocation();
+  const state = planProgress.use(systemId);
+  const asked =
+    location.state?.startCases === true && !casesDone(state);
+
+  useEffect(() => {
+    if (!asked) return undefined;
+
+    const timer = setInterval(() => {
+      let done = false;
+
+      planProgress.write(systemId, (current) => {
+        const next = {
+          ...current,
+          caseStep: Math.min(current.caseStep + 1, caseSteps.length),
+        };
+
+        done = casesDone(next);
+        return done ? { ...next, casesRun: true } : next;
+      });
+
+      if (done) clearInterval(timer);
+    }, CASE_TICK);
+
+    return () => clearInterval(timer);
+  }, [asked, systemId]);
+
+  const stop = useCallback(() => {
+    planProgress.write(systemId, (current) => ({
+      ...current,
+      caseStep: caseSteps.length,
+      casesRun: true,
+    }));
+  }, [systemId]);
+
+  return { running: asked, step: state.caseStep, stop };
+}
+
+/** Every case being run against the approved plan, one requirement at a time. */
+export function CaseRun({ step, onStop }) {
+  return (
+    <div className="mx-auto max-w-[720px] px-4 py-6">
+      <Loader
+        title="Running all test cases"
+        subtitle={`Every scenario is walked through with its positive, negative, boundary and edge cases — ${testScenarios.scenarios.length} scenarios · ${
+          testScenarios.scenarios.length * 4
+        } cases in total.`}
+        lines={caseSteps.map((label) => ({ label }))}
+        current={step}
+        onStop={onStop}
+        agent={{
+          title: "Test run agent",
+          icon: BeakerIcon,
+          desc: "Runs each scenario against the approved plan and records what every case expects",
+        }}
+      />
+    </div>
+  );
+}
+
+/** The two agents that build the plan, shown side by side while they work. */
+export function PlanRun({ steps, onStop }) {
+  return (
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      {buildPlan.agents.map((agent) => (
+        <Loader
+          key={agent.id}
+          title={agent.title}
+          subtitle={agent.desc}
+          lines={agent.steps.map((label) => ({ label }))}
+          current={steps[agent.id] ?? 0}
+          onStop={onStop}
+          agent={{
+            title: agent.job,
+            icon: agent.id === "tests" ? ShieldCheckIcon : ListBulletIcon,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** When the sign-off was recorded, in the market's own time. */
+export const approvedWhen = (at) =>
+  at
+    ? `${new Date(at).toLocaleString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Kolkata",
+      })} IST`
+    : "";
+
+/** The green strip that sits above both views once the stage is signed off. */
+export function PlanApprovedBanner({ approved, onStartBuild }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-card border border-success-200 bg-success-50 px-5 py-3.5">
+      <CheckCircleIcon
+        className="h-5 w-5 shrink-0 text-success-600"
+        aria-hidden="true"
+        {...ICON}
+      />
+
+      <div className="min-w-0 flex-[1_1_14rem]">
+        <p className="text-[14px] leading-6 font-semibold text-ink">
+          Plan approved
+        </p>
+        <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+          Approved by {approved.by} · Version {approved.version}.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={onStartBuild}
+        className="btn btn--primary btn--sm shrink-0"
+      >
+        Start build
+        <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+      </button>
+    </div>
+  );
+}
+
+/** The way out of the stage: one sign-off covers the plan and its scenarios. */
+export function PlanGateBar({
+  approved,
+  onApprove,
+  onRequestChanges,
+  onReopen,
+}) {
+  const [blockingOpen, setBlockingOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [recordOpen, setRecordOpen] = useState(false);
+
+  const readiness = [
+    { label: `Build plan created (${buildPlan.tasks.length} tasks)` },
+    { label: "Test scenarios created (18 scenarios · 72 cases)" },
+    { label: "Every requirement has tasks and scenarios (6 of 6)" },
+  ];
+
+  if (approved) {
+    return (
+      <>
+        <section className="border-t border-line bg-success-50 px-5 py-4 sm:px-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <CheckIcon
+              className="h-5 w-5 shrink-0 text-success-600"
+              aria-hidden="true"
+              {...ICON}
+            />
+
+            <div className="min-w-0 flex-[1_1_16rem]">
+              <p className="text-[14px] leading-6 font-semibold text-ink">
+                Approved
+                <span className="font-normal text-ink-2">
+                  {" "}
+                  · Version {approved.version}
+                </span>
+              </p>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+                By {approved.by} (you) · Design Reviewer
+                {approved.at ? ` · ${approvedWhen(approved.at)}` : ""}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setRecordOpen(true)}
+                className="btn btn--secondary btn--sm"
+              >
+                <ClockIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
+                View approval record
+              </button>
+              <button
+                type="button"
+                onClick={onReopen}
+                className="btn btn--ghost btn--sm"
+              >
+                <LockOpenIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
+                Reopen for changes
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {recordOpen && (
+          <Dialog
+            title="Build plan and Test scenarios · approval record"
+            description="Every decision on this approval, newest first."
+            onClose={() => setRecordOpen(false)}
+            footer={
+              <button
+                type="button"
+                onClick={() => setRecordOpen(false)}
+                className="btn btn--secondary"
+              >
+                Close
+              </button>
+            }
+          >
+            <ol className="m-0 flex list-none flex-col p-0" aria-label="Approval history">
+              {[
+                {
+                  status: "done",
+                  label: "Approved",
+                  detail: `${approved.by} (you) \u00b7 Design Reviewer \u00b7 Version ${approved.version}`,
+                  time: approvedWhen(approved.at) || "Just now",
+                },
+                {
+                  status: "current",
+                  label: "Build plan and Test scenarios created",
+                  detail: "AIAE \u00b7 14 tasks \u00b7 18 scenarios \u00b7 72 cases",
+                  time: "",
+                },
+                {
+                  status: "waiting",
+                  label: "Unlocks Build",
+                  detail: "Coding starts against the approved tasks",
+                  time: "",
+                },
+              ].map((entry) => (
+                <li
+                  key={entry.label}
+                  className={`grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-3 ${
+                    entry.status === "waiting" ? "" : "pb-4"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`grid h-6 w-6 place-items-center rounded-full ${
+                      entry.status === "done"
+                        ? "bg-success-50 text-success-700"
+                        : entry.status === "current"
+                          ? "bg-blue-50 text-blue-700 shadow-[inset_0_0_0_1.5px_var(--blue-600)]"
+                          : "bg-surface shadow-[inset_0_0_0_1px_var(--border-strong)]"
+                    }`}
+                  >
+                    {entry.status === "done" ? (
+                      <CheckIcon
+                        className="h-3.5 w-3.5"
+                        strokeWidth={2.2}
+                        aria-hidden="true"
+                        {...ICON}
+                      />
+                    ) : entry.status === "current" ? (
+                      <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+                    ) : null}
+                  </span>
+
+                  <span className="flex min-w-0 flex-col gap-0.5 pt-0.5">
+                    {entry.status === "done" ? (
+                      <span className="tag w-fit" data-tone="success">
+                        <CheckIcon
+                          className="h-3 w-3"
+                          aria-hidden="true"
+                          {...ICON}
+                        />
+                        {entry.label}
+                      </span>
+                    ) : (
+                      <span
+                        className={`text-[14px] leading-5 font-medium ${
+                          entry.status === "waiting" ? "text-ink-2" : "text-ink"
+                        }`}
+                      >
+                        {entry.label}
+                      </span>
+                    )}
+                    <span className="text-[13px] leading-5 text-ink-2">
+                      {entry.detail}
+                    </span>
+                  </span>
+
+                  <span className="pt-1 text-[12px] leading-4 whitespace-nowrap text-ink-2 tabular-nums">
+                    {entry.time}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </Dialog>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <section className="border-t border-line">
+        <div className="flex flex-col gap-3 px-5 py-4 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <span
+              aria-hidden="true"
+              className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-success-200 text-[12px] leading-none font-semibold text-success-700 tabular-nums"
+            >
+              {readiness.length}/{readiness.length}
+            </span>
+
+            <div className="min-w-0">
+              <p className="text-[14px] leading-6 font-semibold text-ink">
+                All {readiness.length} checks passed
+              </p>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+                You&apos;re approving as Design Reviewer
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setBlockingOpen(true)}
+                className="link mt-1 inline-flex items-center gap-1 text-[13px] leading-5 font-medium"
+              >
+                What&apos;s blocking?
+                <ChevronDownIcon
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-col gap-2 sm:flex-row lg:items-center">
+            <button
+              type="button"
+              onClick={onRequestChanges}
+              className="btn btn--secondary"
+            >
+              <ChatBubbleLeftRightIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Request changes
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              className="btn btn--approve"
+            >
+              <CheckIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Approve Build plan and Test scenarios
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {blockingOpen && (
+        <Dialog
+          title="What’s blocking approval"
+          description="All three of these need to be finished before the plan can be approved."
+          onClose={() => setBlockingOpen(false)}
+          footer={
+            <button
+              type="button"
+              onClick={() => setBlockingOpen(false)}
+              className="btn btn--primary"
+            >
+              Close
+            </button>
+          }
+        >
+          <ul className="flex list-none flex-col gap-2 p-0">
+            {readiness.map((entry) => (
+              <li
+                key={entry.label}
+                className="flex items-start gap-2.5 rounded-ctl border border-line bg-n-25 px-3.5 py-3"
+              >
+                <CheckIcon
+                  className="mt-0.5 h-4 w-4 shrink-0 text-success-600"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+                <span className="text-[14px] leading-6 text-ink">
+                  {entry.label}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Dialog>
+      )}
+
+      {confirmOpen && (
+        <Dialog
+          title="Approve the build plan?"
+          description={`Check the ${buildPlan.tasks.length} tasks and the scenarios behind them. After you approve, any change needs a new approval.`}
+          onClose={() => setConfirmOpen(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(false)}
+                className="btn btn--ghost"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onApprove();
+                  setConfirmOpen(false);
+                }}
+                className="btn btn--primary"
+              >
+                <CheckIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+                Approve
+              </button>
+            </>
+          }
+        >
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {buildPlan.whatToCheck.map((line) => (
+              <li
+                key={line}
+                className="flex items-start gap-2 text-[13px] leading-5 text-ink-2"
+              >
+                <CheckIcon
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-600"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/** One task: what it is for, how it is done, and what it has to satisfy. */
+function TaskCard({ task }) {
+  const phase = buildPlan.phases.find((entry) => entry.n === task.phase);
+
+  return (
+    <article className="card card--flush flex min-w-0 flex-1 flex-col gap-3 px-4 py-4">
+      <header className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
+        <code className="rounded-xs border border-line bg-n-50 px-2 py-0.5 text-[12px] leading-5 whitespace-nowrap text-ink-2">
+          {task.id}
+        </code>
+        <h3 className="text-[15px] leading-5 font-semibold text-ink">
+          {task.title}
+        </h3>
+      </header>
+
+      <dl className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
+        <div className="flex items-center gap-1">
+          <dt className="sr-only">Phase</dt>
+          <dd className="m-0">
+            Phase {task.phase} · {phase?.label}
+          </dd>
+        </div>
+        <div className="flex items-center gap-1">
+          <dt className="sr-only">Owner</dt>
+          <UserIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
+          <dd className="m-0">{task.owner}</dd>
+        </div>
+        <div className="flex items-center gap-1">
+          <dt className="sr-only">Estimate</dt>
+          <ClockIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
+          <dd className="m-0">{task.estimate}</dd>
+        </div>
+      </dl>
+
+      <div className="flex flex-col gap-1">
+        <h4 className="eyebrow">Description</h4>
+        <p className="text-[13px] leading-5 text-ink-2">{task.description}</p>
+      </div>
+
+      <div className="flex flex-col gap-1 rounded-ctl border border-line bg-n-25 px-3 py-2.5">
+        <h4 className="eyebrow">Details</h4>
+        <p className="text-[13px] leading-5 text-ink-2">{task.detail}</p>
+      </div>
+
+      <footer
+        className="mt-auto flex flex-wrap items-center gap-1 border-t border-line pt-3"
+        aria-label="Requirements this task delivers"
+      >
+        {task.reqs.map((code) => (
+          <span
+            key={code}
+            title={
+              requirements.find((requirement) => requirement.code === code)
+                ?.title
+            }
+            className="rounded-xs border border-ai-200 bg-ai-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-ai-700"
+          >
+            {code}
+          </span>
+        ))}
+        {task.scenarios.length > 0 && (
+          <span className="ml-auto text-[11px] text-ink-3">
+            {task.scenarios.length}{" "}
+            {task.scenarios.length === 1 ? "scenario" : "scenarios"}
+          </span>
+        )}
+      </footer>
+    </article>
+  );
+}
+
+export default function BuildPlan({
+  system,
+  approved,
+  onRequestChanges,
+  onApprove,
+  onReopen,
+  onStartBuild,
+}) {
+  const { running, steps, stop } = usePlanRun(system.id);
+
+  if (running) return <PlanRun steps={steps} onStop={stop} />;
+
+  return (
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      {approved && (
+        <PlanApprovedBanner approved={approved} onStartBuild={onStartBuild} />
+      )}
+
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <h2 className="flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              Build plan
+              <span className="tag" data-tone="ai">
+                AI Draft
+              </span>
+            </h2>
+            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+              Tasks to deliver the approved requirements. Every task names the
+              requirements it answers and the scenarios that check it.
+            </p>
+          </div>
+
+          <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { label: "Tasks", value: buildPlan.tasks.length },
+              { label: "Requirements", value: requirements.length },
+              { label: "Phases", value: buildPlan.phases.length },
+              { label: "Estimate", value: `${buildPlan.estimateDays} days` },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:min-w-[86px] sm:px-3"
+              >
+                <dt className="eyebrow max-sm:tracking-[0.02em]">{stat.label}</dt>
+                <dd className="mt-1 text-[15px] leading-5 font-semibold text-ink tabular-nums">
+                  {stat.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </header>
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-6">
+          <span className="eyebrow">Built from</span>
+          {buildPlan.inputs.map((input) => (
+            <span
+              key={input.id}
+              className="rounded-full border border-line bg-n-50 px-2.5 py-0.5 text-[12px] text-ink-2"
+            >
+              {input.label}
+              <span className="text-ink-3"> · {input.detail}</span>
+            </span>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3 sm:px-6">
+          <h3 className="flex items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
+            Build tasks
+            <span className="rounded-full bg-n-100 px-2 py-0.5 text-[12px] font-semibold text-ink-2 tabular-nums">
+              {buildPlan.tasks.length}
+            </span>
+          </h3>
+          <p className="text-[13px] leading-5 text-ink-3">
+            Work is grouped into {buildPlan.phases.length} phases and ordered by
+            the lead flow.
+          </p>
+        </div>
+
+        <ol className="m-0 grid list-none gap-3 px-5 py-5 sm:px-6 lg:grid-cols-2">
+          {buildPlan.tasks.map((task) => (
+            <li key={task.id} className="flex">
+              <TaskCard task={task} />
+            </li>
+          ))}
+        </ol>
+
+        <section className="border-t border-line px-5 py-4 sm:px-6">
+          <h3 className="flex items-center gap-1.5 text-[14px] leading-5 font-semibold text-ink">
+            <ShieldCheckIcon
+              className="h-4 w-4 text-ink-2"
+              aria-hidden="true"
+              {...ICON}
+            />
+            What to check
+          </h3>
+
+          <ul className="m-0 mt-3 grid list-none gap-2 p-0 md:grid-cols-2">
+            {buildPlan.whatToCheck.map((line) => (
+              <li
+                key={line}
+                className="flex items-start gap-2 text-[13px] leading-5 text-ink-2"
+              >
+                <CheckIcon
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-600"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <PlanGateBar
+          approved={approved}
+          onApprove={onApprove}
+          onRequestChanges={onRequestChanges}
+          onReopen={onReopen}
+        />
+      </article>
+    </div>
+  );
+}

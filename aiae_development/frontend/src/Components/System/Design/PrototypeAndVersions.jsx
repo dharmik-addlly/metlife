@@ -246,6 +246,7 @@ function ScreenCard({ screen, onRequestChange, onPreview }) {
 export default function PrototypeAndVersions({
   onRequestChanges,
   onApprove,
+  onContinueToPlan,
   approved = false,
 }) {
   const [filter, setFilter] = useState("all");
@@ -333,35 +334,53 @@ export default function PrototypeAndVersions({
 
         <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <p className="text-[13px] leading-5 font-semibold text-ink">
-              Review Prototype {prototypeScreens.version}
-            </p>
-            <p className="mt-0.5 max-w-[520px] text-[13px] leading-5 text-ink-3">
-              Preview the screens above. Request changes or approve the complete
-              prototype version.
-            </p>
+            {approved ? (
+              <>
+                <p className="text-[14px] leading-6 font-semibold text-ink">
+                  Design approved · Phase 4 complete
+                </p>
+                <p className="mt-0.5 max-w-[520px] text-[13px] leading-5 text-ink-3">
+                  Architecture and Prototype {prototypeScreens.version} are signed
+                  off. The Build plan and Test scenarios are being created.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-[13px] leading-5 font-semibold text-ink">
+                  Review Prototype {prototypeScreens.version}
+                </p>
+                <p className="mt-0.5 max-w-[520px] text-[13px] leading-5 text-ink-3">
+                  Preview the screens above. Request changes or approve the
+                  complete prototype version.
+                </p>
+              </>
+            )}
           </div>
 
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+          {approved ? (
             <button
               type="button"
-              onClick={onRequestChanges}
-              className="btn btn--secondary"
+              onClick={onContinueToPlan}
+              className="btn btn--primary shrink-0 max-sm:w-full"
             >
-              <ChatBubbleLeftRightIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-              Request changes
+              Continue to Build Plan
+              <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
             </button>
+          ) : (
+            <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={onRequestChanges}
+                className="btn btn--secondary"
+              >
+                <ChatBubbleLeftRightIcon
+                  className="h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+                Request changes
+              </button>
 
-            {approved ? (
-              <span className="tag" data-tone="success">
-                <CheckIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
-                Prototype {prototypeScreens.version} approved
-              </span>
-            ) : (
               <button
                 type="button"
                 onClick={onApprove}
@@ -371,8 +390,8 @@ export default function PrototypeAndVersions({
                 Approve Prototype {prototypeScreens.version}
                 <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </footer>
       </article>
     </div>

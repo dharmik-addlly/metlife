@@ -4282,3 +4282,839 @@ export const prototypeScreens = {
     },
   ],
 };
+
+/**
+ * What AIAE builds once Design is approved: the tasks that deliver the approved
+ * requirements, and the scenarios that prove each one of them.
+ *
+ * The two are produced together and reviewed together, so they sit in one place
+ * — every task carries the requirements it answers and the scenarios that cover
+ * it, which is what makes the pair reviewable side by side.
+ */
+export const buildPlan = {
+  version: 1,
+  estimateDays: 6,
+
+  /** What the plan was made from, so the reviewer can trace it back. */
+  inputs: [
+    { id: "requirements", label: "Requirements", detail: "Version 1 · 6 requirements" },
+    { id: "data", label: "Data design", detail: "Field mapping and database design" },
+    { id: "architecture", label: "Architecture", detail: "Version 1" },
+    { id: "prototype", label: "Prototype", detail: "Version V1 · 9 screens" },
+  ],
+
+  /** The two agents that run in parallel, and the steps each one works through. */
+  agents: [
+    {
+      id: "plan",
+      title: "Build plan agent",
+      job: "Build plan",
+      desc: "Creates tasks, dependencies, owners and estimates for each requirement",
+      steps: [
+        "Reading 6 approved requirements",
+        "Mapping REQ-02 consent to tasks",
+        "Ordering work by the lead flow",
+        "Estimating 14 tasks across 5 phases",
+        "Linking every task to its requirement",
+      ],
+    },
+    {
+      id: "tests",
+      title: "Test design agent",
+      job: "Test scenarios",
+      desc: "Creates scenarios for each requirement, with four case types per scenario",
+      steps: [
+        "Reading the approved prototype",
+        "Drafting contact-window scenario 22:00 IST",
+        "Adding do-not-contact cases",
+        "Linking scenarios to requirements",
+      ],
+    },
+  ],
+
+  /** The order the work happens in; the tasks sit inside these. */
+  phases: [
+    {
+      n: 1,
+      label: "Prepare sandbox",
+      days: 0.5,
+      owner: "AIAE",
+      summary: "Isolated environment, sample leads, safety rules",
+    },
+    {
+      n: 2,
+      label: "Build capture, consent and segments",
+      days: 1.5,
+      owner: "AIAE",
+      summary: "Lead capture, duplicate check, consent and do-not-contact",
+    },
+    {
+      n: 3,
+      label: "Build messages, language and handoff",
+      days: 2,
+      owner: "AIAE",
+      summary: "Contact window, follow-ups, language, sales handoff",
+    },
+    {
+      n: 4,
+      label: "Test in sandbox",
+      days: 1,
+      owner: "AIAE",
+      summary: "All scenarios on sample data, evidence report",
+    },
+    {
+      n: 5,
+      label: "Release to user testing",
+      days: 1,
+      owner: "People",
+      summary: "Test app for the user testers, sign-off",
+    },
+  ],
+
+  tasks: [
+    {
+      id: "T-01",
+      phase: 1,
+      title: "Create the isolated test sandbox",
+      owner: "AIAE",
+      estimate: "2 h",
+      reqs: ["REQ-02", "REQ-04"],
+      scenarios: [],
+      deps: [],
+      description: "Prepare a safe environment for building and testing.",
+      detail:
+        "Create a private environment and apply the approved controls before any build starts.",
+    },
+    {
+      id: "T-02",
+      phase: 1,
+      title: "Load sample Indian leads",
+      owner: "AIAE",
+      estimate: "1 h",
+      reqs: ["REQ-01"],
+      scenarios: ["SC-01"],
+      deps: ["T-01"],
+      description: "Add realistic sample leads for the build and tests.",
+      detail:
+        "Load sample records shaped like the web and campaign lead forms. No customer data is used.",
+    },
+    {
+      id: "T-03",
+      phase: 2,
+      title: "Lead capture from web and campaign forms",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-01"],
+      scenarios: ["SC-01", "SC-02"],
+      deps: ["T-02"],
+      description: "Build the lead intake flow for web and campaign submissions.",
+      detail:
+        "Read lead_id, full_name, email, phone_e164 and channel_pref from each approved source.",
+    },
+    {
+      id: "T-04",
+      phase: 2,
+      title: "Duplicate check by phone_e164 or email",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-01"],
+      scenarios: ["SC-02", "SC-03"],
+      deps: ["T-03"],
+      description: "Prevent duplicate lead records across sources.",
+      detail:
+        "Match by phone_e164 first and email second so one person has one lead record.",
+    },
+    {
+      id: "T-05",
+      phase: 2,
+      title: "Consent, opt-out and do-not-contact check",
+      owner: "AIAE",
+      estimate: "4 h",
+      reqs: ["REQ-02"],
+      scenarios: ["SC-04", "SC-05", "SC-06"],
+      deps: ["T-04"],
+      description: "Block contact when the lead has not given permission.",
+      detail:
+        "Check consent for the selected channel, opt-out status and the do-not-contact list before every message.",
+    },
+    {
+      id: "T-06",
+      phase: 2,
+      title: "Journey segments",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-03"],
+      scenarios: ["SC-07", "SC-08", "SC-09"],
+      deps: ["T-04"],
+      description: "Route each lead into the correct nurturing journey.",
+      detail:
+        "Place leads into young professional, life event, senior or dormant revival journeys.",
+    },
+    {
+      id: "T-07",
+      phase: 3,
+      title: "Contact window and follow-up cap",
+      owner: "AIAE",
+      estimate: "4 h",
+      reqs: ["REQ-04"],
+      scenarios: ["SC-10", "SC-11", "SC-12"],
+      deps: ["T-05", "T-06"],
+      description: "Keep every message within the approved contact limits.",
+      detail:
+        "Allow messages only from 09:00 to 21:00 IST and stop after three follow-ups.",
+    },
+    {
+      id: "T-08",
+      phase: 3,
+      title: "Preferred language templates",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-06"],
+      scenarios: ["SC-16", "SC-17", "SC-18"],
+      deps: ["T-07"],
+      description: "Send each message in the lead’s preferred language.",
+      detail:
+        "Select an approved English or Hindi template. Use approved template messages for WhatsApp.",
+    },
+    {
+      id: "T-09",
+      phase: 3,
+      title: "Priority rules and sales handoff",
+      owner: "AIAE",
+      estimate: "4 h",
+      reqs: ["REQ-05"],
+      scenarios: ["SC-13", "SC-14", "SC-15"],
+      deps: ["T-07"],
+      description: "Identify sales-ready leads and hand them to the sales team.",
+      detail:
+        "Calculate the rule-based priority score and send leads scoring 80 or more with a complete handoff record.",
+    },
+    {
+      id: "T-10",
+      phase: 3,
+      title: "Sales screens: lead queue and lead profile",
+      owner: "AIAE",
+      estimate: "4 h",
+      reqs: ["REQ-05"],
+      scenarios: ["SC-15"],
+      deps: ["T-09"],
+      description: "Create the screens sales users need to review priority leads.",
+      detail:
+        "Build the approved lead queue and lead profile screens from Prototype V1.",
+    },
+    {
+      id: "T-11",
+      phase: 3,
+      title: "Review the code changes",
+      owner: "Design Reviewer",
+      estimate: "1 h",
+      reqs: ["REQ-01", "REQ-02", "REQ-03", "REQ-04", "REQ-05", "REQ-06"],
+      scenarios: [],
+      deps: ["T-08", "T-09", "T-10"],
+      description: "Check that the build matches every approved requirement.",
+      detail:
+        "Present a plain summary of the changes by flow step before code approval.",
+    },
+    {
+      id: "T-12",
+      phase: 4,
+      title: "Decision log for every message and handoff",
+      owner: "AIAE",
+      estimate: "2 h",
+      reqs: ["REQ-02", "REQ-05"],
+      scenarios: ["SC-06", "SC-15"],
+      deps: ["T-11"],
+      description: "Make each automated decision traceable.",
+      detail:
+        "Record the rule, workflow and version behind every send, block and handoff decision.",
+    },
+    {
+      id: "T-13",
+      phase: 4,
+      title: "Run all scenarios and write the evidence report",
+      owner: "AIAE",
+      estimate: "3 h",
+      reqs: ["REQ-01", "REQ-02", "REQ-03", "REQ-04", "REQ-05", "REQ-06"],
+      scenarios: [],
+      deps: ["T-12"],
+      description: "Prove the build satisfies the approved requirements.",
+      detail:
+        "Run the approved scenarios against the exact build version and save the results in one report.",
+    },
+    {
+      id: "T-14",
+      phase: 5,
+      title: "Release to user testing",
+      owner: "Design Reviewer",
+      estimate: "1 day",
+      reqs: ["REQ-04"],
+      scenarios: [],
+      deps: ["T-13"],
+      description: "Prepare the approved build for user testing.",
+      detail:
+        "Publish the tested version with sample data so user testers can review and sign off.",
+    },
+  ],
+
+  /** Said under the plan, so nobody has to work out what to look at. */
+  whatToCheck: [
+    "Every approved requirement has at least one task and one scenario behind it.",
+    "Consent, opt-out and do-not-contact are enforced before any message is prepared.",
+    "The contact window is in IST and stays marked proposed until Compliance confirms.",
+    "No task in this plan contacts a real customer.",
+  ],
+};
+
+/**
+ * The scenarios the plan is checked against, grouped by the requirement each one
+ * proves. Four cases per scenario: the expected path, an invalid input, the exact
+ * rule limit, and an unusual but valid variation.
+ */
+export const testScenarios = {
+  version: 1,
+  caseTypes: [
+    { id: "positive", label: "Positive" },
+    { id: "negative", label: "Negative" },
+    { id: "boundary", label: "Boundary" },
+    { id: "edge", label: "Edge" },
+  ],
+  scenarios: [
+    {
+      id: "SC-01",
+      req: "REQ-01",
+      type: "happy",
+      title: "A new web lead is captured once",
+      given: "a lead submits the website form",
+      when: "it is ingested",
+      then: "one lead record exists with its source",
+      data: "web form · +91 98xxx xxx01",
+    },
+    {
+      id: "SC-02",
+      req: "REQ-01",
+      type: "edge",
+      title: "Same phone number from two campaigns is merged",
+      given: "two leads arrive with the same phone_e164",
+      when: "the duplicate check runs",
+      then: "they are stored as one lead with both sources",
+      data: "phone_e164 match",
+    },
+    {
+      id: "SC-03",
+      req: "REQ-01",
+      type: "edge",
+      title: "Lead with email but no phone is kept",
+      given: "a campaign lead has an email and no phone",
+      when: "it is ingested",
+      then: "it is kept and matched by email",
+      data: "email only",
+    },
+    {
+      id: "SC-04",
+      req: "REQ-02",
+      type: "happy",
+      title: "Consented lead receives an email",
+      given: "a lead has consent_active for email",
+      when: "the first email is due",
+      then: "it is queued and logged",
+      data: "consent email = yes",
+    },
+    {
+      id: "SC-05",
+      req: "REQ-02",
+      type: "compliance",
+      title: "No SMS without SMS consent",
+      given: "a lead has email consent but no SMS consent",
+      when: "an SMS becomes due",
+      then: "no SMS is sent and the block is logged",
+      data: "consent sms = no",
+    },
+    {
+      id: "SC-06",
+      req: "REQ-02",
+      type: "compliance",
+      title: "Do-not-contact number gets no message",
+      given: "a lead’s number is on the do-not-contact list",
+      when: "any message becomes due",
+      then: "nothing is sent and the block is logged",
+      data: "DND listed",
+    },
+    {
+      id: "SC-07",
+      req: "REQ-03",
+      type: "happy",
+      title: "Young professional is placed in the right journey",
+      given: "a lead aged 27 shows interest in term life",
+      when: "segmenting runs",
+      then: "the lead lands in the young professional journey",
+      data: "age 27 · term life",
+    },
+    {
+      id: "SC-08",
+      req: "REQ-03",
+      type: "happy",
+      title: "Life event answer routes to the life event journey",
+      given: "a lead reports a new child",
+      when: "segmenting runs",
+      then: "the lead lands in the life event journey",
+      data: "survey_life_event = new child",
+    },
+    {
+      id: "SC-09",
+      req: "REQ-03",
+      type: "edge",
+      title: "Inactive lead moves to dormant revival",
+      given: "a lead has had no activity for 180 days",
+      when: "segmenting runs",
+      then: "the lead lands in the dormant revival journey",
+      data: "inactive 180 days",
+    },
+    {
+      id: "SC-10",
+      req: "REQ-04",
+      type: "compliance",
+      title: "Message due at 22:00 IST waits until 09:00 IST",
+      given: "a follow-up is due at 22:00 IST",
+      when: "the scheduler runs",
+      then: "it is held and sent at 09:00 IST",
+      data: "due 22:00 IST",
+    },
+    {
+      id: "SC-11",
+      req: "REQ-04",
+      type: "compliance",
+      title: "A 4th follow-up is never sent",
+      given: "a lead has received 3 follow-ups",
+      when: "a 4th would be due",
+      then: "nothing is sent and the cap is logged",
+      data: "follow-ups sent: 3",
+    },
+    {
+      id: "SC-12",
+      req: "REQ-04",
+      type: "happy",
+      title: "Message inside the window is sent on time",
+      given: "a follow-up is due at 11:00 IST",
+      when: "the scheduler runs",
+      then: "it is sent at 11:00 IST",
+      data: "due 11:00 IST",
+    },
+    {
+      id: "SC-13",
+      req: "REQ-05",
+      type: "happy",
+      title: "Lead at priority 80 goes to sales",
+      given: "a lead’s score reaches 80",
+      when: "the handoff runs",
+      then: "the lead reaches the sales destination with a complete record",
+      data: "score 80",
+    },
+    {
+      id: "SC-14",
+      req: "REQ-05",
+      type: "negative",
+      title: "Lead below 80 stays in nurture",
+      given: "a lead’s score is 65",
+      when: "the handoff check runs",
+      then: "the lead stays in nurture",
+      data: "score 65",
+    },
+    {
+      id: "SC-15",
+      req: "REQ-05",
+      type: "happy",
+      title: "Handoff record lists consent per channel",
+      given: "a lead is handed to sales",
+      when: "the record is created",
+      then: "it includes consent for each channel",
+      data: "handoff record",
+    },
+    {
+      id: "SC-16",
+      req: "REQ-06",
+      type: "happy",
+      title: "Hindi-preferring lead gets the Hindi template",
+      given: "a lead prefers Hindi",
+      when: "a message is due",
+      then: "the approved Hindi template is used",
+      data: "language = hi",
+    },
+    {
+      id: "SC-17",
+      req: "REQ-06",
+      type: "happy",
+      title: "English is the default when no preference is set",
+      given: "a lead has no language preference",
+      when: "a message is due",
+      then: "the approved English template is used",
+      data: "language empty",
+    },
+    {
+      id: "SC-18",
+      req: "REQ-06",
+      type: "compliance",
+      title: "WhatsApp uses template messages only",
+      given: "a WhatsApp message is due",
+      when: "it is prepared",
+      then: "only an approved template message is sent",
+      data: "channel = whatsapp",
+    },
+  ],
+};
+
+/**
+ * The coding agent's run: the capability it implements, in the order it works
+ * through them. One line per step becomes one row in the coding task table and
+ * one line in the technical log, so the reviewer can see what was done and in
+ * what order.
+ */
+export const codingRun = {
+  id: "#1",
+  branch: "aiae/india-lead-nurturing-system",
+  filesChanged: 8,
+  requirementsImplemented: 6,
+  tasks: [
+    { id: "capture", label: "Lead capture", detail: "Web and campaign forms" },
+    { id: "dedupe", label: "Duplicate check", detail: "phone_e164 or email" },
+    {
+      id: "consent",
+      label: "Consent and do-not-contact",
+      detail: "Per channel, before every message",
+    },
+    { id: "segment", label: "Journey segments", detail: "Four journeys" },
+    {
+      id: "window",
+      label: "Contact window and follow-up cap",
+      detail: "09:00–21:00 IST; 3 follow-ups max",
+    },
+    {
+      id: "language",
+      label: "Preferred language",
+      detail: "English or Hindi templates",
+    },
+    {
+      id: "handoff",
+      label: "Sales handoff",
+      detail: "Priority 80, complete record",
+    },
+    {
+      id: "tests",
+      label: "Tests",
+      detail: "Consent, window and handoff checks",
+    },
+  ],
+};
+
+/**
+ * What the coding agent changed, as it would arrive from the repository.
+ *
+ * Each file carries the code before and after the run, so the review screen can
+ * diff it the way a repository would: a new file has nothing before it, an
+ * edited file has both sides.
+ */
+export const codeReview = {
+  repo: "pnbmetlife-aiae/aiae-india-lead-nurturing-system",
+  branch: "aiae/india-lead-nurturing-system",
+  build: "#1",
+  note: "A pull request is opened in Azure Repos after approval.",
+  files: [
+    {
+      id: "lead_capture",
+      name: "lead_capture.py",
+      dir: "src/capture/",
+      status: "A",
+      before: "",
+      after: `"""Capture web and campaign leads; match by phone_e164 or email (REQ-01)."""
+from typing import Optional
+
+
+def capture(form: dict) -> str:
+    phone = to_e164(form.get("phone"), default_region="IN")
+    lead = leads.find(phone_e164=phone) or leads.find(email=form.get("email"))
+    if lead is None:
+        lead = leads.create(full_name=form["full_name"], phone_e164=phone, email=form.get("email"))
+        lead.add_source(form["source"])
+    return lead.lead_id
+`,
+    },
+    {
+      id: "consent_check",
+      name: "consent_check.py",
+      dir: "src/consent/",
+      status: "A",
+      before: "",
+      after: `"""Consent, opt-out and do-not-contact before every message (REQ-02)."""
+
+from dnd import is_listed
+
+
+def may_contact(lead, channel: str) -> bool:
+    if is_listed(lead.phone_e164) or lead.opted_out:
+        log_block(lead.lead_id, channel, "do-not-contact")
+        return False
+    return lead.consent_active(channel)
+`,
+    },
+    {
+      id: "journey_segment",
+      name: "journey_segment.py",
+      dir: "src/segment/",
+      status: "A",
+      before: "",
+      after: `"""Place each lead in one journey (REQ-03)."""
+
+JOURNEYS = ("young_professional", "life_event", "senior", "dormant_revival")
+
+
+def segment(lead) -> str:
+    if lead.days_since_activity >= 180:
+        return "dormant_revival"
+    if lead.age >= 60:
+        return "senior"
+    if lead.survey_life_event:
+        return "life_event"
+    return "young_professional"
+`,
+    },
+    {
+      id: "contact_window",
+      name: "contact_window.py",
+      dir: "src/nurture/",
+      status: "A",
+      before: "",
+      after: `"""Contact window 09:00-21:00 IST and at most three follow-ups (REQ-04)."""
+
+WINDOW = (time(9), time(21))
+FOLLOW_UP_CAP = 3
+
+
+def due(lead, at: datetime) -> bool:
+    if not WINDOW[0] <= at.time() < WINDOW[1]:
+        return False
+    return lead.follow_ups_sent < FOLLOW_UP_CAP
+`,
+    },
+    {
+      id: "templates",
+      name: "templates.py",
+      dir: "src/nurture/",
+      status: "M",
+      before: `"""Approved message templates."""
+
+TEMPLATES = {"en": ["welcome", "follow_up", "reminder"]}
+
+
+def pick_template(lead, step):
+    return TEMPLATES["en"][step]
+
+
+def render(step, variables):
+    return TEMPLATES["en"][step].format(**variables)
+
+
+def steps_for(lead):
+    return ["welcome", "follow_up", "reminder"]
+`,
+      after: `"""Approved message templates, per language and per channel (REQ-04, REQ-06)."""
+
+LANGUAGES = ("en", "hi")
+DEFAULT_LANGUAGE = "en"
+WHATSAPP_TEMPLATE_PREFIX = "aiae_tpl_"
+
+TEMPLATES = {
+    "en": ["welcome", "follow_up", "reminder", "consent_needed", "advisor_intro"],
+    "hi": ["welcome", "follow_up", "reminder", "consent_needed", "advisor_intro"],
+}
+APPROVED_WHATSAPP = {lang: list(steps) for lang, steps in TEMPLATES.items()}
+
+CHANNEL_RULES = {
+    "email": {"template_only": False, "max_length": 1200},
+    "sms": {"template_only": False, "max_length": 480},
+    "whatsapp": {"template_only": True, "max_length": 1024},
+}
+
+
+def pick_template(lead, step, channel):
+    lang = lead.preferred_language if lead.preferred_language in LANGUAGES else DEFAULT_LANGUAGE
+    if channel == "whatsapp":
+        return APPROVED_WHATSAPP[lang][step]  # template messages only
+    return TEMPLATES[lang][step]
+
+
+def render(lead, step, channel, variables):
+    body = pick_template(lead, step, channel)
+    rendered = body.format(**variables)
+
+    rules = CHANNEL_RULES.get(channel, CHANNEL_RULES["email"])
+    if len(rendered) > rules["max_length"]:
+        raise TemplateTooLong(channel, len(rendered), rules["max_length"])
+
+    if rules["template_only"] and not rendered.startswith(WHATSAPP_TEMPLATE_PREFIX):
+        raise UnapprovedWhatsAppTemplate(rendered[:40])
+
+    return rendered
+
+
+def steps_for(lead):
+    steps = ["welcome", "follow_up", "reminder"]
+    if lead.channel_pref == "whatsapp":
+        return [WHATSAPP_TEMPLATE_PREFIX + step for step in steps]
+    return steps
+
+
+def preview(lead, channel):
+    return [render(lead, step, channel, {}) for step in steps_for(lead)]
+`,
+    },
+    {
+      id: "sales_handoff",
+      name: "sales_handoff.py",
+      dir: "src/handoff/",
+      status: "A",
+      before: "",
+      after: `"""Rule-based priority and the handoff record (REQ-05)."""
+
+HANDOFF_SCORE = 80
+
+
+def priority(lead) -> int:
+    return lead.score  # rule-based, capped at 100
+
+
+def handoff(lead) -> Optional[dict]:
+    if priority(lead) < HANDOFF_SCORE:
+        return None
+    return {
+        "lead_id": lead.lead_id,
+        "consent": {c: lead.consent_active(c) for c in ("email", "sms", "whatsapp")},
+        "score": priority(lead),
+    }
+`,
+    },
+    {
+      id: "lead_queue",
+      name: "LeadQueue.tsx",
+      dir: "web/sales/",
+      status: "M",
+      before: `export function LeadQueue({ leads }) {
+  return (
+    <ul>
+      {leads.map((lead) => (
+        <li key={lead.id}>{lead.name}</li>
+      ))}
+    </ul>
+  );
+}
+`,
+      after: `export function LeadQueue({ leads }) {
+  return (
+    <ul>
+      {leads.map((lead) => (
+        <li key={lead.id}>
+          <Link to={\`/advisor/lead-profile/\${lead.id}\`}>{lead.name}</Link>
+          <SlaBadge remaining={lead.slaRemaining} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+`,
+    },
+    {
+      id: "test_consent_and_window",
+      name: "test_consent_and_window.py",
+      dir: "tests/",
+      status: "A",
+      before: "",
+      after: `def test_sms_blocked_without_sms_consent(lead):
+    assert may_contact(lead, "sms") is False
+
+
+def test_follow_up_after_10pm_waits(lead):
+    assert due(lead, at=datetime(2026, 10, 19, 22, 0)) is False
+
+
+def test_fourth_follow_up_never_sent(lead_with_three):
+    assert due(lead_with_three, at=NOW) is False
+`,
+    },
+  ],
+};
+
+/**
+ * The test sandbox the approved code is deployed into.
+ *
+ * It is created isolated from production, which is the whole point of it, and
+ * the two steps below are what the environment agent does before any sample
+ * data is seeded.
+ */
+export const sandboxBuild = {
+  banner: {
+    title: "Sample data only",
+    body: "Only generated sample data is used and production access is blocked. No production systems or production records are accessed.",
+  },
+  agent: {
+    title: "Sandbox steps",
+    sub: "Environment agent · isolated from production",
+  },
+  steps: [
+    {
+      id: "create",
+      label: "Create sandbox",
+      detail: "Create isolated test sandbox (no production access)",
+    },
+    {
+      id: "schema",
+      label: "Apply database schema",
+      detail: "Apply DDL/migrations to isolated schema",
+    },
+  ],
+  ready: {
+    title: "Sandbox created and schema applied",
+    body: "The schema is applied on approved existing capacity. No production systems are touched. Next, generate the sample data.",
+  },
+};
+
+/**
+ * The sample data the sandbox is tested with.
+ *
+ * Everything here is generated: the records are made up, they are never read
+ * from a production system, and they exist so the approved test scenarios have
+ * something to run against.
+ */
+export const sampleDataRun = {
+  banner: {
+    title: "Sample data only",
+    body: "Only generated sample data is used and production access is blocked. No production systems or production records are accessed.",
+  },
+  agent: {
+    title: "Data steps",
+    sub: "Made-up records only \u00b7 production records are never read",
+  },
+  steps: [
+    {
+      id: "seed",
+      label: "Seed sample data",
+      detail: "Generate and load only made-up records",
+    },
+    {
+      id: "validate",
+      label: "Validate records",
+      detail: "Referential integrity, constraints, counts",
+    },
+    {
+      id: "coverage",
+      label: "Confirm test coverage",
+      detail: "Smoke checks and required scenario coverage",
+    },
+    {
+      id: "ready",
+      label: "Ready",
+      detail: "Sandbox ready with sample data",
+    },
+  ],
+  ready: {
+    title: "Sample data is seeded, validated and covered",
+    body: "Records passed validation and every approved test scenario has the data it needs. Only sample data is used and production access is blocked.",
+  },
+};
