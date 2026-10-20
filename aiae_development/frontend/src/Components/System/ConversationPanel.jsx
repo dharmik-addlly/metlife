@@ -23,8 +23,10 @@ export default function ConversationPanel({
   stageTotal,
   modulePercent,
   decision = null,
+  scope = null,
   ask = "",
   onAnswerDecision,
+  onAnswerScope,
   onClose,
   onOpenHistory,
 }) {
@@ -36,6 +38,12 @@ export default function ConversationPanel({
   const send = (text) => {
     const question = text.trim();
     if (!question) return;
+
+    if (scope && onAnswerScope?.(null, question)) {
+      setDraft("");
+      return;
+    }
+
     setMessages((thread) => [
       ...thread,
       { id: `m-${thread.length}`, author: "you", text: question },
@@ -86,7 +94,9 @@ export default function ConversationPanel({
               className="h-1.5 w-1.5 shrink-0 rounded-full bg-success-600"
             />
             <span className="truncate">
-              {moduleName} · Stage {stageIndex} of {stageTotal}
+              {stageIndex >= 1
+                ? `${moduleName} · Stage ${stageIndex} of ${stageTotal}`
+                : moduleName}
             </span>
           </p>
         </div>
@@ -137,7 +147,9 @@ export default function ConversationPanel({
           <div className="mt-2.5 rounded-ctl bg-n-50 px-3 py-2.5">
             <div className="flex items-center justify-between gap-2 text-[12px] leading-4">
               <span className="font-medium text-ink-2">
-                {moduleName} · Stage {stageIndex} of {stageTotal}
+                {stageIndex >= 1
+                ? `${moduleName} · Stage ${stageIndex} of ${stageTotal}`
+                : moduleName}
               </span>
               <span className="font-semibold text-ink-2 tabular-nums">
                 {modulePercent}%
@@ -166,6 +178,13 @@ export default function ConversationPanel({
             happened so far or what comes next.
           </p>
         </Message>
+
+        {scope && (
+          <ScopeMessages
+            scope={scope}
+            onAnswer={(questionId, value) => onAnswerScope?.(questionId, value)}
+          />
+        )}
 
         {decision && (
           <Message
@@ -224,7 +243,7 @@ export default function ConversationPanel({
           </Message>
         )}
 
-        {messages.length === 0 && !decision && (
+        {messages.length === 0 && !decision && !scope && (
           <div className="mt-6">
             <p className="eyebrow mb-2 px-0.5">Try asking</p>
 
@@ -280,7 +299,13 @@ export default function ConversationPanel({
             ref={inputRef}
             rows={1}
             className="max-h-[120px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[14px] leading-5 text-ink outline-none placeholder:text-ink-3"
-            placeholder={systemChat.composerPlaceholder}
+            placeholder={
+              scope
+                ? scope.allAnswered
+                  ? "Ask AIAE about this change…"
+                  : "Type your answer…"
+                : systemChat.composerPlaceholder
+            }
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -318,6 +343,78 @@ export default function ConversationPanel({
         </p>
       </div>
     </aside>
+  );
+}
+
+function ScopeMessages({ scope, onAnswer }) {
+  const { def, change, fill } = scope;
+
+  if (!def || !change) return null;
+
+  const summary = fill(def.summary).split(/\n\s*\n/)[0];
+
+  return (
+    <>
+      <Message avatar={<BotIcon className="h-4 w-4" />} label="AIAE" tag="Change scope">
+        <p>{summary}</p>
+      </Message>
+
+      {def.questions.map((question, index) => {
+        const answer = change.answers?.[question.id];
+        const option = question.options.find(
+          (candidate) => candidate.value === answer,
+        );
+
+        return (
+          <div key={question.id}>
+            <Message avatar={<BotIcon className="h-4 w-4" />} label="AIAE">
+              <p className="font-medium text-ink">
+                Question {index + 1} of {def.questions.length}.{" "}
+                {fill(question.text)}
+              </p>
+              <p className="mt-1.5">{question.why}</p>
+
+              {!answer && (
+                <ul className="mt-3 flex list-none flex-col gap-2 p-0">
+                  {question.options.map((candidate) => (
+                    <li key={candidate.value}>
+                      <button
+                        type="button"
+                        onClick={() => onAnswer(question.id, candidate.value)}
+                        className="group flex w-full items-start gap-2.5 rounded-ctl border border-line bg-surface px-3 py-2.5 text-left text-[13px] leading-5 text-ink transition-colors duration-150 hover:border-blue-300 hover:bg-blue-25"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="mt-0.5 h-4 w-4 shrink-0 rounded-full border border-n-300 transition-colors duration-150 group-hover:border-primary"
+                        />
+                        <span className="min-w-0 flex-1">
+                          {candidate.label}
+                          {candidate.recommended && (
+                            <span className="ml-1.5 text-[11px] font-semibold text-ai-700">
+                              (recommended)
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Message>
+
+            {answer && (
+              <Message own>{option ? option.label : answer}</Message>
+            )}
+          </div>
+        );
+      })}
+
+      {scope.allAnswered && (
+        <Message avatar={<BotIcon className="h-4 w-4" />} label="AIAE">
+          <p>{fill(def.closing)}</p>
+        </Message>
+      )}
+    </>
   );
 }
 

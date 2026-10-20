@@ -30,7 +30,7 @@ export default function Understanding({
   const conflicts = understanding.topics.filter((topic) => topic.conflict);
 
   return (
-    <div className="mx-auto flex max-w-[860px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
       <section className="card overflow-hidden">
         <header className="bg-danger-50 px-6 py-5">
           <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">

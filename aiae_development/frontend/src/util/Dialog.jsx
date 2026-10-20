@@ -106,7 +106,7 @@ export default function Dialog({
         </div>
 
         {footer && (
-          <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-n-25 px-6 py-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-n-25 px-6 py-3">
             {footer}
           </div>
         )}

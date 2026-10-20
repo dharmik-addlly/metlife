@@ -20,8 +20,8 @@ export default function Loader({
   detail,
   /** Ends the run early, when the stage can be stopped. */
   onStop,
-  /** The steps being worked through, in order. */
-  lines = [],
+  /** The steps being worked through, in order: plain text, or `{ id, label }`. */
+  lines: rawLines = [],
   /** How many of them are done. */
   current = 0,
   /** Who is doing the work: `{ title, icon, desc }`. */
@@ -32,6 +32,10 @@ export default function Loader({
   /** Where the percentage is stated, for callers that want to give it weight. */
   percentClassName = "text-ink-3",
 }) {
+  // A step given as plain text is its own label and its own key.
+  const lines = rawLines.map((line) =>
+    typeof line === "string" ? { id: line, label: line } : line,
+  );
   const total = lines.length;
   const derived = total ? Math.round((current / total) * 100) : 0;
   const clamped = Math.max(0, Math.min(100, Math.round(percent ?? derived)));

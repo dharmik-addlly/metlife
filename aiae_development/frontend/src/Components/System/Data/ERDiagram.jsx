@@ -29,6 +29,8 @@ import {
   ReactFlow,
   ReactFlowProvider,
   getSmoothStepPath,
+  useReactFlow,
+  useStore,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
@@ -226,6 +228,28 @@ const edgeTypes = { relation: RelationEdge };
  * it the height of the dialog instead, so both show the same graph rather than
  * the modal being a second, separately kept copy of it.
  */
+/* The whole schema is framed again once the canvas has its real size. A canvas
+   that has just opened, such as the full-screen dialog, is measured before it has
+   finished laying out, and framing it then leaves the diagram cropped. */
+function FitWhenSettled() {
+  const { fitView } = useReactFlow();
+  const pane = useStore((state) => state.domNode);
+
+  useEffect(() => {
+    const fit = () => fitView({ padding: 0.1, minZoom: 0.5 });
+    fit();
+
+    // Follow the canvas's real size rather than guessing how long a dialog
+    // takes to open: every time it changes, the whole schema is framed again.
+    const watcher = pane ? new ResizeObserver(fit) : null;
+    watcher?.observe(pane);
+
+    return () => watcher?.disconnect();
+  }, [fitView, pane]);
+
+  return null;
+}
+
 /** The key to the schema symbols, placed by whoever is showing it. */
 function ERDLegend({ className = "" }) {
   return (
@@ -310,6 +334,7 @@ function ERDCanvas({
           size={1.5}
           color="var(--border)"
         />
+        <FitWhenSettled />
       </ReactFlow>
 
       {controls && (
@@ -678,7 +703,7 @@ export default function ERDiagram({
             onClose={() => setFullScreen(false)}
             footer={
               <>
-                <ERDLegend />
+                <ERDLegend className="mr-auto rounded-ctl border border-line bg-surface px-3 py-2 shadow-xs" />
                 <DiagramControls />
                 <button
                   type="button"
@@ -698,7 +723,7 @@ export default function ERDiagram({
               onLit={setLit}
               provider={false}
               controls={false}
-              className="relative h-[min(66dvh,620px)]"
+              className="relative h-full min-h-0 flex-1 overflow-hidden rounded-ctl border border-line"
             />
           </Dialog>
         </ReactFlowProvider>
