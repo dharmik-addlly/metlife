@@ -1,6 +1,7 @@
 import { NavLink } from "react-router-dom";
 import {
   ArrowLeftIcon,
+  ArrowPathRoundedSquareIcon,
   BeakerIcon,
   CheckIcon,
   CircleStackIcon,
@@ -31,6 +32,7 @@ const MODULE_ICONS = {
   uat: UserGroupIcon,
   handover: RocketLaunchIcon,
   monitor: SignalIcon,
+  change: ArrowPathRoundedSquareIcon,
 };
 
 const moduleReason = (module, openModuleIds = {}) => {
@@ -48,9 +50,12 @@ export default function SystemSidebar({
   moduleId,
   viewId,
   completedViews = [],
+  doneViewsByModule = {},
   visitedViews = [],
   moduleProgress = {},
   openModuleIds = {},
+  hiddenModuleIds = [],
+  unlockedModuleIds = [],
   overallPercent = 0,
   inUse = false,
   collapsed = false,
@@ -58,6 +63,9 @@ export default function SystemSidebar({
 }) {
   const module = lifecycleModules.find((item) => item.id === moduleId);
   const counted = countedLifecycleModules.length;
+  const visibleModules = lifecycleModules.filter(
+    (item) => !hiddenModuleIds.includes(item.id),
+  );
 
   const openModule = lifecycleModules.find((item) => item.views.length);
 
@@ -159,7 +167,7 @@ export default function SystemSidebar({
               : "m-0 flex list-none flex-col gap-0.5 p-0"
           }
         >
-          {lifecycleModules.map((item, index) => {
+          {visibleModules.map((item, index) => {
             const Icon = MODULE_ICONS[item.id];
             const isCurrent = Boolean(moduleId) && item.id === moduleId;
             const isCounted = index < counted;
@@ -199,7 +207,7 @@ export default function SystemSidebar({
                     state={state}
                     percent={ringPercent}
                     first={index === 0}
-                    last={index === lifecycleModules.length - 1}
+                    last={index === visibleModules.length - 1}
                   />
                 ) : navigable ? (
                   <NavLink
@@ -250,9 +258,11 @@ export default function SystemSidebar({
                     module={item}
                     viewId={viewId}
                     completedViews={completedViews}
+                    doneViews={doneViewsByModule[item.id] ?? []}
                     visitedViews={visitedViews}
                     openModuleIds={openModuleIds}
                     devMode={devMode}
+                    allViewsOpen={unlockedModuleIds.includes(item.id)}
                   />
                 )}
               </li>
@@ -362,9 +372,11 @@ function ModuleViews({
   module,
   viewId,
   completedViews,
+  doneViews = [],
   visitedViews,
   openModuleIds,
   devMode = false,
+  allViewsOpen = false,
 }) {
   if (!module.views.length) return null;
 
@@ -376,12 +388,13 @@ function ModuleViews({
   return (
     <ul className="mt-0.5 mb-1 ml-[26px] flex list-none flex-col gap-0.5 border-l border-line p-0 pl-2.5">
       {module.views.map((view, index) => {
-        const done =
-          isFinished(view.id) ||
-          (currentIndex > -1 && index < currentIndex && view.id !== viewId);
+        // A tick means the work was completed — never that the reader has been
+        // past it — so it comes only from the stage's own record of completion.
+        const done = doneViews.includes(view.id);
         const current = view.id === viewId;
         const locked =
           !devMode &&
+          !allViewsOpen &&
           currentIndex > -1 &&
           index > currentIndex &&
           !isFinished(view.id) &&

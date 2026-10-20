@@ -1,0 +1,574 @@
+/* eslint-disable react-refresh/only-export-components --
+The handover job is one screen: the store the release lifecycle reads lives
+here beside the view that writes it. */
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  CheckCircleIcon,
+  CheckIcon,
+  ClipboardDocumentCheckIcon,
+  ClipboardDocumentIcon,
+  DocumentArrowDownIcon,
+  ExclamationTriangleIcon,
+  InformationCircleIcon,
+  RocketLaunchIcon,
+} from "@heroicons/react/24/outline";
+import Loader from "../../../util/Loader";
+import Drawer from "../../../util/Drawer";
+import ProgressRing from "../../../util/ProgressRing";
+import { createSessionStore } from "../../../util/sessionStore";
+import { useDevMode } from "../../../hooks/useDevMode";
+import { directoryUsers, handover, systemSettings } from "../../../data/mockData";
+import { uatProgress } from "../UT/UserTesting";
+
+const ICON = { strokeWidth: 1.75 };
+
+const PREP_TICK = 1000;
+const RELEASE_TICK = 1100;
+
+export const handoverProgress = createSessionStore(() => ({
+  preparing: false,
+  prepStep: 0,
+  prepared: false,
+  reviewed: {},
+  releasing: false,
+  releaseStep: 0,
+  released: false,
+  releasedAt: null,
+  approvedAt: null,
+  approvedBy: null,
+}));
+
+export const handoverStagePercent = (systemId) => {
+  const state = handoverProgress.read(systemId);
+  if (state.released) return 100;
+  const total = handover.documents.length;
+  const reviewed = handover.documents.filter(
+    (doc) => state.reviewed[doc.id],
+  ).length;
+  return Math.round((reviewed / total) * 80);
+};
+
+const fmtDateTime = (ms) =>
+  new Date(ms).toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+const personById = (id) => directoryUsers.find((user) => user.id === id) ?? null;
+
+const ownerFor = (ownerKey) => {
+  const entry = handover.people.find((person) => person.key === ownerKey);
+  return entry ? personById(entry.dir) : null;
+};
+
+const roleFor = (ownerKey) =>
+  handover.people.find((person) => person.key === ownerKey)?.role ?? "";
+
+const deploymentOwner = ownerFor("deploymentOwner");
+
+/** Fills {system}, {v}, {branch} and the named roles in a document body. */
+const fill = (text) => {
+  if (!text) return "";
+  let out = String(text);
+
+  handover.people.forEach((person) => {
+    const user = personById(person.dir);
+    out = out.split(`{${person.key}}`).join(user ? user.name : person.role);
+  });
+
+  return out
+    .split("{system}")
+    .join(systemSettings.general.shortName)
+    .split("{v}")
+    .join(String(handover.version))
+    .split("{branch}")
+    .join(systemSettings.repository.workingBranch);
+};
+
+function DocumentDrawer({ doc, reviewed, onToggleReviewed, onClose }) {
+  return (
+    <Drawer
+      title={doc.name}
+      description={doc.lead ? fill(doc.lead) : undefined}
+      onClose={onClose}
+      width={640}
+      footer={
+        <>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            Close
+          </button>
+          <button
+            type="button"
+            className={reviewed ? "btn btn--secondary" : "btn btn--approve"}
+            onClick={() => onToggleReviewed(!reviewed)}
+          >
+            <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+            {reviewed ? "Reopen for review" : "Mark reviewed"}
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center gap-3">
+          {ownerFor(doc.ownerKey) && (
+            <span className="flex items-center gap-2">
+              <span className="grid h-6 w-6 place-items-center rounded-full bg-n-25 text-[11px] font-semibold text-ink-2">
+                {ownerFor(doc.ownerKey).initials}
+              </span>
+              <span className="text-[13px] leading-5 text-ink-2">
+                {ownerFor(doc.ownerKey).name} · {roleFor(doc.ownerKey)}
+              </span>
+            </span>
+          )}
+          <span className="font-mono text-[12px] leading-5 text-ink-3">
+            {doc.id}-v{handover.version}.pdf
+          </span>
+        </div>
+
+        {reviewed && (
+          <p
+            className="banner flex items-center gap-2 px-4 py-2.5 text-[13px] leading-5 font-semibold text-success-700"
+            data-tone="success"
+          >
+            <CheckCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+            Reviewed
+          </p>
+        )}
+
+        {doc.sections.map((section) => {
+          const lines = fill(section.body)
+            .split("\n")
+            .filter((line) => line.length);
+          const isList = lines.every((line) => line.startsWith("- "));
+
+          return (
+            <section key={section.title}>
+              <h3 className="text-[14px] leading-6 font-semibold text-ink">
+                {fill(section.title)}
+              </h3>
+              {isList ? (
+                <ul className="m-0 mt-1.5 flex list-disc flex-col gap-1 pl-5 text-[13px] leading-5 text-ink-2">
+                  {lines.map((line) => (
+                    <li key={line}>{line.replace("- ", "")}</li>
+                  ))}
+                </ul>
+              ) : (
+                lines.map((line) => (
+                  <p
+                    key={line}
+                    className="mt-1.5 text-[13px] leading-6 text-ink-2"
+                  >
+                    {line}
+                  </p>
+                ))
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </Drawer>
+  );
+}
+
+function DocumentRow({ doc, reviewed, onOpen, onToggleReviewed }) {
+  const owner = ownerFor(doc.ownerKey);
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3.5 transition-colors duration-150 hover:bg-n-25 sm:px-6">
+      <span
+        aria-hidden="true"
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-ctl bg-n-25 text-ink-3"
+      >
+        <DocumentArrowDownIcon className="h-4 w-4" {...ICON} />
+      </span>
+
+      <div className="min-w-0 flex-[1_1_14rem]">
+        <strong className="block text-[14px] leading-5 font-semibold text-ink">
+          {doc.name}
+        </strong>
+        <span className="block text-[12px] leading-5 text-ink-3">
+          {owner ? `${owner.name} · ${roleFor(doc.ownerKey)}` : ""} ·{" "}
+          <span className="font-mono">
+            {doc.id}-v{handover.version}.pdf
+          </span>
+        </span>
+      </div>
+
+      <button
+        type="button"
+        className="btn btn--sm btn--secondary max-sm:ml-12"
+        onClick={onOpen}
+      >
+        <ClipboardDocumentIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
+        Open
+      </button>
+
+      <label className="flex cursor-pointer items-center gap-2 text-[13px] leading-5 text-ink-2">
+        <input
+          type="checkbox"
+          className="check"
+          checked={reviewed}
+          onChange={(event) => onToggleReviewed(event.target.checked)}
+        />
+        Reviewed
+      </label>
+    </div>
+  );
+}
+
+export default function Handover({ system, onRequestChanges, onApproveHandover }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const uat = uatProgress.use(system.id);
+  const state = handoverProgress.use(system.id);
+  const { on: devMode } = useDevMode();
+  const [openDoc, setOpenDoc] = useState(null);
+
+  /* In dev mode user testing counts as signed off, so arriving here prepares
+     the release documents straight away instead of pointing back at UAT. */
+  const signedOff = devMode || Boolean(uat.signedOff);
+
+  /* The release documents are prepared once user testing is signed off. */
+  useEffect(() => {
+    if (!signedOff || state.prepared || state.preparing) return;
+    handoverProgress.write(system.id, (current) => ({
+      ...current,
+      preparing: true,
+      prepStep: 0,
+    }));
+  }, [signedOff, state.prepared, state.preparing, system.id]);
+
+  useEffect(() => {
+    if (location.state?.startHandover !== true || state.prepared || state.preparing)
+      return;
+    handoverProgress.write(system.id, (current) => ({
+      ...current,
+      preparing: true,
+      prepStep: 0,
+    }));
+  }, [location.state, state.prepared, state.preparing, system.id]);
+
+  useEffect(() => {
+    if (!state.preparing) return undefined;
+
+    const timer = setInterval(() => {
+      let finished = false;
+
+      handoverProgress.write(system.id, (current) => {
+        const next = Math.min(current.prepStep + 1, handover.prepSteps.length);
+        finished = next >= handover.prepSteps.length;
+
+        return {
+          ...current,
+          prepStep: next,
+          preparing: !finished,
+          prepared: finished ? true : current.prepared,
+        };
+      });
+
+      if (finished) clearInterval(timer);
+    }, PREP_TICK);
+
+    return () => clearInterval(timer);
+  }, [state.preparing, system.id]);
+
+  useEffect(() => {
+    if (!state.releasing) return undefined;
+
+    const timer = setInterval(() => {
+      let finished = false;
+
+      handoverProgress.write(system.id, (current) => {
+        const next = Math.min(current.releaseStep + 1, handover.releaseSteps.length);
+        finished = next >= handover.releaseSteps.length;
+
+        return {
+          ...current,
+          releaseStep: next,
+          releasing: !finished,
+          released: finished ? true : current.released,
+          releasedAt: finished ? (current.releasedAt ?? Date.now()) : current.releasedAt,
+        };
+      });
+
+      if (finished) clearInterval(timer);
+    }, RELEASE_TICK);
+
+    return () => clearInterval(timer);
+  }, [state.releasing, system.id]);
+
+  const toggleReviewed = (docId, reviewed) =>
+    handoverProgress.write(system.id, (current) => ({
+      ...current,
+      reviewed: { ...current.reviewed, [docId]: reviewed },
+    }));
+
+  const approve = () => {
+    handoverProgress.write(system.id, (current) => ({
+      ...current,
+      approvedAt: Date.now(),
+      approvedBy: deploymentOwner?.id ?? null,
+      releasing: true,
+      releaseStep: 0,
+    }));
+    onApproveHandover?.();
+  };
+
+  const reviewedCount = handover.documents.filter(
+    (doc) => state.reviewed[doc.id],
+  ).length;
+  const totalDocs = handover.documents.length;
+  const ready = reviewedCount === totalDocs;
+  const released = Boolean(state.released);
+
+  if (!signedOff) {
+    return (
+      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+        <section className="card flex flex-col gap-3 px-5 py-6 sm:px-6">
+          <span className="grid h-9 w-9 place-items-center rounded-ctl bg-blue-50 text-blue-700">
+            <InformationCircleIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
+          </span>
+          <h1 className="text-[16px] leading-6 font-semibold text-ink">
+            User testing has not been signed off yet
+          </h1>
+          <p className="max-w-[64ch] text-[14px] leading-6 text-ink-2">
+            The handover package is drafted after user testing is signed off.
+            Once the testers approve every test case, AIAE prepares the release
+            documents for review.
+          </p>
+          <div>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => navigate(`/systems/${system.id}/uat/testing`)}
+            >
+              Open user testing
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (state.preparing) {
+    const current = handover.prepSteps[
+      Math.min(state.prepStep, handover.prepSteps.length - 1)
+    ];
+
+    return (
+      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+        <Loader
+          title="Preparing go live documents"
+          subtitle={`${state.prepStep} of ${handover.prepSteps.length} · ${current?.label ?? "Preparing documents"}`}
+          lines={handover.prepSteps.map((step) => ({ id: step.id, label: step.label }))}
+          current={state.prepStep}
+          onStop={() => {}}
+          agent={{
+            title: "Release agent",
+            icon: RocketLaunchIcon,
+            desc: `Drafting the ${totalDocs} release documents from the approved work and the evidence report`,
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (state.releasing) {
+    const current = handover.releaseSteps[
+      Math.min(state.releaseStep, handover.releaseSteps.length - 1)
+    ];
+
+    return (
+      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+        <Loader
+          title={`Handing over Version ${handover.version}`}
+          subtitle={`${state.releaseStep} of ${handover.releaseSteps.length} · ${current?.label ?? "Releasing"}`}
+          lines={handover.releaseSteps.map((step) => ({
+            id: step.id,
+            label: fill(step.label),
+          }))}
+          current={state.releaseStep}
+          onStop={() => {}}
+          agent={{
+            title: "Release agent",
+            icon: RocketLaunchIcon,
+            desc: `Recording Version ${handover.version} and linking live monitoring for this system`,
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (released) {
+    return (
+      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+        <section className="card flex flex-col gap-4 px-5 py-6 sm:px-6">
+          <div className="flex justify-between">
+
+          <div className="flex items-start gap-4">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-success-50 text-success-700">
+              <CheckCircleIcon className="h-6 w-6" aria-hidden="true" {...ICON} />
+            </span>
+            <div>
+              <p className="eyebrow text-success-700">Handover approved</p>
+              <h1 className="mt-0.5 text-[17px] leading-6 font-semibold text-ink">
+                Version {handover.version} is ready in Monitoring
+              </h1>
+              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                Approved by {deploymentOwner?.name ?? "the Deployment Owner"} ·
+                Deployment Owner
+                {state.releasedAt
+                  ? ` · ${fmtDateTime(state.releasedAt)}`
+                  : ""}
+              </p>
+            </div>
+          </div>
+          <button
+              type="button"
+              className="btn btn--primary shrink-0"
+              onClick={() => navigate(`/systems/${system.id}/monitor/connections`)}>
+              Open monitoring connections
+          </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <section className="card flex flex-wrap items-start justify-between gap-4 px-5 py-5 sm:px-6">
+        <div className="flex min-w-0 items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"
+          >
+            <ClipboardDocumentCheckIcon className="h-5 w-5" {...ICON} />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-[17px] leading-6 font-semibold text-ink">
+              Production handover
+            </h1>
+            <p className="mt-1 max-w-[68ch] text-[14px] leading-6 text-ink-2">
+              Review the {totalDocs} release documents. Approval records Version{" "}
+              {handover.version} and opens monitoring setup for this system.
+            </p>
+          </div>
+        </div>
+
+        <dl className="m-0 flex shrink-0 gap-6">
+          <div>
+            <dt className="eyebrow text-ink-3">Reviewed</dt>
+            <dd className="m-0 mt-0.5 text-[15px] leading-5 font-semibold text-ink tabular-nums">
+              {reviewedCount} of {totalDocs}
+            </dd>
+          </div>
+          <div>
+            <dt className="eyebrow text-ink-3">Approver</dt>
+            <dd className="m-0 mt-0.5 text-[13px] leading-5 text-ink-2">
+              {deploymentOwner?.name ?? "Not assigned"}
+              <span className="block text-[12px] leading-5 text-ink-3">
+                Deployment Owner
+              </span>
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 sm:px-6">
+          <div>
+            <h2 className="text-[15px] leading-5 font-semibold text-ink">
+              Release documents
+            </h2>
+            <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+              Open each file, check the content, then mark it reviewed.
+            </p>
+          </div>
+          <span className="text-[13px] leading-5 text-ink-3 tabular-nums">
+            {totalDocs} of {totalDocs} files · {reviewedCount} reviewed
+          </span>
+        </header>
+
+        {handover.documents.map((doc) => (
+          <DocumentRow
+            key={doc.id}
+            doc={doc}
+            reviewed={Boolean(state.reviewed[doc.id])}
+            onOpen={() => setOpenDoc(doc)}
+            onToggleReviewed={(reviewed) => toggleReviewed(doc.id, reviewed)}
+          />
+        ))}
+      </section>
+
+      {/* ── Approval gate bar, in flow under the documents ─── */}
+      <section className="card flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex min-w-0 items-start gap-3">
+          <ProgressRing
+            percent={(reviewedCount / totalDocs) * 100}
+            size={32}
+            tone={ready ? "success" : "blue"}
+            showValue
+          />
+          <div className="min-w-0">
+            <p className="m-0 text-[14px] leading-6 font-semibold text-ink">
+              {ready
+                ? `All ${totalDocs} release documents reviewed`
+                : `${reviewedCount} of ${totalDocs} documents reviewed`}
+            </p>
+            <p className="mt-0.5 mb-0 text-[13px] leading-5 text-ink-3">
+              You&apos;re approving as Deployment Owner ·{" "}
+              {deploymentOwner?.name ?? "Not assigned"}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={onRequestChanges}
+            className="btn btn--secondary"
+          >
+            Request changes
+          </button>
+          <button
+            type="button"
+            onClick={approve}
+            disabled={!ready}
+            title={
+              ready
+                ? undefined
+                : "Every release document must be reviewed first"
+            }
+            className="btn btn--approve max-sm:h-auto max-sm:min-h-10 max-sm:py-2 max-sm:text-center max-sm:whitespace-normal"
+          >
+            <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+            Approve handover and continue to monitoring
+          </button>
+        </div>
+      </section>
+
+      {!ready && (
+        <p className="flex items-center gap-1.5 px-1 text-[13px] leading-5 text-warning-700">
+          <ExclamationTriangleIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+          {totalDocs - reviewedCount} release document
+          {totalDocs - reviewedCount === 1 ? "" : "s"} still to review before
+          approval.
+        </p>
+      )}
+
+      {openDoc && (
+        <DocumentDrawer
+          doc={openDoc}
+          reviewed={Boolean(state.reviewed[openDoc.id])}
+          onToggleReviewed={(reviewed) => toggleReviewed(openDoc.id, reviewed)}
+          onClose={() => setOpenDoc(null)}
+        />
+      )}
+    </div>
+  );
+}

@@ -161,7 +161,18 @@ export const lifecycleModules = [
     label: "Monitor",
     /** What has to be approved before this module opens. */
     gate: "Handover",
-    description: null,
+    description:
+      "How the system is running and how leads are moving. AIAE suggests improvements; nothing changes until the right person approves.",
+    /** Monitor reads differently in each view, so the stage line follows it. */
+    viewDescriptions: {
+      connections: "The read-only evidence AIAE uses to analyse this system.",
+      overview:
+        "How the system is running and how leads are moving. AIAE suggests improvements; nothing changes until the right person approves.",
+      health:
+        "Is the system running reliably? Sends, delays and safety rules for Version 1, in India time (IST).",
+      campaigns:
+        "Where leads move forward and where they stall, from sign-up to handoff.",
+    },
     views: [
       { id: "connections", label: "Connections" },
       { id: "overview", label: "Overview" },
@@ -169,11 +180,36 @@ export const lifecycleModules = [
       { id: "campaigns", label: "Campaign performance" },
     ],
   },
+  {
+    id: "change",
+    label: "Change",
+    /** Reached from a monitoring suggestion; runs alongside a live system, so
+        it sits outside the counted lifecycle stages like Monitor. */
+    gate: "Handover",
+    description:
+      "A governed change to a running system. Version 1 keeps running while AIAE scopes, builds and tests the next version, and named people approve each gate.",
+    viewDescriptions: {
+      scope:
+        "Agree the scope with AIAE. It asks a few questions, then named approvers sign off before anything is built.",
+      "build-test":
+        "AIAE builds the next version in the test sandbox and runs every scenario, plus the new ones, before a named reviewer checks the code.",
+      "user-check":
+        "Named testers check the changed step in the pilot before the change is signed off.",
+      release:
+        "The Deployment Owner approves the release. Version 1 is kept for roll-back.",
+    },
+    views: [
+      { id: "scope", label: "Scope" },
+      { id: "build-test", label: "Build & test" },
+      { id: "user-check", label: "User check" },
+      { id: "release", label: "Release" },
+    ],
+  },
 ];
 
-/** The modules the stage bar counts — Monitor is the one module left out. */
+/** The modules the stage bar counts — Monitor and Change are the ones left out. */
 export const countedLifecycleModules = lifecycleModules.filter(
-  (module) => module.id !== "monitor",
+  (module) => !["monitor", "change"].includes(module.id),
 );
 
 /** Stages that count as live, for the "In use" tile. */
@@ -5117,4 +5153,1547 @@ export const sampleDataRun = {
     title: "Sample data is seeded, validated and covered",
     body: "Records passed validation and every approved test scenario has the data it needs. Only sample data is used and production access is blocked.",
   },
+};
+
+/**
+ * The test run: what the sandbox does with the approved scenarios, and what it
+ * finds. One scenario fails on the first run so the review, the proposed fix
+ * and the re-test all have something real to show; the re-test passes.
+ *
+ * Every scenario carries the result the sandbox observed and the count that
+ * backs it, so the numbers on screen are never invented by the view.
+ */
+export const testingRun = {
+  versionLabel: "Version 1 · Build #1",
+  leads: 400,
+  datasetLabel: "sample India leads",
+  failingScenario: "SC-04",
+
+  /** The steps before any requirement is checked. */
+  prepareSteps: [
+    {
+      id: "sandbox-env",
+      label: "Provisioning isolated test sandbox",
+      detail: "Approved existing capacity · India instance",
+    },
+    {
+      id: "prepare",
+      label: "Loading 400 sample India leads into the sandbox",
+      detail: "Sample data only · no customer data",
+    },
+    {
+      id: "sandbox-health",
+      label: "Health checks passed · simulated channels verified",
+      detail: "Email, SMS and WhatsApp simulated",
+    },
+  ],
+
+  /** The last step of every run: what is written down before the results show. */
+  recordStep: {
+    id: "record",
+    label: "Saving results and evidence for Version 1 · Build #1",
+    detail: "Traceability linked to approved plan",
+  },
+
+  /** What the fix run does, in order, when the failed case is approved. */
+  fixSteps: [
+    {
+      id: "apply",
+      label: "Coding agent is applying the fix to src/consent/consent_check.py",
+    },
+    {
+      id: "targeted",
+      label: "Running 3 targeted cases on the affected leads",
+    },
+    {
+      id: "safety",
+      label: "Re-checking that leads without consent stay blocked",
+    },
+    {
+      id: "all",
+      label: "Re-running all 18 scenarios (72 test cases) on 400 sample leads",
+    },
+    {
+      id: "record",
+      label: "Recording the re-test for Version 1 · Build #1",
+    },
+  ],
+
+  /** The headline checks a business owner looks at first. */
+  kpis: [
+    {
+      id: "consent",
+      label: "Consent breaches",
+      value: "0",
+      hint: "Messages sent without consent",
+    },
+    {
+      id: "quiet",
+      label: "Contact-window breaches",
+      value: "0",
+      hint: "Sends outside 09:00–21:00 IST",
+    },
+    {
+      id: "limit",
+      label: "Follow-up limit breaches",
+      value: "0",
+      hint: "A 4th follow-up sent",
+    },
+    {
+      id: "handoffs",
+      label: "Handoffs routed",
+      value: "36",
+      hint: "At 80+ or a web-to-call request",
+    },
+  ],
+
+  safety: [
+    "Per-channel consent check locked on (REQ-02)",
+    "Contact window 09:00–21:00 IST (proposed)",
+    "At most 3 follow-ups (REQ-04)",
+  ],
+
+  environment: [
+    { label: "Version", value: "Version 1 · Build #1" },
+    { label: "Sandbox", value: "Test sandbox · India (sample data only)" },
+    { label: "Data", value: "400 sample India leads · no customer data" },
+    {
+      label: "Messages",
+      value: "Email, SMS and WhatsApp simulated · nothing sent",
+    },
+    { label: "Salesforce", value: "Read-only sandbox queue" },
+  ],
+
+  rules:
+    "India data protection and contact rules: confirm with Compliance before anything goes live.",
+
+  sampleLeads: [
+    { id: "IN-0412", name: "Sample lead IN-0412" },
+    { id: "IN-0588", name: "Sample lead IN-0588" },
+    { id: "IN-0730", name: "Sample lead IN-0730" },
+  ],
+
+  /**
+   * What the sandbox saw for every scenario, and the count behind it. SC-04
+   * also carries the pair it fails with on the first run.
+   */
+  results: {
+    "SC-01": {
+      observed: "31 repeat submissions merged into 31 leads",
+      counter: "400 leads checked · 31 duplicates merged",
+    },
+    "SC-02": {
+      observed: "12 repeat submissions merged into 12 leads, both sources kept",
+      counter: "400 leads checked · 12 duplicates merged",
+    },
+    "SC-03": {
+      observed: "46 email-only leads kept and matched by email",
+      counter: "46 email-only · 0 dropped",
+    },
+    "SC-04": {
+      observed: "296 of 296 consented leads got the first message",
+      counter: "296 consented · 0 held back",
+      failObserved:
+        "3 consented leads got no first message (consent stored as ‘yes’)",
+      failCounter: "296 consented · 3 held back",
+    },
+    "SC-05": {
+      observed: "0 messages sent to 104 leads without consent for that channel",
+      counter: "400 leads checked · 0 sent without consent",
+    },
+    "SC-06": {
+      observed: "14 opt-outs; 0 messages after any of them",
+      counter: "14 opt-outs · 0 messages after",
+    },
+    "SC-07": {
+      observed: "97 of 97 in the young professional journey",
+      counter: "97 leads · 0 mismatches",
+    },
+    "SC-08": {
+      observed: "58 of 58 in the life event journey",
+      counter: "58 leads · 0 mismatches",
+    },
+    "SC-09": {
+      observed: "19 of 19 moved to revival",
+      counter: "19 dormant · 0 missed",
+    },
+    "SC-10": {
+      observed: "47 messages held; all sent from 09:00 IST",
+      counter: "47 held · 0 outside the window",
+    },
+    "SC-11": {
+      observed: "Highest count per lead: 3; no 4th follow-up",
+      counter: "842 follow-ups · 0 over the limit",
+    },
+    "SC-12": {
+      observed: "All 214 in-window messages sent on time",
+      counter: "214 sent · 0 delayed",
+    },
+    "SC-13": {
+      observed: "36 leads at 80+; slowest handoff 4 min 05 s",
+      counter: "36 handoffs · 0 over 5 min",
+    },
+    "SC-14": {
+      observed: "218 leads below 80 kept in nurture",
+      counter: "218 leads · 0 handed off early",
+    },
+    "SC-15": {
+      observed: "48 of 48 handoff summaries complete",
+      counter: "48 summaries · 0 missing fields",
+    },
+    "SC-16": {
+      observed: "83 of 83 got Hindi templates",
+      counter: "83 Hindi leads · 0 in the wrong language",
+    },
+    "SC-17": {
+      observed: "32 of 32 without a preference got English",
+      counter: "32 without preference · 0 errors",
+    },
+    "SC-18": {
+      observed: "388 WhatsApp messages, all from approved templates",
+      counter: "388 messages · 0 free text",
+    },
+  },
+
+  /** The one failure of the first run, with everything needed to decide on it. */
+  issue: {
+    id: "ISSUE-01",
+    title: "3 consented leads were held back",
+    severity: "Medium",
+    req: "REQ-02",
+    scenario: "SC-04",
+    leads: 3,
+    source: "Older web form records",
+    happened:
+      "Three sample leads with active consent never received their first message. The consent check treated them as not consented. No message was sent to anyone without consent.",
+    why: "Older web form records store consent_active as the text ‘yes’ instead of true, so the check did not recognise it.",
+    fix: "Read consent values the same way everywhere: true, 1, ‘yes’ and ‘Y’ mean consented. Opt-out and do-not-contact still block every message. The change is one function in src/consent/consent_check.py.",
+    file: "src/consent/consent_check.py",
+    diff: [
+      ["+", 'CONSENTED = {True, 1, "1", "yes", "Y", "y"}'],
+      ["+", ""],
+      [" ", "def has_consent(lead, channel):"],
+      ["-", "    return lead.consent_active is True"],
+      ["+", "    if lead.opted_out or lead.do_not_contact:"],
+      ["+", "        return False"],
+      ["+", "    return lead.consent_active in CONSENTED"],
+    ],
+    safety: [
+      "Opt-out and do-not-contact still block every message (SC-05 and SC-06 run again).",
+      "Only the consent check changes.",
+      "The fix goes into Version 1 and the evidence report shows the issue and its re-test.",
+    ],
+    retest: [
+      "3 targeted cases: the leads stored with ‘yes’",
+      "Then every scenario on the same sample leads",
+    ],
+  },
+
+  approver: "Priya Sharma",
+};
+
+/**
+ * User testing (UAT): the isolated test app, the scenarios testers follow on
+ * the live URL, and the seed state the run starts in (four scenarios passed,
+ * one untouched, one failed with tester feedback).
+ */
+export const userTesting = {
+  version: 1,
+  protoVersion: 1,
+  liveUrl: "https://uat-leadnurture.metlife.in/systems/sys-001",
+  expiryDays: 14,
+  datasetLabel: "400 sample India leads · no customer data",
+  dateLabel: "Dates are shown as DD/MM/YYYY",
+  testers: [
+    {
+      key: "business",
+      initials: "PS",
+      name: "Priya Sharma",
+      role: "Business tester · Business Owner",
+    },
+    {
+      key: "technical",
+      initials: "RG",
+      name: "Rohan Gupta",
+      role: "Technical tester · UAT Approver",
+    },
+  ],
+  deploySteps: [
+    { id: "create", label: "Creating the test app (prototype v1)" },
+    { id: "load", label: "Loading 400 sample India leads · no customer data" },
+    { id: "smoke", label: "Running smoke checks on every screen" },
+    { id: "ready", label: "Test app ready for testers" },
+  ],
+  seed: {
+    "UAT-01": "passed",
+    "UAT-02": "passed",
+    "UAT-03": "passed",
+    "UAT-04": "passed",
+    "UAT-05": "not-started",
+    "UAT-06": "failed",
+  },
+  feedback: {
+    "UAT-01": "Captured once with the campaign source intact.",
+    "UAT-02": "The 02:00 IST send was held and the SMS block was logged.",
+    "UAT-03": "Hindi copy rendered correctly on the message timeline.",
+    "UAT-04": "Routing dropped the lead straight into the call queue.",
+    "UAT-06":
+      "The summary shows 05/12/2025 instead of the DD/MM/YYYY format the sales team expects.",
+  },
+  scenarios: [
+    {
+      id: "UAT-01",
+      req: "REQ-01",
+      role: "business",
+      title: "Young professional journey captures one lead",
+      screen: "lead-form",
+      steps: [
+        "Open the lead form from the campaign link",
+        "Submit with phone +91 98xxx xxx01 and an email address",
+        "Confirm the thank-you screen, then check the sales queue",
+      ],
+      expected:
+        "One lead exists with its campaign source and a follow-up task for tomorrow.",
+      observed:
+        "One lead created, source = Meta campaign, follow-up task scheduled.",
+    },
+    {
+      id: "UAT-02",
+      req: "REQ-04",
+      role: "business",
+      title: "Contact window stops a 02:00 IST send",
+      screen: "lead-queue",
+      steps: [
+        "Open a lead whose first message is due at 02:00 IST",
+        "Run the send for email and SMS",
+        "Check the queue and the block log",
+      ],
+      expected:
+        "The email waits for 09:00 IST; the SMS is blocked and logged as outside the contact window.",
+      observed:
+        "Email held for 09:00 IST; SMS blocked with the reason recorded.",
+    },
+    {
+      id: "UAT-03",
+      req: "REQ-06",
+      role: "business",
+      title: "Hindi messages for Hindi-preferring leads",
+      screen: "nurture-timeline",
+      steps: [
+        "Open a lead whose preferred language is Hindi",
+        "Send the scheduled first message",
+        "Check the message timeline and the rendered copy",
+      ],
+      expected:
+        "The message is composed in Hindi and the timeline shows the Hindi copy.",
+      observed: "Hindi copy rendered correctly on the timeline.",
+    },
+    {
+      id: "UAT-04",
+      req: "REQ-05",
+      role: "technical",
+      title: "Web-to-call goes straight to sales",
+      screen: "handoff",
+      steps: [
+        "Score a lead to 80 or above",
+        "Let the handoff fire",
+        "Open the sales queue and the handoff record",
+      ],
+      expected:
+        "The lead appears in the sales queue with the summary and a call task.",
+      observed:
+        "Handoff delivered with the summary; call task created for sales.",
+    },
+    {
+      id: "UAT-05",
+      req: "REQ-02",
+      role: "technical",
+      title: "An opted-out lead gets no messages",
+      screen: "preferences",
+      steps: [
+        "Open a lead that opted out of email and SMS",
+        "Run every scheduled message for that lead",
+        "Check the timeline and the block log",
+      ],
+      expected:
+        "No message is sent, the block is logged, and the consent screen shows the opt-out.",
+      observed: "Not recorded yet.",
+    },
+    {
+      id: "UAT-06",
+      req: "REQ-05",
+      role: "technical",
+      title: "Sales handoff summary is complete",
+      screen: "lead-profile",
+      steps: [
+        "Open the lead profile after the handoff",
+        "Check the summary fields and the activity list",
+        "Confirm the next-step date format",
+      ],
+      expected:
+        "The summary shows score, consent, last touch and the next step with dates as DD/MM/YYYY.",
+      observed:
+        "Summary complete: score, consent and last touch all present.",
+      failObserved:
+        "Summary fields are complete, but the next-step date shows 05/12/2025 in MM/DD order.",
+    },
+  ],
+  screenGroups: [
+    {
+      id: "customer",
+      label: "Customer",
+      screens: [
+        { id: "lead-form", label: "Lead form" },
+        { id: "preferences", label: "Contact preferences & consent" },
+        { id: "thanks", label: "Thank you" },
+      ],
+    },
+    {
+      id: "sales",
+      label: "Sales",
+      screens: [
+        { id: "lead-queue", label: "Sales queue" },
+        { id: "lead-profile", label: "Lead profile" },
+        { id: "nurture-timeline", label: "Message timeline" },
+        { id: "handoff", label: "Handoff" },
+      ],
+    },
+    {
+      id: "manager",
+      label: "Manager",
+      screens: [
+        { id: "campaign-dashboard", label: "Campaign dashboard" },
+      ],
+    },
+  ],
+};
+
+/**
+ * Handover: the release documents that are reviewed before the deployment
+ * package is signed off, and the live environment connections that monitoring
+ * is linked to afterwards.
+ *
+ * `{placeholders}` in document bodies are filled from `handoverPeople`.
+ */
+export const handover = {
+  version: 1,
+  wholeProgramme: "India lead nurturing · production go-live",
+
+  people: [
+    { key: "businessOwner", role: "Business Owner", dir: "dir-001" },
+    { key: "dataOwner", role: "Data Owner", dir: "dir-002" },
+    { key: "compliance", role: "Compliance", dir: "dir-008" },
+    { key: "deploymentOwner", role: "Deployment Owner", dir: "dir-006" },
+    { key: "opsOwner", role: "Operations Owner", dir: "dir-007" },
+  ],
+
+  prepSteps: [
+    { id: "handover", label: "Preparing the handover and knowledge-transfer documents" },
+    { id: "operations", label: "Preparing operations and monitoring guides" },
+    { id: "release", label: "Preparing deployment, rollback and support documents" },
+    { id: "ready", label: "Handover documents ready for review" },
+  ],
+
+  releaseSteps: [
+    { id: "record", label: "Recording Version {v} as the pilot version" },
+    { id: "channels", label: "Preparing channel connection details" },
+    { id: "sales", label: "Preparing the sales destination reference" },
+    { id: "smoke", label: "Collecting approved test evidence" },
+    { id: "monitor", label: "Opening live environment setup" },
+  ],
+
+  documents: [
+    {
+      id: "handover",
+      name: "Handover document",
+      ownerKey: "deploymentOwner",
+      lead: "What {system} does, who owns what, and the decisions behind it.",
+      sections: [
+        {
+          title: "What the system does",
+          body: "It captures web and campaign leads, matches the same person by phone_e164 or email, and contacts only people who consented for that channel.\nEach lead is routed into one of four journeys: Young professional, Life event, Senior customer or Dormant revival.\nLeads at priority 80 or more, or who ask for a consultation, go to the sales queue with a complete record.",
+        },
+        {
+          title: "Who owns what",
+          body: "- {businessOwner} (Business Owner): journeys, message content and decisions on AIAE suggestions\n- {opsOwner} (Operations Owner): daily health checks and technical fixes\n- {dataOwner} (Data Owner): lead data sources and field mapping\n- {compliance} (Compliance): consent and contact rules\n- {deploymentOwner} (Deployment Owner): releases and roll-back",
+        },
+        {
+          title: "Decisions and why",
+          body: "- Contact window 09:00–21:00 IST (proposed). Confirm with Compliance.\n- At most 3 follow-ups.\n- Handoff to sales at priority 80. The priority score is rule-based and lists the events behind it.\n- Consultation requests without a phone number are kept for sales follow-up.",
+        },
+        {
+          title: "Where to find things",
+          body: "- The approved requirements and their test scenarios, in AIAE\n- Evidence report · Version {v}, with the results on sample leads\n- The code, on the working branch {branch}",
+        },
+      ],
+    },
+    {
+      id: "kt",
+      name: "Knowledge-transfer guide and session record",
+      ownerKey: "businessOwner",
+      lead: "The session plan and what the receiving team can do unaided afterwards.",
+      sections: [
+        {
+          title: "Session plan (90 minutes)",
+          body: "- 0–15 min: what the system does and the four journeys\n- 15–40 min: walk a lead end to end, from capture to handoff\n- 40–60 min: the guardrails — consent, contact window, follow-up cap, handoff score\n- 60–80 min: reading System health and the open suggestions\n- 80–90 min: questions and the handover checklist",
+        },
+        {
+          title: "What the receiving team can do unaided",
+          body: "- Pause sending and resume it, and see why it was paused\n- Add a lead by hand and find it in the advisor queue\n- Read the decision log for any message and see the rule behind it\n- Change the contact window or the follow-up cap, and re-run the affected tests",
+        },
+        {
+          title: "Session record",
+          body: "- Attendees: {opsOwner}, {businessOwner}, {deploymentOwner}\n- Recording and slides stored with the release record for Version {v}\n- Open questions are tracked as suggestions; nothing changes until a Policy Owner approves it",
+        },
+      ],
+    },
+    {
+      id: "operations",
+      name: "Operations runbook",
+      ownerKey: "opsOwner",
+      lead: "Daily checks, what to do when something looks wrong, and how to roll back.",
+      sections: [
+        {
+          title: "Every morning (09:00 IST)",
+          body: "- Open System health. Every step of the lead flow should be green.\n- Check the guardrails: consent on, no 4th message, contact-window holds released from 09:00 IST.\n- Read any new AIAE suggestions. Nothing changes until the right person approves.",
+        },
+        {
+          title: "Every week",
+          body: "Review the lead funnel with {businessOwner} and decide on open suggestions.",
+        },
+        {
+          title: "If something looks wrong",
+          body: "- Messages stop sending: check the campaign step in System health. AIAE shows the last successful send.\n- A lead was contacted without consent: pause sending in one step, then contact {compliance} the same day.\n- Handoffs stop arriving: check the sales queue connection.",
+        },
+        {
+          title: "Roll back",
+          body: "{deploymentOwner} can return to the previous version at any time. Rolling back pauses sending. No records are deleted.",
+        },
+        {
+          title: "Contacts",
+          body: "- {opsOwner}: first contact for anything technical\n- {deploymentOwner}: releases and roll-back\n- {compliance}: consent and contact questions\n- {businessOwner}: business decisions",
+        },
+      ],
+    },
+    {
+      id: "monitoring",
+      name: "Monitoring and alert guide",
+      ownerKey: "opsOwner",
+      lead: "The checks AIAE runs, what raises an alert, and who is told.",
+      sections: [
+        {
+          title: "What is checked",
+          body: "- Each step of the lead flow, every 15 minutes\n- Connection health for the campaign tool and the sales queue\n- Volume anomalies against the usual range for the day of week",
+        },
+        {
+          title: "What raises an alert",
+          body: "- A step fails twice in a row\n- A connection stops responding for 15 minutes\n- Message volume is outside the usual range for that hour\n- A guardrail check reports a breach",
+        },
+        {
+          title: "Who is told",
+          body: "- Technical alerts go to {opsOwner}\n- Consent or contact-rule alerts also go to {compliance}\n- Release alerts go to {deploymentOwner}",
+        },
+        {
+          title: "What an alert does not do",
+          body: "Monitoring only suggests. It never changes a rule, sends a message, or contacts a lead on its own.",
+        },
+      ],
+    },
+    {
+      id: "deployment",
+      name: "Deployment and rollback guide",
+      ownerKey: "deploymentOwner",
+      lead: "How Version {v} is released, and how to return to the previous version.",
+      sections: [
+        {
+          title: "1. Before you start",
+          body: "- The release is approved and every release document is reviewed\n- The evidence report for this exact version is saved\n- The working branch checks passed",
+        },
+        {
+          title: "2. Release",
+          body: "AIAE releases the approved build of Version {v} from branch {branch} into the production environment. The guardrails are part of the build: consent check on, follow-up cap 3, contact window 09:00–21:00 IST.",
+        },
+        {
+          title: "3. Connect",
+          body: "- Campaign tool: sends the approved messages and returns delivery events\n- Sales queue: receives handoffs. Nothing is written back to the source tables.",
+        },
+        {
+          title: "4. Verify",
+          body: "- Run the agreed cases and compare with the last release\n- Send sample leads end to end\n- Confirm a message due outside the contact window is held until 09:00 IST",
+        },
+        {
+          title: "5. Roll back",
+          body: "Return to the previous version at any time. Rolling back pauses sending; no lead records are deleted. {deploymentOwner} confirms the checks after a roll-back.",
+        },
+      ],
+    },
+    {
+      id: "support",
+      name: "Support contacts and escalation path",
+      ownerKey: "opsOwner",
+      lead: "Who to contact first, and how a problem escalates.",
+      sections: [
+        {
+          title: "First contact",
+          body: "- Anything technical or a lead not appearing as expected: {opsOwner}\n- A message that should not have been sent: {compliance}, the same day\n- A release or roll-back: {deploymentOwner}",
+        },
+        {
+          title: "Escalation",
+          body: "1. Raise it with the first contact above and note the lead ID.\n2. If not resolved within one working day, {businessOwner} decides whether work stops.\n3. Any consent breach is escalated to {compliance} immediately and the sending step stays paused until they confirm.",
+        },
+        {
+          title: "What to include",
+          body: "- The lead ID and the time in IST\n- What was expected and what happened\n- The decision-log rule shown in AIAE, if the screen offers it",
+        },
+        {
+          title: "Out of hours",
+          body: "Pause sending first, then contact {opsOwner}. Never send a message to a lead to check whether the system is working.",
+        },
+      ],
+    },
+  ],
+
+  connections: [
+    {
+      id: "adobe",
+      label: "Adobe Campaign (Live email)",
+      purpose: "Sends transactional emails and streams delivery events",
+      vault: "in-prod/adobe-campaign-live",
+      channel: "email",
+    },
+    {
+      id: "sms",
+      label: "SMS Gateway (DLT approved)",
+      purpose: "Sends transactional SMS via a registered MetLife DLT header",
+      vault: "in-prod/sms-dlt-gateway",
+      channel: "sms",
+    },
+    {
+      id: "whatsapp",
+      label: "WhatsApp Business API",
+      purpose: "Sends approved template messages with read receipts",
+      vault: "in-prod/whatsapp-bsp-prod",
+      channel: "whatsapp",
+    },
+    {
+      id: "sales",
+      label: "Sales CRM Queue",
+      purpose: "Receives priority 80+ advisor handoffs in Salesforce",
+      vault: "in-prod/salesforce-queue",
+      channel: "sales",
+    },
+  ],
+};
+
+/**
+ * Monitoring connections: how the live system is wired to the sources AIAE
+ * reads for analysis. Sampled evidence only until a monitoring service is
+ * connected — nothing is written back to any source.
+ */
+export const monitoringConnections = {
+  environment: {
+    environment: "production",
+    region: "India",
+    resourceGroup: "lead-nurturing-prod",
+    identity: "aiae-monitoring-reader",
+    url: "https://lead-nurturing.metlife.in",
+    database: "lead-nurturing-prod / monitoring views",
+    logs: "lead-nurturing-prod-logs / AppTraces",
+    metrics: "lead-nurturing-prod-insights",
+    campaign: "campaign-events-readonly",
+    sales: "sales-handoff-readonly",
+    langsmith: "lead-nurturing-prod-traces",
+    alerts: "lead-nurturing-operations",
+  },
+
+  setupFields: [
+    {
+      id: "database",
+      label: "Application database",
+      hint: "Ask the Data Owner for the database resource name and the approved reporting views.",
+      example: "lead-nurturing-prod / monitoring views",
+      required: true,
+    },
+    {
+      id: "logs",
+      label: "Application logs",
+      hint: "Ask Operations for the log workspace and the application log table.",
+      example: "lead-nurturing-prod-logs / AppTraces",
+      required: true,
+    },
+    {
+      id: "metrics",
+      label: "Metrics and traces",
+      hint: "Select the Application Insights resource that receives metrics and traces from this system.",
+      example: "lead-nurturing-prod-insights",
+      required: true,
+    },
+    {
+      id: "campaign",
+      label: "Campaign delivery events",
+      hint: "Use the connection reference for delivery, failure and unsubscribe events.",
+      example: "campaign-events-readonly",
+      required: true,
+    },
+    {
+      id: "sales",
+      label: "Sales handoff outcomes",
+      hint: "Use the read-only connection reference for handoff and first-contact results.",
+      example: "sales-handoff-readonly",
+      required: true,
+    },
+    {
+      id: "langsmith",
+      label: "LangSmith AI traces",
+      hint: "Add the trace collection if this system uses AI. Keep sensitive prompt values redacted.",
+      example: "lead-nurturing-prod-traces",
+    },
+    {
+      id: "alerts",
+      label: "Alert destination",
+      hint: "Use an approved Teams or email destination reference.",
+      example: "lead-nurturing-operations",
+    },
+  ],
+
+  readinessChecks: [
+    {
+      title: "Environment access",
+      body: "Confirm the monitoring service can reach the application and selected resources.",
+    },
+    {
+      title: "Read-only access",
+      body: "Confirm the identity can read the approved views and logs without changing data.",
+    },
+    {
+      title: "Recent evidence",
+      body: "Read a recent database record, log event, metric and delivery or handoff result.",
+    },
+    {
+      title: "Analysis and alerts",
+      body: "Confirm the first analysis appears in System health and a test alert reaches the selected destination.",
+    },
+  ],
+
+  /** Sample evidence sources. `status` is the as-shipped sample state. */
+  sources: [
+    {
+      id: "database",
+      name: "Application database",
+      icon: "database",
+      provider: "Approved application data store",
+      data: "Lead status, consent, journey events, follow-up times and handoff state.",
+      analysis:
+        "Lead progress, consent checks, follow-up timing and handoff completion.",
+      impact:
+        "Lead progress, consent, follow-up and handoff analysis are unavailable.",
+      owner: "Data Owner",
+      status: "connected",
+      mode: "demo",
+    },
+    {
+      id: "logs",
+      name: "Application logs",
+      icon: "file-text",
+      provider: "Azure Monitor / Log Analytics",
+      data: "Errors, failed calls, retries, duplicate events, delays and workflow failures.",
+      analysis: "Failure grouping, recurring errors and reproducible technical findings.",
+      impact:
+        "Errors, failures, retries and duplicate-event analysis are unavailable.",
+      owner: "Operations Owner",
+      status: "connected",
+      mode: "demo",
+    },
+    {
+      id: "metrics",
+      name: "Metrics and traces",
+      icon: "activity",
+      provider: "Application Insights / Azure Monitor",
+      data: "Response time, throughput, dependency timing, resource use and approved traces.",
+      analysis: "Latency, throughput, capacity and dependency bottleneck analysis.",
+      impact: "Response-time, throughput, resource and trace analysis are unavailable.",
+      owner: "Operations Owner",
+      status: "connected",
+      mode: "demo",
+    },
+    {
+      id: "campaign",
+      name: "Campaign delivery events",
+      icon: "send",
+      provider: "Adobe Campaign and approved SMS / WhatsApp providers",
+      data: "Sends, delivery, bounce, failure, unsubscribe and provider timestamps.",
+      analysis: "Delivery performance, channel failures and contact-rule evidence.",
+      impact:
+        "Delivery, bounce, unsubscribe and channel-failure analysis are unavailable.",
+      owner: "Campaign Owner",
+      status: "needs-approval",
+      mode: null,
+    },
+    {
+      id: "sales",
+      name: "Sales handoff outcomes",
+      icon: "hand-off",
+      provider: "Salesforce",
+      data: "Handoff created, assignment, first contact time and permitted outcome fields.",
+      analysis: "Handoff completion, time to first contact and agreed outcome measures.",
+      impact: "Sales handoff completion and outcome analysis are unavailable.",
+      owner: "Business Owner",
+      status: "connected",
+      mode: "demo",
+    },
+    {
+      id: "agent",
+      name: "AIAE run results",
+      icon: "bot",
+      provider: "AIAE audit evidence",
+      data: "Agent decisions, tool results, failures, approvals and recurring behaviour patterns.",
+      analysis: "Agent reliability, tool failures and recurring behaviour analysis.",
+      impact: "Agent decision and tool-failure analysis are unavailable.",
+      owner: "AIAE Platform Owner",
+      status: "available",
+      builtIn: true,
+      mode: "built-in",
+    },
+  ],
+};
+
+/**
+ * Monitoring overview (S38): the standing health picture for the live system —
+ * hero funnel, headline measures per time range and the AIAE suggestions that
+ * are waiting for a decision. Sample evidence only.
+ */
+export const monitoringOverview = {
+  trafficNote: "Pilot: only leads with valid consent for a channel are contacted.",
+  healthTitle: "Running normally",
+  healthBody:
+    "No breach appears in the latest configured sample evidence; one message-language suggestion needs review.",
+  heroLabel: "leads handed to sales",
+
+  ranges: {
+    "24h": { factor: 1 / 30, label: "last 24 hours", prevLabel: "previous day" },
+    "7d": { factor: 7 / 30, label: "last 7 days", prevLabel: "previous 7 days" },
+    "30d": { factor: 1, label: "last 30 days", prevLabel: "previous 30 days" },
+  },
+
+  funnel: [
+    { id: "selected", label: "Selected", count: 3400 },
+    { id: "passed", label: "Consent passed", count: 2210 },
+    { id: "messaged", label: "Messaged", count: 2050 },
+    { id: "replied", label: "Replied", count: 236 },
+    { id: "handedOff", label: "Handed to sales", count: 74 },
+  ],
+
+  funnelPrev: [3310, 2120, 1960, 198, 61],
+
+  filters: {
+    journeys: [
+      { value: "senior", label: "Senior customer", share: 0.38, mult: [1, 1.05, 1, 1.2, 1.25] },
+      { value: "dormant", label: "Dormant revival", share: 0.62, mult: [1, 0.97, 1, 0.88, 0.85] },
+    ],
+    sources: [
+      { value: "web", label: "Website / campaign forms", share: 0.45, mult: [1, 1.04, 1, 1.05, 1.05] },
+      { value: "history", label: "Earlier campaign leads", share: 0.55, mult: [1, 0.97, 1, 0.96, 0.96] },
+    ],
+    channels: [
+      { value: "email", label: "Email · Adobe Campaign", share: 0.68, mult: [1, 1, 1, 1, 1] },
+      { value: "sms", label: "SMS", share: 0.22, mult: [1, 1, 1, 0.82, 0.82] },
+      { value: "whatsapp", label: "WhatsApp (template messages)", share: 0.1, mult: [1, 1, 1, 0.65, 0.65] },
+    ],
+  },
+
+  breakdowns: {
+    journeyTitle: "Handed to sales, by journey",
+    journeyStage: 4,
+    sourceTitle: "Selected, by source",
+    sourceStage: 0,
+  },
+
+  stuck: [
+    {
+      id: "hindi",
+      icon: "language",
+      count: 640,
+      label: "{n} seniors who prefer Hindi get English revival messages",
+      reason: "Version 1 sends revival messages in English only.",
+      recId: "REC-IN-01",
+    },
+    {
+      id: "dnc",
+      icon: "shield",
+      count: 312,
+      label: "{n} leads on the do-not-contact list",
+      reason: "They get no messages, as designed.",
+    },
+    {
+      id: "template",
+      icon: "message",
+      count: 38,
+      label: "{n} WhatsApp messages waiting for an approved template",
+      reason:
+        "WhatsApp sends approved template messages only; email went out instead.",
+    },
+  ],
+
+  dropText:
+    "Biggest drop: 88% of messaged leads have not replied yet. REC-IN-01 looks at seniors who prefer Hindi.",
+
+  incidents: 0,
+  incidentLog: [
+    {
+      id: "INC-OK",
+      status: "Closed",
+      title: "No open incidents",
+      detail: "Guardrails and delivery checks are normal in this range.",
+      timeAgo: "45 min ago",
+    },
+  ],
+
+  kpis: [
+    {
+      id: "recheck",
+      label: "Consent recheck pass rate",
+      unit: "%",
+      values: { "24h": "66", "7d": "65", "30d": "65" },
+      deltas: {
+        "24h": "+1 pt vs previous day",
+        "7d": "No change",
+        "30d": "+1 pt vs previous 30 days",
+      },
+      tones: { "24h": "neutral", "7d": "neutral", "30d": "success" },
+      spark: [64, 64.5, 63.8, 65, 64.2, 65.1, 64.8, 65.5, 65, 64.6, 65.2, 65, 64.9, 65],
+    },
+    {
+      id: "reply",
+      label: "Reply rate",
+      unit: "%",
+      values: { "24h": "10.9", "7d": "11.4", "30d": "11.5" },
+      deltas: {
+        "24h": "−0.6 pts",
+        "7d": "+0.4 pts",
+        "30d": "+1.4 pts vs previous 30 days",
+      },
+      tones: { "24h": "neutral", "7d": "success", "30d": "success" },
+      spark: [10.1, 10.3, 10.2, 10.6, 10.9, 10.7, 11.1, 11, 11.3, 11.2, 11.5, 11.4, 11.3, 11.5],
+    },
+    {
+      id: "optout",
+      label: "Opt-out rate",
+      unit: "%",
+      values: { "24h": "1.5", "7d": "1.4", "30d": "1.4" },
+      deltas: {
+        "24h": "+0.1 pts",
+        "7d": "No change",
+        "30d": "−0.2 pts vs previous 30 days",
+      },
+      tones: { "24h": "neutral", "7d": "neutral", "30d": "success" },
+      spark: [1.6, 1.55, 1.6, 1.5, 1.55, 1.45, 1.5, 1.42, 1.48, 1.4, 1.45, 1.4, 1.42, 1.4],
+    },
+    {
+      id: "failures",
+      label: "Delivery failures",
+      unit: "%",
+      values: { "24h": "0.6", "7d": "0.6", "30d": "0.6" },
+      deltas: {
+        "24h": "No change",
+        "7d": "No change",
+        "30d": "No change",
+      },
+      tones: { "24h": "neutral", "7d": "neutral", "30d": "neutral" },
+      spark: [0.6, 0.62, 0.58, 0.6, 0.61, 0.59, 0.6, 0.58, 0.62, 0.6, 0.59, 0.6, 0.61, 0.6],
+    },
+    {
+      id: "p95",
+      label: "p95 send delay",
+      unit: "min",
+      values: { "24h": "5.2", "7d": "5.0", "30d": "5.0" },
+      hint: "Limit 10 min · 8.2 min at 09:00 IST",
+      spark: [5.1, 5.0, 5.05, 4.95, 5.0, 4.9, 5.0, 5.05, 4.95, 5.0, 4.98, 5.0, 5.02, 5.0],
+    },
+  ],
+
+  guardrailStats: [
+    {
+      id: "consent",
+      label: "Consent rechecked",
+      value: "100%",
+      detail:
+        "Every one of {sends} revival messages rechecked consent for its channel first.",
+      scale: { sends: 5240 },
+    },
+    {
+      id: "dnc",
+      label: "Do-not-contact respected",
+      value: "0",
+      valueNote: "breaches",
+      detail: "{dnc} leads on the do-not-contact list got nothing.",
+      scale: { dnc: 312 },
+    },
+    {
+      id: "window",
+      label: "Contact-window holds",
+      value: "{holds}",
+      valueNote: "held",
+      detail:
+        "Messages due outside 09:00–21:00 IST were held until 09:00 IST.",
+      scale: { holds: 455 },
+    },
+  ],
+
+  suggestions: [
+    {
+      id: "REC-IN-01",
+      kind: "business",
+      title: "Send revival messages in Hindi to Hindi-preferring seniors",
+      summary:
+        "Seniors who chose Hindi reply far less often to English revival messages. Sending the approved Hindi templates to them should bring replies close to the English-speaking group.",
+      evidence:
+        "In 30 days, 640 seniors who chose Hindi replied to 4.1% of English revival messages, versus 9.8% for seniors who chose English.",
+      sample: "640 leads in 30 days",
+      validation: "Pilot sample · outcome not yet validated",
+      reqs: ["REQ-06"],
+      reqTitle:
+        "Messages in the lead’s preferred language (English or Hindi)",
+      effect: "+40 replies a month (estimate)",
+      impact: "+40 replies a month",
+      approverRoles: ["businessOwner", "compliance"],
+      compliance: true,
+      complianceNote:
+        "Compliance is added automatically because the outreach wording changes.",
+      technical: [
+        "Language + segment: choose the Hindi revival template when the preferred language is Hindi; otherwise English.",
+        "Templates: use only Hindi templates approved by Compliance; WhatsApp stays template messages only.",
+        "Consent per channel and the do-not-contact recheck do not change.",
+      ],
+     },
+   ],
+};
+
+/**
+ * Change definitions: what a governed change from a suggestion actually
+ * contains. One change at a time per system; Version 1 keeps running while the
+ * next version is scoped, built and tested. Placeholders filled by changeKit:
+ * {v} {base} {existing} {total} {newFrom} {newTo} {leads} {env} and the role
+ * names {businessOwner} {compliance} {deploymentOwner} {uatTech} {uatBiz}.
+ */
+export const changeDefs = [
+  {
+    recId: "REC-IN-01",
+    kind: "business",
+    title: "Send revival messages in Hindi to Hindi-preferring seniors",
+    summary:
+      "Here is the change in plain words. Today every revival message goes out in English. In Version {v}, seniors whose preferred language is Hindi get the approved Hindi templates instead.\n\nWhy: in 30 days, 640 seniors who chose Hindi replied to 4.1% of English revival messages, versus 9.8% for seniors who chose English.\n\nVersion {base} keeps running while I build and test this. Because the outreach wording changes, Compliance approves too. I have 3 quick questions.",
+    questions: [
+      {
+        id: "q1",
+        text: "Use the Hindi templates in every channel, or email only first?",
+        why: "Hindi email templates are approved; the SMS and WhatsApp templates need Compliance to confirm the wording.",
+        options: [
+          {
+            value: "all",
+            label: "Email, SMS and WhatsApp",
+            recommended: true,
+            note: "All three channels, with templates approved by Compliance.",
+          },
+          {
+            value: "email",
+            label: "Email only first",
+            note: "Noted. SMS and WhatsApp stay in English for now.",
+          },
+        ],
+      },
+      {
+        id: "q2",
+        text: "What if a Hindi template is not approved yet for a message?",
+        why: "Holding a message delays the revival; English keeps it going.",
+        options: [
+          {
+            value: "english",
+            label: "Fall back to English",
+            recommended: true,
+            note: "The English template goes out instead, and monitoring counts these cases.",
+          },
+          {
+            value: "hold",
+            label: "Hold the message",
+            note: "Noted. The message waits until the Hindi template is approved.",
+          },
+        ],
+      },
+      {
+        id: "q3",
+        text: "Trial for 30 days, then compare with Version {base}?",
+        why: "A trial shows whether replies really rise.",
+        options: [
+          {
+            value: "trial",
+            label: "Yes, 30-day trial",
+            recommended: true,
+            note: "I will compare both versions after 30 days.",
+          },
+          {
+            value: "keep-on",
+            label: "No trial, keep it on",
+            note: "Understood.",
+          },
+        ],
+      },
+    ],
+    closing:
+      "Thanks. The scope is ready: REQ-06 changes and 3 new scenarios ({newFrom} to {newTo}) are added. {businessOwner} and {compliance} approve the scope.",
+    diff: {
+      reqId: "REQ-06",
+      reqTitle:
+        "Messages in the lead\u2019s preferred language (English or Hindi)",
+      before:
+        "Messages in the lead\u2019s preferred language (English or Hindi). Revival messages are sent in English only.",
+      after:
+        "Messages, including revival messages, in the lead\u2019s preferred language (English or Hindi), using templates approved by Compliance. If a Hindi template is not approved yet, the English one is sent.",
+      afterBy: {
+        q2: {
+          hold: "Messages, including revival messages, in the lead\u2019s preferred language (English or Hindi), using templates approved by Compliance. If a Hindi template is not approved yet, the message is held.",
+        },
+      },
+    },
+    flow: ["segment"],
+    flowNote:
+      "Only the language step changes. Consent and do-not-contact are rechecked as before.",
+    scenarios: [
+      {
+        text: "Hindi-preferring senior gets the Hindi revival message",
+        type: "happy",
+      },
+      {
+        text: "Lead without a language preference gets English",
+        type: "edge",
+      },
+      {
+        text: "Lead who opted out of WhatsApp gets no WhatsApp message in any language",
+        type: "compliance",
+      },
+    ],
+    unchanged: [
+      "Consent per channel and do-not-contact recheck (REQ-02)",
+      "Contact window and follow-up limit (REQ-04)",
+      "Handoff to sales (REQ-05)",
+    ],
+    approverRoles: ["businessOwner", "compliance"],
+    complianceNote:
+      "Compliance is added automatically because the outreach wording changes.",
+    build: {
+      steps: [
+        { id: "scope", label: "Reading the approved scope: REQ-06 updated", ms: 900 },
+        {
+          id: "templates",
+          label: "Linking the approved Hindi revival templates",
+          ms: 1300,
+        },
+        {
+          id: "language",
+          label: "Choosing the template by preferred language",
+          ms: 1200,
+        },
+        { id: "scenarios", label: "Writing scenarios {newFrom} to {newTo}", ms: 1000 },
+        {
+          id: "sandbox",
+          label: "Building Version {v} in the test sandbox",
+          ms: 1300,
+        },
+      ],
+    },
+    test: {
+      steps: [
+        {
+          id: "existing",
+          label: "Running the {existing} existing scenarios on {leads} sample leads",
+          ms: 1500,
+        },
+        { id: "new", label: "Running the new scenarios {newFrom} to {newTo}", ms: 1100 },
+        {
+          id: "compare",
+          label: "Comparing Version {v} with Version {base} on the same leads",
+          ms: 1300,
+        },
+        { id: "evidence", label: "Saving evidence for Version {v}", ms: 800 },
+      ],
+    },
+    comparison: [
+      { label: "Scenarios passed", v1: "{existing} of {existing}", v2: "{total} of {total}", tone: "same" },
+      {
+        label: "Replies from Hindi-preferring seniors (sample)",
+        v1: "4.1%",
+        v2: "9.0% (estimate)",
+        tone: "better",
+      },
+      { label: "Consent breaches", v1: "0", v2: "0", tone: "same" },
+      { label: "Do-not-contact breaches", v1: "0", v2: "0", tone: "same" },
+      { label: "Contact-window breaches", v1: "0", v2: "0", tone: "same" },
+    ],
+    effect: "+40 replies a month (estimate)",
+    effectNote:
+      "Based on 30 days of pilot traffic. Monitoring compares both versions during the trial.",
+    userCheck: [
+      {
+        id: "UC-1",
+        text: "Hindi-preferring senior receives the Hindi revival email",
+        tester: "uatBiz",
+        expected: "The approved Hindi template, inside the contact window.",
+      },
+      {
+        id: "UC-2",
+        text: "Lead on the do-not-contact list still gets nothing",
+        tester: "uatTech",
+        expected: "No message in any channel or language.",
+      },
+    ],
+    release: {
+      notes: [
+        "Seniors who prefer Hindi get revival messages in Hindi, using templates approved by Compliance.",
+        "Everyone else still gets English.",
+        "Consent, do-not-contact, the contact window and the follow-up limit do not change.",
+        "{total} of {total} scenarios passed on {leads} sample leads.",
+      ],
+      rollout: "India pilot",
+      approverRole: "deploymentOwner",
+      steps: [
+        { id: "send", label: "Sent to {deploymentOwner} for release approval", ms: 1000 },
+        { id: "approve", label: "{deploymentOwner} approved the release", ms: 1500 },
+        { id: "switch", label: "Switching the India pilot to Version {v}", ms: 1300 },
+        {
+          id: "check",
+          label: "Checking the first messages against the guardrails",
+          ms: 1200,
+        },
+        { id: "monitor", label: "Monitoring Version {v}", ms: 800 },
+      ],
+      rollback:
+        "Roll back to Version {base} at any time, in one step. Records are kept.",
+    },
+  },
+];
+
+/** Builds a definition for a change started from free text rather than a suggestion. */
+export const manualChangeDef = (summary) => {
+  const title = String(summary || "Update this system").trim();
+  const lower = title.charAt(0).toLowerCase() + title.slice(1);
+
+  return {
+    recId: "MANUAL",
+    kind: "manual",
+    title,
+    summary: `Here is the change in plain words. You asked AIAE to update this existing system: ${lower}. Version {base} keeps running while I scope, build and test Version {v}.`,
+    questions: [
+      {
+        id: "q1",
+        text: "Should this update apply to the running version after testing?",
+        why: "The current version keeps running until release approval.",
+        options: [
+          {
+            value: "yes",
+            label: "Yes, prepare Version {v}",
+            recommended: true,
+            note: "I will prepare the next version and keep Version {base} live.",
+          },
+          {
+            value: "draft",
+            label: "Scope it as a draft first",
+            note: "I will keep it in scope until you approve build.",
+          },
+        ],
+      },
+      {
+        id: "q2",
+        text: "Keep existing consent, contact-window and follow-up guardrails unchanged?",
+        why: "Changing safety rules usually needs a separate compliance review.",
+        options: [
+          {
+            value: "keep",
+            label: "Yes, keep guardrails",
+            recommended: true,
+            note: "Existing guardrails stay unchanged.",
+          },
+          {
+            value: "review",
+            label: "Review guardrails too",
+            note: "I will add a compliance check to the scope.",
+          },
+        ],
+      },
+      {
+        id: "q3",
+        text: "Compare Version {v} with Version {base} in monitoring after release?",
+        why: "Monitoring should show whether the update helped.",
+        options: [
+          {
+            value: "compare",
+            label: "Yes, compare versions",
+            recommended: true,
+            note: "Monitoring will compare both versions after release.",
+          },
+          {
+            value: "standard",
+            label: "Standard monitoring only",
+            note: "The normal monitoring views stay on.",
+          },
+        ],
+      },
+    ],
+    closing:
+      "Thanks. The scope is ready. Check \"What changes\" and approve the scope when you are happy.",
+    diff: {
+      reqId: "REQ-06",
+      reqTitle: "Hand off ready leads to advisors",
+      before: "The system as it runs today.",
+      after: `${title}.`,
+      afterBy: {},
+    },
+    flow: ["segment"],
+    flowNote: "Only the step you asked about changes; everything else works as before.",
+    scenarios: [
+      { text: "The update behaves as you asked in the pilot sample", type: "happy" },
+      { text: "Nothing else in the journey changes", type: "negative" },
+      { text: "Consent and do-not-contact are still respected", type: "compliance" },
+    ],
+    unchanged: [
+      "Consent per channel and do-not-contact recheck (REQ-02)",
+      "Contact window and follow-up limit (REQ-04)",
+      "Handoff to sales (REQ-05)",
+    ],
+    approverRoles: ["businessOwner"],
+    complianceNote: "Compliance is not needed unless guardrails change.",
+    build: {
+      steps: [
+        { id: "scope", label: "Reading the approved scope", ms: 900 },
+        { id: "change", label: "Making the update you asked for", ms: 1300 },
+        { id: "scenarios", label: "Writing scenarios {newFrom} to {newTo}", ms: 1000 },
+        { id: "sandbox", label: "Building Version {v} in the test sandbox", ms: 1300 },
+      ],
+    },
+    test: {
+      steps: [
+        {
+          id: "existing",
+          label: "Running the {existing} existing scenarios on {leads} sample leads",
+          ms: 1500,
+        },
+        { id: "new", label: "Running the new scenarios {newFrom} to {newTo}", ms: 1100 },
+        {
+          id: "compare",
+          label: "Comparing Version {v} with Version {base} on the same leads",
+          ms: 1300,
+        },
+        { id: "evidence", label: "Saving evidence for Version {v}", ms: 800 },
+      ],
+    },
+    comparison: [
+      { label: "Scenarios passed", v1: "{existing} of {existing}", v2: "{total} of {total}", tone: "same" },
+      { label: "Consent breaches", v1: "0", v2: "0", tone: "same" },
+      { label: "Do-not-contact breaches", v1: "0", v2: "0", tone: "same" },
+      { label: "Contact-window breaches", v1: "0", v2: "0", tone: "same" },
+    ],
+    effect: "Meets your request (not yet measured)",
+    effectNote: "Monitoring compares both versions after release.",
+    userCheck: [
+      {
+        id: "UC-1",
+        text: "The update behaves as asked in the user check",
+        tester: "uatBiz",
+        expected: "The journey shows the change you asked for.",
+      },
+      {
+        id: "UC-2",
+        text: "Lead on the do-not-contact list still gets nothing",
+        tester: "uatTech",
+        expected: "No message in any channel.",
+      },
+    ],
+    release: {
+      notes: [
+        `The system is updated: ${lower}.`,
+        "Consent, do-not-contact, the contact window and the follow-up limit do not change.",
+        "{total} of {total} scenarios passed on {leads} sample leads.",
+      ],
+      rollout: "India pilot",
+      approverRole: "deploymentOwner",
+      steps: [
+        { id: "send", label: "Sent to {deploymentOwner} for release approval", ms: 1000 },
+        { id: "approve", label: "{deploymentOwner} approved the release", ms: 1500 },
+        { id: "switch", label: "Switching the India pilot to Version {v}", ms: 1300 },
+        { id: "monitor", label: "Monitoring Version {v}", ms: 800 },
+      ],
+      rollback:
+        "Roll back to Version {base} at any time, in one step. Records are kept.",
+    },
+  };
+};
+
+/** Change progress weights, matching the reference: Scope 25 · Build & test 35 · User check 25 · Release 15. */
+export const CHANGE_PROGRESS_WEIGHTS = {
+  scope: 25,
+  buildTest: 35,
+  userCheck: 25,
+  release: 15,
+};
+
+const seedRng = (seed) => {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+};
+
+const dayLabels = (count) => {
+  const labels = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    labels.push(
+      `${String(d.getDate()).padStart(2, "0")} ${d.toLocaleString("en-IN", { month: "short" })}`,
+    );
+  }
+  return labels;
+};
+
+export const monitoringHealth = {
+  pipeline: [
+    {
+      id: "select",
+      label: "Lead selection",
+      icon: "select",
+      status: "healthy",
+      p95: "0.9 s",
+      errors: "0.0%",
+      volume: "3,400 selected",
+      note: "Dormant leads (180+ days) and senior customers.",
+    },
+    {
+      id: "recheck",
+      label: "Consent + DND recheck",
+      icon: "shield",
+      status: "healthy",
+      p95: "0.3 s",
+      errors: "0.0%",
+      volume: "2,210 passed",
+      note: "Consent per channel and the do-not-contact list are checked again before every revival message.",
+    },
+    {
+      id: "segment",
+      label: "Language + segment",
+      icon: "language",
+      status: "healthy",
+      p95: "0.4 s",
+      errors: "0.0%",
+      volume: "640 prefer Hindi",
+      note: "Revival messages go out in English today. See REC-IN-01.",
+      recId: "REC-IN-01",
+    },
+    {
+      id: "scheduler",
+      label: "Message scheduler",
+      icon: "clock",
+      status: "healthy",
+      p95: "1.6 min",
+      errors: "0.0%",
+      volume: "Longer gaps for seniors",
+      note: "Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
+    },
+    {
+      id: "channels",
+      label: "Channel providers",
+      icon: "send",
+      status: "healthy",
+      p95: "5.0 min",
+      errors: "0.6%",
+      volume: "2,050 messaged",
+      note: "Email (Adobe Campaign), SMS and WhatsApp template messages.",
+    },
+    {
+      id: "replies",
+      label: "Replies + opt-outs",
+      icon: "message",
+      status: "healthy",
+      p95: "0.5 s",
+      errors: "0.0%",
+      volume: "236 replied",
+      note: "Sample reply and unsubscribe timings; production targets require confirmation.",
+    },
+    {
+      id: "sales",
+      label: "Sales handoff",
+      icon: "hand-off",
+      status: "healthy",
+      p95: "2.4 min",
+      errors: "0.0%",
+      volume: "74 handed to sales",
+      note: "Handoff with preferred language and consent per channel.",
+    },
+  ],
+
+  uptime: { "24h": 100, "7d": 99.9, "30d": 99.9 },
+
+  p95: {
+    unit: "min",
+    limit: 10,
+    spikeAt: 36,
+    windowLabel: "09:00–09:15 IST window opens",
+    dailyNote:
+      "Daily p95. Sends rise briefly when the contact window opens at 09:00 IST.",
+    quarter: (() => {
+      const rng = seedRng(141);
+      const spikes = [7.9, 6.4, 5.3];
+      return Array.from({ length: 36 }, (_, i) => {
+        const base = 4.6 + (rng() - 0.5) * 0.9;
+        const spike = i >= 33 ? spikes[i - 33] : 0;
+        return Number((base + spike).toFixed(1));
+      });
+    })(),
+    hourlyLabels: Array.from(
+      { length: 36 },
+      (_, i) =>
+        `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`,
+    ),
+    daily7: (() => {
+      const rng = seedRng(142);
+      return Array.from({ length: 7 }, () =>
+        Number((5.0 + (rng() - 0.5) * 1.0).toFixed(1)),
+      );
+    })(),
+    daily30: (() => {
+      const rng = seedRng(143);
+      return Array.from({ length: 30 }, () =>
+        Number((5.0 + (rng() - 0.5) * 1.2).toFixed(1)),
+      );
+    })(),
+  },
+
+  failures: {
+    unit: "%",
+    peakAt: 9,
+    peakLabel: "09:00 IST",
+    hourly: (() => {
+      const rng = seedRng(151);
+      return Array.from({ length: 24 }, (_, i) =>
+        Number((1.2 + (i === 9 ? 7 : rng() * 2)).toFixed(1)),
+      );
+    })(),
+    hourlyLabels: Array.from(
+      { length: 24 },
+      (_, i) => `${String(i).padStart(2, "0")}:00`,
+    ),
+    daily7: (() => {
+      const rng = seedRng(152);
+      return Array.from({ length: 7 }, () =>
+        Math.round(16 + (rng() - 0.5) * 12),
+      );
+    })(),
+    daily30: (() => {
+      const rng = seedRng(153);
+      return Array.from({ length: 30 }, () =>
+        Math.round(16 + (rng() - 0.5) * 14),
+      );
+    })(),
+  },
+
+  rangeLabels: dayLabels,
 };

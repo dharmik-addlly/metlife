@@ -189,10 +189,16 @@ export default function SystemHeader({
       {stage && (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t border-line bg-n-25 px-5 py-2.5">
           <p className="text-[13px] leading-5 font-semibold text-ink">
-            Stage {stage.index} of {stage.total}
-            <span aria-hidden="true" className="mx-1 text-ink-3">
-              ·
-            </span>
+            {/* A stage outside the numbered lifecycle, such as Monitor, has no
+                place in "of 9", so it is simply named. */}
+            {stage.index >= 1 && (
+              <>
+                Stage {stage.index} of {stage.total}
+                <span aria-hidden="true" className="mx-1 text-ink-3">
+                  ·
+                </span>
+              </>
+            )}
             {stage.name}
           </p>
           {stage.description && (

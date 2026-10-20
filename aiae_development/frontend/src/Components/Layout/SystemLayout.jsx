@@ -11,7 +11,12 @@ import RequirementReview from "../System/Requirement/RequirementReview";
 import useRequirementState, {
   currentDecisions,
 } from "../System/Requirement/useRequirementState";
-import { dataStagePercent, flowProgress, modelProgress } from "../System/Data/dataProgress";
+import {
+  dataStagePercent,
+  flowProgress,
+  mappingProgress,
+  modelProgress,
+} from "../System/Data/dataProgress";
 import {
   designProgress,
   prototypeProgress,
@@ -24,13 +29,12 @@ import ConversationPanel from "../System/ConversationPanel";
 import ConversationHistory from "../System/ConversationHistory";
 import Toast from "../../util/Toast";
 import { Spinner } from "../../util/Loader";
-import { createSessionStore } from "../../util/sessionStore";
+import { contextProgress } from "../System/Context/contextProgress";
 import { useDevMode } from "../../hooks/useDevMode";
 import BuildPlan, {
   planProgress,
   planStagePercent,
 } from "../System/Plan/BuildPlan";
-import TestScenarios from "../System/Plan/TestScenarios";
 import Coding, { codingRunProgress } from "../System/Build/Coding";
 import BuildSandbox, { sandboxRunProgress } from "../System/Build/BuildSandbox";
 import SampleDataGenerator, {
@@ -40,6 +44,26 @@ import ReviewAndApprove, {
   approvedWhen,
   codeReviewProgress,
 } from "../System/Build/ReviewAndApprove";
+import Testing, { testStagePercent } from "../System/Test/Testing";
+import EvidenceReport from "../System/Test/EvidenceReport";
+import Connections, {
+  useConnectionsReady,
+} from "../System/Monitor/Connections";
+import UserTesting, { uatStagePercent } from "../System/UT/UserTesting";
+import Handover, { handoverStagePercent } from "../System/Handover/Handover";
+import {
+  answeredCount,
+  answerQuestion as answerChangeQuestion,
+  changeStagePercent,
+  defFor,
+  fill,
+  latest,
+  openChange,
+  scopeApproved,
+  sendScopeMessage,
+  signedOff,
+  useChanges,
+} from "../../util/changeKit";
 
 import {
   ClockIcon,
@@ -66,16 +90,20 @@ const PrototypeAndVersions = lazy(
   () => import("../System/Design/PrototypeAndVersions"),
 );
 
+// Monitor draws its charts with a charting library, and Change is only reached
+// from a monitoring suggestion, so neither is needed to open a system.
+const TestScenarios = lazy(() => import("../System/Plan/TestScenarios"));
+const Overview = lazy(() => import("../System/Monitor/Overview"));
+const SystemHealth = lazy(() => import("../System/Monitor/SystemHealth"));
+const CampaignPerformance = lazy(() => import("../System/Monitor/CampaignPerformance"));
+const ChangeScope = lazy(() => import("../System/Change/ChangeScope"));
+const ChangeBuildTest = lazy(() => import("../System/Change/ChangeBuildTest"));
+const ChangeUserCheck = lazy(() => import("../System/Change/ChangeUserCheck"));
+const ChangeRelease = lazy(() => import("../System/Change/ChangeRelease"));
+
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
 const ICON = { strokeWidth: 1.75 };
 const CONTEXT_VIEWS = ["clarification", "understanding", "package"];
-
-const contextProgress = createSessionStore(() => ({
-  finished: [],
-  visited: [],
-  approved: false,
-  answers: {},
-}));
 
 const inputFiles = documentGroups.flatMap((group) =>
   (referenceDocuments[group.id] ?? []).map((file) => ({
@@ -105,6 +133,7 @@ export default function SystemLayout() {
   const { on: devMode } = useDevMode();
   const requirements = useRequirementState(systemId);
   const flowApproved = flowProgress.use(systemId).approved;
+  const mapping = mappingProgress.use(systemId);
   const model = modelProgress.use(systemId);
   const design = designProgress.use(systemId);
   const prototype = prototypeProgress.use(systemId);
@@ -113,6 +142,8 @@ export default function SystemLayout() {
   const codeReview = codeReviewProgress.use(systemId);
   const sandbox = sandboxRunProgress.use(systemId);
   const sampleData = sampleDataProgress.use(systemId);
+  const monitorReady = useConnectionsReady(systemId);
+  useChanges(systemId);
 
   const {
     finished: finishedViews,
@@ -238,6 +269,44 @@ export default function SystemLayout() {
   const followsAFinishedStep = (index) =>
     index > 0 && isFinished(module?.views[index - 1]?.id);
 
+  /* Which views have had their work actually completed, per stage.
+     A tick says "this was done", so it comes from each stage's own record of
+     completion — never from where the reader is standing or which view they
+     opened first. It therefore reads the same going forwards or back, and in
+     dev mode or out of it. */
+  const changeRecord = openChange(system) || latest(system);
+  const doneViewsByModule = {
+    context: CONTEXT_VIEWS.filter(isFinished),
+    requirements: requirements.approved ? ["review"] : [],
+    data: [
+      isFinished("sources") && "sources",
+      mapping.approved && "mapping",
+      flowApproved && "flow",
+      model.approved && "model",
+    ].filter(Boolean),
+    design: [
+      design.approved && "architecture",
+      prototype.approved && "prototype",
+    ].filter(Boolean),
+    plan: plan.approved ? ["plan", "tests"] : [],
+    build: [
+      coding.done && "coding",
+      codeReview.approved && "review",
+      sandbox.done && "sandbox",
+      sampleData.done && "test-data",
+    ].filter(Boolean),
+    test: ["running", "evidence"].filter(isFinished),
+    uat: ["testing"].filter(isFinished),
+    handover: ["readiness"].filter(isFinished),
+    monitor: monitorReady ? ["connections"] : [],
+    change: [
+      scopeApproved(changeRecord) && "scope",
+      changeRecord?.reviews?.code === "approved" && "build-test",
+      signedOff(changeRecord) && "user-check",
+      changeRecord?.status === "released" && "release",
+    ].filter(Boolean),
+  };
+
   const finishedContextSteps = CONTEXT_VIEWS.filter((stepId) =>
     isFinished(stepId),
   ).length;
@@ -266,6 +335,10 @@ export default function SystemLayout() {
           : coding.done
             ? 25
             : 0,
+    test: testStagePercent(systemId),
+    uat: uatStagePercent(systemId),
+    handover: handoverStagePercent(systemId),
+    change: changeStagePercent(system),
   };
   const modulePercent = moduleProgressById[module?.id] ?? 0;
 
@@ -277,6 +350,12 @@ export default function SystemLayout() {
   const overallPercent = Math.round(
     countedProgress / countedLifecycleModules.length,
   );
+
+  /** Change only appears while a change is in progress. Once it is released the
+      module hides again — unless you are still inside it, so the release view
+      is not yanked away before you finish reading it. */
+  const hasOpenChange = Boolean(openChange(system));
+  const hasChange = hasOpenChange || module?.id === "change";
 
   const openModuleIds = (
     devMode ? lifecycleModules : countedLifecycleModules
@@ -290,6 +369,21 @@ export default function SystemLayout() {
     return { ...open, [item.id]: moduleProgressById[item.id] ?? 0 };
   }, {});
 
+  /** Monitor runs alongside a live system, so it opens once every counted
+      stage is finished — no dev mode needed. */
+  if (!devMode) {
+    const countedFinished = countedLifecycleModules.every(
+      (item) => (moduleProgressById[item.id] ?? 0) >= 100,
+    );
+
+    if (countedFinished) {
+      openModuleIds.monitor = moduleProgressById.monitor ?? 100;
+    }
+  }
+
+  /** Change is not a lifecycle stage — it appears only when a change exists. */
+  if (!hasChange) delete openModuleIds.change;
+
   const firstOpenModule =
     countedLifecycleModules.find(
       (item) => openModuleIds[item.id] !== undefined,
@@ -300,7 +394,10 @@ export default function SystemLayout() {
     !onSettings &&
     (openModuleIds[module?.id] === undefined || !hasView)
   ) {
-    const fallback = devMode && module ? module : firstOpenModule;
+    const fallback =
+      devMode && module && openModuleIds[module.id] !== undefined
+        ? module
+        : firstOpenModule;
 
     return (
       <Navigate
@@ -333,13 +430,18 @@ export default function SystemLayout() {
     ? module.views.map((view, index) => ({
       id: view.id,
       label: view.label,
-      done: isFinished(view.id) || (index < viewIndex && view.id !== viewId),
+      done: (doneViewsByModule[module.id] ?? []).includes(view.id),
+      // Monitor's views are not steps in a sequence: once Connections is set up
+      // every one of them is open, whichever you are on. Until then only
+      // Connections is.
       locked:
-        !devMode &&
-        index > viewIndex &&
-        !isFinished(view.id) &&
-        !isVisited(view.id) &&
-        !followsAFinishedStep(index),
+        module.id === "monitor"
+          ? !devMode && !monitorReady && index > 0
+          : !devMode &&
+            index > viewIndex &&
+            !isFinished(view.id) &&
+            !isVisited(view.id) &&
+            !followsAFinishedStep(index),
       onSelect: () =>
         navigate(`/systems/${system.id}/${module.id}/${view.id}`),
     }))
@@ -352,11 +454,15 @@ export default function SystemLayout() {
       index: moduleIndex + 1,
       total: countedLifecycleModules.length,
       name: module.label,
-      description: module.description,
+      description:
+        module.viewDescriptions?.[viewId] ?? module.description,
     }
     : null;
 
-  const currentModule = countedLifecycleModules[moduleIndex] ?? firstOpenModule;
+  // Monitor and Change sit outside the counted stages, so they are not found in
+  // that list. Falling back to the first open stage made them say "Context".
+  const currentModule =
+    countedLifecycleModules[moduleIndex] ?? module ?? firstOpenModule;
 
   const statusLabel = `${currentModule.label} · ${moduleIndex < 0 ? "in use" : `${modulePercent}%`
     }`;
@@ -431,6 +537,28 @@ export default function SystemLayout() {
       sandbox: BuildSandbox,
       "test-data": SampleDataGenerator,
     },
+    test: {
+      running: Testing,
+      evidence: EvidenceReport
+    },
+    uat: {
+      testing: UserTesting
+    },
+    handover: {
+      readiness: Handover
+    },
+    monitor: {
+      connections: Connections,
+      overview: Overview,
+      health: SystemHealth,
+      campaigns: CampaignPerformance
+    },
+    change: {
+      scope: ChangeScope,
+      "build-test": ChangeBuildTest,
+      "user-check": ChangeUserCheck,
+      release: ChangeRelease,
+    }
   };
 
   const nextViewId = module?.views[1]?.id ?? "clarification";
@@ -442,6 +570,20 @@ export default function SystemLayout() {
       (decision) => decision.id === panel.decisionId,
     ) ?? null)
     : null;
+
+  const activeChange = module?.id === "change" ? openChange(system) || latest(system) : null;
+  const activeChangeDef = activeChange ? defFor(system, activeChange.recId) : null;
+  const changeScope =
+    activeChange && activeChangeDef
+      ? {
+        change: activeChange,
+        def: activeChangeDef,
+        allAnswered:
+          answeredCount(activeChangeDef, activeChange) ===
+          activeChangeDef.questions.length,
+        fill: (text) => fill(system, activeChange, text),
+      }
+      : null;
 
   const body =
     module?.id === "requirements" ? (
@@ -455,7 +597,9 @@ export default function SystemLayout() {
           setPanel({ kind: "chat", decisionId: decision.id })
         }
         onRequestChanges={() => setPanel({ kind: "chat" })}
-        onContinueToData={() => navigate(`/systems/${system.id}`)}
+        onContinueToData={() =>
+          navigate(`/systems/${system.id}/data/sources`)
+        }
       />
     ) : module?.id === "data" ? (
       moduleViews.data[viewId] ? (
@@ -471,7 +615,6 @@ export default function SystemLayout() {
           }
           onContinueToMapping={() => {
             finishView("sources");
-            finishView("mapping");
             navigate(`/systems/${system.id}/data/mapping`, {
               state: { startMapping: true },
             });
@@ -490,7 +633,6 @@ export default function SystemLayout() {
           onApprove={() => {
             if (viewId === "mapping") {
               finishView("mapping");
-              finishView("flow");
               navigate(`/systems/${system.id}/data/flow`, {
                 state: { startFlow: true },
               });
@@ -627,10 +769,10 @@ export default function SystemLayout() {
           approved={
             codeReview.approved
               ? {
-                  by: "Priya Sharma",
-                  version: "v1",
-                  when: approvedWhen(codeReview.approvedAt),
-                }
+                by: "Priya Sharma",
+                version: "v1",
+                when: approvedWhen(codeReview.approvedAt),
+              }
               : false
           }
           onRequestChanges={() => setPanel({ kind: "chat" })}
@@ -656,63 +798,168 @@ export default function SystemLayout() {
               module.views[module.views.findIndex((view) => view.id === viewId) + 1];
 
             if (next) navigate(`/systems/${system.id}/build/${next.id}`);
-            else navigate(`/systems/${system.id}/test/running`);
+            else
+              navigate(`/systems/${system.id}/test/running`, {
+                state: { startTesting: true },
+              });
           }}
           onReCode={() =>
-            codingRunProgress.write(system.id, {
+            codingRunProgress.write(system.id, (current) => ({
+              ...current,
               step: 0,
               done: false,
               stopped: false,
               startedAt: Date.now(),
               finishedAt: null,
-            })
+            }))
           }
         />
       ) : null
-    ) : module?.id === "context" ? (
-      <ContextView
-        view={moduleViews.context[viewId] ?? ClarificationQuestions}
-        system={system}
-        answers={clarificationAnswers}
-        onAnswer={answerQuestion}
-        completed={isFinished("clarification")}
-        onReopen={() => reopenView("clarification")}
-        onContinue={() => {
-          finishView(viewId);
-          finishView(nextViewId);
-          navigate(`/systems/${system.id}/${module.id}/${nextViewId}`);
-        }}
-        onEditAnswers={() =>
-          navigate(`/systems/${system.id}/${module.id}/clarification`)
-        }
-        onRequestChanges={() => setPanel({ kind: "chat" })}
-        approved={contextApproved}
-        onApprove={approveContextPackage}
-        onContinueToRequirements={() =>
-          navigate(`/systems/${system.id}/requirements/review`)
-        }
-        onCreatePackage={() => {
-          finishView("understanding");
-          finishView("package");
-          navigate(
-            `/systems/${system.id}/${module.id}/${module.views[2]?.id ?? "package"}`,
-            { state: { redraftContextPackage: true } },
-          );
-        }}
-      />
-    ) : module ? (
-      <StagePlaceholder module={module} viewId={viewId} />
-    ) : onSettings ? (
-      <SystemSettings system={system} />
-    ) : (
-      <SystemOverview
-        system={system}
-        moduleName={currentModule.label}
-        stageIndex={moduleIndex + 1}
-        stageTotal={countedLifecycleModules.length}
-        modulePercent={contextPercent}
-      />
-    );
+    ) : module?.id === "test" ? (
+      moduleViews.test[viewId] ? (
+        <ModuleView
+          view={moduleViews.test[viewId]}
+          system={system}
+          onRequestChanges={() => setPanel({ kind: "chat" })}
+          onApproveTesting={() => {
+            finishView("running");
+            setToast({
+              tone: "success",
+              title: "Testing approved!",
+              text: "The evidence report is being prepared for approvers.",
+            });
+            setTimeout(() => setToast(null), 6000);
+            navigate(`/systems/${system.id}/test/evidence`, {
+              state: { startEvidence: true },
+            });
+          }}
+          onApproveEvidence={() => {
+            finishView("evidence");
+            setToast({
+              tone: "success",
+              title: "Evidence report approved!",
+              text: "User testing is unlocked for this system.",
+            });
+            setTimeout(() => setToast(null), 6000);
+          }}
+        />
+      ) : null
+    ) : module?.id === "handover" ? (
+      moduleViews.handover[viewId] ? (
+        <ModuleView
+          view={moduleViews.handover[viewId]}
+          system={system}
+          onRequestChanges={() => setPanel({ kind: "chat" })}
+          onApproveHandover={() => {
+            finishView("readiness");
+            setToast({
+              tone: "success",
+              title: "Handover approved!",
+              text: "Version 1 is ready in Monitoring.",
+            });
+            setTimeout(() => setToast(null), 6000);
+          }}
+        />
+      ) : null
+    )
+      : module?.id === "uat" ? (
+        moduleViews.uat[viewId] ? (
+          <ModuleView
+            view={moduleViews.uat[viewId]}
+            system={system}
+            onRequestChanges={() => setPanel({ kind: "chat" })}
+            onApproveUat={() => {
+              finishView("testing");
+              setToast({
+                tone: "success",
+                title: "User testing approved!",
+                text: "Handover is ready for review.",
+              });
+              setTimeout(() => setToast(null), 6000);
+              navigate(`/systems/${system.id}/handover/readiness`, {
+                state: { startHandover: true },
+              });
+            }}
+          />
+        ) : null
+      ) : module?.id === "monitor" ? (
+        viewId !== "connections" && !devMode && !monitorReady ? (
+          <Navigate to={`/systems/${system.id}/monitor/connections`} replace />
+        ) : moduleViews.monitor[viewId] ? (
+          <ModuleView
+            view={moduleViews.monitor[viewId]}
+            system={system}
+            onRequestChanges={() => setPanel({ kind: "chat" })}
+            onContinue={() =>
+              navigate(`/systems/${system.id}/monitor/overview`)
+            }
+            onStartChange={(viewIdToOpen) =>
+              navigate(
+                `/systems/${system.id}/change/${viewIdToOpen || "scope"}`,
+              )
+            }
+          />
+        ) : null
+      ) : module?.id === "change" ? (
+        moduleViews.change[viewId] ? (
+          <ModuleView
+            view={moduleViews.change[viewId]}
+            system={system}
+            onRequestChanges={() => setPanel({ kind: "chat" })}
+            onChangeView={(nextView, nextModule = "change") =>
+              navigate(
+                nextModule === "change"
+                  ? `/systems/${system.id}/change/${nextView}`
+                  : `/systems/${system.id}/${nextModule}/${nextView}`,
+              )
+            }
+            onOpenConversation={() => setPanel({ kind: "chat" })}
+          />
+        ) : null
+      ) : module?.id === "context" ? (
+        <ContextView
+          view={moduleViews.context[viewId] ?? ClarificationQuestions}
+          system={system}
+          answers={clarificationAnswers}
+          onAnswer={answerQuestion}
+          completed={isFinished("clarification")}
+          onReopen={() => reopenView("clarification")}
+          onContinue={() => {
+            finishView(viewId);
+            finishView(nextViewId);
+            navigate(`/systems/${system.id}/${module.id}/${nextViewId}`);
+          }}
+          onEditAnswers={() =>
+            navigate(`/systems/${system.id}/${module.id}/clarification`)
+          }
+          onRequestChanges={() => setPanel({ kind: "chat" })}
+          approved={contextApproved}
+          onApprove={approveContextPackage}
+          onContinueToRequirements={() =>
+            navigate(`/systems/${system.id}/requirements/review`)
+          }
+          onCreatePackage={() => {
+            finishView("understanding");
+            finishView("package");
+            navigate(
+              `/systems/${system.id}/${module.id}/${module.views[2]?.id ?? "package"}`,
+              { state: { redraftContextPackage: true } },
+            );
+          }}
+        />
+      ) : module ? (
+        <StagePlaceholder module={module} viewId={viewId} />
+      ) : onSettings ? (
+        <SystemSettings system={system} />
+      ) : (
+        <SystemOverview
+          system={system}
+          moduleName={currentModule.label}
+          stageIndex={moduleIndex + 1}
+          stageTotal={countedLifecycleModules.length}
+          modulePercent={contextPercent}
+        />
+      );
 
   return (
     <div className="min-h-dvh bg-page">
@@ -750,9 +997,14 @@ export default function SystemLayout() {
             moduleId={module?.id}
             viewId={viewId}
             completedViews={finishedViews}
+            doneViewsByModule={doneViewsByModule}
             visitedViews={visitedViews}
             moduleProgress={moduleProgressById}
             openModuleIds={openModuleIds}
+            hiddenModuleIds={hasChange ? [] : ["change"]}
+            unlockedModuleIds={
+              monitorReady ? ["monitor"] : []
+            }
             overallPercent={overallPercent}
             inUse={system.stage === "Live"}
             collapsed={collapsed && !drawerOpen}
@@ -822,14 +1074,26 @@ export default function SystemLayout() {
           moduleName={currentModule.label}
           stageIndex={moduleIndex + 1}
           stageTotal={countedLifecycleModules.length}
-          modulePercent={modulePercent}
+          modulePercent={moduleIndex < 0 ? 100 : modulePercent}
           decision={panelDecision}
+          scope={changeScope}
           ask={panel?.ask ?? ""}
           onAnswerDecision={(questionId, value) =>
             value === null
               ? requirements.reopenQuestion(questionId)
               : requirements.answerQuestion(questionId, value)
           }
+          onAnswerScope={(questionId, value) => {
+            const change = openChange(system) || latest(system);
+            if (!change) return false;
+
+            if (questionId) {
+              answerChangeQuestion(system, change.id, questionId, value);
+              return true;
+            }
+
+            return sendScopeMessage(system, change.id, value);
+          }}
           onClose={() => setPanel(null)}
           onOpenHistory={() => setPanel({ kind: "history" })}
         />
