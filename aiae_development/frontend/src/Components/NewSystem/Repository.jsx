@@ -10,6 +10,7 @@ import {
   newSystemRepository as defaults,
 } from "../../data/mockData";
 import Dropdown from "../../util/Dropdown";
+import { Spinner } from "../../util/Loader";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -193,7 +194,7 @@ export default function Repository({
             >
               {authorizing ? (
                 <>
-                  <span className="spinner" aria-hidden="true" />
+                  <Spinner size={14} />
                   Authorizing…
                 </>
               ) : (

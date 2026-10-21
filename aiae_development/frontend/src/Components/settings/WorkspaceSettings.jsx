@@ -55,88 +55,140 @@ export default function WorkspaceSettings() {
   const [details, setDetails] = useState(() => regionDetails);
 
   return (
-    <div className="flex flex-col gap-5">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink">
-            Workspace settings <span className="text-ink-3">·</span>{" "}
-            {workspace.regionName} <span className="text-ink-3">·</span>{" "}
-            {workspace.workspaceName}
-          </h1>
-          <p className="mt-2 text-[15px] leading-6 text-ink-2">
-            Manage access, approvers and repository defaults.
-          </p>
-        </div>
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              Workspace settings · {workspace.regionName}
+            </p>
 
-        <span className="tag shrink-0" data-tone="info">
-          <LockClosedIcon
-            className="h-3.5 w-3.5 shrink-0"
-            aria-hidden="true"
-            {...ICON}
-          />
-          {workspace.regionName} workspace · region locked
-        </span>
-      </header>
+            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              Workspace settings
+            </h1>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+              Manage access, approvers and repository defaults for{" "}
+              {workspace.regionName} · {workspace.workspaceName}.
+            </p>
 
-      <div
-        ref={tabList}
-        role="tablist"
-        aria-label="Workspace settings"
-        className="flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {tabs.map(({ id, label }) => {
-          const active = tab === id;
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="tag shrink-0" data-tone="info">
+                <LockClosedIcon
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+                {workspace.regionName} workspace · region locked
+              </span>
+            </div>
+          </div>
 
-          return (
-            <button
-              key={id}
-              id={`settings-tab-${id}`}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              aria-controls={`settings-panel-${id}`}
-              onClick={() => setTab(id)}
-              className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors sm:py-2.5 duration-150 ${
-                active
-                  ? "border-primary font-semibold text-ink"
-                  : "border-transparent font-medium text-ink-2 hover:text-ink"
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="People" value={people.length} />
+            <Stat label="Approver roles" value={decisions.length} />
+            <Stat
+              label="Repositories"
+              value={connection.repositories.length}
+            />
+          </dl>
+        </header>
+
+        <section className="border-t border-line px-5 pt-5 pb-6 sm:px-8">
+          <div
+            ref={tabList}
+            role="tablist"
+            aria-label="Workspace settings"
+            className="flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {tabs.map(({ id, label }) => {
+              const active = tab === id;
+
+              return (
+                <button
+                  key={id}
+                  id={`settings-tab-${id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`settings-panel-${id}`}
+                  onClick={() => setTab(id)}
+                  className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors sm:py-2.5 duration-150 ${
+                    active
+                      ? "border-primary font-semibold text-ink"
+                      : "border-transparent font-medium text-ink-2 hover:text-ink"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            id={`settings-panel-${tab}`}
+            role="tabpanel"
+            aria-labelledby={`settings-tab-${tab}`}
+            tabIndex={-1}
+            className="mt-4"
+          >
+            {tab === "people" && (
+              <PeopleAccess people={people} onPeopleChange={setPeople} />
+            )}
+            {tab === "approvers" && (
+              <ApproversSubstitutes decisions={decisions} people={people} />
+            )}
+            {tab === "repositories" && (
+              <Repositories
+                connection={connection}
+                onConnectionChange={setConnection}
+              />
+            )}
+            {tab === "region" && (
+              <AboutRegion
+                details={details}
+                onDetailsChange={setDetails}
+                residency={dataResidency}
+                dates={keyDates}
+                excluded={outOfScope}
+              />
+            )}
+            {tab === "theme" && <ThemePanel />}
+          </div>
+        </section>
+      </article>
+    </div>
+  );
+}
+
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
               }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div
-        id={`settings-panel-${tab}`}
-        role="tabpanel"
-        aria-labelledby={`settings-tab-${tab}`}
-        tabIndex={-1}
-      >
-        {tab === "people" && (
-          <PeopleAccess people={people} onPeopleChange={setPeople} />
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
         )}
-        {tab === "approvers" && (
-          <ApproversSubstitutes decisions={decisions} people={people} />
-        )}
-        {tab === "repositories" && (
-          <Repositories
-            connection={connection}
-            onConnectionChange={setConnection}
-          />
-        )}
-        {tab === "region" && (
-          <AboutRegion
-            details={details}
-            onDetailsChange={setDetails}
-            residency={dataResidency}
-            dates={keyDates}
-            excluded={outOfScope}
-          />
-        )}
-        {tab === "theme" && <ThemePanel />}
-      </div>
+      </dd>
     </div>
   );
 }

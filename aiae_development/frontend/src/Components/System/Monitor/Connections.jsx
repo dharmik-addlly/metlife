@@ -25,6 +25,7 @@ import {
 import Drawer from "../../../util/Drawer";
 import Dialog from "../../../util/Dialog";
 import Dropdown from "../../../util/Dropdown";
+import { Spinner } from "../../../util/Loader";
 import { createSessionStore } from "../../../util/sessionStore";
 import { monitoringConnections } from "../../../data/mockData";
 import { handoverProgress } from "../Handover/Handover";
@@ -196,11 +197,7 @@ function ConnectionRow({ row, onOpen }) {
             </span>
           </span>
           {checking ? (
-            <ArrowPathIcon
-              className="h-4 w-4 animate-spin text-ink-3"
-              aria-hidden="true"
-              {...ICON}
-            />
+            <Spinner size={16} className="text-ink-3" />
           ) : (
             <ChevronRightIcon
               className="h-4 w-4 text-ink-3"

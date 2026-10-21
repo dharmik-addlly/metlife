@@ -17,7 +17,12 @@ import {
   UserIcon,
 } from "@heroicons/react/24/outline";
 import Dialog from "../../../util/Dialog";
-import Loader from "../../../util/Loader";
+import Loader, {
+  AgentPanel,
+  LoaderStatus,
+  StopButton,
+} from "../../../util/Loader";
+import { formatElapsed, useElapsed } from "../../../util/useElapsed";
 import { createSessionStore } from "../../../util/sessionStore";
 import {
   buildPlan,
@@ -193,24 +198,44 @@ export function CaseRun({ step, onStop }) {
   );
 }
 
-/** The two agents that build the plan, shown side by side while they work. */
+/**
+ * The two agents that build the plan, working in parallel: one status for the
+ * whole run with a single Stop, and a panel under it for each agent.
+ */
 export function PlanRun({ steps, onStop }) {
+  const elapsed = useElapsed();
+  const agents = buildPlan.agents;
+  const totalSteps = agents.reduce((sum, agent) => sum + agent.steps.length, 0);
+  const doneSteps = agents.reduce(
+    (sum, agent) => sum + Math.min(steps[agent.id] ?? 0, agent.steps.length),
+    0,
+  );
+
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
-      {buildPlan.agents.map((agent) => (
-        <Loader
-          key={agent.id}
-          title={agent.title}
-          subtitle={agent.desc}
-          lines={agent.steps.map((label) => ({ label }))}
-          current={steps[agent.id] ?? 0}
-          onStop={onStop}
-          agent={{
-            title: agent.job,
-            icon: agent.id === "tests" ? ShieldCheckIcon : ListBulletIcon,
-          }}
-        />
-      ))}
+    <div className="mx-auto flex max-w-[1100px] flex-col gap-4 [animation:c-pop-in_0.3s_ease-out_both]">
+      <LoaderStatus
+        title="Building the plan and its test scenarios"
+        subtitle={`${agents.length} agents are working in parallel · ${
+          elapsed < 5 ? "just started" : formatElapsed(elapsed)
+        }`}
+        percent={totalSteps ? (doneSteps / totalSteps) * 100 : 0}
+        action={<StopButton onStop={onStop} />}
+      />
+
+      <div className="grid items-stretch gap-4 lg:grid-cols-2">
+        {agents.map((agent) => (
+          <AgentPanel
+            key={agent.id}
+            agent={{
+              title: agent.title,
+              desc: agent.desc,
+              icon: agent.id === "tests" ? ShieldCheckIcon : ListBulletIcon,
+            }}
+            lines={agent.steps}
+            current={steps[agent.id] ?? 0}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -626,7 +651,7 @@ function TaskCard({ task }) {
               requirements.find((requirement) => requirement.code === code)
                 ?.title
             }
-            className="rounded-xs border border-ai-200 bg-ai-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-ai-700"
+            className="rounded-xs border border-ai-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-blue-700"
           >
             {code}
           </span>

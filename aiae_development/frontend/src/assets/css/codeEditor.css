@@ -1,0 +1,17 @@
+/* ------------------------------------------------------------ code editor
+   Marks in the editor's gutter for what changed: a new line is green, a
+   rewritten one amber. Written against the status tokens so they hold in every
+   theme. */
+.monaco-editor .diff-gutter {
+  width: 3px !important;
+  margin-left: 4px;
+  border-radius: 2px;
+}
+
+.monaco-editor .diff-gutter--added {
+  background: var(--success-600);
+}
+
+.monaco-editor .diff-gutter--changed {
+  background: var(--warning-500);
+}

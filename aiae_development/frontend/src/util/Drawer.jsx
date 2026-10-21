@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { XMarkIcon } from "@heroicons/react/24/outline";
+import { useExit } from "./useExit";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -16,10 +17,18 @@ export default function Drawer({
   children,
 }) {
   const panelRef = useRef(null);
+  const [closing, requestClose] = useExit(onClose);
+
+  // See Dialog: focus once on open, and call the latest close from the handler.
+  const closeRef = useRef(requestClose);
+
+  useEffect(() => {
+    closeRef.current = requestClose;
+  });
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") closeRef.current();
     };
 
     document.addEventListener("keydown", onKey);
@@ -28,17 +37,18 @@ export default function Drawer({
       ?.focus();
 
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   return (
     <div
+      data-closing={closing || undefined}
       className={`fixed inset-0 z-[70] flex ${
         side === "left" ? "justify-start" : "justify-end"
       }`}
     >
       <div
-        className="absolute inset-0 bg-[rgb(16 24 40/0.44)]"
-        onClick={onClose}
+        className="scrim absolute inset-0 bg-[rgb(16_24_40/0.44)]"
+        onClick={requestClose}
         aria-hidden="true"
       />
 
@@ -47,8 +57,8 @@ export default function Drawer({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        style={{ maxWidth: width }}
-        className="relative flex h-full w-full flex-col overflow-hidden bg-surface shadow-xl"
+        style={{ maxWidth: width, "--slide": side === "left" ? -1 : 1 }}
+        className="drawer-panel relative flex h-full w-full flex-col overflow-hidden bg-surface shadow-xl"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div className="min-w-0">
@@ -64,7 +74,7 @@ export default function Drawer({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Close"
             className="icon-btn -mr-1.5 -mt-1"
           >

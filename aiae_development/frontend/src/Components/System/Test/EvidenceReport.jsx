@@ -82,6 +82,35 @@ const readinessChecks = [
   { label: "Evidence report created" },
 ];
 
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 export default function EvidenceReport({
   system,
   onRequestChanges,
@@ -402,27 +431,49 @@ export default function EvidenceReport({
       )}
 
       {/* ─── Main report card ─── */}
-      <article className="card flex min-w-0 flex-col">
+      <article className="card flex min-w-0 flex-col overflow-hidden px-0 py-0">
         {/* Header */}
-        <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <p className="eyebrow m-0">Evidence report</p>
-            <h1 className="mt-1 mb-0 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Test · Evidence report
+            </p>
+
+            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               {system.name}
             </h1>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+              {testingRun.versionLabel} · tested {fmtDateTime(ev.createdAt)}{" "}
+              using {testingRun.leads} sample leads.
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={downloadSummary}
-            className="btn btn--secondary shrink-0"
-          >
-            <DocumentArrowDownIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            Download
-          </button>
+
+          <div className="flex shrink-0 flex-col gap-2 lg:items-end">
+            <dl className="grid grid-cols-3 gap-2 lg:flex">
+              <Stat
+                label="Scenarios"
+                value={`${passedScenarios}/${TOTAL_SCENARIOS}`}
+              />
+              <Stat label="Cases" value={`${passedCases}/${TOTAL_CASES}`} />
+              <Stat label="Reqs" value={`${coveredReqs}/${TOTAL_REQS}`} />
+            </dl>
+            <button
+              type="button"
+              onClick={downloadSummary}
+              className="btn btn--secondary btn--sm"
+            >
+              <DocumentArrowDownIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Download
+            </button>
+          </div>
         </header>
 
         {/* Tested version */}
@@ -625,6 +676,34 @@ export default function EvidenceReport({
                 : "Approve evidence report"}
             </button>
           </div>
+        </section>
+      )}
+
+      {/* ── Next step bar, in flow at the end of the page ─── */}
+      {fullApproved && (
+        <section className="card flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="min-w-0">
+            <p className="m-0 text-[14px] leading-6 font-semibold text-ink">
+              Next stage · User testing
+            </p>
+            <p className="mt-0.5 mb-0 text-[13px] leading-5 text-ink-3">
+              The test application is unlocked. Continue with user testing to
+              complete the release.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/systems/${system.id}/uat/testing`)}
+            className="btn btn--primary shrink-0"
+          >
+            Go to User Testing
+            <ArrowRightIcon
+              className="h-4 w-4 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+          </button>
         </section>
       )}
 

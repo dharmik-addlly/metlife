@@ -61,7 +61,7 @@ export default function ProgressRing({
             lineHeight: 1,
           }}
         >
-          {clamped}
+          {Math.round(clamped)}
         </span>
       )}
 

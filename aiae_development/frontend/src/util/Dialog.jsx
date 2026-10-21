@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { XMarkIcon } from "@heroicons/react/24/outline";
+import { useExit } from "./useExit";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -35,28 +36,44 @@ export default function Dialog({
   wide = false,
   /** Let the dialog be as tall as its content instead of filling the window. */
   fit = false,
+  /** Larger again than `wide`, for a workspace such as a code editor. */
+  xl = false,
   children,
 }) {
   const panelRef = useRef(null);
+  const [closing, requestClose] = useExit(onClose);
+
+  // The key handler always calls the latest close, so it never has to be
+  // re-registered. Re-running this on every parent render would also refocus the
+  // first control each time, pulling the cursor out of whatever is being typed in.
+  const closeRef = useRef(requestClose);
+
+  useEffect(() => {
+    closeRef.current = requestClose;
+  });
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") closeRef.current();
     };
 
     document.addEventListener("keydown", onKey);
 
-    // Focus the first control so the form is immediately usable.
+    // Focus the first control once, as the dialog opens, so the form is
+    // immediately usable.
     panelRef.current?.querySelector("input, select, textarea, button")?.focus();
 
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   return (
-    <div className="fixed inset-0 z-[70] grid place-items-center p-4">
+    <div
+      data-closing={closing || undefined}
+      className="fixed inset-0 z-[70] grid place-items-center p-4"
+    >
       <div
-        className="absolute inset-0 bg-[rgb(16_24_40/0.44)]"
-        onClick={onClose}
+        className="scrim absolute inset-0 bg-[rgb(16_24_40/0.44)]"
+        onClick={requestClose}
         aria-hidden="true"
       />
 
@@ -65,12 +82,14 @@ export default function Dialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-xl ${
-          wide
-            ? fit
-              ? "h-auto max-h-[90dvh] max-w-[1240px]"
-              : "h-[min(90dvh,880px)] max-w-[1240px]"
-            : "max-h-[min(86dvh,720px)] max-w-[520px]"
+        className={`dialog-panel relative flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-xl ${
+          xl
+            ? "h-[min(94dvh,1040px)] max-w-[1600px]"
+            : wide
+              ? fit
+                ? "h-auto max-h-[90dvh] max-w-[1240px]"
+                : "h-[min(90dvh,880px)] max-w-[1240px]"
+              : "max-h-[min(86dvh,720px)] max-w-[520px]"
         }`}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
@@ -87,7 +106,7 @@ export default function Dialog({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Close"
             className="icon-btn -mr-1.5 -mt-1"
           >

@@ -1,4 +1,5 @@
 import { CheckCircleIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { useExit } from "./useExit";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -10,14 +11,16 @@ const TONE_ICON = {
  * A short-lived confirmation, shown once something the user asked for has
  * happened. It says what changed rather than repeating the button they pressed.
  */
-export default function Toast({ tone = "info", title, text, onClose }) {
+export default function Toast({ tone = "info", title, text, onClose: close }) {
+  const [closing, onClose] = useExit(close, 170);
   const Icon = TONE_ICON[tone] ?? CheckCircleIcon;
 
   return (
     <aside
       role="status"
       aria-live="polite"
-      className={`fixed right-4 bottom-4 z-[80] w-[320px] rounded-card border p-4 shadow-lg ${
+      data-closing={closing || undefined}
+      className={`toast fixed right-4 bottom-4 z-[80] w-[320px] rounded-card border p-4 shadow-lg ${
         tone === "success"
           ? "border-success-200 bg-surface"
           : "border-line bg-surface"

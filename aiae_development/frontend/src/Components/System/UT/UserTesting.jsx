@@ -141,6 +141,35 @@ const seededCases = (deployedAt) => {
   return cases;
 };
 
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 function CaseChip({ state }) {
   if (state === "passed") {
     return (
@@ -468,10 +497,17 @@ export default function UserTesting({
           <span className="grid h-9 w-9 place-items-center rounded-ctl bg-blue-50 text-blue-700">
             <InformationCircleIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
           </span>
-          <h1 className="text-[16px] leading-6 font-semibold text-ink">
+          <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 rounded-full bg-ai-500"
+            />
+            AIAE User testing · Release
+          </p>
+          <h1 className="text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
             The test release has not been approved yet
           </h1>
-          <p className="max-w-[64ch] text-[14px] leading-6 text-ink-2">
+          <p className="max-w-[64ch] text-[13px] leading-5 text-ink-2">
             User testing starts after the evidence report is approved by the
             business owner and the technical UAT approver. Once both approve,
             the isolated test app is set up automatically and your testers get
@@ -553,126 +589,146 @@ export default function UserTesting({
         </section>
       )}
 
-      <section className="card flex flex-col gap-4 px-5 py-5 sm:px-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="tag" data-tone="info">
-            Staging Environment
-          </span>
-          <span className="tag" data-tone="success">
-            Isolated Test Sandbox
-          </span>
-          <span className="tag" data-tone="info">
-            {userTesting.datasetLabel}
-          </span>
-          <span className="tag">Prototype v{userTesting.protoVersion}</span>
-        </div>
-
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h1 className="text-[18px] leading-7 font-semibold text-ink">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE User testing · Release
+            </p>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="tag" data-tone="info">
+                Staging Environment
+              </span>
+              <span className="tag" data-tone="success">
+                Isolated Test Sandbox
+              </span>
+              <span className="tag" data-tone="info">
+                {userTesting.datasetLabel}
+              </span>
+              <span className="tag">Prototype v{userTesting.protoVersion}</span>
+              <span className="tag" data-tone="warning">
+                Expires {fmtDate(state.expiresAt)}
+              </span>
+            </div>
+
+            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               User testing system
             </h1>
-            <p className="mt-1 max-w-[68ch] text-[14px] leading-6 text-ink-2">
+            <p className="mt-1.5 max-w-[68ch] text-[13px] leading-5 text-ink-2">
               Testers open the live URL, follow each case on screen and record
               what they see. Sign-off prepares the handover documents. Testers
               work on sample data only; nothing a customer can reach.
             </p>
           </div>
-          <span className="tag" data-tone="warning">
-            Expires {fmtDate(state.expiresAt)}
-          </span>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="uat-url" className="sr-only">
-            Test app URL
-          </label>
-          <input
-            id="uat-url"
-            className="field min-w-0 flex-1 font-mono"
-            readOnly
-            value={userTesting.liveUrl}
-          />
-          <button type="button" className="btn btn--secondary" onClick={copyUrl}>
-            {copied ? (
-              <CheckIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-            ) : (
-              <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-            )}
-            {copied ? "Copied" : "Copy link"}
-          </button>
-          <a
-            className="btn btn--primary"
-            href={userTesting.liveUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open test system
-            <ArrowTopRightOnSquareIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
-          </a>
-        </div>
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Recorded" value={`${recordedCount}/${totalCases}`} />
+            <Stat label="Passed" value={passedCount} />
+            <Stat
+              label="Status"
+              value={signedOff ? "Signed off" : ready ? "Ready" : "In progress"}
+              tone={signedOff || ready ? "approved" : true}
+            />
+          </dl>
+        </header>
 
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] leading-5 text-ink-3">
-          <span>{userTesting.dateLabel}</span>
-          <span>
-            Testers:{" "}
-            {userTesting.testers
-              .map((tester) => `${tester.name} (${tester.role.split(" · ")[0]})`)
-              .join(", ")}
-          </span>
-        </p>
-      </section>
-
-      <section className="card px-5 py-4 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-[15px] leading-5 font-semibold text-ink">
-              Test cases
-            </h2>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-              {recordedCount} of {totalCases} recorded · {passedCount} passed ·{" "}
-              {failedCount} failed
-            </p>
-          </div>
-          <span className="tag" data-tone="success">
-            {percent}%
-          </span>
-        </div>
-
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-n-100">
-          <div
-            className="h-full rounded-full bg-success-600 transition-[width] duration-300"
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-
-        {needsFeedbackCount > 0 && (
-          <p className="mt-2 flex items-center gap-1.5 text-[13px] leading-5 text-warning-700">
-            <ExclamationTriangleIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-            {needsFeedbackCount} failed test case
-            {needsFeedbackCount === 1 ? "" : "s"} still need feedback before
-            sign-off
-          </p>
-        )}
-
-        <div
-          className="mt-3 flex flex-wrap gap-1.5"
-          role="group"
-          aria-label="Filter test cases"
-        >
-          {FILTERS.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              aria-pressed={filter === entry.id}
-              onClick={() => setFilter(entry.id)}
-              className={`btn btn--sm ${filter === entry.id ? "btn--primary" : "btn--secondary"}`}
-            >
-              {entry.label} ({filterCount(entry.id)})
+        <section className="border-t border-line px-5 pt-5 pb-5 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="uat-url" className="sr-only">
+              Test app URL
+            </label>
+            <input
+              id="uat-url"
+              className="field min-w-0 flex-1 font-mono"
+              readOnly
+              value={userTesting.liveUrl}
+            />
+            <button type="button" className="btn btn--secondary" onClick={copyUrl}>
+              {copied ? (
+                <CheckIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+              ) : (
+                <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+              )}
+              {copied ? "Copied" : "Copy link"}
             </button>
-          ))}
-        </div>
-      </section>
+            <a
+              className="btn btn--primary"
+              href={userTesting.liveUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open test system
+              <ArrowTopRightOnSquareIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+            </a>
+          </div>
+
+          <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12px] leading-5 text-ink-3">
+            <span>{userTesting.dateLabel}</span>
+            <span>
+              Testers:{" "}
+              {userTesting.testers
+                .map((tester) => `${tester.name} (${tester.role.split(" · ")[0]})`)
+                .join(", ")}
+            </span>
+          </p>
+        </section>
+
+        <section className="border-t border-line px-5 py-5 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[15px] leading-5 font-semibold text-ink">
+                Test cases
+              </h2>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+                {recordedCount} of {totalCases} recorded · {passedCount} passed ·{" "}
+                {failedCount} failed
+              </p>
+            </div>
+            <span className="tag" data-tone="success">
+              {percent}%
+            </span>
+          </div>
+
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-n-100">
+            <div
+              className="h-full rounded-full bg-success-600 transition-[width] duration-300"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+
+          {needsFeedbackCount > 0 && (
+            <p className="mt-2 flex items-center gap-1.5 text-[13px] leading-5 text-warning-700">
+              <ExclamationTriangleIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              {needsFeedbackCount} failed test case
+              {needsFeedbackCount === 1 ? "" : "s"} still need feedback before
+              sign-off
+            </p>
+          )}
+
+          <div
+            className="mt-3 flex flex-wrap gap-1.5"
+            role="group"
+            aria-label="Filter test cases"
+          >
+            {FILTERS.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                aria-pressed={filter === entry.id}
+                onClick={() => setFilter(entry.id)}
+                className={`btn btn--sm ${filter === entry.id ? "btn--primary" : "btn--secondary"}`}
+              >
+                {entry.label} ({filterCount(entry.id)})
+              </button>
+            ))}
+          </div>
+        </section>
+      </article>
 
       {visibleRows.length === 0 ? (
         <section className="card flex flex-col items-start gap-2 px-5 py-6 sm:px-6">
@@ -715,7 +771,7 @@ export default function UserTesting({
                     {row.list.length} cases recorded
                   </p>
                   <div className="mt-2 flex items-center gap-2">
-                    <span className="grid h-6 w-6 place-items-center rounded-full bg-n-25 text-[11px] font-semibold text-ink-2">
+                    <span className="avatar avatar--20 shrink-0">
                       {tester.initials}
                     </span>
                     <span className="text-[12px] leading-5 text-ink-3">

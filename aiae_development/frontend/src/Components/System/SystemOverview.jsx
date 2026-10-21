@@ -6,6 +6,7 @@ import {
   Square3Stack3DIcon,
 } from "@heroicons/react/24/outline";
 import {
+  countedLifecycleModules,
   directoryUsers,
   repositoryConnection,
   systemFiles,
@@ -22,6 +23,11 @@ export default function SystemOverview({
   stageIndex,
   stageTotal,
   modulePercent,
+  stages = [],
+  completedStages = 0,
+  upcomingStage = null,
+  nextView = null,
+  onViewFiles,
 }) {
   const navigate = useNavigate();
 
@@ -29,42 +35,76 @@ export default function SystemOverview({
   const repository = repositoryConnection.repositories[0];
 
   const remaining = systemFiles.questionsTotal - systemFiles.questionsAnswered;
-  const nextStepLabel = `${nextStep.prefix} (${remaining} ${
-    remaining === 1 ? "question" : "questions"
-  })`;
+
+  /* The next thing to do follows the work: while the conversation is still
+     open it is that, and once it is answered it is the stage in progress. */
+  const inContext =
+    stages.length === 0 || stages[0].percent < 100;
+
+  const nextStepLabel = inContext
+    ? `${nextStep.prefix} (${remaining} ${
+        remaining === 1 ? "question" : "questions"
+      })`
+    : `Continue ${moduleName}`;
 
   const openNextStep = () =>
-    navigate(`/systems/${system.id}/${nextStep.module}/${nextStep.view}`);
+    navigate(
+      inContext || !nextView
+        ? `/systems/${system.id}/${nextStep.module}/${nextStep.view}`
+        : `/systems/${system.id}/${nextView.module}/${nextView.view}`,
+    );
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div>
-          <p className="eyebrow">System home</p>
-          <h2 className="mt-2 text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink">
-            {system.name}
-          </h2>
-
-          {system.summary && (
-            <p className="mt-2 max-w-[660px] text-[14px] leading-6 text-ink-2">
-              {system.summary}
-            </p>
-          )}
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="tag">
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
               <span
                 aria-hidden="true"
-                className="grid h-4 w-4 shrink-0 place-items-center rounded-xs bg-primary text-[10px] leading-none font-bold text-on-solid"
-              >
-                {workspace.regionCode}
-              </span>
-              {workspace.regionName} · {system.stage}
-            </span>
-          </div>
-        </div>
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              System home · {workspace.regionName}
+            </p>
 
-        <section aria-label="Progress and next step" className="card px-5 py-4">
+            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              {system.name}
+            </h2>
+
+            {system.summary && (
+              <p className="mt-1.5 max-w-[660px] text-[13px] leading-5 text-ink-2">
+                {system.summary}
+              </p>
+            )}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="tag">
+                <span
+                  aria-hidden="true"
+                  className="grid h-4 w-4 shrink-0 place-items-center rounded-xs bg-primary text-[10px] leading-none font-bold text-on-solid"
+                >
+                  {workspace.regionCode}
+                </span>
+                {workspace.regionName} · {system.stage}
+              </span>
+            </div>
+          </div>
+
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Progress" value={`${modulePercent}%`} />
+            <Stat label="Stage" value={`${stageIndex}/${stageTotal}`} />
+            <Stat
+              label="Status"
+              value={modulePercent >= 100 ? "Complete" : "In progress"}
+              tone={modulePercent >= 100 ? "approved" : true}
+            />
+          </dl>
+        </header>
+
+        <section
+          aria-label="Progress and next step"
+          className="grid gap-5 border-t border-line px-5 py-5 sm:px-8 lg:grid-cols-[auto_minmax(0,1fr)_300px] lg:items-center lg:gap-8"
+        >
           <div className="flex items-center gap-4">
             <ProgressRing
               percent={modulePercent}
@@ -80,32 +120,66 @@ export default function SystemOverview({
                 {moduleName}
               </p>
               <p className="text-xs leading-4 text-ink-3">
-                Stage {stageIndex} of {stageTotal}
+                Stage {stageIndex} of {stageTotal} · {completedStages} complete
               </p>
             </div>
           </div>
 
-          <div className="my-3.5 border-t border-line" />
+          <div className="min-w-0">
+            <div
+              role="img"
+              aria-label={`Stage ${stageIndex} of ${stageTotal}: ${moduleName}`}
+              className="flex gap-1"
+            >
+              {(stages.length ? stages : countedLifecycleModules).map((stage) => (
+                <span
+                  key={stage.id}
+                  title={`${stage.label} · ${stage.percent ?? 0}%`}
+                  className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-n-100"
+                >
+                  <span
+                    className="block h-full rounded-full bg-primary transition-[width] duration-500 ease-out"
+                    style={{
+                      width: `${Math.max(stage.percent ?? 0, stage.percent ? 4 : 0)}%`,
+                    }}
+                  />
+                </span>
+              ))}
+            </div>
 
-          <p className="text-xs leading-4 text-ink-3">Your next step</p>
-          <p className="mt-1 text-[14px] leading-5 font-semibold text-ink">
-            {nextStepLabel}
-          </p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 text-xs leading-4 text-ink-3">
+              <span>
+                {completedStages} of {stageTotal} stages complete
+              </span>
+              {upcomingStage ? (
+                <span>Next stage: {upcomingStage.label}</span>
+              ) : (
+                <span>All stages complete</span>
+              )}
+            </div>
+          </div>
 
-          <button
-            type="button"
-            className="btn btn--primary mt-3 w-full"
-            onClick={openNextStep}
-          >
-            Continue
-            <ArrowRightIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-          </button>
+          <div className="w-full border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+            <p className="text-xs leading-4 text-ink-3">Your next step</p>
+            <p className="mt-1 text-[14px] leading-5 font-semibold text-ink">
+              {nextStepLabel}
+            </p>
+
+            <button
+              type="button"
+              className="btn btn--primary mt-3 w-full"
+              onClick={openNextStep}
+            >
+              Continue
+              <ArrowRightIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+            </button>
+          </div>
         </section>
-      </div>
+      </article>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <section className="card flex flex-col overflow-hidden">
@@ -157,11 +231,12 @@ export default function SystemOverview({
               </span>
             </p>
 
-            <button
-              type="button"
-              className="link inline-flex shrink-0 items-center gap-1.5 text-[13px] font-medium whitespace-nowrap"
-            >
-              View files
+             <button
+               type="button"
+               className="link inline-flex shrink-0 items-center gap-1.5 text-[13px] font-medium whitespace-nowrap"
+               onClick={onViewFiles}
+             >
+               View files
               <ArrowRightIcon
                 className="h-3.5 w-3.5 shrink-0"
                 aria-hidden="true"
@@ -192,10 +267,10 @@ export default function SystemOverview({
                   </div>
 
                   <span className="tag shrink-0">{item.status}</span>
-
                   <button
                     type="button"
                     className="btn btn--secondary shrink-0 px-3 pointer-fine:md:h-8"
+                    onClick={() => navigate(`/systems/${system.id}/${item.to}`)}
                   >
                     {item.action}
                   </button>
@@ -243,6 +318,35 @@ export default function SystemOverview({
           <div className="mt-auto" />
         </section>
       </div>
+    </div>
+  );
+}
+
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
     </div>
   );
 }

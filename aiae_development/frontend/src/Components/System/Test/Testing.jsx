@@ -24,7 +24,7 @@ import {
 } from "@heroicons/react/24/outline";
 import Dialog from "../../../util/Dialog";
 import Drawer from "../../../util/Drawer";
-import Loader from "../../../util/Loader";
+import Loader, { Spinner } from "../../../util/Loader";
 import ProgressRing from "../../../util/ProgressRing";
 import { createSessionStore } from "../../../util/sessionStore";
 import {
@@ -199,11 +199,40 @@ const caseSummary = (scenarioStatus) => {
   return "4 of 4 passed";
 };
 
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 export function StatusChip({ status }) {
   if (status === "running") {
     return (
       <span className="tag shrink-0" data-tone="ai">
-        <span className="h-3 w-3 animate-spin rounded-full border border-ai-600 border-t-transparent" />
+        <Spinner size={12} />
         In progress
       </span>
     );
@@ -979,14 +1008,13 @@ export default function Testing({
     setAcceptReason("");
   };
 
-  const percent = state.done
-    ? 100
-    : Math.round((state.step / runSteps.length) * 100);
-
   const failedCount =
     state.done && !fixed && state.issue?.status !== "accepted" ? 1 : 0;
   const passedCount = TOTAL_SCENARIOS - failedCount;
   const passedCases = TOTAL_CASES - failedCount;
+  /* The ring says how much of the work passed, not how far the run got: the run
+     is always finished by the time this screen shows. */
+  const passRate = Math.round((passedCount / TOTAL_SCENARIOS) * 100);
 
   /* The run is over and the decision on the failed case is made: this is the
      way into the evidence report. */
@@ -999,10 +1027,17 @@ export default function Testing({
     return (
       <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
         <article className="card px-5 py-6 sm:px-6">
-          <p className="text-[16px] leading-6 font-semibold text-ink">
+          <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 rounded-full bg-ai-500"
+            />
+            AIAE Test · Sandbox run
+          </p>
+          <p className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
             Testing was cancelled
           </p>
-          <p className="mt-1 text-[13px] leading-5 text-ink-2">
+          <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
             Nothing from that run was recorded. Start again when you are ready.
           </p>
           <button
@@ -1060,30 +1095,6 @@ export default function Testing({
             desc: `Running ${TOTAL_SCENARIOS} test scenarios (${TOTAL_CASES} cases) on ${testingRun.leads} ${testingRun.datasetLabel} in the sandbox · nothing is sent`,
           }}
         />
-
-        <article className="card overflow-hidden px-0 py-0">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4 sm:px-6">
-            <h2 className="text-[15px] leading-5 font-semibold text-ink">
-              Scenarios from the approved plan
-            </h2>
-            <p className="text-[13px] leading-5 text-ink-3">
-              In requirement order · {TOTAL_SCENARIOS} scenarios ·{" "}
-              {TOTAL_CASES} test cases
-            </p>
-          </header>
-
-          <ul className="m-0 flex list-none flex-col p-0">
-            {testScenarios.scenarios.map((scenario) => (
-              <li key={scenario.id}>
-                <ScenarioRow
-                  scenario={scenario}
-                  status={scenarioStatus(scenario)}
-                  onOpenEvidence={() => {}}
-                />
-              </li>
-            ))}
-          </ul>
-        </article>
       </div>
     );
   }
@@ -1092,47 +1103,58 @@ export default function Testing({
     return (
       <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
         <article className="card overflow-hidden px-0 py-0">
-          <div className="flex flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex min-w-0 items-start gap-4">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700">
-                <BeakerIcon className="h-6 w-6" aria-hidden="true" {...ICON} />
-              </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="tag">
-                    <CircleStackIcon
-                      className="h-3 w-3"
-                      aria-hidden="true"
-                      {...ICON}
-                    />
-                    {testingRun.leads} {testingRun.datasetLabel} · no customer
-                    data · nothing sent
-                  </span>
-                </div>
-                <h2 className="mt-2 flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-                  Ready to test {testingRun.versionLabel.split(" · ")[0]}
-                </h2>
-                <p className="mt-1.5 max-w-[640px] text-[13px] leading-5 text-ink-2">
-                  AIAE runs all {TOTAL_SCENARIOS} test scenarios ({TOTAL_CASES}{" "}
-                  test cases: Positive, Negative, Boundary and Edge) from the
-                  approved plan on {testingRun.leads}{" "}
-                  {testingRun.datasetLabel} in the isolated test sandbox. Each
-                  scenario records the evidence behind its result.
-                </p>
+          <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-ai-500"
+                />
+                AIAE Test · Sandbox run
+              </p>
+
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="tag">
+                  <CircleStackIcon
+                    className="h-3 w-3"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  {testingRun.leads} {testingRun.datasetLabel} · no customer
+                  data · nothing sent
+                </span>
               </div>
+
+              <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+                Ready to test {testingRun.versionLabel.split(" · ")[0]}
+              </h2>
+              <p className="mt-1.5 max-w-[640px] text-[13px] leading-5 text-ink-2">
+                AIAE runs all {TOTAL_SCENARIOS} test scenarios ({TOTAL_CASES}{" "}
+                test cases: Positive, Negative, Boundary and Edge) from the
+                approved plan on {testingRun.leads}{" "}
+                {testingRun.datasetLabel} in the isolated test sandbox. Each
+                scenario records the evidence behind its result.
+              </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => startRun(true)}
-              className="btn btn--primary shrink-0"
-            >
-              <PlayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Start testing
-            </button>
-          </div>
+            <div className="flex shrink-0 flex-col gap-2 lg:items-end">
+              <dl className="grid grid-cols-3 gap-2 lg:flex">
+                <Stat label="Scenarios" value={TOTAL_SCENARIOS} />
+                <Stat label="Cases" value={TOTAL_CASES} />
+                <Stat label="Status" value="Ready" tone="approved" />
+              </dl>
+              <button
+                type="button"
+                onClick={() => startRun(true)}
+                className="btn btn--primary btn--sm"
+              >
+                <PlayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                Start testing
+              </button>
+            </div>
+          </header>
 
-          <ul className="m-0 flex list-none flex-col border-t border-line px-5 py-4 sm:px-6">
+          <ul className="m-0 flex list-none flex-col px-5 py-4 sm:px-6">
             {[
               `${testingRun.leads} ${testingRun.datasetLabel} loaded in the sandbox`,
               "Email, SMS and WhatsApp simulated — nothing is sent",
@@ -1234,59 +1256,97 @@ export default function Testing({
         </div>
       )}
 
-      <article className="card px-5 py-5 sm:px-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <ProgressRing
-            percent={percent}
-            size={64}
-            thickness={5}
-            tone={evidenceReady ? "success" : "ai"}
-            label="Testing progress"
-          />
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Test · Sandbox run
+            </p>
 
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[18px] leading-7 font-semibold tracking-[-0.02em] text-ink">
+            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               {evidenceReady ? "Testing complete" : "1 scenario needs attention"}
             </h2>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
               {TOTAL_SCENARIOS} of {TOTAL_SCENARIOS} scenarios run ·{" "}
               {TOTAL_CASES} test cases verified
               {!evidenceReady && " · 1 failed case needs a decision"}
             </p>
           </div>
 
-          <span className="text-[24px] leading-8 font-semibold text-ink tabular-nums">
-            {percent}%
-          </span>
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Scenarios" value={`${passedCount}/${TOTAL_SCENARIOS}`} />
+            <Stat label="Cases" value={`${passedCases}/${TOTAL_CASES}`} />
+            <Stat
+              label="Status"
+              value={evidenceReady ? "Passed" : "Needs decision"}
+              tone={evidenceReady ? "approved" : true}
+            />
+          </dl>
+        </header>
 
-          <button
-            type="button"
-            onClick={() => startRun(true)}
-            className="btn btn--secondary shrink-0"
-          >
-            <ArrowPathIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-            Re-run tests
-          </button>
-        </div>
+        <section className="px-5 py-5 sm:px-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <span className="relative grid shrink-0 place-items-center">
+              <ProgressRing
+                percent={passRate}
+                size={64}
+                thickness={5}
+                tone="success"
+                label={`${passedCount} of ${TOTAL_SCENARIOS} scenarios passed`}
+              />
+              <span
+                aria-hidden="true"
+                className="absolute text-[15px] leading-none font-semibold text-ink tabular-nums"
+              >
+                {passRate}
+                <span className="text-[10px] font-medium text-ink-3">%</span>
+              </span>
+            </span>
 
-        <dl className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {[
-            { label: "Scenarios passed", value: `${passedCount}/${TOTAL_SCENARIOS}` },
-            { label: "Plan test cases", value: `${passedCases}/${TOTAL_CASES}` },
-            { label: "Leads tested", value: String(testingRun.leads) },
-            { label: "Consent breaches", value: "0" },
-          ].map((stat) => (
-            <div
-              key={stat.label}
-              className="min-w-0 rounded-ctl border border-line bg-n-25 px-3 py-2"
-            >
-              <dt className="eyebrow">{stat.label}</dt>
-              <dd className="mt-1 text-[15px] leading-5 font-semibold text-ink tabular-nums">
-                {stat.value}
-              </dd>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-[15px] leading-5 font-semibold text-ink">
+                {evidenceReady ? "All scenarios verified" : "Decision on the failed case"}
+              </h3>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+                {passedCount} of {TOTAL_SCENARIOS} scenarios passed ·{" "}
+                {testingRun.leads} sample leads tested · nothing sent · no
+                customer data.
+              </p>
             </div>
-          ))}
-        </dl>
+
+            <button
+              type="button"
+              onClick={() => startRun(true)}
+              className="btn btn--secondary shrink-0"
+            >
+              <ArrowPathIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Re-run tests
+            </button>
+          </div>
+
+          <dl className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { label: "Scenarios passed", value: `${passedCount}/${TOTAL_SCENARIOS}` },
+              { label: "Plan test cases", value: `${passedCases}/${TOTAL_CASES}` },
+              { label: "Leads tested", value: String(testingRun.leads) },
+              { label: "Consent breaches", value: "0" },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="min-w-0 rounded-ctl border border-line bg-n-25 px-3 py-2"
+              >
+                <dt className="eyebrow">{stat.label}</dt>
+                <dd className="mt-1 text-[15px] leading-5 font-semibold text-ink tabular-nums">
+                  {stat.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       </article>
 
       {!evidenceReady && (

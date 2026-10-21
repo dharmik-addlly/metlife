@@ -28,7 +28,7 @@ import FilePreview from "../System/FilePreview";
 import ConversationPanel from "../System/ConversationPanel";
 import ConversationHistory from "../System/ConversationHistory";
 import Toast from "../../util/Toast";
-import { Spinner } from "../../util/Loader";
+import PageLoader from "../../util/PageLoader";
 import { contextProgress } from "../System/Context/contextProgress";
 import { useDevMode } from "../../hooks/useDevMode";
 import BuildPlan, {
@@ -340,16 +340,83 @@ export default function SystemLayout() {
     handover: handoverStagePercent(systemId),
     change: changeStagePercent(system),
   };
-  const modulePercent = moduleProgressById[module?.id] ?? 0;
 
+  /* Where the system really is: the stages and how far each one has got, so
+     the overview can show the work as it stands rather than where the reader
+     happens to be standing. */
+  const rawStageProgress = countedLifecycleModules.map((stage) => ({
+    id: stage.id,
+    label: stage.label,
+    percent: moduleProgressById[stage.id] ?? 0,
+  }));
+
+  /* The stage being worked on: the first one that is not finished yet. */
+  const unfinishedIndex = rawStageProgress.findIndex(
+    (stage) => stage.percent < 100,
+  );
+  const currentStage =
+    unfinishedIndex === -1
+      ? (rawStageProgress[rawStageProgress.length - 1] ?? null)
+      : rawStageProgress[unfinishedIndex];
+  const upcomingStage =
+    unfinishedIndex === -1
+      ? null
+      : (rawStageProgress[unfinishedIndex + 1] ?? null);
+
+  const currentStageModule = currentStage
+    ? lifecycleModules.find((item) => item.id === currentStage.id)
+    : null;
+
+  /**
+   * A stage the system has not reached yet has not been worked on, so the
+   * progress sitting in it is not part of the story yet. It is held back until
+   * the stage before it is done — otherwise a locked stage would show work
+   * that cannot have happened.
+   */
+  const reachedStageIds = new Set(
+    (devMode
+      ? rawStageProgress
+      : rawStageProgress.slice(
+          0,
+          unfinishedIndex === -1 ? rawStageProgress.length : unfinishedIndex + 1,
+        )
+    ).map((stage) => stage.id),
+  );
+
+  const effectiveProgressById = Object.fromEntries(
+    Object.entries(moduleProgressById).map(([id, percent]) => [
+      id,
+      reachedStageIds.has(id) ? percent : 0,
+    ]),
+  );
+
+  /**
+   * The overall progress of the system.
+   *
+   * The whole lifecycle is the yardstick: the stages that have been reached
+   * are counted, and what is still ahead is not.
+   */
   const countedProgress = countedLifecycleModules.reduce(
     (total, countedModule) =>
-      total + (moduleProgressById[countedModule.id] ?? 0),
+      total + (effectiveProgressById[countedModule.id] ?? 0),
     0,
   );
   const overallPercent = Math.round(
     countedProgress / countedLifecycleModules.length,
   );
+
+  /** How far the stage being read has got. */
+  const modulePercent = effectiveProgressById[module?.id] ?? 0;
+
+  /* The stages as they are shown: what has been reached, and how far. */
+  const stageProgress = rawStageProgress.map((stage) => ({
+    ...stage,
+    percent: effectiveProgressById[stage.id] ?? 0,
+  }));
+
+  const completedStages = stageProgress.filter(
+    (stage) => stage.percent >= 100,
+  ).length;
 
   /** Change only appears while a change is in progress. Once it is released the
       module hides again — unless you are still inside it, so the release view
@@ -464,8 +531,24 @@ export default function SystemLayout() {
   const currentModule =
     countedLifecycleModules[moduleIndex] ?? module ?? firstOpenModule;
 
-  const statusLabel = `${currentModule.label} · ${moduleIndex < 0 ? "in use" : `${modulePercent}%`
-    }`;
+  /**
+   * The stage the system is in.
+   *
+   * Inside a stage it is that stage; on the system home it is the stage being
+   * worked on, so the header never says "Context" while the work is further
+   * along than that.
+   */
+  const statusModule = module ?? currentStageModule ?? currentModule;
+  const statusPercent =
+    moduleIndex < 0
+      ? 100
+      : module
+        ? modulePercent
+        : (effectiveProgressById[statusModule?.id] ?? 0);
+
+  const statusLabel = `${statusModule.label} · ${
+    moduleIndex < 0 ? "in use" : `${statusPercent}%`
+  }`;
 
   const openRepositorySection = () => {
     navigate(`/systems/${system.id}/settings`);
@@ -954,10 +1037,24 @@ export default function SystemLayout() {
       ) : (
         <SystemOverview
           system={system}
-          moduleName={currentModule.label}
-          stageIndex={moduleIndex + 1}
+          moduleName={currentStage?.label ?? currentModule.label}
+          stageIndex={
+            currentStage ? rawStageProgress.indexOf(currentStage) + 1 : 1
+          }
           stageTotal={countedLifecycleModules.length}
-          modulePercent={contextPercent}
+          modulePercent={overallPercent}
+          stages={stageProgress}
+          completedStages={completedStages}
+          upcomingStage={upcomingStage}
+          nextView={
+            currentStage && currentStageModule
+              ? {
+                  module: currentStage.id,
+                  view: currentStageModule.views?.[0]?.id,
+                }
+              : null
+          }
+          onViewFiles={() => setPanel({ kind: "files" })}
         />
       );
 
@@ -999,7 +1096,7 @@ export default function SystemLayout() {
             completedViews={finishedViews}
             doneViewsByModule={doneViewsByModule}
             visitedViews={visitedViews}
-            moduleProgress={moduleProgressById}
+            moduleProgress={effectiveProgressById}
             openModuleIds={openModuleIds}
             hiddenModuleIds={hasChange ? [] : ["change"]}
             unlockedModuleIds={
@@ -1027,8 +1124,8 @@ export default function SystemLayout() {
               setPanel({ kind: panel?.kind === "chat" ? null : "chat" })
             }
             status={{
-              name: currentModule.label,
-              percent: moduleIndex < 0 ? 100 : modulePercent,
+              name: statusModule.label,
+              percent: statusPercent,
               inUse: moduleIndex < 0,
               tone: moduleIndex < 0 ? "success" : "blue",
               title: statusLabel,
@@ -1151,13 +1248,7 @@ function StagePlaceholder({ module, viewId }) {
 
 function ModuleView({ view: View, ...rest }) {
   return (
-    <Suspense
-      fallback={
-        <div className="grid min-h-[40dvh] place-items-center">
-          <Spinner />
-        </div>
-      }
-    >
+    <Suspense fallback={<PageLoader />}>
       <View {...rest} />
     </Suspense>
   );
