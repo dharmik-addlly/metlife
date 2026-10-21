@@ -31,6 +31,35 @@ function ScopeFact({ label, value }) {
   );
 }
 
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 /** What AIAE is doing the first time the stage is opened. */
 function PreparingRequirements({ step }) {
   return (
@@ -109,38 +138,57 @@ export default function RequirementReview({
 
   return (
     <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
-      <header className="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-[1_1_16rem]">
-          <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink">
-            Review requirements
-          </h1>
-          <p className="mt-1 text-[13px] leading-5 text-ink-2">
-            {approved
-              ? `These ${counts.total} requirements are approved and locked. Data design is unlocked.`
-              : `${counts.total} draft requirements. Approval unlocks Data.`}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="tag" data-tone="ai">
-            {requirementDetails.status} · Version {requirementDetails.version}
-          </span>
-          <button
-            type="button"
-            onClick={onOpenContextPackage}
-            className="btn btn--ghost btn--sm"
-          >
-            <Square2StackIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            Context package
-          </button>
-        </div>
-      </header>
-
       <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Requirements · Phase 2
+            </p>
+
+            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              Review requirements
+            </h1>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+              {approved
+                ? `These ${counts.total} requirements are approved and locked. Data design is unlocked.`
+                : `${counts.total} draft requirements. Approval unlocks Data.`}
+            </p>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="tag" data-tone="ai">
+                {requirementDetails.status} · Version{" "}
+                {requirementDetails.version}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenContextPackage}
+                className="btn btn--ghost btn--sm"
+              >
+                <Square2StackIcon
+                  className="h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+                Context package
+              </button>
+            </div>
+          </div>
+
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Requirements" value={counts.total} />
+            <Stat label="Reviewed" value={`${counts.reviewed}/${counts.total}`} />
+            <Stat
+              label="Status"
+              value={approved ? "Approved" : "Draft"}
+              tone={approved ? "approved" : true}
+            />
+          </dl>
+        </header>
+
         <details className="group" open>
           <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4 sm:px-8">
             <span className="text-[15px] leading-6 font-semibold text-ink">

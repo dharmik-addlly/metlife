@@ -174,6 +174,7 @@ export default function Dropdown({
         left,
         width: menuWidth,
         maxHeight,
+        up: opensUp,
         top: opensUp ? trigger.top - gap - height : trigger.bottom + gap,
       });
     };
@@ -299,6 +300,10 @@ export default function Dropdown({
               width: full ? "max-content" : (anchor?.width ?? width),
               maxWidth: "calc(100vw - 16px)",
               maxHeight: anchor?.maxHeight,
+              // The menu grows out of the edge it opened from.
+              transformOrigin: `${anchor?.up ? "bottom" : "top"} ${
+                align === "end" ? "right" : "left"
+              }`,
               // Measured on first paint; hidden until the anchor is known so it
               // never flashes in the corner.
               visibility: anchor ? "visible" : "hidden",

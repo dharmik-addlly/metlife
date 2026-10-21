@@ -6,7 +6,6 @@ import {
   ArrowRightIcon,
   CheckIcon,
   InformationCircleIcon,
-  MinusCircleIcon,
   PlayIcon,
 } from "@heroicons/react/24/outline";
 import { sampleDataRun } from "../../../data/mockData";
@@ -34,6 +33,35 @@ const sampleDataLog = (step, done) =>
       (task, index) =>
         `00:${String(index * 19) % 60 < 10 ? "0" : ""}${String((index * 19) % 60)}  [sample-data] done   ${task.label.toLowerCase()} · ${task.detail}`,
     );
+
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
 
 export default function SampleDataGenerator({ system, onContinue }) {
   const run = sampleDataProgress.use(system.id);
@@ -85,45 +113,53 @@ export default function SampleDataGenerator({ system, onContinue }) {
           run.step > 0 && !run.done ? "pb-5" : ""
         }`}
       >
-        <div className="px-5 py-5 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-[16px] leading-7 font-semibold tracking-[-0.015em] text-ink">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Build · Sample data
+            </p>
+
+            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               Seed and validate the sample data
             </h2>
-
-            {run.done ? (
-              <span className="tag" data-tone="success">
-                <CheckIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
-                Ready
-              </span>
-            ) : run.step > 0 ? (
-              <span className="text-[16px] leading-7 font-semibold text-ai-700 tabular-nums">
-                {percent}%
-              </span>
-            ) : (
-              <span className="tag">
-                <MinusCircleIcon className="h-2.5 w-2.5" aria-hidden="true" {...ICON} />
-                Not started
-              </span>
-            )}
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+              Realistic sample records are generated and validated against the
+              approved schema before testing begins.
+            </p>
           </div>
 
-          {run.step > 0 && !run.done && (
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Progress" value={`${percent}%`} />
+            <Stat label="Step" value={`${Math.min(run.step, total)}/${total}`} />
+            <Stat
+              label="Status"
+              value={run.done ? "Ready" : run.step > 0 ? "Generating" : "Not started"}
+              tone={run.done ? "approved" : run.step > 0 ? undefined : true}
+            />
+          </dl>
+        </header>
+
+        {run.step > 0 && !run.done && (
+          <section className="px-5 pt-5 pb-5 sm:px-6">
             <div
               role="progressbar"
               aria-label="Sample data progress"
               aria-valuenow={percent}
               aria-valuemin={0}
               aria-valuemax={100}
-              className="mt-3 h-1.5 overflow-hidden rounded-full bg-n-100"
+              className="h-1.5 overflow-hidden rounded-full bg-n-100"
             >
               <div
                 className="h-full rounded-full bg-ai-600 transition-[width] duration-300"
                 style={{ width: `${percent}%` }}
               />
             </div>
-          )}
-        </div>
+          </section>
+        )}
 
         <StepCard
           agent={sampleDataRun.agent}

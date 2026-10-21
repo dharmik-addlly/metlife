@@ -1251,6 +1251,382 @@
   height: 24px;
 }
 
+/* ------------------------------------------------------------- smoothness
+   Things that arrive or leave ease in rather than snap: scrolling, sections that
+   open and close, drawers and dialogs, menus and popovers. Reduced motion is
+   already honoured globally by the rule in the base layer. */
+html,
+.overflow-y-auto,
+.overflow-auto {
+  scroll-behavior: smooth;
+}
+
+/* Menus, option lists and popovers fade and settle into place from their edge.
+   `backwards` so nothing is left holding a transform once they have arrived. */
+@keyframes c-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+[role="menu"],
+[role="listbox"],
+[role="dialog"]:not([aria-modal="true"]) {
+  animation: c-menu-in var(--duration-fast) cubic-bezier(0.22, 1, 0.36, 1)
+    backwards;
+  transform-origin: top;
+}
+
+/* Modals: a scrim that fades, and a panel that either settles (dialog) or slides
+   in from its edge (drawer). Setting data-closing on the wrapper plays it back
+   before the parent removes the component. */
+@keyframes c-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes c-scrim-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes c-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes c-dialog-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@keyframes c-drawer-in {
+  from {
+    transform: translateX(calc(var(--slide, 1) * 100%));
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes c-drawer-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(calc(var(--slide, 1) * 100%));
+  }
+}
+
+@keyframes c-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes c-toast-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.scrim {
+  animation: c-scrim-in 200ms ease-out backwards;
+}
+
+.dialog-panel {
+  animation: c-dialog-in 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.drawer-panel {
+  animation: c-drawer-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.toast {
+  animation: c-toast-in 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+[data-closing] > .scrim {
+  animation: c-scrim-out 180ms ease-in forwards;
+}
+
+[data-closing] .dialog-panel {
+  animation: c-dialog-out 180ms ease-in forwards;
+}
+
+[data-closing] .drawer-panel,
+.drawer-panel[data-closing] {
+  animation: c-drawer-out 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.toast[data-closing] {
+  animation: c-toast-out 160ms ease-in forwards;
+}
+
+/* A native <details> opens and closes by height, where the browser can animate
+   it; elsewhere it simply opens, as it always did. */
+@supports selector(::details-content) {
+  details {
+    interpolate-size: allow-keywords;
+  }
+
+  details::details-content {
+    block-size: 0;
+    opacity: 0;
+    overflow-y: clip;
+    transition:
+      block-size 260ms var(--ease-standard),
+      opacity 200ms ease,
+      content-visibility 260ms allow-discrete;
+  }
+
+  details[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+}
+
+/* Collapse: the same for a section the page shows and hides itself. */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 260ms var(--ease-standard),
+    opacity 200ms ease,
+    visibility 0s linear 260ms;
+}
+
+.collapse--open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 260ms var(--ease-standard),
+    opacity 200ms ease,
+    visibility 0s;
+}
+
+.collapse__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ loader
+   The AI orb: a ring of the three brand hues turning slowly around a core that
+   breathes, over a soft halo. Used wherever AIAE is working on something. */
+@keyframes c-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  80%,
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.orb {
+  position: relative;
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--orb-size, 44px);
+  height: var(--orb-size, 44px);
+}
+
+.orb__ring {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: var(--orb-stroke, 3px) solid var(--orb-track, var(--ai-100));
+  border-top-color: var(--orb-accent, var(--ai-600));
+  animation: c-spin 1.1s linear infinite;
+}
+
+
+/* The plain orb, for the app waiting on itself: the same ring around a dot that
+   breathes, with no bot, so nothing suggests AIAE is working. */
+@keyframes c-orb-breathe {
+  0%,
+  100% {
+    transform: scale(0.7);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.orb__dot {
+  position: relative;
+  width: 34%;
+  height: 34%;
+  border-radius: 999px;
+  background: var(--orb-accent, var(--ai-600));
+  animation: c-orb-breathe 1.8s ease-in-out infinite;
+}
+
+.orb__core {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 60%;
+  height: 60%;
+  animation: c-bot-float 3.2s ease-in-out infinite;
+}
+
+@keyframes c-bot-float {
+  0%,
+  100% {
+    transform: translateY(5%);
+  }
+  50% {
+    transform: translateY(-5%);
+  }
+}
+
+@keyframes c-blink {
+  0%,
+  91%,
+  100% {
+    transform: scaleY(1);
+  }
+  94.5% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes c-antenna {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.bot--live .bot__eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: c-blink 4.6s ease-in-out infinite;
+}
+
+.bot--live .bot__antenna {
+  animation: c-antenna 1.6s ease-in-out infinite;
+}
+
+/* The bot's visor is the theme's own darkest neutral, so it is tinted to match:
+   the deepest step in light, the page-dark step in dark. */
+:root {
+  --bot-visor: var(--n-900);
+}
+
+.dark {
+  --bot-visor: var(--n-0);
+}
+
+/* The same orb at rest: for an identity mark rather than a wait. */
+.orb--calm .orb__ring {
+  animation-duration: 6s;
+}
+
+/* The small one sits inside a tag or a button, so it takes the colour of the
+   text beside it instead of the brand ring. */
+.orb-sm {
+  display: inline-block;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: var(--orb-size, 14px);
+  height: var(--orb-size, 14px);
+  border-radius: 999px;
+  border: 2px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor;
+  animation: c-spin 0.8s linear infinite;
+}
+
+
+.loader-bar {
+  height: 3px;
+  overflow: hidden;
+  background: var(--n-100);
+}
+
+.loader-bar__fill {
+  position: relative;
+  height: 100%;
+  border-radius: 0 999px 999px 0;
+  background: var(--ai-600);
+  transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* An indeterminate bar for a wait that has no steps to count. */
+.loader-bar--primary .loader-bar__fill {
+  background: var(--primary);
+}
+
+.loader-bar--indeterminate .loader-bar__fill {
+  width: 40%;
+  animation: c-bar-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes c-bar-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.loader-ping {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--ping, var(--ai-500));
+  animation: c-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
 /* Connection labels sit between the components they join, so they have to be
    drawn over them rather than under them. */
 .react-flow__edgelabel-renderer {

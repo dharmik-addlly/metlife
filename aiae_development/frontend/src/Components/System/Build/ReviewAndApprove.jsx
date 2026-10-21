@@ -2,6 +2,8 @@
    The code review is one stage, one screen: the sign-off store and the gate the
    lifecycle rail reads live here beside the view that writes them. */
 import {
+  lazy,
+  Suspense,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -21,7 +23,12 @@ import {
 import { diffLines } from "diff";
 import { codeReview } from "../../../data/mockData";
 import Dialog from "../../../util/Dialog";
+import Loader from "../../../util/Loader";
 import { createSessionStore } from "../../../util/sessionStore";
+import { EDITOR_KEY, editorProgress } from "../CodeEditor/editorStore";
+
+/* The editor carries Monaco, so it only loads when it is opened. */
+const CodeEditor = lazy(() => import("../CodeEditor/CodeEditor"));
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -626,7 +633,48 @@ export default function ReviewAndApprove({
   const [commenting, setCommenting] = useState(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState("");
+
+  /* Edits saved in the code editor belong to the file they were made in, so
+     the diff shows them like any other change. */
+  const editorStore = editorProgress.use(EDITOR_KEY);
+
+  const files = useMemo(() => {
+    const edited = codeReview.files.map((entry) => {
+      const saved = editorStore.files[entry.id]?.saved;
+      const removed = Boolean(editorStore.deleted?.[entry.id]);
+      const path = editorStore.paths?.[entry.id];
+
+      /* A renamed or moved file keeps the code it had; only where it sits
+         changes. */
+      let name = entry.name;
+      let dir = entry.dir;
+
+      if (path) {
+        const parts = path.split("/").filter(Boolean);
+        name = parts.pop() ?? entry.name;
+        dir = parts.length ? `${parts.join("/")}/` : "";
+      }
+
+      return {
+        ...entry,
+        name,
+        dir,
+        status: removed ? "D" : entry.status,
+        after: removed ? "" : (saved ?? entry.after),
+      };
+    });
+
+    /* Files the reviewer created in the editor are new to the build, so they
+       sit beside the changed ones as additions. */
+    const added = (editorStore.newFiles ?? []).map((entry) => ({
+      ...entry,
+      after: editorStore.files[entry.id]?.saved ?? "",
+    }));
+
+    return [...edited, ...added];
+  }, [editorStore]);
 
   /**
    * On a desktop the screen takes whatever is left of the window.
@@ -675,15 +723,15 @@ export default function ReviewAndApprove({
   }, [openId, mode, desk, commenting]);
 
   const counts = useMemo(
-    () => Object.fromEntries(codeReview.files.map((file) => [file.id, countChanges(file)])),
-    [],
+    () => Object.fromEntries(files.map((file) => [file.id, countChanges(file)])),
+    [files],
   );
   const rows = useMemo(
-    () => Object.fromEntries(codeReview.files.map((file) => [file.id, rowsFor(file)])),
-    [],
+    () => Object.fromEntries(files.map((file) => [file.id, rowsFor(file)])),
+    [files],
   );
 
-  const totals = codeReview.files.reduce(
+  const totals = files.reduce(
     (sum, file) => ({
       added: sum.added + counts[file.id].added,
       removed: sum.removed + counts[file.id].removed,
@@ -691,9 +739,9 @@ export default function ReviewAndApprove({
     { added: 0, removed: 0 },
   );
 
-  const file = codeReview.files.find((entry) => entry.id === openId) ?? codeReview.files[0];
+  const file = files.find((entry) => entry.id === openId) ?? files[0];
   const viewed = progress.viewed.length;
-  const allViewed = viewed === codeReview.files.length;
+  const allViewed = viewed === files.length;
 
   const openFile = (id) => {
     setOpenId(id);
@@ -740,7 +788,7 @@ export default function ReviewAndApprove({
   return (
     <div
       ref={shell}
-      className="mx-auto flex max-w-[1400px] flex-col gap-3"
+      className="mx-auto flex max-w-[1200px] flex-col gap-3"
     >
       {approved && (
         <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-card border border-success-200 bg-success-50 px-5 py-3.5">
@@ -796,13 +844,13 @@ export default function ReviewAndApprove({
             <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
               {approved
                 ? "Approved by Priya Sharma. Next, create the test sandbox and seed the sample data testing runs on."
-                : `${codeReview.files.length} files changed. Review code diffs and sign off to build the test sandbox.`}
+                : `${files.length} files changed. Review code diffs and sign off to build the test sandbox.`}
             </p>
           </div>
 
           <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
             {[
-              { label: "Files", value: codeReview.files.length },
+              { label: "Files", value: files.length },
               { label: "Additions", value: `+${totals.added}` },
               { label: "Deletions", value: `−${totals.removed}` },
               { label: "Comments", value: commentCount },
@@ -848,7 +896,7 @@ export default function ReviewAndApprove({
             <div className="px-4 py-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[13px] leading-5 font-semibold text-ink">
-                  {codeReview.files.length} files changed
+                  {files.length} files changed
                 </p>
                 <p className="text-[12px] leading-5 tabular-nums">
                   <span className="text-success-700">+{totals.added}</span>{" "}
@@ -860,13 +908,13 @@ export default function ReviewAndApprove({
                 <div
                   className="h-full rounded-full bg-ai-600 transition-[width] duration-300"
                   style={{
-                    width: `${(viewed / codeReview.files.length) * 100}%`,
+                    width: `${(viewed / files.length) * 100}%`,
                   }}
                 />
               </div>
               <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-ink-3">
                 <span>
-                  {viewed} of {codeReview.files.length} viewed
+                  {viewed} of {files.length} viewed
                 </span>
                 {commentCount > 0 && (
                   <>
@@ -882,7 +930,7 @@ export default function ReviewAndApprove({
             </div>
 
             <ul className="m-0 max-h-64 min-h-0 flex-1 list-none overflow-y-auto border-t border-line p-0 lg:max-h-none">
-              {codeReview.files.map((entry) => {
+              {files.map((entry) => {
                 const isViewed = progress.viewed.includes(entry.id);
 
                 return (
@@ -989,6 +1037,21 @@ export default function ReviewAndApprove({
               </p>
 
               <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(true)}
+                  title="Open the code in the editor"
+                  aria-label={`Edit ${file.name} in the code editor`}
+                  aria-haspopup="dialog"
+                  className="icon-btn"
+                >
+                  <CodeBracketIcon
+                    className="h-4 w-4"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setFullScreen(true)}
@@ -1125,7 +1188,7 @@ export default function ReviewAndApprove({
       {confirmOpen && (
         <Dialog
           title="Approve the code changes?"
-          description={`Check the ${codeReview.files.length} changed files. After you approve, any change needs a new approval.`}
+          description={`Check the ${files.length} changed files. After you approve, any change needs a new approval.`}
           onClose={() => setConfirmOpen(false)}
           footer={
             <>
@@ -1208,6 +1271,41 @@ export default function ReviewAndApprove({
             />
           </div>
         </Dialog>
+      )}
+
+      {editorOpen && (
+        <Suspense
+          fallback={
+            <Dialog
+              title="Edit code"
+              description="Loading the editor…"
+              onClose={() => setEditorOpen(false)}
+              wide
+            >
+              <Loader
+                title="Starting the code editor"
+                subtitle="Monaco is loading with your workspace theme"
+                lines={[
+                  { id: "load", label: "Loading the editor" },
+                  { id: "theme", label: "Applying the workspace theme" },
+                  { id: "files", label: "Opening the changed files" },
+                ]}
+                current={0}
+                agent={{
+                  title: "Code editor",
+                  icon: CodeBracketIcon,
+                  desc: "Preparing the editor so the code you change here shows up in the diff beside it",
+                }}
+              />
+            </Dialog>
+          }
+        >
+          <CodeEditor
+            files={files}
+            activeFileId={file.id}
+            onClose={() => setEditorOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

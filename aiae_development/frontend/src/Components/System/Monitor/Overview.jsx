@@ -7,7 +7,6 @@ import {
   ArrowRightIcon,
   ArrowTrendingDownIcon,
   ArrowTrendingUpIcon,
-  CheckCircleIcon,
   ClockIcon,
   ExclamationTriangleIcon,
   InformationCircleIcon,
@@ -18,6 +17,8 @@ import Drawer from "../../../util/Drawer";
 import Toast from "../../../util/Toast";
 import { createSessionStore } from "../../../util/sessionStore";
 import { Sparkline } from "../../../util/charts";
+import { FunnelStage } from "./FunnelBars";
+import { funnelMetrics } from "./funnelMath";
 import {
   latest,
   openChange,
@@ -65,20 +66,57 @@ const DELTA_TONE = {
   neutral: "text-ink-3",
 };
 
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 function KpiTile({ kpi, range }) {
   const value = kpi.values[range];
   const delta = kpi.deltas?.[range];
-  const tone = kpi.tones?.[range] ?? "neutral";
-  const negative = delta ? /^[−-]/.test(delta) : false;
-  const TrendIcon = negative ? ArrowTrendingDownIcon : ArrowTrendingUpIcon;
+  // The colour says which way it moved, from the sign on the change itself: up
+  // is green, down is red, and "No change" stays neutral.
+  const direction = delta
+    ? /^\+/.test(delta)
+      ? "up"
+      : /^[−-]/.test(delta)
+        ? "down"
+        : "flat"
+    : "flat";
+  const tone = direction === "up" ? "success" : direction === "down" ? "danger" : "neutral";
+  const TrendIcon = direction === "down" ? ArrowTrendingDownIcon : ArrowTrendingUpIcon;
 
   return (
-    <article className="card flex flex-col gap-2 px-4 py-4">
+    <article className="card flex flex-col gap-1.5 px-4 pt-4 pb-3">
       <p className="text-[12px] leading-4 font-medium text-ink-3">
         {kpi.label}
       </p>
       <p className="flex items-baseline gap-1 text-ink">
-        <span className="text-[24px] leading-7 font-semibold tracking-[-0.02em] tabular-nums">
+        <span className="text-[28px] leading-8 font-semibold tracking-[-0.02em]">
           {value}
         </span>
         {kpi.unit && kpi.unit !== "count" && (
@@ -86,59 +124,32 @@ function KpiTile({ kpi, range }) {
         )}
       </p>
 
-      <div className="flex items-end justify-between gap-2">
-        {delta && (
-          <span
-            className={`flex items-center gap-1 text-[12px] leading-4 font-medium ${
-              tone === "neutral" ? DELTA_TONE.neutral : DELTA_TONE[tone]
-            }`}
-          >
-            {tone !== "neutral" && (
-              <TrendIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
-            )}
-            {delta}
-          </span>
-        )}
-        {kpi.spark && (
-          <Sparkline
-            points={kpi.spark}
-            className="h-7 w-[88px] shrink-0"
-            tone="ai"
-          />
-        )}
-      </div>
+      {delta && (
+        <span
+          className={`flex items-center gap-1 text-[12px] leading-4 font-medium ${
+            tone === "neutral" ? DELTA_TONE.neutral : DELTA_TONE[tone]
+          }`}
+        >
+          {tone !== "neutral" && (
+            <TrendIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
+          )}
+          {delta}
+        </span>
+      )}
+
+      {/* The trend runs the width of the tile, so the shape of the last two weeks
+          is something you can read, not a squiggle in the corner. */}
+      {kpi.spark && (
+        <Sparkline
+          points={kpi.spark}
+          className="-mx-1 mt-1 h-12"
+        />
+      )}
 
       {kpi.hint && (
         <p className="text-[11px] leading-4 text-ink-3">{kpi.hint}</p>
       )}
     </article>
-  );
-}
-
-function FunnelBar({ stage, max }) {
-  const pct = max ? Math.round((stage.value / max) * 100) : 0;
-
-  return (
-    <li className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[13px] leading-5 font-medium text-ink-2">
-          {stage.label}
-        </span>
-        <span className="text-[13px] leading-5 font-semibold text-ink tabular-nums">
-          {fmtN(stage.value)}
-        </span>
-      </div>
-      <div
-        className="h-2.5 w-full overflow-hidden rounded-full bg-n-100"
-        role="presentation"
-      >
-        <div
-          className="h-full rounded-full bg-primary"
-          style={{ width: `${Math.max(pct, 2)}%` }}
-        />
-      </div>
-      <span className="text-[11px] leading-4 text-ink-3">{pct}% of selected</span>
-    </li>
   );
 }
 
@@ -416,10 +427,15 @@ export default function Overview({ system, onRequestChanges, onStartChange }) {
 
   const overview = monitoringOverview;
   const [primary, ...rest] = overview.kpis;
-  const funnelStages = overview.funnel.map((stage) => ({
+  const funnelStages = overview.funnel.map((stage, index) => ({
     ...stage,
     value: scale(stage.count, range),
+    previous:
+      overview.funnelPrev?.[index] === undefined
+        ? null
+        : scale(overview.funnelPrev[index], range),
   }));
+  const { conversions, worstIndex } = funnelMetrics(funnelStages);
   const maxStage = funnelStages[0]?.value ?? 1;
   const last = funnelStages[funnelStages.length - 1] ?? { value: 0 };
 
@@ -455,97 +471,122 @@ export default function Overview({ system, onRequestChanges, onStartChange }) {
 
   return (
     <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={`btn ${firstSuggestion ? "btn--secondary" : "btn--primary"}`}
-            onClick={() => onRequestChanges?.()}
-          >
-            <SparklesIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-            Request change
-          </button>
-          {firstSuggestion && (
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Monitoring · Overview
+            </p>
+
+            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              {system.name}
+            </h1>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+              Lead funnel and AIAE suggestions · refreshed{" "}
+              {refreshedLabel(state.refreshedAt)}
+            </p>
+          </div>
+
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Health" value="Healthy" tone="approved" />
+            <Stat label="Version" value={viewing} />
+            <Stat
+              label="Suggestions"
+              value={overview.suggestions.length}
+              tone={overview.suggestions.length ? true : false}
+            />
+          </dl>
+        </header>
+
+        <section className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line px-5 pt-4 pb-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="min-w-0 truncate text-[13px] leading-5 text-ink-2">
+              <strong className="font-semibold text-ink">
+                Version {viewing}
+              </strong>{" "}
+              · {system.name}
+            </span>
+            {!viewingLive && (
+              <span className="tag shrink-0" data-tone="neutral">
+                Viewing an earlier version · records kept
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className="btn btn--primary"
-              onClick={() => setOpenRec(firstSuggestion.id)}
+              className={`btn btn--sm ${firstSuggestion ? "btn--secondary" : "btn--primary"}`}
+              onClick={() => onRequestChanges?.()}
             >
-              Review {overview.suggestions.length} suggestion
-              {overview.suggestions.length > 1 ? "s" : ""}
+              <SparklesIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Request change
             </button>
-          )}
-        </div>
-      </div>
-
-      <div className="card flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-3 sm:px-6">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="tag" data-tone="success">
-            <CheckCircleIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
-            Healthy
-          </span>
-          <span className="min-w-0 truncate text-[13px] leading-5 text-ink-2">
-            <strong className="font-semibold text-ink">Version {viewing}</strong> ·{" "}
-            {system.name} · refreshed {refreshedLabel(state.refreshedAt)}
-          </span>
-          {!viewingLive && (
-            <span className="tag shrink-0" data-tone="neutral">
-              Viewing an earlier version · records kept
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {versions.length > 1 && (
-            <Dropdown
-              className="min-w-[132px]"
-              ariaLabel="Version"
-              label={`Version ${viewing}`}
-              selected={String(viewing)}
-              items={versionItems}
-            />
-          )}
-          <button
-            type="button"
-            className="btn btn--sm btn--secondary"
-            onClick={refresh}
-            disabled={!ready}
-          >
-            <ArrowPathIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
-            Refresh
-          </button>
-          <button
-            type="button"
-            className="btn btn--sm btn--ghost"
-            onClick={() => setIncidentsOpen(true)}
-          >
-            <ExclamationTriangleIcon
-              className="h-3.5 w-3.5 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            Incidents
-          </button>
-
-          <div className="flex items-center rounded-ctl border border-line p-0.5">
-            {RANGE_KEYS.map((key) => (
+            {firstSuggestion && (
               <button
-                key={key}
                 type="button"
-                onClick={() => setRange(key)}
-                aria-pressed={range === key}
-                className={`rounded-[calc(var(--radius-ctl)-2px)] px-2.5 py-1 text-[12px] leading-5 font-medium transition-colors duration-150 max-md:py-2 pointer-coarse:py-2 ${
-                  range === key
-                    ? "bg-blue-50 text-blue-800"
-                    : "text-ink-3 hover:text-ink-2"
-                }`}
+                className="btn btn--sm btn--primary"
+                onClick={() => setOpenRec(firstSuggestion.id)}
               >
-                {key}
+                Review {overview.suggestions.length} suggestion
+                {overview.suggestions.length > 1 ? "s" : ""}
               </button>
-            ))}
+            )}
+            {versions.length > 1 && (
+              <Dropdown
+                className="min-w-[132px]"
+                ariaLabel="Version"
+                label={`Version ${viewing}`}
+                selected={String(viewing)}
+                items={versionItems}
+              />
+            )}
+            <button
+              type="button"
+              className="btn btn--sm btn--secondary"
+              onClick={refresh}
+              disabled={!ready}
+            >
+              <ArrowPathIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
+              Refresh
+            </button>
+            <button
+              type="button"
+              className="btn btn--sm btn--ghost"
+              onClick={() => setIncidentsOpen(true)}
+            >
+              <ExclamationTriangleIcon
+                className="h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Incidents
+            </button>
+
+            <div className="flex items-center rounded-ctl border border-line p-0.5">
+              {RANGE_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setRange(key)}
+                  aria-pressed={range === key}
+                  className={`rounded-[calc(var(--radius-ctl)-2px)] px-2.5 py-1 text-[12px] leading-5 font-medium transition-colors duration-150 max-md:py-2 pointer-coarse:py-2 ${
+                    range === key
+                      ? "bg-blue-50 text-blue-800"
+                      : "text-ink-3 hover:text-ink-2"
+                  }`}
+                >
+                  {key}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      </div>
+        </section>
+      </article>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <KpiTile kpi={primary} range={range} />
@@ -570,11 +611,32 @@ export default function Overview({ system, onRequestChanges, onStartChange }) {
             </span>
           </div>
 
-          <ul className="m-0 flex list-none flex-col gap-4 p-0">
-            {funnelStages.map((stage) => (
-              <FunnelBar key={stage.id} stage={stage} max={maxStage} />
-            ))}
-          </ul>
+          <div className="flex flex-col gap-3">
+            <span className="flex items-center gap-3 text-[11px] leading-4 text-ink-3">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-3 rounded-r-[3px] bg-primary" aria-hidden="true" />
+                This period
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-1 w-3 rounded-r-[2px] bg-n-300" aria-hidden="true" />
+                <span className="first-letter:uppercase">
+                  {overview.ranges[range].prevLabel}
+                </span>
+              </span>
+            </span>
+
+            <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
+              {funnelStages.map((stage, index) => (
+                <FunnelStage
+                  key={stage.id}
+                  stage={stage}
+                  max={maxStage}
+                  isWorst={index === worstIndex}
+                  conversion={conversions[index]}
+                />
+              ))}
+            </ol>
+          </div>
 
           {overview.dropText && (
             <p className="flex items-start gap-2 border-t border-line pt-4 text-[12px] leading-5 text-ink-3">

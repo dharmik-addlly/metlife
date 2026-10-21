@@ -3,15 +3,205 @@ import {
   SparklesIcon,
   StopIcon,
 } from "@heroicons/react/24/outline";
+import BotIcon from "./BotIcon";
+import { formatElapsed, useElapsed } from "./useElapsed";
 
 const ICON = { strokeWidth: 1.75 };
+
+/** Steps given as plain text are their own label and their own key. */
+const toLines = (rawLines) =>
+  rawLines.map((line) =>
+    typeof line === "string" ? { id: line, label: line } : line,
+  );
+
+const clampPercent = (value) => Math.max(0, Math.min(100, Math.round(value)));
+
+/**
+ * What is happening and how far along it is: the orb, a title, the percentage,
+ * and a bar along the bottom edge. `action` sits beside the percentage, for a
+ * Stop that belongs to the whole run.
+ */
+export function LoaderStatus({
+  title,
+  subtitle,
+  percent,
+  size = 44,
+  percentClassName = "text-ink-2",
+  action = null,
+}) {
+  const clamped = clampPercent(percent);
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="overflow-hidden rounded-card border border-line bg-surface shadow-xs"
+    >
+      <div className="flex items-center gap-4 px-5 py-4">
+        <Spinner size={size} />
+
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] leading-6 font-semibold text-ink">{title}</p>
+          {subtitle && (
+            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">{subtitle}</p>
+          )}
+        </div>
+
+        <span
+          className={`shrink-0 text-[20px] leading-7 font-semibold tracking-[-0.02em] tabular-nums ${percentClassName}`}
+        >
+          {clamped}
+          <span className="text-[13px] font-medium text-ink-3">%</span>
+        </span>
+
+        {action}
+      </div>
+
+      <div
+        className="loader-bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={clamped}
+      >
+        <div className="loader-bar__fill" style={{ width: `${clamped}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The agent doing the work and the steps it is going through, as a timeline.
+ * Without `onStop` the footer carries no button, for panels that share a Stop.
+ */
+export function AgentPanel({
+  agent,
+  lines: rawLines = [],
+  current = 0,
+  onStop,
+  /** Seconds the run has taken; left out, the footer only counts steps. */
+  elapsed,
+  className = "",
+}) {
+  const lines = toLines(rawLines);
+  const total = lines.length;
+  const AgentIcon = agent.icon ?? SparklesIcon;
+
+  return (
+    <section className={`card flex flex-col overflow-hidden px-0 py-0 ${className}`}>
+      <header className="flex items-start gap-3 px-5 pt-4 pb-3">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl bg-ai-50 text-ai-700">
+          <AgentIcon className="h-4 w-4" {...ICON} />
+        </span>
+
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] leading-5 font-semibold text-ink">
+            {agent.title}
+          </span>
+          {agent.desc && (
+            <span className="mt-0.5 block text-[12px] leading-5 text-ink-2">
+              {agent.desc}
+            </span>
+          )}
+        </span>
+
+        <span className="tag shrink-0" data-tone="ai">
+          <Spinner size={12} />
+          AI working
+        </span>
+      </header>
+
+      <ol className="m-0 list-none px-5 pt-1 pb-4">
+        {lines.map((line, index) => {
+          const done = index < current;
+          const running = index === current;
+          const last = index === total - 1;
+
+          return (
+            <li
+              key={line.id ?? line.label}
+              className="relative flex items-start gap-3 pb-3 last:pb-0"
+            >
+              {!last && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-5 bottom-0 left-[9px] w-px transition-colors duration-500 ${
+                    done ? "bg-success-600" : "bg-line"
+                  }`}
+                />
+              )}
+
+              <span className="relative grid h-[18px] w-[18px] shrink-0 place-items-center">
+                {done ? (
+                  <span className="grid h-[18px] w-[18px] place-items-center rounded-full bg-success-600 text-white [animation:c-pop-in_0.25s_ease-out_both]">
+                    <CheckIcon
+                      className="h-2.5 w-2.5"
+                      aria-hidden="true"
+                      strokeWidth={3}
+                    />
+                  </span>
+                ) : running ? (
+                  <>
+                    <span aria-hidden="true" className="loader-ping" />
+                    <span className="relative grid h-[18px] w-[18px] place-items-center rounded-full bg-ai-50 text-ai-600">
+                      <Spinner size={14} />
+                    </span>
+                  </>
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="h-[18px] w-[18px] rounded-full border border-line-strong bg-surface"
+                  />
+                )}
+              </span>
+
+              <span
+                className={`min-w-0 text-[13px] leading-[18px] ${
+                  running
+                    ? "font-semibold text-ink"
+                    : done
+                      ? "text-ink-2"
+                      : "text-ink-3"
+                }`}
+              >
+                {line.label}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="mt-auto flex min-h-[49px] items-center justify-between border-t border-line px-5 py-2">
+        <span className="text-[12px] text-ink-3 tabular-nums">
+          {total > 0 && <>Step {Math.min(current + 1, total)} of {total}</>}
+          {elapsed !== undefined && (
+            <>
+              {total > 0 && " · "}
+              {elapsed < 5 ? "just started" : formatElapsed(elapsed)}
+            </>
+          )}
+        </span>
+        {onStop && <StopButton onStop={onStop} />}
+      </div>
+    </section>
+  );
+}
+
+export function StopButton({ onStop }) {
+  return (
+    <button type="button" onClick={onStop} className="btn btn--sm btn--secondary">
+      <StopIcon className="h-3 w-3" {...ICON} />
+      Stop
+    </button>
+  );
+}
 
 /**
  * What AIAE is doing while a step is being built.
  *
- * The bar at the top says how far along the work is. Underneath it the agent
- * that is doing it and the steps it is working through are spelled out, so a
- * long run is something you can watch rather than something you wait for.
+ * A status card says what is happening and how far along it is. Underneath it
+ * the agent doing the work and the steps it is going through are laid out as a
+ * timeline, so a long run is something you can watch rather than wait for.
  */
 export default function Loader({
   title,
@@ -21,7 +211,7 @@ export default function Loader({
   /** Ends the run early, when the stage can be stopped. */
   onStop,
   /** The steps being worked through, in order: plain text, or `{ id, label }`. */
-  lines: rawLines = [],
+  lines = [],
   /** How many of them are done. */
   current = 0,
   /** Who is doing the work: `{ title, icon, desc }`. */
@@ -30,177 +220,66 @@ export default function Loader({
   className = "",
   size = 44,
   /** Where the percentage is stated, for callers that want to give it weight. */
-  percentClassName = "text-ink-3",
+  percentClassName = "text-ink-2",
 }) {
-  // A step given as plain text is its own label and its own key.
-  const lines = rawLines.map((line) =>
-    typeof line === "string" ? { id: line, label: line } : line,
-  );
+  const elapsed = useElapsed();
   const total = lines.length;
   const derived = total ? Math.round((current / total) * 100) : 0;
-  const clamped = Math.max(0, Math.min(100, Math.round(percent ?? derived)));
-  const AgentIcon = agent?.icon ?? SparklesIcon;
 
   return (
     <div
-      className={`mx-auto flex max-w-[560px] flex-col gap-5 px-4 py-6 ${className}`}
+      className={`mx-auto flex max-w-[560px] flex-col gap-4 px-4 py-6 [animation:c-pop-in_0.3s_ease-out_both] ${className}`}
     >
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex items-center gap-4 rounded-card border border-line bg-surface px-5 py-4 shadow-xs"
-      >
-        <Spinner size={size} />
-
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px] leading-6 font-semibold text-ink">{title}</p>
-          {(subtitle ?? detail) && (
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-              {subtitle ?? detail}
-            </p>
-          )}
-        </div>
-
-        <span
-          className={`shrink-0 text-[13px] leading-5 tabular-nums ${percentClassName}`}
-        >
-          {clamped}%
-        </span>
-      </div>
+      <LoaderStatus
+        title={title}
+        subtitle={subtitle ?? detail}
+        percent={percent ?? derived}
+        size={size}
+        percentClassName={percentClassName}
+      />
 
       {agent && (
-        <section className="card overflow-hidden px-0 py-0">
-          <header className="flex items-start gap-3 px-5 pt-4 pb-3">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-ctl bg-ai-50 text-ai-700">
-              <AgentIcon className="h-4 w-4" {...ICON} />
-            </span>
-
-            <span className="min-w-0 flex-1">
-              <span className="block text-[13px] leading-5 font-semibold text-ink">
-                {agent.title}
-              </span>
-              {agent.desc && (
-                <span className="mt-0.5 block text-[12px] leading-5 text-ink-2">
-                  {agent.desc}
-                </span>
-              )}
-            </span>
-
-            <span
-              className="tag shrink-0"
-              data-tone="ai"
-            >
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ai-600" />
-              AI working
-            </span>
-          </header>
-
-          <div className="px-5 pb-3">
-            <div className="h-1 overflow-hidden rounded-full bg-n-100">
-              <div
-                className="h-full rounded-full bg-ai-600 transition-[width] duration-300"
-                style={{ width: `${clamped}%` }}
-              />
-            </div>
-
-            <p className="mt-2 text-[12px] leading-5 text-ink-2">
-              {lines[current]?.label ?? "Wrapping up"}
-              {total > 0 && (
-                <span className="text-ink-3">
-                  {" "}
-                  · {Math.min(current + 1, total)} of {total}
-                </span>
-              )}
-            </p>
-          </div>
-
-          <div className="flex items-center justify-between border-t border-line px-5 py-2">
-            <span className="text-[12px] text-ink-3">Started just now</span>
-            <button
-              type="button"
-              onClick={onStop}
-              className="btn btn--sm btn--secondary"
-            >
-              <StopIcon className="h-3 w-3" {...ICON} />
-              Stop
-            </button>
-          </div>
-
-          <ol className="m-0 flex list-none flex-col gap-2 border-t border-line px-5 py-3">
-            {lines.map((line, index) => {
-              const done = index < current;
-              const running = index === current;
-
-              return (
-                <li key={line.id ?? line.label} className="flex items-center gap-2">
-                  {done ? (
-                    <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-success-600 text-white">
-                      <CheckIcon className="h-2.5 w-2.5" aria-hidden="true" {...ICON} />
-                    </span>
-                  ) : running ? (
-                    <Spinner size={16} />
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className="h-4 w-4 shrink-0 rounded-full border border-line-strong"
-                    />
-                  )}
-
-                  <span
-                    className={`text-[13px] leading-5 ${
-                      running
-                        ? "font-semibold text-ink"
-                        : done
-                          ? "text-ink-2"
-                          : "text-ink-3"
-                    }`}
-                  >
-                    {line.label}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
+        <AgentPanel
+          agent={agent}
+          lines={lines}
+          current={current}
+          onStop={onStop}
+          elapsed={elapsed}
+        />
       )}
     </div>
   );
 }
 
-export function Spinner({ size = 44 }) {
-  const stroke = size <= 20 ? 2 : 3;
-  const radius = (size - stroke * 2) / 2;
-  const circumference = 2 * Math.PI * radius;
-
-  const arcs = [
-    { color: "var(--ai-500)", offset: 0 },
-    { color: "var(--blue-600)", offset: 0.34 },
-    { color: "var(--success-600)", offset: 0.67 },
-  ];
+/**
+ * The AIAE loader mark. At full size it is a turning ring with AIAE's bot at
+ * its heart; below 20px, where a bot would only be mush, it is a single arc in
+ * the colour of the text beside it, so it can sit inside a tag or a button.
+ */
+export function Spinner({ size = 44, className = "" }) {
+  if (size <= 20) {
+    return (
+      <span
+        aria-hidden="true"
+        className={`orb-sm ${className}`}
+        style={{ "--orb-size": `${size}px` }}
+      />
+    );
+  }
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${size} ${size}`}
-      className="shrink-0 animate-spin [animation-duration:1.6s]"
+    <span
       aria-hidden="true"
-      focusable="false"
+      className={`orb ${className}`}
+      style={{
+        "--orb-size": `${size}px`,
+        "--orb-stroke": `${size >= 40 ? 3 : 2}px`,
+      }}
     >
-      {arcs.map((arc) => (
-        <circle
-          key={arc.color}
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke={arc.color}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={`${circumference * 0.28} ${circumference * 0.72}`}
-          strokeDashoffset={circumference * -arc.offset}
-        />
-      ))}
-    </svg>
+      <span className="orb__ring" />
+      <span className="orb__core">
+        <BotIcon className="h-full w-full" />
+      </span>
+    </span>
   );
 }

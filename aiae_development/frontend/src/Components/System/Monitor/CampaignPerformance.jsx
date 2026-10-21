@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ArrowDownIcon,
+  ArrowUpIcon,
   FunnelIcon,
   LanguageIcon,
   PaperAirplaneIcon,
@@ -12,6 +13,8 @@ import Drawer from "../../../util/Drawer";
 import Dropdown from "../../../util/Dropdown";
 import { BarChart } from "../../../util/charts";
 import { monitoringOverview } from "../../../data/mockData";
+import { EndToEnd, FunnelStage } from "./FunnelBars";
+import { changePercent, fmtN, funnelMetrics, signed } from "./funnelMath";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -30,13 +33,34 @@ const ROLE_LABEL = {
   dataOwner: "Data Owner",
 };
 
-const fmtN = (value) => {
-  try {
-    return Number(value).toLocaleString("en-IN");
-  } catch {
-    return String(value);
-  }
-};
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
 
 const scale = (count, range) =>
   Math.max(0, Math.round(count * monitoringOverview.ranges[range].factor));
@@ -100,51 +124,88 @@ function buildFunnel(range, filters) {
   return out;
 }
 
-function FunnelStage({ stage, max, isWorst, conversion }) {
-  const pct = max ? Math.round((stage.value / max) * 100) : 0;
-  const prevPct = max && stage.previous !== null ? (stage.previous / max) * 100 : null;
+/** Change per step as bars from a zero line: up to the right, down to the left. */
+function ChangeBars({ stages }) {
+  const deltas = stages.map(changePercent);
+  const hasDown = deltas.some((value) => value !== null && value < 0);
+  const maxAbs = Math.max(10, ...deltas.map((value) => Math.abs(value ?? 0)));
+  const zero = hasDown ? 50 : 0;
+  const reach = hasDown ? 50 : 100;
 
   return (
-    <li className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[13px] leading-5 font-medium text-ink-2">
-          {stage.label}
-        </span>
-        <span className="flex items-baseline gap-2">
-          {prevPct !== null && (
-            <span className="text-[11px] leading-4 text-ink-3 tabular-nums">
-              was {fmtN(stage.previous)}
-            </span>
-          )}
-          <span className="text-[13px] leading-5 font-semibold text-ink tabular-nums">
-            {fmtN(stage.value)}
-          </span>
-        </span>
-      </div>
-      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-n-100">
-        <div
-          className="h-full rounded-full bg-primary"
-          style={{ width: `${Math.max(pct, 1)}%` }}
-        />
-        {prevPct !== null && (
-          <div
-            className="absolute inset-y-0 w-0.5 bg-n-400"
-            style={{ left: `${Math.min(prevPct, 100)}%` }}
-            title={`Previous period: ${fmtN(stage.previous)}`}
-          />
-        )}
-      </div>
-      {conversion !== null && (
-        <span
-          className={`flex items-center gap-1 text-[11px] leading-4 tabular-nums ${
-            isWorst ? "font-medium text-danger-700" : "text-ink-3"
-          }`}
-        >
-          <ArrowDownIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
-          {conversion}% from {stage.label.toLowerCase() === "selected" ? "previous" : "the step before"}
-        </span>
-      )}
-    </li>
+    <ul className="m-0 mt-3 flex flex-1 list-none flex-col p-0">
+      {stages.map((stage, index) => {
+        const delta = deltas[index];
+        const width = delta === null ? 0 : (Math.abs(delta) / maxAbs) * reach;
+        const up = delta !== null && delta >= 0;
+
+        return (
+          <li
+            key={stage.id}
+            className="grid flex-1 grid-cols-[minmax(92px,132px)_1fr] items-center gap-3 border-b border-line py-2 last:border-b-0"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-[13px] leading-5 text-ink-2">{stage.label}</p>
+              {stage.previous !== null && (
+                <p className="text-[11px] leading-4 text-ink-3 tabular-nums">
+                  {fmtN(stage.previous)} → {fmtN(stage.value)}
+                </p>
+              )}
+            </div>
+
+            <div className={hasDown ? "px-14" : "pr-16"}>
+              <div className="relative h-6">
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-y-0 w-px bg-n-300"
+                  style={{ left: `${zero}%` }}
+                />
+                {delta !== null && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute top-1/2 h-3 -translate-y-1/2 transition-[width] duration-300 ease-out ${
+                      up
+                        ? "rounded-r-[4px] bg-success-600"
+                        : "rounded-l-[4px] bg-danger-600"
+                    }`}
+                    style={
+                      up
+                        ? { left: `${zero}%`, width: `max(${width}%, 2px)` }
+                        : { right: `${100 - zero}%`, width: `max(${width}%, 2px)` }
+                    }
+                  />
+                )}
+                <span
+                  className="absolute top-1/2 flex -translate-y-1/2 items-center gap-1 text-[13px] leading-5 font-semibold text-ink tabular-nums"
+                  style={
+                    up || delta === null
+                      ? { left: `calc(${zero}% + ${width}% + 8px)` }
+                      : { right: `calc(${100 - zero}% + ${width}% + 8px)` }
+                  }
+                >
+                  {delta !== null &&
+                    (up ? (
+                      <ArrowUpIcon
+                        className="h-3 w-3 shrink-0 text-success-600"
+                        aria-hidden="true"
+                        strokeWidth={2.25}
+                      />
+                    ) : (
+                      <ArrowDownIcon
+                        className="h-3 w-3 shrink-0 text-danger-600"
+                        aria-hidden="true"
+                        strokeWidth={2.25}
+                      />
+                    ))}
+                  {delta === null ? "—" : `${Math.abs(delta)}%`}
+                  <span className="sr-only">{up ? " up" : " down"}</span>
+                </span>
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -291,19 +352,7 @@ export default function CampaignPerformance({ system }) {
   const stages = buildFunnel(range, filters);
   const maxStage = stages[0]?.value ?? 1;
 
-  const conversions = stages.map((stage, index) => {
-    if (!index) return null;
-    const before = stages[index - 1].value;
-    return before ? Math.round((stage.value / before) * 100) : 0;
-  });
-  let worstIndex = -1;
-  let worstValue = 101;
-  conversions.forEach((value, index) => {
-    if (value !== null && value < worstValue) {
-      worstValue = value;
-      worstIndex = index;
-    }
-  });
+  const { conversions, worstIndex } = funnelMetrics(stages);
 
   const breakdowns = overview.breakdowns;
   const stageValue = (stageIndex, nextFilters) => {
@@ -365,54 +414,100 @@ export default function CampaignPerformance({ system }) {
 
   return (
     <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
-      <div className="card flex flex-wrap items-end gap-x-4 gap-y-3 px-5 py-4 sm:px-6">
-        {filterField(
-          "journey",
-          "Journey",
-          "All journeys",
-          overview.filters.journeys,
-        )}
-        {filterField(
-          "channel",
-          "Channel",
-          "All channels",
-          overview.filters.channels,
-        )}
-        {filterField(
-          "source",
-          "Source",
-          "All sources",
-          overview.filters.sources,
-        )}
-        <div className="flex items-center rounded-ctl border border-line p-0.5">
-          {RANGE_KEYS.map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setRange(key)}
-              aria-pressed={range === key}
-              className={`rounded-[calc(var(--radius-ctl)-2px)] px-2.5 py-1 text-[12px] leading-5 font-medium transition-colors duration-150 max-md:py-2 pointer-coarse:py-2 ${
-                range === key ? "bg-blue-50 text-blue-800" : "text-ink-3 hover:text-ink-2"
-              }`}
-            >
-              {key}
-            </button>
-          ))}
-        </div>
-      </div>
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Monitoring · Campaign performance
+            </p>
+
+            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              {system.name}
+            </h1>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+              Lead funnel, conversion and where leads get stuck ·{" "}
+              {overview.ranges[range].label}
+            </p>
+          </div>
+
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Selected" value={fmtN(stages[0]?.value ?? 0)} />
+            <Stat
+              label="Handed to sales"
+              value={fmtN(stages[stages.length - 1]?.value ?? 0)}
+            />
+            <Stat
+              label="Suggestions"
+              value={overview.suggestions.length}
+              tone={overview.suggestions.length ? true : false}
+            />
+          </dl>
+        </header>
+
+        <section className="flex flex-wrap items-end gap-x-4 gap-y-3 border-t border-line px-5 pt-6 pb-6 sm:px-8">
+          {filterField(
+            "journey",
+            "Journey",
+            "All journeys",
+            overview.filters.journeys,
+          )}
+          {filterField(
+            "channel",
+            "Channel",
+            "All channels",
+            overview.filters.channels,
+          )}
+          {filterField(
+            "source",
+            "Source",
+            "All sources",
+            overview.filters.sources,
+          )}
+          <div className="flex items-center rounded-ctl border border-line p-0.5">
+            {RANGE_KEYS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setRange(key)}
+                aria-pressed={range === key}
+                className={`rounded-[calc(var(--radius-ctl)-2px)] px-2.5 py-1 text-[12px] leading-5 font-medium transition-colors duration-150 max-md:py-2 pointer-coarse:py-2 ${
+                  range === key ? "bg-blue-50 text-blue-800" : "text-ink-3 hover:text-ink-2"
+                }`}
+              >
+                {key}
+              </button>
+            ))}
+          </div>
+        </section>
+      </article>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <article className="card px-5 py-4 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <h2 className="text-[15px] leading-6 font-semibold text-ink">
               Lead funnel · {overview.ranges[range].label}
             </h2>
-            <span className="flex items-center gap-1.5 text-[11px] leading-4 text-ink-3">
-              <span className="h-2.5 w-0.5 bg-n-400" aria-hidden="true" />
-              {overview.ranges[range].prevLabel} · {system.name}
+            <span className="flex items-center gap-3 text-[11px] leading-4 text-ink-3">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-3 rounded-r-[3px] bg-primary" aria-hidden="true" />
+                This period
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-1 w-3 rounded-r-[2px] bg-n-300" aria-hidden="true" />
+                <span className="first-letter:uppercase">
+                  {overview.ranges[range].prevLabel}
+                </span>
+              </span>
             </span>
           </div>
-          <ol className="m-0 mt-4 flex list-none flex-col gap-3 p-0">
+
+          <EndToEnd stages={stages} />
+
+          <ol className="m-0 mt-4 flex list-none flex-col gap-2.5 p-0">
             {stages.map((stage, index) => (
               <FunnelStage
                 key={stage.id}
@@ -423,47 +518,59 @@ export default function CampaignPerformance({ system }) {
               />
             ))}
           </ol>
+
           <p className="mt-4 flex items-start gap-2 rounded-ctl bg-warning-50 px-3 py-2 text-[12px] leading-5 text-warning-700">
             <FunnelIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
             {overview.dropText}
           </p>
+
+          <details className="mt-3">
+            <summary className="cursor-pointer text-[12px] leading-5 font-medium text-blue-700">
+              View as table
+            </summary>
+            <table className="mt-2 w-full border-collapse text-[12px] leading-5">
+              <thead>
+                <tr className="border-b border-line text-left text-ink-3">
+                  <th className="py-1.5 pr-2 font-medium">Step</th>
+                  <th className="px-2 py-1.5 text-right font-medium">This period</th>
+                  <th className="px-2 py-1.5 text-right font-medium">Previous</th>
+                  <th className="px-2 py-1.5 text-right font-medium">Change</th>
+                  <th className="py-1.5 pl-2 text-right font-medium">From step before</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stages.map((stage, index) => (
+                  <tr key={stage.id} className="border-b border-line last:border-b-0">
+                    <th className="py-1.5 pr-2 text-left font-medium text-ink-2">
+                      {stage.label}
+                    </th>
+                    <td className="px-2 py-1.5 text-right text-ink tabular-nums">
+                      {fmtN(stage.value)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right text-ink-2 tabular-nums">
+                      {stage.previous === null ? "—" : fmtN(stage.previous)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right text-ink-2 tabular-nums">
+                      {signed(changePercent(stage))}
+                    </td>
+                    <td className="py-1.5 pl-2 text-right text-ink-2 tabular-nums">
+                      {conversions[index] === null ? "—" : `${conversions[index]}%`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
         </article>
 
-        <article className="card px-5 py-4 sm:px-6">
+        <article className="card flex flex-col px-5 py-4 sm:px-6">
           <h2 className="text-[15px] leading-6 font-semibold text-ink">
             Change vs {overview.ranges[range].prevLabel}
           </h2>
-          <ul className="m-0 mt-3 flex list-none flex-col p-0">
-            {stages.map((stage) => {
-              const delta =
-                stage.previous === null || stage.previous === 0
-                  ? null
-                  : Math.round(((stage.value - stage.previous) / stage.previous) * 100);
-              return (
-                <li
-                  key={stage.id}
-                  className="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-b-0"
-                >
-                  <span className="text-[13px] leading-5 text-ink-2">
-                    {stage.label}
-                  </span>
-                  <strong
-                    className={`text-[13px] leading-5 font-semibold tabular-nums ${
-                      delta === null
-                        ? "text-ink-3"
-                        : delta >= 0
-                          ? "text-success-700"
-                          : "text-danger-700"
-                    }`}
-                  >
-                    {delta === null
-                      ? "—"
-                      : `${delta >= 0 ? "+" : "−"}${Math.abs(delta)}%`}
-                  </strong>
-                </li>
-              );
-            })}
-          </ul>
+          <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
+            How far each step moved. Bars grow from zero.
+          </p>
+          <ChangeBars stages={stages} />
         </article>
       </div>
 
@@ -474,6 +581,7 @@ export default function CampaignPerformance({ system }) {
             items={journeyBars}
             orientation="horizontal"
             unit="leads"
+            showShare
           />
         </article>
         <article className="card px-5 py-4 sm:px-6">
@@ -482,6 +590,7 @@ export default function CampaignPerformance({ system }) {
             items={sourceBars}
             orientation="horizontal"
             unit="leads"
+            showShare
           />
         </article>
       </div>

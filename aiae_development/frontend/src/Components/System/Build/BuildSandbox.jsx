@@ -11,6 +11,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { sandboxBuild } from "../../../data/mockData";
 import { createSessionStore } from "../../../util/sessionStore";
+import { Spinner } from "../../../util/Loader";
 import { TechLog } from "./Coding";
 
 const ICON = { strokeWidth: 1.75 };
@@ -33,6 +34,35 @@ const sandboxLog = (step, done) =>
       (task, index) =>
         `00:${String((index * 19) % 60).padStart(2, "0")}  [sandbox] done   ${task.label.toLowerCase()} · ${task.detail}`,
     );
+
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
 
 /** The task table both build runs share: one row per step. */
 function StepTable({ steps, step, done }) {
@@ -102,7 +132,7 @@ function StepTable({ steps, step, done }) {
                   )}
                   {state === "running" && (
                     <span className="tag" data-tone="ai">
-                      <span className="h-3 w-3 animate-spin rounded-full border border-ai-600 border-t-transparent" />
+                      <Spinner size={12} />
                       In progress
                     </span>
                   )}
@@ -138,7 +168,7 @@ export function StepCard({ agent, steps, step, done }) {
     <article className="card card--flush mx-4 overflow-hidden px-0 py-0 sm:mx-5">
       <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
         <span className="flex min-w-0 items-center gap-2.5">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-ctl bg-ai-50 text-ai-700">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700">
             <CodeBracketIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
           </span>
           <span className="min-w-0">
@@ -162,7 +192,7 @@ export function StepCard({ agent, steps, step, done }) {
           </span>
           {running > 0 && (
             <span className="tag" data-tone="ai">
-              <span className="h-3 w-3 animate-spin rounded-full border border-ai-600 border-t-transparent" />
+              <Spinner size={12} />
               {running} In progress
             </span>
           )}
@@ -232,45 +262,53 @@ export default function BuildSandbox({ system, onContinue }) {
           run.step > 0 && !run.done ? "pb-5" : ""
         }`}
       >
-        <div className="px-5 py-5 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-[16px] leading-7 font-semibold tracking-[-0.015em] text-ink">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Build · Sandbox
+            </p>
+
+            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               Create sandbox and apply schema
             </h2>
-
-            {run.done ? (
-              <span className="tag" data-tone="success">
-                <CheckIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
-                Ready
-              </span>
-            ) : run.step > 0 ? (
-              <span className="text-[16px] leading-7 font-semibold text-ai-700 tabular-nums">
-                {percent}%
-              </span>
-            ) : (
-              <span className="tag">
-                <MinusCircleIcon className="h-2.5 w-2.5" aria-hidden="true" {...ICON} />
-                Not started
-              </span>
-            )}
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+              An isolated environment is built from the approved blueprint and
+              the data schema is applied on it.
+            </p>
           </div>
 
-          {run.step > 0 && !run.done && (
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Progress" value={`${percent}%`} />
+            <Stat label="Step" value={`${Math.min(run.step, total)}/${total}`} />
+            <Stat
+              label="Status"
+              value={run.done ? "Ready" : run.step > 0 ? "Building" : "Not started"}
+              tone={run.done ? "approved" : run.step > 0 ? undefined : true}
+            />
+          </dl>
+        </header>
+
+        {run.step > 0 && !run.done && (
+          <section className="px-5 pt-5 pb-5 sm:px-6">
             <div
               role="progressbar"
               aria-label="Sandbox build progress"
               aria-valuenow={percent}
               aria-valuemin={0}
               aria-valuemax={100}
-              className="mt-3 h-1.5 overflow-hidden rounded-full bg-n-100"
+              className="h-1.5 overflow-hidden rounded-full bg-n-100"
             >
               <div
                 className="h-full rounded-full bg-ai-600 transition-[width] duration-300"
                 style={{ width: `${percent}%` }}
               />
             </div>
-          )}
-        </div>
+          </section>
+        )}
 
         <StepCard
           agent={sandboxBuild.agent}

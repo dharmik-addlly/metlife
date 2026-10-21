@@ -4,9 +4,9 @@ here beside the view that writes it. */
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
+  ArrowRightIcon,
   CheckCircleIcon,
   CheckIcon,
-  ClipboardDocumentCheckIcon,
   ClipboardDocumentIcon,
   DocumentArrowDownIcon,
   ExclamationTriangleIcon,
@@ -89,6 +89,35 @@ const fill = (text) => {
     .join(systemSettings.repository.workingBranch);
 };
 
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 function DocumentDrawer({ doc, reviewed, onToggleReviewed, onClose }) {
   return (
     <Drawer
@@ -116,7 +145,7 @@ function DocumentDrawer({ doc, reviewed, onToggleReviewed, onClose }) {
         <div className="flex flex-wrap items-center gap-3">
           {ownerFor(doc.ownerKey) && (
             <span className="flex items-center gap-2">
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-n-25 text-[11px] font-semibold text-ink-2">
+              <span className="avatar avatar--20 shrink-0">
                 {ownerFor(doc.ownerKey).initials}
               </span>
               <span className="text-[13px] leading-5 text-ink-2">
@@ -407,13 +436,13 @@ export default function Handover({ system, onRequestChanges, onApproveHandover }
     return (
       <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
         <section className="card flex flex-col gap-4 px-5 py-6 sm:px-6">
-          <div className="flex justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
 
-          <div className="flex items-start gap-4">
+          <div className="flex min-w-0 items-start gap-3 sm:gap-4">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-success-50 text-success-700">
               <CheckCircleIcon className="h-6 w-6" aria-hidden="true" {...ICON} />
             </span>
-            <div>
+            <div className="min-w-0">
               <p className="eyebrow text-success-700">Handover approved</p>
               <h1 className="mt-0.5 text-[17px] leading-6 font-semibold text-ink">
                 Version {handover.version} is ready in Monitoring
@@ -429,62 +458,300 @@ export default function Handover({ system, onRequestChanges, onApproveHandover }
           </div>
           <button
               type="button"
-              className="btn btn--primary shrink-0"
+              className="btn btn--primary w-full shrink-0 sm:w-auto"
               onClick={() => navigate(`/systems/${system.id}/monitor/connections`)}>
               Open monitoring connections
           </button>
           </div>
         </section>
+
+        {/* ── Release record ─── */}
+        <article className="card overflow-hidden px-0 py-0">
+          <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-ai-500"
+                />
+                AIAE Handover · Release record
+              </p>
+
+              <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+                Version {handover.version} go-live
+              </h2>
+              <p className="mt-1.5 max-w-[68ch] text-[13px] leading-5 text-ink-2">
+                {handover.wholeProgramme}. This record keeps the approved release
+                documents, the people who own them and the branch the version
+                was built from.
+              </p>
+            </div>
+
+            <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+              <Stat label="Version" value={handover.version} />
+              <Stat label="Documents" value={totalDocs} />
+              <Stat label="Status" value="Released" tone="approved" />
+            </dl>
+          </header>
+
+          <dl className="px-5 sm:px-6">
+            {[
+              {
+                label: "Released at",
+                value: state.releasedAt ? fmtDateTime(state.releasedAt) : "—",
+              },
+              {
+                label: "Approved by",
+                value: `${
+                  deploymentOwner?.name ?? "Not assigned"
+                } · Deployment Owner`,
+              },
+              { label: "Version", value: `Version ${handover.version}` },
+              {
+                label: "Branch",
+                value: systemSettings.repository.workingBranch,
+                mono: true,
+              },
+              {
+                label: "Repository",
+                value: systemSettings.repository.repository,
+                mono: true,
+              },
+              {
+                label: "Programme",
+                value: handover.wholeProgramme,
+              },
+            ].map((row) => (
+              <div
+                key={row.label}
+                className="grid grid-cols-1 gap-x-4 gap-y-0.5 border-b border-line py-2.5 last:border-0 sm:grid-cols-[160px_minmax(0,1fr)]"
+              >
+                <dt className="text-[13px] leading-5 text-ink-3">{row.label}</dt>
+                <dd className="min-w-0 text-[13px] leading-5">
+                  {row.mono ? (
+                    <code className="rounded-xs bg-ai-50 px-1.5 py-0.5 text-ink-2">
+                      {row.value}
+                    </code>
+                  ) : (
+                    <span className="font-semibold text-ink">{row.value}</span>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </article>
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {/* ── Released documents ─── */}
+          <article className="card overflow-hidden px-0 py-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4 sm:px-6">
+              <div className="min-w-0">
+                <h3 className="text-[15px] leading-5 font-semibold text-ink">
+                  Released documents
+                </h3>
+                <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+                  The {totalDocs} files approved for this release.
+                </p>
+              </div>
+              <span className="text-[13px] leading-5 text-ink-3 tabular-nums">
+                {totalDocs} files
+              </span>
+            </div>
+
+            <ul className="m-0 flex list-none flex-col p-0">
+              {handover.documents.map((doc) => {
+                const owner = ownerFor(doc.ownerKey);
+
+                return (
+                  <li
+                    key={doc.id}
+                    className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5 last:border-0 sm:px-6"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-ctl bg-success-50 text-success-700"
+                    >
+                      <CheckIcon className="h-4 w-4" {...ICON} />
+                    </span>
+
+                    <div className="min-w-0 flex-[1_1_14rem]">
+                      <strong className="block text-[14px] leading-5 font-semibold text-ink">
+                        {doc.name}
+                      </strong>
+                      <span className="block text-[12px] leading-5 text-ink-3">
+                        {owner ? `${owner.name} · ${roleFor(doc.ownerKey)}` : ""} ·{" "}
+                        <span className="font-mono">
+                          {doc.id}-v{handover.version}.pdf
+                        </span>
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn--sm btn--secondary max-sm:ml-12"
+                      onClick={() => setOpenDoc(doc)}
+                    >
+                      <ClipboardDocumentIcon
+                        className="h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                        {...ICON}
+                      />
+                      Open
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </article>
+
+          <div className="flex flex-col gap-4">
+            {/* ── Ownership ─── */}
+            <article className="card overflow-hidden px-0 py-0">
+              <div className="border-b border-line px-5 py-4 sm:px-6">
+                <h3 className="text-[15px] leading-5 font-semibold text-ink">
+                  Ownership after go-live
+                </h3>
+                <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+                  Who owns each part of the live system from now on.
+                </p>
+              </div>
+
+              <ul className="m-0 flex list-none flex-col p-0">
+                {handover.people.map((person) => {
+                  const user = personById(person.dir);
+
+                  return (
+                    <li
+                      key={person.key}
+                      className="flex items-center gap-3 border-b border-line px-5 py-3 last:border-0 sm:px-6"
+                    >
+                      <span className="avatar avatar--32 shrink-0">
+                        {user?.initials ?? "—"}
+                      </span>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] leading-5 font-semibold text-ink">
+                          {user?.name ?? person.role}
+                        </p>
+                        <p className="truncate text-[12px] leading-4 text-ink-3">
+                          {person.role}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </article>
+
+            {/* ── What happens next ─── */}
+            <article className="card overflow-hidden px-0 py-0">
+              <div className="border-b border-line px-5 py-4 sm:px-6">
+                <h3 className="text-[15px] leading-5 font-semibold text-ink">
+                  What happens next
+                </h3>
+                <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+                  Steps recorded when Version {handover.version} was released.
+                </p>
+              </div>
+
+              <ol className="m-0 flex list-none flex-col p-0">
+                {handover.releaseSteps.map((step, index) => (
+                  <li
+                    key={step.id}
+                    className="flex items-start gap-3 border-b border-line px-5 py-3 last:border-0 sm:px-6"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-success-50 text-[11px] leading-none font-semibold text-success-700 tabular-nums"
+                    >
+                      {index + 1}
+                    </span>
+                    <p className="min-w-0 text-[13px] leading-5 text-ink-2">
+                      {fill(step.label)}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            </article>
+          </div>
+        </div>
+
+        {/* ── Next stage ─── */}
+        <section className="card flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="min-w-0">
+            <p className="m-0 text-[14px] leading-6 font-semibold text-ink">
+              Next stage · Monitoring
+            </p>
+            <p className="mt-0.5 mb-0 text-[13px] leading-5 text-ink-3">
+              Connect the live channels so system health and campaign
+              performance start reporting for Version {handover.version}.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate(`/systems/${system.id}/monitor/connections`)}
+            className="btn btn--primary w-full shrink-0 sm:w-auto"
+          >
+            Open monitoring connections
+            <ArrowRightIcon
+              className="h-4 w-4 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+          </button>
+        </section>
+
+        {openDoc && (
+          <DocumentDrawer
+            doc={openDoc}
+            reviewed={Boolean(state.reviewed[openDoc.id])}
+            onToggleReviewed={(reviewed) => toggleReviewed(openDoc.id, reviewed)}
+            onClose={() => setOpenDoc(null)}
+          />
+        )}
       </div>
     );
   }
 
   return (
     <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
-      <section className="card flex flex-wrap items-start justify-between gap-4 px-5 py-5 sm:px-6">
-        <div className="flex min-w-0 items-start gap-3">
-          <span
-            aria-hidden="true"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"
-          >
-            <ClipboardDocumentCheckIcon className="h-5 w-5" {...ICON} />
-          </span>
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h1 className="text-[17px] leading-6 font-semibold text-ink">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Handover · Release
+            </p>
+
+            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               Production handover
-            </h1>
-            <p className="mt-1 max-w-[68ch] text-[14px] leading-6 text-ink-2">
+            </h2>
+            <p className="mt-1.5 max-w-[68ch] text-[13px] leading-5 text-ink-2">
               Review the {totalDocs} release documents. Approval records Version{" "}
               {handover.version} and opens monitoring setup for this system.
             </p>
           </div>
-        </div>
 
-        <dl className="m-0 flex shrink-0 gap-6">
-          <div>
-            <dt className="eyebrow text-ink-3">Reviewed</dt>
-            <dd className="m-0 mt-0.5 text-[15px] leading-5 font-semibold text-ink tabular-nums">
-              {reviewedCount} of {totalDocs}
-            </dd>
-          </div>
-          <div>
-            <dt className="eyebrow text-ink-3">Approver</dt>
-            <dd className="m-0 mt-0.5 text-[13px] leading-5 text-ink-2">
-              {deploymentOwner?.name ?? "Not assigned"}
-              <span className="block text-[12px] leading-5 text-ink-3">
-                Deployment Owner
-              </span>
-            </dd>
-          </div>
-        </dl>
-      </section>
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Reviewed" value={`${reviewedCount}/${totalDocs}`} />
+            <Stat label="Version" value={handover.version} />
+            <Stat
+              label="Status"
+              value={ready ? "Ready" : "In review"}
+              tone={ready ? "approved" : true}
+            />
+          </dl>
+        </header>
 
-      <section className="card overflow-hidden px-0 py-0">
-        <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 sm:px-6">
-          <div>
-            <h2 className="text-[15px] leading-5 font-semibold text-ink">
+        <section className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 pt-6 pb-6 sm:px-8">
+          <div className="min-w-0">
+            <h3 className="text-[15px] leading-5 font-semibold text-ink">
               Release documents
-            </h2>
+            </h3>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
               Open each file, check the content, then mark it reviewed.
             </p>
@@ -492,7 +759,7 @@ export default function Handover({ system, onRequestChanges, onApproveHandover }
           <span className="text-[13px] leading-5 text-ink-3 tabular-nums">
             {totalDocs} of {totalDocs} files · {reviewedCount} reviewed
           </span>
-        </header>
+        </section>
 
         {handover.documents.map((doc) => (
           <DocumentRow
@@ -503,7 +770,7 @@ export default function Handover({ system, onRequestChanges, onApproveHandover }
             onToggleReviewed={(reviewed) => toggleReviewed(doc.id, reviewed)}
           />
         ))}
-      </section>
+      </article>
 
       {/* ── Approval gate bar, in flow under the documents ─── */}
       <section className="card flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">

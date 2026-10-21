@@ -58,7 +58,7 @@ function FlowCard({ card, register, highlighted }) {
           {card.req.map((req) => (
             <li
               key={req}
-              className="rounded-xs border border-ai-200 bg-ai-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-ai-700"
+              className="rounded-xs border border-ai-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-blue-700"
             >
               {req}
             </li>
@@ -249,7 +249,7 @@ function Pipeline() {
               <p key={stage.id} className="flex items-center gap-1.5 pb-2">
                 <span
                   aria-hidden="true"
-                  className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ai-600 text-[10px] font-bold text-white"
+                  className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-[10px] font-bold text-white"
                 >
                   {index + 1}
                 </span>
@@ -348,7 +348,7 @@ function StageContract({ stage, number }) {
       <header className="flex items-center gap-2">
         <span
           aria-hidden="true"
-          className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ai-600 text-[10px] font-bold text-white"
+          className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-[10px] font-bold text-white"
         >
           {number}
         </span>
@@ -469,7 +469,7 @@ export default function DataFlow({
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-blue-500" />
               AIAE Data Design · Phase 3
             </p>
             <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">

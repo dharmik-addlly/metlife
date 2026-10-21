@@ -3,18 +3,27 @@ import {
   ArrowRightIcon,
   ArrowUpIcon,
   ArrowUturnLeftIcon,
+  ChartBarIcon,
   CheckCircleIcon,
   ClockIcon,
+  FolderOpenIcon,
+  ForwardIcon,
   PaperClipIcon,
   PlusIcon,
   ShieldCheckIcon,
-  SparklesIcon,
+  UserGroupIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import BotIcon from "../../util/BotIcon";
+import ProgressRing from "../../util/ProgressRing";
+import { useExit } from "../../util/useExit";
+import { Spinner } from "../../util/Loader";
 import { systemChat, systemFiles } from "../../data/mockData";
 
 const ICON = { strokeWidth: 1.75 };
+
+/** One icon per suggestion, in the order the suggestions are given. */
+const SUGGESTION_ICONS = [ForwardIcon, ChartBarIcon, FolderOpenIcon, UserGroupIcon];
 
 export default function ConversationPanel({
   system,
@@ -27,9 +36,10 @@ export default function ConversationPanel({
   ask = "",
   onAnswerDecision,
   onAnswerScope,
-  onClose,
+  onClose: close,
   onOpenHistory,
 }) {
+  const [closing, onClose] = useExit(close);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState(ask);
   const threadRef = useRef(null);
@@ -74,25 +84,28 @@ export default function ConversationPanel({
       role="dialog"
       aria-modal="true"
       aria-label={`Conversation about ${system.name}`}
-      className="fixed inset-y-0 right-0 z-[70] flex w-full max-w-[420px] flex-col border-l border-line bg-surface shadow-xl"
+      data-closing={closing || undefined}
+      className="drawer-panel fixed inset-y-0 right-0 z-[70] flex w-full max-w-[420px] flex-col overflow-hidden border-l border-line bg-surface shadow-xl"
     >
-      <header className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3">
-        <span
-          aria-hidden="true"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--solid-ai)] text-white shadow-xs"
-        >
-          <BotIcon className="h-5 w-5" />
-        </span>
+      <header className="relative flex shrink-0 items-center gap-3 px-4 py-3.5">
+        <Spinner size={36} className="orb--calm" />
 
         <div className="min-w-0 flex-1">
           <p className="text-[15px] leading-5 font-semibold text-ink">
             Conversation
           </p>
           <p className="mt-0.5 flex items-center gap-1.5 text-[12px] leading-4 text-ink-3">
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-success-600"
-            />
+            <span className="relative grid h-2 w-2 shrink-0 place-items-center">
+              <span
+                aria-hidden="true"
+                className="loader-ping"
+                style={{ "--ping": "var(--success-600)" }}
+              />
+              <span
+                aria-hidden="true"
+                className="relative h-1.5 w-1.5 rounded-full bg-success-600"
+              />
+            </span>
             <span className="truncate">
               {stageIndex >= 1
                 ? `${moduleName} · Stage ${stageIndex} of ${stageTotal}`
@@ -136,48 +149,65 @@ export default function ConversationPanel({
 
       <div
         ref={threadRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-n-50 px-4 pt-2 pb-5"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-5"
       >
-        <Message author="aiae" avatar={<BotIcon className="h-4 w-4" />}>
-          <p className="text-ink">
-            <span className="font-semibold">{system.name}</span> is{" "}
-            <span className="font-semibold">{modulePercent}%</span> complete.
+        <div className="[animation:c-pop-in_0.35s_ease-out_both]">
+          <h2 className="pt-3 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+            Hi, I’m AIAE.
+          </h2>
+          <p className="mt-1 text-[14px] leading-6 text-ink-2">
+            Ask me what happened so far or what comes next.
           </p>
 
-          <div className="mt-2.5 rounded-ctl bg-n-50 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2 text-[12px] leading-4">
-              <span className="font-medium text-ink-2">
-                {stageIndex >= 1
-                ? `${moduleName} · Stage ${stageIndex} of ${stageTotal}`
-                : moduleName}
+          <div className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
+            <div className="flex items-center gap-4 px-4 py-4">
+              <span className="relative grid shrink-0 place-items-center">
+                <ProgressRing
+                  percent={modulePercent}
+                  size={60}
+                  thickness={5}
+                  tone={modulePercent >= 100 ? "success" : "ai"}
+                  label={`${moduleName} progress ${modulePercent}%`}
+                />
+                <span className="absolute text-[15px] leading-none font-semibold text-ink tabular-nums">
+                  {modulePercent}
+                  <span className="text-[10px] font-medium text-ink-3">%</span>
+                </span>
               </span>
-              <span className="font-semibold text-ink-2 tabular-nums">
-                {modulePercent}%
-              </span>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] leading-5 font-semibold text-ink">
+                  {system.name} is {modulePercent}% complete
+                </p>
+                <p className="mt-0.5 text-[12px] leading-4 text-ink-3">
+                  {stageIndex >= 1
+                    ? `${moduleName} · Stage ${stageIndex} of ${stageTotal}`
+                    : moduleName}
+                </p>
+              </div>
             </div>
-            <div
-              role="progressbar"
-              aria-label={`${moduleName} progress`}
-              aria-valuenow={modulePercent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="mt-2 h-1 overflow-hidden rounded-full bg-n-200"
-            >
-              <div
-                className={`h-full rounded-full transition-[width] duration-300 ${
-                  modulePercent >= 100 ? "bg-success-600" : "bg-primary"
-                }`}
-                style={{ width: `${modulePercent}%` }}
+
+            <div className="flex items-center gap-2 border-t border-line bg-ai-25 px-4 py-2.5 text-[13px] leading-5 text-ink-2">
+              <ArrowRightIcon
+                className="h-3.5 w-3.5 shrink-0 text-ai-600"
+                aria-hidden="true"
+                {...ICON}
               />
+              <span>
+                <span className="font-semibold text-ink">Next up:</span> continue
+                the conversation
+                {openQuestions > 0 && (
+                  <>
+                    {" · "}
+                    <span className="font-semibold text-ai-700">
+                      {openQuestions} questions
+                    </span>
+                  </>
+                )}
+              </span>
             </div>
           </div>
-
-          <p className="mt-2.5">
-            Next up: continue the conversation
-            {openQuestions > 0 && ` (${openQuestions} questions)`}. Ask me what
-            happened so far or what comes next.
-          </p>
-        </Message>
+        </div>
 
         {scope && (
           <ScopeMessages
@@ -188,7 +218,7 @@ export default function ConversationPanel({
 
         {decision && (
           <Message
-            avatar={<BotIcon className="h-4 w-4" />}
+            avatar={<BotIcon className="h-5 w-5" />}
             label="AIAE"
             tag={`${decision.affects} · ${decision.topic}`}
           >
@@ -222,53 +252,43 @@ export default function ConversationPanel({
                 </button>
               </div>
             ) : (
-              <ul className="mt-3 flex list-none flex-col gap-2 p-0">
-                {decision.options.map((option) => (
-                  <li key={option.value}>
-                    <button
-                      type="button"
-                      onClick={() => onAnswerDecision?.(decision.id, option.value)}
-                      className="group flex w-full items-start gap-2.5 rounded-ctl border border-line bg-surface px-3 py-2.5 text-left text-[13px] leading-5 text-ink transition-colors duration-150 hover:border-blue-300 hover:bg-blue-25"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="mt-0.5 h-4 w-4 shrink-0 rounded-full border border-n-300 transition-colors duration-150 group-hover:border-primary"
-                      />
-                      <span className="min-w-0 flex-1">{option.label}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <ChoiceList
+                options={decision.options}
+                onPick={(option) => onAnswerDecision?.(decision.id, option.value)}
+              />
             )}
           </Message>
         )}
 
         {messages.length === 0 && !decision && !scope && (
           <div className="mt-6">
-            <p className="eyebrow mb-2 px-0.5">Try asking</p>
+            <p className="eyebrow mb-2.5 px-0.5">Try asking</p>
 
-            <ul className="flex list-none flex-col gap-2 p-0">
-              {systemChat.suggestions.map((question) => (
-                <li key={question}>
-                  <button
-                    type="button"
-                    onClick={() => send(question)}
-                    className="group flex w-full items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left text-[13px] leading-5 text-ink-2 shadow-xs transition-[border-color,background-color,color] duration-150 hover:border-blue-300 hover:bg-blue-25 hover:text-ink max-md:py-3"
+            <ul className="grid list-none grid-cols-2 gap-2.5 p-0">
+              {systemChat.suggestions.map((question, index) => {
+                const Icon = SUGGESTION_ICONS[index % SUGGESTION_ICONS.length];
+
+                return (
+                  <li
+                    key={question}
+                    className="[animation:c-pop-in_0.35s_ease-out_both]"
+                    style={{ animationDelay: `${120 + index * 70}ms` }}
                   >
-                    <SparklesIcon
-                      className="h-4 w-4 shrink-0 text-ai-600"
-                      aria-hidden="true"
-                      {...ICON}
-                    />
-                    <span className="min-w-0 flex-1">{question}</span>
-                    <ArrowRightIcon
-                      className="h-4 w-4 shrink-0 text-n-400 transition-[color,transform] duration-150 group-hover:translate-x-0.5 group-hover:text-primary"
-                      aria-hidden="true"
-                      {...ICON}
-                    />
-                  </button>
-                </li>
-              ))}
+                    <button
+                      type="button"
+                      onClick={() => send(question)}
+                      className="group flex h-full w-full flex-col items-start gap-3 rounded-2xl border border-line bg-surface p-3.5 text-left shadow-xs transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-ai-200 hover:shadow-md"
+                    >
+                      <span className="grid h-8 w-8 place-items-center rounded-xl bg-ai-50 text-ai-700 transition-colors duration-200 group-hover:bg-[var(--solid-ai)] group-hover:text-white">
+                        <Icon className="h-4 w-4" aria-hidden="true" {...ICON} />
+                      </span>
+                      <span className="text-[13px] leading-5 font-medium text-ink">
+                        {question}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -284,8 +304,8 @@ export default function ConversationPanel({
         ))}
       </div>
 
-      <div className="shrink-0 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-end gap-1.5 rounded-2xl border border-line-strong bg-surface p-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-blue-500 focus-within:ring-[3px] focus-within:ring-blue-100">
+      <div className="relative shrink-0 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-end gap-1.5 rounded-3xl border border-line-strong bg-surface p-1.5 shadow-md transition-[border-color,box-shadow] duration-200 focus-within:border-ai-500 focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--ai-500)_18%,transparent),var(--sh-md)]">
           <button
             type="button"
             className="icon-btn shrink-0"
@@ -323,7 +343,7 @@ export default function ConversationPanel({
             disabled={!draft.trim()}
             aria-label="Send"
             title="Send"
-            className="btn btn--primary h-10 w-10 shrink-0 justify-center rounded-full px-0"
+            className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-white shadow-sm transition-[transform,opacity,background-color] duration-150 enabled:hover:bg-primary-hover enabled:active:scale-95 disabled:opacity-35 bg-primary`}
           >
             <ArrowUpIcon
               className="h-5 w-5"
@@ -355,7 +375,7 @@ function ScopeMessages({ scope, onAnswer }) {
 
   return (
     <>
-      <Message avatar={<BotIcon className="h-4 w-4" />} label="AIAE" tag="Change scope">
+      <Message avatar={<BotIcon className="h-5 w-5" />} label="AIAE" tag="Change scope">
         <p>{summary}</p>
       </Message>
 
@@ -367,7 +387,7 @@ function ScopeMessages({ scope, onAnswer }) {
 
         return (
           <div key={question.id}>
-            <Message avatar={<BotIcon className="h-4 w-4" />} label="AIAE">
+            <Message avatar={<BotIcon className="h-5 w-5" />} label="AIAE">
               <p className="font-medium text-ink">
                 Question {index + 1} of {def.questions.length}.{" "}
                 {fill(question.text)}
@@ -375,30 +395,10 @@ function ScopeMessages({ scope, onAnswer }) {
               <p className="mt-1.5">{question.why}</p>
 
               {!answer && (
-                <ul className="mt-3 flex list-none flex-col gap-2 p-0">
-                  {question.options.map((candidate) => (
-                    <li key={candidate.value}>
-                      <button
-                        type="button"
-                        onClick={() => onAnswer(question.id, candidate.value)}
-                        className="group flex w-full items-start gap-2.5 rounded-ctl border border-line bg-surface px-3 py-2.5 text-left text-[13px] leading-5 text-ink transition-colors duration-150 hover:border-blue-300 hover:bg-blue-25"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="mt-0.5 h-4 w-4 shrink-0 rounded-full border border-n-300 transition-colors duration-150 group-hover:border-primary"
-                        />
-                        <span className="min-w-0 flex-1">
-                          {candidate.label}
-                          {candidate.recommended && (
-                            <span className="ml-1.5 text-[11px] font-semibold text-ai-700">
-                              (recommended)
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <ChoiceList
+                  options={question.options}
+                  onPick={(candidate) => onAnswer(question.id, candidate.value)}
+                />
               )}
             </Message>
 
@@ -410,7 +410,7 @@ function ScopeMessages({ scope, onAnswer }) {
       })}
 
       {scope.allAnswered && (
-        <Message avatar={<BotIcon className="h-4 w-4" />} label="AIAE">
+        <Message avatar={<BotIcon className="h-5 w-5" />} label="AIAE">
           <p>{fill(def.closing)}</p>
         </Message>
       )}
@@ -418,11 +418,46 @@ function ScopeMessages({ scope, onAnswer }) {
   );
 }
 
+/** The answers on offer, lettered so they read as a choice rather than a form. */
+function ChoiceList({ options, onPick }) {
+  return (
+    <ul className="mt-3 flex list-none flex-col gap-2 p-0">
+      {options.map((option, index) => (
+        <li key={option.value}>
+          <button
+            type="button"
+            onClick={() => onPick(option)}
+            className="group flex w-full items-start gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 text-left text-[13px] leading-5 text-ink shadow-xs transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-ai-500 hover:shadow-sm"
+          >
+            <span
+              aria-hidden="true"
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-n-100 text-[11px] font-semibold text-ink-2 transition-colors duration-150 group-hover:bg-[var(--solid-ai)] group-hover:text-white"
+            >
+              {String.fromCharCode(65 + index)}
+            </span>
+            <span className="min-w-0 flex-1 pt-0.5">
+              {option.label}
+              {option.recommended && (
+                <span className="ml-1.5 text-[11px] font-semibold text-ai-700">
+                  (recommended)
+                </span>
+              )}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** AIAE speaks in open text; the person asking speaks in a solid one. */
 function Message({ avatar, own = false, label, tag, children }) {
   if (own) {
     return (
-      <div className="mt-4 flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-[14px] leading-5 break-words text-on-solid shadow-xs">
+      <div className="mt-5 flex justify-end [animation:c-pop-in_0.25s_ease-out_both]">
+        <div
+          className={`max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-[14px] leading-5 break-words text-white shadow-sm bg-primary`}
+        >
           {children}
         </div>
       </div>
@@ -430,16 +465,16 @@ function Message({ avatar, own = false, label, tag, children }) {
   }
 
   return (
-    <div className="mt-4 flex gap-2.5">
+    <div className="mt-5 flex gap-3 [animation:c-pop-in_0.25s_ease-out_both]">
       <span
         aria-hidden="true"
-        className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--solid-ai)] text-white"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ai-200 bg-ai-25 shadow-xs"
       >
         {avatar}
       </span>
 
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-5 font-semibold text-ink">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-7 font-semibold text-ink">
           {label ?? "AIAE"}
           {tag && (
             <span className="tag" data-tone="ai">
@@ -448,9 +483,7 @@ function Message({ avatar, own = false, label, tag, children }) {
           )}
         </p>
 
-        <div className="mt-1 rounded-2xl rounded-tl-md border border-line bg-surface px-3.5 py-3 text-[14px] leading-6 text-ink-2 shadow-xs">
-          {children}
-        </div>
+        <div className="text-[14px] leading-6 text-ink-2">{children}</div>
       </div>
     </div>
   );

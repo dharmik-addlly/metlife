@@ -252,13 +252,6 @@ export const currentUser = {
   department: "Head of Digital Marketing, PNB MetLife India",
 };
 
-/** Account menu entries, in display order. */
-export const accountMenuItems = [
-  { id: "workspace-settings", label: "Workspace settings", icon: "settings" },
-  { id: "approvals", label: "Approvals", icon: "approvals" },
-  { id: "sign-out", label: "Sign out", icon: "sign-out" },
-];
-
 /* ---------------------------------------------------------------- help panels
    Copy for the three help panels. Content, not API payload — kept here so the
    app bar carries no prose and this stays the one place to edit wording. */

@@ -3,7 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import SignIn from "./Components/SignIn";
 import Systems from "./Components/Systems";
 import DashboardLayout from "./Components/Layout/DashboardLayout";
-import { Spinner } from "./util/Loader";
+import PageLoader from "./util/PageLoader";
 const Approvals = lazy(() => import("./Components/Approvals"));
 const Monitoring = lazy(() => import("./Components/Monitoring"));
 const NewSystem = lazy(() => import("./Components/NewSystem/NewSystem"));
@@ -12,17 +12,9 @@ const WorkspaceSettings = lazy(
   () => import("./Components/settings/WorkspaceSettings"),
 );
 
-function RouteFallback() {
-  return (
-    <div className="grid min-h-dvh place-items-center bg-page">
-      <Spinner />
-    </div>
-  );
-}
-
 function App() {
   return (
-    <Suspense fallback={<RouteFallback />}>
+    <Suspense fallback={<PageLoader fullscreen />}>
       <Routes>
         <Route path="/" element={<SignIn />} />
 

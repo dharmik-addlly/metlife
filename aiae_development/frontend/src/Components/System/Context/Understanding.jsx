@@ -9,6 +9,7 @@ import {
   XCircleIcon,
 } from "@heroicons/react/24/outline";
 import { understanding } from "../../../data/mockData";
+import Collapse from "../../../util/Collapse";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -32,7 +33,7 @@ export default function Understanding({
   return (
     <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
       <section className="card overflow-hidden">
-        <header className="bg-danger-50 px-6 py-5">
+        <header className="px-6 py-5">
           <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
             <span
               aria-hidden="true"
@@ -112,7 +113,7 @@ export default function Understanding({
             )}
           </div>
 
-          <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+          <div className="flex shrink-0 gap-2 sm:items-end">
             <button
               type="button"
               onClick={onRequestChanges}
@@ -230,7 +231,7 @@ function Topic({ topic, open, onToggle }) {
             {open ? "Hide" : "Show"} evidence ({topic.evidence.length})
           </button>
 
-          {open && (
+          <Collapse open={open}>
             <ul className="mt-3 overflow-hidden rounded-ctl border border-line">
               {topic.evidence.map((item) => (
                 <li
@@ -253,7 +254,7 @@ function Topic({ topic, open, onToggle }) {
                 </li>
               ))}
             </ul>
-          )}
+          </Collapse>
         </div>
       </div>
     </li>

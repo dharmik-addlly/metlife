@@ -59,13 +59,41 @@ export default function SystemSettings({ system }) {
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      <p className="text-[13px] leading-5 text-ink-3">{systemSettings.intro}</p>
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              System settings · {system.name}
+            </p>
+
+            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              Settings
+            </h2>
+            <p className="mt-1.5 max-w-[720px] text-[13px] leading-5 text-ink-2">
+              {systemSettings.intro}
+            </p>
+          </div>
+
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Sections" value={systemSettings.sections.length} />
+            <Stat
+              label="Approvers"
+              value={systemSettings.people.approvers.length}
+            />
+            <Stat label="Repository" value="Connected" tone="approved" />
+          </dl>
+        </header>
+      </article>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[180px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
         <nav
           aria-label="Settings sections"
-          className="lg:sticky lg:top-[168px] lg:self-start"
+          className="card px-2 py-2 lg:sticky lg:top-[168px] lg:self-start"
         >
           <ul className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:px-0 lg:pb-0">
             {systemSettings.sections.map((section) => {
@@ -280,6 +308,35 @@ export default function SystemSettings({ system }) {
           </Card>
         </div>
       </div>
+    </div>
+  );
+}
+
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
     </div>
   );
 }

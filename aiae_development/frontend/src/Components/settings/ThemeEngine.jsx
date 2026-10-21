@@ -298,8 +298,9 @@ export function buildTokens(t, mode) {
   set("primary-shadow", rgba(shadowBase, 0.3));
   set("primary-shadow-hover", rgba(shadowBase, 0.34));
 
-  /* Chrome (top bar). "deep" = tinted dark bar even in light mode. */
-  const deepBar = dark || t.chrome === "deep";
+  /* Chrome (top bar). The bar only goes dark in dark mode — a palette change
+     never darkens it in light mode. */
+  const deepBar = dark;
   if (!deepBar) {
     set("chrome-bg", "var(--n-0)");
     set("chrome-bg-2", "var(--n-0)");
@@ -404,7 +405,8 @@ export function buildTokens(t, mode) {
 /* ------------------------------------------------------------ themes */
 /* h/s: primary hue + saturation · nh/ns: neutral tint (dnh: optional dark-mode
    neutral hue) · ai: AI hue ·
-   chrome: "surface" (light bar) | "deep" (tinted dark bar in light mode too).
+   chrome: kept for the record — the top bar is light in light mode for every
+   palette and only turns dark in dark mode.
    Hues are chosen to stay clear of the status colours: green 142 (success),
    amber 38 (warning), red 4 (danger). */
 export const THEMES = [
@@ -463,14 +465,13 @@ export const THEMES = [
   {
     id: "ocean-teal",
     name: "Ocean teal",
-    tagline: "Deep-sea top bar, seafoam surfaces, teal actions.",
+    tagline: "Seafoam surfaces, teal actions and a deep-sea dark mode.",
     family: "cool",
     h: 190,
     s: 88,
     nh: 198,
     ns: 28,
     ai: 262,
-    chrome: "deep",
   },
   {
     id: "evergreen",
@@ -483,7 +484,6 @@ export const THEMES = [
     dnh: 160,
     ns: 20,
     ai: 214,
-    chrome: "deep",
   },
   {
     id: "pistachio",
@@ -495,19 +495,17 @@ export const THEMES = [
     nh: 96,
     ns: 16,
     ai: 210,
-    chrome: "surface",
   },
   {
     id: "champagne",
     name: "Champagne",
-    tagline: "Polished brass on warm cream, with a dark roast top bar.",
+    tagline: "Polished brass on warm cream, with a roast dark mode.",
     family: "warm",
     h: 44,
     s: 58,
     nh: 46,
     ns: 22,
     ai: 210,
-    chrome: "deep",
   },
   {
     id: "copper-navy",
@@ -519,7 +517,6 @@ export const THEMES = [
     nh: 220,
     ns: 34,
     ai: 198,
-    chrome: "deep",
   },
   {
     id: "denim",
@@ -532,7 +529,6 @@ export const THEMES = [
     dnh: 218,
     ns: 16,
     ai: 176,
-    chrome: "surface",
   },
   {
     id: "terracotta",
@@ -544,7 +540,6 @@ export const THEMES = [
     nh: 30,
     ns: 24,
     ai: 262,
-    chrome: "surface",
   },
   {
     id: "mocha",
@@ -556,7 +551,6 @@ export const THEMES = [
     nh: 28,
     ns: 12,
     ai: 262,
-    chrome: "surface",
   },
   {
     id: "merlot",
@@ -568,7 +562,6 @@ export const THEMES = [
     nh: 350,
     ns: 16,
     ai: 214,
-    chrome: "deep",
   },
   {
     id: "berry-plum",
@@ -580,7 +573,6 @@ export const THEMES = [
     nh: 322,
     ns: 18,
     ai: 262,
-    chrome: "deep",
   },
   {
     id: "graphite",
@@ -592,7 +584,6 @@ export const THEMES = [
     nh: 220,
     ns: 6,
     ai: 250,
-    chrome: "surface",
   },
   {
     id: "storm",
@@ -604,7 +595,6 @@ export const THEMES = [
     nh: 200,
     ns: 9,
     ai: 252,
-    chrome: "surface",
   },
 ];
 export const THEME_MAP = Object.fromEntries(THEMES.map((t) => [t.id, t]));

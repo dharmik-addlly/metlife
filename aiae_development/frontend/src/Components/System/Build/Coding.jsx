@@ -15,6 +15,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { codingRun } from "../../../data/mockData";
 import { createSessionStore } from "../../../util/sessionStore";
+import { Spinner } from "../../../util/Loader";
 
 const ICON = { strokeWidth: 1.75 };
 const TICK = 1200;
@@ -43,6 +44,35 @@ const statusFor = (index, step, done) => {
 
   return "waiting";
 };
+
+function Stat({ label, value, tone = false }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[86px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1">
+        {tone ? (
+          <span
+            className={`inline-flex items-center gap-1 text-[12px] leading-5 font-semibold sm:gap-1.5 sm:text-[13px] ${
+              tone === "approved" ? "text-success-700" : "text-warning-700"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                tone === "approved" ? "bg-success-600" : "bg-warning-500"
+              }`}
+            />
+            {value}
+          </span>
+        ) : (
+          <span className="text-[15px] leading-5 font-semibold text-ink tabular-nums">
+            {value}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
 
 /** The technical log the reviewer can open under the table. */
 /**
@@ -161,7 +191,7 @@ function TaskTable({ step, done }) {
                 )}
                 {row.status === "running" && (
                   <span className="tag" data-tone="ai">
-                    <span className="h-3 w-3 animate-spin rounded-full border border-ai-600 border-t-transparent" />
+                    <Spinner size={12} />
                     In progress
                   </span>
                 )}
@@ -205,7 +235,7 @@ function TaskCounts({ step, done }) {
           </span>
           {running > 0 && (
             <span className="tag" data-tone="ai">
-              <span className="h-3 w-3 animate-spin rounded-full border border-ai-600 border-t-transparent" />
+              <Spinner size={12} />
               {running} In progress
             </span>
           )}
@@ -229,44 +259,55 @@ function RunningCoding({ step, onStop }) {
   return (
     <>
       <article className="card overflow-hidden px-0 py-0">
-        <div className="px-5 py-5 sm:px-6">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[18px] leading-7 font-semibold tracking-[-0.02em] text-ink">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Build · Coding
+            </p>
+
+            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               Coding {current?.label}
             </h2>
-            <span className="text-[18px] leading-7 font-semibold text-ai-700 tabular-nums">
-              {percent}%
-            </span>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+              The AI coding agent is working through this system&apos;s
+              capabilities. The run keeps going if you leave this screen.
+            </p>
           </div>
 
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Progress" value={`${percent}%`} />
+            <Stat label="Step" value={`${Math.min(step + 1, total)}/${total}`} />
+            <Stat label="Status" value="Running" tone="approved" />
+          </dl>
+        </header>
+
+        <section className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 pt-6 pb-6 sm:px-8">
           <div
             role="progressbar"
             aria-label="Coding progress"
             aria-valuenow={percent}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="mt-3 h-1.5 overflow-hidden rounded-full bg-n-100"
+            className="h-1.5 min-w-[200px] flex-1 overflow-hidden rounded-full bg-n-100"
           >
             <div
               className="h-full rounded-full bg-ai-600 transition-[width] duration-300"
               style={{ width: `${percent}%` }}
             />
           </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[13px] leading-5 text-ink-3">
-              Step {Math.min(step + 1, total)} of {total}
-            </p>
-            <button
-              type="button"
-              onClick={onStop}
-              className="btn btn--secondary btn--sm"
-            >
-              <StopIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-              Cancel coding
-            </button>
-          </div>
-        </div>
+          <button
+            type="button"
+            onClick={onStop}
+            className="btn btn--secondary btn--sm"
+          >
+            <StopIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
+            Cancel coding
+          </button>
+        </section>
       </article>
 
       <article className="card overflow-hidden px-0 pb-5">
@@ -313,46 +354,49 @@ function FinishedCoding({ run, onContinue, onRequestChanges, onReCode }) {
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3 rounded-card border border-success-200 bg-success-50 px-5 py-4">
-        <CheckIcon
-          className="h-5 w-5 shrink-0 text-success-600"
-          aria-hidden="true"
-          {...ICON}
-        />
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Build · Coding
+            </p>
 
-        <div className="min-w-0 flex-[1_1_16rem]">
-          <p className="text-[14px] leading-6 font-semibold text-ink">
-            Coding {codingRun.id} finished in {minutes} min
-          </p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] leading-5 text-ink-2">
-            <span>{codingRun.filesChanged} files changed</span>
-            <span className="text-ink-300" aria-hidden="true">
-              |
-            </span>
-            <span>
-              {codingRun.requirementsImplemented} requirements implemented
-            </span>
-            <span className="text-ink-300" aria-hidden="true">
-              |
-            </span>
-            <span className="text-success-700">Unit checks passed</span>
-          </p>
-          <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
-            Branch{" "}
-            <code className="font-mono text-ink-2">{codingRun.branch}</code> ·{" "}
-            {when}
-          </p>
-        </div>
+            <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              Coding complete
+            </h2>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
+              Coding {codingRun.id} finished in {minutes} min · Unit checks
+              passed. Branch{" "}
+              <code className="font-mono text-ink-2">{codingRun.branch}</code> ·{" "}
+              {when}
+            </p>
+          </div>
 
-        <button
-          type="button"
-          onClick={onContinue}
-          className="btn btn--primary btn--sm shrink-0"
-        >
-          Review code changes
-          <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-        </button>
-      </div>
+          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+            <Stat label="Files" value={codingRun.filesChanged} />
+            <Stat
+              label="Requirements"
+              value={codingRun.requirementsImplemented}
+            />
+            <Stat label="Checks" value="Passed" tone="approved" />
+          </dl>
+        </header>
+
+        <section className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 pt-6 pb-6 sm:px-8">
+          <button
+            type="button"
+            onClick={onContinue}
+            className="btn btn--primary btn--sm shrink-0"
+          >
+            Review code changes
+            <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+          </button>
+        </section>
+      </article>
 
       <article className="card overflow-hidden px-0 pb-5">
         <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">

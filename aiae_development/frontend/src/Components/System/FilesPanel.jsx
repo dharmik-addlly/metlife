@@ -13,6 +13,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { systemFiles } from "../../data/mockData";
 import Drawer from "../../util/Drawer";
+import Collapse from "../../util/Collapse";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -62,7 +63,7 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
           count={files.length}
         />
 
-        {open.inputs && (
+        <Collapse open={open.inputs}>
           <div className="px-4 pb-1">
             <p className="text-[12px] leading-4 text-ink-3">
               Documents you added
@@ -94,7 +95,7 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
               </div>
             </div>
           </div>
-        )}
+        </Collapse>
       </section>
 
       <section className="border-b border-line py-4">
@@ -105,7 +106,7 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
           count={`0 of ${systemFiles.createdTotal}`}
         />
 
-        {open.created && (
+        <Collapse open={open.created}>
           <div className="px-4">
             <p className="text-[13px] leading-5 text-ink-3">
               Nothing yet. AIAE adds each document here as it creates it.
@@ -147,7 +148,7 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
               })}
             </ul>
           </div>
-        )}
+        </Collapse>
       </section>
 
       <section className="py-4">
@@ -158,13 +159,13 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
           count={systemFiles.decisions.length}
         />
 
-        {open.decisions && (
+        <Collapse open={open.decisions}>
           <p className="px-4 text-[13px] leading-5 text-ink-3">
             {systemFiles.decisions.length
               ? "Decisions recorded for this system."
               : "No decisions recorded yet."}
           </p>
-        )}
+        </Collapse>
       </section>
     </Drawer>
   );

@@ -23,6 +23,7 @@ import {
   workspace,
 } from "../data/mockData";
 import EmptyState from "../util/EmptyState";
+import { trendDirection } from "../util/trend";
 import FilterBar from "../util/FilterBar";
 
 const ICON = { strokeWidth: 1.75 };
@@ -116,6 +117,13 @@ const prepareHelpful = [
   "Existing test cases",
 ];
 
+/** Green when handoffs are climbing, red when they are falling, blue when level. */
+const TREND_COLOR = {
+  up: "text-success-600",
+  down: "text-danger-600",
+  flat: "text-blue-600",
+};
+
 function Sparkline({ points, className }) {
   const w = 108;
   const h = 34;
@@ -192,7 +200,7 @@ function SystemCard({ system }) {
         </div>
         <Sparkline
           points={system.trend}
-          className="h-[34px] w-[108px] shrink-0 text-blue-600"
+          className={`h-[34px] w-[108px] shrink-0 ${TREND_COLOR[trendDirection(system.trend)]}`}
         />
       </div>
 
@@ -305,7 +313,7 @@ function SystemsTable({ rows }) {
                     </span>
                     <Sparkline
                       points={system.trend}
-                      className="h-6 w-16 text-blue-600"
+                      className={`h-6 w-16 ${TREND_COLOR[trendDirection(system.trend)]}`}
                     />
                     <span className="text-xs text-ink-3">
                       {system.handoffWindow}

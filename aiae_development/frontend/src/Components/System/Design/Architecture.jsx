@@ -145,7 +145,7 @@ function PartNode({ data }) {
         {data.reqs.map((req) => (
           <li
             key={req}
-            className="rounded-xs border border-ai-200 bg-ai-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-ai-700"
+            className="rounded-xs border border-ai-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-blue-700"
           >
             {req}
           </li>

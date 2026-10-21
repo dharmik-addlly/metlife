@@ -192,18 +192,30 @@ export default function NewSystem() {
 
   return (
     <div className="flex flex-col gap-5">
-      <header>
-        <h1 className="text-[26px] leading-9 font-semibold tracking-[-0.022em] text-ink">
-          New system
-        </h1>
-        <p className="mt-2 max-w-[560px] text-[15px] leading-6 text-ink-2">
-          {steps[step].title}
-        </p>
+      <article className="card overflow-hidden px-0 py-0">
+        <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE Onboarding · New system
+            </p>
 
-        <div className="mt-6">
-          <Stepper current={step + 1} />
-        </div>
-      </header>
+            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              New system
+            </h1>
+            <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
+              {steps[step].title}
+            </p>
+          </div>
+
+          <div className="w-full lg:max-w-[520px]">
+            <Stepper current={step + 1} />
+          </div>
+        </header>
+      </article>
 
       {step === 0 && (
         <div className="card px-6 py-6 sm:px-7">
