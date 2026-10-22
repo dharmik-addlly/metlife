@@ -106,17 +106,17 @@
     "The prototype is a synthetic review demonstration and does not enforce production time/consent/history services.",
     "The coding agent and its ten-task first-pass benchmark are not implemented or measured; page 31 defines the proposed design and evidence gate.",
     "India outcome feed sources, cadence, matching, retention and observation window require named-owner sign-off before live outcome or uplift claims.",
-    "R01–R08 are specified as mandatory generated-application controls; their implementation, real-interface tests and UAT sign-off remain pending.",
+    "R01\u2013R08 are specified as mandatory generated-application controls; their implementation, real-interface tests and UAT sign-off remain pending.",
     "Future solution types use proposed versioned extension interfaces only after separate scope, funding, data, security and acceptance approval; no non-lead-nurturing implementation is included in this pilot.",
     "Blended applications remain maintainable only where AIAE has approved access, edit permission and supported tests. Hidden or market-owned code stays with its human owner; automatic drift enforcement remains to be built and verified."
   ],
   "deliverables": [
     {
-      "path": "AIAE Lead Nurturing Platform – Regional Pilot Blueprint v2.1.html",
+      "path": "AIAE Lead Nurturing Platform \u2013 Regional Pilot Blueprint v2.1.html",
       "sha256": "9a1f70b71b5f889607da9d6f90ef2fe7b26c7a335884a99f1c1faf604fffe5bf"
     },
     {
-      "path": "AIAE Lead Nurturing Platform – Regional Pilot Blueprint v2.1.pdf",
+      "path": "AIAE Lead Nurturing Platform \u2013 Regional Pilot Blueprint v2.1.pdf",
       "sha256": "d29a0f839ddbb90eb284b421156a06a2727d6bdccc385d73435039bc759d1fe8"
     }
   ],
@@ -131,7 +131,7 @@
     "title": "AIAE Lead Nurturing Platform",
     "subtitle": "Regional Pilot Blueprint",
     "message": "First validate AIAE with the existing Japan POC and record acceptance; only then generate and test the India pilot application in an isolated AIAE sandbox.",
-    "visualReview": "Cover purpose and connected two-step Japan validation → India pilot sequence inspected at A4 print size; no overlap or clipping."
+    "visualReview": "Cover purpose and connected two-step Japan validation \u2192 India pilot sequence inspected at A4 print size; no overlap or clipping."
   },
   "contentsReview": {
     "entries": 120,
@@ -140,7 +140,7 @@
     "pageNumberMismatches": [],
     "brokenLinks": [],
     "visualReview": "Two-page contents: main chapters on page 2; appendix groups and evidence subsections on page 3. All 120 links and page numbers verified.",
-    "navigationOrder": "AIAE purpose → separate AIAE and India scope pages → shared lead-nurturing capability model → India capability and Japan reuse → change modes and platform components → workflow → Japan-before-India validation → India journey detail → scope decisions → architecture → delivery ownership → milestones.",
+    "navigationOrder": "AIAE purpose \u2192 separate AIAE and India scope pages \u2192 shared lead-nurturing capability model \u2192 India capability and Japan reuse \u2192 change modes and platform components \u2192 workflow \u2192 Japan-before-India validation \u2192 India journey detail \u2192 scope decisions \u2192 architecture \u2192 delivery ownership \u2192 milestones.",
     "newlyVisibleTopics": [
       "AIAE platform in scope",
       "AIAE platform in scope with limits",
@@ -168,7 +168,7 @@
       "28-agent approval register"
     ],
     "numberMismatches": [],
-    "numbering": "Chapters 1–10 and Appendices A–F. The AIAE–Copilot comparison is Section 1.4; Appendix E retains E.1–E.19 and Appendix F is the glossary.",
+    "numbering": "Chapters 1\u201310 and Appendices A\u2013F. The AIAE\u2013Copilot comparison is Section 1.4; Appendix E retains E.1\u2013E.19 and Appendix F is the glossary.",
     "plainLanguage": "Contents labels use short descriptions and a page number for every listed topic and subtopic."
   },
   "sectionOrderReview": {
@@ -233,7 +233,7 @@
       51,
       52
     ],
-    "repagination": "Six dedicated scope pages occupy pages 5–9. The shared lead-nurturing application capability model is on page 11; India capabilities are on page 12 and Japan reuse on page 13. The AIAE diagram and key occupy pages 22–22, followed by the India diagram and key on pages 24–24. MetLife UAT/KT is on page 43; the blueprint has 114 pages."
+    "repagination": "Six dedicated scope pages occupy pages 5\u20139. The shared lead-nurturing application capability model is on page 11; India capabilities are on page 12 and Japan reuse on page 13. The AIAE diagram and key occupy pages 22\u201322, followed by the India diagram and key on pages 24\u201324. MetLife UAT/KT is on page 43; the blueprint has 114 pages."
   },
   "referenceSlideReview": {
     "purpose": "AIAE purpose and MetLife India first-beneficiary language are explicit; Japan POC validation remains the gate before India application build.",
@@ -325,7 +325,7 @@
       "Face-to-face consultation and dormant-lead revival",
       "Identity/data mapping, priority, persona/journey, writer/outreach, intent and dormancy roles",
       "Optional content and revival review",
-      "Japan-specific S1–S7, personas, Japanese messages, cadence and consent"
+      "Japan-specific S1\u2013S7, personas, Japanese messages, cadence and consent"
     ],
     "reuseTargets": [
       "Intake and identity",
@@ -337,7 +337,7 @@
     ],
     "notReused": [
       "Japan customer and project data",
-      "S1–S7 personas and Japan scoring/model outputs",
+      "S1\u2013S7 personas and Japan scoring/model outputs",
       "Japanese content and permissions",
       "Japan live adapters and credentials"
     ],
@@ -349,8 +349,8 @@
       14,
       15
     ],
-    "humanRequested": "Requester → AIAE clarification → Business requirements approval → design approval → AIAE tested PR → MetLife real-interface tests, UAT and release. One PSF Hindi-email example shows inputs, output and owner decisions.",
-    "evidenceLed": "MetLife-approved regional evidence → AIAE signal check and bounded proposal → Business decision → design approval and tested PR → MetLife release and later comparison. Weak evidence is inconclusive.",
+    "humanRequested": "Requester \u2192 AIAE clarification \u2192 Business requirements approval \u2192 design approval \u2192 AIAE tested PR \u2192 MetLife real-interface tests, UAT and release. One PSF Hindi-email example shows inputs, output and owner decisions.",
+    "evidenceLed": "MetLife-approved regional evidence \u2192 AIAE signal check and bounded proposal \u2192 Business decision \u2192 design approval and tested PR \u2192 MetLife release and later comparison. Weak evidence is inconclusive.",
     "visualReview": "Both A4 pages inspected after redesign; six numbered steps, ownership, examples and scope boundaries are readable without clipping."
   },
   "platformComponentsReview": {
@@ -364,7 +364,7 @@
       "Evidence and improvement"
     ],
     "coveredOriginalComponents": 14,
-    "definition": "The page separates AIAE platform services from the India application they create, states each group’s purpose and output, and marks MetLife ownership of live delivery.",
+    "definition": "The page separates AIAE platform services from the India application they create, states each group\u2019s purpose and output, and marks MetLife ownership of live delivery.",
     "visualReview": "A4 print page inspected; workflow strip, six grouped cards and delivery boundary are readable without overlap or clipping."
   },
   "workflowPagesReview": {
@@ -390,14 +390,14 @@
       25
     ],
     "aiae": "Regional governance, runtime, five engineering stages and MetLife enterprise delivery are separate; PR review and CI/CD sit outside AIAE.",
-    "india": "Proposed MetLife infrastructure, India input contracts, A1–A6 and A8–A10 runtime roles, optional G1/G2 human reviews, external destinations and J1–J5 journeys are shown without live credential access by AIAE.",
+    "india": "Proposed MetLife infrastructure, India input contracts, A1\u2013A6 and A8\u2013A10 runtime roles, optional G1/G2 human reviews, external destinations and J1\u2013J5 journeys are shown without live credential access by AIAE.",
     "assets": [
       "assets/aiae-platform-architecture-v2.1.svg",
       "assets/aiae-platform-architecture-v2.1.png",
       "assets/india-lead-nurturing-architecture-v2.1.svg",
       "assets/india-lead-nurturing-architecture-v2.1.png"
     ],
-    "visualReview": "Figure 3 and its dedicated key are on pages 22–22; Figure 3a and its dedicated key are on pages 24–24. Both landscape diagrams and portrait keys were inspected at A4 size. SVG bounds, print layout and anchors pass."
+    "visualReview": "Figure 3 and its dedicated key are on pages 22\u201322; Figure 3a and its dedicated key are on pages 24\u201324. Both landscape diagrams and portrait keys were inspected at A4 size. SVG bounds, print layout and anchors pass."
   },
   "monitoringDetectionReview": {
     "page": 35,
@@ -438,7 +438,7 @@
   },
   "regionalDeploymentReview": {
     "page": 26,
-    "scope": "AIAE engineering platform deployment only; no Japan POC or India lead-nurturing application content in Sections 3.3–3.4.",
+    "scope": "AIAE engineering platform deployment only; no Japan POC or India lead-nurturing application content in Sections 3.3\u20133.4.",
     "pattern": "MetLife deploys a complete independent AIAE instance to each approved region from reviewed, signed, data-free platform releases and region-specific configuration.",
     "isolation": "Each instance has its own runtime, database, object files, checkpoints/memory, search if used, logs, telemetry, backups, service identities, secrets, network policy and approvals. No cross-region database, store, queue, log, trace, backup or credential connection or replication.",
     "rollout": "Approve boundary and owner; provision empty isolated regional resources; deploy pinned scanned release through enterprise CI/CD; verify denied cross-region access, model route, audit, backup/restore, monitoring and rollback.",
@@ -482,7 +482,7 @@
     "page36": "AIAE PR handover, MetLife review/merge, image build, SIT/UAT, readiness labels and rollback.",
     "page37": "MetLife integration dependencies, regional host/security choices and the three guardrail groups.",
     "contentBoundary": "AIAE supplies tested code, evidence, templates, PR and KT. MetLife engineers connect live systems, review and merge, build, run SIT/UAT, deploy and operate.",
-    "visualReview": "Pages 29–37 and contents inspected at A4 size; no overlap, clipping or footer collision.",
+    "visualReview": "Pages 29\u201337 and contents inspected at A4 size; no overlap, clipping or footer collision.",
     "checks": "114-page PDF; 95 ToC entries; zero layout, anchor, footer, header or file issues.",
     "page34": "Event alerts and scheduled trends on a separate page, with source delay, processing delay and outcome maturity distinguished."
   },
@@ -546,34 +546,35 @@
     }
   },
   "pages38to41Review": {
-    "page38": "Versioned R01–R08 application guardrail baseline separates fixed checks from India-approved settings and required tests; AIAE mock, MetLife integration and India UAT gates are explicit.",
+    "page38": "Versioned R01\u2013R08 application guardrail baseline separates fixed checks from India-approved settings and required tests; AIAE mock, MetLife integration and India UAT gates are explicit.",
     "page39": "Proposed regional technology pattern separates AIAE installation, generated application and enterprise delivery; components and pending MetLife choices are explicit.",
     "page40": "Generated package, version evidence, per-role model qualification, regional fallback, Tool Broker contract and four-step agent lifecycle.",
     "page41": "Four-stage deliverables sequence from approved blueprint through Japan validation, India package and MetLife handover; ownership and release boundary are explicit.",
-    "visualReview": "Pages 40–41 inspected at A4 size after the runtime baseline update; no overlap or footer clipping.",
+    "visualReview": "Pages 40\u201341 inspected at A4 size after the runtime baseline update; no overlap or footer clipping.",
     "checks": "114-page PDF; 95 ToC entries; zero layout, anchor, footer, header, duplicate-ID or file-link issues; 10 India prototype tests pass."
   },
   "pages42to44Review": {
     "page42": "Five MetLife handover steps show owner, action and retained proof for PR/build, SIT, technical and business UAT, knowledge transfer and separate release decision.",
     "page43": "All prior roles retained and grouped by direction, AIAE governance and release/operations; the three AI approvers and two UAT approvers are explicit.",
     "page44": "Approval route and accountable owners align with section 4.5; turnaround and change-effort figures are clearly proposed planning assumptions, with recorded deputies and escalation.",
-    "visualReview": "Pages 45–44 inspected at A4 size after PDF regeneration; no overlap or footer clipping.",
+    "visualReview": "Pages 45\u201344 inspected at A4 size after PDF regeneration; no overlap or footer clipping.",
     "checks": "114-page PDF; 95 ToC entries; zero layout, anchor, footer, header, duplicate-ID or file-link issues; 10 India prototype tests pass."
   },
   "codeGenerationReview": {
     "gapId": "GAP-19",
-    "page": 31,
+    "page": 33,
     "section": "4.4 Code Generation and Test Evidence",
     "designDefined": [
       "Five-step approved-request-to-pull-request flow",
-      "Permission-scoped code map and full-change impact check",
-      "Permitted-file edits with stop for unclear or human-owned code",
-      "Isolated build, behavior, interface and security checks",
+      "Permission-scoped repository map and affected-area analysis",
+      "Clarification stop for unclear or human-owned code",
+      "Permitted feature-branch edits with isolated build, behavior, interface and security checks",
       "Frozen acceptance tests under G12 and MetLife review"
     ],
-    "benchmark": "Ten representative changes and a plain first-pass definition specified; proposed 8/10 goal is not a measured result.",
-    "actualResults": "Pending: development backend has intake/understanding services but no executable coding agent or ten-task run.",
-    "visualReview": "Page 31 inspected at A4 size after plain-language redesign and larger typography; no overlap or clipping."
+    "benchmark": "The AIAE Coding Agent uses an approved benchmark repository/environment and ten fixed-commit tasks: content, business rule, screen, consent, data mapping, timing, retry/recovery, advisor handoff, incoming human-edited code and dependency update.",
+    "evidence": "Per task: impact analysis, questions, planned/changed files, test and security results, elapsed time, reviewer decision and human fixes.",
+    "actualResults": "Pending: executable benchmark access, ten-task run logs and measured correctness, quality and delivery-time results.",
+    "visualReview": "Pages 33 and 95 inspected after regeneration; the benchmark and evidence status are readable with no overlap or clipping."
   },
   "outcomeDataContractReview": {
     "gapId": "GAP-27",
@@ -594,7 +595,7 @@
       "90-day outcome window",
       "Field permissions, mappings and retention"
     ],
-    "visualReview": "Pages 35–34 inspected at A4 size; flow, contract cards, attribution example and detection panels are readable without overlap.",
+    "visualReview": "Pages 35\u201334 inspected at A4 size; flow, contract cards, attribution example and detection panels are readable without overlap.",
     "tocAndLayoutCheck": {
       "entries": 95,
       "pageNumberMismatches": 0,
@@ -620,7 +621,7 @@
       "R08 audit and live monitoring"
     ],
     "configurationBoundary": "Fixed checks and versioned tests cannot be disabled by market configuration; India owners approve local sources, values, reviewers and support paths.",
-    "testGate": "AIAE mock/adversarial tests, MetLife real-interface integration tests and India UAT cases R01–R08 are required; failed or missing mandatory cases block release.",
+    "testGate": "AIAE mock/adversarial tests, MetLife real-interface integration tests and India UAT cases R01\u2013R08 are required; failed or missing mandatory cases block release.",
     "evidenceStatus": "Specification and provisional UAT pack only; implementation and MetLife sign-off have not been demonstrated.",
     "visualReview": "Pages 39 and 91 inspected at A4 size with no overlap or clipping."
   },
@@ -645,7 +646,7 @@
       "voice or chat",
       "external ML score"
     ],
-    "effortBoundary": "Relative medium–large/large bands are preliminary design estimates, not time or delivery commitments; each requires separate discovery, approvals and funding.",
+    "effortBoundary": "Relative medium\u2013large/large bands are preliminary design estimates, not time or delivery commitments; each requires separate discovery, approvals and funding.",
     "compatibility": "Pin interfaces and package versions, regress affected market applications, and approve incompatible upgrades market by market.",
     "visualReview": "Page 27 and single-page contents inspected at A4 size; no overlap, clipping or footer collision.",
     "tocAndLayoutCheck": {
@@ -685,10 +686,11 @@
       "duplicateHtmlIds": 0,
       "overflowPages": 0,
       "pdfPages": 114
-    }
+    },
+    "resynchronization": "On return after human development, fetch the latest approved protected-branch commit and PR history, compare with the stored baseline/ownership manifest, rebuild file/symbol/schema/API/test/dependency ownership context, clarify changes with the human owner, approve the new baseline, and then adapt only permitted AIAE-managed code."
   },
   "partialGapCompletionReview": {
-    "scope": "All 40 previously partial gaps were reviewed. Appendix E.7–E.12 and the corrected UAT wording provide a concise decision, owner and evidence path; actual approvals, implementation and test results remain separate.",
+    "scope": "All 40 previously partial gaps were reviewed. Appendix E.7\u2013E.12 and the corrected UAT wording provide a concise decision, owner and evidence path; actual approvals, implementation and test results remain separate.",
     "pages": [
       98,
       99,
@@ -708,7 +710,7 @@
       "GAP-42",
       "GAP-59"
     ],
-    "note": "31 previously partial items have clearer blueprint decision/evidence paths. Nine still require original artifacts, owner-approved values or measured results. All require implementation evidence before delivery acceptance. The 15 formerly open gaps now have proposed design/acceptance paths in E.13–E.19.",
+    "note": "31 previously partial items have clearer blueprint decision/evidence paths. Nine still require original artifacts, owner-approved values or measured results. All require implementation evidence before delivery acceptance. The 15 formerly open gaps now have proposed design/acceptance paths in E.13\u2013E.19.",
     "blueprintDecisionPathAdded": [
       "GAP-04",
       "GAP-05",
@@ -889,8 +891,8 @@
     "tocEntries": 120,
     "agentSpecifications": 28,
     "approvalRegisterRows": 28,
-    "tableCount": 85,
-    "tableRows": 456,
+    "tableCount": 87,
+    "tableRows": 462,
     "issues": [],
     "duplicateIds": [],
     "brokenAnchors": [],
@@ -902,19 +904,6 @@
     "brokenFiles": [],
     "gapIndexRows": 70,
     "gapIndexBadPages": [],
-    "preservation": {
-      "previousPages": 105,
-      "currentPages": 107,
-      "previousTables": 86,
-      "currentTables": 85,
-      "previousTableRows": 461,
-      "currentTableRows": 456,
-      "removedIds": [],
-      "intentionalRemovedIds": [],
-      "missingAgentNames": [],
-      "missingGapIds": []
-    },
-    "pdfRegenerated": true,
     "readerNavigation": "Page jump, contents and appendix links passed",
     "mobileHorizontalOverflow": false,
     "coverageNote": "The existing gap decisions and pending evidence lists are preserved. Styling and wording changes do not close implementation or approval gaps."
@@ -923,17 +912,126 @@
     "version": "2.1 stakeholder edition",
     "date": "2026-10-22",
     "pages": 107,
-    "previousPages": 105,
-    "pageChange": 2,
     "tocEntries": 120,
     "agentSpecifications": 28,
-    "tableRows": 456,
+    "tableRows": 462,
     "brokenLinks": 0,
     "layoutIssues": 0,
-    "scopePages": "9–14: six dedicated AIAE and India scope pages",
-    "openingComparison": "Pages 5–7 compare AIAE with coding Copilot; page 8 defines Japan POC validation and selective India reuse",
+    "scopePages": "9\u201314: six dedicated AIAE and India scope pages",
+    "openingComparison": "Pages 5\u20137 compare AIAE with coding Copilot; page 8 defines Japan POC validation and selective India reuse",
     "approvalAndReadiness": "Current decisions and evidence still require MetLife owner confirmation",
     "priorReviewSections": "Earlier review objects are historical records; their original page numbers and PDF counts are superseded by this currentEdition entry.",
     "gapIndex": "70 original tracker gaps linked to current blueprint pages; status does not imply delivery completion."
+  },
+  "japanBaselineReview": {
+    "gapId": "GAP-09",
+    "pages": [
+      20,
+      21,
+      88,
+      91,
+      95
+    ],
+    "baseline": "The same approved context package Addlly used to build the existing Japan POC and the same Japan UAT sheet, both version-locked before validation.",
+    "comparison": "AIAE regenerates the Japan application from the context package and Japan Business/QA compare expected and actual results case by case using the existing UAT sheet.",
+    "variableOutput": "Native Japanese reviewers apply the UAT acceptance criteria to wording that can vary; any missing tolerance is agreed before the run.",
+    "evidenceStatus": "Blueprint baseline defined; execution results and Japan sign-off remain pending."
+  },
+  "modelRoutingReview": {
+    "gapIds": [
+      "GAP-10",
+      "GAP-16",
+      "GAP-50"
+    ],
+    "pages": [
+      21,
+      40,
+      95,
+      105,
+      106
+    ],
+    "japanBaseline": "MetIQ 4.1 through the Japan POC innovation key; first parity run uses the same route.",
+    "aiaeIndiaAccess": "Separate regional MetIQ project key; never falls back to the Japan innovation key or another region.",
+    "profiles": {
+      "A": "Astra 6 for complex design/reasoning; 48k input + 8k output; two attempts; >=90% rubric and 100% critical cases.",
+      "C": "Sol 6 for coding; 64k input + 16k output; three repair cycles; >=8/10 first-pass and 100% critical tests.",
+      "S": "Sol 5.1 for routine extraction/documentation; 16k input + 4k output; one retry; >=90%.",
+      "N": "Deterministic scanner, policy, runtime, test or telemetry tool; no model."
+    },
+    "assignments": 28,
+    "approvalBoundary": "Exact MetIQ deployment IDs, fallback, monthly project budget and executed evaluation results require signed MetLife approval."
+  },
+  "syntheticTestDataReview": {
+    "gapId": "GAP-23",
+    "page": 99,
+    "india": "English/Hindi pack with PSF/BRV fields, five journeys and permission, identity, timing, event, recovery, handoff and outcome edge cases.",
+    "japan": "Japanese validation pack derived from the approved POC context package and UAT sheet, covering S1-S7, personas, content, cadence, handoff and recovery.",
+    "privacy": "Fictitious records only; identifier/similarity checks and Business, Compliance, Data and QA approval are required."
+  },
+  "hostingAndCostReview": {
+    "gapId": "GAP-33",
+    "pages": [
+      34,
+      38,
+      101
+    ],
+    "decision": "Containerized deployment on AKS for the pilot pattern.",
+    "environments": {
+      "sandbox": "One temporary AIAE namespace/candidate with mocks and no live credentials; delete after evidence and KT.",
+      "uat": "Separate MetLife-managed retained environment using the same signed image, with real adapters and human-led SIT/UAT.",
+      "production": "Separate approved deployment with multi-node capacity, autoscaling, backup, monitoring and recovery."
+    },
+    "planningSnapshot": {
+      "region": "Central India",
+      "basis": "Azure Retail Prices API, pay-as-you-go Linux compute, 730 hours/month",
+      "D2s_v5": "US$0.101/hour; approximately US$74/month",
+      "D4s_v5": "US$0.202/hour; approximately US$147/month",
+      "AKS_Standard_Control_Plane": "US$0.10/hour; approximately US$73/month",
+      "illustrativeUAT": "control plane + two D2s v5 nodes \u2248 US$220/month",
+      "illustrativeProduction": "control plane + three D4s v5 nodes \u2248 US$515/month",
+      "excluded": "PostgreSQL, registry, storage, monitoring, networking/private endpoints, backup, support, tax and enterprise discounts."
+    }
+  },
+  "sandboxAndUATReview": {
+    "page": 34,
+    "sandbox": "One AIAE AI-test sandbox per approved candidate; synthetic or masked data and mock services only.",
+    "aiTesting": [
+      "functional journeys",
+      "UI/API/contract",
+      "schema and mapping",
+      "English/Hindi/Japanese",
+      "consent and human gates",
+      "prompt injection and PII",
+      "regression",
+      "retry/idempotency/recovery",
+      "accessibility",
+      "performance baseline",
+      "dependency/image/IaC scans",
+      "evidence traceability"
+    ],
+    "handover": "Freeze commit and image digest; hand over test evidence, limits, runbooks, cases and KT.",
+    "uat": "MetLife deploys the same artifact, connects real interfaces and leads SIT/business UAT; AIAE sandbox success is not live readiness."
+  },
+  "privacyPackReview": {
+    "gapId": "GAP-54",
+    "page": 100,
+    "india": "Aadhaar, PAN, passport, voter/driving IDs, +91 phone, email, PIN/address, date of birth, bank/IFSC and Latin/Devanagari names. Owner: India Data Lead Nawabul Khan with Privacy/Compliance approval.",
+    "japan": "My Number, passport/residence/driving IDs, phone, email, postal/address, date of birth, bank details and Kanji/Kana/Latin names. Owner: Japan Market Data Owner with Privacy/Compliance approval.",
+    "metlife": "Lead, customer, application, policy, advisor, employee, branch and partner identifiers are sensitive; exact patterns come from source contracts.",
+    "controls": "Tokenize or pseudonymize; last four only when approved; block secrets; protect logs/prompts; test exact, spaced, OCR, mixed-script, masked, near-miss and false-positive cases."
+  },
+  "agentConfigurationReview": {
+    "gapIds": [
+      "GAP-16",
+      "GAP-50"
+    ],
+    "pages": [
+      105,
+      106
+    ],
+    "roles": 28,
+    "perRole": "Proposed model/tool route, prompt owner, permitted material/tool, acceptance threshold and failure route. Appendix A supplies Input, Output, Access and Controls contracts.",
+    "profiles": "Astra 6 reasoning 1\u20133 min; Sol 6 coding up to 5 min; Sol 5.1 routine work 30\u201360 sec; deterministic tools 30 sec\u20135 min. Token, retry and quality caps are defined by profile.",
+    "pending": "Exact MetIQ deployment IDs/fallbacks, Finance monthly project ceiling, signed approvals and executed evaluations."
   }
 }
