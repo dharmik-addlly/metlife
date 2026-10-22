@@ -257,6 +257,9 @@
   .s-rail__icon { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--bg-sidebar); }
   .s-rail__item[data-active="1"] > .s-rail__row .s-rail__icon { background: var(--blue-50); }
   .s-rail__icon .c-ring__value .c-icon { width: 12px; height: 12px; }
+  .s-rail--track { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+  .s-rail__icon--azure { background: #0078d4; color: #fff; }
+  .s-rail__item[data-active="1"] > .s-rail__row .s-rail__icon--azure { background: #0078d4; }
   .s-rail__item[data-status="locked"] .c-ring { color: var(--n-400); }
   .s-rail__item[data-status="locked"] .c-ring__value { color: var(--n-400); }
   .s-rail__item[data-status="available"] .c-ring__track, .s-rail__item[data-status="current"] .c-ring__track { stroke: var(--n-300); }

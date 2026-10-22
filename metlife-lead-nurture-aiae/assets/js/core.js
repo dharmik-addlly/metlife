@@ -162,10 +162,12 @@
     system: { title: 'System overview', views: [{ key: 'overview', label: 'Overview' }, { key: 'settings', label: 'Settings' }] },
     workspace: { title: 'Workspace settings' },
     approvals: { title: 'Approvals' },
+    admin: { title: 'Conversations' },
+    boards: { title: 'Azure Boards', views: [{ key: 'board', label: 'Boards' }, { key: 'work-items', label: 'Work items' }] },
     change: { title: 'Change', views: [{ key: 'scope', label: 'Scope' }, { key: 'build-test', label: 'Build and test' }, { key: 'user-check', label: 'User check' }, { key: 'release', label: 'Release' }] },
     prototype: { title: 'Prototype', shell: false }
   };
-  AIAE.PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'context', 'requirements', 'data',
+  AIAE.PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'admin', 'boards', 'context', 'requirements', 'data',
     'design', 'plan', 'build', 'test', 'uat', 'go-live', 'operations', 'change', 'prototype'];
   AIAE.STAGE_WEIGHTS = { context: 12, requirements: 8, data: 12, design: 12, plan: 8, build: 16, test: 12, uat: 12, golive: 8 };
   AIAE.MILESTONES = {
@@ -246,7 +248,7 @@
 
   /* ================================================================ 5b. constants */
   /* The page list is owned by §4 (AIAE.PAGE_KEYS); the fallback only matters if §4 ever drops it. */
-  var PAGE_KEYS = AIAE.PAGE_KEYS || ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'context',
+  var PAGE_KEYS = AIAE.PAGE_KEYS || ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'admin', 'boards', 'context',
     'requirements', 'data', 'design', 'plan', 'build', 'test', 'uat', 'go-live', 'operations', 'change', 'prototype'];
   var KNOWN_HTML = PAGE_KEYS.map(function (k) { return k + '.html'; });
   var STORE_KEY = 'aiae.v3in.state';

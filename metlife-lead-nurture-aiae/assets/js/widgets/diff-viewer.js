@@ -5,9 +5,12 @@
  *   AIAE.widgets.diff.render(el, files, opts)  → renders into el; stand-alone pages get working controls through the
  *                                                 global actions below (pages override them by name to keep state in the store)
  *   AIAE.widgets.diff.stats(file)              → { add, del }
+ *   AIAE.widgets.diff.hunks(oldText, newText)  → hunks [{ oldStart, newStart, lines:[' ctx','+add','-del'] }]
+ *                                                 line diff of two file versions, so a reviewer edit shows up in the same view
+ *   AIAE.widgets.diff.ops(oldText, newText)    → the raw line operations ['ctx'|'add'|'del']
  * files: [{ path, status:'A'|'M', lang:'python'|'tsx', hunks:[{ oldStart, newStart, lines:[' ctx','+add','-del'] }] }]
  * opts:  { mode:'split'|'unified', file, viewed:{path:true}, comments:{ 'path:line':[{by,at,text}] }, commentOpen:'path:line',
- *          note, market }
+ *          note, market, edited:{path:true}, openEditor:true }
  * Actions emitted (data-action): diff-file (data-path), diff-mode (data-value), diff-viewed (data-path),
  *   diff-comment-open (data-key), diff-comment-cancel, form diff-comment (fields key, text). */
 (function () {
@@ -45,6 +48,53 @@
     var add = 0, del = 0;
     (file.hunks || []).forEach(function (hk) { hk.lines.forEach(function (l) { if (l[0] === '+') add++; else if (l[0] === '-') del++; }); });
     return { add: add, del: del };
+  }
+  /* ---------- line diff ---------------------------------------------------------
+   * Two file versions are compared line by line (longest common subsequence) and the
+   * result is returned in the same hunk shape the viewer already reads, so a reviewer
+   * edit in the code editor lands in the same diff as the code AIAE generated. */
+  function splitLines(text) { return String(text === null || text === undefined ? '' : text).replace(/\r\n?/g, '\n').split('\n'); }
+  function diffOps(a, b) {
+    var A = splitLines(a), B = splitLines(b), n = A.length, m = B.length, i, j;
+    if (n * m > 250000) return null;   /* far beyond the demo sizes: fall back to a whole-file replace */
+    var L = [];
+    for (i = 0; i <= n; i++) L.push(new Array(m + 1).fill(0));
+    for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    var out = [];
+    i = 0; j = 0;
+    while (i < n && j < m) {
+      if (A[i] === B[j]) { out.push({ t: 'ctx', text: A[i], a: i, b: j }); i++; j++; }
+      else if (L[i + 1][j] >= L[i][j + 1]) { out.push({ t: 'del', text: A[i], a: i, b: -1 }); i++; }
+      else { out.push({ t: 'add', text: B[j], a: -1, b: j }); j++; }
+    }
+    while (i < n) { out.push({ t: 'del', text: A[i], a: i, b: -1 }); i++; }
+    while (j < m) { out.push({ t: 'add', text: B[j], a: -1, b: j }); j++; }
+    return out;
+  }
+  function hunks(a, b) {
+    var ops = diffOps(a, b);
+    if (!ops) {
+      return [{ oldStart: 0, newStart: 1, lines: splitLines(b).map(function (l) { return '+' + l; }) }];
+    }
+    var CONTEXT = 3, changed = [], i;
+    for (i = 0; i < ops.length; i++) if (ops[i].t !== 'ctx') changed.push(i);
+    if (!changed.length) return [];
+    var ranges = [], start = Math.max(0, changed[0] - CONTEXT), end = Math.min(ops.length - 1, changed[0] + CONTEXT);
+    for (i = 1; i < changed.length; i++) {
+      if (changed[i] - end <= CONTEXT * 2) end = Math.min(ops.length - 1, changed[i] + CONTEXT);
+      else { ranges.push([start, end]); start = Math.max(0, changed[i] - CONTEXT); end = Math.min(ops.length - 1, changed[i] + CONTEXT); }
+    }
+    ranges.push([start, end]);
+    return ranges.map(function (r) {
+      var lines = [], oldStart = 0, newStart = 0, k, o;
+      for (k = r[0]; k <= r[1]; k++) {
+        o = ops[k];
+        if (!oldStart && o.a >= 0) oldStart = o.a + 1;
+        if (!newStart && o.b >= 0) newStart = o.b + 1;
+        lines.push((o.t === 'ctx' ? ' ' : o.t === 'add' ? '+' : '-') + o.text);
+      }
+      return { oldStart: oldStart, newStart: newStart || 1, lines: lines };
+    });
   }
   /* Rows with old/new line numbers. */
   function rowsOf(hk) {
@@ -133,10 +183,12 @@
       var s = stats(x);
       var name = x.path.split('/').pop(), dir = x.path.slice(0, x.path.length - name.length);
       var cc = commentCount(x.path, opts);
+      var mine = (opts.edited || {})[x.path];
       return h`<li><button type="button" class="d-diff__fileitem${x.path === cur.path ? ' is-active' : ''}" data-action="diff-file" data-path="${x.path}"${raw(x.path === cur.path ? ' aria-current="true"' : '')} title="${x.path}">
         <span class="d-diff__badge" data-status="${x.status}" title="${x.status === 'A' ? 'Added' : 'Modified'}">${x.status}</span>
         <span class="d-diff__fname"><span class="d-diff__fbase">${name}</span><span class="d-diff__fdir">${dir}</span></span>
         <span class="d-diff__fstat"><span class="d-diff__add">+${s.add}</span>${s.del ? h`<span class="d-diff__del">−${s.del}</span>` : ''}</span>
+        ${mine ? h`<span class="d-diff__fedited" title="You changed this file">${icon('edit', { size: 12 })}You changed</span>` : ''}
         ${cc ? h`<span class="d-diff__fcount" title="${U.plural(cc, 'comment')}">${icon('comment', { size: 12 })}${cc}</span>` : ''}
         ${viewed[x.path] ? h`<span class="d-diff__fviewed" title="Viewed">${icon('check', { size: 14 })}</span>` : ''}
       </button></li>`;
@@ -155,6 +207,7 @@
         <header class="d-diff__head">
           <div class="d-diff__path"><span class="d-diff__badge" data-status="${cur.status}">${cur.status}</span><code>${cur.path}</code><span class="d-diff__add">+${s.add}</span>${s.del ? h`<span class="d-diff__del">−${s.del}</span>` : ''}</div>
           <div class="d-diff__tools">
+            ${opts.openEditor ? h`<button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="diff-open-editor" data-path="${cur.path}">${icon('code', { size: 14 })}<span class="c-btn__label">Open in editor</span></button>` : ''}
             ${ui.segmented({ name: 'diff-mode', size: 'sm', label: 'Diff layout', active: mode, action: 'diff-mode', items: [{ key: 'split', label: 'Split' }, { key: 'unified', label: 'Unified' }] })}
             <label class="d-diff__viewed"><input type="checkbox" data-action="diff-viewed" data-path="${cur.path}"${raw(isViewed ? ' checked' : '')}><span>Viewed</span></label>
           </div>
@@ -194,6 +247,8 @@
   };
   A['diff-comment-open'] = function (ctx, el) { update(el, { commentOpen: el.getAttribute('data-key') }); };
   A['diff-comment-cancel'] = function (ctx, el) { update(el, { commentOpen: null }); };
+  /* The page that owns the code editor handles this one; this keeps the button harmless elsewhere. */
+  A['diff-open-editor'] = function (ctx, el) { if (ctx && ctx.rerender) ctx.rerender(); };
   AIAE.forms = AIAE.forms || {};
   AIAE.forms['diff-comment'] = function (ctx, form, data) {
     var x = hostOf(form); if (!x || !String(data.text || '').trim()) return;
@@ -202,5 +257,5 @@
     update(form, { comments: c, commentOpen: null });
   };
 
-  AIAE.widgets.diff = { html: html, render: render, stats: stats, highlight: highlight };
+  AIAE.widgets.diff = { html: html, render: render, stats: stats, highlight: highlight, hunks: hunks, ops: diffOps, splitLines: splitLines };
 })();

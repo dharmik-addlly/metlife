@@ -7,6 +7,9 @@
   var AIAE = window.AIAE;
   var U = AIAE.util, h = U.html;
   var commentOpen = null;   // which diff line has its comment box open (view-only state)
+  var demoSeeded = false;   // the tour seeds the demo state once per page load
+  var editorOpened = false; // the tour opens the code editor once per page load
+  var demoPath = null;      // the file the demo state is on
   var CFG_TABS = ['sandbox.yaml', 'compose.yaml', 'sandbox.env'];
 
   function ui() { return AIAE.ui; }
@@ -18,6 +21,14 @@
   function person(id) { return AIAE.person(id) || { id: id, name: id || 'Someone' }; }
   function href(ctx, page, view, extra) { return ctx.nav.href(page, Object.assign({ sys: ctx.sys.id, view: view }, extra || {})); }
   function mutate(ctx, label, fn) { ctx.store.commit(label, function (s) { fn(s.systems[ctx.sys.id]); }); }
+  /* Open the code editor on the file that is being reviewed. */
+  function openEditor(ctx, path) {
+    if (!AIAE.widgets || !AIAE.widgets.codeEditor) {
+      ui().toast({ tone: 'info', text: 'The code editor is not available here.' });
+      return;
+    }
+    AIAE.widgets.codeEditor.open(ctx, { path: path || (ctx.params && ctx.params.file) });
+  }
   function sandboxReady(ctx) { return (B(ctx).sandbox || {}).status === 'ready'; }
   function built(ctx) { return (B(ctx).runs || []).length > 0; }
   function flowLabel(ctx, id) {
@@ -337,12 +348,57 @@
       { label: 'Code review', ok: true }
     ];
   }
-  function codeTab(ctx) {
-    var c = C(ctx), b = B(ctx);
-    return AIAE.widgets.diff.html(c.files || [], {
-      mode: ctx.params.mode === 'unified' ? 'unified' : 'split', file: ctx.params.file, viewed: b.viewed, comments: b.comments,
-      commentOpen: commentOpen, market: mk(ctx), note: 'A pull request is opened in Azure Repos after approval.'
+  /* The working copy: AIAE's code plus whatever the reviewer changed. Files without a working copy
+   * (Japan) keep the hunks that come with the content library. */
+  function workingFiles(ctx) {
+    var code = B(ctx).code || { files: {} };
+    return (C(ctx).files || []).map(function (f) {
+      var wc = code.files[f.path];
+      if (!wc) return f;
+      return { path: f.path, status: wc.status, lang: wc.lang, hunks: AIAE.widgets.diff.hunks(wc.old, wc.current) };
     });
+  }
+  function editedFiles(ctx) {
+    var code = B(ctx).code || { files: {} }, out = {};
+    Object.keys(code.files).forEach(function (p) { if (code.files[p].byUser) out[p] = true; });
+    return out;
+  }
+  function findings(ctx) { return (B(ctx).code || {}).findings || []; }
+  function blockers(ctx) {
+    return findings(ctx).filter(function (f) { return f.severity === 'blocker' && f.state !== 'applied'; });
+  }
+  function codeTab(ctx) {
+    var b = B(ctx);
+    var code = B(ctx).code || { files: {} };
+    return AIAE.widgets.diff.html(workingFiles(ctx), {
+      mode: ctx.params.mode === 'unified' ? 'unified' : 'split', file: ctx.params.file, viewed: b.viewed, comments: b.comments,
+      commentOpen: commentOpen, market: mk(ctx), note: 'A pull request is opened in Azure Repos after approval.',
+      edited: editedFiles(ctx), openEditor: Object.keys(code.files || {}).length > 0
+    });
+  }
+  function aiReviewCard(ctx) {
+    var R = ui(), list = findings(ctx), code = B(ctx).code || {};
+    var checks = code.checks || null;
+    if (!list.length && checks) {
+      return h`<section class="p-build-aireview" data-tour="change-cards" aria-labelledby="p-build-ai-h">
+        <div class="p-build-aireview__head"><h2 id="p-build-ai-h">AIAE code review</h2>${R.statusChip('done', { label: 'All checks pass' })}</div>
+        <p class="p-build-muted">AIAE re-checked the code against the approved requirements and the scenario checks. ${checks.pass} of ${checks.total} scenario checks pass.</p>
+      </section>`;
+    }
+    if (!list.length) return '';
+    var open = list.filter(function (f) { return f.state !== 'applied'; });
+    return h`<section class="p-build-aireview" data-tour="change-cards" aria-labelledby="p-build-ai-h">
+      <div class="p-build-aireview__head"><h2 id="p-build-ai-h">AIAE code review</h2>${R.statusChip({ label: U.plural(open.length, 'item') + ' to review', tone: open.length ? 'warning' : 'neutral' })}</div>
+      <p class="p-build-muted">AIAE re-checks the code after every change. Open the code in the editor to see what it found and decide what happens.</p>
+      <ul class="p-build-ailist">${list.map(function (f) {
+        return h`<li data-severity="${f.severity}">
+          <span class="p-build-aisev">${f.severity === 'blocker' ? 'Must be fixed' : f.severity === 'should' ? 'Should be fixed' : 'Worth a look'}</span>
+          <span class="p-build-aititle">${f.title}</span>
+          <code class="p-build-ailoc">${f.path}:${f.line}</code>
+          ${f.state === 'kept' ? h`<span class="p-build-aistate">You kept your version</span>` : ''}
+        </li>`;
+      })}</ul>
+    </section>`;
   }
   function renderChanges(ctx) {
     var s = simState(ctx, 'Nothing to review yet'); if (s) return s;
@@ -350,16 +406,36 @@
     if (!built(ctx)) return R.emptyState({ illustration: 'documents', boxed: true, title: 'Nothing to review yet', body: 'Code changes appear here after the coding agent finishes.', actions: [{ label: 'Go to coding', variant: 'primary', href: href(ctx, 'build', 'build') }] });
     var g = ctx.sys.gates.code;
     var rev = job(ctx, 'build.revise');
+    var code = B(ctx).code || {};
+    var block = blockers(ctx);
+    var override = code.override || null;
     var top = '';
     if (g.status === 'approved') top = R.banner({ tone: 'success', title: 'Code changes approved', body: 'Approved by ' + person(g.approvedBy).name + ' · ' + U.fmtDate(g.approvedAt, mk(ctx)) + '. Next, create the test sandbox and seed the sample data testing runs on.', actions: [{ label: 'Open Build Sandbox', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sandbox-build') }] });
     else if (g.status === 'changes-requested') top = R.banner({ tone: 'ai', title: rev.status === 'running' ? 'The coding agent is applying your comments' : 'Updated changes are ready', body: rev.status === 'running' ? ((rev.steps[rev.stepIndex] || {}).label || 'Working') + ' · ' + rev.progress + '%' : 'Check the code again, then approve.' });
+    else if (block.length && !override) {
+      top = R.banner({
+        tone: 'danger', title: U.plural(block.length, 'rule') + ' of the code does not meet an approved requirement',
+        body: block[0].title + '. AIAE can fix it in the code editor, or you can record a compliance override. Approval is blocked until one of the two happens.',
+        actions: [
+          { label: 'Open the code editor', variant: 'primary', icon: 'code', action: 'build-open-editor' },
+          { label: 'Record a compliance override', variant: 'secondary', icon: 'shield-check', action: 'build-code-override' }
+        ]
+      });
+    } else if (block.length && override) {
+      top = R.banner({
+        tone: 'warning', title: 'Approved with a recorded compliance override',
+        body: block[0].title + '. Override recorded by ' + person(override.by).name + ' on ' + U.fmtDate(override.at, mk(ctx)) + ': ' + override.reason
+      });
+    }
+    var reviewCard = aiReviewCard(ctx);
     return h`<div class="p-build-review">
       ${top}
       <div class="p-build-segrow">
         <span class="p-build-muted">${R.icon('git-branch', { size: 14 })}<span>Azure Repos · <code>${repoLabel(ctx)}</code> · branch <code>${branch(ctx)}</code> · Build #1</span></span>
       </div>
+      ${reviewCard}
       <div class="p-build-diffwrap" data-tour="diff">
-        <span class="sr-only" data-tour="change-cards"></span>
+        ${String(reviewCard) ? '' : h`<span class="sr-only" data-tour="change-cards"></span>`}
         ${codeTab(ctx)}
       </div>
       <footer class="u-pkg-footer" data-tour="decision-bar">
@@ -369,7 +445,12 @@
         </div>
         <div class="u-pkg-actions">
           ${g.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--secondary" data-action="build-request-changes">${R.icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-          ${g.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="build-approve-code">${R.icon('check', { size: 16 })}<span>Approve changes and build sandbox</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'build', 'sandbox-build')}"><span>Build Sandbox</span>${R.icon('arrow-right', { size: 14 })}</a>`}
+          ${g.status !== 'approved' ? R.button({
+            label: 'Approve changes and build sandbox', variant: 'approve', size: 'lg', icon: 'check',
+            action: 'build-approve-code',
+            disabled: !!(block.length && !override),
+            disabledReason: block.length ? 'A rule of the code does not meet an approved requirement yet. Apply the fix in the code editor or record a compliance override.' : ''
+          }) : h`<a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'build', 'sandbox-build')}"><span>Build Sandbox</span>${R.icon('arrow-right', { size: 14 })}</a>`}
         </div>
       </footer>
     </div>`;
@@ -449,7 +530,19 @@
         title: function () { return 'Review & approve'; },
         subtitle: function (ctx) { return U.plural((C(ctx).files || []).length, 'file') + ' changed. Review code diffs and sign off for testing.'; },
         status: function (ctx) { return ctx.sys.gates.code.status === 'approved' ? 'done' : (built(ctx) ? 'current' : 'available'); },
-        render: renderChanges
+        render: renderChanges,
+        mount: function (ctx) {
+          var p = ctx.params || {};
+          /* The demo tour prepares the reviewer change and opens the editor on the code screen. */
+          if (!demoSeeded && (p.codedemo === 'break-consent' || p.codedemo === 'applied')) {
+            demoSeeded = true;
+            if (AIAE.widgets && AIAE.widgets.codeEditor) demoPath = AIAE.widgets.codeEditor.seedDemo(ctx, p.codedemo) || demoPath;
+          }
+          if (!editorOpened && p.open === 'editor') {
+            editorOpened = true;
+            setTimeout(function () { openEditor(ctx, p.file || demoPath); }, 80);
+          }
+        }
       },
       'sandbox-build': {
         title: function () { return 'Build Sandbox'; },
@@ -612,7 +705,40 @@
       'diff-viewed': function (ctx, el) { var p = el.dataset.path, v = !!el.checked; mutate(ctx, 'Mark viewed', function (sys) { sys.build.viewed[p] = v; }); },
       'diff-comment-open': function (ctx, el) { commentOpen = el.dataset.key; ctx.rerender(); },
       'diff-comment-cancel': function (ctx) { commentOpen = null; ctx.rerender(); },
+      'diff-open-editor': function (ctx, el) { openEditor(ctx, el.getAttribute('data-path')); },
+      'build-open-editor': function (ctx) { openEditor(ctx, ctx.params.file); },
+      'build-code-override': function (ctx) {
+        var R = ui();
+        var block = blockers(ctx);
+        R.modal.open({
+          title: 'Record a compliance override', size: 'md', icon: 'shield-check', tone: 'danger',
+          body: h`<p>${block.length ? block[0].title + '.' : 'The code does not meet an approved requirement.'} Approval stays blocked until a compliance override is recorded here.</p>
+            <div class="c-impact"><span class="c-impact__title">${R.icon('alert-triangle')}What this changes</span><ul class="c-impact__list">
+              <li>${R.icon('corner-down-right', { size: 14 })}<span>${block.length ? (block[0].req || 'the approved requirement') + ' is not met by the code on the branch' : 'the approved requirement is not met'}</span></li>
+              <li>${R.icon('corner-down-right', { size: 14 })}<span>Compliance (${person(ctx.sys.approvers.compliance).name}) has to accept the risk</span></li>
+            </ul></div>
+            ${R.textarea({ name: 'reason', label: 'Why the rule does not apply here', rows: 3, placeholder: 'Give the reason this rule does not apply to this code' })}`,
+          primary: { label: 'Record the override', variant: 'danger' }, secondary: 'Cancel',
+          onPrimary: function (data) { return String(data.reason || '').trim().length > 0; }
+        }).then(function (v) {
+          if (v !== 'primary') return;
+          var reason = String((R.modal.lastData || {}).reason || '').trim();
+          var by = ctx.user ? ctx.user.id : 'reviewer';
+          mutate(ctx, 'Compliance override recorded', function (sys) {
+            if (!sys.build.code) sys.build.code = { files: {}, findings: [], decisions: [], checks: null, analysis: null };
+            sys.build.code.override = { reason: reason, by: by, at: Date.now() };
+            sys.build.changelog.push({ text: 'Compliance override recorded: ' + reason, by: by, at: Date.now() });
+          });
+          R.toast({ tone: 'warning', title: 'Override recorded', text: 'The code can be approved now. The override is in the decision log.' });
+        });
+      },
       'build-approve-code': function (ctx, el) {
+        var block = blockers(ctx);
+        var override = (B(ctx).code || {}).override || null;
+        if (block.length && !override) {
+          ui().toast({ tone: 'danger', title: 'Approval is blocked', text: block[0].title + '. Apply the fix in the code editor, or record a compliance override.' });
+          return false;
+        }
         return ui().withApprovalLock(ctx, 'code', function () {
           var R = ui();
           mutate(ctx, 'Approve code changes', function (sys) {

@@ -257,6 +257,8 @@ function checkUrls(file, text) {
     if (/^https?:\/\/www\.w3\.org\//.test(m[0])) continue;
     // Reserved non-resolving addresses are examples in the connection setup form.
     if (file === 'assets/js/pages/operations.js' && /^https:\/\/[a-z0-9.-]+\.invalid\/?$/i.test(m[0])) continue;
+    // The Azure Boards view builds a simulated work-item link (never fetched, marked as a sample in the UI).
+    if (file === 'assets/js/data/boards.js' && /^https:\/\/dev\.azure\.com\//.test(m[0])) continue;
     err('external', `${file}:${lineOf(text, m.index)} external URL ${m[0]}`);
   }
 }
@@ -362,19 +364,21 @@ const TOUR_KEYS = {
   system: ['next-step', 'story-timeline', 'inputs-cards', 'context-card', 'artifacts-cards', 'prototype-card', 'sessions-list', 'repo-settings'],
   prototype: ['prototype-app', 'prototype-banner'],
   approvals: ['approvals-list'],
+  admin: ['admin-list', 'admin-transcript'],
   workspace: ['members'],
   context: ['clarification-form', 'clarification-review', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate'],
   requirements: ['req-card', 'open-questions', 'request-sheet', 'decision-bar'],
   data: ['source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection'],
   design: ['design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate'],
   plan: ['agent-cards', 'requirement-plan', 'scenarios', 'decision-bar'],
-  build: ['safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator'],
+  build: ['safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator', 'code-editor', 'ai-review', 'ai-finding', 'ai-checks'],
+  boards: ['boards-list', 'boards-board'],
   test: ['scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': ['handover-package', 'golive-decision', 'golive-activation'],
   operations: ['monitoring-list', 'monitoring-handover', 'monitoring-connections', 'live-environment', 'live-setup', 'health-banner', 'funnel', 'pipeline-map', 'campaign-funnel', 'suggestions', 'rec-drawer'],
   change: ['change-chat', 'change-conversation', 'change-design', 'change-uat-tech', 'change-uat-biz', 'what-changes', 'change-results', 'release-panel'],
-  shell: ['lifecycle-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
+  shell: ['lifecycle-rail', 'boards-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
 };
 const SHELL_KEYS = new Set(TOUR_KEYS.shell);
 

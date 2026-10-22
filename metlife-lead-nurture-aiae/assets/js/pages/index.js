@@ -16,6 +16,17 @@
       art: '<rect x="8" y="10" width="40" height="28" rx="4" class="p-index-a1"/><path d="m18 24 6 6 12-12" class="p-index-a6"/>' }
   ];
   var redirecting = false;
+  var pendingUser = null;
+  /* Sample accounts on the sign-in picker. The first is the standard demo user. */
+  var ACCOUNTS = [
+    { id: 'p-priya', note: 'The standard walkthrough: approves requirements, design and code for the India workspace.', icon: 'user' },
+    { id: 'p-admin', note: 'Reads every conversation people have had with AIAE. Read-only: cannot approve or change anything.', icon: 'shield-check', admin: true }
+  ];
+  function defaultUserId() {
+    var ppl = (AIAE.registry && AIAE.registry.people) || {};
+    var id = Object.keys(ppl).filter(function (k) { return ppl[k].demoUser; })[0];
+    return id || 'p-priya';
+  }
 
   function brandPanel() {
     return h`<section class="p-index-brand" aria-label="About AIAE Lead Nurturing">
@@ -60,13 +71,33 @@
       <p class="p-index-help p-index-help--link">Need access? <button type="button" class="c-link-btn" data-action="p-index-request">View access guidance</button></p>`);
   }
 
+  function accountPicker(ctx) {
+    var ui = ctx.ui;
+    ui.modal.open({
+      title: 'Choose a sample account', size: 'sm',
+      description: 'Sample people only. Each account sees the prototype the way that role would.',
+      secondary: { label: 'Cancel' },
+      body: h`<ul class="p-index-accounts">${ACCOUNTS.map(function (a) {
+        var p = AIAE.person(a.id) || { name: a.id };
+        return h`<li><button type="button" class="p-index-account" data-action="p-index-account" data-user="${a.id}">
+          ${ui.avatar(p, { size: 40, decorative: true })}
+          <span class="p-index-account__text"><span class="p-index-account__name">${p.name}<span class="p-index-account__role">${p.roleLabel || ''}${a.admin ? '' : ' · standard demo user'}</span></span><span class="p-index-account__note">${a.note}</span></span>
+          ${ui.icon('arrow-right', { size: 16 })}
+        </button></li>`;
+      })}</ul>`
+    });
+  }
+
   function finishSignIn(ctx) {
     redirecting = false;
+    var userId = pendingUser || defaultUserId();
+    pendingUser = null;
+    var person = AIAE.person(userId);
     /* Sign-in goes straight into the regional workspace assigned to this deployment. */
     var home = AIAE.HOME_WORKSPACE || 'ws-in-digital-marketing';
     var target = home;
-    AIAE.store.commit('Sign in', function (st) { st.session.signedIn = true; st.session.workspaceId = target; });
-    AIAE.nav.go('systems', { ws: target });
+    AIAE.store.commit('Sign in', function (st) { st.session.signedIn = true; st.session.workspaceId = target; st.session.userId = userId; });
+    AIAE.nav.go(person && person.admin ? 'admin' : 'systems', { ws: target });
   }
 
   AIAE.page('index', {
@@ -77,8 +108,20 @@
     },
     defaultView: function () { return 'sign-in'; },
     actions: {
-      'p-index-sso': function (ctx) {
+      'p-index-sso': function (ctx, el) {
         if (redirecting) return;
+        if (el && el.getAttribute && el.getAttribute('data-account') === 'other') { accountPicker(ctx); return; }
+        pendingUser = null;
+        redirecting = true;
+        ctx.rerender();
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        setTimeout(function () { finishSignIn(AIAE.ctx()); }, reduce ? 400 : 1200);
+      },
+      'p-index-account': function (ctx, el) {
+        var id = el && el.getAttribute && el.getAttribute('data-user');
+        if (!id || redirecting) return;
+        ctx.ui.modal.close();
+        pendingUser = id;
         redirecting = true;
         ctx.rerender();
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;

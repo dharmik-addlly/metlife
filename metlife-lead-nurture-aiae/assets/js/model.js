@@ -169,9 +169,9 @@
     designReviewer: 'Design Reviewer', designReviewers: 'Design Reviewer', securityOwner: 'Security Owner',
     prReviewer: 'Code Reviewer', uatTech: 'Technical UAT Approver', uatBiz: 'Business UAT Approver',
     deploymentOwner: 'Deployment Owner', opsOwner: 'Operations Owner', compliance: 'Compliance',
-    platformOwner: 'Platform Owner', viewer: 'Viewer'
+    platformOwner: 'Platform Owner', viewer: 'Viewer', admin: 'Administrator'
   };
-  var ROLE_RANK = ['businessOwner', 'dataOwner', 'designReviewer', 'prReviewer', 'deploymentOwner', 'opsOwner',
+  var ROLE_RANK = ['admin', 'businessOwner', 'dataOwner', 'designReviewer', 'prReviewer', 'deploymentOwner', 'opsOwner',
     'securityOwner', 'uatTech', 'uatBiz', 'compliance', 'requester', 'platformOwner', 'viewer'];
   /* sys.approvers key → people role key */
   var PERSON_ROLE = { designReviewers: 'designReviewer' };

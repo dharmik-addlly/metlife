@@ -296,6 +296,7 @@
     });
     return h`<nav class="s-nav" aria-label="Workspace">
         <ul class="s-nav__list">
+          ${ctx.user && ctx.user.admin ? navItem({ href: href('admin'), icon: 'chat', label: 'Conversations', active: pk === 'admin' }) : ''}
           ${navItem({ href: href('systems'), icon: 'systems', label: 'Systems', active: pk === 'systems' || pk === 'new-system' })}
           ${navItem({ href: href('approvals'), icon: 'approvals', label: 'Approvals', active: pk === 'approvals', count: count })}
           ${navItem({ href: href('operations'), icon: 'activity', label: 'Monitoring', active: pk === 'operations' })}
@@ -382,6 +383,28 @@
         ${reason ? h`<span class="sr-only" id="${reasonId}">${reason}</span>` : ''}
       </a>${subs}</li>`;
   }
+  /* Azure Boards has its own entry under the lifecycle: the tickets for everything a person has to do. */
+  function boardsRail(ctx) {
+    var sys = ctx.sys;
+    var open = 0;
+    try { open = AIAE.boards ? AIAE.boards.open(sys) : 0; } catch (e) { open = 0; }
+    var on = ctx.pageKey === 'boards';
+    var views = (AIAE.PAGES.boards || {}).views || [];
+    var previewHref = AIAE.preview && AIAE.tour && AIAE.tour.stagePreviewHref ? AIAE.tour.stagePreviewHref(ctx, { page: 'boards' }) : null;
+    var subs = on ? h`<ol class="s-rail__subs" aria-label="Azure Boards views">${views.map(function (v) {
+      var active = v.key === (ctx.view || 'board');
+      return h`<li><a class="s-rail__sub" data-status="available" href="${href('boards', { sys: sys.id, view: v.key })}"${raw(active ? ' aria-current="page"' : '')}><span class="s-rail__subicon" aria-hidden="true"><span class="s-rail__dot"></span></span><span class="s-rail__sublabel">${v.label}</span></a></li>`;
+    })}</ol>` : '';
+    var title = 'Azure Boards' + (open ? ' · ' + open + ' to do' : '');
+    return h`<nav class="s-rail s-rail--track" aria-label="Azure Boards" data-tour="boards-rail">
+      <ol class="s-rail__list"><li class="s-rail__item" data-status="available"${raw(on ? ' data-active="1" data-expanded="1"' : '')}>
+        <a class="s-rail__row" href="${previewHref || href('boards', { sys: sys.id, view: 'board' })}" title="${title}"${raw(on ? ' aria-current="step"' : '')}>
+          <span class="s-rail__icon s-rail__icon--azure" aria-hidden="true">${icon('azure', { size: 14 })}</span>
+          <span class="s-rail__label">Azure Boards</span>
+          ${open ? h`<span class="s-pill" aria-label="${open} to do">${open}</span>` : ''}
+        </a>${subs}</li></ol>
+    </nav>`;
+  }
   function filesCount(sys) {
     var c = sys.context || {};
     return arr(c.sources).length + arr(sys.artifacts).length;
@@ -414,6 +437,7 @@
         <h2 class="s-nav__heading">${AIAE.preview ? 'Lifecycle preview' : 'Lifecycle'}</h2>
         <ol class="s-rail__list">${rows}</ol>
       </nav>
+      ${boardsRail(ctx)}
       <div class="s-sidebar__foot">
         <ul class="s-nav__list">
           ${navItem({ href: nav().systemHref(sys, { view: 'settings' }), icon: 'settings', label: 'Settings', active: onSettings })}

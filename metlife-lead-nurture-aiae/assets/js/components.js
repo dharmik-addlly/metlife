@@ -120,7 +120,7 @@
     requester: 'Requester', businessOwner: 'Business Owner', dataOwner: 'Data Owner', designReviewers: 'Design Reviewer',
     designReviewer: 'Design Reviewer', securityOwner: 'Security Owner', prReviewer: 'PR Reviewer', uatTech: 'Technical UAT approver',
     uatBiz: 'Business UAT approver', deploymentOwner: 'Deployment Owner', opsOwner: 'Operations Owner', compliance: 'Compliance',
-    platformOwner: 'Platform Owner', viewer: 'Viewer'
+    platformOwner: 'Platform Owner', viewer: 'Viewer', admin: 'Administrator'
   };
   ui.roleLabel = function (role) {
     if (!role) return '';

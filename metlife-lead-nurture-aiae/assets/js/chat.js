@@ -501,7 +501,7 @@
     var t = String(text || '').trim();
     if (!t) return null;
     var sysId = ctx.sys && ctx.sys.id;
-    var userMsg = { id: U.uid('m'), at: U.now(), role: 'user', text: t };
+    var userMsg = { id: U.uid('m'), at: U.now(), role: 'user', text: t, by: ctx.user && ctx.user.id };
     var reply = chat.reply(ctx, stageKey, t);
     function push(m, label) {
       if (ctx.store && typeof ctx.store.commit === 'function') {

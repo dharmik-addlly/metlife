@@ -198,6 +198,28 @@
       notes: [],
       feedback: ['R2 Show the story stage by stage']
     },
+    /* Azure Boards is introduced once, the moment the first stage approval creates tickets for the next stage. */
+    {
+      id: 'T25A', chapter: 'Azure Boards', track: FULL, oldScreens: [], page: 'boards', params: hero('board', 'context.approved'),
+      highlight: 'boards-rail', title: 'Your tickets are in Azure Boards',
+      narration: 'Approving the Context package closed its three tickets and opened the Requirements stage, so AIAE created the next tickets for the people who have to act. You can check your tickets any time in Azure Boards, under the lifecycle. Whenever a stage needs a person to do something, a ticket appears there.',
+      notes: ['Presenter: point at Azure Boards in the left menu, with its count of tickets still to do.', 'AIAE\u2019s own work, like analysing and building, is not ticketed: only work that needs a person.', 'This introduction appears once. Later, opening Azure Boards from the menu just opens it.'],
+      feedback: ['P23 Code review']
+    },
+    {
+      id: 'T25B', chapter: 'Azure Boards', track: FULL, oldScreens: [], page: 'boards', params: hero('board', 'context.approved'),
+      highlight: 'boards-board', title: 'The board: from New to Closed',
+      narration: 'Each card is one thing a person has to do, assigned to the right people. The Context tickets are Closed because that stage was approved; the Requirements tickets are New. Statuses follow the approvals, so nobody updates tickets by hand. Drag a card to another column to change its state.',
+      notes: ['Presenter: drag a card to another column. The count and the progress bar update. In the tour the move is shown but not saved.', 'Keyboard: focus a card and press the left or right arrow key.'],
+      feedback: ['P23 Code review']
+    },
+    {
+      id: 'T25C', chapter: 'Azure Boards', track: FULL, oldScreens: [], page: 'boards', params: hero('work-items', 'context.approved'),
+      highlight: 'boards-list', title: 'Work items: the list and the link out',
+      narration: 'The same tickets as a list: who each is assigned to, its state and its stage. Open a ticket to see what the person has to do, where to do it in AIAE, and the link it has in Azure DevOps. From here the tour carries on with the requirements.',
+      notes: ['Presenter: click a ticket ID or title to open the work item view.', 'In this prototype the board is not connected to a live Azure DevOps project.'],
+      feedback: ['P30 Monitoring in business words']
+    },
     {
       id: 'T26', chapter: 'System home & approvals', track: FULL, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved'),
       highlight: 'artifacts-cards', title: 'Designed by AIAE',
@@ -365,8 +387,8 @@
     {
       id: 'T51', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', params: hero('changes', 'build.review'),
       highlight: 'change-cards', title: 'Review the changes',
-      narration: 'Code appears only now, after the first build. Changes are summarised by flow step in plain words before Priya reviews them.',
-      notes: [],
+      narration: 'Code appears only now, after the first build. Before Priya reviews it, AIAE re-checks the code against the approved requirements and the scenario checks, and says in plain words how many pass. The changed files are listed below, ready to open.',
+      notes: ['Presenter: point at the AIAE code review card, then at the list of changed files below it.'],
       feedback: ['R2 Code comes at the very end']
     },
     {
@@ -374,6 +396,34 @@
       highlight: 'diff', title: 'The code itself',
       narration: 'For reviewers who want the detail, the diff with comments.',
       notes: [],
+      feedback: ['P23 Code review']
+    },
+    {
+      id: 'T52C', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor' }),
+      highlight: 'code-editor', title: 'Open the code in the editor',
+      narration: 'The same code is editable here. The explorer lists the changed files, the code is in the middle, and what AIAE found about it is on the right.',
+      notes: ['Presenter: point at the explorer, the code pane and the AIAE code review rail.', 'Change a file and AIAE re-checks it.'],
+      feedback: ['P23 Code review']
+    },
+    {
+      id: 'T52D', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor', codedemo: 'break-consent' }),
+      highlight: 'ai-review', title: 'AIAE re-checks your change',
+      narration: 'After you save, AIAE re-reads the code, compares it with the approved requirements and runs the scenario checks again. Anything that no longer matches comes back as a question, with the rule it breaks and the scenario it fails.',
+      notes: ['Demo state: a reviewer change that takes the do-not-contact check out of the consent file.', 'The panel on the right also lists every rule and scenario AIAE checks.'],
+      feedback: ['P23 Code review']
+    },
+    {
+      id: 'T52E', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor', codedemo: 'break-consent' }),
+      highlight: 'ai-finding', title: 'You decide what happens',
+      narration: 'Let AIAE fix it, keep your own version with a reason, or read the rule behind it. Nothing is changed without your decision.',
+      notes: ['Presenter: click "Let AIAE fix it" and show the file and the checks going back in sync.', 'Keeping your version blocks approval until Compliance accepts it.'],
+      feedback: ['P23 Code review']
+    },
+    {
+      id: 'T52F', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor', codedemo: 'applied' }),
+      highlight: 'ai-checks', title: 'Your code and AIAE code stay in sync',
+      narration: 'The fix goes into your version of the file, the scenario checks pass again and the diff shows the net change of both.',
+      notes: ['The badge on the file says it was changed by you and AIAE.', 'The same file is in the diff behind the editor.'],
       feedback: ['P23 Code review']
     },
     {
@@ -502,6 +552,7 @@
     },
 
     /* ---------------------------------------------------------------- 15. Next version */
+
     {
       id: 'T66', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('scope', 'change.scope'),
       highlight: 'change-chat', title: 'Version 2: scope the proposed change',
@@ -582,11 +633,11 @@
   var included = [
     'T01', 'T03', 'T07', 'T10', 'T11', 'T77',
     'T12', 'T13', 'T15', 'T20', 'T21', 'T22',
-    'T25', 'T28', 'T31', 'T32', 'T34', 'T35',
+    'T25', 'T25A', 'T25B', 'T25C', 'T28', 'T31', 'T32', 'T34', 'T35',
     'T36', 'T39', 'T40', 'T42', 'T43',
-    'T45', 'T47', 'T48', 'T51', 'T52A', 'T52B',
+    'T45', 'T47', 'T48', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
     'T53', 'T56', 'T58', 'T59', 'T60', 'T61',
-    'T80', 'T81', 'T82', 'T83', 'T78', 'T62', 'T63', 'T64', 'T65', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68'
+    'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68'
   ];
   AIAE.defineTourSteps(allSteps.filter(function (step) {
     return included.indexOf(step.id) !== -1;

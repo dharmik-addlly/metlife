@@ -405,86 +405,143 @@
   });
 
   /* ---------------------------------------------------------------- India library */
+  /* `old` is the repository baseline and `text` is the code AIAE generated. The review screen
+   * diffs the working copy against `old`, so a reviewer edit shows up in the same diff as the
+   * code AIAE wrote, and both stay in sync. */
+  function src() { return Array.prototype.join.call(arguments, '\n'); }
+  function g(path, status, flow, lang, oldText, text) {
+    return { path: path, status: status, flow: flow, lang: lang, old: oldText, text: text, hunks: [] };
+  }
   var IN_FILES = [
-    f('src/capture/lead_capture.py', 'A', 'capture', 'python', 0, 1, [
-      '+"""Capture web and campaign leads; match by phone_e164 or email (REQ-01)."""',
-      '+def capture(form: dict) -> str:',
-      '+    phone = to_e164(form.get("phone"), default_region="IN")',
-      '+    lead = leads.find(phone_e164=phone) or leads.find(email=form.get("email"))',
-      '+    if lead is None:',
-      '+        lead = leads.create(full_name=form["full_name"], phone_e164=phone, email=form.get("email"))',
-      '+    lead.add_source(form["source"])',
-      '+    return lead.id'
-    ]),
-    f('src/consent/consent_check.py', 'A', 'consent', 'python', 0, 1, [
-      '+"""Consent per channel, opt-out and do-not-contact (REQ-02)."""',
-      '+def can_contact(lead, channel: str) -> bool:',
-      '+    if dnd_registry.is_listed(lead.phone_e164):',
-      '+        record(lead.id, "hold", rule="REQ-02 do-not-contact")',
-      '+        return False',
-      '+    allowed = lead.consent.get(channel) is True and not lead.opted_out',
-      '+    if not allowed:',
-      '+        record(lead.id, "hold", rule="REQ-02 consent", channel=channel)',
-      '+    return allowed'
-    ]),
-    f('src/segment/journey_segment.py', 'A', 'segment', 'python', 0, 1, [
-      '+"""Journey segments (REQ-03)."""',
-      '+def segment(lead) -> str:',
-      '+    if lead.days_inactive >= 180:',
-      '+        return "dormant_revival"',
-      '+    if lead.age >= 55:',
-      '+        return "senior"',
-      '+    if lead.survey_life_event:',
-      '+        return "life_event"',
-      '+    return "young_professional"'
-    ]),
-    f('src/nurture/contact_window.py', 'A', 'nurture', 'python', 0, 1, [
-      '+"""Contact window 09:00-21:00 IST (proposed) and 3 follow-ups max (REQ-04)."""',
-      '+from zoneinfo import ZoneInfo',
-      '+IST = ZoneInfo("Asia/Kolkata")',
-      '+MAX_FOLLOW_UPS = 3',
-      '+',
-      '+def next_allowed_time(due):',
-      '+    local = due.astimezone(IST)',
-      '+    if local.hour >= 21:',
-      '+        return (local + timedelta(days=1)).replace(hour=9, minute=0)',
-      '+    if local.hour < 9:',
-      '+        return local.replace(hour=9, minute=0)',
-      '+    return local'
-    ]),
-    f('src/nurture/templates.py', 'M', 'nurture', 'python', 12, 12, [
-      ' def pick_template(lead, step, channel):',
-      '-    return TEMPLATES["en"][step]',
-      '+    lang = lead.preferred_language if lead.preferred_language in ("en", "hi") else "en"',
-      '+    if channel == "whatsapp":',
-      '+        return APPROVED_WHATSAPP[lang][step]   # template messages only',
-      '+    return TEMPLATES[lang][step]'
-    ]),
-    f('src/handoff/sales_handoff.py', 'A', 'handoff', 'python', 0, 1, [
-      '+"""Priority handoff to sales at 80 (rule-based) (REQ-05)."""',
-      '+THRESHOLD = 80',
-      '+',
-      '+def hand_off(lead, destination):',
-      '+    if lead.priority < THRESHOLD:',
-      '+        return None',
-      '+    record = {"lead_id": lead.id, "full_name": lead.full_name, "phone_e164": lead.phone_e164,',
-      '+              "consent": lead.consent, "journey": lead.journey}',
-      '+    return destination.submit(record)   # sandbox: read-only'
-    ]),
-    f('web/sales/LeadQueue.tsx', 'M', 'handoff', 'tsx', 6, 6, [
-      ' export function LeadQueue({ leads }: { leads: Lead[] }) {',
-      '-  const rows = leads;',
-      '+  const rows = [...leads].sort((a, b) => b.priority - a.priority);',
-      '   return <Table rows={rows} columns={COLUMNS} />;'
-    ]),
-    f('tests/test_consent_and_window.py', 'A', 'consent', 'python', 0, 1, [
-      '+def test_dnd_number_gets_no_message():',
-      '+    lead = sample_lead(dnd=True)',
-      '+    assert can_contact(lead, "sms") is False',
-      '+',
-      '+def test_message_at_2200_waits_until_0900():',
-      '+    assert next_allowed_time(ist(22, 0)).hour == 9'
-    ])
+    g('src/capture/lead_capture.py', 'A', 'capture', 'python', '',
+      src(
+        '"""Capture web and campaign leads; match by phone_e164 or email (REQ-01)."""',
+        '',
+        '',
+        'def capture(form: dict) -> str:',
+        '    phone = to_e164(form.get("phone"), default_region="IN")',
+        '    lead = leads.find(phone_e164=phone) or leads.find(email=form.get("email"))',
+        '    if lead is None:',
+        '        lead = leads.create(',
+        '            full_name=form["full_name"],',
+        '            phone_e164=phone,',
+        '            email=form.get("email"),',
+        '        )',
+        '    lead.add_source(form["source"])',
+        '    return lead.id'
+      )),
+    g('src/consent/consent_check.py', 'A', 'consent', 'python', '',
+      src(
+        '"""Consent per channel, opt-out and do-not-contact (REQ-02)."""',
+        '',
+        '',
+        'def can_contact(lead, channel: str) -> bool:',
+        '    if dnd_registry.is_listed(lead.phone_e164):',
+        '        record(lead.id, "hold", rule="REQ-02 do-not-contact")',
+        '        return False',
+        '    allowed = lead.consent.get(channel) is True and not lead.opted_out',
+        '    if not allowed:',
+        '        record(lead.id, "hold", rule="REQ-02 consent", channel=channel)',
+        '    return allowed'
+      )),
+    g('src/segment/journey_segment.py', 'A', 'segment', 'python', '',
+      src(
+        '"""Journey segments (REQ-03)."""',
+        '',
+        '',
+        'def segment(lead) -> str:',
+        '    if lead.days_inactive >= 180:',
+        '        return "dormant_revival"',
+        '    if lead.age >= 55:',
+        '        return "senior"',
+        '    if lead.survey_life_event:',
+        '        return "life_event"',
+        '    return "young_professional"'
+      )),
+    g('src/nurture/contact_window.py', 'A', 'nurture', 'python', '',
+      src(
+        '"""Contact window 09:00-21:00 IST (proposed) and 3 follow-ups max (REQ-04)."""',
+        'from datetime import timedelta',
+        'from zoneinfo import ZoneInfo',
+        '',
+        'IST = ZoneInfo("Asia/Kolkata")',
+        'MAX_FOLLOW_UPS = 3',
+        '',
+        '',
+        'def next_allowed_time(due):',
+        '    local = due.astimezone(IST)',
+        '    if local.hour >= 21:',
+        '        return (local + timedelta(days=1)).replace(hour=9, minute=0)',
+        '    if local.hour < 9:',
+        '        return local.replace(hour=9, minute=0)',
+        '    return local'
+      )),
+    g('src/nurture/templates.py', 'M', 'nurture', 'python',
+      src(
+        '"""Message templates per channel and step."""',
+        '',
+        '',
+        'def pick_template(lead, step, channel):',
+        '    return TEMPLATES["en"][step]'
+      ),
+      src(
+        '"""Message templates per channel and step."""',
+        '',
+        '',
+        'def pick_template(lead, step, channel):',
+        '    lang = lead.preferred_language if lead.preferred_language in ("en", "hi") else "en"',
+        '    if channel == "whatsapp":',
+        '        return APPROVED_WHATSAPP[lang][step]   # template messages only',
+        '    return TEMPLATES[lang][step]'
+      )),
+    g('src/handoff/sales_handoff.py', 'A', 'handoff', 'python', '',
+      src(
+        '"""Priority handoff to sales at 80 (rule-based) (REQ-05)."""',
+        'THRESHOLD = 80',
+        '',
+        '',
+        'def hand_off(lead, destination):',
+        '    if lead.priority < THRESHOLD:',
+        '        return None',
+        '    record = {',
+        '        "lead_id": lead.id,',
+        '        "full_name": lead.full_name,',
+        '        "phone_e164": lead.phone_e164,',
+        '        "consent": lead.consent,',
+        '        "journey": lead.journey,',
+        '    }',
+        '    return destination.submit(record)   # sandbox: read-only'
+      )),
+    g('web/sales/LeadQueue.tsx', 'M', 'handoff', 'tsx',
+      src(
+        "import { Lead } from '../types';",
+        '',
+        'export function LeadQueue({ leads }: { leads: Lead[] }) {',
+        '  const rows = leads;',
+        '  return <Table rows={rows} columns={COLUMNS} />;',
+        '}'
+      ),
+      src(
+        "import { Lead } from '../types';",
+        '',
+        'export function LeadQueue({ leads }: { leads: Lead[] }) {',
+        '  const rows = [...leads].sort((a, b) => b.priority - a.priority);',
+        '  return <Table rows={rows} columns={COLUMNS} />;',
+        '}'
+      )),
+    g('tests/test_consent_and_window.py', 'A', 'consent', 'python', '',
+      src(
+        '"""Consent and contact-window checks (SC-05, SC-10)."""',
+        '',
+        '',
+        'def test_dnd_number_gets_no_message():',
+        '    lead = sample_lead(dnd=True)',
+        '    assert can_contact(lead, "sms") is False',
+        '',
+        '',
+        'def test_message_at_2200_waits_until_0900():',
+        '    assert next_allowed_time(ist(22, 0)).hour == 9'
+      ))
   ];
   AIAE.defineContent('in-common', 'build', {
     sandbox: {
@@ -566,7 +623,9 @@
       sandboxBuild: { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false },
       sampleData:    { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false },
       rules: r, saved: JSON.parse(JSON.stringify(r)), override: null, changelog: [], demoFailure: null,
-      runs: [], files: [], viewed: {}, comments: {}, checklist: {}, revisions: 0
+      runs: [], files: [], viewed: {}, comments: {}, checklist: {}, revisions: 0,
+      /* The working copy of the code: base = what AIAE generated, current = what is on the branch. */
+      code: { files: {}, findings: [], decisions: [], checks: null, analysis: { status: 'idle', at: Date.now(), open: 0 }, override: null }
     };
   });
 
@@ -580,6 +639,7 @@
     var startedAt = t - (content.durationMin || 4) * 60e3;
     sys.build.runs = [{ id: '#1', version: sys.revision.working, startedAt: startedAt, finishedAt: t, filesChanged: files.length, branch: sys.repo && sys.repo.workBranch, status: 'done' }];
     sys.build.files = files;
+    AIAE.buildUtil.seedCode(sys, content, t);
     L().setMilestone(sys, 'build', 'built', 1);
     L().setMilestone(sys, 'build', 'sandboxReady', 1);
     L().setMilestone(sys, 'build', 'reviewChecklist', 1);
@@ -594,6 +654,226 @@
       var list = content.checklist || [];
       var done = list.filter(function (c) { return sys.build.checklist[c.id]; }).length;
       L().setMilestone(sys, 'build', 'reviewChecklist', list.length ? done / list.length : 1);
+    },
+    /* The working copy: the code AIAE generated (base), what is on the branch now (current)
+     * and who touched it. The review screen and the code editor both read this. */
+    seedCode: function (sys, content, t) {
+      var code = sys.build.code || (sys.build.code = { files: {}, findings: [], decisions: [], checks: null, analysis: null });
+      (content.files || []).forEach(function (f) {
+        if (!f.text) return;                       /* only the files that have a full version */
+        if (code.files[f.path]) return;
+        code.files[f.path] = {
+          old: f.old || '', base: f.text, current: f.text,
+          status: f.status, lang: f.lang, byUser: false, byAiae: false
+        };
+      });
+      code.analysis = { status: 'idle', at: t || Date.now(), open: 0 };
+      return code;
+    }
+  };
+
+  /* ================================================================ code review: AIAE re-checks the code
+   * Each rule looks at one file in the working copy and reports what an approved requirement or
+   * scenario expects. A rule returns the line it found the problem on, or false when the file is
+   * fine. `fix` returns the corrected file text, or null when AIAE cannot apply the fix itself. */
+  function splitText(text) { return String(text === null || text === undefined ? '' : text).replace(/\r\n?/g, '\n').split('\n'); }
+  function findLine(lines, needle) {
+    for (var i = 0; i < lines.length; i++) if (lines[i].indexOf(needle) !== -1) return i;
+    return -1;
+  }
+  function insertAfter(text, anchor, add) {
+    var lines = splitText(text), i = findLine(lines, anchor);
+    if (i === -1) return null;
+    lines.splice.apply(lines, [i + 1, 0].concat(add));
+    return lines.join('\n');
+  }
+  /* Insert after the first anchor that exists, so a fix lands in the right place even when
+   * the reviewer has already moved or removed the lines around it. */
+  function insertAfterFirst(text, anchors, add) {
+    for (var i = 0; i < anchors.length; i++) {
+      var out = insertAfter(text, anchors[i], add);
+      if (out !== null) return out;
+    }
+    return null;
+  }
+  function replaceLine(text, needle, withLine) {
+    var lines = splitText(text), i = findLine(lines, needle);
+    if (i === -1) return null;
+    lines[i] = withLine;
+    return lines.join('\n');
+  }
+  function replaceFrom(text, anchor, block) {
+    var lines = splitText(text), i = findLine(lines, anchor);
+    if (i === -1) return null;
+    var end = lines.length, k;
+    for (k = i + 1; k < lines.length; k++) { if (/^(def |class |[A-Z_]{2,} =|@)/.test(lines[k])) { end = k; break; } }
+    lines.splice.apply(lines, [i, end - i].concat(block));
+    return lines.join('\n');
+  }
+  function numberAfter(text, pattern) {
+    var m = String(text || '').match(pattern);
+    return m ? Number(m[1]) : null;
+  }
+  var CODE_RULES = [
+    {
+      id: 'consent-dnc', path: 'src/consent/consent_check.py', severity: 'blocker', req: 'REQ-02', scenarios: ['SC-05', 'SC-06'],
+      title: 'The do-not-contact check is missing',
+      detail: 'REQ-02 needs a do-not-contact check before every message. Without it, a lead on the list can still be contacted.',
+      question: 'The do-not-contact lookup is not in this file. Shall I put it back before the consent check?',
+      detect: function (t) { return t.indexOf('dnd_registry.is_listed') === -1 ? findLine(splitText(t), 'def can_contact') + 1 : false; },
+      fix: function (t) {
+        return insertAfter(t, 'def can_contact(lead, channel: str) -> bool:', [
+          '    if dnd_registry.is_listed(lead.phone_e164):',
+          '        record(lead.id, "hold", rule="REQ-02 do-not-contact")',
+          '        return False'
+        ]);
+      }
+    },
+    {
+      id: 'contact-window', path: 'src/nurture/contact_window.py', severity: 'blocker', req: 'REQ-04', scenarios: ['SC-10'],
+      title: 'Messages can go out outside 09:00-21:00 IST',
+      detail: 'The approved contact window is 09:00-21:00 IST. A message due at 22:15 IST has to wait until 09:00 IST the next day.',
+      question: 'The contact window is not enforced here. Shall I add the 09:00-21:00 IST check back?',
+      detect: function (t) { return t.indexOf('local.hour >= 21') === -1 ? findLine(splitText(t), 'def next_allowed_time') + 1 : false; },
+      fix: function (t) {
+        /* Only the missing guard is put back, and it has to sit after the timestamp is converted.
+         * If that line is gone as well, AIAE cannot place the fix safely and leaves it to the reviewer. */
+        if (t.indexOf('local = due.astimezone(IST)') === -1) return null;
+        var add = [];
+        if (t.indexOf('local.hour >= 21') === -1) add.push('    if local.hour >= 21:', '        return (local + timedelta(days=1)).replace(hour=9, minute=0)');
+        if (t.indexOf('local.hour < 9') === -1) add.push('    if local.hour < 9:', '        return local.replace(hour=9, minute=0)');
+        if (!add.length) return null;
+        return insertAfter(t, 'local = due.astimezone(IST)', add);
+      }
+    },
+    {
+      id: 'follow-up-cap', path: 'src/nurture/contact_window.py', severity: 'should', req: 'REQ-04', scenarios: ['SC-11'],
+      title: 'More than 3 follow-ups are allowed',
+      detail: 'The approved policy allows at most 3 follow-ups per lead. A 4th follow-up breaks SC-11.',
+      question: 'The follow-up limit here is above the approved policy of 3. Shall I set it back to 3?',
+      detect: function (t) { var n = numberAfter(t, /MAX_FOLLOW_UPS\s*=\s*(\d+)/); return (n === null || n === 3) ? false : findLine(splitText(t), 'MAX_FOLLOW_UPS') + 1; },
+      fix: function (t) { return replaceLine(t, 'MAX_FOLLOW_UPS', 'MAX_FOLLOW_UPS = 3'); }
+    },
+    {
+      id: 'preferred-language', path: 'src/nurture/templates.py', severity: 'should', req: 'REQ-06', scenarios: ['SC-16', 'SC-17', 'SC-18'],
+      title: 'Every message goes out in English',
+      detail: 'Hindi-preferring leads need the Hindi templates, and a lead with no preference gets English.',
+      question: 'The preferred-language choice is gone. Shall I bring it back into this function?',
+      detect: function (t) { return t.indexOf('preferred_language') === -1 ? findLine(splitText(t), 'def pick_template') + 1 : false; },
+      fix: function (t) {
+        return replaceFrom(t, 'def pick_template(lead, step, channel):', [
+          'def pick_template(lead, step, channel):',
+          '    lang = lead.preferred_language if lead.preferred_language in ("en", "hi") else "en"',
+          '    if channel == "whatsapp":',
+          '        return APPROVED_WHATSAPP[lang][step]   # template messages only',
+          '    return TEMPLATES[lang][step]'
+        ]);
+      }
+    },
+    {
+      id: 'whatsapp-templates', path: 'src/nurture/templates.py', severity: 'should', req: 'REQ-04', scenarios: ['SC-12'],
+      title: 'WhatsApp messages are not limited to templates',
+      detail: 'On WhatsApp only approved template messages are allowed. Free text is not sent.',
+      question: 'WhatsApp no longer goes through the approved templates. Shall I route it back?',
+      detect: function (t) { return t.indexOf('APPROVED_WHATSAPP') === -1 ? findLine(splitText(t), 'def pick_template') + 1 : false; },
+      fix: function (t) {
+        return replaceFrom(t, 'def pick_template(lead, step, channel):', [
+          'def pick_template(lead, step, channel):',
+          '    lang = lead.preferred_language if lead.preferred_language in ("en", "hi") else "en"',
+          '    if channel == "whatsapp":',
+          '        return APPROVED_WHATSAPP[lang][step]   # template messages only',
+          '    return TEMPLATES[lang][step]'
+        ]);
+      }
+    },
+    {
+      id: 'handoff-threshold', path: 'src/handoff/sales_handoff.py', severity: 'blocker', req: 'REQ-05', scenarios: ['SC-13'],
+      title: 'Leads are handed over below the approved priority score',
+      detail: 'REQ-05 hands a lead to sales at a priority score of 80. A lower score sends leads that should keep nurturing.',
+      question: 'The handoff threshold is not 80. Shall I set it back to the approved score?',
+      detect: function (t) { var n = numberAfter(t, /THRESHOLD\s*=\s*(\d+)/); return (n === null || n === 80) ? false : findLine(splitText(t), 'THRESHOLD') + 1; },
+      fix: function (t) { return replaceLine(t, 'THRESHOLD', 'THRESHOLD = 80'); }
+    },
+    {
+      id: 'queue-order', path: 'web/sales/LeadQueue.tsx', severity: 'note', req: 'REQ-05', scenarios: [],
+      title: 'The sales queue is no longer sorted by priority',
+      detail: 'Advisors see the highest priority leads first. Sorting the queue is a UI change, not a policy change.',
+      question: 'Shall I sort the queue by priority score again?',
+      detect: function (t) { return t.indexOf('.sort(') === -1 ? findLine(splitText(t), 'const rows =') + 1 : false; },
+      fix: function (t) { return replaceLine(t, 'const rows =', '  const rows = [...leads].sort((a, b) => b.priority - a.priority);'); }
+    },
+    {
+      id: 'dnc-test', path: 'tests/test_consent_and_window.py', severity: 'should', req: 'REQ-02', scenarios: ['SC-05'],
+      title: 'The do-not-contact test is missing',
+      detail: 'SC-05 needs a check that a lead on the do-not-contact list gets no message.',
+      question: 'Shall I put the do-not-contact test back?',
+      detect: function (t) { return t.indexOf('test_dnd_number_gets_no_message') === -1 ? 1 : false; },
+      fix: function (t) {
+        return insertAfter(t, '"""Consent and contact-window checks', [
+          '',
+          'def test_dnd_number_gets_no_message():',
+          '    lead = sample_lead(dnd=True)',
+          '    assert can_contact(lead, "sms") is False',
+          ''
+        ]);
+      }
+    }
+  ];
+  AIAE.buildAnalyzer = {
+    rules: CODE_RULES,
+    scenarios: ['SC-05', 'SC-06', 'SC-10', 'SC-11', 'SC-12', 'SC-13', 'SC-16', 'SC-17', 'SC-18'],
+    /* What is wrong with the working copy right now. */
+    run: function (files) {
+      var out = [];
+      CODE_RULES.forEach(function (r) {
+        var f = files[r.path];
+        if (!f) return;
+        var hit = r.detect(f.current);
+        if (!hit) return;
+        out.push({
+          id: r.id, path: r.path, line: hit, severity: r.severity, req: r.req, scenarios: r.scenarios || [],
+          title: r.title, detail: r.detail, question: r.question, state: 'open', decision: null
+        });
+      });
+      return out;
+    },
+    /* AIAE's own fix for one finding, applied to the working copy. Null when it cannot be applied. */
+    fix: function (id, text) {
+      var r = null;
+      CODE_RULES.forEach(function (x) { if (x.id === id) r = x; });
+      if (!r) return null;
+      return r.fix(text);
+    },
+    /* Scenario checks that still fail, and the ones a reviewer accepted with a recorded reason. */
+    checks: function (findings) {
+      var all = AIAE.buildAnalyzer.scenarios, failing = [], accepted = [], i;
+      (findings || []).forEach(function (f) {
+        if (f.state === 'applied') return;
+        (f.scenarios || []).forEach(function (sc) {
+          if (f.state === 'kept') { if (accepted.indexOf(sc) === -1) accepted.push(sc); }
+          else if (failing.indexOf(sc) === -1) failing.push(sc);
+        });
+      });
+      return { total: all.length, pass: all.length - failing.length - accepted.length, failing: failing, accepted: accepted, scenarios: all };
+    },
+    /* Write the current findings and checks into the system state. */
+    apply: function (sys) {
+      var code = sys.build.code;
+      if (!code) return [];
+      var prev = {};
+      (code.findings || []).forEach(function (f) { prev[f.id] = f; });
+      var found = AIAE.buildAnalyzer.run(code.files);
+      found.forEach(function (f) {
+        var old = prev[f.id];
+        if (old && old.state && old.state !== 'open') { f.state = old.state; f.decision = old.decision; }
+      });
+      code.findings = found;
+      code.checks = AIAE.buildAnalyzer.checks(found);
+      code.analysis = {
+        status: 'done', at: Date.now(),
+        open: found.filter(function (f) { return f.state === 'open'; }).length
+      };
+      return found;
     }
   };
 
@@ -628,6 +908,23 @@
     }
   });
 
+  AIAE.defineJob('build.analyze', {
+    agent: 'review', title: 'AIAE re-checking the code',
+    steps: function () {
+      return [
+        { id: 'read', label: 'Reading the files you changed', ms: 800 },
+        { id: 'rules', label: 'Comparing them with the approved requirements', ms: 1000 },
+        { id: 'checks', label: 'Re-running the unit and scenario checks', ms: 1100 },
+        { id: 'findings', label: 'Preparing what I found', ms: 700 }
+      ];
+    },
+    onStart: function (sys) {
+      var code = sys.build.code;
+      if (code) code.analysis = { status: 'running', at: Date.now(), open: (code.findings || []).length };
+    },
+    complete: function (sys) { AIAE.buildAnalyzer.apply(sys); }
+  });
+
   AIAE.defineJob('build.sandboxBuild', {
     agent: 'sandbox',
     title: 'Build Sandbox',
@@ -650,7 +947,7 @@
   AIAE.onCheckpoint('build.provisioning', function (sys) { sys.build.sandbox.status = 'provisioning'; });
   AIAE.onCheckpoint('build.sandboxReady', function (sys, c, m, t) { sandboxReady(sys, t); });
   AIAE.onCheckpoint('build.running', function (sys, c, m, t) { if (sys.build.sandbox.status !== 'ready') sandboxReady(sys, t); });
-  AIAE.onCheckpoint('build.review', function (sys, c, m, t) { if (sys.build.sandbox.status !== 'ready') sandboxReady(sys, t); finishBuild(sys, c, t); });
+  AIAE.onCheckpoint('build.review', function (sys, c, m, t) { if (sys.build.sandbox.status !== 'ready') sandboxReady(sys, t); finishBuild(sys, c, t); AIAE.buildAnalyzer.apply(sys); });
   /* Approved code -> Build Sandbox done -> Sample data generator done (the demo tour previews each of these views). */
   AIAE.onCheckpoint('build.sandboxBuilt', function (sys, c, m, t) {
     L().completeJob(sys, 'build.sandboxBuild', t);
