@@ -96,3 +96,19 @@
     body[data-page="index"] .p-index-brand { gap: var(--sp-6); }
   }
 }
+
+/* Sample account picker (opened from "Use another sample account"). Rendered in the modal, outside .p-index-split. */
+@layer pages {
+  .p-index-accounts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+  .p-index-account {
+    display: flex; align-items: center; gap: var(--sp-3); width: 100%; text-align: left;
+    padding: var(--sp-3); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md);
+    font: inherit; color: var(--text); cursor: pointer;
+  }
+  .p-index-account:hover { border-color: var(--primary); background: var(--blue-25); }
+  .p-index-account:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .p-index-account__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .p-index-account__name { font-size: var(--fs-14); font-weight: var(--fw-semibold); display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; }
+  .p-index-account__role { font-size: var(--fs-12); font-weight: var(--fw-regular); color: var(--text-2); }
+  .p-index-account__note { font-size: var(--fs-13); line-height: 19px; color: var(--text-2); }
+}

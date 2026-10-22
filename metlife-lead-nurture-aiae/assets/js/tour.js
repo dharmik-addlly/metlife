@@ -95,7 +95,7 @@
 
   /* ------------------------------------------------------------------ navigation */
   tour.stagePreviewHref = function (ctx, stageKey) {
-    var stage = AIAE.stage(stageKey);
+    var stage = typeof stageKey === 'object' && stageKey ? stageKey : AIAE.stage(stageKey);
     if (!stage || !ctx.sys) return null;
     var list = steps();
     var index = list.findIndex(function (step) { return pageKey(step.page) === stage.page && step.params && step.params.at; });

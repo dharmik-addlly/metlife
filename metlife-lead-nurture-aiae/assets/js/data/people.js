@@ -39,6 +39,10 @@
     { id: 'p-vikram', name: 'Vikram Singh', initials: 'VS', title: 'Release Manager', roleLabel: 'Deployment Owner', market: 'IN', persona: true, tone: 4, roles: roles(IN, ['deploymentOwner']) },
     { id: 'p-ananya', name: 'Ananya Das', initials: 'AD', title: 'Platform Operations Lead', roleLabel: 'Operations Owner', market: 'IN', persona: true, tone: 5, roles: roles(IN, ['opsOwner']) },
     { id: 'p-sanjay', name: 'Sanjay Kulkarni', initials: 'SK', title: 'Compliance Officer', roleLabel: 'Compliance', market: 'IN', persona: true, tone: 6, roles: roles(IN, ['compliance']) },
+    {
+      id: 'p-admin', name: 'Ishaan Verma', initials: 'IV', title: 'AIAE Platform Administrator, PNB MetLife India', roleLabel: 'Administrator',
+      market: 'IN', persona: true, admin: true, tone: 4, roles: roles(IN, ['admin'])
+    },
     { id: 'p-meera', name: 'Meera Joshi', initials: 'MJ', title: 'CRM Platform Lead', roleLabel: 'Viewer', market: 'IN', persona: true, tone: 1, roles: roles(IN, []) }
   ]);
 })();

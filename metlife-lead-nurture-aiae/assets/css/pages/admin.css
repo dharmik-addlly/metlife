@@ -1,0 +1,69 @@
+/* AIAE Lead Nurturing — page styles for admin (read-only Conversations). Owner: package B7. */
+@layer pages {
+  body[data-page="admin"] .p-admin { display: flex; flex-direction: column; gap: var(--sp-4); margin-top: var(--sp-4); min-width: 0; }
+
+  /* counts */
+  body[data-page="admin"] .p-admin-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
+  body[data-page="admin"] .p-admin-stat { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3) var(--sp-4); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+  body[data-page="admin"] .p-admin-stat__n { font-size: var(--fs-24); line-height: 1.2; font-weight: var(--fw-semibold); }
+  body[data-page="admin"] .p-admin-stat__l { font-size: var(--fs-12); color: var(--text-2); }
+
+  /* filters */
+  body[data-page="admin"] .p-admin-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+  body[data-page="admin"] .p-admin-search { position: relative; flex: 1 1 240px; min-width: 200px; display: block; }
+  body[data-page="admin"] .p-admin-search .c-icon { position: absolute; left: var(--sp-3); top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+  body[data-page="admin"] .p-admin-search .c-input { width: 100%; padding-left: calc(var(--sp-3) + 24px); }
+  body[data-page="admin"] .p-admin-sel { flex: 0 1 180px; min-width: 140px; display: block; }
+  body[data-page="admin"] .p-admin-sel .c-select { width: 100%; }
+
+  /* list and reader */
+  body[data-page="admin"] .p-admin-split { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; min-width: 0; }
+  body[data-page="admin"] .p-admin-list { list-style: none; margin: 0; padding: 0; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; max-height: 70vh; overflow-y: auto; }
+  body[data-page="admin"] .p-admin-list li + li { border-top: 1px solid var(--border); }
+  body[data-page="admin"] .p-admin-none { padding: var(--sp-6) var(--sp-4); text-align: center; color: var(--text-3); font-size: var(--fs-13); }
+  body[data-page="admin"] .p-admin-item {
+    display: flex; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); color: var(--text); text-decoration: none;
+    border-left: 3px solid transparent;
+  }
+  body[data-page="admin"] .p-admin-item:hover { background: var(--n-50); }
+  body[data-page="admin"] .p-admin-item[aria-current="true"] { background: var(--blue-25); border-left-color: var(--primary); }
+  body[data-page="admin"] .p-admin-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  body[data-page="admin"] .p-admin-item__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  body[data-page="admin"] .p-admin-item__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+  body[data-page="admin"] .p-admin-item__name { font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+  body[data-page="admin"] .p-admin-item__time { font-size: var(--fs-12); color: var(--text-3); white-space: nowrap; }
+  body[data-page="admin"] .p-admin-item__role { font-size: var(--fs-12); color: var(--text-2); }
+  body[data-page="admin"] .p-admin-item__title { font-size: var(--fs-13); font-weight: var(--fw-medium); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  body[data-page="admin"] .p-admin-item__preview { font-size: var(--fs-13); color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  body[data-page="admin"] .p-admin-item__meta { display: flex; align-items: center; gap: var(--sp-1-5); flex-wrap: wrap; font-size: var(--fs-12); color: var(--text-3); margin-top: 2px; }
+  body[data-page="admin"] .p-admin-live { padding: 0 var(--sp-2); height: 18px; display: inline-flex; align-items: center; border-radius: var(--r-full); background: var(--success-50); color: var(--success-700); font-weight: var(--fw-medium); }
+
+  body[data-page="admin"] .p-admin-read { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); min-width: 0; }
+  body[data-page="admin"] .p-admin-read__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-4) var(--sp-5); border-bottom: 1px solid var(--border); }
+  body[data-page="admin"] .p-admin-read__who { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+  body[data-page="admin"] .p-admin-read__who h2 { font-size: var(--fs-16); font-weight: var(--fw-semibold); }
+  body[data-page="admin"] .p-admin-read__who p { font-size: var(--fs-13); color: var(--text-2); }
+  body[data-page="admin"] .p-admin-ro { display: inline-flex; align-items: center; gap: var(--sp-1-5); height: 24px; padding: 0 var(--sp-2); border-radius: var(--r-full); background: var(--n-100); color: var(--text-2); font-size: var(--fs-12); font-weight: var(--fw-medium); }
+  body[data-page="admin"] .p-admin-read__facts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); margin: 0; padding: var(--sp-3) var(--sp-5); background: var(--n-50); border-bottom: 1px solid var(--border); }
+  body[data-page="admin"] .p-admin-read__facts > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  body[data-page="admin"] .p-admin-read__facts dt { font-size: var(--fs-12); color: var(--text-3); }
+  body[data-page="admin"] .p-admin-read__facts dd { margin: 0; font-size: var(--fs-13); }
+  body[data-page="admin"] .p-admin-read__facts a { color: var(--link); }
+  body[data-page="admin"] .p-admin-task { display: inline-flex; align-items: center; gap: var(--sp-1-5); }
+  body[data-page="admin"] .p-admin-task .c-icon { color: #0078d4; }
+
+  body[data-page="admin"] .p-admin-thread { list-style: none; margin: 0; padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
+  body[data-page="admin"] .p-admin-msg { display: flex; gap: var(--sp-3); align-items: flex-start; }
+  body[data-page="admin"] .p-admin-msg__body { min-width: 0; max-width: 72ch; display: flex; flex-direction: column; gap: 4px; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--n-50); border: 1px solid var(--border); }
+  body[data-page="admin"] .p-admin-msg[data-role="user"] .p-admin-msg__body { background: var(--blue-25); border-color: var(--blue-100, var(--border)); }
+  body[data-page="admin"] .p-admin-msg[data-role="aiae"] .p-admin-msg__body { background: var(--ai-25); border-color: var(--ai-100, var(--border)); }
+  body[data-page="admin"] .p-admin-msg__who { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-12); color: var(--text-3); }
+  body[data-page="admin"] .p-admin-msg__who strong { font-size: var(--fs-13); color: var(--text); }
+  body[data-page="admin"] .p-admin-msg__text { font-size: var(--fs-14); line-height: 21px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  @media (max-width: 1023px) {
+    body[data-page="admin"] .p-admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    body[data-page="admin"] .p-admin-split { grid-template-columns: minmax(0, 1fr); }
+    body[data-page="admin"] .p-admin-list { max-height: 360px; }
+  }
+}

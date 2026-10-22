@@ -386,3 +386,170 @@ body[data-page="build"] .u-pkg-actions .c-btn--approve .c-icon {
   body[data-page="build"] .u-pkg-actions { flex-direction: column; width: 100%; }
   body[data-page="build"] .u-pkg-actions .c-btn { width: 100%; justify-content: center; white-space: normal; text-align: center; }
 }
+/* =====================================================================
+   Code editor (widgets/code-editor.js) — the editor dialog, the file
+   explorer, the code pane and the AIAE code review rail.
+   ===================================================================== */
+@layer pages {
+  /* A full-screen page of its own: no scrim, no card. The "Back to review" bar returns to the review screen. */
+  .d-ced__backdrop { display: none; }
+  body.has-ced { overflow: hidden; }
+  .d-ced {
+    position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh; max-height: none;
+    background: var(--bg-surface); border-radius: 0; box-shadow: none;
+    z-index: var(--z-modal); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .d-ced .c-overlay__head { border-bottom: 1px solid var(--border); padding: var(--sp-3) var(--sp-5); background: var(--bg-surface); }
+  .d-ced__bar { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
+  .d-ced__back { flex: none; }
+  .d-ced__titles { flex: 0 1 auto; min-width: 0; }
+  .d-ced__crumb { margin: 0 0 2px; font-size: var(--fs-12); color: var(--text-3); }
+  .d-ced__desc { margin: 0 0 0 auto; font-size: var(--fs-13); color: var(--text-2); }
+  .d-ced .c-overlay__form { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .d-ced .c-overlay__body { padding: 0; overflow: hidden; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .d-ced .c-overlay__body > * + * { margin-top: 0; }
+  .d-ced .c-overlay__foot { border-top: 1px solid var(--border); padding: var(--sp-3) var(--sp-5); min-height: 56px; }
+  .d-ced .d-ced__footstatus { margin-right: auto; font-size: var(--fs-12); color: var(--text-2); }
+
+  .d-ced__grid { display: grid; grid-template-columns: 260px minmax(0, 1fr) 360px; height: 100%; min-height: 0; }
+
+  /* explorer */
+  .d-ced__explorer { border-right: 1px solid var(--border); background: var(--bg-sidebar); display: flex; flex-direction: column; min-width: 0; }
+  .d-ced__exhead { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-2); text-transform: uppercase; letter-spacing: var(--track-1); }
+  .d-ced__excount { color: var(--text-3); font-weight: var(--fw-medium); text-transform: none; letter-spacing: 0; }
+  .d-ced__tree { flex: 1; overflow: auto; padding: 0 var(--sp-2) var(--sp-3); }
+  .d-ced__treelist { list-style: none; margin: 0; padding: 0; }
+  .d-ced__treelist .d-ced__treelist { padding-left: var(--sp-4); }
+  .d-ced__folder { display: flex; align-items: center; gap: 6px; padding: 3px var(--sp-2); font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-2); }
+  .d-ced__file { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: 4px var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-size: var(--fs-13); color: var(--text); text-align: left; cursor: pointer; }
+  .d-ced__file:hover { background: var(--n-100); }
+  .d-ced__file.is-active { background: var(--blue-50); box-shadow: inset 2px 0 0 var(--primary); }
+  .d-ced__file:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .d-ced__fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-12); }
+  .d-ced__badge { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-xs); font-size: var(--fs-12); font-weight: var(--fw-semibold); background: var(--success-50); color: var(--success-700); flex: none; }
+  .d-ced__badge[data-status="M"] { background: var(--warning-50); color: var(--warning-700); }
+  .d-ced__dot { width: 8px; height: 8px; border-radius: var(--r-full); background: var(--warning-500); flex: none; }
+  .d-ced__dot[data-by="both"] { background: var(--ai-500); }
+  .d-ced__exfoot { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border); font-size: var(--fs-12); color: var(--text-3); }
+
+  /* code pane */
+  .d-ced__main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .d-ced__head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--border); flex: none; }
+  .d-ced__path { font-family: var(--font-mono); font-size: var(--fs-12); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-ced__by { margin-left: auto; font-size: var(--fs-12); color: var(--text-2); white-space: nowrap; }
+  .d-ced__by[data-by="user"] { color: var(--warning-700); font-weight: var(--fw-medium); }
+  .d-ced__by[data-by="both"] { color: var(--ai-700); font-weight: var(--fw-medium); }
+  .d-ced__editor { flex: 1; min-height: 0; display: flex; background: var(--n-25); overflow: hidden; }
+  .d-ced__gutter { flex: none; width: 52px; overflow: hidden; padding: var(--sp-3) var(--sp-2); border-right: 1px solid var(--border); background: var(--bg-sidebar); }
+  .d-ced__gutter span { display: block; text-align: right; font-family: var(--font-mono); font-size: var(--fs-12); line-height: 20px; color: var(--n-400); user-select: none; }
+  .d-ced__code { position: relative; flex: 1; min-width: 0; }
+  .d-ced__hl, .d-ced__input {
+    margin: 0; padding: var(--sp-3) var(--sp-4); font-family: var(--font-mono); font-size: var(--fs-12); line-height: 20px;
+    white-space: pre; tab-size: 4; border: 0; letter-spacing: 0; word-spacing: normal;
+  }
+  .d-ced__hl { position: absolute; inset: 0; overflow: hidden; pointer-events: none; color: var(--n-800); }
+  /* The highlighted layer has to use exactly the same font metrics as the textarea above it,
+     otherwise the caret drifts away from the text. The page rule for `code` is overridden here. */
+  body[data-page="build"] .d-ced__hl code { font-family: inherit; font-size: inherit; line-height: inherit; font-weight: inherit; }
+  .d-ced__hl code { font: inherit; }
+  .d-ced__input { position: absolute; inset: 0; width: 100%; height: 100%; overflow: auto; resize: none; background: transparent; color: transparent; caret-color: var(--n-900); outline: none; }
+  .d-ced__input:focus-visible { outline: none; }
+  .d-ced__statusbar { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--border); background: var(--bg-surface); font-size: var(--fs-12); color: var(--text-3); flex: none; }
+  .d-ced__savestate { margin-left: auto; font-weight: var(--fw-medium); }
+  .d-ced__savestate[data-state="saved"] { color: var(--success-700); }
+  .d-ced__savestate[data-state="dirty"] { color: var(--warning-700); }
+
+  /* AIAE code review rail */
+  .d-ced__rail { border-left: 1px solid var(--border); background: var(--bg-surface); display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+  .d-ced__railhead { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); }
+  .d-ced__railtitle { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-13); font-weight: var(--fw-semibold); }
+  .d-ced__railtitle .c-icon { color: var(--ai-600); }
+  .d-ced__railstate { font-size: var(--fs-12); color: var(--text-3); }
+  .d-ced__railstate[data-state="open"] { color: var(--warning-700); font-weight: var(--fw-medium); }
+  .d-ced__railstate[data-state="done"] { color: var(--success-700); }
+  .d-ced__checks { padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--sp-2); }
+  .d-ced__checkline { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-13); }
+  .d-ced__checkline[data-state="pass"] { color: var(--success-700); font-weight: var(--fw-medium); }
+  .d-ced__checkline[data-state="fail"] { color: var(--danger-700); font-weight: var(--fw-medium); }
+  .d-ced__checkline[data-state="running"] { color: var(--ai-700); }
+  .d-ced__checkdetail { display: flex; flex-wrap: wrap; gap: 4px; }
+  .d-ced__findings { padding: var(--sp-3) var(--sp-4) var(--sp-5); }
+  .d-ced__findlist { list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
+  .d-ced__finding { border: 1px solid var(--border); border-left: 3px solid var(--n-300); border-radius: var(--r-md); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+  .d-ced__finding[data-severity="blocker"] { border-left-color: var(--danger-500); background: var(--danger-50); }
+  .d-ced__finding[data-severity="should"] { border-left-color: var(--warning-500); background: var(--warning-50); }
+  .d-ced__finding[data-severity="note"] { border-left-color: var(--ai-500); background: var(--ai-25); }
+  .d-ced__fhead { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+  .d-ced__floc { margin-left: auto; font-size: var(--fs-12); color: var(--text-3); }
+  .d-ced__floc code { font-family: var(--font-mono); font-size: var(--fs-12); }
+  .d-ced__ftitle { font-size: var(--fs-14); font-weight: var(--fw-semibold); }
+  .d-ced__fdetail { font-size: var(--fs-13); line-height: 19px; color: var(--text-2); }
+  .d-ced__fquestion { font-size: var(--fs-13); line-height: 19px; color: var(--text); font-weight: var(--fw-medium); }
+  .d-ced__fkept { display: flex; gap: var(--sp-2); align-items: flex-start; font-size: var(--fs-12); line-height: 18px; color: var(--warning-800); background: var(--warning-50); border-radius: var(--r-sm); padding: var(--sp-2); }
+  .d-ced__facts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .d-ced__keepform { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); }
+  .d-ced__keepform[hidden] { display: none; }
+  .d-ced__keepactions { display: flex; gap: var(--sp-2); justify-content: flex-end; }
+  .d-ced__clear { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
+  .d-ced__cleartitle { display: flex; align-items: center; gap: 6px; font-size: var(--fs-13); font-weight: var(--fw-semibold); color: var(--success-700); }
+  .d-ced__clearbody { font-size: var(--fs-13); line-height: 19px; color: var(--text-2); }
+  .d-ced__rule { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: var(--sp-4) 0 0; }
+  .d-ced__rule dt { font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-3); }
+  .d-ced__rule dd { margin: 0; font-size: var(--fs-13); line-height: 20px; }
+
+  @media (max-width: 1200px) {
+    .d-ced__grid { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 320px); }
+    .d-ced__rail { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); }
+  }
+}
+
+/* AIAE code review summary on the review screen (pages/build.js) */
+@layer pages {
+  body[data-page="build"] .p-build-aireview { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
+  body[data-page="build"] .p-build-aireview__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+  body[data-page="build"] .p-build-aireview__head h2 { font-size: var(--fs-16); font-weight: var(--fw-semibold); }
+  body[data-page="build"] .p-build-ailist { list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
+  body[data-page="build"] .p-build-ailist li { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--n-50); font-size: var(--fs-13); }
+  body[data-page="build"] .p-build-ailist li[data-severity="blocker"] { background: var(--danger-50); }
+  body[data-page="build"] .p-build-ailist li[data-severity="should"] { background: var(--warning-50); }
+  body[data-page="build"] .p-build-aisev { font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-2); min-width: 104px; }
+  body[data-page="build"] .p-build-ailist li[data-severity="blocker"] .p-build-aisev { color: var(--danger-700); }
+  body[data-page="build"] .p-build-aititle { color: var(--text); }
+  body[data-page="build"] .p-build-ailoc { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-3); }
+  body[data-page="build"] .p-build-aistate { font-size: var(--fs-12); color: var(--warning-700); }
+  body[data-page="build"] .d-diff__fileitem { grid-template-columns: 20px minmax(0, 1fr) auto auto auto auto; }
+  body[data-page="build"] .d-diff__fedited { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-12); color: var(--warning-700); white-space: nowrap; }
+}
+
+/* AIAE code review rail: the check, the simulation, the question and the rules it applies. */
+@layer pages {
+  .d-ced__rail { padding-bottom: var(--sp-5); }
+  .d-ced__sim { padding: 0 var(--sp-4); }
+  .d-ced__sim:not(:empty) { padding-bottom: var(--sp-4); }
+  .d-ced__simhead { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-13); font-weight: var(--fw-semibold); color: var(--ai-700); margin-bottom: var(--sp-2); }
+  .d-ced__sim .c-progress { margin-bottom: var(--sp-3); }
+  .d-ced__simsteps { list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
+  .d-ced__simsteps li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-13); color: var(--text-3); }
+  .d-ced__simsteps li[data-status="done"] { color: var(--success-700); }
+  .d-ced__simsteps li[data-status="running"] { color: var(--ai-700); font-weight: var(--fw-medium); }
+  .d-ced__simsteps li .c-icon { flex: none; }
+  .d-ced__said { display: flex; gap: var(--sp-2); align-items: flex-start; padding: 0 var(--sp-4) var(--sp-3); font-size: var(--fs-13); line-height: 19px; color: var(--text-2); }
+  .d-ced__said .c-icon { color: var(--ai-600); flex: none; margin-top: 2px; }
+  .d-ced__waiting { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; padding: 0 var(--sp-4) var(--sp-4); }
+  .d-ced__waitingtext { display: flex; gap: var(--sp-2); align-items: flex-start; font-size: var(--fs-13); line-height: 19px; color: var(--text-2); }
+  .d-ced__waitingtext .c-icon { color: var(--text-3); flex: none; margin-top: 2px; }
+  .d-ced__rules { padding: var(--sp-3) var(--sp-4) 0; }
+  .d-ced__ruleslist { border-top: 1px solid var(--border); padding-top: var(--sp-3); }
+  .d-ced__ruleslist > summary { display: flex; align-items: center; gap: 6px; font-size: var(--fs-12); font-weight: var(--fw-semibold); color: var(--text-2); cursor: pointer; list-style: none; }
+  .d-ced__ruleslist > summary::-webkit-details-marker { display: none; }
+  .d-ced__ruleslist > summary .c-icon { color: var(--text-3); }
+  .d-ced__ruleslist ul { list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-3) 0 0; }
+  .d-ced__ruleslist li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); font-size: var(--fs-12); line-height: 17px; color: var(--text-3); }
+  .d-ced__ruleslist li[data-hit="yes"] { color: var(--danger-700); }
+  .d-ced__rulereq { font-weight: var(--fw-semibold); color: var(--text-2); }
+  .d-ced__ruletitle { color: inherit; }
+  .d-ced__rulesc { grid-column: 2; font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-3); }
+  .d-ced__demo { padding: var(--sp-4) var(--sp-4) 0; }
+  .d-ced__findings { padding-bottom: 0; }
+  .d-ced__checkline[data-state="idle"] { color: var(--text-2); }
+}
