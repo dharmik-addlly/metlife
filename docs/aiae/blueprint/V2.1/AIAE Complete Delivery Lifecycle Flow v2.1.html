@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIAE Complete Delivery Lifecycle Flow</title>
+<style>
+:root{
+  --navy:#103f59;--ink:#183b4e;--muted:#55717f;--line:#ccdce4;--page:#f3f7f9;
+  --blue:#087abd;--blue-soft:#eef8ff;--purple:#7455b3;--purple-soft:#f5f0ff;
+  --green:#248567;--green-soft:#effaf5;--slate:#647b87;--slate-soft:#f1f5f7;
+  --amber:#b87808;--amber-soft:#fff5d8;--red:#b44f4b;--red-soft:#fff2f0;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--ink);font-family:Inter,"Segoe UI",Arial,sans-serif}
+button{font:inherit}
+input{font:inherit}
+main{width:min(1700px,calc(100% - 28px));margin:auto;padding:18px 0 34px}
+.workspace{overflow:hidden;border:1px solid #c9dbe4;border-radius:16px;background:#fff;box-shadow:0 12px 34px #123f5712}
+.workspace-header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 24px 14px;border-bottom:1px solid #e1eaef}
+.eyebrow{display:block;margin-bottom:4px;color:var(--blue);font-size:10px;font-weight:900;letter-spacing:.1em;text-transform:uppercase}
+h1{margin:0;color:var(--navy);font-size:27px;line-height:1.08}
+.view-switch{display:flex;padding:3px;border:1px solid #c7d9e3;border-radius:9px;background:#edf4f7}
+.view-switch button{border:0;border-radius:6px;padding:8px 12px;background:transparent;color:#4b6877;font-size:12px;font-weight:900;cursor:pointer}
+.view-switch button[aria-pressed="true"]{background:#fff;color:var(--blue);box-shadow:0 2px 8px #143f561c}
+.scope-line{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 24px 9px;padding:10px 12px;border-left:4px solid var(--blue);background:#f2f7fa;color:#486777;font-size:11px;line-height:1.35}
+.scope-line strong{color:var(--navy)}
+.scope-line span:last-child{flex:0 0 auto;color:#8b5c08;font-weight:900}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:0 24px 10px;padding:8px 11px;border-radius:7px;background:#f7f9fa}
+.legend span{display:flex;align-items:center;gap:6px;color:#506b79;font-size:10px;font-weight:800}
+.legend i{width:11px;height:11px;border:2px solid var(--blue);border-radius:2px;background:var(--blue-soft)}
+.legend i.gate{border-color:var(--amber);background:var(--amber-soft);transform:rotate(45deg)}
+.legend i.metlife{border-color:var(--slate);background:var(--slate-soft)}
+.legend i.output{border-color:var(--green);background:var(--green-soft)}
+.flow-view[hidden]{display:none}
+.view-caption{margin:0;padding:0 24px 10px;color:#5b7481;font-size:10.5px}
+
+/* Shared diagram components */
+.stage-no{display:inline-grid;place-items:center;width:29px;height:29px;border-radius:8px;background:var(--soft);color:var(--tone);font-size:10px;font-weight:900}
+.stage-copy h2{margin:0;color:var(--navy);font-size:16px;line-height:1.16}
+.stage-copy p{margin:4px 0 0;color:var(--muted);font-size:10.5px;line-height:1.38}
+.stage-owner{display:inline-flex;align-items:center;gap:5px;margin-top:7px;padding:5px 7px;border-radius:6px;background:#eee7fb;color:#65479c;font-size:9px;font-weight:900;line-height:1.25}
+.flow-list{display:grid;gap:5px;margin-top:10px}
+.flow-item{position:relative;padding:7px 8px 7px 25px;border:1px solid #d4e1e7;border-radius:6px;background:#fff;color:#31586b;font-size:10px;font-weight:800;line-height:1.3}
+.flow-item:before{content:"";position:absolute;left:10px;top:11px;width:6px;height:6px;border-radius:50%;background:var(--tone)}
+.flow-item:not(:last-child):after{content:"";position:absolute;left:12px;bottom:-7px;height:7px;border-left:1px solid #8fa4af}
+.artifact-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:9px}
+.artifact{padding:7px;border:1px solid #bddccc;border-radius:6px;background:#fff;color:#265b48;font-size:9.5px;font-weight:900;line-height:1.25}
+.artifact span{display:block;margin-top:3px;color:#65479c;font-size:8.2px;line-height:1.25}
+.mini-flow{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:7px;padding:7px;border:1px solid #ccdbe2;border-radius:7px;background:#fff}
+.mini-label{width:100%;margin-bottom:1px;color:var(--navy);font-size:8px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
+.mini-step{padding:4px 6px;border:1px solid #c7d8df;border-radius:5px;background:#f7fafb;color:#315568;font-size:8px;font-weight:900;white-space:nowrap}
+.mini-step.security{border-color:#d5c4e8;background:#f7f2fd;color:#65479c}
+.mini-step.deploy{border-color:#b8dcc9;background:#f1faf6;color:#28654e}
+.mini-step.approval{border-color:#e2bd59;background:#fff8df;color:#835805}
+.mini-arrow{color:#758b97;font-size:10px;font-weight:900;line-height:1}
+.human-gate{margin-top:11px;padding:9px 9px 8px;border:1px solid #dfb94f;border-left:5px solid var(--amber);border-radius:7px;background:var(--amber-soft)}
+.human-gate b{display:block;color:#775007;font-size:10.5px;line-height:1.2}.human-gate span{display:block;margin-top:3px;color:#755b25;font-size:8.8px;font-weight:800;line-height:1.3}
+.auto-gate{border-color:#a9d2e7;border-left-color:var(--blue);background:var(--blue-soft)}
+.auto-gate b{color:#175d82}.auto-gate span{color:#47758e}
+.output-chip{margin-top:8px;padding:6px 7px;border-left:4px solid var(--green);background:var(--green-soft);color:#28634e;font-size:8.8px;font-weight:900;line-height:1.28}
+.return-chip{margin-top:7px;padding:6px 7px;border-left:4px solid var(--red);background:var(--red-soft);color:#8b4641;font-size:8.7px;font-weight:800;line-height:1.28}
+
+/* Horizontal detailed flow */
+.horizontal-scroll{overflow-x:auto;padding:0 20px 20px}
+.horizontal-board{min-width:4630px;padding:14px 14px 16px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(#fff,#fbfdfe)}
+.ownership-band{display:grid;grid-template-columns:repeat(17,260px);gap:12px;margin-bottom:8px}
+.ownership-band div{padding:7px;border-radius:6px;color:#fff;font-size:9px;font-weight:900;text-align:center;letter-spacing:.06em;text-transform:uppercase}
+.ownership-band .aiae{grid-column:1/14;background:var(--blue)}
+.ownership-band .metlife{grid-column:14/16;background:var(--slate)}
+.ownership-band .joint{grid-column:16/18;background:var(--amber)}
+.horizontal-track{display:grid;grid-template-columns:repeat(17,260px);gap:12px;align-items:stretch}
+.h-stage{--tone:var(--blue);--soft:var(--blue-soft);position:relative;min-width:0;padding:12px;border:1px solid #cfdee5;border-top:4px solid var(--tone);border-radius:10px;background:#fff;box-shadow:0 4px 12px #123f5709}
+.h-stage:after{content:"";position:absolute;z-index:4;right:-13px;top:74px;width:13px;border-top:2px solid #78909c}
+.h-stage:before{content:"";position:absolute;z-index:5;right:-14px;top:69px;border-top:6px solid transparent;border-bottom:6px solid transparent;border-left:7px solid #78909c}
+.h-stage:last-child:after,.h-stage:last-child:before{display:none}
+.h-stage.design{--tone:var(--purple);--soft:var(--purple-soft)}
+.h-stage.engineering{--tone:var(--green);--soft:var(--green-soft)}
+.h-stage.metlife{--tone:var(--slate);--soft:var(--slate-soft)}
+.h-stage.outcome{--tone:var(--amber);--soft:var(--amber-soft)}
+.h-head{display:grid;grid-template-columns:29px minmax(0,1fr);gap:8px;align-items:start;min-height:67px;padding-bottom:9px;border-bottom:1px solid #e0e9ed}
+.h-stage .stage-copy h2{font-size:14px}
+.h-stage .stage-copy p{font-size:9.4px}
+.h-content{padding-top:2px}
+.h-stage .artifact-grid{grid-template-columns:1fr}
+.h-stage .mini-flow{gap:2px}.h-stage .mini-step{padding:3px 4px;font-size:7.2px}.h-stage .mini-arrow{font-size:8px}
+.h-stage .human-gate{margin-top:9px}
+.loop-rail{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px;padding-top:11px;border-top:1px solid #d6e2e8}
+.loop-rail div{padding:8px 9px;border-left:4px solid var(--red);background:#fff;color:#5a707b;font-size:9px;line-height:1.3}.loop-rail b{display:block;color:#8b4641;font-size:9.5px}
+
+/* Vertical detailed flow */
+.vertical-wrap{max-width:1080px;margin:0 auto;padding:2px 24px 30px}
+.vertical-track{position:relative;display:grid;gap:12px}
+.vertical-track:before{content:"";position:absolute;left:26px;top:30px;bottom:30px;width:3px;border-radius:3px;background:linear-gradient(var(--blue) 0 18%,var(--purple) 18% 35%,var(--green) 35% 77%,var(--slate) 77% 89%,var(--amber) 89%)}
+.v-stage{--tone:var(--blue);--soft:var(--blue-soft);position:relative;margin-left:66px;padding:0;border:1px solid #d0dfe6;border-top:4px solid var(--tone);border-radius:11px;background:#fff;box-shadow:0 5px 16px #123f570b}
+.v-stage:before{content:"";position:absolute;left:-42px;top:27px;width:42px;border-top:3px solid var(--tone)}
+.v-stage:after{content:"";position:absolute;left:-49px;top:19px;width:15px;height:15px;border:4px solid #fff;border-radius:50%;background:var(--tone);box-shadow:0 0 0 2px var(--tone)}
+.v-stage.design{--tone:var(--purple);--soft:var(--purple-soft)}
+.v-stage.engineering{--tone:var(--green);--soft:var(--green-soft)}
+.v-stage.metlife{--tone:var(--slate);--soft:var(--slate-soft)}
+.v-stage.outcome{--tone:var(--amber);--soft:var(--amber-soft)}
+.v-head{display:grid;grid-template-columns:29px minmax(0,1fr) auto;gap:10px;align-items:start;padding:11px 13px;background:var(--soft);border-bottom:1px solid #dce7eb}
+.v-body{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(240px,.75fr);gap:12px;padding:11px 13px 13px}
+.v-detail{min-width:0}.v-side{min-width:0}
+.v-side .human-gate:first-child{margin-top:0}
+.v-stage .artifact-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.v-stage .mini-step{font-size:8.5px}
+.boundary{margin:1px 0 1px 66px;padding:8px 10px;border:1px dashed #8497a1;border-radius:7px;background:#f1f5f7;color:#4c6674;font-size:9px;font-weight:900;text-align:center;letter-spacing:.05em;text-transform:uppercase}
+.final-outcome{margin:3px 0 0 66px;padding:11px;border:1px solid #d8b65c;border-radius:8px;background:#fff7dc;color:#704b06;font-size:11px;font-weight:900;text-align:center}
+
+/* Estimate layer: rate inputs stay explicit so no unverified total is presented */
+
+@media(max-width:800px){
+  main{width:min(100% - 16px,1700px);padding:8px 0 18px}.workspace-header{align-items:flex-start;flex-direction:column;padding:16px}.scope-line{align-items:flex-start;flex-direction:column;margin-left:16px;margin-right:16px}.legend{margin-left:16px;margin-right:16px}.horizontal-scroll{padding-left:8px;padding-right:8px}
+  .vertical-wrap{padding:2px 12px 22px}.vertical-track:before{left:15px}.v-stage{margin-left:42px}.v-stage:before{left:-27px;width:27px}.v-stage:after{left:-34px}.v-head{grid-template-columns:29px minmax(0,1fr)}.v-head .stage-owner{grid-column:2}.v-body{grid-template-columns:1fr}.v-stage .artifact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.boundary,.final-outcome{margin-left:42px}
+}
+@media print{@page{size:A3 landscape;margin:8mm}body{background:#fff}main{width:100%;padding:0}.workspace{border:0;box-shadow:none}.view-switch{display:none}.horizontal-scroll{overflow:visible}.horizontal-board{min-width:0;transform:scale(.38);transform-origin:top left;width:263%}}
+</style>
+</head>
+<body>
+<main>
+<section class="workspace">
+  <header class="workspace-header">
+    <div><span class="eyebrow">MetLife AIAE · lifecycle v2.1</span><h1>Detailed delivery lifecycle</h1></div>
+    <div class="view-switch" role="group" aria-label="Diagram orientation">
+      <button type="button" data-view="horizontal" aria-pressed="true">↔ Horizontal</button>
+      <button type="button" data-view="vertical" aria-pressed="false">↕ Vertical</button>
+    </div>
+  </header>
+  <div class="legend"><span><i></i>AIAE activity</span><span><i class="gate"></i>Human approval</span><span><i class="metlife"></i>MetLife-owned activity</span><span><i class="output"></i>Versioned output/evidence</span></div>
+
+  <div id="horizontalView" class="flow-view">
+    <p class="view-caption">Read left to right. Human approvals govern business and design decisions; passing technical checks move each task through the development loop automatically.</p>
+    <div class="horizontal-scroll"><div class="horizontal-board">
+      <div class="ownership-band"><div class="aiae">AIAE-led · stages 01–13</div><div class="metlife">MetLife-led · stages 14–15</div><div class="joint">Human decision and approved improvement · stages 16–17</div></div>
+      <div id="horizontalTrack" class="horizontal-track"></div>
+      <div class="loop-rail">
+        <div><b>Clarification loop</b>Missing or conflicting context returns to the named source owner.</div>
+        <div><b>Artifact loop</b>Rejected requirement, data, design or plan returns only to that artifact.</div>
+        <div><b>Task loop</b>Failed checks or tests return to the same task. A passing task moves to Review in Azure Boards; the next task begins.</div>
+        <div><b>UAT and improvement loop</b>Failed UAT creates a linked fix task. A human-approved improvement returns as a new requirement.</div>
+      </div>
+    </div></div>
+  </div>
+
+  <div id="verticalView" class="flow-view" hidden>
+    <p class="view-caption">Read top to bottom. Each task loops through code, PR, CI, an isolated dev environment and tests before final system evidence is handed to MetLife.</p>
+    <div class="vertical-wrap"><div id="verticalTrack" class="vertical-track"></div><div class="final-outcome">Controlled POC outcome · MetLife retains UAT, acceptance and any later release authority</div></div>
+  </div>
+
+</section>
+</main>
+<script>
+const stages=[
+  {
+    no:'01',group:'discovery',title:'Context and source intake',summary:'Turn approved source files into one trusted context package.',
+    items:['Submit meeting notes, BRDs, rules, journeys, spreadsheets, diagrams, transcripts or other source files','Parse supported formats; convert other formats before ingestion','Confirm permitted use, source version and accountable owner','Ask clarifying questions in conversation and record the answers'],
+    output:'Output: traceable context package with assumptions, dependencies, exclusions and source links.',
+    gate:'Context approved?',owner:'Business Product Owner',fail:'No → clarify with the owner, update the context and resubmit.'
+  },
+  {
+    no:'02',group:'discovery',title:'Requirements and acceptance',summary:'Define what the system must do and how it will be checked.',
+    items:['Assign a stable ID to each requirement and journey','Define rules, interfaces, expected results and acceptance criteria','Generate positive, negative, boundary, consent and failure scenarios','Draft the MetLife UAT cases linked to each requirement'],
+    extraGates:[['Test scenarios and UAT cases approved?','QA Lead; Business Owner confirms expected results']],
+    output:'Output: approved requirements, scenario set, traceability and draft UAT sheet.',
+    gate:'Requirements approved?',owner:'Business Owner + Technical Lead',fail:'No → revise the affected requirement and its linked scenarios.'
+  },
+  {
+    no:'03',group:'discovery',title:'Data design',summary:'Design the data needed for the approved requirements.',
+    artifacts:[['Data mapping','Solution Architect'],['ER diagram','Solution Architect'],['Data-flow diagram','Solution Architect']],
+    output:'Output: three versioned data designs linked to requirements and source fields.',
+    gate:'All three data designs approved?',owner:'Solution Architect',fail:'No → update only the rejected design and resubmit it.'
+  },
+  {
+    no:'04',group:'design',title:'Architecture and prototype design',summary:'Approve the prototype, system infrastructure and AI architecture.',
+    items:['Create the clickable prototype and user journeys','Design the system and infrastructure architecture','Design the AI agents, model interactions and evaluation approach'],
+    extraGates:[['Prototype approved?','Business Product Owner'],['System and infrastructure architecture approved?','Solution Architect + Platform/Security'],['AI architecture approved?','Solution Architect + AI Technical Lead']],finalGate:false,
+    output:'Output: approved prototype, system infrastructure architecture and AI architecture.',
+    fail:'No → revise the rejected prototype or architecture item and repeat its approval.'
+  },
+  {
+    no:'05',group:'design',title:'Delivery plan and test plan',summary:'Turn approved requirements into Azure Boards work and test coverage.',
+    items:['Create Azure Boards tickets linked to each requirement','Split one requirement into multiple tasks where needed: sign-up, sign-in and sign-out','Link each task to positive, negative and boundary tests and the UAT case','Set task order, dependencies, priority and owner; sync later changes to the board'],
+    output:'Output: approved task plan, test plan and linked Azure Boards tickets.',
+    gate:'Plan approved?',owner:'Engineering Technical Lead + QA Lead',fail:'No → update the plan and board tickets before coding.'
+  },
+  {
+    no:'06',group:'design',title:'Delivery time and budget',summary:'Estimate all tasks and dev-container usage before coding.',
+    items:['Read the approved Azure Boards task count and complexity','Use measured durations where available; label unmeasured estimates and assumptions','Estimate full dev-resource hours from creation to removal, including idle time and retests','Price container compute, MetIQ token use and remaining services separately','Refresh the forecast with actuals after each completed task'],
+    output:'Output: versioned delivery-time range, container-hours, itemized budget and assumptions for all tasks.',
+    gate:'Time and budget approved?',owner:'Business Product Owner + Budget Owner',fail:'No → change scope, capacity or budget and recalculate before build.'
+  },
+  {
+    no:'07',group:'engineering',title:'Code one approved task',summary:'Work only on a feature branch based on the development branch.',
+    items:['AIAE moves the linked Azure Boards task from To Do to In Progress','Create a task feature branch from development; never write to main','Change only registered AIAE-managed components for that task','Add unit tests and record the requirement, task and changed files'],
+    output:'Output: one traceable feature branch with code, tests and task ID.',
+    gate:'Task ready for PR checks?',auto:true,owner:'AIAE automated preflight',fail:'No → fix the same feature branch and rerun checks.'
+  },
+  {
+    no:'08',group:'engineering',title:'PR validation and automatic merge',summary:'A passing task PR merges into development without touching main.',
+    flows:[['Task PR to development',['Checkout','Secret scan','Dependency scan','Test','Build','SonarQube','Veracode SAST','All pass','Auto-merge']]],
+    output:'Output: check results, PR link and automatic merge record on development.',
+    gate:'All required PR checks passed?',auto:true,owner:'Azure Pipelines branch checks',fail:'No → block merge, fix the same branch and rerun failed checks.'
+  },
+  {
+    no:'09',group:'engineering',title:'CI image and evidence',summary:'The task merge triggers image build and security checks.',
+    flows:[['Merge-triggered CI',['Checkout','JFrog deps','Test','Build','SonarQube','Veracode Sandbox','Docker/BuildKit','CSA','ACR']]],
+    output:'Output: immutable task image/digest in ACR with build and scan evidence.',
+    gate:'CI build and scans passed?',auto:true,owner:'Azure Pipelines CI checks',fail:'No → hold candidate and dependent tasks; repair on a new fix branch, then rerun PR/CI.'
+  },
+  {
+    no:'10',group:'engineering',title:'Task dev environment',summary:'Prepare the isolated test container while PR and CI checks run.',
+    items:['Provision an isolated AKS/ACA dev container in parallel with PR/CI checks','Use synthetic fixtures in a DB container or dedicated approved non-production DB/schema','After CI passes, deploy the exact approved ACR image digest','Apply limits, network rules, secrets and safe configuration; use no real customer data','Run smoke checks before task testing'],
+    output:'Output: task dev environment, synthetic data and deployment evidence.',
+    gate:'Task environment healthy?',auto:true,owner:'AIAE environment checks',fail:'No → correct the image, configuration or test data and rerun.'
+  },
+  {
+    no:'11',group:'engineering',title:'Test the current task',summary:'Test each completed task with synthetic data before starting the next.',
+    items:['Run unit, API, integration and data validation checks','Run positive, negative, boundary, consent, error and security scenarios','Save expected versus actual results, logs and defects','On pass, AIAE automatically moves the Azure Boards ticket to Review and leaves it open','Repeat stages 07–11 for the next task until all tasks pass'],
+    output:'Output: task-level test evidence and Azure Boards Review status.',
+    gate:'Current task passed?',auto:true,owner:'AIAE test runner',fail:'No → hold the failed candidate; use a new fix branch and repeat PR/CI and dev tests.'
+  },
+  {
+    no:'12',group:'engineering',title:'Final system testing',summary:'When every task passes, test the whole lead-nurturing POC together.',
+    items:['Run complete journey and regression tests across all tasks','Run positive, negative, boundary, accessibility, security and recovery cases','Check integrations, data mapping, API contracts and synthetic edge cases','Reconcile each requirement, task, PR, test result and open defect','Prepare the final evidence report and generated MetLife UAT sheet'],
+    output:'Output: final evidence report, complete traceability and UAT sheet.',
+    gate:'Final evidence approved?',owner:'Engineering Technical Lead + QA Lead',fail:'No → create a linked fix task, retest it and rerun impacted regression cases.'
+  },
+  {
+    no:'13',group:'engineering',title:'Handover and knowledge transfer',summary:'Deliver a complete package and clear next steps to MetLife.',
+    items:['Share development code/PR links, image digest, templates and configuration','Share final evidence, generated UAT sheet, runbook and setup guide','Record known limitations, open defects and required MetLife access','Explain how MetLife deploys to UAT, enters results and raises defects','After all tasks/full tests and handover capture, remove temporary dev resources; save cleanup proof'],
+    output:'Output: versioned handover package, KT record and dev cleanup proof.',
+    gate:'Handover accepted?',owner:'MetLife Engineering Technical Lead + QA/UAT Lead',fail:'No → complete missing evidence, documentation or KT.'
+  },
+  {
+    no:'14',group:'metlife',title:'MetLife enterprise delivery',summary:'MetLife controls its own checks and UAT environment deployment.',
+    flows:[['Enterprise PR',['Checkout','Secret scan','Dependency scan','Test','Build','SonarQube','Veracode SAST','Approval']],['Enterprise CI',['JFrog deps','Test','Veracode Sandbox','Docker/BuildKit','CSA','ACR']],['Controlled UAT deployment',['Exact digest','Approvals/checks','Policy/config','AKS/ACA UAT','DAST/runtime checks']]],
+    output:'Output: enterprise pipeline evidence and approved UAT deployment.',
+    gate:'UAT deployment approved?',owner:'MetLife Engineering + Security + Environment approver',fail:'No → resolve the failed enterprise control before UAT.'
+  },
+  {
+    no:'15',group:'metlife',title:'MetLife-led QA and UAT',summary:'MetLife business and QA users test the handed-over POC.',
+    items:['Execute every generated UAT case in the platform','Mark each case Pass, Fail or Blocked and enter feedback','Attach evidence and identify the affected requirement and task','Create linked Azure Boards bug or fix tasks for failed cases','AIAE fixes approved defects through stages 07–12; MetLife retests'],
+    output:'Output: UAT results, tester feedback and linked defects visible in the platform.',
+    gate:'QA/UAT accepted?',owner:'MetLife QA/UAT Lead + Business Product Owner',fail:'No → approve linked fix tasks, repeat task checks and rerun affected UAT.'
+  },
+  {
+    no:'16',group:'outcome',title:'Acceptance and ticket closure',summary:'People decide whether the tested POC and reviewed tasks are complete.',
+    items:['Review final test evidence and MetLife UAT results','Accept, defer or reject the POC candidate with reasons','Review Azure Boards tasks in Review; only a human closes tickets','Record acceptance conditions and remaining defects'],
+    output:'Outcome: signed POC decision and human-closed tickets where appropriate.',
+    gate:'POC accepted?',owner:'MetLife Business Product Owner + QA/UAT Lead',fail:'Defer or reject → record the reason and authorize affected work only.'
+  },
+  {
+    no:'17',group:'outcome',title:'Self-improvement proposal',summary:'Use approved outcome signals to suggest a controlled change.',
+    items:['Where MetLife grants read-only access, use real-time telemetry and outcome database views','Detect journey issues, drift or performance opportunities','Show supporting evidence, expected impact and affected requirements','Ask a person to approve or reject the proposed improvement','If approved, create a new linked requirement and return to Stage 02'],
+    output:'Output: evidence-backed proposal; approved changes repeat requirements, design, tasks and tests.',
+    gate:'Improvement approved?',owner:'MetLife Business Product Owner + Data Owner',fail:'No → keep the current baseline and record why the proposal was rejected.'
+  }
+];
+
+function cls(stage){return stage.group==='design'?'design':stage.group==='engineering'?'engineering':stage.group==='metlife'?'metlife':stage.group==='outcome'?'outcome':''}
+function items(stage){
+  if(stage.artifacts)return `<div class="artifact-grid">${stage.artifacts.map(a=>`<div class="artifact">${a[0]}<span>Human approval · ${a[1]}</span></div>`).join('')}</div>`;
+  if(stage.flows)return stage.flows.map(f=>`<div class="mini-flow"><span class="mini-label">${f[0]}</span>${f[1].map((s,i)=>`${i?'<i class="mini-arrow">→</i>':''}<span class="mini-step ${/Sonar|Veracode|CSA|Policy|DAST|scan/i.test(s)?'security':/ACR|AKS|ACA|digest|merge/i.test(s)?'deploy':/approval/i.test(s)?'approval':''}">${s}</span>`).join('')}</div>`).join('');
+  return `<div class="flow-list">${stage.items.map(i=>`<div class="flow-item">${i}</div>`).join('')}</div>`;
+}
+function extraGates(stage){return stage.extraGates?stage.extraGates.map(g=>`<div class="human-gate"><b>◆ ${g[0]}</b><span>Human approver · ${g[1]}</span></div>`).join(''):''}
+function gate(stage){return `${stage.finalGate===false?'':`<div class="human-gate ${stage.auto?'auto-gate':''}"><b>${stage.auto?'✓':'◆'} ${stage.gate}</b><span>${stage.auto?'Automatic check':'Human approver'} · ${stage.owner}</span></div>`}<div class="return-chip">↶ ${stage.fail}</div>`}
+function head(stage,vertical=false){return `<div class="${vertical?'v-head':'h-head'}"><span class="stage-no">${stage.no}</span><div class="stage-copy"><h2>${stage.title}</h2><p>${stage.summary}</p></div>${vertical?`<span class="stage-owner">${stage.group==='metlife'?'MetLife-owned':stage.group==='outcome'?'Human decision':'AIAE-led'}</span>`:''}</div>`}
+
+document.getElementById('horizontalTrack').innerHTML=stages.map(s=>`<article class="h-stage ${cls(s)}">${head(s)}<div class="h-content">${items(s)}${extraGates(s)}<div class="output-chip">${s.output}</div>${gate(s)}</div></article>`).join('');
+document.getElementById('verticalTrack').innerHTML=stages.map((s,i)=>`${i===13?'<div class="boundary">Control boundary · MetLife now leads enterprise delivery, QA and UAT</div>':''}<article class="v-stage ${cls(s)}">${head(s,true)}<div class="v-body"><div class="v-detail">${items(s)}${s.finalGate===false?'':extraGates(s)}<div class="output-chip">${s.output}</div></div><div class="v-side">${s.finalGate===false?extraGates(s):''}${gate(s)}</div></div></article>`).join('');
+
+
+(()=>{
+  const buttons=[...document.querySelectorAll('[data-view]')];
+  const views={horizontal:document.getElementById('horizontalView'),vertical:document.getElementById('verticalView')};
+  function show(name){for(const [key,view] of Object.entries(views))view.hidden=key!==name;for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.view===name));try{localStorage.setItem('aiae-flow-view',name)}catch{}}
+  buttons.forEach(button=>button.addEventListener('click',()=>show(button.dataset.view)));
+  let saved='horizontal';try{const value=localStorage.getItem('aiae-flow-view');if(value in views)saved=value}catch{}show(saved);
+})();
+</script>
+</body>
+</html>
