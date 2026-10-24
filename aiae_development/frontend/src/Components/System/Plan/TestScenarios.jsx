@@ -172,7 +172,7 @@ export default function TestScenarios({
   const openScenarios = open ? forRequirement(open.code) : [];
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       {approved && (
         <PlanApprovedBanner approved={approved} onStartBuild={onStartBuild} />
       )}

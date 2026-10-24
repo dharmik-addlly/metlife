@@ -19,6 +19,7 @@ import {
   PlusIcon,
   TrashIcon,
   XMarkIcon,
+  ArrowLeftIcon,
 } from "@heroicons/react/24/outline";
 import Collapse from "../../../util/Collapse";
 import Dialog from "../../../util/Dialog";
@@ -82,9 +83,8 @@ function FileGlyph({ name }) {
   return (
     <span
       aria-hidden="true"
-      className={`grid h-4 min-w-[20px] shrink-0 place-items-center rounded-[4px] px-1 text-[8px] leading-none font-bold tracking-[0.02em] uppercase ${
-        GLYPH[extension] ?? "bg-n-100 text-ink-2"
-      }`}
+      className={`grid h-4 min-w-[20px] shrink-0 place-items-center rounded-[4px] px-1 text-[8px] leading-none font-bold tracking-[0.02em] uppercase ${GLYPH[extension] ?? "bg-n-100 text-ink-2"
+        }`}
     >
       {extension.slice(0, 3) || "txt"}
     </span>
@@ -165,8 +165,8 @@ function buildTree(files, extraFolders = []) {
           ? -1
           : 1
         : (a.type === "dir" ? a.name : a.file.name).localeCompare(
-            b.type === "dir" ? b.name : b.file.name,
-          ),
+          b.type === "dir" ? b.name : b.file.name,
+        ),
     );
   };
 
@@ -256,9 +256,8 @@ function TreeRows({
       return (
         <li key={child.path} role="none">
           <div
-            className={`group relative flex items-center rounded-[3px] ${
-              over ? "bg-blue-50 ring-1 ring-blue-200" : ""
-            }`}
+            className={`group relative flex items-center rounded-[3px] ${over ? "bg-blue-50 ring-1 ring-blue-200" : ""
+              }`}
             draggable
             onDragStart={(event) => {
               event.dataTransfer.setData(
@@ -298,9 +297,8 @@ function TreeRows({
             >
               {guides}
               <ChevronRightIcon
-                className={`h-3 w-3 shrink-0 text-ink-3 transition-transform duration-200 ${
-                  open ? "rotate-90" : ""
-                }`}
+                className={`h-3 w-3 shrink-0 text-ink-3 transition-transform duration-200 ${open ? "rotate-90" : ""
+                  }`}
                 aria-hidden="true"
                 strokeWidth={2.25}
               />
@@ -412,9 +410,8 @@ function TreeRows({
     return (
       <li key={file.id} role="none">
         <div
-          className={`group relative flex items-center rounded-[3px] ${
-            dragging === `file:${file.id}` ? "opacity-50" : ""
-          }`}
+          className={`group relative flex items-center rounded-[3px] ${dragging === `file:${file.id}` ? "opacity-50" : ""
+            }`}
           draggable
           onDragStart={(event) => {
             event.dataTransfer.setData("text/plain", `file:${file.id}`);
@@ -428,11 +425,10 @@ function TreeRows({
             role="treeitem"
             aria-selected={active}
             onClick={() => onOpen(file.id)}
-            className={`relative flex h-7 w-full items-center gap-2 pr-16 text-left text-[13px] leading-5 transition-colors duration-150 ${
-              active
+            className={`relative flex h-7 w-full items-center gap-2 pr-16 text-left text-[13px] leading-5 transition-colors duration-150 ${active
                 ? "bg-blue-50 font-medium text-ink"
                 : "text-ink-2 hover:bg-n-50 hover:text-ink"
-            } ${removed ? "line-through opacity-70" : ""}`}
+              } ${removed ? "line-through opacity-70" : ""}`}
             style={{ paddingLeft: 8 + depth * INDENT + 16 }}
           >
             {guides}
@@ -569,7 +565,7 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
   const editorRef = useRef(null);
   const monacoRef = useRef(null);
   const marksRef = useRef(null);
-  const saveRef = useRef(() => {});
+  const saveRef = useRef(() => { });
 
   const file = files.find((entry) => entry.id === activeId) ?? null;
   const content = file ? contentFor(file, store) : "";
@@ -865,63 +861,37 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
   const crumbs = file ? [...file.dir.split("/").filter(Boolean), file.name] : [];
 
   return (
-    <Dialog
-      title="Edit code"
-      description={`${files.length} changed files · changes you save here are shown in the diff`}
-      onClose={onClose}
-      wide
-      xl
-      footer={
-        <>
-          <p className="mr-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-5 text-ink-3 max-md:hidden">
-            {[
-              ["Ctrl S", "Save"],
-              ["Ctrl P", "Find a file"],
-              ["Ctrl F", "Find in file"],
-              ["Ctrl + / −", "Zoom"],
-            ].map(([keys, label]) => (
-              <span key={label} className="flex items-center gap-1.5">
-                <kbd className="kbd border-line-input bg-n-50 px-1.5 leading-5 text-ink-2">
-                  {keys}
-                </kbd>
-                {label}
-              </span>
-            ))}
-            {unsaved > 0 && (
-              <span className="font-medium text-warning-700">
-                {unsaved} {unsaved === 1 ? "file has" : "files have"} unsaved
-                changes
-              </span>
-            )}
-          </p>
-
-          <button
-            type="button"
-            onClick={revert}
-            disabled={!file || (!edited && !dirty)}
-            className="btn btn--ghost"
-          >
-            <ArrowUturnLeftIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            {file?.id.startsWith("new:") ? "Remove file" : "Revert"}
-          </button>
-
-          <button
-            type="button"
-            onClick={save}
-            disabled={!dirty}
-            className="btn btn--primary"
-          >
-            <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-            Save changes
-          </button>
-        </>
-      }
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit code"
+      className="fixed inset-0 z-[80] flex flex-col bg-page"
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-ctl border border-line lg:flex-row">
+      <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
+        <button
+          type="button"
+          onClick={onClose}
+          className="btn btn--secondary btn--sm shrink-0"
+        >
+          <ArrowLeftIcon
+            className="h-4 w-4 shrink-0"
+            aria-hidden="true"
+            {...ICON}
+          />
+          Back
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[14px] leading-5 font-semibold text-ink">
+            Edit code
+          </p>
+          <p className="truncate text-[12px] leading-4 text-ink-3">
+            {files.length} changed files · changes you save here are shown in
+            the diff
+          </p>
+        </div>
+      </header>
+     
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         {/* Explorer */}
         <aside
           aria-label="Explorer"
@@ -1190,11 +1160,10 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
               return (
                 <div
                   key={id}
-                  className={`group relative flex shrink-0 items-center border-r border-line ${
-                    current
+                  className={`group relative flex shrink-0 items-center border-r border-line ${current
                       ? "bg-surface text-ink before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-primary"
                       : "text-ink-3 hover:bg-n-50 hover:text-ink-2"
-                  }`}
+                    }`}
                 >
                   <button
                     type="button"
@@ -1227,9 +1196,8 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                       </>
                     ) : (
                       <XMarkIcon
-                        className={`h-3.5 w-3.5 transition-opacity duration-150 ${
-                          current ? "" : "opacity-0 group-hover:opacity-100"
-                        }`}
+                        className={`h-3.5 w-3.5 transition-opacity duration-150 ${current ? "" : "opacity-0 group-hover:opacity-100"
+                          }`}
                         aria-hidden="true"
                         strokeWidth={2}
                       />
@@ -1257,9 +1225,8 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
                         />
                       )}
                       <span
-                        className={`truncate ${
-                          index === crumbs.length - 1 ? "font-medium text-ink-2" : ""
-                        }`}
+                        className={`truncate ${index === crumbs.length - 1 ? "font-medium text-ink-2" : ""
+                          }`}
                       >
                         {part}
                       </span>
@@ -1437,9 +1404,8 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
           }
           description={
             deleting.kind === "folder"
-              ? `The folder and the ${deleting.count} file${
-                  deleting.count === 1 ? "" : "s"
-                } in it are taken out of this review.`
+              ? `The folder and the ${deleting.count} file${deleting.count === 1 ? "" : "s"
+              } in it are taken out of this review.`
               : deleting.file.id.startsWith("new:")
                 ? "The file you created is taken out of the editor."
                 : "The file is marked as deleted and the diff shows it as removed."
@@ -1481,14 +1447,62 @@ export default function CodeEditor({ files, activeFileId, onClose }) {
           <p className="text-[13px] leading-5 text-ink-2">
             {deleting.kind === "folder"
               ? `${deleting.folder.path} is taken out of this review.`
-              : `${
-                  deleting.file.dir
-                    ? `${deleting.file.dir}${deleting.file.name}`
-                    : deleting.file.name
-                } is taken out of this review. You can put it back from the file it was removed from.`}
+              : `${deleting.file.dir
+                ? `${deleting.file.dir}${deleting.file.name}`
+                : deleting.file.name
+              } is taken out of this review. You can put it back from the file it was removed from.`}
           </p>
         </Dialog>
       )}
-    </Dialog>
+       <footer className="flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-2.5 sm:px-5">
+        <>
+          <p className="mr-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-5 text-ink-3 max-md:hidden">
+            {[
+              ["Ctrl S", "Save"],
+              ["Ctrl P", "Find a file"],
+              ["Ctrl F", "Find in file"],
+              ["Ctrl + / −", "Zoom"],
+            ].map(([keys, label]) => (
+              <span key={label} className="flex items-center gap-1.5">
+                <kbd className="kbd border-line-input bg-n-50 px-1.5 leading-5 text-ink-2">
+                  {keys}
+                </kbd>
+                {label}
+              </span>
+            ))}
+            {unsaved > 0 && (
+              <span className="font-medium text-warning-700">
+                {unsaved} {unsaved === 1 ? "file has" : "files have"} unsaved
+                changes
+              </span>
+            )}
+          </p>
+
+          <button
+            type="button"
+            onClick={revert}
+            disabled={!file || (!edited && !dirty)}
+            className="btn btn--ghost"
+          >
+            <ArrowUturnLeftIcon
+              className="h-4 w-4 shrink-0"
+              aria-hidden="true"
+              {...ICON}
+            />
+            {file?.id.startsWith("new:") ? "Remove file" : "Revert"}
+          </button>
+
+          <button
+            type="button"
+            onClick={save}
+            disabled={!dirty}
+            className="btn btn--primary"
+          >
+            <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+            Save changes
+          </button>
+        </>
+      </footer>
+    </div>
   );
 }

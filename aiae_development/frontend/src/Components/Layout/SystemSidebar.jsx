@@ -14,12 +14,15 @@ import {
   SignalIcon,
   SwatchIcon,
   UserGroupIcon,
+  ViewColumnsIcon,
   WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
 import { countedLifecycleModules, lifecycleModules } from "../../data/mockData";
 import ProgressRing from "../../util/ProgressRing";
 
 const ICON = { strokeWidth: 1.75 };
+
+const AZURE_VIEWS = [{ id: "boards", label: "Boards", icon: ViewColumnsIcon }];
 
 const MODULE_ICONS = {
   context: DocumentMagnifyingGlassIcon,
@@ -60,6 +63,7 @@ export default function SystemSidebar({
   inUse = false,
   collapsed = false,
   devMode = false,
+  azureViewId = null,
 }) {
   const module = lifecycleModules.find((item) => item.id === moduleId);
   const counted = countedLifecycleModules.length;
@@ -100,9 +104,8 @@ export default function SystemSidebar({
 
       <NavLink
         to={`/systems/${system.id}`}
-        title={`${system.name} · ${
-          inUse ? "in use" : `${overallPercent}% overall progress`
-        }`}
+        title={`${system.name} · ${inUse ? "in use" : `${overallPercent}% overall progress`
+          }`}
         className={
           collapsed
             ? "mx-auto mt-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
@@ -154,9 +157,8 @@ export default function SystemSidebar({
 
       <nav
         aria-label="Lifecycle"
-        className={`flex min-h-0 flex-1 flex-col ${
-          collapsed ? "mt-3 items-center gap-1" : "mt-5"
-        }`}
+        className={`flex flex-col ${collapsed ? "mt-3 items-center gap-1" : "mt-5"
+          }`}
       >
         {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5">Lifecycle</h2>}
 
@@ -173,7 +175,7 @@ export default function SystemSidebar({
             const isCounted = index < counted;
             const navigable = isCurrent || openModuleIds[item.id] !== undefined;
             const locked = !navigable;
-            const percent = isCounted ? (moduleProgress[item.id] ?? 0) : 100;            
+            const percent = isCounted ? (moduleProgress[item.id] ?? 0) : 100;
             const isDone = isCounted && percent >= 100;
             const ringPercent = isCounted ? percent : 0;
             const state = locked
@@ -235,7 +237,7 @@ export default function SystemSidebar({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {}}
+                    onClick={() => { }}
                     aria-disabled="true"
                     title={title}
                     className={rowClass(false, false, locked)}
@@ -271,8 +273,58 @@ export default function SystemSidebar({
         </ol>
       </nav>
 
+      <nav
+        aria-label="AIAE Boards"
+        className={`flex shrink-0 flex-col ${collapsed
+            ? "mt-3 items-center gap-1 border-t border-line pt-2"
+            : "mt-1.5 border-t border-line pt-2.5 pb-3"
+          }`}
+      >
+        {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5">AIAE Boards</h2>}
+        <ul
+          className={
+            collapsed
+              ? "flex list-none flex-col items-center gap-1 p-0"
+              : "m-0 flex list-none flex-col gap-0.5 p-0"
+          }
+        >
+          {AZURE_VIEWS.map((view) => {
+            const Icon = view.icon;
+            const isCurrent = azureViewId === view.id;
+            return (
+              <li key={view.id} className={collapsed ? "contents" : undefined}>
+                <NavLink
+                  to={`/systems/${system.id}/azure/${view.id}`}
+                  title={view.label}
+                  aria-current={isCurrent ? "page" : undefined}
+                  className={
+                    collapsed
+                      ? "relative mx-auto grid h-12 w-full place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
+                      : rowClass(isCurrent, false, false)
+                  }
+                >
+                  <ModuleIcon
+                    Icon={Icon}
+                    state={isCurrent ? "progress" : "idle"}
+                    active={isCurrent}
+                    size={collapsed ? 36 : 30}
+                  />
+                  {collapsed ? (
+                    <span className="sr-only">{view.label}</span>
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {view.label}
+                    </span>
+                  )}
+                </NavLink>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
       <div
-        className={`border-t border-line ${collapsed ? "pt-2" : "mt-4 pt-2"}`}
+        className={`border-t border-line mt-auto ${collapsed ? "pt-2" : "pt-2"
+          }`}
       >
         <NavLink
           to={`/systems/${system.id}/settings`}
@@ -280,11 +332,10 @@ export default function SystemSidebar({
           className={({ isActive }) =>
             collapsed
               ? "mx-auto grid h-9 w-9 place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
-              : `flex items-center gap-2.5 rounded-ctl px-2.5 py-2 max-lg:py-2.5 text-sm transition-colors duration-150 ${
-                  isActive
-                    ? "bg-blue-25 font-semibold text-blue-800"
-                    : "font-medium text-n-700 hover:bg-n-100 hover:text-ink"
-                }`
+              : `flex items-center gap-2.5 rounded-ctl px-2.5 py-2 max-lg:py-2.5 text-sm transition-colors duration-150 ${isActive
+                ? "bg-blue-25 font-semibold text-blue-800"
+                : "font-medium text-n-700 hover:bg-n-100 hover:text-ink"
+              }`
           }
         >
           <Cog6ToothIcon
@@ -355,9 +406,8 @@ function ModuleMeta({ locked, counted, percent, done = false }) {
 
   return counted ? (
     <span
-      className={`shrink-0 text-xs font-semibold tabular-nums ${
-        percent > 0 ? "text-blue-700" : "text-ink-3"
-      }`}
+      className={`shrink-0 text-xs font-semibold tabular-nums ${percent > 0 ? "text-blue-700" : "text-ink-3"
+        }`}
     >
       {percent}%
     </span>
@@ -406,7 +456,7 @@ function ModuleViews({
             {locked && !done ? (
               <button
                 type="button"
-                onClick={() => {}}
+                onClick={() => { }}
                 aria-disabled="true"
                 className="flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-left text-[13px] text-ink-disabled"
                 title={`${view.label}: ${moduleReason(module, openModuleIds)}`}
@@ -425,11 +475,10 @@ function ModuleViews({
                 to={`/systems/${system.id}/${module.id}/${view.id}`}
                 title={`${view.label} · done`}
                 aria-current={current ? "page" : undefined}
-                className={`flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] transition-colors duration-150 ${
-                  current
+                className={`flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] transition-colors duration-150 ${current
                     ? "bg-blue-25 font-semibold text-blue-800"
                     : "text-ink-2 hover:bg-n-100 hover:text-ink"
-                }`}
+                  }`}
               >
                 <CheckIcon
                   className="h-3.5 w-3.5 shrink-0 text-success-600"
@@ -450,8 +499,8 @@ function ModuleViews({
                 />
                 <span className="min-w-0 flex-1 truncate">{view.label}</span>
               </NavLink>
-                ) : (
-                  <NavLink
+            ) : (
+              <NavLink
                 to={`/systems/${system.id}/${module.id}/${view.id}`}
                 title={view.label}
                 className="flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
@@ -491,9 +540,8 @@ function RailItem({
       {fill > 0 && !last && (
         <span
           aria-hidden="true"
-          className={`absolute bottom-0 left-1/2 w-px -translate-x-1/2 ${
-            done ? "bg-success-600" : "bg-primary"
-          }`}
+          className={`absolute bottom-0 left-1/2 w-px -translate-x-1/2 ${done ? "bg-success-600" : "bg-primary"
+            }`}
           style={{
             top: first ? "50%" : 0,
             height: `${fill === 100 ? (first ? 50 : 100) : fill / 2}%`,

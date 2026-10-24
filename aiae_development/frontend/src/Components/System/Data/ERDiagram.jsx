@@ -19,6 +19,7 @@ import {
   UserGroupIcon,
   UserIcon,
   EyeSlashIcon,
+  ArrowLeftIcon,
 } from "@heroicons/react/24/outline";
 import {
   Background,
@@ -34,7 +35,6 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
-import Dialog from "../../../util/Dialog";
 import Loader from "../../../util/Loader";
 import { dataModel } from "../../../data/mockData";
 
@@ -295,7 +295,7 @@ function ERDLegend({ className = "" }) {
 /**
  * The schema canvas, drawn once and reused.
  *
- * The page gives it a fixed height it fits inside; the fullscreen dialog gives
+ * The page gives it a fixed height it fits inside; the full screen dialog gives
  * it a height of its own and carries the key and the zoom control in its
  * footer, so both show the same graph rather than the modal being a second,
  * separately kept copy of it.
@@ -305,7 +305,6 @@ function ERDCanvas({
   edges,
   nodeTypes,
   onLit,
-  /** Fullscreen supplies its own provider, so the footer can hold the controls. */
   provider = true,
   controls = true,
   legend = false,
@@ -392,6 +391,18 @@ export default function ERDiagram({
     };
   }, [drawing, system.id]);
 
+  useEffect(() => {
+    if (!fullScreen) return undefined;
+    const escape = (event) => event.key === "Escape" && setFullScreen(false);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", escape);
+    };
+}, [fullScreen]);
+
   const { nodes, edges } = useMemo(() => {
     const connected = new Set();
 
@@ -456,7 +467,7 @@ export default function ERDiagram({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -525,7 +536,7 @@ export default function ERDiagram({
                 aria-hidden="true"
                 {...ICON}
               />
-              Fullscreen
+              Full screen
             </button>
 
             <div
@@ -696,38 +707,76 @@ export default function ERDiagram({
       </article>
 
       {fullScreen && (
-        <ReactFlowProvider>
-          <Dialog
-            title="Entity Relationship Diagram"
-            description="Visual schema canvas showing primary/foreign keys and table relationships."
-            onClose={() => setFullScreen(false)}
-            footer={
-              <>
-                <ERDLegend className="mr-auto rounded-ctl border border-line bg-surface px-3 py-2 shadow-xs" />
-                <DiagramControls />
-                <button
-                  type="button"
-                  onClick={() => setFullScreen(false)}
-                  className="btn btn--secondary"
-                >
-                  Close
-                </button>
-              </>
-            }
-            wide
+  <div
+    role="dialog"
+    aria-modal="true"
+    aria-label="Entity Relationship Diagram"
+    className="fixed inset-0 z-[80] flex flex-col bg-page"
+  >
+    <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
+      <button
+        type="button"
+        onClick={() => setFullScreen(false)}
+        className="btn btn--secondary btn--sm shrink-0"
+      >
+        <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+        Back
+      </button>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] leading-5 font-semibold text-ink">
+          Entity Relationship Diagram
+        </p>
+        <p className="truncate text-[12px] leading-4 text-ink-3">
+          Visual schema canvas showing primary/foreign keys and table
+          relationships.
+        </p>
+      </div>
+      <div
+        role="group"
+        aria-label="Column names"
+        className="flex shrink-0 overflow-hidden rounded-ctl border border-line"
+      >
+        {[
+          [false, "Business names"],
+          [true, "Technical schema (PK/FK)"],
+        ].map(([value, label]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => setTechnical(value)}
+            aria-pressed={technical === value}
+            className={`px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 ${
+              technical === value
+                ? "bg-primary text-surface"
+                : "bg-surface text-ink-2 hover:bg-n-50"
+            }`}
           >
-            <ERDCanvas
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={nodeTypes}
-              onLit={setLit}
-              provider={false}
-              controls={false}
-              className="relative h-full min-h-0 flex-1 overflow-hidden rounded-ctl border border-line"
-            />
-          </Dialog>
-        </ReactFlowProvider>
-      )}
+            {label}
+          </button>
+        ))}
+      </div>
+      <span className="tag hidden lg:inline-flex">
+        {dataModel.entities.length} tables
+      </span>
+      <span className="tag hidden lg:inline-flex">
+        {dataModel.relations.length} relations
+      </span>
+      <span className="tag hidden lg:inline-flex">
+        <ShieldCheckIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
+        {checked}/{dataModel.protection.length} protection
+      </span>
+    </header>
+
+    <ERDCanvas
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={nodeTypes}
+      onLit={setLit}
+      legend
+      className="relative min-h-0 flex-1"
+    />
+  </div>
+)}
     </div>
   );
 }

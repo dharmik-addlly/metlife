@@ -6690,3 +6690,292 @@ export const monitoringHealth = {
 
   rangeLabels: dayLabels,
 };
+
+// AIAE Boards mock data for the India lead nurturing system. The board is
+// one project per system: AIAE generates work items automatically as the
+// lifecycle stages progress (aiTasksFor), and anything the team adds by hand
+// is stamped as person-created, so readers can tell the two apart. Keep
+// API-shaped records here so the UI can later switch to real endpoints
+// without rewriting the component layout.
+
+export const boardMembers = [
+  { id: "m1", name: "Priya Sharma", initials: "PS", color: "#dbeafe", ink: "#1e40af", role: "Business Owner" },
+  { id: "m2", name: "Arjun Mehta", initials: "AM", color: "#ffedd5", ink: "#9a3412", role: "Customer Data Lead" },
+  { id: "m3", name: "Neha Iyer", initials: "NI", color: "#f3e8ff", ink: "#6b21a8", role: "Solution Architect" },
+  { id: "m4", name: "Rohan Gupta", initials: "RG", color: "#fce7f3", ink: "#9d174d", role: "QA and Security Lead" },
+  { id: "m5", name: "Kavya Reddy", initials: "KR", color: "#dcfce7", ink: "#166534", role: "Campaign Manager" },
+  { id: "m6", name: "Ananya Das", initials: "AD", color: "#ecfccb", ink: "#3f6212", role: "Platform Operations Lead" },
+  { id: "m7", name: "Sanjay Kulkarni", initials: "SK", color: "#fee2e2", ink: "#991b1b", role: "Compliance Officer" },
+];
+
+export const boardLabels = {
+  Feature: { tone: "info" },
+  Integration: { tone: "warning" },
+  Consent: { tone: "ai" },
+  Messaging: { tone: "success" },
+  Compliance: { tone: "danger" },
+  Data: { tone: "neutral" },
+};
+
+/** The work-item types the project's process defines (Agile here). */
+export const workItemTypes = ["Task", "Bug", "User Story", "Feature", "Epic"];
+
+export const workItemTypeTone = {
+  Task: "neutral",
+  Bug: "danger",
+  "User Story": "info",
+  Feature: "ai",
+  Epic: "warning",
+};
+
+export const boardColumns = [
+  { id: "todo", title: "To do", dot: "bg-n-400" },
+  { id: "progress", title: "In progress", dot: "bg-blue-600" },
+  { id: "review", title: "In review", dot: "bg-ai-500" },
+  { id: "done", title: "Done", dot: "bg-success-600" },
+];
+
+/** The single board: one system, one project. */
+export const boardProject = {
+  id: "india-lead-nurturing",
+  key: "LNS",
+  name: "India Lead Nurturing System",
+  shortName: "India Lead Nurturing",
+  // The Azure DevOps organization this project maps to, so a work item can
+  // link out to its source record. Null until a project really exists there.
+  url: "https://dev.azure.com/metlife-india/Lead%20Nurturing",
+  description:
+    "AIAE creates work items as the system moves through its lifecycle. Items it generates carry the AIAE badge; anything the team adds is marked with its creator.",
+};
+
+/** Every workspace project has a board — one project per system. The India
+    system owns the mock project as-is; for any other system, the name and key
+    follow the system until boards arrive from the API. */
+export const boardProjectFor = (system) => {
+  if (system.name === boardProject.name) return boardProject;
+
+  const initials = system.name
+    .split(/[\s-]+/)
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+
+  return {
+    ...boardProject,
+    id: system.id,
+    key: initials || system.id.toUpperCase(),
+    name: system.name,
+    shortName: system.name,
+    url: null,
+  };
+};
+
+/** Work items AIAE generates, grouped by the lifecycle stage that produced
+    them. `activeStatus` is the status while the stage is still running; once
+    the stage finishes, every one of its items is Done. */
+export const aiWorkItemsByModuleId = {
+  context: [
+    { key: "LNS-101", title: "Summarise the India BRD into the system brief", description: "Distil goals, journeys and scope from the India BRD so every later stage reads the same brief.", priority: "Normal", assigneeId: "m1", labels: ["Feature"], due: "Nov 2", dueISO: "2026-11-02", activeStatus: "In progress" },
+    { key: "LNS-102", title: "Draft clarification questions for consent gaps", description: "Ask about the SMS STOP reply scope and the channel-wide opt-out before requirements begin.", priority: "High", assigneeId: "m1", labels: ["Consent"], due: "Nov 3", dueISO: "2026-11-03", activeStatus: "In progress" },
+    { key: "LNS-103", title: "Assemble the context package for reviewers", description: "Collect the inputs, constraints and open questions into the package the stage review signs off.", priority: "Normal", assigneeId: "m3", labels: ["Feature"], due: "Nov 3", dueISO: "2026-11-03", activeStatus: "In review" },
+  ],
+  requirements: [
+    { key: "LNS-201", title: "Write REQ-01 · Capture and de-duplicate leads", description: "One record per person, matched on phone_e164 or email, with every source listed.", priority: "High", assigneeId: "m2", labels: ["Data"], due: "Nov 4", dueISO: "2026-11-04", activeStatus: "In progress" },
+    { key: "LNS-202", title: "Write REQ-02 · Per-channel consent and opt-outs", description: "Consent per email, SMS and WhatsApp is checked before every message, along with the do-not-contact list.", priority: "High", assigneeId: "m3", labels: ["Consent"], due: "Nov 4", dueISO: "2026-11-04", activeStatus: "In progress" },
+    { key: "LNS-203", title: "Write REQ-03 · Segment leads into four journeys", description: "Young professional, life event, senior customer and dormant revival, from survey answers and age.", priority: "Normal", assigneeId: "m3", labels: ["Feature"], due: "Nov 4", dueISO: "2026-11-04", activeStatus: "In review" },
+    { key: "LNS-204", title: "Write REQ-04 · Contact window and follow-up limits", description: "Messages only between 09:00 and 21:00 IST, with at most three follow-ups per journey.", priority: "Normal", assigneeId: "m3", labels: ["Messaging"], due: "Nov 5", dueISO: "2026-11-05", activeStatus: "In review" },
+    { key: "LNS-205", title: "Write REQ-05 · Priority handoff at score 80", description: "Rule-based score from opens, clicks and replies; leads at 80+ go to sales with a summary.", priority: "High", assigneeId: "m3", labels: ["Integration"], due: "Nov 5", dueISO: "2026-11-05", activeStatus: "In review" },
+    { key: "LNS-206", title: "Write REQ-06 · Messages in the preferred language", description: "English or Hindi templates only, with WhatsApp messages drawn from approved templates.", priority: "Normal", assigneeId: "m5", labels: ["Messaging"], due: "Nov 5", dueISO: "2026-11-05", activeStatus: "To do" },
+  ],
+  data: [
+    { key: "LNS-301", title: "Map lead form fields to the lead table", description: "Field mapping across the web, preference-centre and campaign sources into the lead record.", priority: "High", assigneeId: "m2", labels: ["Data", "Integration"], due: "Nov 6", dueISO: "2026-11-06", activeStatus: "In progress" },
+    { key: "LNS-302", title: "Schema the consent and message events tables", description: "The consent state per channel and the open, click, reply and opt-out events behind the score.", priority: "High", assigneeId: "m2", labels: ["Data"], due: "Nov 6", dueISO: "2026-11-06", activeStatus: "In progress" },
+    { key: "LNS-303", title: "Draft the model and expected results", description: "The record model and the expected results the build will be tested against.", priority: "Normal", assigneeId: "m3", labels: ["Data", "Feature"], due: "Nov 7", dueISO: "2026-11-07", activeStatus: "In review" },
+  ],
+  plan: [
+    { key: "LNS-401", title: "Draft the build plan from approved requirements", description: "Sequence the build work so REQ-01 and REQ-02 land first and every requirement has an owner.", priority: "High", assigneeId: "m3", labels: ["Feature"], due: "Nov 7", dueISO: "2026-11-07", activeStatus: "In progress" },
+    { key: "LNS-402", title: "Write REQ-02 and REQ-04 test scenarios", description: "Scenario tests for the consent gate and the 09:00–21:00 IST window boundaries.", priority: "Normal", assigneeId: "m4", labels: ["Feature"], due: "Nov 7", dueISO: "2026-11-07", activeStatus: "To do" },
+  ],
+  build: [
+    { key: "LNS-501", title: "Build the consent pre-send gate", description: "The check before every send: per-channel consent, opt-outs and the do-not-contact list.", priority: "High", assigneeId: "m3", labels: ["Consent", "Integration"], due: "Nov 8", dueISO: "2026-11-08", activeStatus: "In progress" },
+    { key: "LNS-502", title: "Build journey routing for the four segments", description: "Score survey answers and age into one journey per lead, with no double routing.", priority: "High", assigneeId: "m3", labels: ["Feature"], due: "Nov 8", dueISO: "2026-11-08", activeStatus: "In progress" },
+    { key: "LNS-503", title: "Wire in the priority score and sales handoff", description: "Opens, clicks and replies raise the rule-based score; 80+ hands off with a summary.", priority: "Normal", assigneeId: "m2", labels: ["Integration"], due: "Nov 9", dueISO: "2026-11-09", activeStatus: "To do" },
+  ],
+  test: [
+    { key: "LNS-601", title: "Run the 09:00 and 21:00 IST boundary tests", description: "Messages due just outside the window are held, not dropped, and sent at the next open.", priority: "High", assigneeId: "m4", labels: ["Feature"], due: "Nov 9", dueISO: "2026-11-09", activeStatus: "In progress" },
+    { key: "LNS-602", title: "Test duplicate capture with two forms, one phone", description: "Same phone number across web and campaign forms leaves a single lead with both sources.", priority: "Normal", assigneeId: "m4", labels: ["Data"], due: "Nov 9", dueISO: "2026-11-09", activeStatus: "To do" },
+  ],
+  uat: [
+    { key: "LNS-701", title: "Prepare the UAT checklist with the testers", description: "Sign-off list for the business and technical testers, walking every requirement.", priority: "High", assigneeId: "m1", labels: ["Feature"], due: "Nov 10", dueISO: "2026-11-10", activeStatus: "In progress" },
+    { key: "LNS-702", title: "Capture UAT feedback into fixes", description: "Turn tester findings into fixes and re-tests before the release is approved.", priority: "Normal", assigneeId: "m4", labels: ["Feature"], due: "Nov 10", dueISO: "2026-11-10", activeStatus: "To do" },
+  ],
+  handover: [
+    { key: "LNS-801", title: "Prepare the runbook for operations", description: "Run instructions, contact owners and the 09:00 IST contact window for the live system.", priority: "High", assigneeId: "m6", labels: ["Feature"], due: "Nov 11", dueISO: "2026-11-11", activeStatus: "In progress" },
+    { key: "LNS-802", title: "Publish the handover report and next steps", description: "What was built, what was verified and what moves the pilot forward for the India system.", priority: "Normal", assigneeId: "m6", labels: ["Feature"], due: "Nov 11", dueISO: "2026-11-11", activeStatus: "To do" },
+  ],
+};
+
+/** Fields the board reads beyond the source records: the process type, story
+    points, the sprint each item is planned into and its backlog parent. Later
+    this merges with the Work Item Tracking payload instead. */
+const workItemMeta = {
+  "LNS-101": { type: "Task", effort: 3, sprintId: "sprint-6", parentId: "feat-capture" },
+  "LNS-102": { type: "Task", effort: 2, sprintId: "sprint-6", parentId: "feat-capture" },
+  "LNS-103": { type: "Task", effort: 2, sprintId: "sprint-6", parentId: "feat-capture", attachments: 2 },
+  "LNS-201": { type: "User Story", effort: 5, sprintId: "sprint-6", parentId: "feat-capture" },
+  "LNS-202": { type: "User Story", effort: 5, sprintId: "sprint-6", parentId: "feat-capture" },
+  "LNS-203": { type: "User Story", effort: 3, sprintId: "sprint-6", parentId: "feat-journeys" },
+  "LNS-204": { type: "User Story", effort: 3, sprintId: "sprint-6", parentId: "feat-journeys" },
+  "LNS-205": { type: "User Story", effort: 5, sprintId: "sprint-6", parentId: "feat-scoring" },
+  "LNS-206": { type: "User Story", effort: 2, sprintId: "sprint-6", parentId: "feat-journeys" },
+  "LNS-301": { type: "Task", effort: 5, sprintId: "sprint-6", parentId: "feat-platform" },
+  "LNS-302": { type: "Task", effort: 5, sprintId: "sprint-6", parentId: "feat-platform" },
+  "LNS-303": { type: "Task", effort: 2, sprintId: "sprint-6", parentId: "feat-platform", attachments: 1 },
+  "LNS-401": { type: "Task", effort: 3, sprintId: "sprint-6", parentId: "feat-journeys" },
+  "LNS-402": { type: "Task", effort: 2, sprintId: "sprint-6", parentId: "feat-journeys" },
+  "LNS-501": { type: "Task", effort: 5, sprintId: "sprint-6", parentId: "feat-capture" },
+  "LNS-502": { type: "Task", effort: 5, sprintId: "sprint-6", parentId: "feat-journeys" },
+  "LNS-503": { type: "Task", effort: 3, sprintId: "sprint-6", parentId: "feat-scoring" },
+  "LNS-601": { type: "Task", effort: 3, sprintId: "sprint-6", parentId: "feat-capture" },
+  "LNS-602": { type: "Task", effort: 2, sprintId: "sprint-6", parentId: "feat-capture" },
+  "LNS-701": { type: "Task", effort: 2, sprintId: "sprint-6", parentId: "feat-platform" },
+  "LNS-702": { type: "Task", effort: 2, sprintId: "sprint-6", parentId: "feat-platform" },
+  "LNS-801": { type: "Task", effort: 3, sprintId: "sprint-6", parentId: "feat-platform", attachments: 1 },
+  "LNS-802": { type: "Task", effort: 2, sprintId: "sprint-6", parentId: "feat-platform" },
+};
+
+/** Discussion that already happened on the items, so the drawer opens with a
+    live-looking thread. New comments append locally in the session. */
+const workItemComments = {
+  "LNS-201": [
+    { authorId: "m1", at: "Nov 1, 2026", text: "Reads well. The de-duplicate must run before enrichment so we never merge two campaign leads into one." },
+    { authorId: "m2", at: "Nov 2, 2026", text: "Agreed — order is dedupe first, then the enrichment joins." },
+  ],
+  "LNS-501": [
+    { authorId: "m4", at: "Nov 3, 2026", text: "Boundary cases to cover: consent revoked mid-sentence and the do-not-contact flag set between events and send." },
+  ],
+  "LNS-801": [
+    { authorId: "m6", at: "Nov 4, 2026", text: "Ops wants the runbook to name the contact-window owner for each channel explicitly." },
+  ],
+};
+
+/** Where a work item links on the Azure DevOps org. */
+export const workItemUrl = (key, baseUrl = "https://dev.azure.com/metlife-india/Lead%20Nurturing") =>
+  `${baseUrl}/_workitems/edit/${String(key).split("-").pop()}`;
+
+/** The project's iterations. Sprint 6 is running; its planning data carries
+    the capacity board. Sprint 7 holds the planned backlog items. */
+export const boardSprints = [
+  { id: "sprint-5", name: "Sprint 5", startISO: "2026-10-12", endISO: "2026-10-25", state: "closed" },
+  { id: "sprint-6", name: "Sprint 6", startISO: "2026-10-26", endISO: "2026-11-08", state: "current" },
+  { id: "sprint-7", name: "Sprint 7", startISO: "2026-11-09", endISO: "2026-11-22", state: "future" },
+];
+
+/** Per-member capacity for sprint planning, in working days of the sprint. */
+export const boardCapacity = {
+  "sprint-6": [
+    { memberId: "m1", capacity: 7, daysOff: 3 },
+    { memberId: "m2", capacity: 9, daysOff: 1 },
+    { memberId: "m3", capacity: 10, daysOff: 0 },
+    { memberId: "m4", capacity: 8, daysOff: 2 },
+    { memberId: "m5", capacity: 6, daysOff: 4 },
+    { memberId: "m6", capacity: 9, daysOff: 1 },
+    { memberId: "m7", capacity: 5, daysOff: 5 },
+  ],
+};
+
+/** The backlog tree the project's process renders: one epic, its features and
+    the stories or tasks beneath them. Feature leaves are the work items the
+    process defines, gathered from the meta; the seeds each feature carries are
+    the next sprint's planned rows. Leaves whose key matches a live board item
+    show that item's state; anything not generated yet shows Planned. */
+const workItemSourceByKey = new Map(
+  Object.values(aiWorkItemsByModuleId).flat().map((item) => [item.key, item]),
+);
+
+const leavesForFeature = (featureId) => [
+  ...Object.entries(workItemMeta)
+    .filter(([, meta]) => meta.parentId === featureId)
+    .map(([key, meta]) => {
+      const source = workItemSourceByKey.get(key) ?? {};
+      return {
+        key,
+        type: meta.type,
+        title: source.title ?? key,
+        effort: meta.effort,
+        sprintId: meta.sprintId,
+        assigneeId: source.assigneeId,
+        priority: source.priority ?? "Normal",
+        labels: source.labels ?? [],
+      };
+    }),
+];
+
+const featureLeaves = {
+  "feat-capture": [
+    { key: "LNS-901", type: "User Story", title: "Survey answers mapped into lead attributes", effort: 5, sprintId: "sprint-7", assigneeId: "m2", priority: "Normal", labels: ["Data"] },
+  ],
+  "feat-journeys": [
+    { key: "LNS-902", type: "User Story", title: "Author journey copy in Hindi and English", effort: 3, sprintId: "sprint-7", assigneeId: "m5", priority: "High", labels: ["Messaging"] },
+  ],
+  "feat-scoring": [
+    { key: "LNS-903", type: "Task", title: "Instrument the handoff summary payload for CRM", effort: 2, sprintId: "sprint-7", assigneeId: "m3", priority: "Normal", labels: ["Integration"] },
+  ],
+  "feat-platform": [
+    { key: "LNS-904", type: "User Story", title: "Audit log for every consent state change", effort: 5, sprintId: "sprint-7", assigneeId: "m6", priority: "Normal", labels: ["Compliance"] },
+  ],
+};
+
+const featureNode = (id, key, title) => ({
+  id,
+  key,
+  type: "Feature",
+  title,
+  children: [...leavesForFeature(id), ...featureLeaves[id]],
+});
+
+export const boardBacklog = [
+  {
+    id: "epic-lns-v1",
+    key: "LNS-1",
+    type: "Epic",
+    title: "India Lead Nurturing — v1.0",
+    children: [
+      featureNode("feat-capture", "LNS-2", "Capture, de-duplicate and consent-gate every lead"),
+      featureNode("feat-journeys", "LNS-3", "Segment leads into journeys and message them"),
+      featureNode("feat-scoring", "LNS-4", "Score, route and hand off qualified leads"),
+      featureNode("feat-platform", "LNS-5", "Data platform, UAT and handover for the pilot"),
+    ],
+  },
+];
+
+/** The AIAE work items the given lifecycle progress has produced. A stage
+    that has started puts its items on the board; a finished stage marks them
+    all Done; a stage not yet reached stays off the board entirely. */
+export const aiTasksFor = (progressById = {}) => {
+  const tasks = [];
+  for (const [moduleId, items] of Object.entries(aiWorkItemsByModuleId)) {
+    const percent = progressById[moduleId] ?? 0;
+    if (!percent) continue;
+    for (const item of items) {
+      const meta = workItemMeta[item.key] ?? {};
+      tasks.push({
+        ...item,
+        type: meta.type ?? "Task",
+        effort: meta.effort ?? 0,
+        sprintId: meta.sprintId ?? "sprint-6",
+        parentId: meta.parentId ?? null,
+        attachments: meta.attachments ?? 0,
+        status: percent >= 100 ? "Done" : (item.activeStatus ?? "In progress"),
+        id: item.key.toLowerCase(),
+        source: "ai",
+        comments: workItemComments[item.key] ?? [],
+        dueSoon: false,
+        activity: `Generated by AIAE from the ${moduleId} stage, v1.0.`,
+        url: boardProject.url ? workItemUrl(item.key, boardProject.url) : null,
+      });
+    }
+  }
+  return tasks;
+};

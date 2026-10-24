@@ -142,7 +142,7 @@ export default function ClarificationQuestions({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       {!reviewing && (
         <section
           aria-label="Your inputs"

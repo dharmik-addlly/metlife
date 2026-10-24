@@ -46,7 +46,7 @@ export default function ChangeRelease({ system, onChangeView }) {
 
   if (!change) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <LockedState
           reason="No change is in progress. Changes start from an AIAE suggestion in monitoring."
           onGo={() => onChangeView?.("overview", "monitor")}
@@ -60,7 +60,7 @@ export default function ChangeRelease({ system, onChangeView }) {
 
   if (!signedOff(change)) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <ProgressStrip system={system} change={change} />
         <LockedState
           reason="Release opens after the user check is signed off."
@@ -107,7 +107,7 @@ export default function ChangeRelease({ system, onChangeView }) {
       : `The Deployment Owner approves, then AIAE deploys Version ${change.workingVersion} to the India pilot.`;
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <ProgressStrip system={system} change={change} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">

@@ -393,7 +393,7 @@ export default function EvidenceReport({
 
   /* ─── Main report view ─── */
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       {/* Success banner when fully approved */}
       {fullApproved && (
         <div

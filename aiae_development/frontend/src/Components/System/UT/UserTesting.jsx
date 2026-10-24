@@ -492,7 +492,7 @@ export default function UserTesting({
 
   if (!releaseApproved) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <section className="card flex flex-col gap-3 px-5 py-6 sm:px-6">
           <span className="grid h-9 w-9 place-items-center rounded-ctl bg-blue-50 text-blue-700">
             <InformationCircleIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
@@ -534,7 +534,7 @@ export default function UserTesting({
       ];
 
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <Loader
           title="Setting up the user testing system"
           subtitle={`${state.step} of ${userTesting.deploySteps.length} · ${current?.label ?? "Preparing the test app"}`}
@@ -555,7 +555,7 @@ export default function UserTesting({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       {signedOff && (
         <section
           className="banner flex flex-wrap items-center justify-between gap-3 px-5 py-4"

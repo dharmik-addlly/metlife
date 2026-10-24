@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowRightIcon,
   ArrowRightOnRectangleIcon,
@@ -350,9 +350,13 @@ const panelTitle = {
 
 export default function TopNav({ navOpen = false, onMenuClick }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { systemId } = useParams();
   const [workspaceTheme, setWorkspaceTheme] = useWorkspaceTheme();
   const { theme: mode, setTheme: setMode } = useLightDark();
+  // On the boards pages the switcher changes the board project instead of
+  // pulling the reader into the system, so a system stays in its place there.
+  const onBoards = pathname === "/boards" || pathname.startsWith("/boards/");
   const currentSystem = systems.find((item) => item.id === systemId);
   const systemLabel = currentSystem
     ? currentSystem.name
@@ -376,7 +380,7 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
         label: system.name,
         detail: module?.label ?? system.stage,
         badge: workspace.regionCode,
-        onSelect: () => navigate(`/systems/${system.id}`),
+        onSelect: () => navigate(onBoards ? `/boards/${system.id}` : `/systems/${system.id}`),
       };
     }),
   ];

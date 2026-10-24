@@ -82,6 +82,7 @@ import {
 } from "../../data/mockData";
 
 const Sources = lazy(() => import("../System/Data/Sources"));
+const Boards = lazy(() => import("../AzureBoards/Boards"));
 const FieldMapping = lazy(() => import("../System/Data/FieldMapping"));
 const DataFlow = lazy(() => import("../System/Data/DataFlow"));
 const ERDiagram = lazy(() => import("../System/Data/ERDiagram"));
@@ -104,6 +105,7 @@ const ChangeRelease = lazy(() => import("../System/Change/ChangeRelease"));
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
 const ICON = { strokeWidth: 1.75 };
 const CONTEXT_VIEWS = ["clarification", "understanding", "package"];
+const AZURE_VIEWS = ["boards"];
 
 const inputFiles = documentGroups.flatMap((group) =>
   (referenceDocuments[group.id] ?? []).map((file) => ({
@@ -236,6 +238,9 @@ export default function SystemLayout() {
       document.body.style.overflow = "";
     };
   }, [drawerOpen]);
+
+
+  const rail = collapsed && !drawerOpen;
 
   const approveContextPackage = useCallback(() => {
     contextProgress.write(systemId, (current) => ({
@@ -456,9 +461,14 @@ export default function SystemLayout() {
       (item) => openModuleIds[item.id] !== undefined,
     ) ?? countedLifecycleModules[0];
 
+  if (moduleId === "azure" && !AZURE_VIEWS.includes(viewId)) {
+    return <Navigate to={`/systems/${system.id}/azure/boards`} replace />;
+  }
+
   if (
     moduleId &&
     !onSettings &&
+    moduleId !== "azure" &&
     (openModuleIds[module?.id] === undefined || !hasView)
   ) {
     const fallback =
@@ -493,8 +503,19 @@ export default function SystemLayout() {
     },
   ];
 
-  const tabs = module
-    ? module.views.map((view, index) => ({
+  const onAzure = moduleId === "azure" && AZURE_VIEWS.includes(viewId);
+
+  const tabs =
+    moduleId === "azure"
+      ? AZURE_VIEWS.map((tab) => ({
+        id: tab,
+        label: "Boards",
+        done: false,
+        locked: false,
+        onSelect: () => navigate(`/systems/${system.id}/azure/${tab}`),
+      }))
+      : module
+        ? module.views.map((view, index) => ({
       id: view.id,
       label: view.label,
       done: (doneViewsByModule[module.id] ?? []).includes(view.id),
@@ -509,22 +530,37 @@ export default function SystemLayout() {
             !isFinished(view.id) &&
             !isVisited(view.id) &&
             !followsAFinishedStep(index),
-      onSelect: () =>
-        navigate(`/systems/${system.id}/${module.id}/${view.id}`),
-    }))
+        onSelect: () =>
+          navigate(`/systems/${system.id}/${module.id}/${view.id}`),
+      }))
     : systemTabs;
 
-  const activeTab = module ? viewId : moduleId ? "settings" : "overview";
+  const activeTab = module
+    ? viewId
+    : moduleId
+      ? moduleId === "azure"
+        ? viewId
+        : "settings"
+      : "overview";
 
-  const stage = module
-    ? {
-      index: moduleIndex + 1,
-      total: countedLifecycleModules.length,
-      name: module.label,
-      description:
-        module.viewDescriptions?.[viewId] ?? module.description,
-    }
-    : null;
+  const stage =
+    moduleId === "azure"
+      ? {
+        index: 0,
+        total: 0,
+        name: "AIAE Boards",
+        description:
+          "Backlog and sprint boards synced from the Azure DevOps project behind this system.",
+      }
+      : module
+        ? {
+          index: moduleIndex + 1,
+          total: countedLifecycleModules.length,
+          name: module.label,
+          description:
+            module.viewDescriptions?.[viewId] ?? module.description,
+        }
+        : null;
 
   // Monitor and Change sit outside the counted stages, so they are not found in
   // that list. Falling back to the first open stage made them say "Context".
@@ -1032,6 +1068,10 @@ export default function SystemLayout() {
         />
       ) : module ? (
         <StagePlaceholder module={module} viewId={viewId} />
+      ) : onAzure ? (
+        <Suspense fallback={<PageLoader />}>
+          <Boards moduleProgress={effectiveProgressById} />
+        </Suspense>
       ) : onSettings ? (
         <SystemSettings system={system} />
       ) : (
@@ -1072,7 +1112,7 @@ export default function SystemLayout() {
         <aside
           id="app-system-sidebar"
           aria-label="System"
-          className={`fixed top-14 bottom-0 left-0 z-50 shrink-0 overflow-y-auto overflow-x-hidden border-r border-line bg-sidebar pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${collapsed ? "w-14" : "w-[264px] max-w-[85vw] lg:max-w-none"
+          className={`fixed top-14 bottom-0 left-0 z-50 shrink-0 overflow-y-auto overflow-x-hidden border-r border-line bg-sidebar pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${rail ? "w-14" : "w-[264px] max-w-[85vw] lg:max-w-none"
             } ${drawerOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
           {drawerOpen && (
@@ -1106,6 +1146,7 @@ export default function SystemLayout() {
             inUse={system.stage === "Live"}
             collapsed={collapsed && !drawerOpen}
             devMode={devMode}
+            azureViewId={moduleId === "azure" && AZURE_VIEWS.includes(viewId) ? viewId : null}
           />
         </aside>
 
@@ -1228,7 +1269,7 @@ function StagePlaceholder({ module, viewId }) {
   const view = module.views.find((entry) => entry.id === viewId);
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card px-5 py-6 sm:px-6">
         <p className="eyebrow">
           Stage {countedLifecycleModules.findIndex((item) => item.id === module.id) + 1}{" "}

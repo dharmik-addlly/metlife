@@ -520,7 +520,7 @@ export default function Coding({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       {run.done ? (
         <FinishedCoding
           run={run}

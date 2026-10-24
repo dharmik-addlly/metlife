@@ -6,6 +6,7 @@ import {
   Cog6ToothIcon,
   PresentationChartLineIcon,
   Squares2X2Icon,
+  ViewColumnsIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { systems } from "../../data/mockData";
@@ -25,6 +26,12 @@ const navItems = [
     label: "Monitoring",
     to: "/monitoring",
     icon: PresentationChartLineIcon,
+  },
+  {
+    id: "boards",
+    label: "AIAE Boards",
+    to: "/boards",
+    icon: ViewColumnsIcon,
   },
 ];
 

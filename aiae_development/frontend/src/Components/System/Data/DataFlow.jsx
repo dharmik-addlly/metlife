@@ -11,9 +11,9 @@ import {
   MapIcon,
   ShieldCheckIcon,
   SignalIcon,
+  ArrowLeftIcon,
 } from "@heroicons/react/24/outline";
 import Loader from "../../../util/Loader";
-import Dialog from "../../../util/Dialog";
 import { dataFlow, dataFlowGraph } from "../../../data/mockData";
 import { flowProgress } from "./dataProgress";
 
@@ -134,7 +134,7 @@ function FlowLabel({ from, to, bend, label }) {
   );
 }
 
-function Pipeline() {
+function Pipeline({ bare = false }) {
   const { cards, edges } = dataFlowGraph;
   const scroller = useRef(null);
   const board = useRef(null);
@@ -225,7 +225,9 @@ function Pipeline() {
   );
 
   return (
-    <div className="border-t border-line px-5 py-4 sm:px-6">
+    <div
+      className={`${bare ? "my-auto" : "border-t border-line"} px-5 py-4 sm:px-6`}
+    >
       <div
         ref={scroller}
         className={`overflow-x-auto pb-2 ${
@@ -440,6 +442,18 @@ export default function DataFlow({
     };
   }, [tracing, system.id]);
 
+  useEffect(() => {
+    if (!fullScreen) return undefined;
+    const escape = (event) => event.key === "Escape" && setFullScreen(false);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", escape);
+    };
+}, [fullScreen]);
+
   const links = dataFlowGraph.edges.length;
 
   const approve = useCallback(() => {
@@ -464,7 +478,7 @@ export default function DataFlow({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -524,7 +538,7 @@ export default function DataFlow({
                 aria-hidden="true"
                 {...ICON}
               />
-              Fullscreen
+              Full screen
             </button>
           </div>
         </div>
@@ -598,27 +612,44 @@ export default function DataFlow({
       </article>
 
       {fullScreen && (
-        <Dialog
-          title="Data flow · Pipeline"
-          description="Visual lifecycle graph and per-stage input/output data contracts."
-          onClose={() => setFullScreen(false)}
-          footer={
-            <button
-              type="button"
-              onClick={() => setFullScreen(false)}
-              className="btn btn--secondary"
-            >
-              Close
-            </button>
-          }
-          wide
-          fit
-        >
-          <div className="overflow-x-auto rounded-ctl border border-line">
-            <Pipeline />
-          </div>
-        </Dialog>
-      )}
+  <div
+    role="dialog"
+    aria-modal="true"
+    aria-label="Data flow · Pipeline"
+    className="fixed inset-0 z-[80] flex flex-col bg-page"
+  >
+    <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
+      <button
+        type="button"
+        onClick={() => setFullScreen(false)}
+        className="btn btn--secondary btn--sm shrink-0"
+      >
+        <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+        Back
+      </button>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] leading-5 font-semibold text-ink">
+          Data flow · Pipeline
+        </p>
+        <p className="truncate text-[12px] leading-4 text-ink-3">
+          Visual lifecycle graph and per-stage input/output data contracts.
+        </p>
+      </div>
+      <span className="tag hidden md:inline-flex">
+        {dataFlow.stages.length} stages
+      </span>
+      <span className="tag hidden md:inline-flex">{links} data links</span>
+      <span className="tag hidden md:inline-flex" data-tone="success">
+        <CheckIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
+        {approved ? "Approved" : "Verified"}
+      </span>
+    </header>
+
+    <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-surface">
+      <Pipeline bare />
+    </div>
+  </div>
+)}
     </div>
   );
 }

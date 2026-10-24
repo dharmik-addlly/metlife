@@ -4,6 +4,7 @@
 import {
   lazy,
   Suspense,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -11,6 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  ArrowLeftIcon,
   ArrowRightIcon,
   ArrowsPointingOutIcon,
   ChatBubbleLeftRightIcon,
@@ -610,6 +612,61 @@ const watchWidth = (query) => ({
 const phoneWidth = watchWidth("(max-width: 767px)");
 const deskWidth = watchWidth("(min-width: 1024px)");
 
+function EditorLoading({ onCancel }) {
+  useEffect(() => {
+    const escape = (event) => event.key === "Escape" && onCancel();
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [onCancel]);
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit code"
+      className="fixed inset-0 z-[80] flex flex-col bg-page"
+    >
+      <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="btn btn--secondary btn--sm shrink-0"
+        >
+          <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+          Back
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[14px] leading-5 font-semibold text-ink">
+            Edit code
+          </p>
+          <p className="truncate text-[12px] leading-4 text-ink-3">
+            Loading the editor…
+          </p>
+        </div>
+        <span className="hidden items-center gap-1.5 text-[11px] leading-4 text-ink-3 lg:flex">
+          <span className="kbd">Esc</span> to cancel
+        </span>
+      </header>
+      <div className="grid min-h-0 flex-1 place-items-center overflow-auto bg-surface">
+        <Loader
+          title="Starting the code editor"
+          subtitle="Monaco is loading with your workspace theme"
+          lines={[
+            { id: "load", label: "Loading the editor" },
+            { id: "theme", label: "Applying the workspace theme" },
+            { id: "files", label: "Opening the changed files" },
+          ]}
+          current={0}
+          agent={{
+            title: "Code editor",
+            icon: CodeBracketIcon,
+            desc: "Preparing the editor so the code you change here shows up in the diff beside it",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function ReviewAndApprove({
   system,
   approved,
@@ -635,6 +692,30 @@ export default function ReviewAndApprove({
   const [fullScreen, setFullScreen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState("");
+
+    /* Full screen and the editor own the whole viewport: the page behind them
+     must not scroll while either is covering it. */
+  useEffect(() => {
+    if (!fullScreen && !editorOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [fullScreen, editorOpen]);
+
+  /* Escape leaves the full diff. The comment composer cancels itself with
+     Escape, so a press inside it must not also close the screen. */
+  useEffect(() => {
+    if (!fullScreen) return undefined;
+    const escape = (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("textarea, input")) return;
+      setFullScreen(false);
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [fullScreen]);
 
   /* Edits saved in the code editor belong to the file they were made in, so
      the diff shows them like any other change. */
@@ -740,6 +821,7 @@ export default function ReviewAndApprove({
   );
 
   const file = files.find((entry) => entry.id === openId) ?? files[0];
+  const fileIndex = files.findIndex((entry) => entry.id === openId) ?? files[0];
   const viewed = progress.viewed.length;
   const allViewed = viewed === files.length;
 
@@ -788,7 +870,7 @@ export default function ReviewAndApprove({
   return (
     <div
       ref={shell}
-      className="mx-auto flex max-w-[1200px] flex-col gap-3"
+      className="mx-auto flex max-w-[1500px] flex-col gap-3"
     >
       {approved && (
         <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-card border border-success-200 bg-success-50 px-5 py-3.5">
@@ -1235,78 +1317,234 @@ export default function ReviewAndApprove({
         </Dialog>
       )}
 
-      {fullScreen && (
-        <Dialog
-          title={`${file.dir}${file.name}`}
-          description={`Full diff · +${counts[file.id].added} −${counts[file.id].removed}`}
-          onClose={() => setFullScreen(false)}
-          footer={
-            <button
-              type="button"
-              onClick={() => setFullScreen(false)}
-              className="btn btn--secondary"
-            >
-              Close
-            </button>
-          }
-          wide
-        >
-          <div className="min-h-0 flex-1 overflow-auto rounded-ctl border border-line">
-            <DiffView
-              rows={rows[file.id]}
-              mode={mode}
-              commentFor={commentFor}
-              onComment={(key) => {
-                setCommenting(key);
-                setDraft(progress.comments[key]?.text ?? "");
-              }}
-              commenting={commenting}
-              draft={draft}
-              onDraft={setDraft}
-              onSave={() => commenting && saveComment(commenting)}
-              onCancel={() => {
-                setCommenting(null);
-                setDraft("");
-              }}
-            />
+          {fullScreen && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Full diff · ${file.name}`}
+        className="fixed inset-0 z-[80] flex flex-col bg-page"
+      >
+        <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
+          <button
+            type="button"
+            onClick={() => setFullScreen(false)}
+            className="btn btn--secondary btn--sm shrink-0"
+          >
+            <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+            Back
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] leading-5 font-semibold text-ink">
+              Full diff
+            </p>
+            <p className="truncate text-[12px] leading-4 text-ink-3">
+              {files.length} changed files · {viewed} of {files.length} viewed
+              {commentCount > 0 && ` · ${commentCount} comments`}
+            </p>
           </div>
-        </Dialog>
-      )}
+          <span className="hidden items-center gap-1.5 text-[11px] leading-4 text-ink-3 lg:flex">
+            <span className="kbd">Esc</span> to exit
+          </span>
+        </header>
 
-      {editorOpen && (
-        <Suspense
-          fallback={
-            <Dialog
-              title="Edit code"
-              description="Loading the editor…"
-              onClose={() => setEditorOpen(false)}
-              wide
-            >
-              <Loader
-                title="Starting the code editor"
-                subtitle="Monaco is loading with your workspace theme"
-                lines={[
-                  { id: "load", label: "Loading the editor" },
-                  { id: "theme", label: "Applying the workspace theme" },
-                  { id: "files", label: "Opening the changed files" },
-                ]}
-                current={0}
-                agent={{
-                  title: "Code editor",
-                  icon: CodeBracketIcon,
-                  desc: "Preparing the editor so the code you change here shows up in the diff beside it",
+        <div className="flex min-h-0 flex-1">
+          {/* File list — switch files without leaving full screen */}
+          <aside
+            aria-label="Changed files"
+            className="flex w-[260px] shrink-0 flex-col border-r border-line bg-surface max-md:hidden"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-2">
+              <p className="text-[12px] leading-4 font-semibold text-ink">
+                {files.length} files changed
+              </p>
+              <p className="text-[11px] leading-4 tabular-nums">
+                <span className="text-success-700">+{totals.added}</span>{" "}
+                <span className="text-danger-700">−{totals.removed}</span>
+              </p>
+            </div>
+            <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0">
+              {files.map((entry) => {
+                const isViewed = progress.viewed.includes(entry.id);
+                return (
+                  <li key={entry.id}>
+                    <div
+                      className={`flex items-center border-l-2 transition-colors duration-150 ${
+                        entry.id === file.id
+                          ? "border-blue-600 bg-blue-50"
+                          : "border-transparent hover:bg-n-25"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openFile(entry.id)}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-2 pr-1 pl-3 text-left"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`grid h-5 w-5 shrink-0 place-items-center rounded-xs text-[10px] font-bold ${
+                            entry.status === "A"
+                              ? "bg-success-100 text-success-700"
+                              : "bg-warning-100 text-warning-700"
+                          }`}
+                        >
+                          {entry.status}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[12px] leading-4 font-medium text-ink">
+                            {entry.name}
+                          </span>
+                          <span className="block truncate text-[11px] leading-4 text-ink-3">
+                            {entry.dir}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[11px] tabular-nums">
+                          <span className="text-success-700">
+                            +{counts[entry.id].added}
+                          </span>
+                          {counts[entry.id].removed > 0 && (
+                            <span className="text-danger-700">
+                              {" "}
+                              −{counts[entry.id].removed}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleViewed(entry.id)}
+                        aria-pressed={isViewed}
+                        aria-label={`Mark ${entry.name} as ${
+                          isViewed ? "not viewed" : "viewed"
+                        }`}
+                        className="shrink-0 cursor-pointer py-2 pr-3 pl-1"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`grid h-4 w-4 place-items-center rounded-xs border transition-colors duration-150 ${
+                            isViewed
+                              ? "border-success-600 bg-success-600 text-white"
+                              : "border-n-300 bg-surface hover:border-ink-300"
+                          }`}
+                        >
+                          {isViewed && <CheckIcon className="h-3 w-3" {...ICON} />}
+                        </span>
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </aside>
+
+          <div className="flex min-w-0 flex-1 flex-col">
+            <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2.5">
+              <p className="min-w-0 truncate font-mono text-[12px] text-ink-2">
+                <span className="text-ink-3">{file.dir}</span>
+                {file.name}
+                <span className="ml-2 tabular-nums">
+                  <span className="text-success-700">+{counts[file.id].added}</span>{" "}
+                  <span className="text-danger-700">−{counts[file.id].removed}</span>
+                </span>
+              </p>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <span
+                  role="group"
+                  aria-label="Step through files"
+                  className="flex items-center overflow-hidden rounded-ctl border border-line"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openFile(files[fileIndex - 1].id)}
+                    disabled={fileIndex <= 0}
+                    className="icon-btn h-7 w-7 rounded-none"
+                    aria-label="Previous file"
+                    title="Previous file"
+                  >
+                    <ArrowLeftIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
+                  </button>
+                  <span className="border-x border-line px-2 text-[11px] leading-4 text-ink-3 tabular-nums">
+                    {fileIndex + 1}/{files.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openFile(files[fileIndex + 1].id)}
+                    disabled={fileIndex >= files.length - 1}
+                    className="icon-btn h-7 w-7 rounded-none"
+                    aria-label="Next file"
+                    title="Next file"
+                  >
+                    <ArrowRightIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
+                  </button>
+                </span>
+                <div
+                  role="group"
+                  aria-label="Diff mode"
+                  className="flex overflow-hidden rounded-ctl border border-line max-md:hidden"
+                >
+                  {["split", "unified"].map((entry) => (
+                    <button
+                      key={entry}
+                      type="button"
+                      onClick={() => setMode(entry)}
+                      aria-pressed={chosenMode === entry}
+                      className={`px-2.5 py-1 text-[12px] font-medium capitalize transition-colors duration-150 ${
+                        chosenMode === entry
+                          ? "bg-blue-50 text-blue-800"
+                          : "text-ink-2 hover:bg-n-25"
+                      }`}
+                    >
+                      {entry}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleViewed(file.id)}
+                  aria-pressed={progress.viewed.includes(file.id)}
+                  className={`btn btn--sm ${
+                    progress.viewed.includes(file.id)
+                      ? "btn--primary"
+                      : "btn--secondary"
+                  }`}
+                >
+                  <CheckIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
+                  {progress.viewed.includes(file.id) ? "Viewed" : "Mark viewed"}
+                </button>
+              </div>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-surface">
+              <DiffView
+                rows={rows[file.id]}
+                mode={mode}
+                commentFor={commentFor}
+                onComment={(key) => {
+                  setCommenting(key);
+                  setDraft(progress.comments[key]?.text ?? "");
+                }}
+                commenting={commenting}
+                draft={draft}
+                onDraft={setDraft}
+                onSave={() => commenting && saveComment(commenting)}
+                onCancel={() => {
+                  setCommenting(null);
+                  setDraft("");
                 }}
               />
-            </Dialog>
-          }
-        >
-          <CodeEditor
-            files={files}
-            activeFileId={file.id}
-            onClose={() => setEditorOpen(false)}
-          />
-        </Suspense>
-      )}
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
+
+      {editorOpen && (
+     <Suspense fallback={<EditorLoading onCancel={() => setEditorOpen(false)} />}>
+       <CodeEditor
+         files={files}
+         activeFileId={file.id}
+         onClose={() => setEditorOpen(false)}
+       />
+     </Suspense>
+   )}
     </div>
   );
 }
