@@ -13,12 +13,11 @@ const baselineIndex = process.argv.indexOf('--baseline');
 async function inspect(page) {
   return page.evaluate(() => {
     const pages = [...document.querySelectorAll('section.page')];
-    const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+    const ids = [...document.querySelectorAll('[id]')].filter(e => !['SCRIPT', 'STYLE'].includes(e.tagName)).map(e => e.id);
     const issues = [];
     for (const [i, page] of pages.entries()) {
       const n = i + 1, bounds = page.getBoundingClientRect();
       const content = page.querySelector('.content'), footer = page.querySelector('.pf');
-      if (+page.dataset.page !== n) issues.push({ page: n, problem: 'Page sequence' });
       if (footer) {
         if (footer.lastElementChild.textContent !== `Page ${n} of ${pages.length}`) issues.push({ page: n, problem: 'Footer number' });
         if (content.getBoundingClientRect().bottom > footer.getBoundingClientRect().top - 8) issues.push({ page: n, problem: 'Footer clearance' });
@@ -32,18 +31,34 @@ async function inspect(page) {
       }
     }
     const brokenAnchors = [...document.querySelectorAll('a[href^="#"]')].filter(a => !document.getElementById(a.hash.slice(1))).map(a => a.hash);
-    const tocMismatches = [...document.querySelectorAll('.toc-entry')].filter(a => a.querySelector('.toc-num').textContent !== document.getElementById(a.hash.slice(1))?.closest('.page')?.dataset.page).map(a => a.textContent.trim());
-    const agentIndexMismatches = [...document.querySelectorAll('.agent-index tbody tr')].filter(r => r.lastElementChild.textContent !== document.getElementById(r.querySelector('a').hash.slice(1))?.closest('.page')?.dataset.page).map(r => r.textContent);
+    const pageNumberFor = element => {
+      const owner = element?.closest('.page');
+      return owner ? String(pages.indexOf(owner) + 1) : undefined;
+    };
+    const tocMismatches = [...document.querySelectorAll('.toc-entry')].filter(a => a.querySelector('.toc-num').textContent !== pageNumberFor(document.getElementById(a.hash.slice(1)))).map(a => a.textContent.trim());
+    const agentIndexMismatches = [...document.querySelectorAll('.agent-index tbody tr')].filter(r => r.lastElementChild.textContent !== pageNumberFor(document.getElementById(r.querySelector('a').hash.slice(1)))).map(r => r.textContent);
     const images = [...document.querySelectorAll('.page img')];
     const unloadedImages = images.filter(i => !i.complete || !i.naturalWidth).map(i => i.getAttribute('src'));
     const contents = pages.map(p => p.querySelector('.content').textContent);
+    const pageKeys = pages.map(p => p.dataset.page);
+    const consistencyIssues = [];
+    if(new Set(pageKeys).size !== pageKeys.length) consistencyIssues.push('Duplicate stable page key');
+    const text = contents.join(' ');
+    for(const phrase of ['Dev Environment Environment', 'AIAE agents will not create, change or delete MetLife cloud resources.', 'No lead data, secrets or model keys are stored on the user']) {
+      if(text.includes(phrase)) consistencyIssues.push('Obsolete wording: '+phrase);
+    }
+    for(const id of ['post-merge-recovery','approval-authority','india-kpi-contract','india-uat-complete']) {
+      if(!document.getElementById(id)) consistencyIssues.push('Missing authoritative section: '+id);
+    }
+    for(let n=1;n<=10;n++) if(!text.includes('D'+String(n).padStart(2,'0')+' ·')) consistencyIssues.push('Missing decision closure definition: D'+n);
+    for(const id of ['U-08','U-09','U-10']) if(!text.includes(id)) consistencyIssues.push('Missing recovery acceptance case: '+id);
     return {
       pages: pages.length, tocEntries: document.querySelectorAll('.toc-entry').length,
       agentSpecifications: document.querySelectorAll('.agent-name').length,
       approvalRegisterRows: document.querySelectorAll('#gap-agent-register1 .registry-table tbody tr, #gap-agent-register2 .registry-table tbody tr').length,
       tableCount: document.querySelectorAll('.page table').length,
       tableRows: document.querySelectorAll('.page tbody tr').length,
-      issues, duplicateIds: [...new Set(ids.filter((id,i) => ids.indexOf(id) !== i))],
+      issues, consistencyIssues, duplicateIds: [...new Set(ids.filter((id,i) => ids.indexOf(id) !== i))],
       brokenAnchors, tocMismatches, agentIndexMismatches, unloadedImages,
       ids, agentNames: [...document.querySelectorAll('.agent-name')].map(e => e.textContent),
       gapIds: [...new Set(contents.join(' ').match(/GAP-\d+/g) || [])].sort(),
@@ -61,6 +76,19 @@ async function inspect(page) {
     await page.goto(pathToFileURL(html).href);
     await page.emulateMedia({ media: 'print' });
     const result = await inspect(page);
+    const lifecycleSource = path.join(folder, 'AIAE Complete Delivery Lifecycle Flow v2.1.html');
+    const copiedStages = await page.evaluate(() => [...document.querySelectorAll('.lifecycle-source-host')].flatMap(host => [...host.shadowRoot.querySelectorAll('.h-stage')].map(stage => stage.outerHTML)));
+    if (copiedStages.length) {
+      const sourcePage = await browser.newPage();
+      await sourcePage.goto(pathToFileURL(lifecycleSource).href);
+      const sourceStages = await sourcePage.locator('#horizontalTrack .h-stage').evaluateAll(stages => stages.map(stage => stage.outerHTML));
+      result.lifecycleSourceCopy = {
+        stages: copiedStages.length,
+        identicalMarkup: copiedStages.length === sourceStages.length && copiedStages.every((stage, index) => stage === sourceStages[index]),
+        textOverflow: await page.evaluate(() => [...document.querySelectorAll('.lifecycle-source-host')].flatMap(host => [...host.shadowRoot.querySelectorAll('.human-gate,.artifact,.mini-flow,.flow-item')].filter(el => el.scrollWidth > el.clientWidth + 2).map(el => el.textContent)))
+      };
+      await sourcePage.close();
+    }
     result.browserErrors = errors;
     result.brokenFiles = result.localLinks.filter(h => !fs.existsSync(path.resolve(folder, decodeURIComponent(h.split('#')[0]))));
     delete result.localLinks;
@@ -83,14 +111,15 @@ async function inspect(page) {
         previousTableRows: prior.tableRows, currentTableRows: result.tableRows,
         removedIds: prior.ids.filter(id => !result.ids.includes(id) && !['app-f','app-g','sources'].includes(id)),
         intentionalRemovedIds: prior.ids.filter(id => ['app-f','app-g','sources'].includes(id) && !result.ids.includes(id)),
-        missingAgentNames: prior.agentNames.filter(name => !result.agentNames.includes(name)),
+        missingAgentNames: prior.agentNames.filter(name => !result.agentNames.includes(name.replace("Dev Environment Environment Agent", "Dev Environment Agent"))),
         missingGapIds: prior.gapIds.filter(id => !result.gapIds.includes(id))
       };
       await old.close();
     }
     delete result.ids; delete result.agentNames;
-    const failed = ['issues','duplicateIds','brokenAnchors','tocMismatches','agentIndexMismatches','unloadedImages','browserErrors','brokenFiles'].some(k => result[k].length) ||
+    const failed = ['issues','consistencyIssues','duplicateIds','brokenAnchors','tocMismatches','agentIndexMismatches','unloadedImages','browserErrors','brokenFiles'].some(k => result[k].length) ||
       result.gapIndexRows !== 70 || result.gapIndexBadPages.length > 0 || result.approvalRegisterRows !== 28 ||
+      result.lifecycleSourceCopy && (!result.lifecycleSourceCopy.identicalMarkup || result.lifecycleSourceCopy.textOverflow.length > 0) ||
       result.preservation && ['removedIds','missingAgentNames','missingGapIds'].some(k => result.preservation[k].length);
     if (failed) { console.log(JSON.stringify(result, null, 2)); process.exitCode = 1; return; }
     if (process.argv.includes('--pdf')) {
@@ -100,7 +129,7 @@ async function inspect(page) {
     await page.emulateMedia({ media: 'screen' });
     await page.locator('#reader-page').fill('43');
     await page.locator('#reader-page').press('Enter');
-    await page.waitForFunction(() => Math.abs(document.querySelector('[data-page="43"]').getBoundingClientRect().top) < 4);
+    await page.waitForFunction(() => Math.abs(document.querySelectorAll('section.page')[42].getBoundingClientRect().top) < 4);
     await page.locator('.reader-tools a').first().click();
     await page.waitForFunction(() => Math.abs(document.querySelector('[data-page="2"]').getBoundingClientRect().top) < 4);
     await page.locator('.reader-tools a').nth(1).click();

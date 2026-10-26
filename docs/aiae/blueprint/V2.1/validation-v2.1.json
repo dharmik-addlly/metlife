@@ -2,7 +2,7 @@
   "version": "2.1",
   "date": "2026-10-21",
   "baseline": "Original 71-page v2 HTML recovered from commit 04a0a42 and cross-checked against the user-specified v2 PDF",
-  "pages": 110,
+  "pages": 134,
   "originalDetailedAgentPages": 28,
   "targetedAddedPages": 43,
   "layout": {
@@ -134,12 +134,12 @@
     "visualReview": "Cover purpose and connected two-step Japan validation → India pilot sequence inspected at A4 print size; no overlap or clipping."
   },
   "contentsReview": {
-    "entries": 122,
+    "entries": 124,
     "chapterEntries": 10,
     "appendixEntries": 8,
     "pageNumberMismatches": [],
     "brokenLinks": [],
-    "visualReview": "Two-page contents: main chapters on page 2; appendix groups and evidence subsections on page 3. All 122 links and page numbers verified.",
+    "visualReview": "Two-page contents: main chapters on page 2; appendix groups and evidence subsections on page 3. All 124 links and page numbers verified.",
     "navigationOrder": "AIAE purpose → separate AIAE and India scope pages → shared lead-nurturing capability model → India capability and Japan reuse → change modes and platform components → workflow → Japan-before-India validation → India journey detail → scope decisions → architecture → delivery ownership → milestones.",
     "newlyVisibleTopics": [
       "AIAE platform in scope",
@@ -886,24 +886,42 @@
     ]
   },
   "designPolishReview": {
-    "date": "2026-10-22",
-    "pages": 110,
-    "tocEntries": 122,
+    "date": "2026-10-23",
+    "pages": 134,
+    "tocEntries": 124,
     "agentSpecifications": 28,
     "approvalRegisterRows": 28,
-    "tableCount": 81,
-    "tableRows": 449,
+    "tableCount": 96,
+    "tableRows": 561,
     "issues": [],
+    "consistencyIssues": [],
     "duplicateIds": [],
     "brokenAnchors": [],
     "tocMismatches": [],
     "agentIndexMismatches": [],
     "unloadedImages": [],
     "gapIds": [],
+    "lifecycleSourceCopy": {
+      "stages": 17,
+      "identicalMarkup": true,
+      "textOverflow": []
+    },
     "browserErrors": [],
     "brokenFiles": [],
     "gapIndexRows": 70,
     "gapIndexBadPages": [],
+    "preservation": {
+      "previousPages": 134,
+      "currentPages": 134,
+      "previousTables": 86,
+      "currentTables": 96,
+      "previousTableRows": 501,
+      "currentTableRows": 561,
+      "removedIds": [],
+      "intentionalRemovedIds": [],
+      "missingAgentNames": [],
+      "missingGapIds": []
+    },
     "pdfRegenerated": true,
     "readerNavigation": "Page jump, contents and appendix links passed",
     "mobileHorizontalOverflow": false,
@@ -911,15 +929,17 @@
   },
   "currentEdition": {
     "version": "2.1 stakeholder edition",
-    "date": "2026-10-22",
-    "pages": 110,
-    "tocEntries": 122,
+    "date": "2026-10-23",
+    "pages": 134,
+    "previousPages": 134,
+    "pageChange": 0,
+    "tocEntries": 124,
     "agentSpecifications": 28,
-    "tableRows": 449,
+    "tableRows": 561,
     "brokenLinks": 0,
     "layoutIssues": 0,
     "scopePages": "9–14: six dedicated AIAE and India scope pages",
-    "openingComparison": "Pages 5–7 compare AIAE with coding Copilot; page 8 defines Japan POC validation and selective India reuse",
+    "openingComparison": "Pages 5–7 describe distinct coding-tool and AIAE responsibilities without preference; page 8 defines Japan validation and selective reuse.",
     "approvalAndReadiness": "Current decisions and evidence still require MetLife owner confirmation",
     "priorReviewSections": "Earlier review objects are historical records; their original page numbers and PDF counts are superseded by this currentEdition entry.",
     "gapIndex": "70 original tracker gaps linked to current blueprint pages; status does not imply delivery completion."
@@ -1034,5 +1054,234 @@
     "perRole": "Proposed model/tool route, prompt owner, permitted material/tool, acceptance threshold and failure route. Appendix A supplies Input, Output, Access and Controls contracts.",
     "profiles": "Astra 6 reasoning 1–3 min; Sol 6 coding up to 5 min; Sol 5.1 routine work 30–60 sec; deterministic tools 30 sec–5 min. Token, retry and quality caps are defined by profile.",
     "pending": "Exact MetIQ deployment IDs/fallbacks, Finance monthly project ceiling, signed approvals and executed evaluations."
+  },
+  "lifecycleAndIndiaReview": {
+    "date": "2026-10-23",
+    "passes": [
+      "Workflow and authority alignment",
+      "Rendered typography, spacing and table-width review",
+      "Cross-document consistency and navigation validation"
+    ],
+    "changedPages": [
+      {
+        "page": 36,
+        "title": "4.3.2 From context to an approved build"
+      },
+      {
+        "page": 42,
+        "title": "4.4 Build and prove every task"
+      },
+      {
+        "page": 44,
+        "title": "4.4.2 PR, CI and dev deployment"
+      },
+      {
+        "page": 45,
+        "title": "4.5 Human decisions and automatic checks"
+      },
+      {
+        "page": 47,
+        "title": "4.7 Dev testing → UAT readiness"
+      },
+      {
+        "page": 51,
+        "title": "4.9.1 India measures: what success means"
+      },
+      {
+        "page": 54,
+        "title": "4.12.1 Work items and task states"
+      },
+      {
+        "page": 55,
+        "title": "4.13 MetLife QA/UAT and feedback"
+      },
+      {
+        "page": 63,
+        "title": "7.2 Role and approval matrix"
+      },
+      {
+        "page": 69,
+        "title": "9 Decisions and evidence still needed"
+      },
+      {
+        "page": 73,
+        "title": "10.6 India UAT completion"
+      },
+      {
+        "page": 114,
+        "title": "D.4 India UAT: cases and decisions"
+      }
+    ],
+    "checks": {
+      "noMain": true,
+      "autoMerge": true,
+      "humanClosure": true,
+      "uatReadiness": true,
+      "noRealDevData": true,
+      "kpis": true,
+      "indiaCases": true
+    },
+    "flowTextOverflow": [],
+    "standaloneFlow": {
+      "errors": [],
+      "views": [
+        {
+          "width": 1440,
+          "view": "horizontal",
+          "removedPanel": true,
+          "removedBanner": true,
+          "stages": 17,
+          "brokenAnchors": [],
+          "pageOverflow": false
+        },
+        {
+          "width": 1440,
+          "view": "vertical",
+          "removedPanel": true,
+          "removedBanner": true,
+          "stages": 17,
+          "brokenAnchors": [],
+          "pageOverflow": false
+        },
+        {
+          "width": 390,
+          "view": "horizontal",
+          "removedPanel": true,
+          "removedBanner": true,
+          "stages": 17,
+          "brokenAnchors": [],
+          "pageOverflow": false
+        },
+        {
+          "width": 390,
+          "view": "vertical",
+          "removedPanel": true,
+          "removedBanner": true,
+          "stages": 17,
+          "brokenAnchors": [],
+          "pageOverflow": false
+        }
+      ]
+    },
+    "removedUi": [
+      "Delivery time and budget estimate calculator panel",
+      "One connected path banner"
+    ],
+    "reviewRating": {
+      "before": 6.5,
+      "after": 9,
+      "basis": "Editorial clarity, workflow consistency and document usability; not implementation or production readiness."
+    },
+    "evidenceStillRequired": [
+      "MetLife role assignments and approvals",
+      "India business baselines and numerical targets",
+      "Configured tooling, interfaces, access and rates",
+      "Executed Japan benchmark and India SIT/UAT evidence",
+      "Real outcome observations before any improvement claim"
+    ]
+  },
+  "architectureAlignmentReview": {
+    "date": "2026-10-23",
+    "diagrams": [
+      {
+        "name": "aiae-platform-architecture-v2.1",
+        "issues": []
+      },
+      {
+        "name": "india-lead-nurturing-architecture-v2.1",
+        "issues": []
+      },
+      {
+        "name": "metlife-enterprise-cicd-flow-v2.1",
+        "issues": []
+      }
+    ],
+    "updated": [
+      "Conversational context and separate design approvals",
+      "Development-only auto-merge and human ticket closure",
+      "Synthetic DB/mocks and retained dev testing",
+      "Generated UAT sheet, feedback and approval boundary",
+      "Read-only telemetry and approved improvement proposals"
+    ],
+    "rasterExportsRegenerated": true,
+    "pdfRegenerated": true
+  },
+  "exactLifecycleEmbedding": {
+    "date": "2026-10-23",
+    "source": "AIAE Complete Delivery Lifecycle Flow v2.1.html",
+    "blueprintPages": [
+      36,
+      37,
+      38,
+      39,
+      40,
+      41
+    ],
+    "stages": 17,
+    "identicalStageMarkup": true,
+    "textOverflow": [],
+    "design": "Original source card styles, colours, fonts, wording, approvals, outputs and return paths; only the print pagination changes.",
+    "regenerateCommand": "node docs/aiae/blueprint/V2.1/scripts/embed-lifecycle-flow.cjs"
+  },
+  "comprehensiveStakeholderReview": {
+    "date": "2026-10-23",
+    "scope": "All 134 rendered pages; source wording, scope, approvals, architecture, lifecycle, India rules/KPIs, agents, tests, audit and evidence boundaries.",
+    "rewrittenPages": [
+      4,
+      13,
+      42,
+      43,
+      45,
+      46,
+      50,
+      59,
+      61,
+      64,
+      69,
+      110
+    ],
+    "consistencyCorrections": "Development versus enterprise merge; post-merge quarantine/fix/revert; synthetic-only dev testing; full dev-resource lifetime; dormant revival; role authority; read-only outcome access; scanner selection; regional clusters; retention; model limits and price assumptions.",
+    "iterations": 6,
+    "staticSourceConsolidation": {
+      "removedRevisionScripts": [
+        "stakeholder-language-updates",
+        "prompt-audit-retention-controls",
+        "dev-environment-language",
+        "india-lead-nurturing-language",
+        "regional-deployment-container-flow",
+        "aiae-out-of-scope-clarity",
+        "india-scope-stakeholder-clarity",
+        "india-journey-classification",
+        "workflow-boundary-sections",
+        "readability-repagination",
+        "connected-flow-diagrams",
+        "stakeholder-lifecycle-review",
+        "complete-blueprint-review"
+      ],
+      "pagesBefore": 134,
+      "pagesAfter": 134,
+      "identicalPageText": true,
+      "browserErrors": []
+    },
+    "layoutIssues": [],
+    "consistencyIssues": [],
+    "pdfPages": 134,
+    "pdfOutlineEntries": 340,
+    "pdfIssues": [],
+    "architectureTextChecks": [
+      {
+        "name": "aiae-platform-architecture-v2.1",
+        "issues": []
+      },
+      {
+        "name": "india-lead-nurturing-architecture-v2.1",
+        "issues": []
+      },
+      {
+        "name": "metlife-enterprise-cicd-flow-v2.1",
+        "issues": []
+      }
+    ],
+    "externalEvidence": "Section 9 defines D01–D10 closure questions, accountable owners and blocking gates. MetLife approvals, exact deployments/rates, benchmarks, UAT and business results remain unverified; no delivery status is fabricated."
   }
 }
