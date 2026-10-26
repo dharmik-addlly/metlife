@@ -1025,7 +1025,7 @@ export default function Testing({
 
   if (state.stopped) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <article className="card px-5 py-6 sm:px-6">
           <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
             <span
@@ -1055,7 +1055,7 @@ export default function Testing({
 
   if (state.done && state.issue?.status === "fixing") {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <Loader
           title="Applying the fix and re-testing"
           subtitle={`Testing agent is patching ${
@@ -1080,7 +1080,7 @@ export default function Testing({
     const current = runSteps[Math.min(state.step, runSteps.length - 1)];
 
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <Loader
           title="Testing in the sandbox"
           subtitle={`${state.step} of ${TOTAL_SCENARIOS} scenarios verified · ${
@@ -1101,7 +1101,7 @@ export default function Testing({
 
   if (!state.done) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <article className="card overflow-hidden px-0 py-0">
           <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0">
@@ -1204,7 +1204,7 @@ export default function Testing({
 
   /* The run is over: the results, the one failure, and the decision. */
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       {evidenceReady ? (
         <div className="banner flex flex-wrap items-center gap-3" data-tone="success">
           <CheckCircleIcon

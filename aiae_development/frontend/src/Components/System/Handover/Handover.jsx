@@ -356,7 +356,7 @@ export default function Handover({ system, onRequestChanges, onApproveHandover }
 
   if (!signedOff) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <section className="card flex flex-col gap-3 px-5 py-6 sm:px-6">
           <span className="grid h-9 w-9 place-items-center rounded-ctl bg-blue-50 text-blue-700">
             <InformationCircleIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
@@ -389,7 +389,7 @@ export default function Handover({ system, onRequestChanges, onApproveHandover }
     ];
 
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <Loader
           title="Preparing go live documents"
           subtitle={`${state.prepStep} of ${handover.prepSteps.length} · ${current?.label ?? "Preparing documents"}`}
@@ -412,7 +412,7 @@ export default function Handover({ system, onRequestChanges, onApproveHandover }
     ];
 
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <Loader
           title={`Handing over Version ${handover.version}`}
           subtitle={`${state.releaseStep} of ${handover.releaseSteps.length} · ${current?.label ?? "Releasing"}`}
@@ -434,7 +434,7 @@ export default function Handover({ system, onRequestChanges, onApproveHandover }
 
   if (released) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <section className="card flex flex-col gap-4 px-5 py-6 sm:px-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
 
@@ -715,7 +715,7 @@ export default function Handover({ system, onRequestChanges, onApproveHandover }
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">

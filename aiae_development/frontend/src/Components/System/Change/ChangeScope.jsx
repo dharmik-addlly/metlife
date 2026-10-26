@@ -222,7 +222,7 @@ export default function ChangeScope({ system, onChangeView, onOpenConversation }
 
   if (!open) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <LockedState
           reason="No change is in progress. Changes start from an AIAE suggestion in monitoring."
           onGo={() => onChangeView?.("overview", "monitor")}
@@ -315,7 +315,7 @@ export default function ChangeScope({ system, onChangeView, onOpenConversation }
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <ProgressStrip system={system} change={open} />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">

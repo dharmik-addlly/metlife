@@ -13,6 +13,7 @@ import {
   getBezierPath,
 } from "@xyflow/react";
 import {
+  ArrowLeftIcon,
   ArrowRightIcon,
   ArrowsPointingOutIcon,
   ChatBubbleLeftRightIcon,
@@ -31,7 +32,6 @@ import {
 } from "@heroicons/react/24/outline";
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
-import Dialog from "../../../util/Dialog";
 import Loader from "../../../util/Loader";
 import { fieldMapping } from "../../../data/mockData";
 import { mappingProgress } from "./dataProgress";
@@ -94,9 +94,8 @@ function SourceNode({ data }) {
 
   return (
     <div
-      className={`w-[248px] overflow-hidden rounded-card border bg-surface shadow-xs transition-opacity duration-150 ${
-        data.lit ? "border-blue-500" : "border-line"
-      }`}
+      className={`w-[248px] overflow-hidden rounded-card border bg-surface shadow-xs transition-opacity duration-150 ${data.lit ? "border-blue-500" : "border-line"
+        }`}
       style={{ opacity: data.dimmed ? 0.18 : 1 }}
     >
       <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
@@ -117,9 +116,8 @@ function SourceNode({ data }) {
         {data.fields.map((field) => (
           <li
             key={field.id}
-            className={`relative flex h-7 items-center gap-2 border-b border-line px-3 text-[12px] ${
-              data.litField === field.id ? "bg-blue-50" : ""
-            }`}
+            className={`relative flex h-7 items-center gap-2 border-b border-line px-3 text-[12px] ${data.litField === field.id ? "bg-blue-50" : ""
+              }`}
           >
             <Handle
               type="source"
@@ -148,9 +146,8 @@ function TargetNode({ data }) {
 
   return (
     <div
-      className={`w-[248px] overflow-hidden rounded-card border bg-surface shadow-xs transition-opacity duration-150 ${
-        data.lit ? "border-blue-500" : "border-line"
-      }`}
+      className={`w-[248px] overflow-hidden rounded-card border bg-surface shadow-xs transition-opacity duration-150 ${data.lit ? "border-blue-500" : "border-line"
+        }`}
       style={{ opacity: data.dimmed ? 0.18 : 1 }}
     >
       <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
@@ -171,9 +168,8 @@ function TargetNode({ data }) {
         {data.fields.map((field) => (
           <li
             key={field.id}
-            className={`relative flex h-7 items-center gap-2 border-b border-line px-3 text-[12px] ${
-              data.litField === field.id ? "bg-blue-50" : ""
-            }`}
+            className={`relative flex h-7 items-center gap-2 border-b border-line px-3 text-[12px] ${data.litField === field.id ? "bg-blue-50" : ""
+              }`}
           >
             <Handle
               type="target"
@@ -204,13 +200,12 @@ function TargetNode({ data }) {
 function TransformNode({ data }) {
   return (
     <div
-      className={`flex h-[62px] w-[200px] items-center gap-2 rounded-ctl border border-dashed bg-surface px-2.5 transition-opacity duration-150 ${
-        data.tone === "conflict"
+      className={`flex h-[62px] w-[200px] items-center gap-2 rounded-ctl border border-dashed bg-surface px-2.5 transition-opacity duration-150 ${data.tone === "conflict"
           ? "border-danger-600"
           : data.tone === "confirmed"
             ? "border-success-600"
             : "border-line-strong"
-      } ${data.lit ? "shadow-md ring-2 ring-blue-200" : ""}`}
+        } ${data.lit ? "shadow-md ring-2 ring-blue-200" : ""}`}
       style={{ opacity: data.dimmed ? 0.18 : 1 }}
     >
       <Handle
@@ -248,6 +243,36 @@ const nodeTypes = {
   transform: TransformNode,
 };
 
+/* Rounded orthogonal route for straight mappings: out of the source port,
+   down a private lane in the empty channel beside the source column, across
+   on the target row, into the target port. The lane keeps these lines clear
+   of the rule cards in the middle column. */
+const routedPath = (sx, sy, tx, ty, laneX, radius = 10) => {
+  const corner = (x0, y0, x1, y1, x2, y2) => {
+    const inLen = Math.max(Math.abs(x1 - x0) + Math.abs(y1 - y0), 1e-6);
+    const outLen = Math.max(Math.abs(x2 - x1) + Math.abs(y2 - y1), 1e-6);
+    const r = Math.min(radius, inLen / 2, outLen / 2);
+    return [
+      x1 - ((x1 - x0) / inLen) * r,
+      y1 - ((y1 - y0) / inLen) * r,
+      x1 + ((x2 - x1) / outLen) * r,
+      y1 + ((y2 - y1) / outLen) * r,
+    ];
+  };
+
+  const first = corner(sx, sy, laneX, sy, laneX, ty);
+  const second = corner(laneX, sy, laneX, ty, tx, ty);
+
+  return [
+    `M ${sx},${sy}`,
+    `L ${first[0]},${first[1]}`,
+    `Q ${laneX},${sy} ${first[2]},${first[3]}`,
+    `L ${second[0]},${second[1]}`,
+    `Q ${laneX},${ty} ${second[2]},${second[3]}`,
+    `L ${tx},${ty}`,
+  ].join(" ");
+};
+
 function MappingEdge({
   id,
   sourceX,
@@ -258,14 +283,25 @@ function MappingEdge({
   targetPosition,
   data,
 }) {
-  const [path, labelX, labelY] = getBezierPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
-    targetX,
-    targetY,
-    targetPosition,
-  });
+  let path;
+  let labelX;
+  let labelY;
+
+  if (data.lane) {
+    path = routedPath(sourceX, sourceY, targetX, targetY, data.lane);
+    labelX = data.lane;
+    labelY = (sourceY + targetY) / 2;
+  } else {
+    [path, labelX, labelY] = getBezierPath({
+      sourceX,
+      sourceY,
+      sourcePosition,
+      targetX,
+      targetY,
+      targetPosition,
+      curvature: data.curvature,
+    });
+  }
 
   const status = data.status;
 
@@ -315,8 +351,16 @@ const edgeTypes = { mapping: MappingEdge };
 
 const ROW = 28;
 const HEAD = 46;
-const GAP = 28;
-const COLUMN = 260;
+const GAP = 36;
+
+/* The three columns sit far enough apart that edge labels and AI badges have
+   their own channel, and no line rides on top of another column's cards. */
+const SRC_W = 248;
+const TR_X = SRC_W + 240;
+const TR_W = 200;
+const TR_H = 62;
+const CARD_PAD = 14;
+const TG_X = TR_X + TR_W + 240;
 
 const portTone = (status) =>
   ({
@@ -427,118 +471,248 @@ function buildGraph(edgesByRef) {
   const edges = [];
   const transformTone = {};
 
-  let y = 0;
-  fieldMapping.targets.forEach((target) => {
-    nodes.push({
-      id: `target-${target.id}`,
-      type: "target",
-      position: { x: COLUMN * 2 + 240, y },
-      data: {
-        title: target.title,
-        tech: target.tech,
-        icon: target.icon,
-        fields: target.fields.map((field) => ({
-          ...field,
-          portTone: portTone(
-            (edgesByRef[`${target.id}.${field.id}`] ?? [])[0]?.status,
-          ),
-        })),
-      },
-    });
-    y += HEAD + target.fields.length * ROW + GAP;
-  });
+  /* ---- Column order ----
+     Fields that feed each other are pulled onto matching rows before
+     anything is drawn. One barycentre sweep per side: targets order from the
+     source order, then sources from the target order, then targets once
+     more. This is what keeps lines running parallel between the columns
+     instead of crossing the whole canvas. */
+  const edgeEnds = fieldMapping.edges.map((edge) => ({
+    from: edge.from.split(".")[0],
+    to: edge.to.split(".")[0],
+  }));
 
-  const targetHeights = Object.fromEntries(
-    fieldMapping.targets.map((target) => [
-      target.id,
-      HEAD + target.fields.length * ROW,
-    ]),
+  const rankOf = (ids) =>
+    Object.fromEntries(ids.map((id, index) => [id, index]));
+
+  const barySort = (ids, otherRank, side) => {
+    const acc = new Map(ids.map((id) => [id, { sum: 0, n: 0 }]));
+    edgeEnds.forEach((end) => {
+      const [key, other] =
+        side === "source" ? [end.from, end.to] : [end.to, end.from];
+      const bucket = acc.get(key);
+      if (!bucket) return;
+      const index = otherRank[other];
+      if (index === undefined) return;
+      bucket.sum += index;
+      bucket.n += 1;
+    });
+    return [...ids].sort(
+      (a, b) =>
+        acc.get(a).sum / Math.max(acc.get(a).n, 1) -
+        acc.get(b).sum / Math.max(acc.get(b).n, 1),
+    );
+  };
+
+  const sourcesById = Object.fromEntries(
+    fieldMapping.nodes.map((node) => [node.id, node]),
+  );
+  const targetsById = Object.fromEntries(
+    fieldMapping.targets.map((target) => [target.id, target]),
   );
 
-  y = 0;
-  fieldMapping.nodes.forEach((node) => {
+  let targetOrder = barySort(
+    fieldMapping.targets.map((target) => target.id),
+    rankOf(fieldMapping.nodes.map((node) => node.id)),
+    "target",
+  );
+  const sourceOrder = barySort(
+    fieldMapping.nodes.map((node) => node.id),
+    rankOf(targetOrder),
+    "source",
+  );
+  targetOrder = barySort(
+    fieldMapping.targets.map((target) => target.id),
+    rankOf(sourceOrder),
+    "target",
+  );
+
+  const columnTops = (order, byId) => {
+    const tops = {};
+    let y = 0;
+    order.forEach((id) => {
+      tops[id] = y;
+      y += HEAD + byId[id].fields.length * ROW + GAP;
+    });
+    return tops;
+  };
+
+  const sourceTops = columnTops(sourceOrder, sourcesById);
+  const targetTops = columnTops(targetOrder, targetsById);
+  const targetHeights = Object.fromEntries(
+    targetOrder.map((id) => [id, HEAD + targetsById[id].fields.length * ROW]),
+  );
+
+  const portY = (ref) => {
+    const [group, fieldId] = ref.split(".");
+
+    /* A source and a target can share a group id (e.g. Adobe Campaign and
+       the Campaign table), so the node is picked by which of the two lists
+       actually holds the field. */
+    const node = [sourcesById[group], targetsById[group]].find(
+      (entry) =>
+        entry && entry.fields.some((field) => field.id === fieldId),
+    );
+    if (!node) return 0;
+    const index = node.fields.findIndex((field) => field.id === fieldId);
+    if (index < 0) return 0;
+    const tops = node === sourcesById[group] ? sourceTops : targetTops;
+    return tops[group] + HEAD + index * ROW + ROW / 2;
+  };
+
+  const withTone = (group, fields) =>
+    fields.map((field) => ({
+      ...field,
+      portTone: portTone(
+        (edgesByRef[`${group}.${field.id}`] ?? [])[0]?.status,
+      ),
+    }));
+
+  sourceOrder.forEach((id) => {
+    const node = sourcesById[id];
     nodes.push({
-      id: `source-${node.id}`,
+      id: `source-${id}`,
       type: "source",
-      position: { x: 0, y },
+      position: { x: 0, y: sourceTops[id] },
       data: {
         title: node.title,
         subtitle: node.subtitle,
         icon: node.icon,
-        fields: node.fields.map((field) => ({
-          ...field,
-          portTone: portTone(
-            (edgesByRef[`${node.id}.${field.id}`] ?? [])[0]?.status,
-          ),
-        })),
+        fields: withTone(id, node.fields),
       },
     });
-    y += HEAD + node.fields.length * ROW + GAP;
   });
 
-  const portY = (ref) => {
-    const [group, fieldId] = ref.split(".");
-    const sourceSide = fieldMapping.nodes.some((node) => node.id === group);
-    const list = sourceSide
-      ? fieldMapping.nodes.find((node) => node.id === group)
-      : fieldMapping.targets.find((target) => target.id === group);
-    if (!list) return 0;
+  targetOrder.forEach((id) => {
+    const target = targetsById[id];
+    nodes.push({
+      id: `target-${id}`,
+      type: "target",
+      position: { x: TG_X, y: targetTops[id] },
+      data: {
+        title: target.title,
+        tech: target.tech,
+        icon: target.icon,
+        fields: withTone(id, target.fields),
+      },
+    });
+  });
 
-    const index = list.fields.findIndex((field) => field.id === fieldId);
-    if (index < 0) return 0;
+  /* ---- Line fan-out ----
+     Two mappings leaving the same port, or arriving at the same port, get
+     different curve strengths so they spread apart instead of riding on top
+     of each other. */
+  const fans = { from: {}, to: {} };
+  fieldMapping.edges.forEach((edge) => {
+    (fans.from[edge.from] ??= []).push(edge.id);
+    (fans.to[edge.to] ??= []).push(edge.id);
+  });
 
-    const stack = sourceSide ? fieldMapping.nodes : fieldMapping.targets;
-    const top = stack
-      .slice(0, stack.indexOf(list))
-      .reduce(
-        (total, node) => total + HEAD + node.fields.length * ROW + GAP,
-        0,
-      );
-
-    return top + HEAD + index * ROW + ROW / 2;
+  const curveFor = (edge) => {
+    const spread = (port) => {
+      const list = fans[port] ?? [];
+      const at = list.indexOf(edge.id);
+      return at < 0 || list.length < 2
+        ? 0
+        : (at - (list.length - 1) / 2) * 0.08;
+    };
+    return Math.min(
+      0.62,
+      Math.max(0.24, 0.36 + spread(edge.from) + spread(edge.to)),
+    );
   };
 
-  const centres = {};
-  fieldMapping.transforms.forEach((rule) => {
+  /* ---- Rule cards ----
+     Cards live alone on the middle column. They start at the midpoint of the
+     ports they serve, scanned top to bottom, and each is nudged off the row
+     a straight mapping runs along and off any card it would land on, so no
+     line passes behind a card and no two cards touch. */
+  const directEdges = fieldMapping.edges.filter(
+    (edge) => !(edge.via ?? []).length,
+  );
+
+  /* Each straight mapping gets a private lane x, sorted by the row it lands
+     on so the lanes nest without crossing each other. */
+  const lanes = {};
+  [...directEdges]
+    .sort((a, b) => portY(a.to) - portY(b.to))
+    .forEach((edge, index) => {
+      lanes[edge.id] = SRC_W + 32 + index * 16;
+    });
+
+  const laneRows = directEdges.map((edge) => portY(edge.to));
+
+  const stations = fieldMapping.transforms.map((rule) => {
     const touching = fieldMapping.edges.filter((edge) =>
       (edge.via ?? []).includes(rule.id),
     );
     const mean = touching.length
       ? touching.reduce(
-          (total, edge) => total + portY(edge.from) + portY(edge.to),
-          0,
-        ) /
-        touching.length /
-        2
+        (total, edge) => total + portY(edge.from) + portY(edge.to),
+        0,
+      ) /
+      touching.length /
+      2
       : 120;
 
-    centres[rule.id] = mean;
     transformTone[rule.id] = touching.length
       ? touching.reduce(
-          (worstSoFar, edge) =>
-            edge.status === "conflict" || edge.status === "confirmed"
-              ? edge.status
-              : worstSoFar,
-          "idle",
-        )
+        (worstSoFar, edge) =>
+          edge.status === "conflict" || edge.status === "confirmed"
+            ? edge.status
+            : worstSoFar,
+        "idle",
+      )
       : "idle";
 
-    nodes.push({
-      id: `transform-${rule.id}`,
-      type: "transform",
-      position: { x: COLUMN + 110, y: mean - 31 },
-      data: {
-        title: rule.title,
-        rule: rule.rule,
-        tone: transformTone[rule.id],
-      },
-    });
+    return { rule, mean };
   });
+
+  const centres = {};
+  const placedCentres = [];
+
+  const collides = (centre) =>
+    laneRows.some(
+      (row) => Math.abs(row - centre) < TR_H / 2 + CARD_PAD,
+    ) ||
+    placedCentres.some((other) => Math.abs(other - centre) < TR_H + 24);
+
+  stations
+    .sort((a, b) => a.mean - b.mean)
+    .forEach(({ rule, mean }) => {
+      let centre = mean;
+      if (collides(centre)) {
+        for (let step = 6; step < 4000; step += 6) {
+          if (!collides(mean + step)) {
+            centre = mean + step;
+            break;
+          }
+          if (!collides(mean - step)) {
+            centre = mean - step;
+            break;
+          }
+        }
+      }
+      placedCentres.push(centre);
+      centres[rule.id] = centre;
+
+      nodes.push({
+        id: `transform-${rule.id}`,
+        type: "transform",
+        position: { x: TR_X, y: centre - TR_H / 2 },
+        data: {
+          title: rule.title,
+          rule: rule.rule,
+          tone: transformTone[rule.id],
+        },
+      });
+    });
 
   fieldMapping.edges.forEach((edge) => {
     const [fromGroup, fromField] = edge.from.split(".");
     const [toGroup, toField] = edge.to.split(".");
     const via = (edge.via ?? []).filter((rule) => centres[rule] !== undefined);
+    const curvature = curveFor(edge);
 
     if (via.length) {
       edges.push({
@@ -551,6 +725,7 @@ function buildGraph(edgesByRef) {
         data: {
           status: edge.status,
           mappingId: edge.id,
+          curvature,
           badge:
             edge.status === "suggested" || edge.status === "review"
               ? `AI · ${edge.confidence ?? 0}%`
@@ -565,7 +740,7 @@ function buildGraph(edgesByRef) {
         target: `target-${toGroup}`,
         targetHandle: toField,
         type: "mapping",
-        data: { status: edge.status, mappingId: edge.id },
+        data: { status: edge.status, mappingId: edge.id, curvature },
       });
       return;
     }
@@ -580,6 +755,7 @@ function buildGraph(edgesByRef) {
       data: {
         status: edge.status,
         mappingId: edge.id,
+        lane: lanes[edge.id],
         badge:
           edge.status === "suggested" || edge.status === "review"
             ? `AI · ${edge.confidence ?? 0}%`
@@ -731,11 +907,10 @@ function MappingInspector({ mapping, onClose, onResolve }) {
               {details.precedence.map((option) => (
                 <label
                   key={option.value}
-                  className={`flex cursor-pointer items-start gap-2 rounded-ctl border px-3 py-2 transition-colors duration-150 ${
-                    choice === option.value
+                  className={`flex cursor-pointer items-start gap-2 rounded-ctl border px-3 py-2 transition-colors duration-150 ${choice === option.value
                       ? "border-primary bg-blue-25"
                       : "border-line hover:border-line-strong"
-                  }`}
+                    }`}
                 >
                   <input
                     type="radio"
@@ -896,9 +1071,9 @@ function MappingCanvas({
   onNodeClick,
   onPaneClick,
   onNodesChange,
-  /** Fullscreen supplies its own provider, so the footer can hold the controls. */
+  /** Full screen supplies its own provider, so the footer can hold the controls. */
   provider = true,
-  /** Fullscreen moves the controls into the footer instead of over the canvas. */
+  /** Full screen moves the controls into the footer instead of over the canvas. */
   controls = true,
   className,
 }) {
@@ -913,7 +1088,7 @@ function MappingCanvas({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         fitView
-        fitViewOptions={{ padding: 0.04, minZoom: 0.54 }}
+        fitViewOptions={{ padding: 0.08, minZoom: 0.35 }}
         onEdgeClick={onEdgeClick}
         onNodeClick={onNodeClick}
         onPaneClick={onPaneClick}
@@ -970,7 +1145,7 @@ export default function FieldMapping({
     [startNodes, startEdges, resolved, selected],
   );
 
-  const onNodesChange = useCallback(() => {}, []);
+  const onNodesChange = useCallback(() => { }, []);
   const [preparing, setPreparing] = useState(
     () =>
       location.state?.startMapping === true && !mappedSystems.has(system.id),
@@ -998,6 +1173,18 @@ export default function FieldMapping({
       clearTimeout(done);
     };
   }, [preparing, system.id]);
+
+  useEffect(() => {
+    if (!fullScreen) return undefined;
+    const escape = (event) => event.key === "Escape" && setFullScreen(false);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", escape);
+    };
+  }, [fullScreen]);
 
   const settle = useCallback((mappingId) => {
     setResolved((current) =>
@@ -1033,7 +1220,7 @@ export default function FieldMapping({
     (_, edge) => openMapping(edge.data?.mappingId),
     [openMapping],
   );
-  
+
   const onNodeClick = useCallback(
     (_, node) => {
       const first = fieldMapping.edges.find((entry) =>
@@ -1051,9 +1238,9 @@ export default function FieldMapping({
 
   const activeMapping = selected
     ? {
-        ...selected,
-        status: resolved.includes(selected.id) ? "confirmed" : selected.status,
-      }
+      ...selected,
+      status: resolved.includes(selected.id) ? "confirmed" : selected.status,
+    }
     : null;
 
   const total = sourceFields;
@@ -1070,7 +1257,7 @@ export default function FieldMapping({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -1186,7 +1373,7 @@ export default function FieldMapping({
               aria-hidden="true"
               {...ICON}
             />
-            Fullscreen
+            Full screen
           </button>
         </div>
 
@@ -1359,41 +1546,90 @@ export default function FieldMapping({
       </article>
 
       {fullScreen && (
-        <ReactFlowProvider>
-          <Dialog
-            title="Field mapping"
-            description="Source fields mapped to the technical schema, with AI suggestions and conflicts."
-            onClose={() => setFullScreen(false)}
-            footer={
-              <>
-                <DiagramControls />
-                <button
-                  type="button"
-                  onClick={() => setFullScreen(false)}
-                  className="btn btn--secondary"
-                >
-                  Close
-                </button>
-              </>
-            }
-            wide
-            fit
-          >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Field mapping"
+          className="fixed inset-0 z-[80] flex flex-col bg-page"
+        >
+          <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setFullScreen(false)}
+              className="btn btn--secondary btn--sm shrink-0"
+            >
+              <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Back
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[14px] leading-5 font-semibold text-ink">
+                Field mapping
+              </p>
+              <p className="truncate text-[12px] leading-4 text-ink-3">
+                Source fields mapped to the technical schema, with AI suggestions
+                and conflicts.
+              </p>
+            </div>
+            <span className="tag hidden md:inline-flex" data-tone="success">
+              <CheckIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
+              {mapped} of {total} mapped
+            </span>
+            {remainingConflicts > 0 && (
+              <span className="tag hidden md:inline-flex" data-tone="danger">
+                <ExclamationTriangleIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
+                {remainingConflicts} conflict
+              </span>
+            )}
+          </header>
+
+          <div className="relative min-h-0 flex-1">
             <MappingCanvas
-              startNodes={startNodes}
-              startEdges={startEdges}
+              startNodes={graph.nodes}
+              startEdges={graph.edges}
               nodeTypes={nodeTypes}
               graph={graph}
               onEdgeClick={onEdgeClick}
               onNodeClick={onNodeClick}
               onPaneClick={() => setSelected(null)}
               onNodesChange={onNodesChange}
-              provider={false}
-              controls={false}
-              className="h-[min(66dvh,620px)] bg-n-25"
+              className="h-full bg-n-25"
             />
-          </Dialog>
-        </ReactFlowProvider>
+            {activeMapping && (
+              <MappingInspector
+                mapping={activeMapping}
+                onClose={() => setSelected(null)}
+                onResolve={settle}
+              />
+            )}
+          </div>
+
+          <footer className="border-t border-line bg-surface px-4 py-2.5 sm:px-5">
+            <ul className="m-0 flex list-none flex-wrap items-center gap-4 p-0">
+              {[
+                ["suggested", "AI suggestion"],
+                ["confirmed", "Confirmed"],
+                ["conflict", "Conflict"],
+              ].map(([status, label]) => (
+                <li key={status} className="flex items-center gap-1.5">
+                  <svg width="28" height="10" aria-hidden="true">
+                    <path
+                      d="M1 5 H27"
+                      fill="none"
+                      stroke={EDGE_STROKE[status]}
+                      strokeWidth="1.75"
+                      strokeDasharray={status === "suggested" ? "5 4" : undefined}
+                    />
+                  </svg>
+                  <span className="text-[12px] text-ink-2">{label}</span>
+                </li>
+              ))}
+              <li className="flex items-center gap-1.5 text-[12px] text-ink-2">
+                <PiiMark />
+                Personal data
+              </li>
+            </ul>
+          </footer>
+        </div>
       )}
     </div>
   );

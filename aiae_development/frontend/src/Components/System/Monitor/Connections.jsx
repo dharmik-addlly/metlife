@@ -578,7 +578,7 @@ export default function Connections({ system, onContinue }) {
   };
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       {handover.released && (
         <div
           className="banner flex flex-wrap items-center gap-3"

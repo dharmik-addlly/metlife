@@ -6,6 +6,7 @@ import DashboardLayout from "./Components/Layout/DashboardLayout";
 import PageLoader from "./util/PageLoader";
 const Approvals = lazy(() => import("./Components/Approvals"));
 const Monitoring = lazy(() => import("./Components/Monitoring"));
+const BoardsHub = lazy(() => import("./Components/AzureBoards/BoardsHub"));
 const NewSystem = lazy(() => import("./Components/NewSystem/NewSystem"));
 const SystemLayout = lazy(() => import("./Components/Layout/SystemLayout"));
 const WorkspaceSettings = lazy(
@@ -54,6 +55,22 @@ function App() {
           element={
             <DashboardLayout>
               <Monitoring />
+            </DashboardLayout>
+          }
+        />
+        <Route
+          path="/boards"
+          element={
+            <DashboardLayout>
+              <BoardsHub />
+            </DashboardLayout>
+          }
+        />
+        <Route
+          path="/boards/:systemId"
+          element={
+            <DashboardLayout>
+              <BoardsHub />
             </DashboardLayout>
           }
         />

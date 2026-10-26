@@ -172,7 +172,7 @@ export default function ChangeBuildTest({ system, onChangeView }) {
 
   if (!change || !def) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <LockedState
           reason="No change is in progress. Changes start from an AIAE suggestion in monitoring."
           onGo={() => onChangeView?.("overview", "monitor")}
@@ -184,7 +184,7 @@ export default function ChangeBuildTest({ system, onChangeView }) {
 
   if (!scopeApproved(change)) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <ProgressStrip system={system} change={change} />
         <LockedState
           reason="Build and test start when the scope is approved."
@@ -197,7 +197,7 @@ export default function ChangeBuildTest({ system, onChangeView }) {
 
   if (change.reviews?.design !== "approved") {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <ProgressStrip system={system} change={change} />
         <section className="card flex flex-col gap-3 px-4 py-4 sm:px-5">
           <h2 className="card__title">Design &amp; plan review</h2>
@@ -284,7 +284,7 @@ export default function ChangeBuildTest({ system, onChangeView }) {
   );
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <ProgressStrip system={system} change={change} />
 
       <div className="grid gap-3 sm:grid-cols-2">

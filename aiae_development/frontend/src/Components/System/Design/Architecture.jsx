@@ -27,6 +27,7 @@ import {
   Squares2X2Icon,
   UserGroupIcon,
   XMarkIcon,
+  ArrowLeftIcon,
 } from "@heroicons/react/24/outline";
 import {
   Background,
@@ -42,7 +43,6 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
-import Dialog from "../../../util/Dialog";
 import Loader from "../../../util/Loader";
 import { architecture, componentDetail } from "../../../data/mockData";
 
@@ -107,9 +107,8 @@ function PartNode({ data }) {
 
   return (
     <div
-      className={`flex flex-col justify-between rounded-card border bg-surface px-3 py-2.5 shadow-xs transition-all duration-150 ${
-        data.lit ? "accent-hairline shadow-md" : "border-line"
-      }`}
+      className={`flex flex-col justify-between rounded-card border bg-surface px-3 py-2.5 shadow-xs transition-all duration-150 ${data.lit ? "accent-hairline shadow-md" : "border-line"
+        }`}
       style={{
         width: data.w ?? NODE_W,
         height: NODE_H,
@@ -544,9 +543,8 @@ function DownloadMenu({ view }) {
         <ArrowDownTrayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
         Download
         <ChevronDownIcon
-          className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
-            open ? "rotate-180" : ""
-          }`}
+          className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${open ? "rotate-180" : ""
+            }`}
           aria-hidden="true"
           {...ICON}
         />
@@ -691,6 +689,18 @@ export default function Architecture({
     };
   }, [drawing, system.id]);
 
+  useEffect(() => {
+    if (!fullScreen) return undefined;
+    const escape = (event) => event.key === "Escape" && setFullScreen(false);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", escape);
+    };
+  }, [fullScreen]);
+
   const view = architecture.views.find((entry) => entry.id === viewId);
   const tier = view?.tiers[0];
 
@@ -760,7 +770,7 @@ export default function Architecture({
   }
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -787,9 +797,8 @@ export default function Architecture({
             ].map((stat, index) => (
               <div
                 key={stat.label}
-                className={`min-w-0 rounded-ctl border border-line bg-n-25 px-3 py-2 text-center sm:col-span-1 sm:min-w-[86px] ${
-                  index < 3 ? "col-span-2" : "col-span-3"
-                }`}
+                className={`min-w-0 rounded-ctl border border-line bg-n-25 px-3 py-2 text-center sm:col-span-1 sm:min-w-[86px] ${index < 3 ? "col-span-2" : "col-span-3"
+                  }`}
               >
                 <dt className="eyebrow">{stat.label}</dt>
                 <dd className="mt-1 truncate text-[13px] leading-5 font-semibold text-ink">
@@ -814,11 +823,10 @@ export default function Architecture({
                   setOpenPart(null);
                 }}
                 aria-pressed={selected}
-                className={`flex flex-col gap-2 rounded-card border px-4 py-3 text-left transition-colors duration-150 ${
-                  selected
+                className={`flex flex-col gap-2 rounded-card border px-4 py-3 text-left transition-colors duration-150 ${selected
                     ? "accent-chip"
                     : "border-line bg-surface hover:border-line-strong"
-                }`}
+                  }`}
               >
                 <span className="flex items-start gap-2">
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-ctl bg-n-100 text-ink-2">
@@ -899,7 +907,7 @@ export default function Architecture({
               className="btn btn--secondary btn--sm"
             >
               <ArrowsPointingOutIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Fullscreen
+              Full screen
             </button>
           </div>
         </div>
@@ -967,21 +975,32 @@ export default function Architecture({
       </article>
 
       {fullScreen && (
-        <Dialog
-          title={`Architecture · ${view.title}`}
-          description={view.blurb}
-          onClose={() => setFullScreen(false)}
-          footer={
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Architecture · ${view.title}`}
+          className="fixed inset-0 z-[80] flex flex-col bg-page"
+        >
+          <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
             <button
               type="button"
               onClick={() => setFullScreen(false)}
-              className="btn btn--secondary"
+              className="btn btn--secondary btn--sm shrink-0"
             >
-              Close
+              <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Back
             </button>
-          }
-          wide
-        >
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[14px] leading-5 font-semibold text-ink">
+                Architecture · {view.title}
+              </p>
+              <p className="truncate text-[12px] leading-4 text-ink-3">{view.blurb}</p>
+            </div>
+            <span className="tag hidden md:inline-flex" data-tone="ai">
+              India pilot · {architecture.region}
+            </span>
+            <DownloadMenu view={view} />
+          </header>
           <ArchitectureCanvas
             view={view}
             tier={tier}
@@ -994,9 +1013,9 @@ export default function Architecture({
               setOpenPart(null);
               setLitId(null);
             }}
-            className="h-full flex-1 overflow-hidden rounded-ctl border border-line"
+            className="min-h-0 flex-1"
           />
-        </Dialog>
+        </div>
       )}
     </div>
   );

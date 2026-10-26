@@ -92,7 +92,7 @@ export default function SampleDataGenerator({ system, onContinue }) {
     }));
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <div className="flex items-start gap-2.5 rounded-card border border-blue-200 bg-blue-50 px-5 py-3.5">
         <InformationCircleIcon
           className="mt-0.5 h-4 w-4 shrink-0 text-blue-700"

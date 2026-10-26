@@ -37,7 +37,7 @@ export default function ChangeUserCheck({ system, onChangeView }) {
 
   if (!change) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <LockedState
           reason="No change is in progress. Changes start from an AIAE suggestion in monitoring."
           onGo={() => onChangeView?.("overview", "monitor")}
@@ -51,7 +51,7 @@ export default function ChangeUserCheck({ system, onChangeView }) {
 
   if (!testsPassed(change)) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <ProgressStrip system={system} change={change} />
         <LockedState
           reason="The user check opens when build and test have passed."
@@ -64,7 +64,7 @@ export default function ChangeUserCheck({ system, onChangeView }) {
 
   if (!stageDone(change, "code")) {
     return (
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <ProgressStrip system={system} change={change} />
         <LockedState
           reason="UAT opens after PR & code review approval."
@@ -125,7 +125,7 @@ export default function ChangeUserCheck({ system, onChangeView }) {
   );
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4">
+    <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <ProgressStrip system={system} change={change} />
 
       <section className="card flex flex-col gap-3 px-4 py-4 sm:px-5">
