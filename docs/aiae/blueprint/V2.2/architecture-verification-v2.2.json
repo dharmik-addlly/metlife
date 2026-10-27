@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-10-27T06:25:05.880Z",
+  "verifiedAt": "2026-10-27T09:31:53.904Z",
   "status": "passed",
   "scope": "Blueprint structure, embedded lifecycle, source-checklist coverage, links, images, print layout and terminology checks. This does not claim implementation, integration, approval or production readiness.",
   "pages": 193,
@@ -221,10 +221,10 @@
   },
   "browserErrors": [],
   "hashes": {
-    "blueprint": "dc9883886579816b6cfe20f2b14ab40090d678f1bb99b5fd3cb87488c5407af3",
+    "blueprint": "27fbf0786aeba2e6c56307cae97bab159e2ed09e0d03b171f46e7165da77b919",
     "lifecycle": "bc3a12dc6353cab8bdbcc7a60c10e8732ffc427b8acdfec43382908da5621890",
     "sourceChecklist": "7bcb7126b3d65746b657dde67a4a9adbb220038a53aa1aa601815526f2d0a042"
   },
   "pdfRegenerated": true,
-  "pdfBytes": 10876461
+  "pdfBytes": 10900510
 }
