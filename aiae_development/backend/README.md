@@ -105,12 +105,52 @@ The `/api/v1` foundation includes:
 - controlled source-category reference data;
 - governed source upload, listing, detail, and streamed download; and
 - governed Context clarification, side conversation, Understanding, Context
-  Package, approval, revision, and safe progress-event endpoints.
+  Package, approval, revision, and safe progress-event endpoints; and
+- a local code-change pilot with version-bound planning, Technical Owner plan
+  approval, isolated Git worktrees, hash-checked edits, local checks, events,
+  and diff review at `/systems/{system_id}/code-runs`.
 
 The API intentionally has no workspace creation, registration, password,
 login, token, refresh-token, or logout endpoint. Agents for Requirements and
 later lifecycle stages, lead journeys, timers, and dormant-lead workers remain
 outside the current implementation.
+
+## Local Code Change Pilot
+
+Apply `uv run alembic -c alembic.ini upgrade head` before using the new routes.
+The route requires Gemini, the **latest approved Context Package** for the
+current working version, a Technical Owner or workspace administrator, and an
+explicit repository grant. Configure absolute `AIAE_CODE_REPO_ROOT` and
+`AIAE_CODE_WORKTREE_ROOT` paths outside one another. Set
+`AIAE_CODE_REPOSITORIES` to JSON such as
+`{"<system-uuid>":["pilot-repository"]}`. The repository name is relative to
+`AIAE_CODE_REPO_ROOT`; it must identify a Git root. Worktrees are retained for
+review until an operator cleans them up manually. Enable the route only in
+development with `AIAE_CODE_PILOT_ENABLED=true`; Requirements and design gates
+are not yet implemented in this backend, so the pilot must not be used as a
+production delivery gate.
+
+Create a run with `system_version_id`, `context_package_id`, `repository`,
+`intent`, `allowed_paths`, and optional `check_commands`. Selected files must
+be tracked UTF-8 files at the pinned commit, each at most 100 KB. The planner
+returns a plan and hash. A Technical Owner approves the exact hash through
+`/plan-decision`; approval creates a detached worktree. `/edit` asks the AIAE
+editor for exact old/new text and verifies the file hash, match count, and
+approved path before writing. `/check` runs the fixed local command profile.
+Failed checks allow up to two repair edits. `/review` returns the diff and
+bounded check evidence; `/events?after=N` replays durable events and
+`/events/stream` sends them over SSE. Pause,
+resume, and cancel routes are available.
+
+Allowed command profiles are `git diff --check`, `python -m compileall -q .`,
+`uv run python -m unittest discover -s tests`, and `npm run build --offline`.
+Local check execution is disabled until the operator sets
+`AIAE_CODE_LOCAL_CHECKS_ENABLED=true`. Enable it only for repositories trusted
+to execute their local test/build scripts; a Git worktree separates files but
+does not sandbox process privileges or network access. The pilot supports
+tracked text-file edits only. It does not create files, create PRs, merge,
+deploy, or satisfy CI/SIT/UAT gates. The provider call is real when Gemini is
+enabled; no OpenHands SDK or runtime is installed.
 
 ## Gemini and Context Workflow
 

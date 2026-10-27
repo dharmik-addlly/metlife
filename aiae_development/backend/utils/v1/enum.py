@@ -93,6 +93,7 @@ class ApprovalStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
     CHANGES_REQUESTED = "changes_requested"
+    REJECTED = "rejected"
 
 
 class ContextDecision(StrEnum):

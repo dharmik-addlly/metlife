@@ -358,6 +358,17 @@ class FoundationApplicationIntegrationTests(
                 "GET",
             ),
             ("/api/v1/systems/{system_id}/agent-stream", "POST"),
+            ("/api/v1/systems/{system_id}/code-runs", "POST"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}", "GET"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/events", "GET"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/events/stream", "GET"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/plan-decision", "POST"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/edit", "POST"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/check", "POST"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/review", "GET"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/pause", "POST"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/resume", "POST"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/cancel", "POST"),
         }
 
         self.assertEqual({(path, method) for path, method, _ in operations}, expected)
@@ -374,8 +385,7 @@ class FoundationApplicationIntegrationTests(
         paths = schema["paths"]
         conversation_paths = {
             "/api/v1/systems/{system_id}/conversations": "get",
-            "/api/v1/systems/{system_id}/conversations/"
-            "{conversation_id}": "get",
+            "/api/v1/systems/{system_id}/conversations/{conversation_id}": "get",
             "/api/v1/systems/{system_id}/agent-stream": "post",
         }
 

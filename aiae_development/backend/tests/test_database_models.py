@@ -41,6 +41,8 @@ EXPECTED_AIAE_TABLES = {
     "systems",
     "system_versions",
     "conversations",
+    "code_runs",
+    "code_run_events",
     "messages",
     "work_items",
     "approvals",

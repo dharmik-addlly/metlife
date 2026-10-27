@@ -18,7 +18,7 @@ INITIAL_REVISION = "20261014_01"
 CONTEXT_REVISION = "20261015_01"
 CONVERSATION_CREATED_AT_REVISION = "20261015_02"
 EXECUTION_SOURCE_SELECTION_REVISION = "20261015_03"
-HEAD_REVISION = EXECUTION_SOURCE_SELECTION_REVISION
+HEAD_REVISION = "20261027_01"
 
 
 class AlembicSchemaTests(unittest.TestCase):
@@ -176,6 +176,8 @@ class AlembicSchemaTests(unittest.TestCase):
             table.name: set(table.columns.keys())
             for table in Base.metadata.tables.values()
         }
+        model_tables.pop("code_runs")
+        model_tables.pop("code_run_events")
         model_tables["messages"] -= context_message_columns
         model_tables["executions"] -= context_execution_columns
         model_tables["executions"].remove("source_selection_text")
@@ -187,6 +189,12 @@ class AlembicSchemaTests(unittest.TestCase):
             if constraint.name is not None
         }
         model_constraints -= {
+            constraint.name
+            for name in ("code_runs", "code_run_events")
+            for constraint in Base.metadata.tables[name].constraints
+            if constraint.name is not None
+        }
+        model_constraints -= {
             "fk_messages_reply_to_message_id_messages",
             "fk_messages_generated_by_execution_id_executions",
         }
@@ -194,6 +202,11 @@ class AlembicSchemaTests(unittest.TestCase):
             index.name
             for table in Base.metadata.tables.values()
             for index in table.indexes
+        }
+        model_indexes -= {
+            index.name
+            for name in ("code_runs", "code_run_events")
+            for index in Base.metadata.tables[name].indexes
         }
         model_indexes -= {
             "ix_messages_reply_to_message_id",
