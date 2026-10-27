@@ -3,7 +3,6 @@ from pathlib import Path
 
 from docx import Document
 
-
 DOCX = Path(__file__).with_name("MetLife-AIAE-Technical-Data-Architecture.docx")
 
 
