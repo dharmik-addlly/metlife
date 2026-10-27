@@ -1,0 +1,1385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIAE Complete Delivery Lifecycle Flow</title>
+<style>
+:root{
+  --navy:#103f59;--ink:#183b4e;--muted:#55717f;--line:#ccdce4;--page:#f3f7f9;
+  --blue:#00669c;--blue-soft:#eef8ff;--purple:#7455b3;--purple-soft:#f5f0ff;
+  --green:#1c7057;--green-soft:#effaf5;--slate:#4b626f;--slate-soft:#f1f5f7;
+  --amber:#805300;--amber-soft:#fff5d8;--red:#b44f4b;--red-soft:#fff2f0;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--ink);font-family:Inter,"Segoe UI",Arial,sans-serif}
+button{font:inherit}
+input{font:inherit}
+main{width:min(1700px,calc(100% - 28px));margin:auto;padding:18px 0 34px}
+.workspace{overflow:hidden;border:1px solid #c9dbe4;border-radius:16px;background:#fff;box-shadow:0 12px 34px #123f5712}
+.workspace-header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 24px 14px;border-bottom:1px solid #e1eaef}
+.eyebrow{display:block;margin-bottom:4px;color:var(--blue);font-size:10px;font-weight:900;letter-spacing:.1em;text-transform:uppercase}
+h1{margin:0;color:var(--navy);font-size:27px;line-height:1.08}
+.scope-line{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 24px 9px;padding:10px 12px;border-left:4px solid var(--blue);background:#f2f7fa;color:#486777;font-size:11px;line-height:1.35}
+.scope-line strong{color:var(--navy)}
+.scope-line span:last-child{flex:0 0 auto;color:#8b5c08;font-weight:900}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:0 24px 10px;padding:8px 11px;border-radius:7px;background:#f7f9fa}
+.legend span{display:flex;align-items:center;gap:6px;color:#506b79;font-size:10px;font-weight:800}
+.legend i{width:11px;height:11px;border:2px solid var(--blue);border-radius:2px;background:var(--blue-soft)}
+.legend i.gate{border-color:var(--amber);background:var(--amber-soft);transform:rotate(45deg)}
+.legend i.metlife{border-color:var(--slate);background:var(--slate-soft)}
+.legend i.output{border-color:var(--green);background:var(--green-soft)}
+.flow-view[hidden]{display:none}
+.view-caption{margin:0;padding:0 24px 10px;color:#5b7481;font-size:10.5px}
+
+/* Shared diagram components */
+.stage-no{display:inline-grid;place-items:center;width:29px;height:29px;border-radius:8px;background:var(--soft);color:var(--tone);font-size:10px;font-weight:900}
+.stage-copy h2{margin:0;color:var(--navy);font-size:16px;line-height:1.16}
+.stage-copy p{margin:4px 0 0;color:var(--muted);font-size:10.5px;line-height:1.38}
+.stage-owner{display:inline-flex;align-items:center;gap:5px;margin-top:7px;padding:5px 7px;border-radius:6px;background:#eee7fb;color:#65479c;font-size:9px;font-weight:900;line-height:1.25}
+.flow-list{display:grid;gap:5px;margin-top:10px}
+.flow-item{position:relative;padding:7px 8px 7px 25px;border:1px solid #d4e1e7;border-radius:6px;background:#fff;color:#31586b;font-size:11px;font-weight:800;line-height:1.32}
+.flow-item:before{content:"";position:absolute;left:10px;top:11px;width:6px;height:6px;border-radius:50%;background:var(--tone)}
+.flow-item:not(:last-child):after{content:"";position:absolute;left:12px;bottom:-7px;height:7px;border-left:1px solid #8fa4af}
+.artifact-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:9px}
+.artifact{padding:7px;border:1px solid #bddccc;border-radius:6px;background:#fff;color:#265b48;font-size:10.5px;font-weight:900;line-height:1.28}
+.artifact span{display:block;margin-top:3px;color:#65479c;font-size:9.5px;line-height:1.28}
+.mini-flow{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:7px;padding:7px;border:1px solid #ccdbe2;border-radius:7px;background:#fff}
+.mini-label{width:100%;margin-bottom:1px;color:var(--navy);font-size:9.5px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
+.mini-step{padding:4px 6px;border:1px solid #c7d8df;border-radius:5px;background:#f7fafb;color:#315568;font-size:10px;font-weight:900;white-space:nowrap}
+.mini-step.security{border-color:#d5c4e8;background:#f7f2fd;color:#65479c}
+.mini-step.deploy{border-color:#b8dcc9;background:#f1faf6;color:#28654e}
+.mini-step.approval{border-color:#e2bd59;background:#fff8df;color:#835805}
+.mini-arrow{color:#758b97;font-size:10px;font-weight:900;line-height:1}
+.human-gate{margin-top:11px;padding:9px 9px 8px;border:1px solid #dfb94f;border-left:5px solid var(--amber);border-radius:7px;background:var(--amber-soft)}
+.human-gate b{display:block;color:#775007;font-size:11px;line-height:1.22}.human-gate span{display:block;margin-top:3px;color:#755b25;font-size:10px;font-weight:800;line-height:1.32}
+.auto-gate{border-color:#a9d2e7;border-left-color:var(--blue);background:var(--blue-soft)}
+.auto-gate b{color:#175d82}.auto-gate span{color:#47758e}
+.output-chip{margin-top:8px;padding:6px 7px;border-left:4px solid var(--green);background:var(--green-soft);color:#28634e;font-size:10px;font-weight:900;line-height:1.3}
+.pass-route{margin:4px 0;color:#28634e;font-size:10px;font-weight:800;line-height:1.28}.wait-chip{margin-top:7px;padding:7px;border:1px dashed #acbdc7;border-radius:6px;color:#486372;background:#f5f8fa;font-size:10px;line-height:1.35}.return-chip{margin-top:7px;padding:6px 7px;border-left:4px solid var(--red);background:var(--red-soft);color:#8b4641;font-size:10px;font-weight:800;line-height:1.3}
+
+/* Horizontal detailed flow */
+.horizontal-scroll{overflow-x:auto;padding:0 20px 20px}
+.horizontal-board{min-width:max-content;padding:14px 14px 16px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(#fff,#fbfdfe)}
+.ownership-band{display:grid;grid-template-columns:repeat(var(--step-count,18),300px);gap:12px;margin-bottom:8px}
+.ownership-band div{padding:7px;border-radius:6px;color:#fff;font-size:9px;font-weight:900;text-align:center;letter-spacing:.06em;text-transform:uppercase}
+.ownership-band .prereq{grid-column:1;background:var(--slate)}
+.ownership-band .aiae{grid-column:2/var(--metlife-start);background:var(--blue)}
+.ownership-band .metlife{grid-column:var(--metlife-start)/var(--outcome-start);background:var(--slate)}
+.ownership-band .joint{grid-column:var(--outcome-start)/var(--step-end);background:var(--amber)}
+.horizontal-track{display:grid;grid-template-columns:repeat(var(--step-count,18),300px);gap:12px;align-items:stretch}
+.h-stage{--tone:var(--blue);--soft:var(--blue-soft);position:relative;min-width:0;padding:12px;border:1px solid #cfdee5;border-top:4px solid var(--tone);border-radius:10px;background:#fff;box-shadow:0 4px 12px #123f5709}
+.h-stage:after{content:"";position:absolute;z-index:4;right:-13px;top:74px;width:13px;border-top:2px solid #78909c}
+.h-stage:before{content:"";position:absolute;z-index:5;right:-14px;top:69px;border-top:6px solid transparent;border-bottom:6px solid transparent;border-left:7px solid #78909c}
+.h-stage:last-child:after,.h-stage:last-child:before{display:none}
+.h-stage.design{--tone:var(--purple);--soft:var(--purple-soft)}
+.h-stage.engineering{--tone:var(--green);--soft:var(--green-soft)}
+.h-stage.metlife{--tone:var(--slate);--soft:var(--slate-soft)}
+.h-stage.outcome{--tone:var(--amber);--soft:var(--amber-soft)}
+.h-head{display:grid;grid-template-columns:29px minmax(0,1fr);gap:8px;align-items:start;min-height:67px;padding-bottom:9px;border-bottom:1px solid #e0e9ed}
+.h-stage .stage-copy h2{font-size:14px}
+.h-stage .stage-copy p{font-size:10.5px}
+.h-content{padding-top:2px}
+.h-stage .artifact-grid{grid-template-columns:1fr}
+.h-stage .mini-flow{gap:3px;flex-wrap:wrap}.h-stage .mini-step{padding:3px 4px;font-size:10px;white-space:normal}.h-stage .mini-arrow{font-size:10px}
+.h-stage .human-gate{margin-top:9px}
+.loop-rail{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px;padding-top:11px;border-top:1px solid #d6e2e8}
+.loop-rail div{padding:8px 9px;border-left:4px solid var(--red);background:#fff;color:#5a707b;font-size:9px;line-height:1.3}.loop-rail b{display:block;color:#8b4641;font-size:9.5px}
+
+.final-outcome{margin:0 24px 20px;padding:11px;border:1px solid #d8b65c;border-radius:8px;background:#fff7dc;color:#704b06;font-size:11px;font-weight:900;text-align:center}
+
+@media(max-width:800px){
+  main{width:min(100% - 16px,1700px);padding:8px 0 18px}.workspace-header{align-items:flex-start;flex-direction:column;padding:16px}.scope-line{align-items:flex-start;flex-direction:column;margin-left:16px;margin-right:16px}.legend{margin-left:16px;margin-right:16px}.horizontal-scroll{padding-left:8px;padding-right:8px}
+}
+@media print{@page{size:A3 landscape;margin:8mm}body{background:#fff}main{width:100%;padding:0}.workspace{border:0;box-shadow:none}.horizontal-scroll{overflow:visible}.horizontal-board{min-width:0;transform:scale(.38);transform-origin:top left;width:263%}}
+.human-stage-details{margin:18px 24px;padding:16px;border:1px solid #ccdce4;border-radius:8px;font-size:14px;line-height:1.5}.human-stage-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:18px 0}.human-stage-table th,.human-stage-table td{border:1px solid #ccdce4;padding:10px;vertical-align:top;text-align:left;overflow-wrap:anywhere}.human-stage-table th{background:#edf6fa}.human-stage-table th:first-child{width:23%}@media(max-width:600px){.human-stage-details{margin:12px}.human-stage-table{font-size:12px}.human-stage-table th,.human-stage-table td{padding:5px}}
+.pass-route a{color:#21664f;text-decoration:underline;text-underline-offset:2px}.branch-card:before,.branch-card:after{display:none!important}.map-stack{padding:16px 24px}.map-panel{margin:0 0 24px;border:1px solid #ccdde5;border-radius:10px;padding:16px;background:white}.map-panel h2{font-size:21px;color:#103f59;margin:0 0 6px}.map-panel p{font-size:14px;color:#486777;line-height:1.5}.map-panel svg{display:block;width:100%;height:auto}.map-note{font-size:13px;padding:12px;border-left:4px solid #087abd;background:#edf6fa}.ops-table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.5}.ops-table td,.ops-table th{border:1px solid #cbdde6;text-align:left;padding:10px;vertical-align:top}.ops-table th{background:#edf6fa}.ops-table td:first-child{width:23%}@media(max-width:600px){.map-stack{padding:12px}.map-panel{padding:8px}.map-scroll{overflow:auto}.map-scroll svg{min-width:850px}.ops-table{font-size:12px}.ops-table td,.ops-table th{padding:6px}}
+</style>
+</head>
+<body>
+<main>
+<section class="workspace">
+  <header class="workspace-header">
+    <div><span class="eyebrow">MetLife AIAE · lifecycle v2.2</span><h1>Detailed delivery lifecycle</h1></div>
+  </header>
+  <div class="legend"><span><i></i>AIAE activity</span><span><i class="gate"></i>Human approval</span><span><i class="metlife"></i>MetLife-owned activity</span><span><i class="output"></i>Versioned output/evidence</span></div>
+
+<div id="horizontalView" class="flow-view">
+    <p class="view-caption">Read left to right. Numbered substeps expand stages 00–17. Each card shows who decides, what blocks, the return route and what can continue.</p>
+    <div class="horizontal-scroll"><div class="horizontal-board">
+      <div class="ownership-band"><div class="prereq">Workspace access</div><div class="aiae">AIAE-led · stages 01–13</div><div class="metlife">MetLife-led · stages 14–15</div><div class="joint">Human decision and approved improvement · stages 16–17</div></div>
+      <div id="horizontalTrack" class="horizontal-track"></div>
+      <div class="loop-rail">
+        <div><b>Clarification loop</b>Missing or conflicting context returns to the named source owner.</div>
+        <div><b>Artifact loop</b>Rejected requirement, data, design or plan returns only to that artifact.</div>
+        <div><b>Task loop</b>Failed checks or tests return to the same task. A passing task moves to Review in Azure Boards; the next task begins.</div>
+        <div><b>UAT and improvement loop</b>UAT feedback needs human approval before a linked fix is implemented. A human-approved improvement returns as a new requirement.</div>
+      </div>
+
+    </div></div>
+  </div>
+
+
+<div id="flow-end" class="final-outcome">Controlled POC outcome · MetLife retains UAT, acceptance and any later release authority</div>
+</section>
+<details class="human-stage-details"><summary><b>Where people act · approvals and manual requests by stage</b></summary><p>Do not collect system approvals before context. Check workspace and source access, identify service dependencies during architecture, then require each human decision before the action it authorizes. AIAE prepares IT request packs; people submit and update them. Azure Boards integration remains automated.</p><table class="human-stage-table"><thead><tr><th>When</th><th>Human action and owner</th><th>What waits / what can continue</th></tr></thead><tbody><tr><td>Before operational activation of regional AIAE</td><td>Platform Owner, Architecture/ARB, Security and service owners approve and provision the platform: hosting, identity, audit, platform MetIQ and support.</td><td>General users and operational activation wait for required approval and platform SIT/UAT. A separately authorized isolated evaluation may continue within its recorded scope; an approved instance can support new projects.</td></tr><tr><td>00–01 · Workspace and context</td><td>AIAE Administrator assigns project access if missing. Source owner confirms permitted material. Business Product Owner answers questions and approves the completed context package.</td><td>No system repository, cloud onboarding, system MetIQ, firewall or system sign-in setup is needed merely to clarify context. Restricted material waits for permission. AI conversation needs the platform’s working model route.</td></tr><tr><td>02 · Requirements and cases</td><td>Business Owner + Technical Lead approve requirements. QA Lead approves test scenarios/UAT cases; Business Owner confirms expected results.</td><td>AIAE drafts requirements and cases; unresolved points return to the owner. Do not treat a generated UAT sheet as executed UAT.</td></tr><tr><td>03–04 · Data and solution design</td><td>Solution Architect approves mapping, ER and data-flow diagrams separately. Business Product Owner approves prototype. Architecture/AI/Platform-Security reviewers approve the relevant designs.</td><td>AIAE drafts and iterates designs. Design approval does not grant data access or permission to deploy infrastructure.</td></tr><tr><td>04–06 · System governance and plan</td><td>Project owner submits applicable registration and RUAI/PRA; the architect obtains ARB approval for the versioned SAD. Engineering Technical Lead + QA approve the task plan; Business/Budget owners approve spend.</td><td>Identify each tool and service access need in architecture at 04a/04b. ARB approval and any conditions hold new onboarding/provisioning. Submit requests after required governance and budget approval; coding waits for design, plan and tool-access approval. Follow any MetLife rule that requires an earlier submission.</td></tr></tbody></table><table class="human-stage-table"><thead><tr><th>When</th><th>Human action and owner</th><th>What waits / what can continue</th></tr></thead><tbody><tr><td>01c / 06d–07 · Work tracking and code</td><td>At 01c, the Repository Owner approves read-only baseline access where needed. MetLife project owner approves scoped Boards access. At 06d, Azure DevOps and tool owners approve Pipelines, runner, SonarQube, Veracode, container scan, JFrog and ACR access.</td><td>AIAE verifies each grant before use. Missing access holds only the affected task or check. Approved routine tasks need no new grant; main is outside AIAE write authority.</td></tr><tr><td>Before 06b / 08–09 · Preview, PR and CI</td><td>AIAE uses the approved Azure Pipelines, scanner, JFrog and ACR profiles. Tool owners renew changed or expired grants.</td><td>AIAE rechecks the recorded grant and runs permitted jobs. Missing grant or failed check blocks merge/promotion; routine runs in approved scope need no fresh IT approval.</td></tr><tr><td>Before 06b / 10–11 · Runtime and system calls</td><td>Cloud/IT owners approve capacity, CAF/Terraform changes and network access; Security owns required runtime security profiles. After MetIQ onboarding, MetLife provisions the separate system consumer, certificate and Key Vault credential. At 10a, the System Technical Lead and MetIQ owner approve the verified test route.</td><td>Allow at least seven days for new MetIQ onboarding. Real system calls wait for working credentials, route evidence and human approval. Independent work and approved mock tests can continue; mocks do not prove the real connection.</td></tr><tr><td>12–14 · Handover and SIT entry</td><td>Engineering + QA accept evidence and KT. MetLife environment/identity/integration owners configure test systems, certificates, DNS, system sign-in and UAT access where needed.</td><td>Each real interface must be ready before its test. AIAE dev tests use synthetic data; MetLife owns enterprise deployment and SIT entry.</td></tr><tr><td>15–16 · UAT and acceptance</td><td>MetLife QA and business users execute cases and record feedback. Business Product Owner + QA/UAT Lead accept or reject; authorized humans close reviewed tickets.</td><td>Approved fixes repeat PR/CI/dev tests and affected UAT. Acceptance is not a production release; any production gate remains a separate MetLife decision.</td></tr><tr><td>17 · Monitoring and improvement</td><td>Market Data/Privacy/Security owners authorize a report or feed, if any. Business Product Owner approves a proposed change; platform changes follow platform governance.</td><td>No authorized evidence: no live analysis or outcome-learning claim. Missing market monitoring access does not stop independent context work or a permitted POC.</td></tr></tbody></table><p>For ARB at 04c, preview tools at 06a, engineering tools at 06d, new cloud resources at 10, system MetIQ/database at 10a and real interfaces at 14: AIAE shows the required evidence, waits for the named human owner where approval is required, then verifies the grant before the dependent action. A valid unchanged grant is reused; an expired, denied or changed grant returns to its owner. A ticket ID is not completion evidence. Unaffected approved work continues.</p></details><section class="map-panel" style="margin:24px"><h2>Execution and recovery rules</h2><p>Read these with the horizontal flow. They specify required behavior for implementation.</p><details class="human-stage-details"><summary><b>Versioned approvals and test evidence</b></summary><p>Approvals and results apply to a specific version. A newer artifact does not inherit an earlier approval automatically.</p><table class="ops-table"><thead><tr><th>Control</th><th>Required behavior</th></tr></thead><tbody><tr><td>Approval record</td><td>Record region/project, artifact ID/hash, input versions, scope, approver/deputy authority, decision, conditions and validity. Recheck authorization immediately before the gated action.</td></tr><tr><td>Changed input</td><td>Impact analysis identifies dependent requirements, designs, tasks and tests. Mark their approvals/evidence superseded; hold affected execution until renewed review. Unaffected approved work continues.</td></tr><tr><td>Candidate identity</td><td>Bind commit, image digest, config version, dependency lock, fixtures, model/prompt/tool/policy versions and evaluation set. Never compare results from different candidates as if identical.</td></tr><tr><td>Independent tests</td><td>QA protects expected results and acceptance cases. A separate reviewer evaluates the coding agent’s output. A test/threshold change needs QA approval; agents cannot make failing behavior pass by weakening tests.</td></tr><tr><td>Measurable gate</td><td>The approved gate record specifies required case IDs, expected results, quality/performance thresholds, critical-case rules, defect policy and authorized exceptions. Missing values or missing required evidence holds the gate.</td></tr><tr><td>Promotion or rebuild</td><td>Same digest: verify provenance and required target checks. New build/config: create a new candidate and rerun the affected checks, AI evaluations, SIT/UAT and approvals. Retain traceability to both versions.</td></tr></tbody></table></details><details class="human-stage-details"><summary><b>States and blocking behavior</b></summary><p>These are required orchestration states. Azure Boards uses its configured status mapping; AIAE never closes a ticket automatically.</p><table class="ops-table"><thead><tr><th>State</th><th>Entry and permitted exit</th></tr></thead><tbody><tr><td>Ready → Running</td><td>Dependencies, exact-version approvals, identity and spend reservation pass. Start once with a run ID and operation key.</td></tr><tr><td>Waiting for Human</td><td>Record decision needed, owner/deputy, due time and held artifacts. No timeout implies approval. Resume only after the valid decision and fresh prerequisite checks.</td></tr><tr><td>Waiting for Access</td><td>Record missing service, ticket owner and affected gate. A person supplies manual IT status; verify connection before resuming.</td></tr><tr><td>Failed</td><td>Save failure and evidence. A repair may return to Ready within the approved retry/time/cost limit. Otherwise escalate; no silent fallback or permission widening.</td></tr><tr><td>Passed</td><td>All required evidence matches the current candidate. A later affected change marks it superseded and prevents reuse until revalidated.</td></tr><tr><td>Cancelled</td><td>Stop new actions, request cancellation of active jobs where supported, reconcile actual state and save evidence. Pause supported workloads and record retained resources. Deletion needs explicit human approval; verify the resulting state.</td></tr><tr><td>Blocked scope</td><td>Dependency edges define the held work. Independent authorized tasks continue. Never promote a candidate whose required upstream step is waiting, failed or superseded.</td></tr></tbody></table></details><details class="human-stage-details"><summary><b>Resume, retry and environment recovery</b></summary><p>A restarted run must reconcile what actually happened before repeating an action. A saved intention is not proof that an external operation completed.</p><table class="ops-table"><thead><tr><th>Situation</th><th>Recovery requirement</th></tr></thead><tbody><tr><td>Checkpoint and resume</td><td>Persist run/task IDs, accepted input versions, approvals, operation IDs, external references, counters and last verified step. After restart, read GitHub, Boards, pipeline and environment state; resume from the last verified boundary.</td></tr><tr><td>Avoid duplicates</td><td>Use stable correlation/idempotency keys where supported and read-before-create reconciliation otherwise. If the result is uncertain, hold for reconciliation; do not blindly create another PR, ticket, deployment or charge.</td></tr><tr><td>Concurrent human changes</td><td>Use expected commit/revision checks before writes and merge. A changed baseline triggers impact review, conflict resolution and rerunning affected checks. Never overwrite a newer human edit.</td></tr><tr><td>Retry and spend limits</td><td>Reserve budget before an action; enforce run/task/project caps and record actual usage. Retry only safe failures. Exhausted retry, elapsed-time or spend cap stops the run; owner approval is needed to increase limits.</td></tr><tr><td>Wait / expiry / pause</td><td>Checkpoint and pause supported workloads. Record residual storage/shared-service cost and a human review date. Expiry alerts the owner; it does not authorize deletion.</td></tr><tr><td>UAT fix after pause</td><td>Resume retained dev resources and verify the saved commit, image/config and synthetic fixture versions. Recreate only if previously deleted with approval. Inject fresh authorized secrets; run PR/CI, AI evaluations and affected regression before MetLife retests.</td></tr></tbody></table></details><details class="human-stage-details"><summary><b>Required lifecycle scenario checks</b></summary><p>Use these cases to validate an implementation. The routes were reviewed as design scenarios; no MetLife integration execution is claimed.</p><table class="ops-table"><thead><tr><th>Scenario</th><th>Expected route</th></tr></thead><tbody><tr><td>Everything passes</td><td>00 → approved design/plan → task loop → full tests → handover → SIT → UAT → human acceptance.</td></tr><tr><td>MetIQ/system access delayed</td><td>Keep approved independent work moving. Hold real system calls until MetIQ setup, credential/route evidence and the 10a human decision pass.</td></tr><tr><td>Requirement changes</td><td>Impact analysis marks affected approvals/evidence superseded; return to 02 and affected design/plan gates.</td></tr><tr><td>PR passes, dev test fails</td><td>Hold candidate; new fix branch after merge → PR/CI → resume/redeploy as needed → affected tests/evaluations.</td></tr><tr><td>Crash after creating a PR</td><td>Reconcile run operation key with GitHub/Boards. Reuse the existing PR; do not create a duplicate.</td></tr><tr><td>UAT defect after pause</td><td>Approve feedback at 15a → resume dev → new version through PR/CI/tests → MetLife retests. Recreate only after prior approved deletion.</td></tr><tr><td>MetLife rebuilds candidate</td><td>Record new digest/config; rerun required evidence and approvals before SIT/UAT acceptance.</td></tr><tr><td>No market evidence access</td><td>Finish permitted POC acceptance; disable live outcome analysis. Do not claim uplift or bypass the restriction.</td></tr><tr><td>Budget exhausted or cancelled</td><td>Stop new actions, retain checkpoint/evidence and record paused resources and cost. Human decides resume, retention or deletion.</td></tr></tbody></table></details></section><section class="map-panel" style="margin:24px"><h2>Verification before acceptance</h2><p>V1–V4 close the remaining architecture checks. Open each record for owners, evidence and pass rules.</p><details class="human-stage-details" id="v1-runtime-verification"><summary><b>V1 · Prove pause, resume and retention</b></summary><p>Before approving dev-resource use, record how the selected configuration will pause and resume. Do not assume every container or database service supports the same operation.</p><table class="ops-table"><thead><tr><th>Resource / owner</th><th>Verification required</th></tr></thead><tbody><tr><td>Dedicated system workloads · Platform Owner</td><td>Record service, region, resource IDs, shared/dedicated status, supported stop/scale-down command and minimum capacity. Demonstrate that system work stops without affecting another project.</td></tr><tr><td>Database and fixtures · Data/DB Owner</td><td>Record stop support, retained storage, snapshot/restore method and fixture version. For a shared database, isolate the project schema/access; never stop the shared service. If pause is unsupported, the owner chooses a funded retained state or another approved design.</td></tr><tr><td>Resume · DevSecOps + QA</td><td>Resume the saved candidate with valid credentials. Pass smoke, schema and fixture checks; confirm the original evidence remains intact. Record actual resume duration and any remaining limitation.</td></tr><tr><td>Retained cost · Budget Owner</td><td>List active and paused charges for compute, disks, DB, registry, network and shared capacity. Attach the approved rate basis and measured usage; record a review date. Missing cost evidence prevents a zero-cost claim.</td></tr><tr><td>Deletion · Project + Platform Owner</td><td>Test denial without approval. With explicit approval, verify only the listed dedicated resources are removed and evidence is retained. A retention hold blocks deletion. No automatic disposal on task completion or expiry.</td></tr></tbody></table><p><b>Gate:</b> Apply at 06b/10 before runtime use and at 13a/13b for retention/disposal. Pass only when the selected behavior is demonstrated and owners accept its cost and limits. Until then, pause support is unverified; do not delete as a fallback.</p><p><b>Status:</b> defined; owner and execution evidence pending.</p></details><details class="human-stage-details" id="v2-authority-verification"><summary><b>V2 · Confirm access and approval authority</b></summary><p>Keep an authority record for each consuming gate. A role in this document identifies the responsible function; MetLife must nominate the actual person or authorized group.</p><table class="ops-table"><thead><tr><th>Record / owner</th><th>Evidence needed to unblock dependent work</th></tr></thead><tbody><tr><td>Decision owner · Project Owner</td><td>Named approver, deputy, region/project scope and decision type. Confirm separation between authorship and approval where required. Record who can approve budget, architecture, access, UAT and resource deletion.</td></tr><tr><td>Service access · MetLife service owner</td><td>Named service owner approval, identity, tool, scope, permission, expiry and ticket reference. AIAE verifies an allowed and denied operation before use. A completed ticket alone is not proof.</td></tr><tr><td>Branch and pipeline policy · Repository/DevSecOps Owner</td><td>Prove GitHub task branches and development-only merge, required checks, Azure Pipelines identity and least privilege. Prove that the AIAE identity cannot write to main or deploy to an unauthorized environment.</td></tr><tr><td>Manual requests · Request owner</td><td>Draft from architecture; submit official onboarding after required ARB/governance and budget approval. People record submission, service-owner grant and proof. MetIQ needs at least seven days; after setup, stage 10a checks credentials and human approval.</td></tr><tr><td>Approval version · Gate owner</td><td>Record artifact/version, candidate, conditions, authority, decision time and validity. Recheck before execution. Revoked authority, changed input or expired permission holds only the affected work. No response is never approval.</td></tr></tbody></table><p><b>Gate:</b> Apply at architecture, before 06a submission and at every consuming gate. An owner must confirm the record; independent authorized work may continue while a dependency waits.</p><p><b>Status:</b> defined; owner and execution evidence pending.</p></details><details class="human-stage-details" id="v3-acceptance-verification"><summary><b>V3 · Lock measurable acceptance criteria</b></summary><p>These are proposed starting thresholds, not recorded MetLife approvals. Engineering, QA, Business and Security owners must approve the project-specific values before execution. Record approved changes before rerunning tests; never lower a threshold just to pass a failing result.</p><table class="ops-table"><thead><tr><th>Area / approving owner</th><th>Proposed pass rule and required measurement</th></tr></thead><tbody><tr><td>Functional / UAT · QA + Business</td><td>100% of mandatory cases pass on the exact candidate; no mandatory case is Blocked or Not Run. Record expected/actual result and evidence. Every non-mandatory failure requires an explicit accept/defer decision and owner; no silent exclusion.</td></tr><tr><td>AI behavior · AI Technical Lead + QA + Business</td><td>100% of critical safety, permission and data-boundary cases pass. Before the first run, QA and the AI Technical Lead approve dataset coverage, rubric weights, evaluator identity and the repeated-run method. The proposed 90/100 floor in each of three runs becomes binding only after approval. Critical cases remain individually mandatory.</td></tr><tr><td>Security · Security Owner</td><td>Zero unresolved Critical/High findings in required checks; no secrets or unauthorized regional data access in test evidence. Lower-severity exceptions need a named risk owner, rationale, expiry and affected scope. Stricter MetLife policy takes precedence.</td></tr><tr><td>Time, load and cost · Engineering + Budget Owner</td><td>Before testing, approve numeric per-stage timeout/retry limits, workload/concurrency, active/paused resource budget and run/project spend caps. Each mandatory workload must meet its approved limits. Missing numeric values block performance/budget acceptance; do not invent a universal latency promise.</td></tr><tr><td>Evidence / UAT readiness · Engineering + QA</td><td>100% of required results link to requirement, case, commit, image digest and configuration. Include V4 recovery results, known defects, setup/rollback instructions and accepted KT. AIAE output becomes UAT-ready only after this review; production remains separately governed.</td></tr></tbody></table><p><b>Gate:</b> Approve at 02a/04b/05/06 and apply at 08–12, 14b–16. Missing or unapproved criteria means “Not ready”, not “Passed”. An authorized reviewer records acceptance for the exact tested version.</p><p><b>Status:</b> defined; owner and execution evidence pending.</p></details><details class="human-stage-details" id="v4-recovery-verification"><summary><b>V4 · Demonstrate recovery before acceptance</b></summary><p>Execute these scenarios in an authorized isolated test environment using synthetic data. These are required tests; this document does not report that they have been run.</p><table class="ops-table"><thead><tr><th>Scenario</th><th>Required result / evidence</th></tr></thead><tbody><tr><td>Crash after PR or ticket creation</td><td>Interrupt after the external operation but before local confirmation. Resume and reconcile the operation key: exactly one intended PR/work item, correct links and no repeated side effect. Save before/after state.</td></tr><tr><td>Duplicate event or concurrent human edit</td><td>Deliver the same update twice and change the baseline concurrently. Deduplicate the update; detect the newer revision and hold conflicting writes. No overwritten human change or silent merge.</td></tr><tr><td>Failed test after merge</td><td>Hold the failed candidate. Use a linked fix branch, rerun required checks and issue a new digest/evidence set. The failed version must never inherit acceptance.</td></tr><tr><td>UAT feedback after pause</td><td>Require a human approve/reject/defer decision. Approved change resumes the retained setup or recreates previously approved-deleted resources. Produce a new candidate and UAT sheet; MetLife retests before acceptance.</td></tr><tr><td>Expired credential / exhausted cap</td><td>Deny the action, save checkpoint/evidence and notify the owner. No permission widening, uncontrolled retry or new spend after the cap. Resume only after authorized correction and fresh checks.</td></tr><tr><td>Pause, cancellation or deletion request</td><td>Demonstrate verified workload stop and retained evidence. Shared resources remain unaffected. Deny deletion without explicit approval or when a hold exists; record residual resources and costs.</td></tr></tbody></table><p><b>Gate:</b> Engineering + QA own execution; Security/Platform owners approve affected controls. Required result: 100% of these scenarios pass with traceable evidence before final readiness at 12. A failure stays open and repeats after the fix.</p><p><b>Status:</b> defined; owner and execution evidence pending.</p></details></section></main>
+<script>
+const stages=[
+  {
+    "no": "00",
+    "group": "metlife",
+    "title": "Workspace access",
+    "summary": "The India workspace supports India systems only; other regions use their own approved workspace.",
+    "items": [
+      "Check AIAE sign-in and assigned India workspace/project role",
+      "Missing AIAE or workspace access → AIAE Administrator",
+      "Keep India code, context, data and credentials in the India boundary"
+    ],
+    "output": "Authorized India workspace and project access.",
+    "gate": "Access valid?",
+    "owner": "AIAE permission checks",
+    "fail": "No → wait for the missing permission; never bypass it.",
+    "hold": "Restricted inputs and unavailable AI actions.",
+    "parallel": "Approved source intake can begin; system access follows the later design.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "01"
+      }
+    ],
+    "compact": true
+  },
+  {
+    "no": "01",
+    "group": "discovery",
+    "title": "Source intake",
+    "summary": "Collect business material and record where it came from.",
+    "items": [
+      "Validate file format, scan uploads and quarantine unsafe content",
+      "Treat embedded instructions as untrusted source data",
+      "Record source owner, version, permitted purpose and extraction issues"
+    ],
+    "output": "Indexed source inventory and extraction issues.",
+    "gate": "Sources readable and permitted?",
+    "owner": "AIAE intake checks",
+    "fail": "Unsafe/unreadable → quarantine; source/Security owner resolves. Never execute uploaded instructions.",
+    "hold": "Use of an unreadable or unauthorized source.",
+    "parallel": "Other permitted sources can be reviewed.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "01a"
+      }
+    ]
+  },
+  {
+    "no": "01a",
+    "group": "discovery",
+    "title": "Conversational clarification",
+    "summary": "Ask the owner about gaps before creating the baseline.",
+    "items": [
+      "Ask about goals, rules, exceptions and contradictions",
+      "Record answers and trace them to the source",
+      "Keep open questions with owners; do not invent answers"
+    ],
+    "output": "Answers, assumptions, exclusions and unresolved questions.",
+    "gate": "Critical questions resolved?",
+    "owner": "AIAE checks; Business Product Owner answers",
+    "fail": "No → ask the owner and revise the affected understanding.",
+    "hold": "Finalizing requirements that depend on an unresolved answer.",
+    "parallel": "Independent questions and source review.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "01b"
+      }
+    ]
+  },
+  {
+    "no": "01b",
+    "group": "discovery",
+    "title": "Approve context package",
+    "summary": "A person confirms that AIAE understood the intended use case.",
+    "items": [
+      "Compile purpose, sources, constraints and agreed meaning",
+      "Show assumptions, dependencies and exclusions",
+      "Bind approval to package version, source hashes, scope and approver"
+    ],
+    "output": "Versioned context baseline.",
+    "gate": "Context approved?",
+    "owner": "Business Product Owner",
+    "fail": "No → return to 01a; revise and resubmit the package.",
+    "hold": "Formal requirements baseline.",
+    "parallel": "Clarification and draft preparation.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "01c"
+      }
+    ]
+  },
+  {
+    "no": "01c",
+    "group": "design",
+    "title": "Verify repository baseline early",
+    "summary": "GitHub source; Azure Boards work; Azure Pipelines CI/CD.",
+    "items": [
+      "Confirm development branch, component owners and main protection",
+      "Repository Owner approves read-only baseline access where existing code must be inspected",
+      "Read the permitted baseline and record human code changes",
+      "New repo: owner confirms an empty baseline; track access gaps"
+    ],
+    "output": "Baseline/ownership record before requirements and planning.",
+    "gate": "Required read access and baseline verified?",
+    "owner": "Technical Lead + Repository Owner",
+    "fail": "Missing read grant or unknown code → Repository Owner resolves before dependent planning.",
+    "hold": "Planning changes against existing code without permitted inspection.",
+    "parallel": "New-repo design and independent scope; record pending connections.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "02"
+      }
+    ]
+  },
+  {
+    "no": "02",
+    "group": "discovery",
+    "title": "Approve requirements",
+    "summary": "Turn agreed context into testable business requirements.",
+    "items": [
+      "Assign stable requirement IDs and journey rules",
+      "Define acceptance, exclusions and quality needs",
+      "Link source versions; changed inputs invalidate affected approvals only"
+    ],
+    "output": "Approved requirement baseline.",
+    "gate": "Requirements approved?",
+    "owner": "Business Owner + Technical Lead",
+    "fail": "No → update the affected requirement; return to context if scope changed.",
+    "hold": "Coding from unapproved requirements.",
+    "parallel": "Independent clarification and draft scenarios.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "02a"
+      }
+    ]
+  },
+  {
+    "no": "02a",
+    "group": "discovery",
+    "title": "Approve test and UAT cases",
+    "summary": "Define expected behavior before code is written.",
+    "items": [
+      "Generate positive, negative, boundary and failure cases",
+      "Cover consent, permission and recovery behavior",
+      "QA locks expected results; code agents cannot weaken acceptance tests"
+    ],
+    "output": "Approved test scenarios and draft UAT sheet.",
+    "gate": "Cases and expected results approved?",
+    "owner": "QA Lead; Business Owner confirms outcomes",
+    "fail": "No → revise cases; resolve ambiguous requirements at 02.",
+    "hold": "Testing against an unagreed acceptance baseline.",
+    "parallel": "Data/design drafts using approved requirements.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "03"
+      }
+    ]
+  },
+  {
+    "no": "03",
+    "group": "discovery",
+    "title": "Approve data mapping",
+    "summary": "Describe source fields without requiring live DB access.",
+    "items": [
+      "Map source and target fields, formats and meaning",
+      "Specify transformations and missing-data handling",
+      "Use approved schemas or synthetic examples"
+    ],
+    "output": "Versioned field mapping and open source dependencies.",
+    "gate": "Mapping approved?",
+    "owner": "Solution Architect",
+    "fail": "No → clarify field meaning with the source owner; revise mapping.",
+    "hold": "Dependent schema and interface implementation.",
+    "parallel": "Independent designs; request access only if needed.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "03a"
+      }
+    ]
+  },
+  {
+    "no": "03a",
+    "group": "discovery",
+    "title": "Approve ER diagram",
+    "summary": "Define entities, relationships and constraints.",
+    "items": [
+      "Describe keys, relationships and ownership",
+      "Specify integrity rules and schema changes",
+      "Link entities to the approved data mapping"
+    ],
+    "output": "Approved ER diagram and schema design.",
+    "gate": "ER diagram approved?",
+    "owner": "Solution Architect",
+    "fail": "No → revise the affected relationships or constraints.",
+    "hold": "Dependent database implementation.",
+    "parallel": "Prototype and other unaffected design work.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "03b"
+      }
+    ]
+  },
+  {
+    "no": "03b",
+    "group": "discovery",
+    "title": "Approve data-flow diagram",
+    "summary": "Show where data enters, moves and is stored.",
+    "items": [
+      "Show sources, processes, stores and external interfaces",
+      "Mark region, trust boundaries and permitted data",
+      "Record contracts and missing interface information"
+    ],
+    "output": "Approved data-flow diagram.",
+    "gate": "Data flow approved?",
+    "owner": "Solution Architect",
+    "fail": "No → revise flows and clarify external contracts.",
+    "hold": "Implementation crossing an unapproved boundary.",
+    "parallel": "Independent prototype/design work.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "04"
+      }
+    ]
+  },
+  {
+    "no": "04",
+    "group": "design",
+    "title": "Approve prototype design",
+    "summary": "Review screens and journeys before publishing a container.",
+    "items": [
+      "Draft screens from approved requirements and test cases",
+      "Review normal, empty, failure and permission states",
+      "Approve the design; deployed preview review follows at 06c"
+    ],
+    "output": "Approved screen/journey design; no deployment implied.",
+    "gate": "Prototype approved?",
+    "owner": "Business Product Owner",
+    "fail": "No → revise affected screens; changed scope returns to 02.",
+    "hold": "Implementing rejected user journeys.",
+    "parallel": "Unrelated architecture and data design.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "04a"
+      }
+    ]
+  },
+  {
+    "no": "04a",
+    "group": "design",
+    "title": "Approve system architecture",
+    "summary": "Specify components, interfaces and infrastructure.",
+    "items": [
+      "Design services, APIs, identity and regional stores",
+      "Define hosting, network, recovery and support needs",
+      "Prepare the SAD and applicable ARB review material",
+      "Register repo, Boards, pipeline, scan, registry, cloud, network, certificate, SSO, DB and AI access by owner and due gate"
+    ],
+    "output": "Approved system/infra design, access register and review conditions.",
+    "gate": "System architecture approved?",
+    "owner": "Solution Architect + Platform/Security",
+    "fail": "No → revise architecture; record unresolved decisions.",
+    "hold": "Dependent infrastructure and system implementation.",
+    "parallel": "Approved independent design; prepare request drafts.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "04b"
+      }
+    ]
+  },
+  {
+    "no": "04b",
+    "group": "design",
+    "title": "Approve AI architecture",
+    "summary": "Define how agents use models, tools and evidence.",
+    "items": [
+      "Assign agents, prompts, model routes and owners",
+      "Set permitted tools, inputs and evaluation thresholds",
+      "Define token, cost, timeout, retry and failure limits",
+      "Record any system MetIQ need, separate consumer, certificate, Key Vault route and lead time"
+    ],
+    "output": "Approved AI design, evaluation baseline and model-access dependencies.",
+    "gate": "AI architecture approved?",
+    "owner": "Solution Architect + AI Technical Lead",
+    "fail": "No → revise the affected route, tool or evaluation design.",
+    "hold": "Activation of unapproved AI behavior.",
+    "parallel": "Independent system design and synthetic fixtures.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "04c"
+      }
+    ]
+  },
+  {
+    "no": "04c",
+    "group": "metlife",
+    "title": "Approve registration and ARB",
+    "summary": "Approve the exact system design before dependent onboarding or provisioning.",
+    "items": [
+      "Project owner records EAI/DPC and RUBI, RUAI/PRA decisions as applicable",
+      "Architect submits the versioned SAD for the required ARB walkthrough",
+      "Record ARB approval ID, conditions, scope and approver before dependent work"
+    ],
+    "output": "Versioned registration and ARB decisions with conditions.",
+    "gate": "Required registration and ARB approvals valid?",
+    "owner": "MetLife system governance owners + ARB",
+    "fail": "Pending, rejected or unmet conditions → return to the owner/design; no assumed approval.",
+    "hold": "Dependent onboarding, new provisioning and final task plan.",
+    "parallel": "Independent clarification and request drafting within approved access.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "05"
+      }
+    ]
+  },
+  {
+    "no": "05",
+    "group": "design",
+    "title": "Approve delivery and test plan",
+    "summary": "After required architecture and ARB decisions, turn each requirement into linked tasks.",
+    "items": [
+      "Example: authentication → sign-up, sign-in, sign-out",
+      "Link requirements and tasks; sync Boards when access is verified",
+      "Assign dependencies, owners, priority and test coverage"
+    ],
+    "output": "Approved plan, test plan and traceable work items.",
+    "gate": "Plan approved?",
+    "owner": "Engineering Technical Lead + QA Lead",
+    "fail": "No → revise tasks or coverage; scope change returns to 02.",
+    "hold": "Starting unapproved task work.",
+    "parallel": "Independent readiness and estimate preparation.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "06"
+      }
+    ]
+  },
+  {
+    "no": "06",
+    "group": "design",
+    "title": "Approve time and budget",
+    "summary": "Approve the plan forecast before new manual onboarding or resource spend.",
+    "items": [
+      "Estimate tasks, prototype, reviews, retries and access waits",
+      "Include active dev hours and paused storage/retention costs",
+      "Separate model, compute, pipeline and security-tool costs",
+      "Approve limits and assumptions; no guaranteed completion date"
+    ],
+    "output": "Versioned forecast and approved spend limits.",
+    "gate": "Time and budget approved?",
+    "owner": "Business Product Owner + Budget Owner",
+    "fail": "No → adjust scope, plan or budget before build.",
+    "hold": "New onboarding/resource spend without required budget approval.",
+    "parallel": "Permitted planning and access preparation.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "06a"
+      }
+    ]
+  },
+  {
+    "no": "06a",
+    "group": "metlife",
+    "title": "Manual requests in parallel",
+    "summary": "Owners submit requests; approve and verify each grant before its consuming stage.",
+    "items": [
+      "MetLife owners submit manual requests from the architecture register; record decision and scope",
+      "For preview, verify approved repo, pipeline, scan, registry, runtime and reviewer access",
+      "Track MetIQ/DB, CAF/Terraform, network/DNS, certificates, Entra and Prisma by due gate"
+    ],
+    "output": "Submitted requests, approved preview grants and owned later waits.",
+    "gate": "Preview tool and environment grants approved?",
+    "owner": "Repository + DevSecOps + Cloud/Network service owners",
+    "fail": "Missing or denied preview grant → request owner resolves; only dependent preview work waits.",
+    "hold": "Preview build or deployment using unapproved tools or capacity.",
+    "parallel": "Other approved preparation; a ticket or setup claim is not a verified grant.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "06b"
+      }
+    ]
+  },
+  {
+    "no": "06b",
+    "group": "engineering",
+    "title": "Prepare prototype container",
+    "summary": "Use approved India dev capacity before publishing the preview.",
+    "items": [
+      "Verify approved runner, scan profiles, registry, runtime, network and reviewer access",
+      "Use synthetic fixtures; no live customer data or system calls",
+      "Verify scoped credentials; real system AI needs its own consumer"
+    ],
+    "output": "Approved preview image, target and evidence.",
+    "gate": "Preview build and target checks passed under approved grants?",
+    "owner": "AIAE + DevSecOps",
+    "fail": "Missing access → 06a; failed checks → fix and rebuild the preview.",
+    "hold": "Publishing an unchecked image or unapproved target.",
+    "parallel": "Independent design and request follow-up.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "06c"
+      }
+    ],
+    "flows": [
+      [
+        "Approved preview deployment",
+        [
+          "GitHub",
+          "Azure Pipelines",
+          "Required tests/scans",
+          "Docker/BuildKit",
+          "CSA",
+          "ACR",
+          "AKS/ACA dev"
+        ]
+      ]
+    ],
+    "showItemsWithFlows": true
+  },
+  {
+    "no": "06c",
+    "group": "design",
+    "title": "Approve deployed prototype",
+    "summary": "Business reviewers try the exact container preview.",
+    "items": [
+      "Share versioned preview URL and authorized reviewer access",
+      "Record feedback against requirement and screen versions",
+      "Approve behavior or revise; scope changes renew affected gates"
+    ],
+    "output": "Approved preview version and recorded feedback.",
+    "gate": "Deployed prototype accepted?",
+    "owner": "Business Product Owner",
+    "fail": "UI fix → rebuild at 06b; changed requirement → 02 and replan.",
+    "hold": "Dependent task coding until the preview is accepted.",
+    "parallel": "Unaffected approved tasks and readiness work.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "06d"
+      }
+    ]
+  },
+  {
+    "no": "06d",
+    "group": "metlife",
+    "title": "Approve engineering tool access",
+    "summary": "Use an existing valid grant or obtain one before task coding and CI.",
+    "items": [
+      "Ask MetLife owners for scoped GitHub, Boards, Azure Pipelines and runner rights",
+      "Approve required SonarQube, Veracode, container-scan, JFrog and ACR profiles",
+      "Verify allowed and denied operations; record grant, identity, scope and expiry",
+      "No main write or production deploy permission; repeat approval only for changed scope"
+    ],
+    "output": "Versioned tool-access approval and connection proof.",
+    "gate": "Required engineering tool access approved and verified?",
+    "owner": "Repository + Azure DevOps + DevSecOps/tool owners",
+    "fail": "Missing, expired or denied grant → service owner fixes it; recheck before the affected task.",
+    "hold": "Task writes, PR checks or image publish that need the missing tool.",
+    "parallel": "Independent approved work and preview feedback.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "07"
+      }
+    ]
+  },
+  {
+    "no": "07",
+    "group": "engineering",
+    "title": "Recheck baseline for this task",
+    "summary": "Recheck the recorded tool grants and code baseline before each task write.",
+    "items": [
+      "Recheck approved GitHub/Boards/Pipelines grants and required scan profiles",
+      "Fetch development; compare changes since the approved baseline",
+      "Confirm approved requirement, task and component ownership",
+      "No change → verify existing evidence; no empty PR"
+    ],
+    "output": "Accepted code baseline and authorized task scope.",
+    "gate": "Baseline and permissions valid?",
+    "owner": "AIAE preflight against MetLife-approved setup",
+    "fail": "Revoked or stale grant → return to 06d; changed baseline → Repository/Technical Lead resolves.",
+    "hold": "Writing code against an unsafe or stale baseline.",
+    "parallel": "Read-only impact review where permitted.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Change needed",
+        "to": "07a"
+      },
+      {
+        "when": "No change; evidence verified",
+        "to": "11b"
+      }
+    ]
+  },
+  {
+    "no": "07a",
+    "group": "engineering",
+    "title": "Isolated coding/build runner",
+    "summary": "Run early checks before the deployed system environment exists.",
+    "items": [
+      "Use an approved ephemeral runner with scoped repo access",
+      "Install pinned dependencies through approved sources",
+      "No customer data, broad secrets or uncontrolled egress"
+    ],
+    "output": "Versioned runner, dependency lock and execution record.",
+    "gate": "Runner authorized and healthy?",
+    "owner": "AIAE checks; DevSecOps owns runner access",
+    "fail": "No → hold execution; DevSecOps resolves runner setup.",
+    "hold": "Executing untrusted code outside the approved runner.",
+    "parallel": "Permitted code review and independent design.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "07b"
+      }
+    ]
+  },
+  {
+    "no": "07b",
+    "group": "engineering",
+    "title": "Code one task",
+    "summary": "Work only within approved component ownership.",
+    "items": [
+      "Create a task feature branch from development",
+      "Move linked Boards task to In Progress",
+      "Implement the requirement-linked task and unit tests",
+      "Never write to main or unrelated human-owned components"
+    ],
+    "output": "Feature commit, tests and requirement/task links.",
+    "gate": "Task ready for PR?",
+    "owner": "AIAE automated checks",
+    "fail": "No → repair the same feature branch within retry limits.",
+    "hold": "Submitting incomplete or out-of-scope work.",
+    "parallel": "Human review of earlier completed tasks.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "07c"
+      }
+    ]
+  },
+  {
+    "no": "07c",
+    "group": "engineering",
+    "title": "Independent code review",
+    "summary": "Review the implementation against protected acceptance cases.",
+    "items": [
+      "Separate reviewer checks correctness, security and task scope",
+      "Coding agent cannot edit protected expected results to pass",
+      "Changed tests require QA approval and renewed evidence"
+    ],
+    "output": "Review findings linked to commit and locked test set.",
+    "gate": "Required review criteria met?",
+    "owner": "Independent reviewer under Technical Lead policy",
+    "fail": "No → 07b repairs; disputed test intent goes to QA/Business.",
+    "hold": "PR promotion with unresolved required findings.",
+    "parallel": "Independent permitted work and evidence preparation.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "08"
+      }
+    ]
+  },
+  {
+    "no": "08",
+    "group": "engineering",
+    "title": "PR checks and dev merge",
+    "summary": "Run only with approved Azure Pipelines and scanner profiles.",
+    "items": [],
+    "output": "PR evidence and development merge record.",
+    "gate": "All required checks passed?",
+    "owner": "Azure Pipelines + approved branch policy",
+    "fail": "Failed check → fix and rerun. Missing/expired tool grant → 06d; no merge.",
+    "hold": "Merge on missing, failed or stale checks.",
+    "parallel": "Unrelated approved tasks; no release/main merge.",
+    "auto": true,
+    "flows": [
+      [
+        "GitHub PR → development",
+        [
+          "Checkout",
+          "Secret scan",
+          "Dependencies",
+          "Unit tests",
+          "Build",
+          "SonarQube",
+          "Veracode SAST",
+          "Policy checks",
+          "Auto-merge"
+        ]
+      ]
+    ],
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "09"
+      }
+    ]
+  },
+  {
+    "no": "09",
+    "group": "engineering",
+    "title": "CI and image checks",
+    "summary": "Build and publish only through approved registry and scan access.",
+    "items": [],
+    "output": "Immutable ACR digest with build/scan evidence.",
+    "gate": "Image and required scans passed?",
+    "owner": "Azure Pipelines CI checks",
+    "fail": "Failed scan/digest → fix and rerun. Missing registry/tool grant → 06d.",
+    "hold": "Promotion of a failed, unscanned or mismatched image.",
+    "parallel": "Permitted dev-resource preparation.",
+    "auto": true,
+    "flows": [
+      [
+        "Commit → signed image",
+        [
+          "Checkout",
+          "JFrog deps",
+          "Test/build",
+          "SonarQube",
+          "Veracode Sandbox",
+          "Docker/BuildKit",
+          "CSA",
+          "Sign + SBOM",
+          "ACR"
+        ]
+      ]
+    ],
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "10"
+      }
+    ]
+  },
+  {
+    "no": "10",
+    "group": "engineering",
+    "title": "Prepare dev environment",
+    "summary": "MetLife enables infrastructure; AIAE uses delegated capacity.",
+    "items": [
+      "Reuse approved capacity; new CAF/Terraform apply waits for ARB and Cloud/IT human approval",
+      "AIAE creates permitted isolated containers and limits",
+      "Preparation may overlap PR/CI; no failed image deploys",
+      "Record environment identity and permitted lifetime"
+    ],
+    "output": "Authorized isolated dev resources.",
+    "gate": "Cloud/IT approval and runtime access still valid?",
+    "owner": "AIAE verifies recorded Cloud/IT authorization before use",
+    "fail": "No → wait for Cloud/IT or repair permitted configuration.",
+    "hold": "Provisioning or deployment without authority.",
+    "parallel": "Independent code/checks; retain dev through full tests.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "10a"
+      }
+    ]
+  },
+  {
+    "no": "10a",
+    "group": "engineering",
+    "title": "Approve test data and system model access",
+    "summary": "MetIQ setup alone does not authorize a real system model call.",
+    "items": [
+      "Create synthetic fixtures; a shared or real DB schema needs Data/DB owner approval",
+      "For real AI, AIAE asks MetLife to provision the separate system consumer, certificate and scoped Key Vault credential",
+      "Verify workload identity, route, scope and expiry; show proof for human approval. Never paste secrets into AIAE"
+    ],
+    "output": "Versioned fixtures and an approved real-route or mock-only decision.",
+    "gate": "System test route approved?",
+    "owner": "System Technical Lead + MetIQ owner; Data/Security where required",
+    "fail": "Missing credential, route or approval → hold the dependent test and request correction.",
+    "hold": "Real system AI calls and dependent acceptance tests until access is verified and approved.",
+    "parallel": "Independent synthetic or labelled mock tests; mocks do not prove the real route.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Verified real route approved",
+        "to": "10b"
+      },
+      {
+        "when": "Mock-only scope explicitly approved",
+        "to": "10b"
+      }
+    ]
+  },
+  {
+    "no": "10b",
+    "group": "engineering",
+    "title": "Deploy and smoke-test",
+    "summary": "Use only the passed, immutable image digest.",
+    "items": [],
+    "output": "Healthy dev deployment with digest and smoke evidence.",
+    "gate": "Runtime healthy and isolated?",
+    "owner": "AIAE permitted deployment/checks",
+    "fail": "No → hold tests; repair image/config or escalate denied access.",
+    "hold": "Task tests on an unhealthy or wrong candidate.",
+    "parallel": "Independent preparation; never broaden permissions.",
+    "auto": true,
+    "flows": [
+      [
+        "Dev deployment",
+        [
+          "Passed digest",
+          "Policy/config",
+          "Inject secrets",
+          "AKS/ACA dev",
+          "Health checks",
+          "Isolation checks"
+        ]
+      ]
+    ],
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "11"
+      }
+    ]
+  },
+  {
+    "no": "11",
+    "group": "engineering",
+    "title": "Execute task tests",
+    "summary": "Test expected behavior and failure paths for this task.",
+    "items": [
+      "Run unit, API, contract and data validation checks",
+      "Run consent, permission, boundary and failure cases",
+      "Run required security/runtime checks on deployed candidate",
+      "Save expected/actual results and exact versions"
+    ],
+    "output": "Pass, Fail or Blocked results with evidence.",
+    "gate": "Task tests passed?",
+    "owner": "AIAE test runner",
+    "fail": "Fail → new fix branch after merge; rerun 08–11. Blocked → resolve dependency.",
+    "hold": "Passing the task when a required case fails or is blocked.",
+    "parallel": "Unrelated permitted tests and human evidence review.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "11a"
+      }
+    ]
+  },
+  {
+    "no": "11a",
+    "group": "engineering",
+    "title": "AI behavior evaluation",
+    "summary": "Use the approved evaluation set for the exact AI configuration.",
+    "items": [
+      "Test grounded answers, abstention and unsafe tool requests",
+      "Test prompt injection, denied access and regional isolation",
+      "Record model, prompt, tool, policy and dataset versions",
+      "Apply approved quality thresholds and critical-case criteria"
+    ],
+    "output": "V3 evaluation results tied to candidate and locked rubric.",
+    "gate": "Required AI evaluations passed?",
+    "owner": "Independent evaluator; QA + AI Technical Lead own criteria",
+    "fail": "No → approved fix at 07; rerun affected evaluations and regression.",
+    "hold": "Acceptance with failed, unrun or stale required evaluations.",
+    "parallel": "Other permitted tests; no weakening thresholds.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "11b"
+      }
+    ]
+  },
+  {
+    "no": "11b",
+    "group": "engineering",
+    "title": "Review status and next task",
+    "summary": "Every task remains linked to its requirement.",
+    "items": [
+      "On pass, sync Boards to Review and attach evidence",
+      "A human may review completed tasks while work continues",
+      "Start the next dependency-ready task at 07",
+      "After all tasks pass, move to full-system tests"
+    ],
+    "output": "Review-ready tasks; no automatic ticket closure.",
+    "gate": "All planned task tests passed?",
+    "owner": "AIAE plan/evidence reconciliation",
+    "fail": "Not yet → next ready task at 07; failed task returns to its fix loop.",
+    "hold": "Final handover with incomplete required tasks.",
+    "parallel": "Human review; retain the dev environment.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "More dependency-ready tasks",
+        "to": "07"
+      },
+      {
+        "when": "All task evidence passed",
+        "to": "12"
+      }
+    ]
+  },
+  {
+    "no": "12",
+    "group": "engineering",
+    "title": "Full-system evidence",
+    "summary": "Check the assembled POC, not just individual tasks.",
+    "items": [
+      "Run complete journeys and cross-task regression",
+      "Check security/recovery and the approved performance/accessibility thresholds",
+      "Verify V3 acceptance criteria and V4 recovery results",
+      "Generate final evidence report and MetLife UAT sheet"
+    ],
+    "output": "Candidate evidence and recorded limitations.",
+    "gate": "Final evidence approved?",
+    "owner": "Engineering Technical Lead + QA Lead",
+    "fail": "No → authorize fix task; repeat affected PR/CI/tests and regression.",
+    "hold": "Declaring the candidate ready for handover.",
+    "parallel": "Document known limitations and prepare KT.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "13"
+      }
+    ]
+  },
+  {
+    "no": "13",
+    "group": "engineering",
+    "title": "Handover and KT",
+    "summary": "Give MetLife the exact candidate and next actions.",
+    "items": [
+      "Share GitHub links, image digest, SBOM and templates",
+      "Share setup guide, evidence, UAT sheet and known defects",
+      "Explain manual dependencies, test setup and feedback entry",
+      "Record receiving owner, walkthrough and accepted package"
+    ],
+    "output": "Versioned handover and KT acceptance.",
+    "gate": "Handover accepted?",
+    "owner": "MetLife Engineering Technical Lead + QA/UAT Lead",
+    "fail": "No → supply missing artifacts, evidence or knowledge transfer.",
+    "hold": "Claiming handover complete or starting unready UAT.",
+    "parallel": "Prepare MetLife test systems in parallel.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "MetLife test preparation",
+        "to": "14"
+      },
+      {
+        "when": "Pause dev after evidence capture",
+        "to": "13a"
+      }
+    ]
+  },
+  {
+    "no": "13a",
+    "group": "engineering",
+    "title": "Pause and retain dev resources",
+    "summary": "Pause after full tests and handover capture; do not auto-delete.",
+    "items": [
+      "Save code, digest, fixtures, config and test evidence",
+      "Verify supported pause/resume under V1; preserve storage",
+      "Record paused state, remaining cost, owner and review date",
+      "Human chooses keep paused, resume, or approved deletion"
+    ],
+    "output": "Verified pause/retention record; human disposal decision.",
+    "gate": "Paused state and retention reviewed?",
+    "owner": "MetLife Platform Owner + Project Owner",
+    "fail": "Pause unsupported or failed → isolate safely; owner decides next action.",
+    "hold": "Unapproved deletion or claiming zero cost without evidence.",
+    "parallel": "MetLife QA/UAT using its separate environment.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Keep paused; MetLife continues",
+        "to": "14"
+      },
+      {
+        "when": "Resume for approved task",
+        "to": "07"
+      },
+      {
+        "when": "Human approves deletion",
+        "to": "13b"
+      }
+    ]
+  },
+  {
+    "no": "13b",
+    "group": "engineering",
+    "title": "Delete only with human approval",
+    "summary": "Optional disposal; no deletion on task completion or timeout alone.",
+    "items": [
+      "Confirm exact dev resources, evidence backup and retention holds",
+      "Record explicit Project/Platform Owner deletion approval",
+      "Delete only authorized dedicated resources; verify the receipt"
+    ],
+    "output": "Deletion receipt or retained resources with a named owner.",
+    "gate": "Approved disposal verified?",
+    "owner": "MetLife Platform Owner + Project Owner",
+    "fail": "No approval/hold → keep paused; failed deletion → owner resolves.",
+    "hold": "Automatic deletion, shared DB/cluster deletion or evidence loss.",
+    "parallel": "Independent MetLife testing and evidence review.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "14"
+      }
+    ]
+  },
+  {
+    "no": "14",
+    "group": "metlife",
+    "title": "MetLife test readiness",
+    "summary": "Receiving teams own enterprise environments and access.",
+    "items": [
+      "Confirm candidate, test owners and SIT/UAT entry criteria",
+      "Verify service-owner approvals and working network, DNS, certificates and Entra SSO where used",
+      "Verify Prisma profile/coverage, enterprise access and support ownership",
+      "JV route needs its own artifact and environment acceptance"
+    ],
+    "output": "Authorized enterprise test target and readiness evidence.",
+    "gate": "Test environment authorized?",
+    "owner": "MetLife Environment + Security + Engineering owners",
+    "fail": "No → responsible team completes the missing manual dependency.",
+    "hold": "Deploying or testing an unauthorized real interface.",
+    "parallel": "Approved setup and test briefing.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "14a"
+      }
+    ]
+  },
+  {
+    "no": "14a",
+    "group": "metlife",
+    "title": "Enterprise CI/CD",
+    "summary": "Choose same-digest promotion or an authorized rebuild; keep evidence honest.",
+    "items": [],
+    "output": "Candidate record links source, image digest, configuration, evaluations and approvals.",
+    "gate": "UAT deployment approved?",
+    "owner": "MetLife Engineering + Security + Environment approver",
+    "fail": "Fail or changed digest/config → refresh affected evidence; do not inherit stale acceptance.",
+    "hold": "Promotion when required enterprise checks fail.",
+    "parallel": "Authorized investigation; no production release implied.",
+    "auto": false,
+    "flows": [
+      [
+        "Route A · promote tested image",
+        [
+          "Verify digest",
+          "Verify SBOM/signature",
+          "Policy + scan evidence",
+          "Approve target",
+          "Deploy same digest"
+        ]
+      ],
+      [
+        "Route B · MetLife rebuild",
+        [
+          "Approved commit",
+          "Enterprise build/scans",
+          "New digest",
+          "Rerun affected tests",
+          "New approval",
+          "Deploy"
+        ]
+      ],
+      [
+        "Before SIT",
+        [
+          "Config + credentials",
+          "DAST/runtime",
+          "Identity + interfaces"
+        ]
+      ]
+    ],
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "14b"
+      }
+    ]
+  },
+  {
+    "no": "14b",
+    "group": "metlife",
+    "title": "MetLife-led SIT",
+    "summary": "Prove approved real interfaces work together.",
+    "items": [
+      "Test identity, APIs, data contracts and failure recovery",
+      "Record exact candidate; satisfy approved SIT entry/exit criteria before UAT",
+      "Distinguish passed mocks from verified real connections",
+      "Link defects to requirement and task; approve fixes"
+    ],
+    "output": "Executed SIT evidence and UAT-entry decision.",
+    "gate": "SIT entry/exit criteria satisfied?",
+    "owner": "MetLife QA Lead + Technical Lead",
+    "fail": "No → fix through 07–12, redeploy via 14a and retest affected SIT.",
+    "hold": "Business UAT on an unready integration baseline.",
+    "parallel": "UAT planning and unaffected permitted checks.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "15"
+      }
+    ]
+  },
+  {
+    "no": "15",
+    "group": "metlife",
+    "title": "MetLife-led business UAT",
+    "summary": "Business and QA users decide if behavior meets requirements.",
+    "items": [
+      "Execute approved UAT cases on the exact candidate",
+      "Record Pass, Fail or Blocked and evidence in the platform",
+      "Record role, result, feedback and affected requirement",
+      "AIAE syncs linked defects to Azure Boards"
+    ],
+    "output": "Executed UAT sheet and reviewed feedback.",
+    "gate": "UAT accepted?",
+    "owner": "Business Product Owner + QA/UAT Lead",
+    "fail": "No → submit feedback at 15a for human decision; blocked is not passed.",
+    "hold": "POC acceptance until agreed UAT criteria are met.",
+    "parallel": "Review evidence and prepare approved fix tasks.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "UAT accepted",
+        "to": "16"
+      },
+      {
+        "when": "Failed / blocked feedback",
+        "to": "15a"
+      }
+    ]
+  },
+  {
+    "no": "15a",
+    "group": "metlife",
+    "title": "Review and approve feedback",
+    "summary": "Every feedback item needs a human decision before changes.",
+    "items": [
+      "QA/Business classify defect, enhancement or environment issue",
+      "Record approve, reject or defer with owner and reason",
+      "Approve scope, expected result and affected tests before implementation"
+    ],
+    "output": "Versioned feedback decision linked to requirement and task.",
+    "gate": "Feedback change approved?",
+    "owner": "Business Product Owner + Technical Lead + QA Lead",
+    "fail": "Reject/defer → retain baseline and issue record; no automatic change.",
+    "hold": "Implementing feedback without recorded approval.",
+    "parallel": "Unaffected accepted work and investigation.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Approved fix",
+        "to": "15b"
+      },
+      {
+        "when": "Approved scope change",
+        "to": "02"
+      },
+      {
+        "when": "Approved environment correction",
+        "to": "14"
+      },
+      {
+        "when": "Reject / defer this change",
+        "to": "END"
+      }
+    ]
+  },
+  {
+    "no": "15b",
+    "group": "engineering",
+    "title": "Prepare the next test version",
+    "summary": "Approved feedback becomes linked work for a new candidate.",
+    "items": [
+      "Resume the retained dev setup; verify access and baseline",
+      "If previously deleted by approval, recreate from saved versions",
+      "Run task PR/CI and tests; give MetLife new evidence and UAT sheet"
+    ],
+    "output": "New candidate ID; old evidence remains linked to its own version.",
+    "gate": "Approved change ready for task delivery?",
+    "owner": "Engineering Technical Lead + QA Lead",
+    "fail": "Missing approval/baseline → hold the affected change.",
+    "hold": "Reusing earlier acceptance for changed code or configuration.",
+    "parallel": "Independent approved corrections.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Pass / approved",
+        "to": "07"
+      }
+    ]
+  },
+  {
+    "no": "16",
+    "group": "outcome",
+    "title": "Accept POC and close tickets",
+    "summary": "Only people decide acceptance and final work-item closure.",
+    "items": [
+      "Review candidate, executed tests and accepted limitations",
+      "Accept, defer or reject with reasons and conditions",
+      "Authorized humans close reviewed Boards items",
+      "Any production release needs separate MetLife governance"
+    ],
+    "output": "Signed POC decision; human-closed tickets where appropriate.",
+    "gate": "POC accepted?",
+    "owner": "Business Product Owner + QA/UAT Lead",
+    "fail": "Defer/reject → authorize only the affected correction or changed scope.",
+    "hold": "Claiming acceptance or production readiness without the decision.",
+    "parallel": "Evidence retention and authorized support.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "POC accepted",
+        "to": "END"
+      },
+      {
+        "when": "Optional evidence review",
+        "to": "17"
+      }
+    ]
+  },
+  {
+    "no": "17",
+    "group": "outcome",
+    "title": "Check outcome evidence",
+    "summary": "Market access is optional, never assumed.",
+    "items": [
+      "Record no feed, approved report/export or restricted feed",
+      "Verify purpose, fields, regional route, owner and freshness",
+      "No evidence → no live monitoring or learning claim",
+      "Missing/stale source means unknown; pause affected analysis"
+    ],
+    "output": "Usable evidence with limits, or an explicit no-evidence status.",
+    "gate": "Permitted evidence sufficient?",
+    "owner": "AIAE",
+    "fail": "No → hold outcome analysis; do not bypass access restrictions.",
+    "hold": "Unsupported outcome claims or proposals.",
+    "parallel": "Approved engineering and UAT work.",
+    "auto": true,
+    "routes": [
+      {
+        "when": "Evidence sufficient",
+        "to": "17a"
+      },
+      {
+        "when": "No permitted evidence",
+        "to": "END"
+      }
+    ]
+  },
+  {
+    "no": "17a",
+    "group": "outcome",
+    "title": "Approve an improvement",
+    "summary": "AIAE proposes; humans authorize the change.",
+    "items": [
+      "Explain finding, evidence, uncertainty and expected effect",
+      "Show affected requirements, risks and evaluation approach",
+      "Approved → new requirement at 02 and full affected gates",
+      "MetLife deploys; measure with approved evidence"
+    ],
+    "output": "Reviewed proposal or unchanged baseline with a recorded reason.",
+    "gate": "Improvement approved?",
+    "owner": "Business Product Owner + Data Owner",
+    "fail": "No → keep baseline. Changed platform behavior needs platform governance.",
+    "hold": "Unapproved system changes or autonomous platform self-change.",
+    "parallel": "Other authorized work; no promised uplift.",
+    "auto": false,
+    "routes": [
+      {
+        "when": "Improvement approved",
+        "to": "02"
+      },
+      {
+        "when": "Rejected / deferred",
+        "to": "END"
+      }
+    ]
+  }
+];
+
+document.documentElement.style.setProperty('--step-count',stages.length);document.documentElement.style.setProperty('--metlife-start',stages.findIndex(x=>x.no==='14')+1);document.documentElement.style.setProperty('--outcome-start',stages.findIndex(x=>x.no==='16')+1);document.documentElement.style.setProperty('--step-end',stages.length+1);
+function cls(stage){return stage.group==='design'?'design':stage.group==='engineering'?'engineering':stage.group==='metlife'?'metlife':stage.group==='outcome'?'outcome':''}
+function items(stage){
+  if(stage.artifacts)return `<div class="artifact-grid">${stage.artifacts.map(a=>`<div class="artifact">${a[0]}<span>Human approval · ${a[1]}</span></div>`).join('')}</div>`;
+  if(stage.flows)return (stage.showItemsWithFlows?`<div class="flow-list">${stage.items.map(i=>`<div class="flow-item">${i}</div>`).join('')}</div>`:'')+stage.flows.map(f=>`<div class="mini-flow"><span class="mini-label">${f[0]}</span>${f[1].map((s,i)=>`${i?'<i class="mini-arrow">→</i>':''}<span class="mini-step ${/Sonar|Veracode|CSA|Policy|DAST|scan/i.test(s)?'security':/ACR|AKS|ACA|digest|merge/i.test(s)?'deploy':/approval/i.test(s)?'approval':''}">${s}</span>`).join('')}</div>`).join('');
+  return `<div class="flow-list">${stage.items.map(i=>`<div class="flow-item">${i}</div>`).join('')}</div>`;
+}
+function extraGates(stage){return stage.extraGates?stage.extraGates.map(g=>`<div class="human-gate"><b>◆ ${g[0]}</b><span>Human approver · ${g[1]}</span></div>`).join(''):''}
+function gate(stage){if(stage.compact)return '';return `<div class="human-gate ${stage.auto?'auto-gate':''}"><b>${stage.auto?'✓':'◆'} ${stage.gate}</b><span>${stage.auto?'Checked against approved policy':'Human decision'} · ${stage.owner}</span></div><div class="pass-route">${stage.routes.map(r=>`<a href="#${r.to==='END'?'flow-end':'step-'+r.to}" data-step-link="${r.to}">${r.when} → ${r.to==='END'?'End this path':r.to}</a>`).join('<br>')}</div><div class="return-chip">↶ ${stage.fail}</div><div class="wait-chip"><b>Hold:</b> ${stage.hold}<br><b>Can continue:</b> ${stage.parallel}</div>`}
+function head(stage){return `<div class="h-head"><span class="stage-no">${stage.no}</span><div class="stage-copy"><h2>${stage.title}</h2><p>${stage.summary}</p></div></div>`}
+
+document.getElementById('horizontalTrack').innerHTML=stages.map(s=>`<article class="h-stage ${cls(s)} ${s.routes.length>1?'branch-card':''}" id="step-${s.no}" data-step="${s.no}">${head(s)}<div class="h-content">${items(s)}${extraGates(s)}<div class="output-chip">${s.output}</div>${gate(s)}</div></article>`).join('');
+
+
+(()=>{
+  function reveal(id){document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'});}
+  document.addEventListener('click',e=>{
+    const link=e.target.closest('[data-step-link]');if(!link)return;
+    e.preventDefault();const id=link.dataset.stepLink==='END'?'flow-end':'step-'+link.dataset.stepLink;
+    history.replaceState(null,'','#'+id);reveal(id);
+  });
+  window.addEventListener('hashchange',()=>reveal(location.hash.slice(1)));
+  if(location.hash)requestAnimationFrame(()=>reveal(location.hash.slice(1)));
+})();
+</script>
+</body>
+</html>
