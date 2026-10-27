@@ -901,12 +901,9 @@ class ConversationRouteTests(
             transport=ASGITransport(app=self.app),
             base_url="http://test",
         ) as client:
-            listed = await client.get(
-                f"/api/v1/systems/{self.system.id}/conversations"
-            )
+            listed = await client.get(f"/api/v1/systems/{self.system.id}/conversations")
             loaded = await client.get(
-                f"/api/v1/systems/{self.system.id}/conversations/"
-                f"{conversation.id}"
+                f"/api/v1/systems/{self.system.id}/conversations/{conversation.id}"
             )
 
         for response in (listed, loaded):

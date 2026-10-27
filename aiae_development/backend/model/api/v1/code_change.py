@@ -58,6 +58,41 @@ class CodeEditProposal(BaseModel):
     edits: list[CodeEdit] = Field(min_length=1, max_length=12)
 
 
+class CodeBuildAssessment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str = Field(min_length=1, max_length=2000)
+    likely_cause: str | None = Field(default=None, max_length=2000)
+    suggested_next_step: str | None = Field(default=None, max_length=2000)
+    limitations: list[str] = Field(default_factory=list, max_length=10)
+
+
+class CodeReviewFinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    severity: Literal["high", "medium", "low"]
+    path: str
+    evidence: str = Field(min_length=1, max_length=1200)
+    recommendation: str = Field(min_length=1, max_length=1200)
+
+
+class CodeReviewAssessment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str = Field(min_length=1, max_length=2000)
+    verdict: Literal["ready", "needs_attention"]
+    findings: list[CodeReviewFinding] = Field(default_factory=list, max_length=12)
+    limitations: list[str] = Field(default_factory=list, max_length=10)
+
+
+class CodeReviewDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    decision: Literal["approve", "request_changes", "reject"]
+    diff_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    comment: str | None = Field(default=None, max_length=2000)
+
+
 class CodeDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -97,4 +132,8 @@ class CodeReviewResponse(BaseModel):
     changed_paths: list[str]
     diff: str
     checks: list[dict]
+    build_assessment: CodeBuildAssessment | None = None
+    review_assessment: CodeReviewAssessment | None = None
+    diff_sha256: str | None = None
+    review_decision: str | None = None
     limits: list[str]

@@ -68,9 +68,7 @@ def upgrade() -> None:
     op.add_column(
         "executions", sa.Column("output_token_count", sa.Integer(), nullable=True)
     )
-    op.add_column(
-        "executions", sa.Column("latency_ms", sa.Integer(), nullable=True)
-    )
+    op.add_column("executions", sa.Column("latency_ms", sa.Integer(), nullable=True))
     op.add_column(
         "executions", sa.Column("error_code", sa.String(length=80), nullable=True)
     )

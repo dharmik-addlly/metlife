@@ -3,7 +3,6 @@
 from core import connect_router
 from core.v1.api.agents.agent_stream_api import router as agent_stream
 from core.v1.api.agents.code_change_api import router as code_changes
-from core.v1.api.agents.code_event_stream_api import router as code_event_stream
 from core.v1.api.auth.auth_api import router as authentication
 from core.v1.api.conversation.conversation_api import router as conversations
 from core.v1.api.source.artifact_api import router as artifacts
@@ -46,15 +45,10 @@ connect_router.include_router(
 connect_router.include_router(
     agent_stream,
     prefix="/systems",
-    tags=["Conversations"],
+    tags=["Agent Workflows"],
 )
 connect_router.include_router(
     code_changes,
-    prefix="/systems",
-    tags=["Code Changes"],
-)
-connect_router.include_router(
-    code_event_stream,
     prefix="/systems",
     tags=["Code Changes"],
 )

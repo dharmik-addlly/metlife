@@ -6,8 +6,8 @@ from model.database.v1.artifact import Artifact
 from model.database.v1.artifact_object import ArtifactObject
 from model.database.v1.audit_event import AuditEvent
 from model.database.v1.base import GUID, Base
-from model.database.v1.conversation import Conversation
 from model.database.v1.code_run import CodeRun, CodeRunEvent
+from model.database.v1.conversation import Conversation
 from model.database.v1.evidence_link import EvidenceLink
 from model.database.v1.execution import Execution
 from model.database.v1.integration import Integration

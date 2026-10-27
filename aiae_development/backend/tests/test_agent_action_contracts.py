@@ -1,0 +1,165 @@
+"""Unified governed agent workflow service tests."""
+
+import unittest
+from uuid import uuid4
+
+from pydantic import TypeAdapter, ValidationError
+
+from model.api.v1.context import (
+    AgentStreamRequest,
+    BuildCodeAction,
+    DecideContextPackageAction,
+    RetryCurrentStepAction,
+    ReviseContextPackageAction,
+    StartContextAction,
+    SubmitAnswersAction,
+)
+
+
+class AgentActionContractTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.adapter = TypeAdapter(AgentStreamRequest)
+
+    def test_action_discriminator_builds_each_command(self) -> None:
+        question_id = uuid4()
+        package_id = uuid4()
+        cases = (
+            ({"action": "start_context"}, StartContextAction),
+            ({"action": "build_code", "run_id": str(uuid4())}, BuildCodeAction),
+            (
+                {
+                    "action": "submit_answers",
+                    "conversation_id": str(uuid4()),
+                    "question_batch_id": str(uuid4()),
+                    "answers": [
+                        {
+                            "question_id": str(question_id),
+                            "custom_answer": "Email",
+                        }
+                    ],
+                },
+                SubmitAnswersAction,
+            ),
+            (
+                {
+                    "action": "decide_context_package",
+                    "conversation_id": str(uuid4()),
+                    "package_artifact_id": str(package_id),
+                    "decision": "approve",
+                },
+                DecideContextPackageAction,
+            ),
+            (
+                {
+                    "action": "revise_context_package",
+                    "conversation_id": str(uuid4()),
+                },
+                ReviseContextPackageAction,
+            ),
+            (
+                {
+                    "action": "retry_current_step",
+                    "conversation_id": str(uuid4()),
+                },
+                RetryCurrentStepAction,
+            ),
+        )
+
+        for payload, expected_type in cases:
+            with self.subTest(action=payload["action"]):
+                self.assertIsInstance(
+                    self.adapter.validate_python(payload),
+                    expected_type,
+                )
+
+    def test_unknown_and_cross_action_fields_are_rejected(self) -> None:
+        invalid_payloads = (
+            {"action": "unknown"},
+            {"action": "start_context", "question_batch_id": str(uuid4())},
+            {"action": "submit_answers", "artifact_ids": []},
+            {
+                "action": "decide_context_package",
+                "package_artifact_id": str(uuid4()),
+                "decision": "approve",
+                "artifact_ids": [],
+            },
+            {"action": "retry_current_step", "node": "understanding_agent"},
+            {
+                "action": "build_code",
+                "run_id": str(uuid4()),
+                "conversation_id": str(uuid4()),
+            },
+        )
+
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload), self.assertRaises(ValidationError):
+                self.adapter.validate_python(payload)
+
+    def test_request_changes_requires_a_comment(self) -> None:
+        with self.assertRaises(ValidationError):
+            self.adapter.validate_python(
+                {
+                    "action": "decide_context_package",
+                    "conversation_id": str(uuid4()),
+                    "package_artifact_id": str(uuid4()),
+                    "decision": "request_changes",
+                }
+            )
+
+    def test_chat_action_can_start_or_continue_one_conversation(self) -> None:
+        started = self.adapter.validate_python(
+            {
+                "action": "chat",
+                "message": "What information is still missing?",
+            }
+        )
+        conversation_id = uuid4()
+        continued = self.adapter.validate_python(
+            {
+                "action": "chat",
+                "conversation_id": str(conversation_id),
+                "message": "Use the uploaded BRD as well.",
+            }
+        )
+
+        self.assertIsNone(started.conversation_id)
+        self.assertEqual(started.message, "What information is still missing?")
+        self.assertEqual(continued.conversation_id, conversation_id)
+
+    def test_continuation_actions_require_a_conversation(self) -> None:
+        for payload in (
+            {
+                "action": "submit_answers",
+                "question_batch_id": str(uuid4()),
+                "answers": [],
+            },
+            {
+                "action": "decide_context_package",
+                "package_artifact_id": str(uuid4()),
+                "decision": "approve",
+            },
+            {"action": "revise_context_package"},
+            {"action": "retry_current_step"},
+        ):
+            with (
+                self.subTest(action=payload["action"]),
+                self.assertRaises(ValidationError),
+            ):
+                self.adapter.validate_python(payload)
+
+    def test_only_start_and_revision_accept_artifact_selection(self) -> None:
+        artifact_id = uuid4()
+
+        start = self.adapter.validate_python(
+            {"action": "start_context", "artifact_ids": [str(artifact_id)]}
+        )
+        revision = self.adapter.validate_python(
+            {
+                "action": "revise_context_package",
+                "conversation_id": str(uuid4()),
+                "artifact_ids": [str(artifact_id)],
+            }
+        )
+
+        self.assertEqual(start.artifact_ids, [artifact_id])
+        self.assertEqual(revision.artifact_ids, [artifact_id])

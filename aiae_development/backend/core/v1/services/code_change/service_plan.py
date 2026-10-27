@@ -1,0 +1,146 @@
+"""Governed local planning, editing, checking, and review for AIAE code runs."""
+
+import hashlib
+import json
+from uuid import UUID, uuid4
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.provider_contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.code_change.service_core import _hash_json, _response
+from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.code_change import (
+    CodePlan,
+    CodeRunCreate,
+    CodeRunResponse,
+)
+from model.database.v1 import (
+    Approval,
+    CodeRun,
+)
+from utils.v1.enum import ApprovalStatus, RoleKey
+from utils.v1.errors import (
+    AuthorizationError,
+    BadRequestError,
+    ConflictError,
+)
+
+
+class _CodeChangePlan:
+    @classmethod
+    async def create(
+        cls,
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        request: CodeRunCreate,
+        provider: AIProvider,
+        storage: ArtifactStorage,
+        correlation_id: UUID,
+    ) -> CodeRunResponse:
+        scope = await ConversationScopeService.load_visible(
+            session, principal, system_id, version_id=request.system_version_id
+        )
+        if scope.system.working_version_id != request.system_version_id:
+            raise ConflictError("Code runs require the current working version.")
+        if (
+            not principal.is_workspace_admin
+            and RoleKey.TECHNICAL_OWNER not in scope.system_roles
+        ):
+            raise AuthorizationError(
+                "Technical Owner access is required to start a code run."
+            )
+        obj = await cls._approved_package(
+            session, system_id, request.system_version_id, request.context_package_id
+        )
+        repo = await cls._repository(system_id, request.repository)
+        base_sha, file_hashes = await repo.snapshot(request.allowed_paths)
+        context_text = await cls._package_text(storage, obj)
+        selected = await repo.source_context(base_sha, request.allowed_paths)
+        context = {
+            "untrusted_approved_context_package": context_text[:30_000],
+            "task_intent": request.intent,
+            "base_sha": base_sha,
+            "selected_files": selected,
+            "allowed_checks": request.check_commands,
+        }
+        plan_prompt = load_agent_prompt(AgentPromptName.CODE_PLAN)
+        result = await provider.generate(
+            AIRequest(
+                system_instruction=plan_prompt,
+                messages=(AIMessage(role="user", text=json.dumps(context)),),
+                sources=(),
+                response_schema=CodePlan,
+                model=gemini_config.GEMINI_MODEL,
+                prompt_version="code-plan-v1",
+                max_output_tokens=2500,
+                thinking_level="low",
+            )
+        )
+        plan = CodePlan.model_validate(result.output)
+        if not set(plan.files).issubset(set(request.allowed_paths)):
+            raise BadRequestError("Generated plan named a file outside allowed paths.")
+        plan_data = plan.model_dump(mode="json")
+        plan_hash = _hash_json(
+            {
+                "plan": plan_data,
+                "base_sha": base_sha,
+                "context_package_sha256": obj.checksum_sha256,
+                "allowed_paths": request.allowed_paths,
+                "check_commands": request.check_commands,
+            }
+        )
+        run = CodeRun(
+            id=uuid4(),
+            system_id=system_id,
+            system_version_id=request.system_version_id,
+            context_package_id=request.context_package_id,
+            created_by_id=principal.user_id,
+            repo_path=request.repository,
+            base_sha=base_sha,
+            state="awaiting_plan_approval",
+            intent=request.intent,
+            plan=plan_data,
+            plan_hash=plan_hash,
+            allowed_paths=request.allowed_paths,
+            check_commands=request.check_commands,
+            event_sequence=0,
+        )
+        session.add(run)
+        session.add(
+            Approval(
+                id=uuid4(),
+                approval_group_id=run.id,
+                system_id=system_id,
+                system_version_id=request.system_version_id,
+                gate_key="code_plan",
+                subject_type="code_run",
+                subject_id=run.id,
+                required_role_key=RoleKey.TECHNICAL_OWNER,
+                requested_by_id=principal.user_id,
+                status=ApprovalStatus.PENDING,
+            )
+        )
+        cls._event(
+            session,
+            run,
+            "PlanProposed",
+            {
+                "plan_hash": run.plan_hash,
+                "base_sha": base_sha,
+                "context_package_sha256": obj.checksum_sha256,
+                "selected_file_hashes": file_hashes,
+                "model": result.model,
+                "prompt_version": "code-plan-v1",
+                "prompt_sha256": hashlib.sha256(plan_prompt.encode()).hexdigest(),
+            },
+            principal.user_id,
+            correlation_id,
+        )
+        await session.commit()
+        await session.refresh(run)
+        return _response(run)

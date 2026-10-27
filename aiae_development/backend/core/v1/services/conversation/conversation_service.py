@@ -159,9 +159,7 @@ class ConversationService:
         )
         conditions = (Conversation.system_id == system_id,)
         total = int(
-            await session.scalar(
-                select(func.count(Conversation.id)).where(*conditions)
-            )
+            await session.scalar(select(func.count(Conversation.id)).where(*conditions))
             or 0
         )
         conversations = list(

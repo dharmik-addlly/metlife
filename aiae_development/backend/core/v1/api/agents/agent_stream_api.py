@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.database import get_db
-from core.v1.integrations.gemini.dependency import get_ai_provider
+from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.provider_contracts import AIProvider
 from core.v1.services.agents.workflow_service import (
@@ -50,7 +50,11 @@ async def _event_body(
             "workflow_failed",
             {
                 "system_id": str(system_id),
-                "conversation_id": str(prepared.conversation_id),
+                **(
+                    {"run_id": str(prepared.run_id)}
+                    if prepared.run_id is not None
+                    else {"conversation_id": str(prepared.conversation_id)}
+                ),
                 "error_code": "workflow_failed",
             },
         )
@@ -68,7 +72,7 @@ async def stream_agent_workflow(
     request: Request,
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
-    provider: Annotated[AIProvider, Depends(get_ai_provider)],
+    provider: Annotated[AIProvider | None, Depends(get_agent_stream_provider)],
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
     graph: Annotated[AgentGraphManager, Depends(get_agent_graph)],
 ) -> StreamingResponse:
