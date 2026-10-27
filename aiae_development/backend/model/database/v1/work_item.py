@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy import (
     Column,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -41,6 +42,11 @@ class WorkItem(Base):
     status = Column(String(24), nullable=False)
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["parent_id", "system_version_id"],
+            ["work_items.id", "work_items.system_version_id"],
+            name="fk_work_items_parent_version",
+        ),
         UniqueConstraint(
             "system_version_id",
             "item_type",
@@ -48,6 +54,7 @@ class WorkItem(Base):
             "item_revision",
             name="uq_work_items_version_type_key_revision",
         ),
+        UniqueConstraint("id", "system_version_id", name="uq_work_items_id_version"),
         Index(
             "ix_work_items_version_type_status",
             "system_version_id",

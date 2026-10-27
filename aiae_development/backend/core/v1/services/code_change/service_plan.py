@@ -100,15 +100,20 @@ class _CodeChangePlan:
             system_version_id=request.system_version_id,
             context_package_id=request.context_package_id,
             created_by_id=principal.user_id,
+            operation="code_change",
             repo_path=request.repository,
             base_sha=base_sha,
+            context_fingerprint=obj.checksum_sha256,
             state="awaiting_plan_approval",
             intent=request.intent,
             plan=plan_data,
             plan_hash=plan_hash,
+            plan_version=1,
             allowed_paths=request.allowed_paths,
             check_commands=request.check_commands,
             event_sequence=0,
+            retry_budget=2,
+            state_version=0,
         )
         session.add(run)
         session.add(

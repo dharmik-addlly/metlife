@@ -2,7 +2,16 @@
 
 import uuid
 
-from sqlalchemy import CHAR, Column, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import (
+    CHAR,
+    Column,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+)
 
 from model.database.v1.base import GUID, Base, _utcnow
 
@@ -44,6 +53,16 @@ class EvidenceLink(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["artifact_id", "system_id"],
+            ["artifacts.id", "artifacts.system_id"],
+            name="fk_evidence_links_artifact_system",
+        ),
+        ForeignKeyConstraint(
+            ["artifact_object_id", "artifact_id"],
+            ["artifact_objects.id", "artifact_objects.artifact_id"],
+            name="fk_evidence_links_object_artifact",
+        ),
         Index("ix_evidence_links_work_item_id", "work_item_id"),
         Index("ix_evidence_links_artifact_object_id", "artifact_object_id"),
         Index("ix_evidence_links_system_id", "system_id"),

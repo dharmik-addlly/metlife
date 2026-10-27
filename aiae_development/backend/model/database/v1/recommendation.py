@@ -2,7 +2,16 @@
 
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+)
 
 from model.database.v1.base import GUID, Base, _utcnow
 
@@ -29,10 +38,24 @@ class Recommendation(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["release_id", "system_id"],
+            ["releases.id", "releases.system_id"],
+            name="fk_recommendations_release_system",
+        ),
         Index(
             "ix_recommendations_system_release_status",
             "system_id",
             "release_id",
             "status",
+        ),
+        CheckConstraint(
+            "recommendation_type IN ('technical','business')",
+            name="ck_recommendations_type",
+        ),
+        CheckConstraint(
+            "status IN "
+            "('draft','pending_review','approved','changes_requested','rejected','implemented')",
+            name="ck_recommendations_status",
         ),
     )

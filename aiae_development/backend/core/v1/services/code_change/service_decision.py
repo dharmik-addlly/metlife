@@ -17,6 +17,7 @@ from model.api.v1.code_change import (
 from model.database.v1 import (
     AccessAssignment,
     Approval,
+    CodeRunWorkspace,
 )
 from utils.v1.enum import ApprovalStatus, AssignmentStatus, RoleKey
 from utils.v1.errors import (
@@ -63,9 +64,14 @@ class _CodeChangeDecision:
         if approval is None:
             raise ConflictError("Plan approval is no longer pending.")
         if decision.decision == "approve":
-            await cls._approved_package(
+            context_object = await cls._approved_package(
                 session, system_id, run.system_version_id, run.context_package_id
             )
+            if (
+                run.context_fingerprint
+                and context_object.checksum_sha256 != run.context_fingerprint
+            ):
+                raise ConflictError("Context Package changed since planning.")
             scope = await ConversationScopeService.load_visible(
                 session, principal, system_id, version_id=run.system_version_id
             )
@@ -77,11 +83,21 @@ class _CodeChangeDecision:
                 raise ConflictError("Repository HEAD changed since planning.")
             worktree = await repo.create_worktree(run.id, run.base_sha)
             run.worktree_path = str(worktree)
-            run.state = "workspace_ready"
+            cls._set_state(run, "workspace_ready")
+            session.add(
+                CodeRunWorkspace(
+                    run_id=run.id,
+                    repository_ref=run.repo_path,
+                    worktree_path=run.worktree_path,
+                    base_sha=run.base_sha,
+                    cleanup_state="retained",
+                )
+            )
             approval.status = ApprovalStatus.APPROVED
         else:
-            run.state = (
-                "blocked" if decision.decision == "request_changes" else "cancelled"
+            cls._set_state(
+                run,
+                "blocked" if decision.decision == "request_changes" else "cancelled",
             )
             approval.status = (
                 ApprovalStatus.CHANGES_REQUESTED

@@ -2,7 +2,16 @@
 
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+)
 
 from model.database.v1.base import GUID, Base
 
@@ -16,6 +25,7 @@ class TestResult(Base):
         ForeignKey("test_runs.id", name="fk_test_results_test_run_id_test_runs"),
         nullable=False,
     )
+    system_version_id = Column(GUID(), ForeignKey("system_versions.id"), nullable=False)
     scenario_work_item_id = Column(
         GUID(),
         ForeignKey(
@@ -38,6 +48,20 @@ class TestResult(Base):
     executed_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["test_run_id", "system_version_id"],
+            ["test_runs.id", "test_runs.system_version_id"],
+            name="fk_test_results_run_version",
+        ),
+        ForeignKeyConstraint(
+            ["scenario_work_item_id", "system_version_id"],
+            ["work_items.id", "work_items.system_version_id"],
+            name="fk_test_results_scenario_version",
+        ),
         Index("ix_test_results_run_status", "test_run_id", "status"),
         Index("ix_test_results_scenario_id", "scenario_work_item_id"),
+        CheckConstraint(
+            "status IN ('passed','failed','blocked','not_run')",
+            name="ck_test_results_status",
+        ),
     )

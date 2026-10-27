@@ -37,7 +37,7 @@ class _CodeChangeControl:
             raise ConflictError("Run cannot be paused in its current state.")
         await cls._require_operator(session, principal, run)
         previous = run.state
-        run.state = "paused"
+        cls._set_state(run, "paused")
         cls._event(
             session,
             run,
@@ -81,7 +81,7 @@ class _CodeChangeControl:
             raise ConflictError("Repository HEAD changed since planning.")
         if run.worktree_path:
             repo.worktree(run.id, run.worktree_path)
-        run.state = paused.payload["resume_state"]
+        cls._set_state(run, paused.payload["resume_state"])
         cls._event(
             session,
             run,
@@ -125,7 +125,7 @@ class _CodeChangeControl:
                 approval.status = ApprovalStatus.REJECTED
                 approval.approver_id = principal.user_id
                 approval.decided_at = datetime.now(UTC)
-        run.state = "cancelled"
+        cls._set_state(run, "cancelled")
         cls._event(session, run, "RunCancelled", {}, principal.user_id, correlation_id)
         await session.commit()
         await session.refresh(run)

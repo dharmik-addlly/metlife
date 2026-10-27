@@ -54,7 +54,13 @@ class ConversationContractTests(unittest.TestCase):
         )
         self.assertEqual(
             [status.value for status in ApprovalStatus],
-            ["pending", "approved", "changes_requested", "rejected"],
+            [
+                "pending",
+                "approved",
+                "changes_requested",
+                "rejected",
+                "invalidated",
+            ],
         )
         self.assertEqual(
             [decision.value for decision in ContextDecision],

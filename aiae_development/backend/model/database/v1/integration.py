@@ -7,10 +7,12 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 
 from model.database.v1.base import GUID, Base
@@ -48,6 +50,12 @@ class Integration(Base):
     status = Column(String(20), nullable=False)
 
     __table_args__ = (
+        UniqueConstraint("id", "system_id", name="uq_integrations_id_system"),
+        ForeignKeyConstraint(
+            ["config_artifact_id", "system_id"],
+            ["artifacts.id", "artifacts.system_id"],
+            name="fk_integrations_config_artifact_system",
+        ),
         Index(
             "ix_integrations_system_type_status",
             "system_id",

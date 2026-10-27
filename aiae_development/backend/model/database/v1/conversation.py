@@ -2,7 +2,15 @@
 
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+)
 
 from model.database.v1.base import GUID, Base, _utcnow
 
@@ -37,6 +45,11 @@ class Conversation(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["system_version_id", "system_id"],
+            ["system_versions.id", "system_versions.system_id"],
+            name="fk_conversations_version_system",
+        ),
         Index(
             "ix_conversations_version_stage_status",
             "system_version_id",

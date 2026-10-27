@@ -113,7 +113,7 @@ class _BuildReview:
             status=ApprovalStatus.PENDING,
         )
         session.add(approval)
-        run.state = "awaiting_review_approval"
+        CodeChangeService._set_state(run, "awaiting_review_approval")
         CodeChangeService._event(
             session,
             run,

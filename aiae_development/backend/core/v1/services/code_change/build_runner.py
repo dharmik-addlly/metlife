@@ -87,7 +87,7 @@ class _BuildRunner:
                 run = await CodeChangeService._load(
                     session, principal, system_id, run_id, lock=True
                 )
-                run.state = "stuck"
+                CodeChangeService._set_state(run, "stuck")
                 CodeChangeService._event(
                     session,
                     run,

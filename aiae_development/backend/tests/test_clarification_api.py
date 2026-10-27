@@ -52,7 +52,10 @@ from model.database.v1 import (
     User,
     Workspace,
 )
-from tests.foundation_fakes import FoundationDatabaseTestCase
+from tests.foundation_fakes import (
+    FoundationDatabaseTestCase,
+    enable_database_maintenance,
+)
 from utils.v1.constant import (
     EVENT_CLARIFICATION_ANSWERS_SUBMITTED,
     EVENT_CLARIFICATION_BATCH_CREATED,
@@ -742,8 +745,9 @@ class ClarificationServiceTests(
                 checkpoint_id=str(empty_batch_id),
                 input_hash=question_execution.input_hash,
                 correlation_id=uuid4(),
-                started_at=question_execution.started_at + timedelta(seconds=1),
-                completed_at=question_execution.completed_at - timedelta(seconds=1),
+                started_at=question_execution.started_at + timedelta(milliseconds=500),
+                completed_at=question_execution.completed_at
+                - timedelta(milliseconds=500),
             )
         )
         await self.session.commit()
@@ -1261,6 +1265,7 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self) -> None:
         async with AsyncSession(self.engine) as session:
+            await enable_database_maintenance(session)
             await session.execute(
                 delete(AuditEvent).where(AuditEvent.workspace_id == self.workspace_id)
             )

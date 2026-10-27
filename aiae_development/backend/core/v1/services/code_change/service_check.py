@@ -3,7 +3,9 @@
 import asyncio
 import hashlib
 import os
+import shlex
 import time
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +17,7 @@ from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import (
     CodeRunResponse,
 )
+from model.database.v1 import CodeCheckResult
 from utils.v1.errors import (
     ConflictError,
 )
@@ -47,6 +50,7 @@ class _CodeChangeCheck:
         commands = run.check_commands or [["git", "diff", "--check"]]
         failures = 0
         for argv in commands:
+            started_at = datetime.now(UTC)
             start = time.monotonic()
             try:
                 process = await asyncio.create_subprocess_exec(
@@ -91,6 +95,18 @@ class _CodeChangeCheck:
                 "output_truncated": len(stdout) > 6000 or len(stderr) > 6000,
                 "changed_paths": paths,
             }
+            session.add(
+                CodeCheckResult(
+                    run_id=run.id,
+                    sequence=run.event_sequence + 1,
+                    check_profile="local_allowlist_v1",
+                    command_text=shlex.join(argv),
+                    exit_code=process.returncode if process else None,
+                    status=status,
+                    started_at=started_at,
+                    completed_at=datetime.now(UTC),
+                )
+            )
             cls._event(
                 session,
                 run,
@@ -106,7 +122,7 @@ class _CodeChangeCheck:
                 worktree, run.allowed_paths
             )
         except ConflictError:
-            run.state = "blocked"
+            cls._set_state(run, "blocked")
             cls._event(
                 session,
                 run,
@@ -118,7 +134,7 @@ class _CodeChangeCheck:
             await session.commit()
             await session.refresh(run)
             return _response(run)
-        run.state = "review_ready" if failures == 0 else "repair_ready"
+        cls._set_state(run, "review_ready" if failures == 0 else "repair_ready")
         cls._event(
             session,
             run,

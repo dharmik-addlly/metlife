@@ -2,7 +2,17 @@
 
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 
 from model.database.v1.base import GUID, Base, _utcnow
 
@@ -62,6 +72,17 @@ class Artifact(Base):
     uploaded_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
+        UniqueConstraint("id", "system_id", name="uq_artifacts_id_system"),
+        ForeignKeyConstraint(
+            ["introduced_in_version_id", "system_id"],
+            ["system_versions.id", "system_versions.system_id"],
+            name="fk_artifacts_version_system",
+        ),
+        ForeignKeyConstraint(
+            ["work_item_id", "introduced_in_version_id"],
+            ["work_items.id", "work_items.system_version_id"],
+            name="fk_artifacts_work_item_version",
+        ),
         Index(
             "ix_artifacts_system_version_kind",
             "system_id",

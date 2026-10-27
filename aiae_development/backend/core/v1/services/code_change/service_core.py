@@ -52,6 +52,13 @@ def _response(run: CodeRun) -> CodeRunResponse:
 
 
 class _CodeChangeCore:
+    @staticmethod
+    def _set_state(run: CodeRun, state: str) -> None:
+        """Advance the durable state revision whenever the run state changes."""
+        if run.state != state:
+            run.state = state
+            run.state_version = getattr(run, "state_version", 0) + 1
+
     @classmethod
     async def _repository(cls, system_id: UUID, relative: str) -> LocalRepository:
         settings = CodeChangeConfig()

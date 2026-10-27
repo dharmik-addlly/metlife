@@ -3,10 +3,13 @@
 import uuid
 
 from sqlalchemy import (
+    CHAR,
     JSON,
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -25,23 +28,77 @@ class CodeRun(Base):
     system_version_id = Column(GUID(), ForeignKey("system_versions.id"), nullable=False)
     context_package_id = Column(GUID(), ForeignKey("artifacts.id"), nullable=False)
     created_by_id = Column(GUID(), ForeignKey("users.id"), nullable=False)
+    execution_id = Column(GUID(), ForeignKey("executions.id"), nullable=True)
+    repository_integration_id = Column(
+        GUID(), ForeignKey("integrations.id"), nullable=True
+    )
+    operation = Column(String(40), nullable=False, default="code_change")
     repo_path = Column(Text, nullable=False)
     base_sha = Column(String(40), nullable=False)
+    context_fingerprint = Column(CHAR(64), nullable=True)
     worktree_path = Column(Text, nullable=True)
     state = Column(String(32), nullable=False)
     intent = Column(Text, nullable=False)
     plan = Column(JSON, nullable=False)
     plan_hash = Column(String(64), nullable=False)
+    plan_version = Column(Integer, nullable=False, default=1)
     allowed_paths = Column(JSON, nullable=False)
     check_commands = Column(JSON, nullable=False)
     event_sequence = Column(Integer, nullable=False, default=0)
+    retry_budget = Column(Integer, nullable=False, default=2)
+    state_version = Column(Integer, nullable=False, default=0)
+    idempotency_key = Column(String(128), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at = Column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
 
     __table_args__ = (
+        UniqueConstraint("id", "system_id", name="uq_code_runs_id_system"),
+        ForeignKeyConstraint(
+            ["system_version_id", "system_id"],
+            ["system_versions.id", "system_versions.system_id"],
+            name="fk_code_runs_version_system",
+        ),
+        ForeignKeyConstraint(
+            ["context_package_id", "system_id"],
+            ["artifacts.id", "artifacts.system_id"],
+            name="fk_code_runs_context_artifact_system",
+        ),
+        ForeignKeyConstraint(
+            ["execution_id", "system_id"],
+            ["executions.id", "executions.system_id"],
+            name="fk_code_runs_execution_system",
+        ),
+        ForeignKeyConstraint(
+            ["repository_integration_id", "system_id"],
+            ["integrations.id", "integrations.system_id"],
+            name="fk_code_runs_repository_integration_system",
+        ),
         Index("ix_code_runs_system_version", "system_id", "system_version_id"),
+        Index("ix_code_runs_execution_id", "execution_id"),
+        Index("ix_code_runs_system_state_updated", "system_id", "state", "updated_at"),
+        UniqueConstraint(
+            "system_id", "idempotency_key", name="uq_code_runs_system_idempotency"
+        ),
+        CheckConstraint("plan_version >= 1", name="ck_code_runs_plan_version"),
+        CheckConstraint("retry_budget >= 0", name="ck_code_runs_retry_budget"),
+        CheckConstraint("state_version >= 0", name="ck_code_runs_state_version"),
+        CheckConstraint("event_sequence >= 0", name="ck_code_runs_event_sequence"),
+        CheckConstraint("length(base_sha) IN (40, 64)", name="ck_code_runs_base_sha"),
+        CheckConstraint("length(plan_hash) = 64", name="ck_code_runs_plan_hash"),
+        CheckConstraint(
+            "context_fingerprint IS NULL OR length(context_fingerprint) = 64",
+            name="ck_code_runs_context_fingerprint",
+        ),
+        CheckConstraint(
+            "state IN ('created','context_ready','planning','awaiting_plan_approval',"
+            "'workspace_ready','coding','edits_ready','integrating','local_build',"
+            "'repair_ready','repairing','review_ready','reviewing',"
+            "'awaiting_review_approval','awaiting_pr_ci','ready_for_pr_ci',"
+            "'ready_for_sit','blocked','paused','stuck','failed','cancelled','completed')",
+            name="ck_code_runs_state",
+        ),
     )
 
 
@@ -53,6 +110,8 @@ class CodeRunEvent(Base):
     sequence = Column(Integer, nullable=False)
     event_type = Column(String(48), nullable=False)
     payload = Column(JSON, nullable=False)
+    payload_artifact_id = Column(GUID(), ForeignKey("artifacts.id"), nullable=True)
+    causation_event_id = Column(GUID(), ForeignKey("code_run_events.id"), nullable=True)
     actor_id = Column(GUID(), ForeignKey("users.id"), nullable=True)
     correlation_id = Column(GUID(), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
@@ -60,4 +119,10 @@ class CodeRunEvent(Base):
     __table_args__ = (
         UniqueConstraint("run_id", "sequence", name="uq_code_run_events_sequence"),
         Index("ix_code_run_events_run_created", "run_id", "created_at"),
+        Index("ix_code_run_events_correlation_id", "correlation_id"),
+        CheckConstraint("sequence >= 1", name="ck_code_run_events_sequence"),
+        CheckConstraint(
+            "causation_event_id IS NULL OR causation_event_id <> id",
+            name="ck_code_run_events_not_self_caused",
+        ),
     )

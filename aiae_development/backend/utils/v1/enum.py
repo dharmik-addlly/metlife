@@ -94,6 +94,7 @@ class ApprovalStatus(StrEnum):
     APPROVED = "approved"
     CHANGES_REQUESTED = "changes_requested"
     REJECTED = "rejected"
+    INVALIDATED = "invalidated"
 
 
 class ContextDecision(StrEnum):

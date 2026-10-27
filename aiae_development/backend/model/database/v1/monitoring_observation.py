@@ -2,7 +2,18 @@
 
 import uuid
 
-from sqlalchemy import CHAR, Column, DateTime, ForeignKey, Index, Numeric, String, Text
+from sqlalchemy import (
+    CHAR,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Numeric,
+    String,
+    Text,
+)
 
 from model.database.v1.base import GUID, Base, _utcnow
 
@@ -47,6 +58,16 @@ class MonitoringObservation(Base):
     evidence_hash = Column(CHAR(64), nullable=False)
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["integration_id", "system_id"],
+            ["integrations.id", "integrations.system_id"],
+            name="fk_monitoring_observations_integration_system",
+        ),
+        ForeignKeyConstraint(
+            ["release_id", "system_id"],
+            ["releases.id", "releases.system_id"],
+            name="fk_monitoring_observations_release_system",
+        ),
         Index(
             "ix_monitoring_observations_system_release_observed",
             "system_id",
@@ -63,5 +84,16 @@ class MonitoringObservation(Base):
             "metric_key",
             "window_start",
             "window_end",
+        ),
+        CheckConstraint(
+            "window_end >= window_start", name="ck_monitoring_observations_window"
+        ),
+        CheckConstraint(
+            "numeric_value IS NOT NULL OR text_value IS NOT NULL",
+            name="ck_monitoring_observations_value",
+        ),
+        CheckConstraint(
+            "freshness_status IN ('fresh','stale','incomplete','unavailable')",
+            name="ck_monitoring_observations_freshness",
         ),
     )

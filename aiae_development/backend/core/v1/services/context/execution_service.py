@@ -85,6 +85,7 @@ class ExecutionService:
         if execution is None:
             raise RuntimeError("Execution record is missing.")
         execution.status = "succeeded"
+        execution.state_version += 1
         execution.provider_key = result.provider
         execution.model_name = result.model
         execution.input_token_count = result.input_token_count
@@ -111,6 +112,7 @@ class ExecutionService:
                 .where(Execution.id == handle.id)
                 .values(
                     status="failed",
+                    state_version=Execution.state_version + 1,
                     error_code=ExecutionService.safe_error_code(error_code),
                     result_summary=result_summary,
                     completed_at=datetime.now(UTC),

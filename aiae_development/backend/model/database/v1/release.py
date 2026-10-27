@@ -2,7 +2,17 @@
 
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+)
 
 from model.database.v1.base import GUID, Base
 
@@ -32,6 +42,7 @@ class Release(Base):
         ),
         nullable=False,
     )
+    candidate_id = Column(GUID(), ForeignKey("delivery_candidates.id"), nullable=True)
     package_ref = Column(Text, nullable=False)
     package_digest = Column(String(160), nullable=False)
     status = Column(String(24), nullable=False)
@@ -52,10 +63,39 @@ class Release(Base):
     released_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
+        UniqueConstraint("id", "system_id", name="uq_releases_id_system"),
+        ForeignKeyConstraint(
+            ["system_version_id", "system_id"],
+            ["system_versions.id", "system_versions.system_id"],
+            name="fk_releases_version_system",
+        ),
+        ForeignKeyConstraint(
+            ["deployment_execution_id", "system_id"],
+            ["executions.id", "executions.system_id"],
+            name="fk_releases_execution_system",
+        ),
+        ForeignKeyConstraint(
+            ["candidate_id", "system_id", "system_version_id"],
+            [
+                "delivery_candidates.id",
+                "delivery_candidates.system_id",
+                "delivery_candidates.system_version_id",
+            ],
+            name="fk_releases_candidate_system_version",
+        ),
         Index(
             "ix_releases_system_version",
             "system_id",
             "system_version_id",
         ),
         Index("ix_releases_status", "status"),
+        Index("ix_releases_candidate_id", "candidate_id"),
+        CheckConstraint(
+            "status IN ('authorized','deploying','live','rolled_back','failed')",
+            name="ck_releases_status",
+        ),
+        CheckConstraint(
+            "status <> 'live' OR released_at IS NOT NULL",
+            name="ck_releases_live_time",
+        ),
     )

@@ -2,14 +2,26 @@
 
 from model.database.v1.access_assignment import AccessAssignment
 from model.database.v1.approval import Approval
+from model.database.v1.approval_input import ApprovalInput
 from model.database.v1.artifact import Artifact
 from model.database.v1.artifact_object import ArtifactObject
 from model.database.v1.audit_event import AuditEvent
 from model.database.v1.base import GUID, Base
+from model.database.v1.code_check_result import CodeCheckRequirement, CodeCheckResult
+from model.database.v1.code_file_change import (
+    CodeFileChange,
+    CodeFileChangeRequirement,
+)
+from model.database.v1.code_review_package import CodeReviewPackage
 from model.database.v1.code_run import CodeRun, CodeRunEvent
+from model.database.v1.code_run_workspace import CodeRunWorkspace
 from model.database.v1.conversation import Conversation
+from model.database.v1.delivery_candidate import DeliveryCandidate
 from model.database.v1.evidence_link import EvidenceLink
 from model.database.v1.execution import Execution
+from model.database.v1.execution_budget import ExecutionBudget
+from model.database.v1.execution_operation import ExecutionOperation
+from model.database.v1.governance import DataRetentionPolicy, ManagedResource
 from model.database.v1.integration import Integration
 from model.database.v1.message import Message
 from model.database.v1.monitoring_observation import MonitoringObservation
@@ -24,7 +36,29 @@ from model.database.v1.test_run import TestRun
 from model.database.v1.tool_invocation import ToolInvocation
 from model.database.v1.user import User
 from model.database.v1.work_item import WorkItem
+from model.database.v1.work_item_dependency import WorkItemDependency
 from model.database.v1.workspace import Workspace
+
+CODE_CHANGE_TABLE_NAMES = (
+    "code_runs",
+    "code_run_events",
+    "code_run_workspaces",
+    "code_file_changes",
+    "code_file_change_requirements",
+    "code_check_results",
+    "code_check_requirements",
+    "code_review_packages",
+)
+
+DELIVERY_CONTROL_TABLE_NAMES = (
+    "work_item_dependencies",
+    "approval_inputs",
+    "delivery_candidates",
+    "execution_operations",
+    "execution_budgets",
+    "data_retention_policies",
+    "managed_resources",
+)
 
 AIAE_TABLE_NAMES = (
     "users",
@@ -33,25 +67,31 @@ AIAE_TABLE_NAMES = (
     "systems",
     "system_versions",
     "conversations",
-    "code_runs",
-    "code_run_events",
+    *CODE_CHANGE_TABLE_NAMES,
     "messages",
     "work_items",
+    "work_item_dependencies",
     "approvals",
+    "approval_inputs",
     "source_categories",
     "artifacts",
     "artifact_objects",
     "evidence_links",
     "integrations",
     "executions",
+    "execution_operations",
+    "execution_budgets",
     "tool_invocations",
     "test_runs",
     "test_results",
+    "delivery_candidates",
     "releases",
     "monitoring_observations",
     "recommendations",
     "recommendation_evidence",
     "audit_events",
+    "data_retention_policies",
+    "managed_resources",
 )
 
 LANGGRAPH_TABLE_NAMES = (
@@ -65,22 +105,36 @@ EXTERNAL_STORAGE_BOUNDARIES = ("blob_storage",)
 
 __all__ = [
     "AIAE_TABLE_NAMES",
+    "CODE_CHANGE_TABLE_NAMES",
+    "DELIVERY_CONTROL_TABLE_NAMES",
     "EXTERNAL_STORAGE_BOUNDARIES",
     "LANGGRAPH_TABLE_NAMES",
     "AccessAssignment",
     "Approval",
+    "ApprovalInput",
     "Artifact",
     "ArtifactObject",
     "AuditEvent",
     "Base",
     "Conversation",
+    "DataRetentionPolicy",
+    "DeliveryCandidate",
     "CodeRun",
     "CodeRunEvent",
+    "CodeRunWorkspace",
+    "CodeFileChange",
+    "CodeFileChangeRequirement",
+    "CodeCheckResult",
+    "CodeCheckRequirement",
+    "CodeReviewPackage",
     "EvidenceLink",
     "Execution",
+    "ExecutionBudget",
+    "ExecutionOperation",
     "GUID",
     "Integration",
     "Message",
+    "ManagedResource",
     "MonitoringObservation",
     "Recommendation",
     "RecommendationEvidence",
@@ -93,5 +147,6 @@ __all__ = [
     "ToolInvocation",
     "User",
     "WorkItem",
+    "WorkItemDependency",
     "Workspace",
 ]

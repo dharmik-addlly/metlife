@@ -2,7 +2,20 @@
 
 import uuid
 
-from sqlalchemy import CHAR, Column, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    CHAR,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+)
 
 from model.database.v1.base import GUID, Base, _utcnow
 
@@ -65,11 +78,32 @@ class Execution(Base):
     output_token_count = Column(Integer, nullable=True)
     latency_ms = Column(Integer, nullable=True)
     error_code = Column(String(80), nullable=True)
+    state_version = Column(Integer, nullable=False, default=0)
+    retry_count = Column(Integer, nullable=False, default=0)
+    last_verified_step = Column(String(100), nullable=True)
+    last_verified_at = Column(DateTime(timezone=True), nullable=True)
     correlation_id = Column(GUID(), nullable=False, default=uuid.uuid4)
     started_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     completed_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
+        UniqueConstraint("id", "system_id", name="uq_executions_id_system"),
+        UniqueConstraint("id", "system_version_id", name="uq_executions_id_version"),
+        ForeignKeyConstraint(
+            ["system_version_id", "system_id"],
+            ["system_versions.id", "system_versions.system_id"],
+            name="fk_executions_version_system",
+        ),
+        ForeignKeyConstraint(
+            ["input_artifact_id", "system_id"],
+            ["artifacts.id", "artifacts.system_id"],
+            name="fk_executions_input_artifact_system",
+        ),
+        ForeignKeyConstraint(
+            ["output_artifact_id", "system_id"],
+            ["artifacts.id", "artifacts.system_id"],
+            name="fk_executions_output_artifact_system",
+        ),
         Index("ix_executions_correlation_id", "correlation_id"),
         Index("ix_executions_thread_checkpoint", "thread_id", "checkpoint_id"),
         Index(
@@ -78,4 +112,35 @@ class Execution(Base):
             "status",
         ),
         Index("ix_executions_parent_execution_id", "parent_execution_id"),
+        Index("ix_executions_status_started", "status", "started_at"),
+        CheckConstraint(
+            "status IN "
+            "('queued','running','waiting_human','waiting_access','blocked','paused',"
+            "'succeeded','completed','failed','cancelled')",
+            name="ck_executions_status",
+        ),
+        CheckConstraint("state_version >= 0", name="ck_executions_state_version"),
+        CheckConstraint("retry_count >= 0", name="ck_executions_retry_count"),
+        CheckConstraint(
+            "input_token_count IS NULL OR input_token_count >= 0",
+            name="ck_executions_input_tokens",
+        ),
+        CheckConstraint(
+            "output_token_count IS NULL OR output_token_count >= 0",
+            name="ck_executions_output_tokens",
+        ),
+        CheckConstraint(
+            "latency_ms IS NULL OR latency_ms >= 0", name="ck_executions_latency"
+        ),
+        CheckConstraint(
+            "completed_at IS NULL OR completed_at >= started_at",
+            name="ck_executions_time",
+        ),
     )
+
+
+@event.listens_for(Execution, "before_insert")
+def _set_execution_start_time(_mapper, _connection, execution: Execution) -> None:
+    """Set insert-time starts before a supplied completion timestamp."""
+    if execution.started_at is None:
+        execution.started_at = execution.completed_at or _utcnow()

@@ -17,9 +17,7 @@ from model.api.v1.code_change import (
     CodeEditProposal,
     CodeRunResponse,
 )
-from model.database.v1 import (
-    CodeRunEvent,
-)
+from model.database.v1 import CodeFileChange, CodeRunEvent
 from utils.v1.errors import (
     BadRequestError,
     ConflictError,
@@ -115,7 +113,21 @@ class _CodeChangeEdit:
             worktree, proposal.edits, run.allowed_paths
         )
         changed, _ = await LocalRepository.diff(worktree, run.allowed_paths)
-        run.state = "edits_ready"
+        change_no = len(attempts) + 1
+        expected_hashes = {edit.path: edit.expected_sha256 for edit in proposal.edits}
+        for item in applied:
+            session.add(
+                CodeFileChange(
+                    run_id=run.id,
+                    path=item["path"],
+                    change_no=change_no,
+                    expected_hash=expected_hashes[item["path"]],
+                    before_hash=item["before_sha256"],
+                    after_hash=item["after_sha256"],
+                    status="applied",
+                )
+            )
+        cls._set_state(run, "edits_ready")
         cls._event(
             session,
             run,

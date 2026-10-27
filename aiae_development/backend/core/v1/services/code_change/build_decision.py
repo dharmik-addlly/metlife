@@ -87,7 +87,7 @@ class _BuildDecision:
             )
             if assessment.verdict != "ready":
                 raise ConflictError("Reviewer findings need a change decision.")
-            run.state = "ready_for_pr_ci"
+            CodeChangeService._set_state(run, "ready_for_pr_ci")
             approval.status = ApprovalStatus.APPROVED
         elif decision.decision == "request_changes":
             attempts = (
@@ -98,10 +98,12 @@ class _BuildDecision:
                     )
                 )
             ).all()
-            run.state = "repair_ready" if len(attempts) < 3 else "stuck"
+            CodeChangeService._set_state(
+                run, "repair_ready" if len(attempts) < 3 else "stuck"
+            )
             approval.status = ApprovalStatus.CHANGES_REQUESTED
         else:
-            run.state = "cancelled"
+            CodeChangeService._set_state(run, "cancelled")
             approval.status = ApprovalStatus.REJECTED
         approval.approver_id = principal.user_id
         approval.decided_at = datetime.now(UTC)
