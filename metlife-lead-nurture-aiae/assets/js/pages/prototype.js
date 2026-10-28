@@ -677,14 +677,14 @@
           });
         });
         AIAE.bus.emit('gate:approved', { gate: 'design', sysId: ctx.sys.id });
-        ctx.jobs.startGroup(ctx.sys.id, ['plan.planning', 'plan.testdesign']);
+        ctx.jobs.startGroup(ctx.sys.id, ['plan.planning']);
         ui().toast({
           tone: 'success',
           title: 'Design approved',
-          text: 'The Build plan and Test scenarios are starting.'
+          text: 'Registration and the ARB decision come next; the Build plan is drafted meanwhile.'
         });
         setTimeout(function () {
-          window.location.href = ctx.nav.href('plan', { sys: ctx.sys.id, view: 'plan' });
+          window.location.href = ctx.nav.href('design', { sys: ctx.sys.id, view: 'governance' });
         }, 350);
       },
       'la-signin': function (ctx) { toast('Signed in as ' + S(ctx).user.name + ' (sample account).'); go(ctx, 'dashboard'); },

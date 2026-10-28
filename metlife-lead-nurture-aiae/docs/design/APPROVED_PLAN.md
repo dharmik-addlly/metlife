@@ -1,5 +1,8 @@
 # MetLife AIAE Lead Nurturing — Prototype Clean Rebuild
 
+> **Note (v2.1):** this is a historical design record. The stage list, order, gates and approvals have since changed to follow *AIAE Complete Delivery Lifecycle Flow v2.1*. For the current lifecycle see `docs/CONTRACT.md` §4.5.
+
+
 ## Context
 The current prototype (`C:\Users\Admin\Downloads\METLIFE_AIAE_UI_PROTOTYPE (3).html`, 660KB, ~5,130 lines) is a 30-screen "guided journey" (44 steps, 14 retired) layered on a legacy v1 app, with 5 style blocks (~1,450 lines of override CSS, 212 `!important`). The product owner's review and the Oct 2 2026 meeting found it does not read as a modern app or explain onboarding. A read-only audit of all 30 screens (8 agents) plus 3 independent design reviews (journey/messaging, implementation, visual system) produced the plan below. Outcome: a clean, modern, multi-page prototype that tells the AIAE story clearly — create a lead nurturing system → build context (checklist → AI analysis → one-by-one questions → AI-drafted documents) → requirements → visual data mapping → design → plan → build/test → user testing → hand over / go live → monitor → change — with every old screen redesigned at full fidelity.
 

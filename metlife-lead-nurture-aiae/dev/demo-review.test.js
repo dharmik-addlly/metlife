@@ -68,7 +68,7 @@ test('tour previews preserve saved work and cannot create approval records', () 
   const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9323', '--wait', '700', '--eval', expression,
     'systems.html?returning=1',
     'go-live.html?sys=in-lead-nurturing&at=golive.readiness&view=readiness&u=1',
-    'operations.html?sys=in-lead-nurturing&at=golive.done&u=1',
+    'operations.html?sys=in-lead-nurturing&at=acceptance.approved&u=1',
     'build.html?sys=in-lead-nurturing&at=build.running&view=build&u=1',
     'change.html?sys=in-lead-nurturing&at=change.ready&view=user-check&phase=uatTech&u=1'
   ], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
@@ -85,7 +85,7 @@ test('tour previews preserve saved work and cannot create approval records', () 
     assert.equal(report.eval.pilotBy, null, report.page);
     assert.equal(report.eval.platformControls, 19);
     assert.equal(report.eval.shortSteps, 0);
-    assert.equal(report.eval.fullSteps, 61);
+    assert.equal(report.eval.fullSteps, 78);
     assert.equal(report.eval.tourTrack, 'full');
     assert.equal(report.eval.trackControl, false);
     assert.equal(report.eval.shortLabel, false);
@@ -108,8 +108,8 @@ test('legacy short-tour links open the single complete demo flow', () => {
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const report = JSON.parse(run.stdout)[0].eval;
   assert.equal(report.track, 'full');
-  assert.equal(report.steps, 61);
-  assert.equal(report.progress, 'Step 1 of 61');
+  assert.equal(report.steps, 78);
+  assert.equal(report.progress, 'Step 1 of 78');
   assert.equal(report.hasTrackControl, false);
   assert.equal(report.hasShortCopy, false);
 });

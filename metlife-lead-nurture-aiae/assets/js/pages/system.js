@@ -8,15 +8,18 @@
 
   var CONTEXT_KINDS = [
     ['context-summary', 'Context summary'], ['source-register', 'Source register'], ['journey-map', 'Lead journey map'],
-    ['requirements-draft', 'Requirements draft'], ['mapping-draft', 'Data mapping draft'], ['assumptions', 'Assumptions and open questions']
+    ['requirements-draft', 'Requirements draft'], ['mapping-draft', 'Data mapping draft'], ['assumptions', 'Assumptions, dependencies and exclusions']
   ];
   var DESIGNED = [
     { kind: 'requirements', title: 'Requirements', icon: 'list-check', stage: 'requirements', view: 'review', after: 'Created after the context package is approved' },
+    { kind: 'test-scenarios', title: 'Test and UAT cases', icon: 'flask', stage: 'requirements', view: 'cases', after: 'Created when the requirements draft is ready' },
+    { kind: 'uat-sheet-draft', title: 'Draft UAT sheet (not executed)', icon: 'file-text', stage: 'requirements', view: 'cases', after: 'Created when the QA Lead locks the test cases' },
     { kind: 'data-mapping', title: 'Data mapping', icon: 'arrow-right-left', stage: 'data', view: 'mapping', after: 'Created after requirements are approved' },
-    { kind: 'database-design', title: 'Database design', icon: 'database', stage: 'data', view: 'model', after: 'Created after requirements are approved' },
-    { kind: 'architecture', title: 'Architecture diagram', icon: 'systems', stage: 'design', view: 'architecture', after: 'Created when design starts' },
-    { kind: 'build-plan', title: 'Build plan', icon: 'plan', stage: 'plan', view: 'plan', after: 'Created after the design is approved' },
-    { kind: 'test-scenarios', title: 'Test scenarios', icon: 'flask', stage: 'plan', view: 'tests', after: 'Created after the design is approved' }
+    { kind: 'data-flow', title: 'Data-flow diagram', icon: 'workflow', stage: 'data', view: 'flow', after: 'Created after requirements are approved' },
+    { kind: 'database-design', title: 'ER diagram', icon: 'database', stage: 'data', view: 'model', after: 'Created after requirements are approved' },
+    { kind: 'architecture', title: 'System and infrastructure architecture', icon: 'systems', stage: 'design', view: 'architecture', after: 'Created when design starts' },
+    { kind: 'ai-architecture', title: 'AI architecture', icon: 'sparkles', stage: 'design', view: 'architecture', after: 'Created when design starts' },
+    { kind: 'build-plan', title: 'Build plan', icon: 'plan', stage: 'plan', view: 'plan', after: 'Created after the design is approved' }
   ];
   var PROTO_SUMMARY = {
     1: 'First draft from the approved design',
@@ -37,6 +40,110 @@
   function artsOf(sys, kind) { return arr(sys.artifacts).filter(function (a) { return a.kind === kind; }); }
   function artChip(ui, a) { var s = ART_STATUS[a.status] || a.status || 'draft'; return ui.statusChip(s); }
   function when(ts, sys) { return ts ? U.fmtDate(ts, sys.market) : ''; }
+  function ownerLabel(step) {
+    if (!step) return 'Needs a person';
+    return step.ownerType === 'aiae' ? 'AIAE can do this' : step.ownerType === 'system' ? 'Runs automatically' : (step.ownerShort || 'Needs a person');
+  }
+  function ownerChip(ui, step) {
+    var type = (step && step.ownerType) || 'human';
+    var icon = type === 'aiae' ? 'sparkles' : type === 'system' ? 'git-branch' : (step && step.ownerShort === 'Needs you' ? 'user-check' : 'users');
+    return h`<span class="p-system-owner" data-owner="${type}">${ui.icon(icon, { size: 13 })}<span>${ownerLabel(step)}</span></span>`;
+  }
+  function activityStatusText(a) {
+    return a.status === 'done' ? 'Done' : a.status === 'waiting' ? 'Waiting for a signature' : a.status === 'ready' ? 'Ready for approval'
+      : a.status === 'changes' ? 'Changes requested' : a.status === 'redo' ? 'Needs redo' : a.status === 'active' ? 'In progress'
+      : a.status === 'locked' ? 'Locked' : 'Not started';
+  }
+  function activityRow(ctx, a, nextId, opts) {
+    var ui = ctx.ui;
+    var readOnly = !!(opts && opts.readOnly);
+    var isNext = !readOnly && a.id === nextId;
+    var mark = a.status === 'done' ? ui.icon('check', { size: 12 }) : a.status === 'locked' ? ui.icon('lock', { size: 11 }) : h`<span class="p-system-playbook__dot"></span>`;
+    var names = (a.owner && a.owner.names) || [];
+    var who = a.kind === 'human'
+      ? (readOnly ? (names.length ? names.join(' and ') + (a.roleLabel ? ' · ' + a.roleLabel : '') : a.roleLabel)
+        : (a.owner && a.owner.canDo ? 'You' : (a.owner && a.owner.label) || a.roleLabel) + (a.roleLabel ? ' · ' + a.roleLabel : ''))
+      : a.kind === 'auto' ? 'Automatic checks' : 'AIAE';
+    var body = h`<span class="p-system-playbook__mark" aria-hidden="true">${mark}</span>
+      <span class="p-system-playbook__text"><span class="p-system-playbook__alabel">${a.label}</span>
+      <span class="p-system-playbook__ameta">${who}${isNext ? ' · Next required step' : a.status === 'done' ? '' : ' · ' + activityStatusText(a)}</span></span>`;
+    return h`<li class="p-system-playbook__act" data-owner="${a.kind}" data-status="${a.status}"${raw(isNext ? ' data-next="1"' : '')}>${!readOnly && a.href && a.status !== 'locked'
+      ? h`<a class="p-system-playbook__actlink" href="${a.href}"${raw(isNext ? ' aria-current="step"' : '')}>${body}</a>`
+      : h`<span class="p-system-playbook__actlink">${body}</span>`}</li>`;
+  }
+  function stageLanes(ctx, stage, nextId, readOnly) {
+    var ui = ctx.ui;
+    var aiDone = stage.ai.total - stage.ai.remaining;
+    var humanDone = stage.human.total - stage.human.remaining;
+    var lane = function (title, icon, kind, list, done, total) {
+      var empty = kind === 'human' ? 'No person-owned work in this stage.' : 'No AIAE work in this stage.';
+      return h`<div class="p-system-playbook__lane" data-owner="${kind}">
+        <header class="p-system-playbook__lanehead"><span class="p-system-playbook__laneicon" aria-hidden="true">${ui.icon(icon, { size: 15 })}</span><h3>${title}</h3><span class="p-system-playbook__count">${total ? done + ' of ' + total + ' done' : 'None'}</span></header>
+        <ul class="p-system-playbook__acts">${list.length ? list.map(function (a) { return activityRow(ctx, a, nextId, { readOnly: readOnly }); }) : h`<li class="p-system-playbook__empty">${empty}</li>`}</ul>
+      </div>`;
+    };
+    return h`<div class="p-system-playbook__lanes"${raw(readOnly ? ' data-readonly="1"' : '')}>
+      ${lane('AIAE can do', 'sparkles', 'aiae', stage.activities.filter(function (a) { return a.kind !== 'human'; }), aiDone, stage.ai.total)}
+      ${lane('Needs a person', 'user-check', 'human', stage.activities.filter(function (a) { return a.kind === 'human'; }), humanDone, stage.human.total)}
+    </div>`;
+  }
+  function playbookSection(ctx) {
+    var ui = ctx.ui, sys = ctx.sys;
+    var pb = L(ctx).playbook(sys, ctx.user);
+    if (!pb || !pb.current) return '';
+    var next = L(ctx).nextStep(sys, ctx.user);
+    var stage = pb.current;
+    var num = AIAE.stages.map(function (s) { return s.key; }).indexOf(stage.key) + 1;
+    return h`<section class="p-system-playbook" data-tour="delivery-playbook" aria-labelledby="p-system-playbook-t">
+      <header class="p-system-playbook__head">
+        <div><h2 class="p-system-playbook__title" id="p-system-playbook-t">Delivery playbook</h2>
+          <p class="p-system-playbook__sub">AIAE does the work it can. People own the decisions and the work only they can do. The highlighted item is the next required step.</p></div>
+        <div class="p-system-playbook__legend" aria-label="Who does what">
+          <span data-owner="aiae">${ui.icon('sparkles', { size: 13 })}AIAE can do</span>
+          <span data-owner="human">${ui.icon('user-check', { size: 13 })}A person owns</span>
+          <span data-owner="system">${ui.icon('git-branch', { size: 13 })}Automatic</span>
+        </div>
+      </header>
+      <div class="p-system-playbook__now" data-owner="${next.ownerType}">
+        ${ownerChip(ui, next)}
+        <div class="p-system-playbook__nowtext"><span class="p-system-playbook__nowk">Next required step</span><strong>${next.label}</strong><span>${next.guidance}</span></div>
+        <a class="p-system-playbook__nowlink" href="${next.href}">${next.kind === 'wait' ? 'See progress' : next.kind === 'approve' ? 'Review and approve' : 'Open this step'}${ui.icon('arrow-right', { size: 13 })}</a>
+      </div>
+      <div class="p-system-playbook__stage">
+        <header class="p-system-playbook__stagehead">
+          <span class="p-system-playbook__stagek">Stage ${num} of ${AIAE.stages.length - 1} · ${stage.pct == null ? '' : stage.pct + '%'}</span>
+          <h3>${stage.label}</h3>
+          <span class="p-system-playbook__stagecount">${U.plural(stage.ai.remaining + stage.human.remaining, 'step')} left</span>
+        </header>
+        ${stageLanes(ctx, stage, next.activityId, false)}
+      </div>
+      <details class="p-system-playbook__all">
+        <summary>See the whole lifecycle and who owns each stage<span class="p-system-playbook__allsum">${pb.stages.filter(function (s) { return s.key !== pb.currentStage; }).length + ' stages · read only'}</span></summary>
+        <p class="p-system-playbook__allnote">Open any stage to see the same two ownership lanes in read-only detail. Actions stay in the highlighted current stage above.</p>
+        <ol class="p-system-playbook__stages">${pb.stages.map(function (s, i) {
+          var st = s.status === 'done' ? 'Done' : s.status === 'locked' ? 'Locked' : s.key === pb.currentStage ? 'Current' : s.status === 'invalidated' ? 'Needs redo' : 'Upcoming';
+          var readNote = s.status === 'done' ? 'all steps complete'
+            : s.status === 'locked' ? U.plural(s.ai.total, 'AIAE step') + ' and ' + U.plural(s.human.total, 'person step') + ' planned'
+            : U.plural(s.ai.remaining, 'AIAE step') + ' and ' + U.plural(s.human.remaining, 'person step') + ' remaining';
+          return h`<li data-status="${s.status}"${raw(s.key === pb.currentStage ? ' data-current="1"' : '')}>
+            <details class="p-system-playbook__stageacc" data-status="${s.status}"${raw(s.key === pb.currentStage ? ' open' : '')}>
+              <summary class="p-system-playbook__accsum">
+                <span class="p-system-playbook__accnum">${i + 1}</span>
+                <span class="p-system-playbook__accname">${s.label}</span>
+                <span class="p-system-playbook__accstatus" data-status="${s.status}">${st}</span>
+                <span class="p-system-playbook__acccounts">${s.ai.total} AIAE · ${s.human.total} person</span>
+                <span class="p-system-playbook__accchev" aria-hidden="true">${ui.icon('chevron-down', { size: 14 })}</span>
+              </summary>
+              <div class="p-system-playbook__accbody">
+                <p class="p-system-playbook__readonly">${ui.icon('lock', { size: 12 })}<span>Read-only view · ${readNote}</span></p>
+                ${stageLanes(ctx, s, s.key === pb.currentStage ? next.activityId : null, true)}
+              </div>
+            </details>
+          </li>`;
+        })}</ol>
+      </details>
+    </section>`;
+  }
 
   /* ---------------------------------------------------------------- overview: header */
   function header(ctx) {
@@ -61,7 +168,7 @@
           ${ui.progressRing(inUse ? 100 : prog.overallPct, { size: 64, tone: inUse ? 'success' : null, label: 'Overall progress' })}
           <div class="p-system-next__prog"><span class="p-system-next__k">${inUse ? 'In use' : 'Overall progress'}</span><span class="p-system-next__v">${stageName}</span><span class="p-system-next__s">${inUse ? 'Version ' + ((sys.revision && sys.revision.live) || 1) + ' running' : 'Stage ' + (AIAE.stages.map(function (s) { return s.key; }).indexOf(prog.currentStage) + 1) + ' of ' + (AIAE.stages.length - 1)}</span></div>
         </div>
-        <div class="p-system-next__body"><span class="p-system-next__k">Your next step</span><span class="p-system-next__label">${next.label}</span></div>
+        <div class="p-system-next__body"><span class="p-system-next__k">Your next step</span><span class="p-system-next__label">${next.label}</span>${ownerChip(ui, next)}<span class="p-system-next__ownertext">${next.guidance}</span></div>
         ${ui.button({ label: btnLabel, variant: primary, block: true, iconRight: 'arrow-right', href: next.href })}
       </aside>
     </section>`;
@@ -101,9 +208,12 @@
       { label: 'Context package', done: approved(sys, 'context'), at: gate(sys, 'context').approvedAt, href: pageHref(ctx, 'context', 'documents') },
       { label: 'Designs', done: approved(sys, 'design'), at: gate(sys, 'design').approvedAt, href: approved(sys, 'requirements') ? pageHref(ctx, 'data', ctx.nav.bestView(sys, 'data')) : pageHref(ctx, 'requirements', 'review') },
       { label: 'Prototype', done: protos.length > 0, at: protos[0] && protos[0].createdAt, href: pageHref(ctx, 'design', 'prototype') },
+      { label: 'Time & budget', done: approved(sys, 'budget'), at: gate(sys, 'budget').approvedAt, href: pageHref(ctx, 'budget', 'budget') },
       { label: 'Build', done: approved(sys, 'code'), at: gate(sys, 'code').approvedAt, href: pageHref(ctx, 'build', ctx.nav.bestView(sys, 'build')) },
+      { label: 'Handover', done: approved(sys, 'golive'), at: gate(sys, 'golive').approvedAt, href: pageHref(ctx, 'golive', 'readiness') },
+      { label: 'MetLife delivery', done: approved(sys, 'enterprise'), at: gate(sys, 'enterprise').approvedAt, href: pageHref(ctx, 'enterprise', 'delivery') },
       { label: 'User testing', done: approved(sys, 'uat'), at: gate(sys, 'uat').approvedAt, href: pageHref(ctx, 'uat', ctx.nav.bestView(sys, 'uat')) },
-      { label: m.goLiveMode === 'pilot' ? 'Go live' : 'Hand over', done: approved(sys, 'golive'), at: gate(sys, 'golive').approvedAt, href: pageHref(ctx, 'golive', 'readiness') },
+      { label: 'Acceptance', done: approved(sys, 'acceptance'), at: gate(sys, 'acceptance').approvedAt, href: pageHref(ctx, 'acceptance', 'decision') },
       { label: 'Monitor', done: false, live: sys.status === 'in-use', href: ctx.nav.href('operations', { sys: sys.id, view: 'overview' }) }
     ];
     var cur = -1;
@@ -243,7 +353,7 @@
     var m = AIAE.market(sys.market) || {};
     if (!approved(sys, 'plan')) {
       return h`<section class="p-system-sec" aria-labelledby="p-system-br-t"><h2 class="p-system-sec__title" id="p-system-br-t">Coding &amp; release</h2>
-        <div class="p-system-locked">${ui.icon('lock', { size: 16 })}<span>Unlocks when the Build plan and Test scenarios are approved. Code is never shown before the first coding run.</span></div></section>`;
+        <div class="p-system-locked">${ui.icon('lock', { size: 16 })}<span>Unlocks when the Build plan and Time & budget are approved. Code is never shown before the first coding run.</span></div></section>`;
     }
     var items = [
       { title: 'Coding', icon: 'code', ok: ms(sys, 'build', 'built'), stage: 'build', view: 'build', text: 'Coding finished' },
@@ -290,6 +400,7 @@
     return h`<div class="p-system-home">
       ${header(ctx)}
       ${inUse ? ui.banner({ tone: 'success', title: m.goLiveMode === 'poc' ? 'Running in the Japan POC environment on sample traffic' : 'Running in the India pilot', body: 'Monitoring shows how leads move through the system and any suggestions AIAE has.', actions: [ui.button({ label: 'Open monitoring', variant: 'secondary', size: 'sm', href: ctx.nav.href('operations', { sys: sys.id, view: 'overview' }) })] }) : ''}
+      ${inUse ? '' : playbookSection(ctx)}
 
       <!-- Clean, unified 2-column Overview Console -->
       <div class="u-console-layout">
@@ -404,6 +515,10 @@
               <span class="u-gov-label">Repository</span>
               <span class="u-gov-val u-repo-tag" title="${repoName}">${repoName}</span>
             </div>
+            <div class="u-gov-item">
+              <span class="u-gov-label">Repository baseline</span>
+              <span class="u-gov-val">${ui.baselineStatus(sys)}${gate(sys, 'repoBaseline').status === 'approved' ? '' : h` <button type="button" class="u-link-action" data-action="open-repo-baseline">Verify</button>`}</span>
+            </div>
           </div>
         </section>
 
@@ -420,7 +535,7 @@
   }
 
   /* ---------------------------------------------------------------- settings view */
-  var APPROVER_ROLES = ['businessOwner', 'dataOwner', 'designReviewers', 'prReviewer', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner'];
+  var APPROVER_ROLES = ['businessOwner', 'dataOwner', 'designReviewers', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner'];
   function settings(ctx) {
     var ui = ctx.ui, sys = ctx.sys;
     if (ctx.sim === 'loading') return ui.skeleton({ kind: 'card', count: 3 });

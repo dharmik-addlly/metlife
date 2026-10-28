@@ -90,7 +90,7 @@
   /* ---------------------------------------------------------------- 3. registries */
   var R = AIAE.registry = {
     markets: {}, people: {}, workspaces: {}, agents: {}, glossary: [], systemSeeds: {}, templates: {},
-    documents: {}, content: {}, stageInit: {}, checkpointHooks: {}, jobDefs: {}, tourSteps: [], coach: {}, assistant: {}, pages: {}
+    documents: {}, content: {}, stageInit: {}, checkpointHooks: {}, gateHooks: {}, jobDefs: {}, tourSteps: [], coach: {}, assistant: {}, pages: {}
   };
   function deepMerge(a, b) {
     if (b === undefined) return a;
@@ -122,6 +122,8 @@
   };
   AIAE.defineStageInit = function (stageKey, fn) { R.stageInit[stageKey] = fn; };
   AIAE.onCheckpoint = function (id, fn) { (R.checkpointHooks[id] = R.checkpointHooks[id] || []).push(fn); };
+  /* fn(sys, gateKey, t) runs once a gate becomes approved (live approval and non-fixture replay); fixtures use a checkpoint hook. */
+  AIAE.onGateApproved = function (gateKey, fn) { (R.gateHooks[gateKey] = R.gateHooks[gateKey] || []).push(fn); };
   AIAE.defineJob = function (key, def) { R.jobDefs[key] = def; };   // simulated agent job definition (jobs.js runs it)
   AIAE.defineTourSteps = function (arr) { R.tourSteps = arr.slice(); };
   AIAE.defineCoach = function (obj) { Object.assign(R.coach, obj); };
@@ -137,21 +139,27 @@
     { key: 'context', label: 'Context', page: 'context', gate: 'context', group: 'Discover',
       views: [{ key: 'conversation', label: 'Clarification questions' }, { key: 'analysis', label: 'Understanding' }, { key: 'package', label: 'Context package' }] },
     { key: 'requirements', label: 'Requirements', page: 'requirements', gate: 'requirements', group: 'Discover',
-      views: [{ key: 'review', label: 'Review & approve' }] },
+      views: [{ key: 'review', label: 'Review & approve' }, { key: 'cases', label: 'Test cases' }] },
     { key: 'data', label: 'Data', page: 'data', gate: 'data', group: 'Discover',
       views: [{ key: 'sources', label: 'Sources' }, { key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Data flow' }, { key: 'model', label: 'ER Diagram' }] },
     { key: 'design', label: 'Design', page: 'design', gate: 'design', group: 'Design & plan',
-      views: [{ key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & versions' }] },
+      views: [{ key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & versions' }, { key: 'governance', label: 'Registration & ARB' }, { key: 'preview', label: 'Deployed preview' }] },
     { key: 'plan', label: 'Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
-      views: [{ key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Test scenarios' }] },
+      views: [{ key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Approved test cases' }] },
+    { key: 'budget', label: 'Time & budget', page: 'budget', gate: 'budget', group: 'Design & plan',
+      views: [{ key: 'budget', label: 'Time and budget' }] },
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
-      views: [{ key: 'build', label: 'Coding' }, { key: 'changes', label: 'Review & approve' }, { key: 'sandbox-build', label: 'Build Sandbox' }, { key: 'sample-data', label: 'Sample data generator' }] },
+      views: [{ key: 'build', label: 'Coding' }, { key: 'changes', label: 'What changed' }, { key: 'pipeline', label: 'Task pipeline' }, { key: 'sandbox-build', label: 'Dev environment' }, { key: 'sample-data', label: 'Sample data' }] },
     { key: 'test', label: 'Test', page: 'test', gate: 'uatRelease', group: 'Build & test',
-      views: [{ key: 'running', label: 'Testing' }, { key: 'evidence', label: 'Evidence report' }] },
-    { key: 'uat', label: 'User testing', page: 'uat', gate: 'uat', group: 'Release',
-      views: [{ key: 'testing', label: 'User testing' }] },
+      views: [{ key: 'running', label: 'Task tests' }, { key: 'final', label: 'Final system testing' }, { key: 'evidence', label: 'Evidence report' }] },
     { key: 'golive', label: 'Handover', labelByMarket: { JP: 'Hand over', IN: 'Handover' }, page: 'go-live', gate: 'golive', group: 'Release',
       views: [{ key: 'readiness', label: 'Handover' }] },
+    { key: 'enterprise', label: 'MetLife delivery', page: 'enterprise', gate: 'enterprise', group: 'Release',
+      views: [{ key: 'delivery', label: 'MetLife delivery' }] },
+    { key: 'uat', label: 'User testing', page: 'uat', gate: 'uat', group: 'Release',
+      views: [{ key: 'testing', label: 'User testing' }] },
+    { key: 'acceptance', label: 'Acceptance', page: 'acceptance', gate: 'acceptance', group: 'Release',
+      views: [{ key: 'decision', label: 'Acceptance' }] },
     { key: 'monitor', label: 'Monitor', page: 'operations', gate: null, group: 'Monitor',
       views: [{ key: 'connections', label: 'Connections' }, { key: 'overview', label: 'Overview' }, { key: 'health', label: 'System health' }, { key: 'campaigns', label: 'Campaign performance' }] }
   ];
@@ -168,31 +176,48 @@
     prototype: { title: 'Prototype', shell: false }
   };
   AIAE.PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'admin', 'boards', 'context', 'requirements', 'data',
-    'design', 'plan', 'build', 'test', 'uat', 'go-live', 'operations', 'change', 'prototype'];
-  AIAE.STAGE_WEIGHTS = { context: 12, requirements: 8, data: 12, design: 12, plan: 8, build: 16, test: 12, uat: 12, golive: 8 };
+    'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype'];
+  AIAE.STAGE_WEIGHTS = { context: 10, requirements: 7, data: 10, design: 10, plan: 7, budget: 4, build: 14, test: 10, golive: 6, enterprise: 6, uat: 10, acceptance: 6 };
   AIAE.MILESTONES = {
     context: [['requiredCovered', 30, 'Required documents covered'], ['analysisDone', 10, 'Analysis finished'], ['questionsResolved', 30, 'Questions answered'], ['documentsChecked', 20, 'AI documents checked']],
     requirements: [['reviewed', 60, 'Requirements reviewed'], ['questionsResolved', 30, 'Open questions resolved']],
-    data: [['sourcesConfirmed', 25, 'Sources confirmed'], ['fieldsMapped', 35, 'Required fields mapped'], ['conflictsResolved', 15, 'Conflicts resolved'], ['protectionChecked', 15, 'Protection items checked']],
-    design: [['architectureReady', 20, 'Architecture ready'], ['prototypeReady', 20, 'Prototype ready'], ['commentsResolved', 20, 'Comments resolved'], ['coverage', 30, 'Requirement coverage']],
-    plan: [['planCreated', 45, 'Build plan created'], ['testsCreated', 45, 'Test scenarios created']],
-    build: [['sandboxReady', 20, 'Sandbox ready'], ['built', 50, 'Capabilities built'], ['reviewChecklist', 20, 'Review checklist done']],
-    test: [['scenariosRun', 50, 'Scenarios run'], ['scenariosPassed', 30, 'Scenarios passed'], ['issuesResolved', 10, 'Issues resolved']],
+    data: [['sourcesConfirmed', 10, 'Sources confirmed'], ['fieldsMapped', 15, 'Required fields mapped'], ['conflictsResolved', 10, 'Conflicts resolved'], ['protectionChecked', 10, 'Protection items checked'],
+      ['mappingApproved', 15, 'Field mapping approved'], ['flowApproved', 15, 'Data-flow diagram approved'], ['erApproved', 15, 'ER diagram approved']],
+    design: [['architectureReady', 10, 'Architecture ready'], ['prototypeReady', 10, 'Prototype ready'], ['commentsResolved', 10, 'Comments resolved'], ['coverage', 15, 'Requirement coverage'],
+      ['prototypeApproved', 15, 'Prototype approved'], ['systemApproved', 15, 'System and infrastructure architecture approved'], ['aiApproved', 15, 'AI architecture approved']],
+    plan: [['planCreated', 90, 'Build plan created']],
+    budget: [['estimateReviewed', 90, 'Time and budget estimate reviewed']],
+    build: [['sandboxReady', 20, 'Sandbox ready'], ['built', 40, 'Tasks coded'], ['checksPassed', 30, 'PR and CI checks passed']],
+    test: [['scenariosRun', 30, 'Task tests run'], ['scenariosPassed', 20, 'Task tests passed'], ['issuesResolved', 10, 'Issues resolved'], ['finalChecks', 30, 'Final system tests passed']],
     uat: [['appSetUp', 20, 'Test app set up'], ['scenariosAccepted', 50, 'Scenarios accepted'], ['issuesClosed', 20, 'Issues closed']],
-    golive: [['readiness', 90, 'Readiness items done']]
+    golive: [['readiness', 90, 'Readiness items done']],
+    enterprise: [['enterprisePr', 30, 'MetLife PR checks passed'], ['enterpriseCi', 30, 'MetLife CI image built and scanned'], ['uatDeployed', 30, 'Deployed to the MetLife UAT environment']],
+    acceptance: [['evidenceReviewed', 90, 'Evidence and UAT results reviewed']]
   };
   AIAE.GATES = {
     context: { label: 'Context package', roles: ['dataOwner'], stage: 'context' },
+    repoBaseline: { label: 'Repository baseline', roles: ['prReviewer', 'techLead'], stage: 'context', substage: true, page: 'context' },
     requirements: { label: 'Requirements', roles: ['businessOwner'], stage: 'requirements' },
+    /* v2.2 02a: QA Lead approves the cases and expected results, the Business Owner confirms the outcomes. Locks the cases. */
+    testCases: { label: 'Test and UAT cases', roles: ['qaLead', 'businessOwner'], stage: 'requirements', substage: true, page: 'requirements' },
     data: { label: 'Data design', roles: ['businessOwner', 'dataOwner'], stage: 'data' },
     design: { label: 'Design', roles: ['designReviewers'], stage: 'design' },
-    plan: { label: 'Build plan and Test scenarios', roles: ['designReviewers'], stage: 'plan' },
-    code: { label: 'Code changes', roles: ['prReviewer'], stage: 'build' },
-    uatRelease: { label: 'Test release', roles: ['businessOwner', 'uatTech'], stage: 'test' },
+    /* v2.2 04c: MetLife registration and the ARB decision on the versioned SAD. Holds the Design stage open and blocks Plan. */
+    arb: { label: 'Registration and ARB', roles: ['governanceOwner'], stage: 'design', substage: true, closesStage: true, page: 'design' },
+    plan: { label: 'Build plan', roles: ['designReviewers'], stage: 'plan' },
+    budget: { label: 'Time and budget', roles: ['businessOwner', 'budgetOwner'], stage: 'budget' },
+    /* v2.2 06b/06c: the deployed prototype preview (a container build) is accepted by the Business Product Owner before coding. */
+    preview: { label: 'Deployed prototype', roles: ['businessOwner'], stage: 'design', substage: true, page: 'design' },
+    code: { label: 'PR and CI checks', roles: [], stage: 'build', auto: true },
+    uatRelease: { label: 'Final test evidence', roles: ['businessOwner', 'uatTech'], stage: 'test' },
+    golive: { label: 'Handover accepted', roles: ['deploymentOwner', 'uatTech'], stage: 'golive' },
+    enterprise: { label: 'MetLife UAT deployment', roles: ['deploymentOwner', 'securityOwner'], stage: 'enterprise' },
     uat: { label: 'User testing sign-off', roles: ['uatTech', 'uatBiz'], stage: 'uat' },
-    golive: { label: 'Hand over / go live', roles: ['deploymentOwner'], stage: 'golive' }
+    acceptance: { label: 'POC acceptance', roles: ['businessOwner', 'uatBiz'], stage: 'acceptance' }
   };
-  AIAE.GATE_ORDER = ['context', 'requirements', 'data', 'design', 'plan', 'code', 'uatRelease', 'uat', 'golive'];
+  /* Sign-off milestones: each is set when its own artifact is approved, and cleared again when the stage is reopened. */
+  AIAE.SIGNOFF_MILESTONES = { build: ['checksPassed'], data: ['mappingApproved', 'flowApproved', 'erApproved'], design: ['prototypeApproved', 'systemApproved', 'aiApproved'] };
+  AIAE.GATE_ORDER = ['context', 'repoBaseline', 'requirements', 'testCases', 'data', 'design', 'arb', 'plan', 'budget', 'preview', 'code', 'uatRelease', 'golive', 'enterprise', 'uat', 'acceptance'];
   AIAE.CHECKPOINTS = [
     'setup.created',
     'context.analysing', 'context.ready', 'context.questions', 'context.answered', 'context.documents', 'context.approved',
@@ -200,11 +225,14 @@
     'data.sources', 'data.mapping', 'data.model', 'data.approved',
     'design.ready', 'design.running', 'design.done', 'design.approved',
     'plan.ready', 'plan.running', 'plan.review', 'plan.approved',
+    'budget.review', 'budget.approved',
     'build.provisioning', 'build.sandboxReady', 'build.running', 'build.review', 'build.approved',
     'build.sandboxBuilt', 'build.sampleDataReady',
     'test.running', 'test.issue', 'test.fixed', 'test.evidence', 'test.approved',
-    'uat.release', 'uat.deploying', 'uat.testing', 'uat.ready', 'uat.signedoff',
     'golive.readiness', 'golive.confirm', 'golive.done',
+    'enterprise.review', 'enterprise.deployed',
+    'uat.release', 'uat.deploying', 'uat.testing', 'uat.ready', 'uat.signedoff',
+    'acceptance.review', 'acceptance.approved',
     'change.scope', 'change.building', 'change.ready', 'change.released'
   ];
   AIAE.stage = function (key) { return AIAE.stages.filter(function (s) { return s.key === key; })[0] || null; };
@@ -275,10 +303,13 @@
     'data.sources': 'sources', 'data.mapping': 'mapping', 'data.model': 'model', 'data.approved': 'model',
     'design.ready': 'architecture', 'design.running': 'architecture', 'design.done': 'architecture', 'design.approved': 'prototype',
     'plan.ready': 'generate', 'plan.running': 'generate', 'plan.review': 'plan', 'plan.approved': 'tests',
-    'build.provisioning': 'sandbox', 'build.sandboxReady': 'sandbox', 'build.running': 'build', 'build.review': 'changes', 'build.approved': 'sandbox-build',
+    'build.provisioning': 'build', 'build.sandboxReady': 'build', 'build.running': 'build', 'build.review': 'changes', 'build.approved': 'sandbox-build',
     'test.running': 'running', 'test.issue': 'running', 'test.fixed': 'running', 'test.evidence': 'evidence', 'test.approved': 'evidence',
+    'budget.review': 'budget', 'budget.approved': 'budget',
     'uat.release': 'testing', 'uat.deploying': 'testing', 'uat.testing': 'testing', 'uat.ready': 'testing', 'uat.signedoff': 'testing',
-    'golive.readiness': 'readiness', 'golive.confirm': 'readiness', 'golive.done': 'readiness'
+    'golive.readiness': 'readiness', 'golive.confirm': 'readiness', 'golive.done': 'readiness',
+    'enterprise.review': 'delivery', 'enterprise.deployed': 'delivery',
+    'acceptance.review': 'decision', 'acceptance.approved': 'decision'
   };
   /* Optional per-stage view resolver a page package may register from its data file (data files load on every page):
    * AIAE.defineStageView('context', function (sys) { return 'questions'; }) — return a view key or null. */

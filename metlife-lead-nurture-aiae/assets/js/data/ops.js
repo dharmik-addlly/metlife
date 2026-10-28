@@ -115,7 +115,7 @@
     ],
     suggestions: [
       {
-        id: 'REC-01', kind: 'business', view: 'campaigns',
+        id: 'REC-01', kind: 'business', view: 'campaigns', signal: 'journey', sources: ['database', 'sales'],
         title: 'Hand off consultation-page visitors at a score of 70',
         summary: 'Leads who visit the consultation page often ask for a consultation on their own before they reach priority 80. Handing them to an advisor at 70 reaches them sooner. The threshold stays at 80 for everyone else.',
         evidence: 'In 30 days, 41 leads scored 70–79 and visited the consultation page; 22% later asked for a consultation themselves, versus 6% of others.',
@@ -132,7 +132,7 @@
         ]
       },
       {
-        id: 'REC-02', kind: 'technical', view: 'health',
+        id: 'REC-02', kind: 'technical', view: 'health', signal: 'performance', sources: ['metrics', 'campaign'],
         title: 'Spread morning emails over 30 minutes after quiet hours end',
         summary: 'Emails held overnight all go out at 08:00 JST when quiet hours end. Adobe Campaign then reports delivery events late. Sending them in batches from 08:00 to 08:30 JST keeps the delay low.',
         evidence: 'A send spike at 08:00 JST delays Adobe Campaign delivery events: p95 send delay is 11 min at 08:00–08:15, against 4.2 min for the rest of the day.',
@@ -208,7 +208,7 @@
     ],
     suggestions: [
       {
-        id: 'REC-01', kind: 'technical', view: 'health',
+        id: 'REC-01', kind: 'technical', view: 'health', signal: 'performance', sources: ['metrics', 'campaign'],
         title: 'Spread morning confirmation emails over 30 minutes',
         summary: 'Confirmations queued overnight all send at 08:00 JST when quiet hours end, so Adobe Campaign reports delivery late. Sending them in batches from 08:00 to 08:30 JST keeps the delay low.',
         evidence: 'p95 send delay is 10.6 min at 08:00–08:15 JST, against 3.1 min for the rest of the day.',
@@ -286,7 +286,7 @@
     ],
     suggestions: [
       {
-        id: 'REC-01', kind: 'business', view: 'campaigns',
+        id: 'REC-01', kind: 'business', view: 'campaigns', signal: 'journey', sources: ['database', 'campaign'],
         title: 'Send the survey reminder after 2 days instead of 3',
         summary: 'Leads who have not finished the survey reply more often to an earlier reminder. Moving it from day 3 to day 2 keeps the 3-follow-up limit.',
         evidence: 'In 30 days, leads reminded on day 2 finished the survey 31% of the time, versus 24% on day 3.',
@@ -353,7 +353,7 @@
     ],
     suggestions: [
       {
-        id: 'REC-IN-01', kind: 'business', view: 'campaigns',
+        id: 'REC-IN-01', kind: 'business', view: 'campaigns', signal: 'journey', sources: ['database', 'campaign'],
         title: 'Send revival messages in Hindi to Hindi-preferring seniors',
         summary: 'Seniors who chose Hindi reply far less often to English revival messages. Sending the approved Hindi templates to them should bring replies close to the English-speaking group.',
         evidence: 'In 30 days, 640 seniors who chose Hindi replied to 4.1% of English revival messages, versus 9.8% for seniors who chose English.',
@@ -415,6 +415,18 @@
     var out = String(text || '');
     Object.keys(sc || {}).forEach(function (k) { out = out.split('{' + k + '}').join(fmtN(scale(sc[k], range))); });
     return out;
+  }
+  /* What kind of thing AIAE noticed. Every suggestion comes from read-only monitoring and outcome views; AIAE never changes them. */
+  var SIGNALS = {
+    journey: { label: 'Journey issue', icon: 'route', hint: 'Leads are not moving through the journey the way the requirements expect.' },
+    drift: { label: 'Drift from the approved rules', icon: 'activity', hint: 'The running system is moving away from what was approved.' },
+    performance: { label: 'Performance opportunity', icon: 'trend-up', hint: 'The system works, and it could work faster or more reliably.' }
+  };
+  function signalOf(r) { return SIGNALS[r && r.signal] || SIGNALS.journey; }
+  /* The read-only evidence sources behind one suggestion, with their connection state. */
+  function evidenceSources(sys, r) {
+    var ids = (r && r.sources) || [];
+    return connectionRows(sys).filter(function (x) { return ids.indexOf(x.id) !== -1; });
   }
   function suggestion(c, id) { return (c.suggestions || []).filter(function (s) { return s.id === id; })[0] || null; }
   function recState(sys, id) {
@@ -493,7 +505,8 @@
   AIAE.monitoring = {
     RANGE: RANGE, rangeKey: rangeKey, scale: scale, fmtN: fmtN, funnel: funnel, fillScale: fillScale,
     suggestion: suggestion, recState: recState, pendingCount: pendingCount, noise: noise,
-    connectionCatalog: connectionCatalog, initialConnections: initialConnections, connectionRows: connectionRows, connectionState: connectionState
+    connectionCatalog: connectionCatalog, initialConnections: initialConnections, connectionRows: connectionRows, connectionState: connectionState,
+    SIGNALS: SIGNALS, signalOf: signalOf, evidenceSources: evidenceSources
   };
 
   /* ---------------------------------------------------------------- stage init */

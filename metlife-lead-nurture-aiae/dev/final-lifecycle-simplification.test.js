@@ -22,7 +22,7 @@ test('final lifecycle exposes only surviving views', () => {
     golive: AIAE.stage('golive').views.map(view => view.key)
   }))()`, ['test.html?sys=in-lead-nurturing&view=running&at=test.running&u=1'], 9501);
 
-  assert.deepEqual(result.test, ['running', 'evidence']);
+  assert.deepEqual(result.test, ['running', 'final', 'evidence']);
   assert.deepEqual(result.uat, ['testing']);
   assert.deepEqual(result.golive, ['readiness']);
 });
@@ -83,7 +83,7 @@ test('test outcomes and manual UAT records stay separate', () => {
   assert.equal(result.counts.ready, false);
 });
 
-test('go live readiness is based on six documents', () => {
+test('go live readiness is based on nine documents', () => {
   const [result] = browser(`(() => {
     const sys = AIAE.model.build(AIAE.model.spineFor(AIAE.ctx().sys), 'golive.readiness');
     const initial = AIAE.golive.documentReadiness(sys);
@@ -102,10 +102,13 @@ test('go live readiness is based on six documents', () => {
     'Operations runbook',
     'Monitoring and alert guide',
     'Deployment and rollback guide',
-    'Support contacts and escalation path'
+    'Support contacts and escalation path',
+    'Delivery record: PR links, image digest and configuration',
+    'UAT sheet and MetLife deployment guide',
+    'Known limitations, open defects and required access'
   ]);
-  assert.deepEqual(result.initial, { total: 6, present: 0, reviewed: 0, ready: false });
-  assert.deepEqual(result.complete, { total: 6, present: 6, reviewed: 6, ready: true });
+  assert.deepEqual(result.initial, { total: 9, present: 0, reviewed: 0, ready: false });
+  assert.deepEqual(result.complete, { total: 9, present: 9, reviewed: 9, ready: true });
 });
 
 test('testing shows every scenario and four case types in requirement order', () => {
@@ -174,14 +177,14 @@ test('testing removes legacy result clutter', () => {
   ], 9508, 390);
 
   results.forEach(result => {
-    assert.deepEqual(result.views, ['Testing', 'Evidence report']);
+    assert.deepEqual(result.views, ['Task tests', 'Final system testing', 'Evidence report']);
     assert.equal(result.clutter, 0);
     assert.equal(result.start, 1);
     assert.equal(result.overflow, false);
   });
 });
 
-test('evidence report has five concise sections and one inline decision', () => {
+test('evidence report has six concise sections and one inline decision', () => {
   const [result] = browser(`(() => {
     const ctx = AIAE.ctx();
     AIAE.preview = false;
@@ -197,7 +200,7 @@ test('evidence report has five concise sections and one inline decision', () => 
     };
   })()`, ['test.html?sys=in-lead-nurturing&view=evidence&at=test.evidence&u=1'], 9509);
 
-  assert.deepEqual(result.sections, ['tested-version', 'overall-outcome', 'requirement-coverage', 'resolved-failures', 'evidence-links']);
+  assert.deepEqual(result.sections, ['tested-version', 'overall-outcome', 'final-testing', 'requirement-coverage', 'resolved-failures', 'evidence-links']);
   assert.equal(result.gates, 1);
   assert.equal(result.requestChanges, 1);
   assert.equal(result.customApprovals, 0);
@@ -265,7 +268,7 @@ test('UAT is one manual case workspace with one test URL and one decision', () =
   assert.equal(result.openActions, 1);
   assert.ok(result.scenarios > 0);
   assert.ok(result.cases.length > 0);
-  assert.ok(result.cases.every(item => item.id && item.type && item.steps && item.expected && item.actual && item.comment && item.outcomes === 2));
+  assert.ok(result.cases.every(item => item.id && item.type && item.steps && item.expected && item.actual && item.comment && item.outcomes === 3));
   assert.equal(result.gates, 1);
   assert.equal(result.clutter, 0);
   assert.equal(result.overflow, false);
@@ -308,7 +311,7 @@ test('UAT preserves drafts and requires feedback for failed cases', () => {
   assert.ok(result.record.completedAt);
 });
 
-test('UAT approval directly starts go live preparation', () => {
+test('UAT approval goes straight to the acceptance decision and starts no handover job', () => {
   const [result] = browser(`(async () => {
     const ctx = AIAE.ctx();
     AIAE.preview = false;
@@ -329,6 +332,7 @@ test('UAT approval directly starts go live preparation', () => {
       approvals: sys.gates.uat.history.filter(item => item.status === 'approved').length,
       job: ((sys.jobs || {})['golive.prepare'] || {}).status || 'missing',
       loader: !!document.querySelector('.p-uat-next-loader'),
+      acceptanceLink: !!document.querySelector('a[href*="acceptance.html"]'),
       modal: !!document.querySelector('.c-modal,[role="dialog"]')
     };
   })()`, ['uat.html?sys=in-lead-nurturing&view=testing&at=uat.ready&u=1&returning=1&coach=0'], 9513);
@@ -336,12 +340,13 @@ test('UAT approval directly starts go live preparation', () => {
   assert.equal(result.found, true);
   assert.equal(result.status, 'approved');
   assert.equal(result.approvals, 1);
-  assert.match(result.job, /running|done/);
-  assert.equal(result.loader, true);
+  assert.equal(result.job, 'missing');
+  assert.equal(result.loader, false);
+  assert.equal(result.acceptanceLink, true);
   assert.equal(result.modal, false);
 });
 
-test('go live shows exactly six flat readiness document rows', () => {
+test('go live shows exactly nine flat readiness document rows', () => {
   const [result] = browser(`(() => ({
     documents: [...document.querySelectorAll('[data-golive-document]')].map(item => ({
       id: item.dataset.goliveDocument,
@@ -361,7 +366,10 @@ test('go live shows exactly six flat readiness document rows', () => {
     'Operations runbook',
     'Monitoring and alert guide',
     'Deployment and rollback guide',
-    'Support contacts and escalation path'
+    'Support contacts and escalation path',
+    'Delivery record: PR links, image digest and configuration',
+    'UAT sheet and MetLife deployment guide',
+    'Known limitations, open defects and required access'
   ]);
   assert.ok(result.documents.every(item => item.owner && item.fileAction === 1 && item.reviewed === 1));
   assert.equal(result.gates, 1);
@@ -369,7 +377,7 @@ test('go live shows exactly six flat readiness document rows', () => {
   assert.equal(result.overflow, false);
 });
 
-test('go live approval directly starts one release without a modal', () => {
+test('the handover needs two acceptances, then starts one handover job without a modal', () => {
   const [result] = browser(`(async () => {
     const ctx = AIAE.ctx();
     AIAE.preview = false;
@@ -382,9 +390,13 @@ test('go live approval directly starts one release without a modal', () => {
     approve?.click();
     approve?.click();
     await new Promise(resolve => setTimeout(resolve, 100));
+    const afterOne = { status: AIAE.store.sys(ctx.sys.id).gates.golive.status, pending: AIAE.lifecycle.pendingRoles(AIAE.store.sys(ctx.sys.id), 'golive') };
+    AIAE.store.commit('Second acceptance', st => { const s = st.systems[ctx.sys.id]; AIAE.lifecycle.pendingRoles(s, 'golive').forEach(role => AIAE.lifecycle.approve(s, 'golive', { by: AIAE.model.pickApprover(s, role), role, requestOthers: false })); });
+    await new Promise(resolve => setTimeout(resolve, 200));
     const sys = AIAE.store.sys(ctx.sys.id);
     return {
       found: !!approve,
+      afterOne,
       status: sys.gates.golive.status,
       approvals: sys.gates.golive.history.filter(item => item.status === 'approved').length,
       job: ((sys.jobs || {})['golive.release'] || {}).status || 'missing',
@@ -394,10 +406,11 @@ test('go live approval directly starts one release without a modal', () => {
   })()`, ['go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.confirm&u=1&returning=1&coach=0'], 9515);
 
   assert.equal(result.found, true);
+  assert.equal(result.afterOne.status, 'awaiting');
+  assert.equal(result.afterOne.pending.length, 1);
   assert.equal(result.status, 'approved');
   assert.equal(result.approvals, 1);
   assert.match(result.job, /running|done/);
-  assert.equal(result.loader, true);
   assert.equal(result.modal, false);
 });
 
@@ -422,7 +435,7 @@ test('go live is one clean handover document and decision flow', () => {
   })()`, ['go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.confirm&u=1&returning=1&coach=0'], 9520, 390);
 
   assert.equal(result.summaries, 1);
-  assert.equal(result.documents, 6);
+  assert.equal(result.documents, 9);
   assert.equal(result.gates, 1);
   assert.equal(result.requestChanges, 1);
   assert.equal(result.approve, 1);
@@ -431,7 +444,7 @@ test('go live is one clean handover document and decision flow', () => {
   assert.equal(result.overflow, false);
 });
 
-test('go live completion enters monitoring connections for the selected system', () => {
+test('handover completion opens MetLife delivery, and monitoring connections open after acceptance', () => {
   const results = browser(`(async () => {
     const ctx = AIAE.ctx();
     if (ctx.pageKey === 'operations') return {
@@ -448,6 +461,8 @@ test('go live completion enters monitoring connections for the selected system',
     await new Promise(resolve => setTimeout(resolve, 40));
     document.querySelector('[data-action="gate-approve"][data-gate="golive"]')?.click();
     await new Promise(resolve => setTimeout(resolve, 100));
+    AIAE.store.commit('Second acceptance', st => { const s = st.systems[ctx.sys.id]; AIAE.lifecycle.pendingRoles(s, 'golive').forEach(role => AIAE.lifecycle.approve(s, 'golive', { by: AIAE.model.pickApprover(s, role), role, requestOthers: false })); });
+    for (let i = 0; i < 30 && !document.querySelector('.p-golive-complete'); i++) await new Promise(resolve => setTimeout(resolve, 10));
     return {
       page: ctx.pageKey,
       target: document.querySelector('.p-golive-complete a')?.href || '',
@@ -456,12 +471,12 @@ test('go live completion enters monitoring connections for the selected system',
     };
   })()`, [
     'go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.confirm&u=1&returning=1&coach=0&speed=instant',
-    'operations.html?sys=in-lead-nurturing&view=connections&at=golive.done&handover=1&u=1&returning=1&coach=0'
+    'operations.html?sys=in-lead-nurturing&view=connections&at=acceptance.approved&handover=1&u=1&returning=1&coach=0'
   ], 9521);
 
   assert.equal(results[0].page, 'go-live');
   assert.equal(results[0].success, true);
-  assert.match(results[0].target, /operations\.html.*sys=in-lead-nurturing.*view=connections/i);
+  assert.match(results[0].target, /enterprise\.html.*sys=in-lead-nurturing.*view=delivery/i);
   assert.equal(results[0].modal, false);
   assert.equal(results[1].page, 'operations');
   assert.equal(results[1].view, 'connections');
@@ -482,5 +497,5 @@ test('complete demo covers approval inbox handover approval activation and monit
   assert.ok(result.highlights.includes('golive-activation'));
   assert.ok(result.highlights.includes('monitoring-handover'));
   assert.ok(result.highlights.includes('monitoring-connections'));
-  assert.ok(result.titles.some(title => /Deployment Owner approves/i.test(title)));
+  assert.ok(result.titles.some(title => /Accepting the handover/i.test(title)));
 });

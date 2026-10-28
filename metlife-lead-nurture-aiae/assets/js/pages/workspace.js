@@ -5,12 +5,12 @@
   var AIAE = window.AIAE;
   var U = AIAE.util, h = U.html;
   var TABS = [{ key: 'people', label: 'People & access' }, { key: 'approvers', label: 'Approvers & substitutes' }, { key: 'repos', label: 'Repositories' }, { key: 'about', label: 'About this region' }];
-  var ROLES = ['businessOwner', 'dataOwner', 'designReviewers', 'securityOwner', 'prReviewer', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
-  var MEMBER_ROLES = ['requester', 'viewer', 'businessOwner', 'dataOwner', 'designReviewer', 'securityOwner', 'prReviewer', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
+  var ROLES = ['businessOwner', 'dataOwner', 'designReviewers', 'securityOwner', 'budgetOwner', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
+  var MEMBER_ROLES = ['requester', 'viewer', 'businessOwner', 'dataOwner', 'designReviewer', 'securityOwner', 'budgetOwner', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
   var DECIDES = {
-    businessOwner: 'Requirements, test release, monitoring suggestions', dataOwner: 'Context package and data design', designReviewers: 'Design and build plan',
-    securityOwner: 'Security checks on designs and releases', prReviewer: 'Code changes', uatTech: 'Test release and user testing sign-off',
-    uatBiz: 'User testing sign-off', deploymentOwner: 'Hand over / go live', opsOwner: 'Monitoring and roll-back', compliance: 'Consent and outreach changes'
+    businessOwner: 'Requirements, time and budget, test release, POC acceptance, monitoring suggestions', dataOwner: 'Context package and data design', designReviewers: 'Design and build plan',
+    securityOwner: 'Security checks on designs and MetLife UAT deployment', budgetOwner: 'Delivery time and budget', prReviewer: 'Code changes', qaLead: 'Test and UAT cases and their expected results', governanceOwner: 'MetLife registration and the ARB decision', uatTech: 'Test release and user testing sign-off',
+    uatBiz: 'User testing sign-off', deploymentOwner: 'Hand over and MetLife UAT deployment', opsOwner: 'Monitoring and roll-back', compliance: 'Consent and outreach changes'
   };
 
   function baseWs(ctx) { return AIAE.workspace(ctx.session.workspaceId) || ctx.ws || {}; }

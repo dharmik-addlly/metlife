@@ -21,7 +21,7 @@
   var ROLES = [
     ['businessOwner', 'Approves requirements, rules and expected results'], ['dataOwner', 'Approves how your inputs and data are used'],
     ['designReviewers', 'Review the design and the build plan'], ['securityOwner', 'Checks security in the design'],
-    ['prReviewer', 'Reviews code changes'], ['uatTech', 'Signs off technical user testing'], ['uatBiz', 'Signs off business user testing'],
+    ['budgetOwner', 'Approves delivery time and budget'], ['prReviewer', 'Reviews code changes'], ['qaLead', 'Approves the test and UAT cases and their expected results'], ['governanceOwner', 'Records MetLife registration and the ARB decision on the design'], ['uatTech', 'Signs off technical user testing'], ['uatBiz', 'Signs off business user testing'],
     ['deploymentOwner', 'Approves the hand-over or release'], ['opsOwner', 'Runs the system after release']
   ];
   var INPUT_SECTIONS = [
@@ -456,7 +456,8 @@
       ${ui.timeline([
         { label: 'Conversation', detail: 'Confirm the starting details and resolve questions.', status: 'current' },
         { label: 'Review document analysis', detail: 'Check extracted facts and their sources.' },
-        { label: 'Review the context package', detail: 'The Data Owner reviews it before requirements begin.' }
+        { label: 'Review the context package', detail: 'The Data Owner reviews it before requirements begin.' },
+        { label: 'Verify the repository baseline', detail: 'The Code Reviewer confirms the branch and owners. Requirements stay locked until this passes.' }
       ])}</section>
       <section class="p-new-system-railcard"><h2 class="p-new-system-railcard__title">Your system</h2>
         ${ui.dl([{ label: 'Name', value: nameOf(w, lib(w.market)) }, { label: 'System owner', value: ownerValue(ctx, w) || 'Not assigned' }, { label: 'Documents', value: String(docs) }], { stacked: true })}
@@ -519,7 +520,9 @@
       if (!later) { s.repo.status = 'connected'; s.repo.connectedAt = Date.now(); }
       AIAE.model.audit(s, Date.now(), { type: 'human', id: st.session.userId }, later ? 'skipped sample repository' : 'simulated repository connection', null, later ? 'Repository connection left for later.' : 'Sample Azure Repos connection: ' + s.repo.org + '/' + s.repo.name + '. No Azure request was made.');
       st.session.wizard = null;
-      st.session.flash = { tone: 'success', title: 'Lead nurturing system created', text: 'AIAE prepared clarification questions from your documents.' };
+      st.session.flash = later
+        ? { tone: 'success', title: 'Lead nurturing system created', text: 'AIAE prepared clarification questions from your documents. Connect the repository any time from System settings — requirements stay locked until the repository baseline is verified.' }
+        : { tone: 'success', title: 'Lead nurturing system created', text: 'AIAE prepared clarification questions from your documents. The repository baseline still needs the Repository Owner and Technical Lead to verify it before requirements begin.' };
     });
     AIAE.nav.go('context', { sys: sys.id, view: 'conversation' });
   }

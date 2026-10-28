@@ -2,6 +2,7 @@
  * S15 "Check and approve your requirements": generation · document review · inline ambiguities and dependencies · in-document decision.
  * States: normal, sim=loading|empty|error, locked (shell), revising (requirements.revise running), revised (compare),
  * changes requested, approved (banner + Continue to data design + Reopen via editGuard), awaiting another approver, read-only viewer.
+ * Views: review (stage 02) and cases (v2.2 stage 02a: test and UAT cases, QA Lead gate `testCases`, draft UAT sheet).
  * Params: ?req=REQ-02 (highlight + data-tour="req-card"), ?sheet=request-changes (opens the request-changes sheet once).
  * Content and helpers: data/requirements.js (AIAE.requirementsModel). Styles: css/pages/requirements.css (p-requirements-*). */
 (function () {
@@ -213,6 +214,17 @@
       </div>
     </details>`;
   }
+  /* The checks drafted for this requirement: its test and UAT cases (drafted with the requirements, locked at 02a) and the draft UAT cases MetLife runs later. */
+  function linkedChecks(ctx, it) {
+    var plan = AIAE.content(ctx.sys, 'plan') || {};
+    var scenarios = (plan.scenarios || []).filter(function (x) { return x.req === it.id; });
+    var uat = (AIAE.uatLib && AIAE.uatLib.content ? (AIAE.uatLib.content(ctx.sys).scenarios || []) : []).filter(function (x) { return x.req === it.id; });
+    var cases = uat.length
+      ? h`<ul class="p-requirements-req__uat">${uat.map(function (x) { return h`<li>${ui().tag({ label: x.id, icon: 'user-check' })}<span>${x.title}</span><span class="u-subtle">Draft</span></li>`; })}</ul>`
+      : h`<p class="u-subtle">No UAT case yet. AIAE drafts one for this requirement before user testing.</p>`;
+    return h`<div class="p-requirements-req__linked"><span class="p-requirements-req__detail-label">Checks drafted for this requirement</span>
+      <p>${scenarios.length ? U.plural(scenarios.length, 'test scenario') + ' (' + scenarios.map(function (x) { return x.id; }).join(', ') + ')' : 'Test cases are drafted with the requirements.'}</p>${cases}</div>`;
+  }
   function reqCard(ctx, it, opts) {
     var ro = opts.readOnly;
     var approved = opts.approved;
@@ -239,6 +251,7 @@
       <div class="p-requirements-req__rule"><span class="p-requirements-req__detail-label">Business rule</span><p class="p-requirements-req__statement">${it.statement}</p></div>
       <div class="p-requirements-req__reason"><span class="p-requirements-req__detail-label">Why it matters</span><p>${businessReason(ctx, it)}</p></div>
       <div class="p-requirements-req__check"><span class="p-requirements-req__checkicon" aria-hidden="true">${icon('check-square', { size: 16 })}</span><div><span class="p-requirements-req__checklabel">How this will be verified</span><p>${it.acceptance}</p></div></div>
+      ${linkedChecks(ctx, it)}
       ${dependencyBlock(ctx, it)}
       ${ambiguityBlock(ctx, it, opts)}
       ${revised}${notes}`;
@@ -354,8 +367,12 @@
       out.push(ui().banner({
         tone: 'success', className: 'p-requirements-banner',
         title: 'Approved by ' + AIAE.model.personName(g.approvedBy) + ' · Version ' + (g.version || 1) + ' · ' + U.fmtDate(g.approvedAt, ctx.sys.market),
-        body: 'These requirements are locked. Data design is unlocked, so AIAE can map your lead data next.',
-        actions: [ui().button({ label: 'Continue to data design', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(ctx.sys, 'data') })]
+        body: casesLocked(ctx)
+          ? 'These requirements are locked, and so are their test and UAT cases. Data design is unlocked.'
+          : 'These requirements are locked. The QA Lead approves the test and UAT cases next; Data design unlocks after that.',
+        actions: [casesLocked(ctx)
+          ? ui().button({ label: 'Continue to data design', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(ctx.sys, 'data') })
+          : ui().button({ label: 'Review the test cases', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'cases' }) })]
       }));
     }
     if (job.status === 'running') {
@@ -374,24 +391,87 @@
     }
     return out;
   }
+  /* ------------------------------------------------- repository baseline (v2.2 01c)
+   * Requirements stay locked until the Repository Owner and Technical Lead verify the baseline:
+   * reachable repository, development branch, main protection (read-only claim) and component owners. */
+  function baselineApprover(sys, role) {
+    var a = (sys && sys.approvers) || {};
+    return a[role] || (((AIAE.workspace(sys.workspaceId) || {}).approverDefaults || {})[role]);
+  }
+  function baselineGate(ctx) { return (ctx.sys.gates && ctx.sys.gates.repoBaseline) || { status: 'locked' }; }
+  function baselinePending(ctx) {
+    var g = ctx.sys.gates || {};
+    return !!(g.context && g.context.status === 'approved' && g.repoBaseline && g.repoBaseline.status !== 'approved');
+  }
+  function baselinePanel(ctx) {
+    var g = baselineGate(ctx);
+    var repo = ctx.sys.repo || {};
+    var connected = repo.status === 'connected';
+    var check = function (label, ok, note) { return { label: label, ok: ok, note: note }; };
+    return h`<section class="p-requirements-baseline" data-tour="repo-baseline" aria-labelledby="p-req-baseline-h">
+      ${ui().banner({
+        tone: 'warning',
+        title: 'Verify the repository baseline',
+        body: 'Requirements begin from the code repository. The Repository Owner and Technical Lead confirm read access, the development branch, main-branch protection and component owners. Nothing in the repository changes.'
+      })}
+      <div class="p-requirements-baseline__card">
+        <h2 class="p-requirements-baseline__title" id="p-req-baseline-h">Repository baseline</h2>
+        ${ui().dl([
+          { label: 'Repository', value: (repo.org ? repo.org + '/' : '') + (repo.name || 'Not connected') },
+          { label: 'Main branch', value: repo.defaultBranch || 'main' },
+          { label: 'AIAE working branch', value: repo.workBranch || ('aiae/' + (ctx.sys.id || 'system')) },
+          { label: 'Connection', value: connected ? 'Read access confirmed · ' + U.fmtDate(repo.connectedAt, ctx.sys.market) : 'Not connected yet' }
+        ])}
+        ${connected ? '' : ui().banner({ tone: 'info', title: 'Connect the repository to verify the baseline', body: 'You chose connect later. Requirements stay blocked until read access is confirmed, then the Repository Owner and Technical Lead verify the baseline.', actions: [ui().button({ label: 'Connect the repository', variant: 'secondary', size: 'sm', icon: 'link', action: 'req-baseline-connect' })] })}
+        ${ui().gateBar(ctx, 'repoBaseline', {
+          inline: true,
+          tour: 'repo-baseline',
+          summary: 'Verifying the baseline unlocks requirements',
+          primaryLabel: 'Verify the repository baseline',
+          secondaryLabel: false,
+          approveConfirm: {
+            body: 'Confirm that the development branch, main-branch protection and component owners are correct. This unlocks requirements review.',
+            startsNext: ['Requirements review unlocks so AIAE can draft requirements.']
+          },
+          readiness: [
+            check('Repository reachable with read access', connected, connected ? 'Read access confirmed · ' + [repo.org, repo.name].filter(Boolean).join('/') : 'Not connected yet. Connect it first.'),
+            check('Development branch recorded', !!(repo.workBranch || ctx.sys.id), repo.workBranch || 'Recorded when the system is created'),
+            check('Main branch protected (read-only claim)', !!(repo.defaultBranch || repo.name || ctx.sys.id), (repo.defaultBranch || 'main') + ' · AIAE never pushes to main'),
+            check('Component owners listed', !!(baselineApprover(ctx.sys, 'prReviewer') && baselineApprover(ctx.sys, 'techLead')), 'Repository Owner and Technical Lead named')
+          ],
+          afterApprove: function () {
+            var c2 = AIAE.ctx();
+            AIAE.ui.mutateSys(c2, 'Record baseline verification', function (s) {
+              s.repo.baseline = { verifiedAt: Date.now(), verifiedBy: s.gates.repoBaseline.approvedBy, version: s.gates.repoBaseline.version || s.revision.working, branch: s.repo.workBranch, mainProtected: s.repo.mainProtected !== false };
+            });
+            AIAE.ui.toast({ tone: 'success', title: 'Repository baseline verified', text: 'Requirements can begin from this baseline.' });
+          }
+        })}
+        <p class="p-requirements-baseline__note">${connected
+          ? 'Sample connection. No Azure request was made — this records the decision only.'
+          : 'Connect later is allowed for context work, but requirements stay blocked until the repository is reachable and the baseline is verified.'}</p>
+      </div>
+    </section>`;
+  }
+
   function gateBar(ctx, inline) {
     var n = RM.counts(ctx.sys);
     var c = content(ctx);
     var summary = n.pending === 0 && n.open === 0
-      ? 'Ready for approval · approving unlocks data design'
+      ? 'Ready for approval · the test and UAT cases go to the QA Lead next'
       : n.reviewed + ' of ' + U.plural(n.total, 'requirement') + ' reviewed' + (n.open ? ' · ' + U.plural(n.open, 'open question') : '');
     return ui().gateBar(ctx, GATE, {
       inline: !!inline,
       className: inline ? 'p-requirements-approval' : '',
       summary: summary,
-      primaryLabel: 'Approve & continue to Data',
+      primaryLabel: 'Approve & continue to test cases',
       secondaryLabel: 'Request changes',
       directApprove: true,
       afterApprove: function (approvalCtx, result) {
         if (!result || !result.approved) return;
         AIAE.jobs.start(approvalCtx.sys.id, 'data.prepare');
         setTimeout(function () {
-          window.location.href = approvalCtx.nav.href('data', { sys: approvalCtx.sys.id, view: 'sources' });
+          window.location.href = approvalCtx.nav.href('requirements', { sys: approvalCtx.sys.id, view: 'cases' });
         }, 180);
       },
       readiness: [
@@ -400,7 +480,7 @@
       ],
       approveConfirm: {
         body: 'Check that the ' + n.total + ' requirements and their acceptance checks are right. After you approve, any change needs a new approval.',
-        startsNext: [c.approvesUnlock || 'Data design unlocks.']
+        startsNext: ['The test and UAT cases go to the QA Lead. Data design unlocks once they are approved and locked.']
       },
       targets: targetOptions(ctx),
       tour: 'decision-bar'
@@ -408,6 +488,28 @@
   }
 
   /* ------------------------------------------------------------ views */
+  /* An approved improvement returns here as a new requirement, linked to the monitoring suggestion it came from. */
+  function monitoringRequirements(ctx) {
+    var CK = AIAE.changeKit, list = CK && CK.linkedRequirements ? CK.linkedRequirements(ctx.sys) : [];
+    if (!list.length) return '';
+    var M = AIAE.monitoring;
+    return h`<section class="p-requirements-fromrec" aria-labelledby="p-req-fromrec-h" data-tour="req-from-monitoring">
+      <div class="p-requirements-section__head"><div><h2 class="p-requirements-section__title" id="p-req-fromrec-h">New requirements from monitoring<span class="p-requirements-section__count">${list.length}</span></h2>
+        <p class="p-requirements-section__meta">AIAE suggested an improvement, a person approved it, and it came back here as a requirement. The work repeats from this point on a new version.</p></div></div>
+      ${list.map(function (x) {
+        var q = x.requirement, c = x.change, rec = ((AIAE.content(ctx.sys, 'monitor') || {}).suggestions || []).filter(function (r) { return r.id === (q.origin && q.origin.rec); })[0];
+        var signal = rec && M ? M.signalOf(rec) : null, done = q.status === 'approved';
+        return h`<article class="p-requirements-req p-requirements-req--linked" data-req="${q.id}" data-from="${(q.origin && q.origin.rec) || 'request'}">
+          <header class="p-requirements-req__head"><span class="p-requirements-req__id">${ui().reqChip(q.id)}</span><h3 class="p-requirements-req__title">${q.title}</h3>${done ? ui().statusChip('approved') : ui().statusChip({ label: 'Proposed', tone: 'ai' })}</header>
+          <div class="p-requirements-req__rule"><span class="p-requirements-req__detail-label">Business rule</span><p class="p-requirements-req__statement">${q.statement}</p></div>
+          <div class="p-requirements-req__check"><div><span class="p-requirements-req__checklabel">How this will be verified</span><p>${q.acceptance}</p></div></div>
+          <p class="p-requirements-req__origin">${ui().tag({ kind: 'ai', label: q.origin && q.origin.rec ? 'From ' + q.origin.rec : 'From a request' })}${signal ? ui().tag({ label: signal.label, icon: signal.icon }) : ''}${(q.affects || []).map(function (r) { return h`<span class="p-requirements-req__affects">Affects ${ui().reqChip(r)}</span>`; })}<span class="u-subtle">Change ${c.id} · Version ${c.workingVersion}</span></p>
+          ${q.origin && q.origin.evidence ? h`<p class="u-subtle">Evidence: ${q.origin.evidence}</p>` : ''}
+          <div class="p-requirements-req__actions">${ui().button({ label: done ? 'Open the change' : 'Agree the scope with AIAE', variant: done ? 'secondary' : 'primary', iconRight: 'arrow-right', href: ctx.nav.href('change', { sys: ctx.sys.id, change: c.id, view: 'scope', ask: done ? null : '1' }) })}</div>
+        </article>`;
+      })}
+    </section>`;
+  }
   function render(ctx) {
     if (ctx.sim === 'loading') {
       return h`<div class="p-requirements-layout" aria-busy="true">
@@ -426,6 +528,16 @@
     if (ctx.sim === 'error') {
       return ui().errorState({ title: 'The requirements didn’t load', body: 'Something went wrong while loading this page. Your reviews and answers are saved. Try again.', retryAction: 'req-retry' });
     }
+    if (!ctx.sys.gates.context || ctx.sys.gates.context.status !== 'approved') {
+      var cur = ctx.lifecycle.progress(ctx.sys).currentStage;
+      return ui().lockedState({
+        title: 'Requirements is locked',
+        reason: 'It unlocks when the Context package is approved and the repository baseline is verified.',
+        href: cur && cur !== 'requirements' ? ctx.nav.stageHref(ctx.sys, cur) : ctx.nav.systemHref(ctx.sys, { view: 'overview' }),
+        hrefLabel: cur && cur !== 'requirements' ? 'Go to ' + (ctx.lifecycle.stage(ctx.sys, cur) || {}).label : 'Open system home'
+      });
+    }
+    if (baselinePending(ctx)) return baselinePanel(ctx);
     if (generationPending(ctx) || !hasDraft(ctx)) return generationView(ctx);
     var c = content(ctx);
     var items = RM.active(ctx.sys);
@@ -436,6 +548,7 @@
     var opts = { readOnly: ro, approved: approved, tourId: tourId, highlight: ctx.params.req || null };
     return h`${banners(ctx)}
       <article class="p-requirements-document">
+        ${monitoringRequirements(ctx)}
         ${summaryCard(ctx)}
         <section class="p-requirements-section" id="p-req-sec-functional" aria-labelledby="p-req-sec-functional-h">
           <div class="p-requirements-section__head">
@@ -449,16 +562,20 @@
           ${listSection('p-req-sec-measures', 'Success measures', c.measures, 'measure', opts)}
           ${listSection('p-req-sec-assumptions', 'Assumptions to confirm', c.assumptions, 'assumption', opts)}
         </details>
+        ${casesTeaser(ctx)}
         ${gateBar(ctx, true)}
       </article>`;
   }
   function mount(ctx, el) {
     if (ctx.sim) return;
+    /* v2.2 01c: drafting waits until the repository baseline is verified. */
+    if (baselinePending(ctx)) return;
     if (generationPending(ctx) || !hasDraft(ctx)) {
       var generate = generationJob(ctx);
       if (generate.status === 'idle') AIAE.jobs.start(ctx.sys.id, 'requirements.generate');
       return;
     }
+    startCasesDraft(ctx);
     /* live before/after preview while editing (the view element persists between renders: bind once) */
     if (!el.__pReqInput) { el.__pReqInput = true; el.addEventListener('input', function (ev) {
       var t = ev.target;
@@ -526,6 +643,21 @@
     setTimeout(function () { var f = document.getElementById('p-req-edit-statement'); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } } }, 30);
   }
   var actions = {
+    'req-cases-cancel': function (ctx, el) { ctx.jobs.cancel(ctx.sys.id, el.dataset.job); },
+    'req-cases-retry': function (ctx) { ctx.jobs.start(ctx.sys.id, 'requirements.testdesign'); },
+    'req-open-cases': function (ctx, el) { openCaseSheet(ctx, el.dataset.req); },
+    'req-open-uat-sheet': function (ctx) { openUatSheet(ctx); },
+    'req-baseline-connect': function (ctx) {
+      var id = ctx.sys.id;
+      ctx.store.commit('Connect repository', function (st) {
+        var sys = st.systems[id];
+        if (!sys) return;
+        sys.repo.status = 'connected';
+        sys.repo.connectedAt = Date.now();
+        if (AIAE.lifecycle && AIAE.lifecycle.audit) AIAE.lifecycle.audit(sys, Date.now(), { type: 'human', id: ctx.user.id }, 'connected', 'context', 'Repository connected for baseline verification (sample).');
+      });
+      ctx.ui.toast({ tone: 'success', title: 'Repository connected', text: 'Read access recorded. Verify the baseline next.' });
+    },
     'req-retry': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
     'req-review': function (ctx, el) {
       var id = el.dataset.req;
@@ -704,22 +836,176 @@
     }
   };
 
+
+  /* ------------------------------------------------------------ v2.2 02a: test and UAT cases
+   * Drafted by the test design agent as soon as the requirements draft is ready. The QA Lead approves the cases and expected results,
+   * the Business Owner confirms the outcomes (one gate, two named approvers), and approval locks them. */
+  var CASES_GATE = 'testCases';
+  function casesGate(ctx) { return (ctx.sys.gates && ctx.sys.gates[CASES_GATE]) || { status: 'locked' }; }
+  function casesJob(ctx) { return AIAE.jobs.get(ctx.sys, 'requirements.testdesign'); }
+  function casesDrafted(ctx) { return RM.casesState(ctx.sys).drafted; }
+  function casesLocked(ctx) { return RM.casesLocked(ctx.sys); }
+  function startCasesDraft(ctx) {
+    if (AIAE.preview || ctx.sim || casesDrafted(ctx)) return;
+    if (casesJob(ctx).status === 'idle') AIAE.jobs.start(ctx.sys.id, 'requirements.testdesign');
+  }
+  function personOf(id) { return AIAE.person(id) || { id: id, name: id || 'Someone' }; }
+  function casesTeaser(ctx) {
+    var n = RM.caseCounts(ctx.sys), locked = casesLocked(ctx), drafted = casesDrafted(ctx);
+    var line = locked ? 'Locked by the QA Lead. Expected results cannot be changed to pass.'
+      : drafted ? 'Drafted by AIAE. After you approve the requirements, the QA Lead approves and locks them.'
+        : 'AIAE is drafting the test and UAT cases from these requirements.';
+    return h`<section class="p-requirements-section" aria-label="Test and UAT cases">
+      <div class="p-requirements-section__head"><div><h2 class="p-requirements-section__title">Test and UAT cases${drafted ? h`<span class="p-requirements-section__count">${n.cases}</span>` : ''}</h2>
+        <p class="p-requirements-section__meta">${drafted ? U.plural(n.scenarios, 'scenario') + ' · ' + U.plural(n.cases, 'case') + ' · ' : ''}${line}</p></div>
+        ${ui().button({ label: 'View test cases', variant: 'secondary', size: 'sm', iconRight: 'arrow-right', href: ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'cases' }) })}</div>
+    </section>`;
+  }
+  function openCaseSheet(ctx, id) {
+    var req = RM.caseRequirements(ctx.sys).filter(function (r) { return r.id === id; })[0];
+    if (!req) return;
+    var groups = RM.caseGroups(ctx.sys, req);
+    ui().sheet.open({
+      title: req.id + ' · ' + req.title,
+      description: groups.length + ' test scenarios. Each scenario has Positive, Negative, Boundary and Edge cases.' + (casesLocked(ctx) ? ' Expected results are locked.' : ''),
+      width: 640, secondary: 'Close',
+      body: h`<div class="p-reqcases-scenarios">${groups.map(function (group, groupIndex) {
+        return h`<details class="p-reqcases-scenario"${groupIndex === 0 ? ' open' : ''}><summary><span class="p-reqcases-scenario__id">${group.id}</span><strong>${group.title}</strong><span>${group.cases.length} cases ${icon('chevron-down', { size: 16 })}</span></summary>
+          <div class="p-reqcases-scenario__cases">${group.cases.map(function (testCase, caseIndex) {
+            return h`<details class="p-reqcases-case" data-type="${testCase.caseType}"${groupIndex === 0 && caseIndex === 0 ? ' open' : ''}><summary><span class="p-reqcases-case__labels"><span class="p-reqcases-case__type">${testCase.caseLabel}</span><code class="p-reqcases-case__id">${testCase.testId}</code></span><strong>${testCase.title}</strong>${icon('chevron-down', { size: 16 })}</summary>
+              <div class="p-reqcases-case__body"><div class="p-reqcases-case__steps"><h4>Steps to follow</h4><ol>${testCase.steps.map(function (step) { return h`<li>${step}</li>`; })}</ol></div>
+              <div class="p-reqcases-case__expected"><h4>Expected result${casesLocked(ctx) ? ' · locked' : ''}</h4><p>${testCase.expected}</p></div></div></details>`;
+          })}</div></details>`;
+      })}</div>`
+    });
+  }
+  function openUatSheet(ctx) {
+    var sheet = AIAE.uatLib && AIAE.uatLib.draftSheet ? AIAE.uatLib.draftSheet(ctx.sys) : { rows: [], note: '' };
+    ui().sheet.open({
+      title: 'Draft UAT sheet', description: sheet.note, width: 720, secondary: 'Close',
+      body: h`${ui().banner({ tone: 'warning', title: 'Draft — not executed UAT', body: 'MetLife runs its own UAT on the exact candidate in user testing. Nothing in this sheet has been run.' })}
+        <table class="p-reqcases-sheet"><thead><tr><th scope="col">Case</th><th scope="col">Requirement</th><th scope="col">What is checked</th><th scope="col">Expected result</th><th scope="col">Tester</th><th scope="col">Result</th></tr></thead>
+        <tbody>${sheet.rows.map(function (r) { return h`<tr><td><code>${r.id}</code></td><td>${ui().reqChip(r.req)}</td><td>${r.title}</td><td>${r.expected}</td><td>${r.roleLabel}</td><td>${r.result}</td></tr>`; })}</tbody></table>`
+    });
+  }
+  function casesSubtitle(ctx) {
+    if (!ctx.sys) return '';
+    var g = casesGate(ctx);
+    if (g.status === 'approved') return 'The test and UAT cases are approved and locked. Data design is unlocked.';
+    if (!casesDrafted(ctx)) return 'AIAE is drafting Positive, Negative, Boundary and Edge cases for every requirement.';
+    if (!isApproved(ctx)) return 'Cases drafted from the requirements. The QA Lead approves them after the requirements are approved.';
+    return 'The QA Lead approves the cases and expected results; the Business Owner confirms the outcomes. Approval locks them.';
+  }
+  function casesGateBar(ctx) {
+    var n = RM.caseCounts(ctx.sys);
+    var drafted = casesDrafted(ctx);
+    return ui().gateBar(ctx, CASES_GATE, {
+      inline: true, tour: 'cases-decision', className: 'p-requirements-approval',
+      summary: !isApproved(ctx) ? 'Approve the requirements first' : !drafted ? 'The test and UAT cases are being drafted' : 'Ready for the QA Lead and Business Owner',
+      lockedReason: 'Approve the requirements first. The QA Lead then approves and locks the cases.',
+      primaryLabel: 'Approve and lock the test cases', secondaryLabel: 'Request changes', sendLabel: 'Send the cases to the QA Lead',
+      readiness: [
+        { label: 'Requirements approved', ok: isApproved(ctx) },
+        { label: drafted ? 'Cases drafted for every requirement (' + n.requirements + ' of ' + n.requirements + ')' : 'Cases drafted for every requirement', ok: drafted },
+        { label: 'Positive, Negative, Boundary and Edge cases in every scenario', ok: drafted },
+        { label: 'Consent, permission and failure-recovery cases covered', ok: drafted }
+      ],
+      targets: RM.caseRequirements(ctx.sys).map(function (r) { return { value: r.id, label: r.id + ' cases' }; }),
+      chips: ['Add a withdrawn-consent case for each channel', 'Tighten the expected result for quiet hours', 'Add a recovery case for a failed handoff', 'Add a boundary case for the follow-up limit'],
+      approveConfirm: {
+        body: 'Approving locks ' + U.plural(n.cases, 'case') + ' and their expected results. A coding agent cannot change them to pass.',
+        startsNext: ['A draft UAT sheet is created in Files (not executed UAT).', 'Data design unlocks.']
+      },
+      afterApprove: function (approvalCtx, result) {
+        if (!result || !result.approved) return;
+        setTimeout(function () { window.location.href = approvalCtx.nav.stageHref(approvalCtx.sys, 'data'); }, 250);
+      }
+    });
+  }
+  function renderCases(ctx) {
+    if (ctx.sim === 'loading') return h`<div class="p-reqcases">${ui().skeleton({ kind: 'tiles', count: 4 })}${ui().skeleton({ kind: 'card', count: 2 })}</div>`;
+    if (ctx.sim === 'empty') return ui().emptyState({ illustration: 'documents', boxed: true, title: 'No test cases yet', body: 'AIAE drafts the test and UAT cases as soon as the requirements draft is ready.' });
+    if (ctx.sim === 'error') return ui().errorState({ title: 'The test cases didn’t load', body: 'Your work is saved. Try again.', retryAction: 'req-retry' });
+    var drafted = casesDrafted(ctx);
+    if (!drafted) {
+      var job = casesJob(ctx);
+      return h`<div class="p-reqcases" aria-live="polite">${ui().banner({ tone: job.status === 'failed' ? 'danger' : 'ai', title: job.status === 'failed' ? 'The test cases could not be drafted' : 'Drafting the test and UAT cases', body: job.status === 'failed' ? (job.error || 'Your requirements are safe. Try again.') : 'The test design agent works from the requirements draft. QA reviews the expected results next.' })}
+        <div data-tour="cases-list">${ui().agentCard({ job: job, jobKey: 'requirements.testdesign', agent: 'test-design', title: 'Test and UAT cases', description: 'Positive, Negative, Boundary and Edge cases for every requirement, with expected results', cancelAction: 'req-cases-cancel', retryAction: 'req-cases-retry' })}</div>
+        ${casesGateBar(ctx)}</div>`;
+    }
+    var g = casesGate(ctx), locked = casesLocked(ctx), n = RM.caseCounts(ctx.sys);
+    var lock;
+    if (locked) {
+      lock = h`<div class="p-reqcases-lock" data-locked="true" data-tour="cases-lock">${icon('lock', { size: 18 })}<div><strong>Expected results are locked.</strong>A coding agent cannot change them to pass; a changed test needs QA approval and renewed evidence.${g.sample ? ' Sample decision state.' : g.approvedBy ? ' Approved by ' + personOf(g.approvedBy).name + ' · Version ' + (g.version || 1) + (g.approvedAt ? ' · ' + U.fmtDate(g.approvedAt, ctx.sys.market) : '') + '.' : ''}</div></div>`;
+    } else if (g.status === 'invalidated') {
+      lock = ui().banner({ tone: 'warning', title: 'Approval cleared', body: 'The requirements changed, so the QA Lead approves the test and UAT cases again. Expected results are not locked until then.' });
+    } else if (g.status === 'changes-requested') {
+      lock = ui().banner({ tone: 'ai', title: casesReviseJob(ctx).status === 'running' ? 'AIAE is applying the QA Lead’s changes' : 'Changes requested', body: casesReviseJob(ctx).status === 'running' ? ((casesReviseJob(ctx).steps[casesReviseJob(ctx).stepIndex] || {}).label || 'Working') : 'AIAE prepares revised cases for QA review.' });
+    } else {
+      lock = h`<div class="p-reqcases-lock" data-locked="false" data-tour="cases-lock">${icon('unlock', { size: 18 })}<div><strong>Expected results are not locked yet.</strong>The QA Lead approves them and the Business Owner confirms the outcomes. After that, a coding agent cannot change them to pass.</div></div>`;
+    }
+    var tiles = RM.caseRequirements(ctx.sys).map(function (req) {
+      var groups = RM.caseGroups(ctx.sys, req);
+      return h`<button type="button" class="p-reqcases-tile" data-action="req-open-cases" data-req="${req.id}">
+        <span class="p-reqcases-reqtile__top">${ui().reqChip(req.id)}${icon('chevron-right', { size: 18 })}</span>
+        <strong>${req.title}</strong><span>${U.plural(groups.length, 'scenario')} · ${groups.length * 4} cases${locked ? h` <span class="p-reqcases-tile__lock">${icon('lock', { size: 12 })}Locked</span>` : ''}</span>
+        <span class="p-reqcases-casetypes">${RM.CASE_TYPES.map(function (type) { return h`<span data-type="${type.key}">${type.label}</span>`; })}</span>
+      </button>`;
+    });
+    var uat = locked
+      ? h`<section class="p-reqcases-uat" data-tour="uat-draft"><div class="p-reqcases-uat__text"><h2>Draft UAT sheet ${ui().statusChip({ label: 'Draft — not executed UAT', tone: 'warning' })}</h2><p>Created when the cases were locked and kept in Files. MetLife executes its own UAT on the exact candidate later; a generated sheet is not executed UAT.</p></div>${ui().button({ label: 'View draft sheet', variant: 'secondary', size: 'sm', icon: 'file-text', action: 'req-open-uat-sheet' })}</section>`
+      : h`<section class="p-reqcases-uat" data-tour="uat-draft"><div class="p-reqcases-uat__text"><h2>Draft UAT sheet</h2><p>A draft UAT sheet is created in Files when the QA Lead locks the cases. It stays labelled “Draft — not executed UAT”.</p></div></section>`;
+    return h`<div class="p-reqcases">
+      ${lock}
+      <ul class="p-reqcases-coverage" aria-label="Case coverage">${RM.caseCoverage(ctx.sys).map(function (x) { return h`<li><strong>${x.n}</strong><span>${x.label}</span></li>`; })}</ul>
+      <section data-tour="cases-list" aria-label="Test cases by requirement"><div class="p-reqcases-grid">${tiles}</div></section>
+      ${uat}
+      ${casesGateBar(ctx)}
+    </div>`;
+  }
+  function casesReviseJob(ctx) { return AIAE.jobs.get(ctx.sys, 'requirements.casesrevise'); }
+  function mountCases(ctx) {
+    startCasesDraft(ctx);
+    if (!ctx.params.req) return;
+    setTimeout(function () {
+      openCaseSheet(AIAE.ctx(), ctx.params.req);
+      var url = new URL(window.location.href);
+      url.searchParams.delete('req');
+      history.replaceState(null, '', url.href);
+    }, 0);
+  }
+
   AIAE.page('requirements', {
-    stage: 'requirements', requiresSystem: true, layout: 'dashboard',
+    stage: 'requirements', requiresSystem: true, layout: 'dashboard', stageLock: false,
     title: function () { return 'Review requirements'; },
     subtitle: function (ctx) {
       if (!ctx.sys) return '';
+      if (baselinePending(ctx)) return 'The repository baseline must be verified before requirements begin.';
       if (generationPending(ctx)) return 'Preparing requirements from the approved Context Package.';
       var n = RM.counts(ctx.sys);
-      if (isApproved(ctx)) return 'These ' + n.total + ' requirements are approved and locked. Data design is unlocked.';
-      return n.total + ' draft requirements. Approval unlocks Data.';
+      if (isApproved(ctx)) return 'These ' + n.total + ' requirements are approved and locked.' + (casesLocked(ctx) ? ' Data design is unlocked.' : ' The test and UAT cases are next.');
+      return n.total + ' draft requirements. Approval sends the test and UAT cases to the QA Lead.';
     },
     headerActions: function (ctx) {
       if (!ctx.sys || ctx.sim) return '';
       var art = AIAE.lifecycle.artifact(ctx.sys, 'art-requirements');
       return h`${art ? ui().statusChip(art.status === 'approved' ? 'approved' : { label: 'Draft · Version ' + (art.version || 1), tone: 'ai' }) : ''}${ui().button({ label: 'Context package', icon: 'layers', variant: 'tertiary', size: 'sm', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'documents' }) })}`;
     },
-    views: { review: { label: 'Review & approve', render: render, mount: mount } },
+    views: {
+      review: { label: 'Review & approve', render: render, mount: mount },
+      cases: {
+        label: 'Test cases',
+        title: function () { return 'Test and UAT cases'; },
+        subtitle: casesSubtitle,
+        status: function (ctx) { return casesGate(ctx).status === 'approved' ? 'done' : 'current'; },
+        locked: function (ctx) {
+          if (ctx.sim || !ctx.sys) return null;
+          if (!ctx.sys.gates.context || ctx.sys.gates.context.status !== 'approved' || baselinePending(ctx)) return 'Test cases are drafted once the requirements draft is ready.';
+          return hasDraft(ctx) ? null : 'Test cases are drafted once the requirements draft is ready.';
+        },
+        render: renderCases, mount: mountCases
+      }
+    },
     defaultView: function () { return 'review'; },
     actions: actions, forms: forms,
     onLeave: function () { ui$.editing = null; }

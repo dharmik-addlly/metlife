@@ -10,7 +10,8 @@
 
   var WI_ICON = { 'User story': 'book', Task: 'check-square', Bug: 'bug', Feature: 'flag' };
   var WI_TYPE = { 'User story': 'story', Task: 'task', Bug: 'bug', Feature: 'feature' };
-  var WI_STATES = ['New', 'Active', 'Resolved', 'Closed'];
+  var WI_STATES = ['To Do', 'In Progress', 'Review', 'Closed'];
+  function slug(state) { return String(state).toLowerCase().replace(/\s+/g, '-'); }
 
   function ui() { return AIAE.ui; }
   function mutate(ctx, label, fn) { ctx.store.commit(label, function (s) { fn(s.systems[ctx.sys.id]); }); }
@@ -22,11 +23,11 @@
     return h`<span class="p-az-type p-az-type--${WI_TYPE[it.type]}" title="${it.type}" role="img" aria-label="${it.type}">${R.icon(WI_ICON[it.type], { size: size || 12 })}</span>`;
   }
   function wiState(it) {
-    return h`<span class="p-az-state" data-state="${it.state.toLowerCase()}"><span class="p-az-state__dot" aria-hidden="true"></span>${it.state}</span>`;
+    return h`<span class="p-az-state" data-state="${slug(it.state)}"><span class="p-az-state__dot" aria-hidden="true"></span>${it.state}</span>`;
   }
   function wiWho(R, a, o) {
-    var p = AIAE.person(a.id) || { name: 'Unassigned' };
-    return h`<span class="p-az-who">${R.avatar(a.id, { size: 24, decorative: true })}${o && o.short ? '' : h`<span class="p-az-who__name">${p.name}</span>`}</span>`;
+    var p = a.kind === 'agent' ? { name: 'AIAE' } : (AIAE.person(a.id) || { name: 'Unassigned' });
+    return h`<span class="p-az-who">${R.avatar(a.kind === 'agent' ? 'ai' : a.id, { size: 24, decorative: true })}${o && o.short ? '' : h`<span class="p-az-who__name">${p.name}</span>`}</span>`;
   }
   function wiAssignees(R, list) {
     var l = (list || []).filter(function (a) { return a && a.id; });
@@ -87,7 +88,7 @@
 
   /* ------------------------------------------------------------ list and board */
   function row(ctx, R, it) {
-    return h`<tr class="p-az-row" data-state="${it.state.toLowerCase()}">
+    return h`<tr class="p-az-row" data-state="${slug(it.state)}">
       <td class="p-az-row__id"><button type="button" class="p-az-link" data-action="p-boards-open" data-id="${it.id}" aria-label="Open ${it.type} ${it.id}">${it.id}</button></td>
       <td class="p-az-row__title"><span class="p-az-row__titlein">${wiIcon(R, it)}<button type="button" class="p-az-link p-az-link--title" data-action="p-boards-open" data-id="${it.id}">${it.title}</button></span></td>
       <td>${wiAssignees(R, it.assignees)}</td>
@@ -108,7 +109,7 @@
   function kanban(ctx, R, items) {
     return h`<div class="p-az-board" data-tour="boards-board" aria-label="Board">${WI_STATES.map(function (col) {
       var colItems = items.filter(function (i) { return i.state === col; });
-      return h`<section class="p-az-col" data-state="${col.toLowerCase()}" data-drop="${col}" aria-label="${col}">
+      return h`<section class="p-az-col" data-state="${slug(col)}" data-drop="${col}" aria-label="${col}">
         <header class="p-az-col__head"><span class="p-az-col__name">${col}</span><span class="p-az-col__n">${colItems.length}</span></header>
         <div class="p-az-col__body">${colItems.length ? colItems.map(function (it) {
           return h`<div role="button" tabindex="0" draggable="true" class="p-az-card p-az-card--${WI_TYPE[it.type]}" data-action="p-boards-open" data-id="${it.id}" data-card="${it.id}" aria-label="${it.type} ${it.id}: ${it.title}. State ${it.state}. Press Enter to open, or the left and right arrow keys to move it to another column.">
@@ -188,7 +189,7 @@
   /* ------------------------------------------------------------ page */
   function stateBar(c, total) {
     return h`<div class="p-az-bar" role="img" aria-label="${c.Closed || 0} of ${total} closed">${WI_STATES.map(function (s) {
-      return (c[s] || 0) ? h`<span class="p-az-bar__seg" data-state="${s.toLowerCase()}" style="--w:${(c[s] / total * 100).toFixed(2)}%"></span>` : '';
+      return (c[s] || 0) ? h`<span class="p-az-bar__seg" data-state="${slug(s)}" style="--w:${(c[s] / total * 100).toFixed(2)}%"></span>` : '';
     })}</div>`;
   }
   function render(ctx) {
@@ -199,12 +200,12 @@
     }
     var v = view(ctx);
     var sg = String(ctx.params.sg || '');
-    var fState = String(ctx.params.state || '').toLowerCase();
-    if (WI_STATES.map(function (s) { return s.toLowerCase(); }).indexOf(fState) === -1) fState = '';
+    var fState = slug(ctx.params.state || '');
+    if (WI_STATES.map(slug).indexOf(fState) === -1) fState = '';
     var stages = AIAE.boards.stages(ctx.sys).filter(function (s) { return snap.items.some(function (i) { return i.stage === s.key; }); });
     var all = snap.items.filter(function (i) { return !sg || i.stage === sg; });
     var c = AIAE.boards.counts(all);
-    var shown = all.filter(function (i) { return v !== 'work-items' || !fState || i.state.toLowerCase() === fState; });
+    var shown = all.filter(function (i) { return v !== 'work-items' || !fState || slug(i.state) === fState; });
     var chip = function (key, label, n) {
       var on = fState === key;
       return h`<button type="button" class="p-az-fchip" data-state="${key || 'all'}" aria-pressed="${on ? 'true' : 'false'}" data-action="p-boards-filter" data-filter="state" data-value="${key}"><span class="p-az-fchip__dot" aria-hidden="true"></span>${label}<span class="p-az-fchip__n">${n}</span></button>`;
@@ -220,7 +221,7 @@
         <span class="p-az-head__sample">Sample view · not connected</span>
       </header>
       <div class="p-az-bar-tabs">
-        <div class="p-az-filters" role="group" aria-label="Filter by state">${v === 'work-items' ? h`${chip('', 'All', all.length)}${WI_STATES.map(function (s) { return chip(s.toLowerCase(), s, c[s] || 0); })}` : h`<span class="p-az-hint">${R.icon('arrow-right-left', { size: 14 })}Drag a card to another column to change its state</span>`}</div>
+        <div class="p-az-filters" role="group" aria-label="Filter by state">${v === 'work-items' ? h`${chip('', 'All', all.length)}${WI_STATES.map(function (s) { return chip(slug(s), s, c[s] || 0); })}` : h`<span class="p-az-hint">${R.icon('arrow-right-left', { size: 14 })}Drag a card to another column to change its state</span>`}</div>
         <div class="p-az-tools">
           <label class="p-az-stagesel"><span class="sr-only">Stage</span><select class="c-select" data-action="p-boards-filter" data-filter="sg">${stageOpts}</select></label>
           ${R.button({ label: 'New work item', variant: 'secondary', size: 'sm', icon: 'plus', disabled: true, disabledReason: 'AIAE creates a ticket for you whenever a stage needs a person.' })}

@@ -24,23 +24,68 @@ test('context approval starts persisted requirement generation before review', (
   assert.match(requirements, /checkpoint\s*=\s*'requirements\.review'|sys\.checkpoint\s*=\s*'requirements\.review'/);
 });
 
-test('requirements generation uses the compact loader before showing the review', () => {
+test('requirements wait for the repository baseline before generation is shown', () => {
   const [result] = smoke(9461, `(() => ({
+    baselinePanel: !!document.querySelector('[data-tour="repo-baseline"]'),
+    baselineBar: (function () { var b = document.querySelector('.c-gatebar[data-gate="repoBaseline"]'); return b ? b.getAttribute('data-status') : null; })(),
     loader: !!document.querySelector('.p-requirements-generation'),
-    title: (document.querySelector('.p-requirements-generation__title') || {}).textContent || '',
-    pageHeading: (document.querySelector('.s-pagehead') || {}).textContent || '',
-    percentage: (document.querySelector('.p-requirements-generation__percent') || {}).textContent || '',
+    pageHeading: (document.querySelector('.s-subhead, .s-pagehead') || {}).textContent || '',
     cards: document.querySelectorAll('.p-requirements-req').length,
     checkpoint: AIAE.ctx().sys.checkpoint
   }))()`, 'requirements.html?sys=in-lead-nurturing&view=review&at=context.approved&freeze=1&u=1');
 
-  assert.equal(result.loader, true);
-  assert.match(result.title, /Preparing requirements/i);
-  assert.match(result.pageHeading, /Preparing requirements from the approved Context Package/i);
-  assert.doesNotMatch(result.pageHeading, /draft requirements/i);
-  assert.match(result.percentage, /%/);
+  assert.equal(result.baselinePanel, true);
+  assert.equal(result.baselineBar, 'ready');
+  assert.equal(result.loader, false);
+  assert.match(result.pageHeading, /baseline must be verified/i);
   assert.equal(result.cards, 0);
   assert.equal(result.checkpoint, 'context.approved');
+});
+
+test('requirements show the compact loader once the baseline is verified', () => {
+  const [result] = smoke(9463, `(async () => {
+    const A = AIAE, M = A.model, L = A.lifecycle;
+    A.jobs.stopTimers();
+    A.preview = false;
+    const url = new URL(location.href); ['at', 'preview', 'freeze'].forEach(k => url.searchParams.delete(k));
+    history.replaceState(null, '', url.href);
+    const sys = M.createSystem({ commit: false, templateId: 'in-lead-nurturing', overrides: { name: 'Loader check' } });
+    sys.id = 'in-lead-nurturing';
+    L.milestones(sys, 'context').forEach(m => L.setMilestone(sys, 'context', m.id, 1));
+    M.refreshGates(sys);
+    L.approve(sys, 'context', { by: sys.approvers.dataOwner, role: 'dataOwner' });
+    M.refreshGates(sys);
+    sys.checkpoint = 'context.approved';
+    A.store.commit('install', st => { st.systems['in-lead-nurturing'] = sys; });
+    A.ctx().rerender();
+    await new Promise(r => setTimeout(r, 120));
+    const beforeVerify = !!document.querySelector('[data-tour="repo-baseline"]');
+    const stored = A.store.get().systems['in-lead-nurturing'];
+    stored.repo.status = 'connected';
+    stored.repo.connectedAt = Date.now();
+    M.refreshGates(stored);
+    L.approveAsPersonas(stored, 'repoBaseline');
+    M.refreshGates(stored);
+    A.ctx().rerender();
+    await new Promise(r => setTimeout(r, 60));
+    A.jobs.stopTimers();
+    await new Promise(r => setTimeout(r, 60));
+    return {
+      beforeVerify,
+      baseline: stored.gates.repoBaseline.status,
+      requirements: stored.gates.requirements.status,
+      loader: !!document.querySelector('.p-requirements-generation'),
+      title: (document.querySelector('.p-requirements-generation__title') || {}).textContent || '',
+      cards: document.querySelectorAll('.p-requirements-req').length
+    };
+  })()`, 'requirements.html?sys=in-lead-nurturing&view=review&at=context.approved&u=1');
+
+  assert.equal(result.beforeVerify, true);
+  assert.equal(result.baseline, 'approved');
+  assert.notEqual(result.requirements, 'locked');
+  assert.equal(result.loader, true);
+  assert.match(result.title, /Preparing requirements/i);
+  assert.equal(result.cards, 0);
 });
 
 test('requirements review is one reading column with inline dependencies and ambiguities', () => {
@@ -95,14 +140,14 @@ test('requirements review is one reading column with inline dependencies and amb
   assert.notEqual(result.gateDisplay, 'missing');
   assert.equal(result.inlineDecision, true);
   assert.equal(result.stickyDecisions, 0);
-  assert.deepEqual(result.decisionLabels, ['Request changes', 'Approve & continue to Data']);
+  assert.deepEqual(result.decisionLabels, ['Request changes', 'Approve & continue to test cases']);
 });
 
 test('requirement decisions remain visible and ambiguities move into the shared conversation', () => {
   const page = read('assets/js/pages/requirements.js');
   const assistant = read('assets/js/data/assistant.js');
 
-  assert.match(page, /primaryLabel:\s*'Approve & continue to Data'/);
+  assert.match(page, /primaryLabel:\s*'Approve & continue to test cases'/);
   assert.match(page, /secondaryLabel:\s*'Request changes'/);
   assert.match(page, /'req-resolve-ambiguity'/);
   assert.match(page, /openAsk\(true\)/);
@@ -138,20 +183,20 @@ test('requirements approval records immediately without a second confirmation mo
   assert.equal(result.prepareJob, 'running');
 });
 
-test('Data opens with a compact preparation loader after requirements approval', () => {
+test('Data stays locked after requirements approval until the QA Lead locks the test cases', () => {
   const [result] = smoke(9467, `(() => ({
     loader: !!document.querySelector('.p-data-preparation'),
-    title: (document.querySelector('.p-data-preparation__title') || {}).textContent || '',
-    percentage: (document.querySelector('.p-data-preparation__percent') || {}).textContent || '',
     sources: document.querySelectorAll('.p-data-src').length,
-    job: ((AIAE.ctx().sys.jobs || {})['data.prepare'] || {}).status || 'missing'
+    text: document.body.textContent,
+    testCases: AIAE.ctx().sys.gates.testCases.status,
+    data: AIAE.ctx().sys.gates.data.status
   }))()`, 'data.html?sys=in-lead-nurturing&view=sources&at=requirements.approved&freeze=1&u=1&returning=1&coach=0');
 
-  assert.equal(result.loader, true);
-  assert.match(result.title, /Preparing data design/i);
-  assert.match(result.percentage, /%/);
+  assert.equal(result.loader, false);
   assert.equal(result.sources, 0);
-  assert.equal(result.job, 'running');
+  assert.match(result.text, /QA Lead/);
+  assert.notEqual(result.testCases, 'approved');
+  assert.equal(result.data, 'locked');
 });
 
 test('an ambiguity is answered from the shared conversation and remains in its history', () => {

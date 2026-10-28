@@ -52,7 +52,7 @@ test('key screens expose one clear primary interaction and compact summaries', (
     'requirements.html?sys=in-lead-nurturing&view=review&at=requirements.review&u=1',
     'test.html?sys=in-lead-nurturing&view=running&at=test.issue&u=1',
     'uat.html?sys=in-lead-nurturing&view=testing&at=uat.testing&u=1',
-    'operations.html?sys=in-lead-nurturing&view=overview&at=golive.done&u=1'
+    'operations.html?sys=in-lead-nurturing&view=overview&at=acceptance.approved&u=1'
   ], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const reports = JSON.parse(run.stdout).map(r => r.eval);

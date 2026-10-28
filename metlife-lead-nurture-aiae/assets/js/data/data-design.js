@@ -565,6 +565,11 @@
     L.setMilestone(sys, 'data', 'fieldsMapped', n.matched && denom ? (n.mapped + (n.requiredTotal - n.requiredOpen)) / denom : 0);
     L.setMilestone(sys, 'data', 'conflictsResolved', n.matched && n.conflicts === 0 ? 1 : 0);
     L.setMilestone(sys, 'data', 'protectionChecked', n.protectionTotal ? n.protectionChecked / n.protectionTotal : 0);
+    /* The three data designs are approved one by one; each approval is its own artifact status. */
+    [['mappingApproved', 'art-data-mapping'], ['flowApproved', 'art-data-flow'], ['erApproved', 'art-database-design']].forEach(function (p) {
+      var a = L.artifact(sys, p[1]);
+      L.setMilestone(sys, 'data', p[0], a && a.status === 'approved' ? 1 : 0);
+    });
   }
   function who() { var s = AIAE.store && AIAE.store.get(); return (s && s.session && s.session.userId) || 'p-priya'; }
   /* ---- mutators (call inside a store commit or a hook) */
@@ -669,8 +674,27 @@
   function artMapping(sys, patch) {
     return AIAE.lifecycle.upsertArtifact(sys, Object.assign({ id: 'art-data-mapping', kind: 'data-mapping', title: 'Data mapping', stage: 'data', version: (sys.revision && sys.revision.working) || 1, href: href(sys, 'mapping'), builtFrom: ['art-mapping-draft', 'art-source-register', 'art-requirements'] }, patch || {}));
   }
+  function artFlow(sys, patch) {
+    return AIAE.lifecycle.upsertArtifact(sys, Object.assign({ id: 'art-data-flow', kind: 'data-flow', title: 'Data-flow diagram', stage: 'data', version: (sys.revision && sys.revision.working) || 1, href: href(sys, 'flow'), builtFrom: ['art-data-mapping', 'art-requirements'] }, patch || {}));
+  }
+  /* Approves one of the three data designs (or sends it back to draft). Call inside a store commit or a hook. */
+  function approveDesign(sys, id, by, at) {
+    var art = AIAE.lifecycle.artifact(sys, id);
+    if (!art) return null;
+    art.status = 'approved'; art.approvedBy = by || who(); art.approvedAt = at || Date.now();
+    sync(sys);
+    return art;
+  }
+  function reopenDesign(sys, id) {
+    var art = AIAE.lifecycle.artifact(sys, id);
+    if (!art || art.status !== 'approved') return null;
+    art.status = 'draft'; art.approvedBy = null; art.approvedAt = null; art.updatedAt = Date.now();
+    sync(sys);
+    return art;
+  }
+  function designApproved(sys, id) { var a = AIAE.lifecycle.artifact(sys, id); return !!(a && a.status === 'approved'); }
   function artModel(sys, patch) {
-    return AIAE.lifecycle.upsertArtifact(sys, Object.assign({ id: 'art-database-design', kind: 'database-design', title: 'Database design', stage: 'data', version: (sys.revision && sys.revision.working) || 1, href: href(sys, 'model'), builtFrom: ['art-data-mapping', 'art-requirements'] }, patch || {}));
+    return AIAE.lifecycle.upsertArtifact(sys, Object.assign({ id: 'art-database-design', kind: 'database-design', title: 'ER diagram', stage: 'data', version: (sys.revision && sys.revision.working) || 1, href: href(sys, 'model'), builtFrom: ['art-data-mapping', 'art-requirements'] }, patch || {}));
   }
   /* Applies the library's decisions that turn data.mapping into data.model (idempotent). */
   function completeMapping(sys, c, t, by) {
@@ -692,7 +716,7 @@
     requiredOpen: requiredOpen, counts: counts, sync: sync, accept: accept, acceptHigh: acceptHigh, remove: remove, restore: restore,
     changeTransform: changeTransform, resolveConflict: resolveConflict, connect: connect, markNotNeeded: markNotNeeded, undoNotNeeded: undoNotNeeded,
     decideRequired: decideRequired, undoRequired: undoRequired, confirmSource: confirmSource, unconfirmSource: unconfirmSource, confirmAll: confirmAll,
-    addSource: addSource, setProtection: setProtection, provenance: provenance, refLabel: refLabel, href: href, artMapping: artMapping, artModel: artModel,
+    addSource: addSource, setProtection: setProtection, provenance: provenance, refLabel: refLabel, href: href, artMapping: artMapping, artModel: artModel, artFlow: artFlow, approveDesign: approveDesign, reopenDesign: reopenDesign, designApproved: designApproved,
     completeMapping: completeMapping, TYPE_GROUP: TYPE_GROUP
   };
 
@@ -709,8 +733,11 @@
     sync(sys);
   });
   AIAE.onCheckpoint('data.model', function (sys, content, market, t) {
+    var owner = sys.approvers && sys.approvers.dataOwner;
     completeMapping(sys, content, t, sys.approvers && sys.approvers.businessOwner);
-    artMapping(sys, { status: 'draft', at: t });
+    /* Reaching the ER diagram means the mapping and the data flow were already approved. */
+    artMapping(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 2 * 60e3, at: t });
+    artFlow(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 60e3, at: t });
     artModel(sys, { status: 'draft', at: t + 1 });
     sync(sys);
   });
@@ -722,6 +749,7 @@
     var g = sys.gates.data || {};
     var appr = { status: 'approved', approvedBy: g.approvedBy || (sys.approvers && sys.approvers.dataOwner), approvedAt: g.approvedAt || t };
     artMapping(sys, Object.assign({ at: t }, appr));
+    artFlow(sys, Object.assign({ at: t }, appr));
     artModel(sys, Object.assign({ at: t + 1 }, appr));
     sync(sys);
   });
@@ -768,7 +796,7 @@
         { id: 'contracts', label: 'Validating stage input/output contracts for CRM handoff', ms: 900, detail: 'Ready leads to advisor queue' }
       ];
     },
-    complete: function (sys) { sync(sys); }
+    complete: function (sys) { if (!AIAE.lifecycle.artifact(sys, 'art-data-flow')) artFlow(sys, { status: 'draft' }); sync(sys); }
   });
   AIAE.defineJob('data.model', {
     agent: 'schema', title: 'Generating Entity Relationship Diagram (ERD)',

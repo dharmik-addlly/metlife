@@ -85,7 +85,7 @@
     var sys = ctx.sys, gc = AIAE.content(sys, 'golive') || {}, K = AIAE.golive;
     var list = (gc.items || []).map(function (it) { return { label: it.title, ok: K.itemDone(sys, gc, it) }; });
     var cur = ctx.lifecycle.progress(sys).currentStage;
-    return ui().emptyState({ illustration: 'not-live', boxed: true, title: (sys.shortName || sys.name) + ' is not in use yet', body: 'Monitoring starts after ' + (sys.market === 'IN' ? 'the pilot release' : 'the hand-over to the Japan POC environment') + '. These items come first:', list: list, actions: [{ label: cur === 'golive' ? (gc.title || 'Hand over') : 'Continue: ' + AIAE.stageLabel(cur, sys.market), variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(sys, cur) }] });
+    return ui().emptyState({ illustration: 'not-live', boxed: true, title: (sys.shortName || sys.name) + ' is not in use yet', body: 'Monitoring starts after the ' + (sys.market === 'IN' ? 'pilot' : 'POC') + ' is accepted. These items come first:', list: list, actions: [{ label: 'Continue: ' + AIAE.stageLabel(cur, sys.market), variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(sys, cur) }] });
   }
   function sim(ctx) {
     if (ctx.sim === 'loading') return h`<div class="p-operations-stack">${ui().skeleton({ kind: 'tiles', count: 5 })}${ui().skeleton({ kind: 'canvas' })}${ui().skeleton({ kind: 'card', count: 2 })}</div>`;
@@ -286,7 +286,7 @@
     return h`<div class="p-operations-stack">${contextBar(ctx)}${changeBanner(ctx)}${kpis(ctx)}
       <div class="p-operations-grid">
         <section class="p-operations-card"><div class="p-operations-hero"><span class="p-operations-hero__n">${M().fmtN(last.value)}</span><span>${c.heroLabel} · ${M().RANGE[r].label}</span></div>${funnelChart(ctx, 'funnel')}</section>
-        <section class="p-operations-card"><div class="p-operations-card__head"><h2>AIAE suggestions</h2><span class="u-subtle">${M().pendingCount(ctx.sys, c)} waiting</span></div><p class="p-operations-muted">Nothing changes until the right person approves.</p>${recRows(ctx, sugg, 'suggestions')}</section>
+        <section class="p-operations-card"><div class="p-operations-card__head"><h2>AIAE suggestions</h2><span class="u-subtle">${M().pendingCount(ctx.sys, c)} waiting</span></div><p class="p-operations-muted">Nothing changes until the right person approves.</p>${readOnlyNote(ctx)}${recRows(ctx, sugg, 'suggestions')}</section>
       </div>
     </div>`;
   }
@@ -326,7 +326,7 @@
             return h`<li><button type="button" class="p-operations-guard" data-action="ops-guard" data-guard="${g.id}">${ui().icon('check-circle', { size: 16 })}<span><span class="p-operations-guards__label">${g.label}</span><span class="p-operations-guards__val">${M().fillScale(g.value, g.scale, r)} ${g.valueNote || ''}</span><span class="u-subtle">${M().fillScale(g.detail, g.scale, r)}</span></span></button></li>`;
           })}</ul></section>
       </div>
-      <section class="p-operations-card" data-tour="suggestions"><div class="p-operations-card__head"><h2>Suggestions to review</h2><span class="u-subtle">${findings.length} waiting</span></div>${recRows(ctx, findings)}</section>
+      <section class="p-operations-card" data-tour="suggestions"><div class="p-operations-card__head"><h2>Suggestions to review</h2><span class="u-subtle">${findings.length} waiting</span></div>${readOnlyNote(ctx)}${recRows(ctx, findings)}</section>
     </div>`;
   }
 
@@ -452,14 +452,28 @@
    * A suggestion opens as a message in the Conversation panel (?rec=REC-01), not in a separate sheet. The card carries the
    * evidence and the decision buttons; declining asks for the reason in the same conversation. */
   var declining = null;     /* suggestion id waiting for a decline reason */
+  /* Where suggestions come from: read-only monitoring and outcome views that MetLife grants. AIAE cannot change what it reads. */
+  function readOnlyNote(ctx) {
+    var rows = M().connectionRows(ctx.sys), ok = rows.filter(function (x) { return ['connected', 'available'].indexOf(x.status) !== -1; }).length;
+    return h`<p class="p-operations-readonly" data-tour="readonly-note">${ui().icon('eye', { size: 14 })}<span>AIAE reads monitoring and outcome views with <strong>read-only access</strong> that MetLife grants (${ok} of ${rows.length} sources available). It cannot change them, and it raises a suggestion only when the evidence is strong enough.</span></p>`;
+  }
+  function sourceList(ctx, r) {
+    var list = M().evidenceSources(ctx.sys, r);
+    if (!list.length) return '';
+    return h`<ul class="p-operations-sources">${list.map(function (x) {
+      var on = ['connected', 'available'].indexOf(x.status) !== -1;
+      return h`<li>${ui().icon(x.icon || 'database', { size: 14 })}<span><strong>${x.name}</strong> · ${x.provider}</span>${ui().tag({ label: 'Read-only', icon: 'eye' })}${on ? '' : ui().tag({ label: 'Not connected', tone: 'warning' })}</li>`;
+    })}</ul>`;
+  }
   function recBody(ctx, r) {
     var sys = ctx.sys, st = M().recState(sys, r.id);
     return h`<div class="p-operations-drawer p-operations-recbody">
-      <div class="u-row">${ui().tag({ label: r.kind === 'technical' ? 'Technical' : 'Business', icon: r.kind === 'technical' ? 'wrench' : 'target' })}${ui().tag({ kind: 'ai', label: 'Suggested by AIAE' })}<span class="u-subtle">${r.id}</span></div>
+      <div class="u-row">${ui().tag({ label: M().signalOf(r).label, icon: M().signalOf(r).icon })}${ui().tag({ label: r.kind === 'technical' ? 'Technical' : 'Business', icon: r.kind === 'technical' ? 'wrench' : 'target' })}${ui().tag({ kind: 'ai', label: 'Suggested by AIAE' })}<span class="u-subtle">${r.id}</span></div>
       <p class="p-operations-drawer__summary">${r.summary}</p>
-      <section><h3>Evidence</h3><p>${r.evidence}</p><p class="u-row">${ui().tag({ label: r.sample, icon: 'users' })}${ui().tag({ label: r.validation || 'Needs validation', tone: 'warning' })}</p></section>
-      <section><h3>Requirement affected</h3><p class="u-row">${r.reqs.map(function (x) { return ui().reqChip(x, { title: r.reqTitle }); })}<span>${r.reqTitle}</span></p></section>
-      <section><h3>Expected effect</h3><p>${r.effect}</p></section>
+      <section data-tour="rec-evidence"><h3>Supporting evidence</h3><p>${r.evidence}</p><p class="u-row">${ui().tag({ label: r.sample, icon: 'users' })}${ui().tag({ label: r.validation || 'Needs validation', tone: 'warning' })}</p></section>
+      <section><h3>Where the evidence comes from</h3>${sourceList(ctx, r)}<p class="u-subtle">${M().signalOf(r).hint} AIAE reads these sources read-only and never changes them.</p></section>
+      <section><h3>Expected impact</h3><p><strong>${r.impact || r.effect}</strong></p><p class="u-subtle">${r.effect}</p></section>
+      <section><h3>Requirements affected</h3><p class="u-row">${r.reqs.map(function (x) { return ui().reqChip(x, { title: r.reqTitle }); })}<span>${r.reqTitle}</span></p><p class="u-subtle">If it is approved, AIAE adds a new requirement linked to this suggestion and the work returns to Requirements.</p></section>
       <section><h3>Who decides</h3><ul class="p-operations-drawer__ppl">${r.approverRoles.map(function (role) { return h`<li>${ui().personChip(firstId(sys.approvers[role]), role, { size: 28 })}</li>`; })}</ul><p class="u-subtle">${r.complianceNote}</p></section>
       <details class="p-operations-drawer__tech"><summary>Technical detail</summary><ul>${r.technical.map(function (t) { return h`<li>${t}</li>`; })}</ul></details>
       ${st.status === 'declined' ? ui().banner({ tone: 'neutral', title: 'Declined', body: st.reason || 'No reason given.' }) : ''}
@@ -472,11 +486,11 @@
     var primary;
     if (st === 'declined') return '';
     if (st === 'in-change' || st === 'released') { var chg = CK().byId(sys, M().recState(sys, r.id).changeId) || CK().latest(sys); primary = ui().button({ label: 'Open the change', variant: 'primary', iconRight: 'arrow-right', href: chg ? ctx.nav.href('change', { sys: sys.id, change: chg.id, view: CK().viewFor(chg), ask: '1' }) : ctx.nav.href('change', { sys: sys.id }) }); }
-    else if (open) primary = ui().button({ label: 'Start a change', variant: 'primary', disabled: true, disabledReason: 'One change at a time. Finish ' + open.id + ' first.' });
+    else if (open) primary = ui().button({ label: 'Approve and add the requirement', variant: 'primary', disabled: true, disabledReason: 'One change at a time. Finish ' + open.id + ' first.' });
     else if (st === 'sent') primary = ui().button({ label: 'Waiting for ' + names, variant: 'primary', disabled: true });
-    else if (can) primary = ui().button({ label: 'Start a change', variant: 'primary', icon: 'git-branch', action: 'ops-start-change', data: { rec: r.id } });
+    else if (can) primary = ui().button({ label: 'Approve and add the requirement', variant: 'primary', icon: 'git-branch', action: 'ops-start-change', data: { rec: r.id } });
     else primary = ui().button({ label: 'Send to ' + names, variant: 'primary', icon: 'send', action: 'ops-send-rec', data: { rec: r.id } });
-    return h`${primary}${st === 'pending' ? ui().button({ label: 'Decline', variant: 'secondary', action: 'ops-decline', data: { rec: r.id } }) : ''}`;
+    return h`${primary}${st === 'pending' ? ui().button({ label: 'Reject', variant: 'secondary', action: 'ops-decline', data: { rec: r.id } }) : ''}`;
   }
   if (AIAE.chat && AIAE.chat.defineCard) {
     AIAE.chat.defineCard('suggestion', function (ctx, id) {
@@ -607,16 +621,22 @@
     return h`<div class="p-operations-actions">${ui().button({ label: 'Request change', variant: review ? 'secondary' : 'primary', icon: 'git-branch', action: 'ops-request-change' })}${review}</div>`;
   }
   function hook(ctx) { syncDrawer(ctx); if (!ctx.sys) document.title = 'Monitoring · AIAE Lead Nurturing'; }
+  function connLockReason(ctx) {
+    if (!ctx.sys || AIAE.preview) return null;
+    var cfg = ctx.sys.monitor && ctx.sys.monitor.environment;
+    var ready = M().connectionState(ctx.sys).key === 'ready' && cfg && cfg.status === 'configured';
+    return ready ? null : 'Connect the live environment and monitoring sources first.';
+  }
   var def = {
     stage: 'monitor', requiresSystem: false, layout: 'dashboard', stageLock: false,
     title: title, subtitle: subtitle, headerActions: headerActions,
     views: {
       connections: { render: function (ctx) { return guard(ctx, connections); }, mount: hook, update: hook },
-      overview: { render: function (ctx) { return guard(ctx, overview); }, mount: hook, update: hook },
-      health: { render: function (ctx) { return guard(ctx, health); }, mount: hook, update: hook },
-      campaigns: { render: function (ctx) { return guard(ctx, campaigns); }, mount: hook, update: hook }
+      overview: { render: function (ctx) { return guard(ctx, overview); }, mount: hook, update: hook, locked: connLockReason },
+      health: { render: function (ctx) { return guard(ctx, health); }, mount: hook, update: hook, locked: connLockReason },
+      campaigns: { render: function (ctx) { return guard(ctx, campaigns); }, mount: hook, update: hook, locked: connLockReason }
     },
-    defaultView: function () { return 'overview'; },
+    defaultView: function () { return 'connections'; },
     forms: {
       'ops-setup': function (ctx) {
         if (!saveEnvironment(ctx, true)) return;
@@ -708,7 +728,7 @@
         var id = el.getAttribute('data-rec'), sid = ctx.sys.id, chg = null;
         ctx.store.commit('Start change', function (st) { chg = CK().startChange(st.systems[sid], id, Date.now(), ctx.user.id); });
         openRec = null;
-        if (chg) ctx.nav.go('change', { sys: sid, change: chg.id, view: 'scope', ask: '1' });
+        if (chg) ctx.nav.go('requirements', { sys: sid, view: 'review', change: chg.id });
       },
       'ops-send-rec': function (ctx, el) {
         var id = el.getAttribute('data-rec'), sid = ctx.sys.id;

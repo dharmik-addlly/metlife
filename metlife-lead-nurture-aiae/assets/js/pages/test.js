@@ -284,21 +284,26 @@
       title = 'Testing approved · Version v' + ver;
       subtitle = 'Approved by ' + apprName + '. Evidence report generated and released to User Testing.';
       actionsHtml = h`<a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'evidence')}"><span>View Evidence Report</span>${icon('arrow-right', { size: 14 })}</a>`;
+    } else if (failedCases > 0) {
+      title = 'Testing complete with ' + failedCases + ' failed ' + (failedCases === 1 ? 'case' : 'cases') + ' · Needs attention';
+      subtitle = 'Review failed test cases or request changes before the final system tests.';
+      actionsHtml = h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>
+        <button type="button" class="c-btn c-btn--approve c-btn--lg" disabled aria-disabled="true" title="Resolve failed cases before the final system tests">${icon('check', { size: 16 })}<span>Run the final system tests</span></button>`;
+    } else if (!T.finalDone(sys)) {
+      title = 'Task tests passed · ' + done + ' of ' + total + ' scenarios';
+      subtitle = 'All ' + total + ' scenarios and ' + (total * 4) + ' test cases passed in sandbox. Next: test the whole system together.';
+      actionsHtml = h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>
+        <a class="c-btn c-btn--approve c-btn--lg" href="${href(ctx, 'final')}">${icon('flask', { size: 16 })}<span>Run the final system tests</span></a>`;
     } else if (evReady) {
       title = 'Test results verified · Evidence report ready';
       subtitle = 'Evidence report has been generated for Version v' + ver + '. Review and sign off before releasing to User Testing.';
       actionsHtml = h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>
         <a class="c-btn c-btn--approve c-btn--lg" href="${href(ctx, 'evidence')}">${icon('file-text', { size: 16 })}<span>Review Evidence Report</span></a>`;
-    } else if (failedCases > 0) {
-      title = 'Testing complete with ' + failedCases + ' failed ' + (failedCases === 1 ? 'case' : 'cases') + ' · Needs attention';
-      subtitle = 'Review failed test cases or request changes before generating the Evidence report.';
-      actionsHtml = h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>
-        <button type="button" class="c-btn c-btn--approve c-btn--lg" disabled aria-disabled="true" title="Resolve failed cases before approving">${icon('check', { size: 16 })}<span>Approve &amp; View Evidence Report</span></button>`;
     } else {
-      title = 'Testing complete · ' + done + ' of ' + total + ' scenarios passed';
-      subtitle = 'All ' + total + ' scenarios and ' + (total * 4) + ' test cases passed in sandbox. Review results and approve to generate the Evidence report.';
+      title = 'Final system tests passed · Evidence report pending';
+      subtitle = 'Create the evidence report for Version v' + ver + ' and review it before releasing to User Testing.';
       actionsHtml = h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>
-        <button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="test-approve-testing">${icon('check', { size: 16 })}<span>Approve &amp; View Evidence Report</span></button>`;
+        <a class="c-btn c-btn--approve c-btn--lg" href="${href(ctx, 'evidence')}">${icon('file-text', { size: 16 })}<span>Create the Evidence Report</span></a>`;
     }
 
     return h`<footer class="u-pkg-footer p-testing-footer" data-tour="testing-approval-footer">
@@ -912,6 +917,65 @@
       <div class="p-test-card">${ui().button({ label: 'Download summary (.txt)', variant: 'secondary', block: true, icon: 'download', action: 'test-download' })}<p class="u-subtle p-test-evrail__meta">Version ${s.evidence.version || 1} · ${T.leads(sys, C(ctx))} sample leads</p></div>
     </aside>`;
   }
+  /* ================================================================== final system testing (flow stage 12) */
+  function finalTable(ctx) {
+    var rows = T.finalKinds(ctx.sys, C(ctx));
+    return ui().table({
+      columns: [
+        { key: 'label', label: 'Kind of check', strong: true },
+        { key: 'detail', label: 'What it covers' },
+        { key: 'cases', label: 'Checks passed', numeric: true, render: function (r) { return r.passed + ' of ' + r.total; } },
+        { key: 'status', label: 'Result', render: function (r) { return r.passed === r.total ? ui().statusChip('passed') : ui().statusChip('not-started', { label: 'Not run yet' }); } }
+      ],
+      rows: rows, rowKey: 'id'
+    });
+  }
+  function traceTable(ctx) {
+    var rows = T.traceability(ctx.sys, C(ctx));
+    return ui().table({
+      columns: [
+        { key: 'req', label: 'Requirement', render: function (r) { return h`<span class="p-test-trace__req">${ui().reqChip(r.req)}<span>${r.title}</span></span>`; } },
+        { key: 'tasks', label: 'Tasks', mono: true, render: function (r) { return r.tasks.join(', ') || '—'; } },
+        { key: 'merged', label: 'PR and CI', render: function (r) { return r.merged === null ? '—' : (r.merged ? ui().statusChip('passed') : ui().statusChip('not-started', { label: 'Waiting' })); } },
+        { key: 'scenarios', label: 'Scenarios passed', numeric: true, render: function (r) { return r.passed + ' of ' + r.scenarios; } },
+        { key: 'defects', label: 'Open defects', numeric: true }
+      ],
+      rows: rows, rowKey: 'req'
+    });
+  }
+  function renderFinal(ctx) {
+    var sim = simState(ctx, { illus: 'documents', emptyTitle: 'No final system tests yet', emptyBody: 'They run after every task has passed its tests.', emptyActions: [{ label: 'Go to task tests', variant: 'primary', href: href(ctx, 'running') }] });
+    if (sim) return sim;
+    var sys = ctx.sys, s = st(ctx), last = T.lastRun(sys), R = ui();
+    if (running(ctx, 'test.final')) {
+      var fj = job(ctx, 'test.final');
+      return h`<div class="p-test-stack">${testLoaderSection(ctx, fj, {
+        title: 'Final system testing', subtitle: 'Testing the whole system together for ' + T.versionLabel(sys),
+        pct: fj.progress, jobKey: 'test.final', agent: 'testing', agentTitle: 'Testing & Evidence Agent',
+        agentDesc: 'Regression, complete journeys, integrations, accessibility, security and recovery'
+      })}</div>`;
+    }
+    if (!last || issueOpen(s)) {
+      return R.emptyState({ illustration: 'locked', boxed: true, title: 'Finish the task tests first', body: 'The final system tests start once every task has passed its own tests and no failed scenario is open.', actions: [{ label: 'Go to task tests', variant: 'primary', href: href(ctx, 'running') }] });
+    }
+    var done = T.finalDone(sys);
+    var banner = done
+      ? R.banner({ tone: 'success', title: 'Final system tests passed', body: 'Regression, complete journeys, integrations, accessibility, security and recovery all passed. The evidence report is ready for the decision.', actions: [{ label: 'Open the evidence report', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'evidence') }] })
+      : R.banner({ tone: 'ai', title: 'Every task has passed. Test the whole system together.', body: 'AIAE runs the final checks on all merged tasks at once, then reconciles each requirement, task, PR, test result and open defect.', actions: [{ label: 'Run the final system tests', variant: 'primary', icon: 'play', action: 'test-run-final' }] });
+    return h`<div class="p-test-stack" data-tour="final-testing">
+      ${banner}
+      ${R.card({ title: 'Final checks', icon: 'flask', body: finalTable(ctx) })}
+      ${R.card({ title: 'Requirement traceability', icon: 'list-check', body: h`${traceTable(ctx)}<p class="u-subtle">Each row links a requirement to its tasks, their PR and CI result, its scenarios and any defect still open.</p>` })}
+    </div>`;
+  }
+  function finalSection(ctx) {
+    if (!T.finalDone(ctx.sys)) return '';
+    var rows = T.finalKinds(ctx.sys, C(ctx));
+    return h`<section class="p-evidence-section" data-evidence-section="final-testing">
+      <h3>Final system testing</h3>
+      <p><strong>${rows.reduce(function (a, r) { return a + r.passed; }, 0)} of ${rows.reduce(function (a, r) { return a + r.total; }, 0)} checks passed</strong> across ${rows.map(function (r) { return r.label.toLowerCase(); }).join(', ')}.</p>
+    </section>`;
+  }
   function compactEvidenceDoc(ctx) {
     var sys = ctx.sys, c = C(ctx), s = st(ctx), last = T.lastRun(sys), reqs = reqsOf(ctx);
     var totalCases = last.totalCases || (last.total * 4);
@@ -930,6 +994,7 @@
         <h3>Overall outcome</h3>
         <p><strong>${last.passed} of ${last.total} scenarios passed</strong> · ${passedCases} of ${totalCases} test cases passed.</p>
       </section>
+      ${finalSection(ctx)}
       <section class="p-evidence-section" data-evidence-section="requirement-coverage">
         <h3>Requirement coverage</h3>
         <div class="p-evidence-coverage">${reqs.map(function (req) {
@@ -956,17 +1021,19 @@
     var bar = ui().gateBar(ctx, 'uatRelease', {
       inline: true,
       tour: 'evidence-gate',
-      primaryLabel: 'Approve evidence report',
+      primaryLabel: 'Approve the final evidence',
       secondaryLabel: 'Request changes',
       summary: 'Evidence report ready for approval',
       readiness: [
         { label: 'All scenarios passed or have a recorded resolution', ok: !!last && !issueOpen(s) },
+        { label: 'Final system tests passed', ok: T.finalDone(sys), href: href(ctx, 'final') },
         { label: 'Evidence report created', ok: evidenceReady(s) }
       ],
       afterApprove: function (approvalCtx, result) {
         if (!result || !result.approved) return;
-        var deploy = job(approvalCtx, 'uat.deploy');
-        if (deploy.status !== 'running' && deploy.status !== 'done') AIAE.jobs.start(approvalCtx.sys.id, 'uat.deploy');
+        /* The handover package is prepared right away; the handover page shows it when it is ready. */
+        var prep = job(approvalCtx, 'golive.prepare');
+        if (prep.status !== 'running' && prep.status !== 'done') AIAE.jobs.start(approvalCtx.sys.id, 'golive.prepare');
         if (typeof approvalCtx.rerender === 'function') approvalCtx.rerender();
       }
     });
@@ -1026,9 +1093,9 @@
     if (g && g.status === 'approved') {
       top = ui().banner({
         tone: 'success',
-        title: 'Evidence report approved',
-        body: 'Approved by ' + person(g.approvedBy || sys.approvers.uatBiz) + ' · Version v' + ((s.evidence && s.evidence.version) || (sys.revision && sys.revision.working) || 1) + ' released to User Testing.',
-        actions: [{ label: 'Go to User Testing', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('uat', { sys: sys.id, view: 'testing' }) }]
+        title: 'Final evidence approved',
+        body: 'Approved by ' + person(g.approvedBy || sys.approvers.uatBiz) + ' · Version v' + ((s.evidence && s.evidence.version) || (sys.revision && sys.revision.working) || 1) + '. Next, the handover to MetLife.',
+        actions: [{ label: 'Go to the handover', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(sys, 'golive') }]
       });
     }
     return h`<div class="p-evidence-page">${top}${compactEvidenceDoc(ctx)}${compactEvidenceDecision(ctx)}</div>`;
@@ -1037,6 +1104,7 @@
   /* ================================================================== actions */
   function commitSys(ctx, label, fn) { return ctx.store.commit(label, function (state) { return fn(state.systems[ctx.sys.id]); }); }
   function startRun(ctx) { AIAE.jobs.start(ctx.sys.id, 'test.run'); }
+  function startFinal(ctx) { AIAE.jobs.start(ctx.sys.id, 'test.final'); }
   function evidenceDrawer(ctx, id) {
     var sc = scenarioById(ctx, id);
     if (!sc) return;
@@ -1149,6 +1217,7 @@
   var actions = {
     'test-retry-sim': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
     'test-start': function (ctx) { startRun(ctx); },
+    'test-run-final': function (ctx) { startFinal(ctx); },
     'test-rerun': function (ctx) {
       startRun(ctx);
       ctx.nav.setView('running');
@@ -1338,11 +1407,14 @@
       if (ctx.view === 'running') setTimeout(function () { ctx.nav.setView('running'); }, 150);
     } else if (p.key === 'test.fix' && last) {
       ui().toast({ tone: 'success', text: 'Re-test finished: ' + last.passed + ' of ' + last.total + ' passed' });
+    } else if (p.key === 'test.final') {
+      ui().toast({ tone: 'success', text: 'Final system tests passed.' });
+      setTimeout(function () { ctx.nav.setView('final'); }, 150);
     } else if (p.key === 'test.evidence') {
       ui().toast({ tone: 'success', text: 'Evidence report ready for approval.' });
-    } else if (p.key === 'uat.deploy') {
-      ui().toast({ tone: 'success', text: 'User testing system is ready.' });
-      window.location.href = ctx.nav.href('uat', { sys: ctx.sys.id, view: 'testing' });
+    } else if (p.key === 'golive.prepare') {
+      ui().toast({ tone: 'success', text: 'The handover package is ready for review.' });
+      window.location.href = ctx.nav.href('go-live', { sys: ctx.sys.id, view: 'readiness' });
     }
   });
 
@@ -1350,7 +1422,7 @@
     stage: 'test', requiresSystem: true, layout: 'dashboard',
     views: {
       running: {
-        title: function () { return 'Testing'; },
+        title: function () { return 'Task tests'; },
         subtitle: function (ctx) {
           var c = C(ctx);
           var totalCases = T.totalCases(ctx.sys, c);
@@ -1358,6 +1430,12 @@
         },
         status: function (ctx) { return running(ctx, 'test.run') ? 'current' : (T.lastRun(ctx.sys) ? 'done' : 'current'); },
         render: renderTestingWorkspace
+      },
+      final: {
+        title: function () { return 'Final system testing'; },
+        subtitle: function () { return 'When every task has passed, the whole system is tested together: regression, complete journeys, integrations, accessibility, security and recovery.'; },
+        status: function (ctx) { return T.finalDone(ctx.sys) ? 'done' : (T.lastRun(ctx.sys) && !issueOpen(st(ctx)) ? 'current' : 'available'); },
+        render: renderFinal
       },
       evidence: {
         title: function (ctx) { return 'Evidence report · Version ' + ((ctx.sys.revision && ctx.sys.revision.working) || 1); },

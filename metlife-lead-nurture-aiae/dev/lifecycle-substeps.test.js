@@ -26,16 +26,16 @@ test('the active lifecycle stage exposes its real sub-steps without expanding ot
     'test.html?sys=in-lead-nurturing&view=running&at=test.fixed&u=1',
     'uat.html?sys=in-lead-nurturing&view=testing&at=uat.testing&u=1',
     'go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.readiness&u=1',
-    'operations.html?sys=in-lead-nurturing&view=health&at=golive.done&u=1'
+    'operations.html?sys=in-lead-nurturing&view=health&at=acceptance.approved&u=1'
   ];
   const expected = [
     ['Clarification questions', 'Understanding', 'Context package'],
-    ['Review & approve'],
+    ['Review & approve', 'Test cases'],
     ['Sources', 'Field mapping', 'Data flow', 'ER Diagram'],
-    ['Architecture', 'Prototype & versions'],
-    ['Build plan', 'Test scenarios'],
-    ['Coding', 'Review & approve'],
-    ['Testing', 'Evidence report'],
+    ['Architecture', 'Prototype & versions', 'Registration & ARB', 'Deployed preview'],
+    ['Build plan', 'Approved test cases'],
+    ['Coding', 'What changed', 'Task pipeline', 'Dev environment', 'Sample data'],
+    ['Task tests', 'Final system testing', 'Evidence report'],
     ['User testing'],
     ['Handover'],
     ['Connections', 'Overview', 'System health', 'Campaign performance']
@@ -107,8 +107,8 @@ test('Test keeps failed-scenario review inside Testing without Results or Issues
       heading:document.querySelector('h1')?.textContent.trim()
     };
   })()`, ['test.html?sys=in-lead-nurturing&view=running&at=test.issue&u=1'], 9452);
-  assert.deepEqual(result.views, ['Testing', 'Evidence report']);
+  assert.deepEqual(result.views, ['Task tests', 'Final system testing', 'Evidence report']);
   assert.ok(result.filters.every(label => !/^Issues\b/i.test(label)));
   assert.equal(result.failedScenario, true);
-  assert.match(result.heading, /^Testing/);
+  assert.match(result.heading, /^Task tests/);
 });

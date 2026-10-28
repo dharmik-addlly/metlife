@@ -26,7 +26,7 @@
     if (AIAE.model && AIAE.model.isDemoUser && AIAE.model.isDemoUser(ctx.user.id)) return true;
     return roleIds(ctx, role).indexOf(ctx.user.id) !== -1;
   }
-  function stageDone(c, key) { return ['approved', 'passed'].indexOf(review(c, key)) !== -1; }
+  function stageDone(c, key) { return (key === 'code' && tested(c)) || ['approved', 'passed'].indexOf(review(c, key)) !== -1; }
 
   function progressStrip(ctx, c) {
     var p = CK().progress(ctx.sys, c);
@@ -34,7 +34,7 @@
       ['Scope & requirements', scopeOk(c) ? 14 : Math.min(13, Math.round(p.parts.scope / 25 * 14)), 14],
       ['Design & plan', stageDone(c, 'design') ? 14 : 0, 14],
       ['Build & automated tests', tested(c) ? 15 : Math.min(14, Math.round(p.parts.buildTest / 35 * 15)), 15],
-      ['PR & code review', stageDone(c, 'code') ? 14 : 0, 14],
+      ['PR and CI checks', stageDone(c, 'code') ? 14 : 0, 14],
       ['Technical UAT', stageDone(c, 'uatTech') ? 14 : 0, 14],
       ['Business UAT', stageDone(c, 'uatBiz') ? 14 : 0, 14],
       ['Release approval', c.status === 'released' ? 15 : (c.gates.release.status === 'approved' ? 14 : 0), 15]
@@ -95,6 +95,19 @@
       <section><h3>Approves the scope</h3><div class="u-row">${ids.map(function (id, i) { return ui().personChip(id, (c.approverRoles || d.approverRoles)[i], { size: 24 }); })}</div><p class="p-change-muted">${d.complianceNote}</p></section>
     </aside>`;
   }
+  /* The change starts from one new requirement, linked to the suggestion it came from. */
+  function linkedReq(ctx, c) {
+    var q = c.requirement;
+    if (!q) return '';
+    var done = q.status === 'approved';
+    return h`<section class="p-change-card p-change-linked" data-tour="change-requirement" aria-labelledby="p-change-linked-h">
+      <div class="p-change-card__head"><h2 id="p-change-linked-h">New requirement ${ui().reqChip(q.id)}</h2>${done ? ui().statusChip('approved') : ui().statusChip({ label: 'Proposed', tone: 'ai' })}</div>
+      <p><strong>${q.title}</strong></p>
+      <p class="p-change-muted">${q.statement}</p>
+      <p class="p-change-muted">How it will be verified: ${q.acceptance}</p>
+      <p class="p-change-linked__meta">${ui().tag({ kind: 'ai', label: q.origin && q.origin.rec ? 'From ' + q.origin.rec : 'From a request' })}${(q.affects || []).map(function (r) { return h`<span class="p-change-muted">Affects ${ui().reqChip(r)}</span>`; })}${ui().linkButton({ label: 'See it in Requirements', muted: true, href: ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'review', change: c.id }) })}</p>
+    </section>`;
+  }
   function scope(ctx, c, d) {
     var all = CK().answeredCount(d, c) === d.questions.length;
     var ok = scopeOk(c), can = CK().canDecide(ctx.sys, c.approverRoles || d.approverRoles), names = CK().names(CK().approverIds(ctx.sys, c.approverRoles || d.approverRoles));
@@ -116,6 +129,7 @@
     var guide = all ? 'All ' + d.questions.length + ' questions are answered. Check "What changes", then approve the scope below.'
       : 'AIAE asks ' + d.questions.length + ' short questions to agree the scope. The conversation happens in the Conversation panel on the right, so you can keep this page in view while you answer.';
     return h`${frame(ctx, h`<div class="p-change-scope">
+      ${linkedReq(ctx, c)}
       <section class="p-change-card p-change-brief" data-tour="change-chat" aria-labelledby="p-change-brief-h">
         <div class="p-change-card__head"><h2 id="p-change-brief-h">Agree the scope with AIAE</h2>${ui().statusChip(all ? 'done' : 'not-started', { label: asked + ' of ' + d.questions.length + ' answered' })}</div>
         <p class="p-change-brief__summary">${summary}</p>
@@ -149,20 +163,17 @@
     var results = r ? h`<section class="p-change-results" data-tour="change-results">
         <div class="p-change-verdict">${ui().icon('check-circle', { size: 32 })}<div><p class="p-change-verdict__big">${r.passed} of ${r.total} passed</p><p class="p-change-muted">${r.existing} existing scenarios plus ${r.added} new ones, on ${ctx.sys.metrics.sampleLeads || 500} sample leads. No guardrail was broken.</p></div><div class="p-change-effect"><span>Expected effect</span><strong>${d.effect}</strong><span class="p-change-muted">${d.effectNote}</span></div></div>
         ${compareTable(ctx, c, d)}
-        <p class="p-change-code">${ui().linkButton({ label: 'View code changes', muted: true, icon: 'code', href: ctx.nav.href('build', { sys: ctx.sys.id, view: 'changes', tab: 'code' }) })}<span class="p-change-muted">For engineers. The reviewer must inspect the code diff and linked test evidence.</span></p>
+        <p class="p-change-code">${ui().linkButton({ label: 'View code changes', muted: true, icon: 'code', href: ctx.nav.href('build', { sys: ctx.sys.id, view: 'changes', tab: 'code' }) })}<span class="p-change-muted">For engineers. The diff and the linked test evidence are there to read; the checks decide what merges.</span></p>
       </section>` : h`<p class="p-change-muted" data-tour="change-results">Results appear here as soon as the tests finish. Version ${c.baseVersion} keeps running meanwhile.</p>`;
-    var codeIds = roleIds(ctx, 'prReviewer');
-    var codeAction = stageDone(c, 'code') ? ui().button({ label: 'Continue to UAT', variant: 'primary', iconRight: 'arrow-right', action: 'chg-view', data: { view: 'user-check' } })
-      : review(c, 'code') === 'awaiting' ? ui().button({ label: 'Waiting for ' + CK().names(codeIds), variant: 'primary', disabled: true })
-      : assigned(ctx, 'prReviewer') ? ui().button({ label: 'Approve code review', variant: 'primary', icon: 'git-pull-request', action: 'chg-approve-code' })
-      : ui().button({ label: 'Send for code review', variant: 'primary', icon: 'send', action: 'chg-send-code' });
-    return h`${frame(ctx, h`${cards}${results}`)}${r ? decisionBar(stageDone(c, 'code') ? 'approved' : (review(c, 'code') === 'awaiting' ? 'awaiting' : 'ready'), stageDone(c, 'code') ? 'check-circle' : 'git-pull-request', stageDone(c, 'code') ? 'PR & code review approved' : 'Automated tests passed; code review required', 'The named reviewer checks the diff and linked evidence before UAT.', codeAction) : ''}`;
+    /* No person approves code: the PR and CI checks decide, as in the first delivery. */
+    var codeAction = ui().button({ label: 'Continue to UAT', variant: 'primary', iconRight: 'arrow-right', action: 'chg-view', data: { view: 'user-check' } });
+    return h`${frame(ctx, h`${cards}${results}`)}${r ? decisionBar('approved', 'check-circle', 'PR and CI checks passed automatically', 'Every task merged into development when its checks passed. No person approves the code.', codeAction) : ''}`;
   }
 
   /* ---------------------------------------------------------------- user check */
   function userCheck(ctx, c, d) {
     if (!tested(c)) return ui().lockedState({ reason: 'The user check opens when build and test have passed.', href: ctx.nav.href('change', { sys: ctx.sys.id, change: c.id, view: 'build-test' }), hrefLabel: 'Go to build and test' });
-    if (!stageDone(c, 'code')) return ui().lockedState({ reason: 'UAT opens after PR & code review approval.', href: ctx.nav.href('change', { sys: ctx.sys.id, change: c.id, view: 'build-test' }), hrefLabel: 'Go to build and test' });
+    if (!stageDone(c, 'code')) return ui().lockedState({ reason: 'UAT opens after the PR and CI checks pass.', href: ctx.nav.href('change', { sys: ctx.sys.id, change: c.id, view: 'build-test' }), hrefLabel: 'Go to build and test' });
     var uc = d.userCheck;
     var passed = uc.filter(function (u) { return c.userCheck[u.id] === 'passed'; }).length;
     var done = checked(c);

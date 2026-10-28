@@ -42,18 +42,18 @@
     ],
     deliverables: [
       { id: 'del-system', icon: 'server', title: 'A working system in the test sandbox', body: 'Your lead nurturing system running on 500 sample Japanese leads. Emails are simulated; nothing reaches customers.', when: 'Phase 3' },
-      { id: 'del-code', icon: 'git-branch', title: 'Code on Azure Repos, reviewed by you', body: 'All changes on branch aiae/jp-newsletter. You review a plain summary first; a pull request is opened after approval.', when: 'Phase 3' },
+      { id: 'del-code', icon: 'git-branch', title: 'Code on Azure Repos, checked automatically', body: 'Each task has its own branch. A task that passes its PR checks merges into development by itself; a plain summary of what changed is always available.', when: 'Phase 3' },
       { id: 'del-evidence', icon: 'shield-check', title: 'Test evidence report', body: 'Results for all 24 scenarios on the exact version tested, including J-01 to J-04 compared with the deployed Japan POC.', when: 'Phase 4' },
-      { id: 'del-uat', icon: 'smartphone', title: 'User-testing app', body: 'A link for Mei Kobayashi and Daichi Suzuki to try the advisor and customer screens on sample data.', when: 'Phase 5' },
+      { id: 'del-uat', icon: 'smartphone', title: 'User testing on MetLife’s UAT environment', body: 'Mei Kobayashi and Daichi Suzuki run the generated UAT cases on sample data after MetLife deploys the handed-over version.', when: 'Phase 5' },
       { id: 'del-handover', icon: 'book', title: 'Handover notes', body: 'Knowledge transfer, install guide and operations runbook for the Japan POC team.', when: 'Phase 5' },
       { id: 'del-release', icon: 'flag', title: 'Release record', body: 'Who approved what, on which version, with links to the evidence. Kept for audit.', when: 'Phase 5' }
     ],
     phases: [
       { n: 1, id: 'ph-sandbox', label: 'Prepare sandbox', days: 0.5, owner: 'agent', gate: null, summary: 'Isolated environment, 500 sample leads, safety rules' },
       { n: 2, id: 'ph-core', label: 'Build capture, consent and routing', days: 1.5, owner: 'agent', gate: null, summary: 'Sign-up ingest, identity match, opt-in gate, journey router' },
-      { n: 3, id: 'ph-engage', label: 'Build nurture, priority and handoff', days: 2, owner: 'agent', gate: 'You review the code changes', summary: 'Cadence and quiet hours, priority rules, Salesforce handoff, advisor screens' },
-      { n: 4, id: 'ph-test', label: 'Test in sandbox', days: 1, owner: 'agent', gate: 'Business Owner and Technical UAT approve the test release', summary: '24 scenarios on sample data, evidence report' },
-      { n: 5, id: 'ph-release', label: 'Release to user testing', days: 1, owner: 'human', gate: 'User testing sign-off', summary: 'Test app for the user testers, sign-off' }
+      { n: 3, id: 'ph-engage', label: 'Build nurture, priority and handoff', days: 2, owner: 'agent', gate: 'PR and CI checks pass automatically', summary: 'Cadence and quiet hours, priority rules, Salesforce handoff, advisor screens' },
+      { n: 4, id: 'ph-test', label: 'Test in sandbox', days: 1, owner: 'agent', gate: 'Business Owner and Technical UAT approve the final test evidence', summary: '24 scenarios on sample data, evidence report' },
+      { n: 5, id: 'ph-release', label: 'Hand over and MetLife user testing', days: 1, owner: 'human', gate: 'User testing sign-off', summary: 'Handover to MetLife, MetLife UAT deployment, sign-off' }
     ],
     tasks: [
       task('T-01', 1, 'Create the isolated test sandbox', { type: 'agent', id: 'sandbox' }, ['REQ-02', 'REQ-04'], [], '2 h', [], 'Sets up a private environment with the safety rules from the approved requirements.'),
@@ -66,10 +66,10 @@
       task('T-08', 3, 'Priority rules with explanations', { type: 'agent', id: 'coding' }, ['REQ-05'], ['SC-13', 'SC-14', 'SC-15'], '4 h', ['T-07'], 'Rule-based score from opens, clicks and consultation-page visits; each change lists its events.'),
       task('T-09', 3, 'Salesforce advisor handoff with 8-field summary', { type: 'agent', id: 'coding' }, ['REQ-06'], ['SC-16', 'SC-17', 'SC-18'], '4 h', ['T-08'], 'Leads at 80+ or with a consultation request reach the advisor queue (read-only in the sandbox).'),
       task('T-10', 3, 'Advisor screens: lead queue and lead profile', { type: 'agent', id: 'frontend' }, ['REQ-05', 'REQ-06'], ['SC-15', 'SC-17'], '5 h', ['T-08'], 'Built from prototype v2: queue sorted by priority score, profile with the score explanation.'),
-      task('T-11', 3, 'Review the code changes', { type: 'human', id: 'prReviewer' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06', 'REQ-07', 'REQ-08'], [], '1 h', ['T-09', 'T-10'], 'You read the plain summary by flow step and approve before testing starts.'),
+      task('T-11', 3, 'Open pull requests, run checks and merge each task', { type: 'agent', id: 'testing' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06', 'REQ-07', 'REQ-08'], [], '2 h', ['T-09', 'T-10'], 'Every task runs secret and dependency scans, tests, build, SonarQube and Veracode SAST. A task that passes merges into development by itself; a task that fails is fixed on the same branch.'),
       task('T-12', 4, 'Decision log and J-01 to J-04 comparison tests', { type: 'agent', id: 'testing' }, ['REQ-08'], ['SC-21', 'SC-22', 'SC-23', 'SC-24'], '3 h', ['T-11'], 'Records rule and version for every decision and compares outputs with the deployed Japan POC.'),
       task('T-13', 4, 'Run all 24 scenarios and write the evidence report', { type: 'agent', id: 'testing' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06', 'REQ-07', 'REQ-08'], [], '3 h', ['T-12'], 'Runs every scenario on 500 sample leads and saves evidence for the exact version tested.'),
-      task('T-14', 5, 'Release to user testing', { type: 'human', id: 'uatTech' }, ['REQ-08'], [], '1 day', ['T-13'], 'Mei Kobayashi and Daichi Suzuki test the app on sample data and sign off.')
+      task('T-14', 5, 'Hand over to MetLife and run user testing', { type: 'human', id: 'uatTech' }, ['REQ-08'], [], '1 day', ['T-13'], 'After MetLife deploys to its own UAT environment, Mei Kobayashi and Daichi Suzuki run the generated UAT cases on sample data and sign off.')
     ],
     estimateDays: 6,
     scenarios: [
@@ -105,8 +105,7 @@
       'Nothing in the plan contacts real customers or writes to Salesforce.'
     ],
     jobSteps: {
-      planning: ['Reading 8 approved requirements', 'Mapping REQ-02 opt-in to tasks', 'Ordering work by the lead flow', 'Estimating 14 tasks across 5 phases', 'Linking every task to its requirement'],
-      testdesign: ['Reading the approved prototype v2', 'Drafting quiet-hours scenario 22:30 JST', 'Adding J-01 to J-04 acceptance cases', 'Linking scenarios to requirements']
+      planning: ['Reading 8 approved requirements', 'Mapping REQ-02 opt-in to tasks', 'Ordering work by the lead flow', 'Estimating 14 tasks across 5 phases', 'Linking every task to its requirement']
     }
   });
 
@@ -136,18 +135,18 @@
     ],
     deliverables: [
       { id: 'del-system', icon: 'server', title: 'A working system in the test sandbox', body: 'Running on sample Indian leads only. Messages are simulated; nothing reaches customers.', when: 'Phase 3' },
-      { id: 'del-code', icon: 'git-branch', title: 'Code on Azure Repos, reviewed by you', body: 'All changes on the system’s AIAE branch, summarised in plain words before review.', when: 'Phase 3' },
+      { id: 'del-code', icon: 'git-branch', title: 'Code on Azure Repos, checked automatically', body: 'Each task has its own branch and merges into development when its PR checks pass, with a plain summary of what changed.', when: 'Phase 3' },
       { id: 'del-evidence', icon: 'shield-check', title: 'Test evidence report', body: 'Results for every scenario on the exact version tested.', when: 'Phase 4' },
-      { id: 'del-uat', icon: 'smartphone', title: 'User-testing app', body: 'A link for the user testers to try the screens on sample data.', when: 'Phase 5' },
+      { id: 'del-uat', icon: 'smartphone', title: 'User testing on MetLife’s UAT environment', body: 'The user testers run the generated UAT cases on sample data after MetLife deploys the handed-over version.', when: 'Phase 5' },
       { id: 'del-handover', icon: 'book', title: 'Handover notes', body: 'Install guide and operations runbook for the pilot team.', when: 'Phase 5' },
       { id: 'del-release', icon: 'flag', title: 'Release record', body: 'Approvals, versions and evidence, kept for audit and the pilot decision.', when: 'Phase 5' }
     ],
     phases: [
       { n: 1, id: 'ph-sandbox', label: 'Prepare sandbox', days: 0.5, owner: 'agent', gate: null, summary: 'Isolated environment, sample leads, safety rules' },
       { n: 2, id: 'ph-core', label: 'Build capture, consent and segments', days: 1.5, owner: 'agent', gate: null, summary: 'Lead capture, duplicate check, consent and do-not-contact' },
-      { n: 3, id: 'ph-engage', label: 'Build messages, language and handoff', days: 2, owner: 'agent', gate: 'You review the code changes', summary: 'Contact window, follow-ups, language, sales handoff' },
-      { n: 4, id: 'ph-test', label: 'Test in sandbox', days: 1, owner: 'agent', gate: 'Business Owner and Technical UAT approve the test release', summary: 'All scenarios on sample data, evidence report' },
-      { n: 5, id: 'ph-release', label: 'Release to user testing', days: 1, owner: 'human', gate: 'User testing sign-off', summary: 'Test app for the user testers, sign-off' }
+      { n: 3, id: 'ph-engage', label: 'Build messages, language and handoff', days: 2, owner: 'agent', gate: 'PR and CI checks pass automatically', summary: 'Contact window, follow-ups, language, sales handoff' },
+      { n: 4, id: 'ph-test', label: 'Test in sandbox', days: 1, owner: 'agent', gate: 'Business Owner and Technical UAT approve the final test evidence', summary: 'All scenarios on sample data, evidence report' },
+      { n: 5, id: 'ph-release', label: 'Hand over and MetLife user testing', days: 1, owner: 'human', gate: 'User testing sign-off', summary: 'Handover to MetLife, MetLife UAT deployment, sign-off' }
     ],
     tasks: [
       task('T-01', 1, 'Create the isolated test sandbox', { type: 'agent', id: 'sandbox' }, ['REQ-02', 'REQ-04'], [], '2 h', [], 'Create a private environment and apply the approved controls before any build starts.', 'Prepare a safe environment for building and testing.'),
@@ -160,10 +159,10 @@
       task('T-08', 3, 'Preferred language templates', { type: 'agent', id: 'coding' }, ['REQ-06'], ['SC-16', 'SC-17', 'SC-18'], '3 h', ['T-07'], 'Select an approved English or Hindi template. Use approved template messages for WhatsApp.', 'Send each message in the lead’s preferred language.'),
       task('T-09', 3, 'Priority rules and sales handoff', { type: 'agent', id: 'coding' }, ['REQ-05'], ['SC-13', 'SC-14', 'SC-15'], '4 h', ['T-07'], 'Calculate the rule-based priority score and send leads scoring 80 or more with a complete handoff record.', 'Identify sales-ready leads and hand them to the sales team.'),
       task('T-10', 3, 'Sales screens: lead queue and lead profile', { type: 'agent', id: 'frontend' }, ['REQ-05'], ['SC-15'], '4 h', ['T-09'], 'Build the approved lead queue and lead profile screens from Prototype V1.', 'Create the screens sales users need to review priority leads.'),
-      task('T-11', 3, 'Review the code changes', { type: 'human', id: 'prReviewer' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06'], [], '1 h', ['T-08', 'T-09', 'T-10'], 'Present a plain summary of the changes by flow step before code approval.', 'Check that the build matches every approved requirement.'),
+      task('T-11', 3, 'Open pull requests, run checks and merge each task', { type: 'agent', id: 'testing' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06'], [], '2 h', ['T-08', 'T-09', 'T-10'], 'Run the PR checks for every task and merge each passing task into development automatically.', 'Failed checks return to the same task; nothing merges until they pass.'),
       task('T-12', 4, 'Decision log for every message and handoff', { type: 'agent', id: 'testing' }, ['REQ-02', 'REQ-05'], ['SC-06', 'SC-15'], '2 h', ['T-11'], 'Record the rule, workflow and version behind every send, block and handoff decision.', 'Make each automated decision traceable.'),
       task('T-13', 4, 'Run all scenarios and write the evidence report', { type: 'agent', id: 'testing' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06'], [], '3 h', ['T-12'], 'Run the approved scenarios against the exact build version and save the results in one report.', 'Prove the build satisfies the approved requirements.'),
-      task('T-14', 5, 'Release to user testing', { type: 'human', id: 'uatTech' }, ['REQ-04'], [], '1 day', ['T-13'], 'Publish the tested version with sample data so user testers can review and sign off.', 'Prepare the approved build for user testing.')
+      task('T-14', 5, 'Hand over to MetLife and run user testing', { type: 'human', id: 'uatTech' }, ['REQ-04'], [], '1 day', ['T-13'], 'MetLife deploys the handed-over version to its UAT environment; testers run the generated UAT cases on sample data and sign off.', 'MetLife leads user testing after the handover.')
     ],
     estimateDays: 6,
     scenarios: [
@@ -193,34 +192,28 @@
       'Nothing in the plan contacts real customers.'
     ],
     jobSteps: {
-      planning: ['Reading 6 approved requirements', 'Mapping REQ-02 consent to tasks', 'Ordering work by the lead flow', 'Estimating 14 tasks across 5 phases', 'Linking every task to its requirement'],
-      testdesign: ['Reading the approved prototype', 'Drafting contact-window scenario 22:00 IST', 'Adding do-not-contact cases', 'Linking scenarios to requirements']
+      planning: ['Reading 6 approved requirements', 'Mapping REQ-02 consent to tasks', 'Ordering work by the lead flow', 'Estimating 14 tasks across 5 phases', 'Linking every task to its requirement']
     }
   });
 
   /* ================================================================ state */
   AIAE.defineStageInit('plan', function () {
-    return { planCreated: false, testsCreated: false, comments: {}, changedSince: false, revisions: 0 };
+    return { planCreated: false, comments: {}, changedSince: false, revisions: 0 };
   });
 
   function L() { return AIAE.lifecycle; }
+  /* v2.2: only the Build plan is drafted here. Test and UAT cases are drafted and locked at Requirements (02a); the plan links to them. */
   function artifactBase(sys, kind, t) {
-    var plan = kind === 'build-plan';
     return {
-      id: plan ? 'art-build-plan' : 'art-test-scenarios', kind: kind, title: plan ? 'Build plan' : 'Test scenarios', stage: 'plan', version: 1,
-      status: 'draft', href: AIAE.nav ? AIAE.nav.href('plan', { sys: sys.id, view: plan ? 'plan' : 'tests' }) : null,
-      builtFrom: ['art-requirements', 'art-architecture', 'art-data-mapping'], at: t
+      id: 'art-build-plan', kind: kind, title: 'Build plan', stage: 'plan', version: 1,
+      status: 'draft', href: AIAE.nav ? AIAE.nav.href('plan', { sys: sys.id, view: 'plan' }) : null,
+      builtFrom: ['art-requirements', 'art-test-scenarios', 'art-architecture', 'art-data-mapping'], at: t
     };
   }
   function markPlan(sys, t) {
     sys.plan.planCreated = true;
     L().setMilestone(sys, 'plan', 'planCreated', 1);
     L().upsertArtifact(sys, artifactBase(sys, 'build-plan', t));
-  }
-  function markTests(sys, t) {
-    sys.plan.testsCreated = true;
-    L().setMilestone(sys, 'plan', 'testsCreated', 1);
-    L().upsertArtifact(sys, artifactBase(sys, 'test-scenarios', t));
   }
   function drafting(sys, kind, t) {
     var a = artifactBase(sys, kind, t);
@@ -240,59 +233,44 @@
     onStep: function (sys, step, i) { if (i === 0) drafting(sys, 'build-plan', Date.now()); },
     complete: function (sys) { markPlan(sys, Date.now()); }
   });
-  AIAE.defineJob('plan.testdesign', {
-    agent: 'test-design', title: 'Test design agent: test scenarios',
-    steps: function (sys, c) { return stepsFrom((c.jobSteps || {}).testdesign, 'test-design'); },
-    signature: function (sys) { return String(sys.gates.design.status); },
-    onStep: function (sys, step, i) { if (i === 0) drafting(sys, 'test-scenarios', Date.now()); },
-    complete: function (sys) { markTests(sys, Date.now()); }
-  });
   AIAE.defineJob('plan.revise', {
-    agent: 'planning', title: 'Revising the Build plan and Test scenarios',
+    agent: 'planning', title: 'Revising the Build plan',
     steps: function () {
       return [
         { id: 'read', label: 'Reading your change request', ms: 900 },
         { id: 'plan', label: 'Updating the affected tasks', ms: 1300 },
-        { id: 'tests', label: 'Updating the linked scenarios', ms: 1200 },
+        { id: 'tests', label: 'Re-linking tasks to the locked test cases (the cases themselves are not changed)', ms: 1200 },
         { id: 'trace', label: 'Checking every requirement is still covered', ms: 1000 }
       ];
     },
+    /* Locked expected results are never rewritten here: a changed test needs QA approval at Requirements (02a). */
     complete: function (sys) {
       sys.plan.revisions = (sys.plan.revisions || 0) + 1;
       sys.plan.changedSince = true;
-      ['art-build-plan', 'art-test-scenarios'].forEach(function (id) {
-        var a = L().artifact(sys, id);
-        if (a) { a.version = (a.version || 1) + 1; a.status = 'draft'; a.updatedAt = Date.now(); }
-      });
+      var a = L().artifact(sys, 'art-build-plan');
+      if (a) { a.version = (a.version || 1) + 1; a.status = 'draft'; a.updatedAt = Date.now(); }
     }
   });
 
   /* ================================================================ checkpoints */
   AIAE.onCheckpoint('plan.ready', function (sys) {
-    if (!sys.plan) sys.plan = { planCreated: false, testsCreated: false, comments: {}, changedSince: false, revisions: 0 };
+    if (!sys.plan) sys.plan = { planCreated: false, comments: {}, changedSince: false, revisions: 0 };
   });
   AIAE.onCheckpoint('plan.running', function (sys, content, market, t) {
     drafting(sys, 'build-plan', t);
-    drafting(sys, 'test-scenarios', t);
   });
   AIAE.onCheckpoint('plan.review', function (sys, content, market, t) {
     markPlan(sys, t);
-    markTests(sys, t + 1);
   });
   AIAE.onCheckpoint('plan.approved', function (sys, content, market, t) {
     markPlan(sys, t);
-    markTests(sys, t);
     var g = sys.gates.plan;
-    ['art-build-plan', 'art-test-scenarios'].forEach(function (id) {
-      var a = L().artifact(sys, id);
-      if (a) { a.status = 'approved'; a.approvedBy = g.approvedBy; a.approvedAt = g.approvedAt || t; }
-    });
+    var a = L().artifact(sys, 'art-build-plan');
+    if (a) { a.status = 'approved'; a.approvedBy = g.approvedBy; a.approvedAt = g.approvedAt || t; }
   });
 
   AIAE.defineStageView('plan', function (sys) {
     if (!sys || !sys.plan) return null;
-    if (sys.gates.plan.status === 'approved' || sys.gates.plan.status === 'awaiting') return 'tests';
-    if (!sys.plan.planCreated || !sys.plan.testsCreated) return 'plan';
     return 'plan';
   });
 })();

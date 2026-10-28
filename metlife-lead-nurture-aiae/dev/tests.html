@@ -133,7 +133,7 @@
     ok(resetSeen, 'reset emits a "reset" bus event');
     eq(S.sys('jp-newsletter'), null, 'the hero is not in state on first run');
 
-    var expectCp = { 'jp-seminar': 'data.mapping', 'jp-consult': 'golive.done', 'in-yp-lifeevent': 'requirements.review', 'in-web2call': 'test.issue', 'in-senior-dormant': 'golive.done' };
+    var expectCp = { 'jp-seminar': 'data.mapping', 'jp-consult': 'acceptance.approved', 'in-yp-lifeevent': 'requirements.review', 'in-web2call': 'test.issue', 'in-senior-dormant': 'acceptance.approved' };
     Object.keys(expectCp).forEach(function (id) { eq(S.sys(id) && S.sys(id).checkpoint, expectCp[id], 'seed: ' + id + ' starts at ' + expectCp[id]); });
     eq(S.sys('jp-consult').status, 'in-use', 'seed: jp-consult is in use (POC monitoring)');
     eq(S.sys('in-senior-dormant').revision.live, 1, 'seed: in-senior-dormant has Version 1 live');
@@ -324,8 +324,8 @@
     eq(L.stageStatusText(s1, 'design'), 'Needs redo', 'rail text: Needs redo');
     eq(L.gateStatusText(s1, 'design'), 'Needs redo', 'gate text: Needs redo');
 
-    var s2 = M.fastForward('jp-newsletter', 'golive.done');
-    eq(s2.revision.live, 1, 'golive.done: Version 1 is live');
+    var s2 = M.fastForward('jp-newsletter', 'acceptance.approved');
+    eq(s2.revision.live, 1, 'acceptance.approved: Version 1 is live');
     var imp2 = L.impactOf(s2, 'code');
     eq(imp2.revisionBump, true, 'editing the live version starts a new version');
     same(imp2.gates.map(function (g) { return g.key; }), ['code', 'uatRelease', 'uat', 'golive'], 'a safety-rule edit clears from code review onwards');
@@ -374,7 +374,7 @@
     eq(L.stage(p3, 'context').pct, 100, 'approved stage at 100%');
     eq(L.progress(p3).overallPct, 12, 'overall 12% after the context approval');
     eq(L.nextStep(p3, aiko).label, 'Check your requirements', 'next step: check requirements');
-    var p4 = M.fastForward('jp-newsletter', 'golive.done');
+    var p4 = M.fastForward('jp-newsletter', 'acceptance.approved');
     eq(L.progress(p4).overallPct, 100, 'overall 100% after hand-over');
     eq(L.progress(p4).currentStage, 'monitor', 'current stage: monitor');
     eq(L.stage(p4, 'monitor').pct, null, 'monitor shows health, not %');
@@ -476,10 +476,10 @@
         direct[cp] = a;
       });
     });
-    ['change.released', 'golive.done', 'test.issue', 'design.running', 'context.questions', 'setup.created'].forEach(function (cp) {
+    ['change.released', 'acceptance.approved', 'test.issue', 'design.running', 'context.questions', 'setup.created'].forEach(function (cp) {
       guard('backwards ' + cp, function () { ok(snapshot(M.fastForward('jp-newsletter', cp)) === direct[cp], 'going backwards to ' + cp + ' matches a direct fast-forward'); });
     });
-    M.fastForward('jp-newsletter', 'golive.done');
+    M.fastForward('jp-newsletter', 'acceptance.approved');
     var back = M.fastForward('jp-newsletter', 'context.questions');
     eq(back.revision.live, null, 'going back before hand-over clears the live version');
     eq(back.status, 'building', 'going back before hand-over sets the status to building');
@@ -491,7 +491,7 @@
     eq(after.testProbe, 'complete', 'completing the job applies its results');
     eq(M.fastForward('jp-newsletter', 'not.a.checkpoint'), null, 'an unknown checkpoint is refused');
     eq(M.fastForward('in-yp-lifeevent', 'requirements.review').gates.requirements.status, 'awaiting', 'a seeded system replays its seed state at its seed checkpoint');
-    eq(M.fastForward('jp-consult', 'golive.done').status, 'in-use', 'jp-consult replays to POC monitoring');
+    eq(M.fastForward('jp-consult', 'acceptance.approved').status, 'in-use', 'jp-consult replays to POC monitoring');
     var created = M.createSystem({ templateId: 'jp-newsletter', overrides: { name: 'Second newsletter system' } });
     ok(created && created.id !== 'jp-newsletter' && S.sys(created.id), 'createSystem: a second system from the hero template gets its own id', created && created.id);
     eq(created.checkpoint, 'setup.created', 'createSystem: starts at setup.created');

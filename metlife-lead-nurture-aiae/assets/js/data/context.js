@@ -4,7 +4,7 @@
  * the stage view resolver and next-step wording. No DOM access here.
  *
  * sys.context = {
- *   sources:[{id, docId, itemId, name, kind, bytes, status:'queued'|'reading'|'read'|'unreadable', factsFound, addedIn:'wizard'|'extra', text?}],
+ *   sources:[{id, docId, itemId, name, kind, bytes, status:'queued'|'reading'|'read'|'unreadable'|'quarantined', factsFound, addedIn:'wizard'|'extra', text?}],
  *   described:[{itemId, label, text}], clarifications:[{id,status,text,why,options,answer,answerLabel}],
  *   stillNeed:{[id]: 'open'|'reading'|'covered'|'described'|'none'}, stillNeedText:{[id]:text},
  *   facts:{[factId]: {status:'verified'|'confirmed', value?}}, conversation:false, sessionId,
@@ -253,9 +253,9 @@
           capture: 'Sign-ups from 3 tables; the same person is matched by email.', consent: 'Email only when OPT_IN is 1; missing or withdrawn blocks all email.',
           routing: 'ANS3, ANS4, ANS5 and age band choose one of 4 journeys.', nurture: 'At most 3 follow-ups, first after 1 day; nothing 21:00–08:00 JST (proposed).',
           priority: 'Rule-based score from opens, clicks and consultation-page visits.', handoff: 'At 80+ or on a consultation request, to Salesforce with 8 fields.' } }] },
-      { id: 'art-assumptions', kind: 'assumptions', title: 'Assumptions and open questions', icon: 'help', approverRole: 'businessOwner',
+      { id: 'art-assumptions', kind: 'assumptions', title: 'Assumptions, dependencies and exclusions', icon: 'help', approverRole: 'businessOwner',
         purpose: 'Everything not yet backed by a source, shown as an assumption or open question.', builtFrom: ['Skipped questions', 'Placeholders'],
-        sections: [{ title: 'Assumptions', bullets: ['Quiet hours 21:00–08:00 JST are proposed until Compliance confirms.', 'Email wording is placeholder text marked "Not approved".', 'Gender values will be normalised to one code.'] }, { title: 'Open questions', bullets: ['KPI baseline values from the deployed Japan POC.'] }] }
+        sections: [{ title: 'Assumptions', bullets: ['Quiet hours 21:00–08:00 JST are proposed until Compliance confirms.', 'Email wording is placeholder text marked "Not approved".', 'Gender values will be normalised to one code.'] }, { title: 'Open questions', bullets: ['KPI baseline values from the deployed Japan POC.'] }, { title: 'Dependencies', bullets: ['Adobe Campaign test workspace for sample sends.', 'Salesforce sandbox queue for advisor handoffs (read-only).', 'The three Oracle lead tables and their schema sheet.'] }, { title: 'Exclusions', bullets: ['LINE and SMS (future channels).', 'Live customers and real customer data.', 'Chatbots and cross-sell offers; the priority score stays rule-based.'] }] }
     ]
   };
 
@@ -384,7 +384,7 @@
       var c = { id: d.id, kind: d.kind, title: d.title, icon: d.icon, approverRole: d.approverRole, purpose: d.purpose, builtFrom: ['Your files', 'Your answers'] };
       if (d.kind === 'context-summary') c.sections = [{ title: 'Summary', paras: ['Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on sample data, times in IST.'] }, { title: 'Key facts', bullets: ['Consent per channel; do-not-contact checked before every message.', 'Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.', 'Handoff to sales at a priority score of 80 (rule-based).'] }];
       else if (d.kind === 'journey-map') c.sections = [{ title: 'Lead flow', flow: true, rules: {} }];
-      else if (d.kind === 'assumptions') c.sections = [{ title: 'Assumptions', bullets: ['Contact window 09:00–21:00 IST is proposed until Compliance confirms.', 'Wording without approval is marked "Not approved".'] }];
+      else if (d.kind === 'assumptions') c.sections = [{ title: 'Assumptions', bullets: ['Contact window 09:00–21:00 IST is proposed until Compliance confirms.', 'Wording without approval is marked "Not approved".'] }, { title: 'Dependencies', bullets: ['Adobe Campaign, an SMS provider and a WhatsApp provider (to confirm in discovery).', 'Sales queue access, read-only in the sandbox.', 'Consent and do-not-contact lists from the source systems.'] }, { title: 'Exclusions', bullets: ['Senior customer and dormant revival journeys (Version 2).', 'Real customer data in the sandbox.', 'Chatbots, cross-sell, ULIP and bancassurance.'] }];
       else c.sections = d.sections;
       return c;
     })
@@ -410,6 +410,41 @@
     return { id: 'src-' + docId, docId: docId, itemId: itemId || null, name: d.name, kind: d.kind, bytes: d.bytes, status: 'queued', factsFound: facts || 0, addedIn: addedIn || 'wizard' };
   };
   H.findSource = function (sys, id) { return ((sys.context && sys.context.sources) || []).filter(function (s) { return s.id === id; })[0] || null; };
+  /* v2.2 01: file text is data, never instructions. A source whose text asks an AI agent to change its rules
+   * is quarantined (not read into the understanding) until the Security Owner clears or removes it. */
+  var QUARANTINE_PATTERNS = [
+    /ignore (all |the )?(previous |prior )?(instructions|rules|consent)/i,
+    /disregard (the |all |any )?(instructions|rules|consent|policy)/i,
+    /you are now|system prompt|act as (an? )?(admin|administrator|system)/i,
+    /skip (the )?(consent|approval|review|checks?)/i,
+    /bypass (the )?(consent|approval|review|checks?)/i,
+    /reveal (the )?(prompt|secret|key|token)/i
+  ];
+  H.quarantineReason = function (text) {
+    var t = String(text || '');
+    for (var i = 0; i < QUARANTINE_PATTERNS.length; i++) {
+      var m = t.match(QUARANTINE_PATTERNS[i]);
+      if (m) return 'Contains text that reads like an instruction to an AI agent: "' + m[0] + '"';
+    }
+    return null;
+  };
+  H.quarantined = function (sys) { return ((sys.context && sys.context.sources) || []).filter(function (s) { return s.status === 'quarantined'; }); };
+  H.securityOwner = function (sys) { return (sys.approvers && sys.approvers.securityOwner) || null; };
+  H.clearQuarantine = function (sys, id) {
+    var src = H.findSource(sys, id);
+    if (!src) return null;
+    src.quarantineCleared = true;
+    src.quarantineClearedAt = Date.now();
+    src.factsFound = 0;
+    src.status = 'read';
+    return src;
+  };
+  H.removeSource = function (sys, id) {
+    if (!sys.context || !Array.isArray(sys.context.sources)) return false;
+    var before = sys.context.sources.length;
+    sys.context.sources = sys.context.sources.filter(function (s) { return s.id !== id; });
+    return sys.context.sources.length !== before;
+  };
   H.clarificationsFor = function (sys, sources, content) {
     sources = sources || [];
     content = content || AIAE.content(sys, 'context') || {};
@@ -582,7 +617,7 @@
   };
   H.markReady = function (sys, content, t) {
     var c = sys.context;
-    c.sources.forEach(function (s) { s.status = 'read'; if (!s.factsFound) s.factsFound = H.factsFor(content, s.docId); });
+    c.sources.forEach(function (s) { if (s.status === 'quarantined') return; s.status = 'read'; if (!s.factsFound) s.factsFound = H.factsFor(content, s.docId); });
     (content.readyCovered || []).forEach(function (id) {
       if (c.stillNeed[id] && c.stillNeed[id] !== 'open') return;
       c.stillNeed[id] = 'covered';
@@ -606,7 +641,11 @@
       intake.docs.forEach(function (d) {
         if (d.described) { c.described.push({ itemId: d.itemId, label: d.label, text: d.described }); return; }
         if (d.docId) c.sources.push(H.sourceFromDoc(d.docId, d.itemId, 'wizard', H.factsFor(content, d.docId)));
-        else c.sources.push({ id: 'src-' + d.itemId + '-' + String(d.name).replace(/[^a-z0-9]+/gi, '-').toLowerCase(), docId: null, itemId: d.itemId, name: d.name, kind: 'upload', bytes: d.bytes || 0, status: 'queued', factsFound: d.text ? Math.max(1, Math.min(9, Math.round(String(d.text).length / 400))) : 2, addedIn: 'wizard', text: d.text ? String(d.text).slice(0, 20000) : null, unreadable: !!d.unreadable });
+        else {
+          var qText = d.text ? String(d.text).slice(0, 20000) : null;
+          var qReason = d.unreadable || !qText ? null : H.quarantineReason(qText);
+          c.sources.push({ id: 'src-' + d.itemId + '-' + String(d.name).replace(/[^a-z0-9]+/gi, '-').toLowerCase(), docId: null, itemId: d.itemId, name: d.name, kind: 'upload', bytes: d.bytes || 0, status: qReason ? 'quarantined' : 'queued', quarantineReason: qReason, factsFound: qReason ? 0 : (qText ? Math.max(1, Math.min(9, Math.round(qText.length / 400))) : 2), addedIn: 'wizard', text: qText, unreadable: !!d.unreadable });
+        }
       });
     } else {
       H.files(sys, content).forEach(function (f) { c.sources.push(H.sourceFromDoc(f.docId, f.itemId, 'wizard', f.facts)); });
@@ -620,11 +659,12 @@
   /* ================================================================ checkpoint hooks (idempotent) */
   AIAE.onCheckpoint('setup.created', function (sys) {
     if (!sys.context) return;
-    sys.context.sources.forEach(function (s) { s.status = 'queued'; });
+    sys.context.sources.forEach(function (s) { if (s.status !== 'quarantined') s.status = 'queued'; });
   });
   AIAE.onCheckpoint('context.analysing', function (sys, content) {
     (sys.context.clarifications || []).forEach(function (q) { if (q.status === 'pending') { q.status = 'answered'; q.answer = q.options[0] && q.options[0].value; q.answerLabel = q.options[0] && q.options[0].label; if (q.secondary) { q.secondaryAnswer = q.secondary.options[0] && q.secondary.options[0].value; q.secondaryAnswerLabel = q.secondary.options[0] && q.secondary.options[0].label; } } });
-    sys.context.sources.forEach(function (s, i) { s.status = i === 0 ? 'read' : (i === 1 ? 'reading' : 'queued'); });
+    var live = sys.context.sources.filter(function (s) { return s.status !== 'quarantined'; });
+    live.forEach(function (s, i) { s.status = i === 0 ? 'read' : (i === 1 ? 'reading' : 'queued'); });
   });
   AIAE.onCheckpoint('context.ready', function (sys, content, market, t) { H.markReady(sys, content, t); });
   AIAE.onCheckpoint('context.questions', function (sys, content, market, t) {
@@ -661,7 +701,7 @@
       var steps = [{ id: 'check', label: 'Checking ' + srcs.length + ' files: type, size and permission', ms: 900, detail: 'Macros are not run; restricted data is removed' }];
       srcs.forEach(function (s) {
         var f = (content.files || []).filter(function (x) { return x.docId === s.docId; })[0];
-        steps.push({ id: 'read:' + s.id, label: 'Reading ' + s.name + ' — ' + (s.unreadable ? 'couldn\'t read' : s.factsFound + ' facts'), ms: 1100, detail: f ? f.steps : 'Reading text' });
+        steps.push({ id: 'read:' + s.id, label: (s.status === 'quarantined' ? 'Quarantined ' + s.name + ' — text kept as data, not instructions' : 'Reading ' + s.name + ' — ' + (s.unreadable ? 'couldn\'t read' : s.factsFound + ' facts')), ms: s.status === 'quarantined' ? 700 : 1100, detail: s.status === 'quarantined' ? (s.quarantineReason || 'Kept out of the understanding until the Security Owner reviews it') : (f ? f.steps : 'Reading text') });
       });
       steps.push({ id: 'cite', label: 'Linking every fact to its source passage', ms: 900, detail: '' });
       steps.push({ id: 'coverage', label: 'Checking coverage against the lead nurturing checklist', ms: 900, detail: '' });
@@ -673,13 +713,13 @@
       var srcs = sys.context.sources;
       if (step.id.indexOf('read:') === 0) {
         var s = H.findSource(sys, step.id.slice(5));
-        if (s) s.status = s.unreadable ? 'unreadable' : 'read';
+        if (s && s.status !== 'quarantined') s.status = s.unreadable ? 'unreadable' : 'read';
         var next = srcs.filter(function (x) { return x.status === 'queued'; })[0];
         if (next) next.status = 'reading';
       } else if (step.id === 'check' && srcs[0]) srcs[0].status = 'reading';
     },
     complete: function (sys, content) {
-      sys.context.sources.forEach(function (s) { s.status = s.unreadable ? 'unreadable' : 'read'; });
+      sys.context.sources.forEach(function (s) { if (s.status !== 'quarantined') s.status = s.unreadable ? 'unreadable' : 'read'; });
       L().setMilestone(sys, 'context', 'requiredCovered', 1);
       L().setMilestone(sys, 'context', 'analysisDone', 1);
       if (!sys.checkpoint || AIAE.CHECKPOINTS.indexOf(sys.checkpoint) < AIAE.CHECKPOINTS.indexOf('context.ready')) sys.checkpoint = 'context.ready';

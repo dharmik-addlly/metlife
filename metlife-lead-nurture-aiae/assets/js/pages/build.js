@@ -49,7 +49,7 @@
   function simState(ctx, title) {
     var R = ui();
     if (ctx.sim === 'loading') return h`<div class="p-build-stack">${R.skeleton({ kind: 'tiles', count: 4 })}${R.skeleton({ kind: 'card', count: 3 })}</div>`;
-    if (ctx.sim === 'empty') return R.emptyState({ illustration: 'locked', boxed: true, title: title, body: 'Nothing is here yet for this lead nurturing system.', actions: [{ label: 'Go to the sandbox', variant: 'secondary', href: href(ctx, 'build', 'sandbox') }] });
+    if (ctx.sim === 'empty') return R.emptyState({ illustration: 'locked', boxed: true, title: title, body: 'Nothing is here yet for this lead nurturing system.', actions: [{ label: 'Go to coding', variant: 'secondary', href: href(ctx, 'build', 'build') }] });
     if (ctx.sim === 'error') return R.errorState({ title: 'This view didn’t load', body: 'The build service did not answer, so nothing is shown. Your work is saved. Try again.', retryAction: 'build-retry-view' });
     return null;
   }
@@ -160,7 +160,7 @@
       <section data-tour="platform-guardrails"><h2 class="p-build-h3">AIAE platform guardrails</h2><p class="p-build-muted">Blueprint G01-G19. Required controls; enforcement is not connected in this prototype.</p><div class="c-table-wrap"><table class="c-table"><thead><tr><th>Control</th><th>Required check</th><th>Applies at</th></tr></thead><tbody>${(AIAE.platformGuardrails || []).map(function (g) { return h`<tr><th scope="row">${g.id} · ${g.name}</th><td>${g.check}</td><td>${g.where}</td></tr>`; })}</tbody></table></div></section>
       <h2 class="p-build-h3">Application business rules</h2><p class="p-build-muted">Sample rule values require local owner confirmation. They are separate from the platform controls above.</p>
       ${b.override && b.override.status === 'requested' ? R.banner({ tone: 'info', title: 'Policy change request pending', body: 'The current rule remains active. A Policy Owner must propose a versioned change, the required reviewers must approve it, and Operations must activate it. Consent cannot be waived. This prototype does not activate policy exceptions.' }) : ''}
-      ${!ready ? R.banner({ tone: 'info', title: 'Create the sandbox to apply these rules', body: 'You can read the rules now. They become editable once the sandbox exists.', actions: [{ label: 'Go to sandbox', variant: 'secondary', href: href(ctx, 'build', 'sandbox') }] }) : ''}
+      ${!ready ? R.banner({ tone: 'info', title: 'Create the sandbox to apply these rules', body: 'You can read the rules now. They become editable once the sandbox exists.', actions: [{ label: 'Go to coding', variant: 'secondary', href: href(ctx, 'build', 'build') }] }) : ''}
       ${b.demoFailure ? R.banner({ tone: 'warning', title: 'Demo failure is switched on', body: 'The next test run includes one lead emailed without a valid opt-in, so ' + ((g.optInScenarios || [])[0] || 'a compliance test') + ' fails. Real rules are unchanged.', actions: [{ label: 'Switch off', variant: 'secondary', action: 'build-demo-failure', data: { on: '' } }] }) : ''}
       <div class="p-build-cols">
         <ul class="p-build-rulelist" data-tour="guardrails" aria-label="Safety rules">${rows}</ul>
@@ -180,7 +180,8 @@
   function prereqs(ctx) {
     var r = B(ctx).rules || {};
     return [
-      { label: 'Build plan and Test scenarios approved', ok: ctx.sys.gates.plan.status === 'approved', href: href(ctx, 'plan', 'tests') },
+      { label: 'Build plan approved', ok: ctx.sys.gates.plan.status === 'approved', href: href(ctx, 'plan', 'plan') },
+      { label: 'Test and UAT cases approved and locked', ok: !!(AIAE.requirementsModel && AIAE.requirementsModel.casesLocked(ctx.sys)), href: href(ctx, 'requirements', 'cases') },
       { label: 'Opt-in check on', ok: r.optIn !== false },
       { label: 'Follow-ups capped at ' + (r.maxFollowUps || 3), ok: (r.maxFollowUps || 3) <= 3 },
       { label: 'Approved controls applied', ok: changes(ctx).length === 0 }
@@ -372,7 +373,7 @@
     var code = B(ctx).code || { files: {} };
     return AIAE.widgets.diff.html(workingFiles(ctx), {
       mode: ctx.params.mode === 'unified' ? 'unified' : 'split', file: ctx.params.file, viewed: b.viewed, comments: b.comments,
-      commentOpen: commentOpen, market: mk(ctx), note: 'A pull request is opened in Azure Repos after approval.',
+      commentOpen: commentOpen, market: mk(ctx), note: 'Each task’s pull request merges into development when its checks pass.',
       edited: editedFiles(ctx), openEditor: Object.keys(code.files || {}).length > 0
     });
   }
@@ -401,32 +402,16 @@
     </section>`;
   }
   function renderChanges(ctx) {
-    var s = simState(ctx, 'Nothing to review yet'); if (s) return s;
+    var s = simState(ctx, 'Nothing to show yet'); if (s) return s;
     var R = ui();
-    if (!built(ctx)) return R.emptyState({ illustration: 'documents', boxed: true, title: 'Nothing to review yet', body: 'Code changes appear here after the coding agent finishes.', actions: [{ label: 'Go to coding', variant: 'primary', href: href(ctx, 'build', 'build') }] });
+    if (!built(ctx)) return R.emptyState({ illustration: 'documents', boxed: true, title: 'Nothing to show yet', body: 'The changes appear here after the coding agent finishes.', actions: [{ label: 'Go to coding', variant: 'primary', href: href(ctx, 'build', 'build') }] });
     var g = ctx.sys.gates.code;
-    var rev = job(ctx, 'build.revise');
+    var p = AIAE.buildPipeline.state(ctx.sys);
     var code = B(ctx).code || {};
-    var block = blockers(ctx);
-    var override = code.override || null;
     var top = '';
-    if (g.status === 'approved') top = R.banner({ tone: 'success', title: 'Code changes approved', body: 'Approved by ' + person(g.approvedBy).name + ' · ' + U.fmtDate(g.approvedAt, mk(ctx)) + '. Next, create the test sandbox and seed the sample data testing runs on.', actions: [{ label: 'Open Build Sandbox', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sandbox-build') }] });
-    else if (g.status === 'changes-requested') top = R.banner({ tone: 'ai', title: rev.status === 'running' ? 'The coding agent is applying your comments' : 'Updated changes are ready', body: rev.status === 'running' ? ((rev.steps[rev.stepIndex] || {}).label || 'Working') + ' · ' + rev.progress + '%' : 'Check the code again, then approve.' });
-    else if (block.length && !override) {
-      top = R.banner({
-        tone: 'danger', title: U.plural(block.length, 'rule') + ' of the code does not meet an approved requirement',
-        body: block[0].title + '. AIAE can fix it in the code editor, or you can record a compliance override. Approval is blocked until one of the two happens.',
-        actions: [
-          { label: 'Open the code editor', variant: 'primary', icon: 'code', action: 'build-open-editor' },
-          { label: 'Record a compliance override', variant: 'secondary', icon: 'shield-check', action: 'build-code-override' }
-        ]
-      });
-    } else if (block.length && override) {
-      top = R.banner({
-        tone: 'warning', title: 'Approved with a recorded compliance override',
-        body: block[0].title + '. Override recorded by ' + person(override.by).name + ' on ' + U.fmtDate(override.at, mk(ctx)) + ': ' + override.reason
-      });
-    }
+    if (g.status === 'approved') top = R.banner({ tone: 'success', title: 'PR and CI checks passed', body: 'Passed automatically · ' + U.fmtDate(g.approvedAt, mk(ctx)) + '. Every task is merged into development. No person approves code in this stage; the checks decide.', actions: [{ label: 'Open the task pipeline', variant: 'secondary', href: href(ctx, 'build', 'pipeline') }, { label: 'Continue to the dev environment', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sandbox-build') }] });
+    else if (p.status === 'failed') top = R.banner({ tone: 'danger', title: 'A check failed, so nothing is merged', body: ((p.failed && p.failed.detail) || 'A check failed') + '. The fix goes on the same branch and the checks run again.', actions: [{ label: 'Open the task pipeline', variant: 'primary', href: href(ctx, 'build', 'pipeline') }, { label: 'Open the code editor', variant: 'secondary', icon: 'code', action: 'build-open-editor' }] });
+    else top = R.banner({ tone: 'ai', title: 'The PR and CI checks are running', body: 'Each task merges into development by itself when its checks pass.', actions: [{ label: 'Watch the task pipeline', variant: 'primary', href: href(ctx, 'build', 'pipeline') }] });
     var reviewCard = aiReviewCard(ctx);
     return h`<div class="p-build-review">
       ${top}
@@ -440,19 +425,65 @@
       </div>
       <footer class="u-pkg-footer" data-tour="decision-bar">
         <div>
-          <strong>${g.status === 'approved' ? 'Code changes approved · Version v' + ((ctx.sys.revision && ctx.sys.revision.working) || 1) + ' signed off' : 'Review code changes · Version v' + ((ctx.sys.revision && ctx.sys.revision.working) || 1)}</strong>
-          <span>${g.status === 'approved' ? 'Approved by ' + person(g.approvedBy).name + '. Next, create the test sandbox and seed the sample data testing runs on.' : (C(ctx).files || []).length + ' files changed. Review code diffs and sign off to build the test sandbox.'}</span>
+          <strong>${g.status === 'approved' ? 'Checks passed automatically' : 'Checks decide, not a person'}</strong>
+          <span>${(C(ctx).files || []).length} files changed. This is a plain view of the code. A task merges only when its PR checks pass.</span>
         </div>
         <div class="u-pkg-actions">
-          ${g.status !== 'approved' ? h`<button type="button" class="c-btn c-btn--secondary" data-action="build-request-changes">${R.icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-          ${g.status !== 'approved' ? R.button({
-            label: 'Approve changes and build sandbox', variant: 'approve', size: 'lg', icon: 'check',
-            action: 'build-approve-code',
-            disabled: !!(block.length && !override),
-            disabledReason: block.length ? 'A rule of the code does not meet an approved requirement yet. Apply the fix in the code editor or record a compliance override.' : ''
-          }) : h`<a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'build', 'sandbox-build')}"><span>Build Sandbox</span>${R.icon('arrow-right', { size: 14 })}</a>`}
+          ${R.button({ label: 'Request changes', variant: 'secondary', icon: 'chat', action: 'build-request-changes' })}
+          <a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'build', 'pipeline')}"><span>Task pipeline</span>${R.icon('arrow-right', { size: 14 })}</a>
         </div>
       </footer>
+    </div>`;
+  }
+
+  /* ================================================================ task pipeline (flow stages 07-11) */
+  var CHIP = {
+    passed: ['done', 'Passed'], ready: ['done', 'Ready'], deployed: ['done', 'Deployed'], running: [{ tone: 'ai', spin: true }, 'Running'],
+    queued: ['not-started', 'Waiting'], waiting: ['not-started', 'Waiting'], failed: ['failed', 'Failed'], blocked: [{ tone: 'warning' }, 'Blocked']
+  };
+  function stateChip(state) {
+    var c = CHIP[state] || CHIP.waiting, R = ui();
+    return typeof c[0] === 'string' ? R.statusChip(c[0], { label: c[1] }) : R.statusChip(Object.assign({ label: c[1] }, c[0]));
+  }
+  function checkStrip(title, list, tone) {
+    return h`<div class="p-build-checkflow"><span class="p-build-checkflow__t">${title}</span><ol>${list.map(function (x) { return h`<li data-tone="${tone(x)}">${x}</li>`; })}</ol></div>`;
+  }
+  function checkTone(label) { return /Sonar|Veracode|CSA|scan/i.test(label) ? 'security' : /ACR|merge|Docker/i.test(label) ? 'deploy' : ''; }
+  function renderPipeline(ctx) {
+    var s = simState(ctx, 'Nothing in the pipeline yet'); if (s) return s;
+    var R = ui();
+    if (!built(ctx)) return R.emptyState({ illustration: 'locked', boxed: true, title: 'Nothing in the pipeline yet', body: 'Each task enters the pipeline when the coding agent has written it.', actions: [{ label: 'Go to coding', variant: 'primary', href: href(ctx, 'build', 'build') }] });
+    var P = AIAE.buildPipeline, rows = P.taskStates(ctx.sys), p = P.state(ctx.sys), j = job(ctx, 'build.pipeline');
+    var merged = rows.filter(function (r) { return r.pr === 'passed'; }).length;
+    var g = ctx.sys.gates.code, banner;
+    if (g.status === 'approved' && p.status === 'passed') banner = R.banner({ tone: 'success', title: 'All ' + rows.length + ' tasks passed their PR and CI checks', body: 'Each task merged into development automatically and its image was built. The gate passed by itself; nobody approves code here.', actions: [{ label: 'Continue to the dev environment', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sandbox-build') }] });
+    else if (p.status === 'failed') banner = R.banner({ tone: 'danger', title: (p.failed && p.failed.task ? p.failed.task + ': ' : '') + 'a check failed and the merge is blocked', body: ((p.failed && p.failed.detail) || 'A check failed') + '. The fix goes on the same branch, then the checks run again. The next task waits.', actions: [{ label: 'Open the code editor', variant: 'primary', icon: 'code', action: 'build-open-editor' }, { label: 'Run the checks again', variant: 'secondary', icon: 'refresh', action: 'build-pipeline-run' }] });
+    else if (p.status === 'running') banner = R.banner({ tone: 'ai', title: 'Running the PR and CI checks · ' + merged + ' of ' + rows.length + ' merged', body: 'Each task merges into development as soon as its own checks pass. Failed checks return to the same task.' });
+    else banner = R.banner({ tone: 'ai', title: 'The checks start by themselves', body: 'Every task gets its own branch, then PR checks, an automatic merge and a CI image.', actions: [{ label: 'Run the checks now', variant: 'primary', icon: 'play', action: 'build-pipeline-run' }] });
+    var table = R.table({
+      columns: [
+        { key: 'id', label: 'Task', render: function (r) { return h`<span class="p-build-task"><code class="is-mono">${r.task.id}</code><strong>${r.task.title}</strong></span>`; } },
+        { key: 'branch', label: 'Branch', mono: true },
+        { key: 'pr', label: 'PR checks and merge', render: function (r) { return stateChip(r.pr); } },
+        { key: 'ci', label: 'CI image', render: function (r) { return stateChip(r.ci); } },
+        { key: 'env', label: 'Dev environment', render: function (r) { return stateChip(r.env); } },
+        { key: 'tests', label: 'Task tests', render: function (r) { return stateChip(r.tests); } },
+        { key: 'board', label: 'Azure Boards', render: function (r) { return R.tag({ label: r.board }); } }
+      ],
+      rows: rows, rowKey: 'id', empty: 'The build plan has no coding tasks.'
+    });
+    return h`<div class="p-build-pipeline" data-tour="task-pipeline">
+      ${banner}
+      <section class="p-build-checkflows" aria-label="Checks every task goes through">
+        ${checkStrip('PR checks, then automatic merge into development', P.PR_CHECKS, checkTone)}
+        ${checkStrip('CI after the merge', P.CI_CHECKS, checkTone)}
+      </section>
+      <section class="p-build-pipetable" aria-labelledby="p-build-pipe-h">
+        <div class="p-build-sechead"><h2 id="p-build-pipe-h">Coding tasks</h2><span class="p-build-muted">${merged} of ${rows.length} merged into development</span></div>
+        ${table}
+        <p class="p-build-muted">Every branch is cut from development. Nothing is written to main. Azure Boards moves each task for you, and a person closes the ticket after acceptance.</p>
+      </section>
+      ${stepTechLog(ctx, 'build.pipeline', 'pipeline')}
     </div>`;
   }
 
@@ -527,9 +558,9 @@
         }
       },
       changes: {
-        title: function () { return 'Review & approve'; },
-        subtitle: function (ctx) { return U.plural((C(ctx).files || []).length, 'file') + ' changed. Review code diffs and sign off for testing.'; },
-        status: function (ctx) { return ctx.sys.gates.code.status === 'approved' ? 'done' : (built(ctx) ? 'current' : 'available'); },
+        title: function () { return 'What changed'; },
+        subtitle: function (ctx) { return U.plural((C(ctx).files || []).length, 'file') + ' changed. A plain view of the code; the checks decide what merges.'; },
+        status: function (ctx) { return built(ctx) ? 'done' : 'available'; },
         render: renderChanges,
         mount: function (ctx) {
           var p = ctx.params || {};
@@ -544,24 +575,31 @@
           }
         }
       },
+      pipeline: {
+        title: function () { return 'Task pipeline'; },
+        subtitle: function () { return 'Each task gets its own branch, PR checks, an automatic merge and a CI image. No person approves code.'; },
+        status: function (ctx) { return ctx.sys.gates.code.status === 'approved' ? 'done' : (built(ctx) ? 'current' : 'available'); },
+        render: renderPipeline
+      },
       'sandbox-build': {
-        title: function () { return 'Build Sandbox'; },
-        subtitle: function () { return 'Create an isolated test sandbox and apply the database schema. Production access is blocked.'; },
+        title: function () { return 'Dev environment'; },
+        subtitle: function () { return 'Create the isolated dev environment and apply the database schema. Production access is blocked.'; },
         status: function (ctx) { var s = sbBuildState(ctx); return s.status === 'ready' ? 'done' : (built(ctx) ? 'current' : 'available'); },
         render: renderSandboxBuild
       },
       'sample-data': {
-        title: function () { return 'Sample data generator'; },
-        subtitle: function () { return 'Seed, validate and cover test data. Only sample data is used and production access is blocked.'; },
+        title: function () { return 'Sample data'; },
+        subtitle: function () { return 'Seed, validate and cover the sample data. Only made-up data is used and production access is blocked.'; },
         status: function (ctx) { var s = synState(ctx); return s.status === 'ready' ? 'done' : (sbBuildState(ctx).status === 'ready' ? 'current' : 'available'); },
         render: renderSampleData
       }
     },
     defaultView: function (ctx) {
       if (!built(ctx)) return 'build';
+      if (ctx.sys.gates.code.status !== 'approved') return 'changes';
       if (sbBuildState(ctx).status !== 'ready') return 'sandbox-build';
       if (synState(ctx).status !== 'ready') return 'sample-data';
-      return 'changes';
+      return 'sample-data';
     },
     actions: {
       'build-retry-view': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
@@ -569,7 +607,7 @@
         mutate(ctx, 'Create sandbox', function (sys) { sys.build.sandbox.status = 'provisioning'; });
         ctx.jobs.start(ctx.sys.id, 'sandbox.provision');
       },
-      'build-cfg': function (ctx, el) { ctx.nav.setView('sandbox', { cfg: el.dataset.value }); },
+      'build-cfg': function (ctx, el) { ctx.nav.setView('sandbox-build', { cfg: el.dataset.value }); },
       'build-optin': function (ctx) {
         var R = ui(), g = C(ctx).guardrails || {}, r = B(ctx).rules;
         if (!r.optIn) { mutate(ctx, 'Opt-in back on', function (sys) { sys.build.rules.optIn = true; if (sys.build.override && sys.build.override.rule === 'optIn') sys.build.override = null; }); return; }
@@ -693,13 +731,9 @@
         }
       },
       'build-rebuild': function (ctx) {
-        AIAE.page('build').actions['build-recode-feedback'](ctx);
+        AIAE.registry.pages.build.actions['build-recode-feedback'](ctx);
       },
       'build-review-tab': function (ctx, el) { commentOpen = null; ctx.nav.setView('changes', { tab: el.dataset.value === 'code' ? 'code' : null }); },
-      'build-check': function (ctx, el) {
-        var id = el.dataset.check, val = !!el.checked, c = C(ctx);
-        mutate(ctx, 'Review checklist', function (sys) { sys.build.checklist[id] = val; AIAE.buildUtil.syncChecklist(sys, c); });
-      },
       'diff-file': function (ctx, el) { commentOpen = null; ctx.nav.setView('changes', { tab: 'code', file: el.dataset.path }); },
       'diff-mode': function (ctx, el) { ctx.nav.setView('changes', { tab: 'code', mode: el.dataset.value === 'unified' ? 'unified' : null }); },
       'diff-viewed': function (ctx, el) { var p = el.dataset.path, v = !!el.checked; mutate(ctx, 'Mark viewed', function (sys) { sys.build.viewed[p] = v; }); },
@@ -707,74 +741,9 @@
       'diff-comment-cancel': function (ctx) { commentOpen = null; ctx.rerender(); },
       'diff-open-editor': function (ctx, el) { openEditor(ctx, el.getAttribute('data-path')); },
       'build-open-editor': function (ctx) { openEditor(ctx, ctx.params.file); },
-      'build-code-override': function (ctx) {
-        var R = ui();
-        var block = blockers(ctx);
-        R.modal.open({
-          title: 'Record a compliance override', size: 'md', icon: 'shield-check', tone: 'danger',
-          body: h`<p>${block.length ? block[0].title + '.' : 'The code does not meet an approved requirement.'} Approval stays blocked until a compliance override is recorded here.</p>
-            <div class="c-impact"><span class="c-impact__title">${R.icon('alert-triangle')}What this changes</span><ul class="c-impact__list">
-              <li>${R.icon('corner-down-right', { size: 14 })}<span>${block.length ? (block[0].req || 'the approved requirement') + ' is not met by the code on the branch' : 'the approved requirement is not met'}</span></li>
-              <li>${R.icon('corner-down-right', { size: 14 })}<span>Compliance (${person(ctx.sys.approvers.compliance).name}) has to accept the risk</span></li>
-            </ul></div>
-            ${R.textarea({ name: 'reason', label: 'Why the rule does not apply here', rows: 3, placeholder: 'Give the reason this rule does not apply to this code' })}`,
-          primary: { label: 'Record the override', variant: 'danger' }, secondary: 'Cancel',
-          onPrimary: function (data) { return String(data.reason || '').trim().length > 0; }
-        }).then(function (v) {
-          if (v !== 'primary') return;
-          var reason = String((R.modal.lastData || {}).reason || '').trim();
-          var by = ctx.user ? ctx.user.id : 'reviewer';
-          mutate(ctx, 'Compliance override recorded', function (sys) {
-            if (!sys.build.code) sys.build.code = { files: {}, findings: [], decisions: [], checks: null, analysis: null };
-            sys.build.code.override = { reason: reason, by: by, at: Date.now() };
-            sys.build.changelog.push({ text: 'Compliance override recorded: ' + reason, by: by, at: Date.now() });
-          });
-          R.toast({ tone: 'warning', title: 'Override recorded', text: 'The code can be approved now. The override is in the decision log.' });
-        });
-      },
-      'build-approve-code': function (ctx, el) {
-        var block = blockers(ctx);
-        var override = (B(ctx).code || {}).override || null;
-        if (block.length && !override) {
-          ui().toast({ tone: 'danger', title: 'Approval is blocked', text: block[0].title + '. Apply the fix in the code editor, or record a compliance override.' });
-          return false;
-        }
-        return ui().withApprovalLock(ctx, 'code', function () {
-          var R = ui();
-          mutate(ctx, 'Approve code changes', function (sys) {
-          ctx.lifecycle.setMilestone(sys, 'build', 'built', 1);
-          ctx.lifecycle.setMilestone(sys, 'build', 'sandboxReady', 1);
-          ctx.lifecycle.setMilestone(sys, 'build', 'reviewChecklist', 1);
-          var by = ctx.user ? ctx.user.id : 'priya';
-          if (ctx.lifecycle.approveAsPersonas) {
-            ctx.lifecycle.approveAsPersonas(sys, 'code');
-          } else {
-            ctx.lifecycle.approve(sys, 'code', { by: by, role: 'prReviewer', comment: 'Approved code changes.' });
-          }
-          var a = ctx.lifecycle.artifact(sys, 'art-code-changes');
-          if (a) {
-            a.status = 'approved';
-            a.approvedBy = (sys.gates && sys.gates.code && sys.gates.code.approvedBy) || by;
-            a.approvedAt = Date.now();
-          }
-          });
-          R.toast({
-            tone: 'success',
-            title: 'Code changes approved',
-            text: 'Next, create the test sandbox and seed sample data for testing.'
-          });
-          setTimeout(function () {
-            ctx.nav.setView('sandbox-build');
-          }, 350);
-          return true;
-        });
-      },
-      'gate-approve': function (ctx, el) {
-        var gk = (el && el.getAttribute && el.getAttribute('data-gate')) || 'code';
-        if (gk === 'code') {
-          return AIAE.page('build').actions['build-approve-code'](ctx, el);
-        }
-        return ui().approveGate(ctx, gk);
+      'build-pipeline-run': function (ctx) {
+        mutate(ctx, 'Run the PR and CI checks', function (sys) { sys.build.pipeline = { status: 'idle', startedAt: null, finishedAt: null, failed: null, runs: (sys.build.pipeline && sys.build.pipeline.runs) || 0 }; });
+        ctx.jobs.start(ctx.sys.id, 'build.pipeline');
       }
     },
     forms: {
@@ -794,15 +763,19 @@
     var ctx = AIAE.ctx();
     if (!ctx.sys || ctx.sys.id !== p.sysId) return;
     if (p.key === 'build.run') {
-      ui().toast({ tone: 'success', title: 'Coding finished', text: 'Opening code review...' });
+      ui().toast({ tone: 'success', title: 'Coding finished', text: 'Starting the PR and CI checks...' });
       setTimeout(function () {
-        ctx.nav.setView('changes');
+        ctx.nav.setView('pipeline');
       }, 400);
     } else if (p.key === 'build.revise') {
-      ui().toast({ tone: 'success', title: 'Code updated', text: 'Opening updated code review...' });
+      ui().toast({ tone: 'success', title: 'Code updated', text: 'Running the PR and CI checks again...' });
       setTimeout(function () {
-        ctx.nav.setView('changes');
+        ctx.nav.setView('pipeline');
       }, 400);
+    } else if (p.key === 'build.pipeline') {
+      var ps = AIAE.buildPipeline.state(ctx.sys);
+      if (ps.status === 'passed') ui().toast({ tone: 'success', title: 'PR and CI checks passed', text: 'Every task is merged into development.' });
+      else ui().toast({ tone: 'danger', title: 'A check failed', text: ((ps.failed && ps.failed.detail) || 'A check failed') + '. Nothing is merged until it is fixed.' });
     } else if (p.key === 'build.sandboxBuild') {
       ui().toast({ tone: 'success', title: 'Sandbox ready', text: 'The schema is applied. Generate the sample data next.' });
     } else if (p.key === 'build.sampleData') {
@@ -817,7 +790,7 @@
       AIAE.jobs.start(p.sysId, 'build.revise');
       var ctx = AIAE.ctx();
       if (ctx && ctx.nav && ctx.nav.page && ctx.nav.page() === 'build') {
-        ctx.nav.setView('changes');
+        ctx.nav.setView('pipeline');
       }
     }
   });

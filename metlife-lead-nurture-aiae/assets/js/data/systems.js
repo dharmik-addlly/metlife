@@ -16,11 +16,11 @@
   var IN_SMS = { id: 'sms', label: 'SMS', provider: 'SMS provider (confirm in discovery)', tier: 'active' };
   var IN_WHATSAPP = { id: 'whatsapp', label: 'WhatsApp', provider: 'WhatsApp provider (confirm in discovery)', tier: 'active', note: 'Template messages only' };
   var JP_APPROVERS = {
-    businessOwner: 'u-aiko', dataOwner: 'p-kenji', designReviewers: ['u-aiko', 'p-yuki'], securityOwner: 'p-haruto', prReviewer: 'u-aiko',
+    businessOwner: 'u-aiko', dataOwner: 'p-kenji', designReviewers: ['u-aiko', 'p-yuki'], securityOwner: 'p-haruto', budgetOwner: 'p-hana', prReviewer: 'u-aiko', techLead: 'p-yuki', qaLead: 'p-daichi', governanceOwner: 'p-emi',
     uatTech: 'p-daichi', uatBiz: 'p-mei', deploymentOwner: 'p-ren', opsOwner: 'p-sora', compliance: 'p-emi'
   };
   var IN_APPROVERS = {
-    businessOwner: 'p-priya', dataOwner: 'p-arjun', designReviewers: ['p-priya', 'p-neha'], securityOwner: 'p-rohan', prReviewer: 'p-priya',
+    businessOwner: 'p-priya', dataOwner: 'p-arjun', designReviewers: ['p-priya', 'p-neha'], securityOwner: 'p-rohan', budgetOwner: 'p-nisha', prReviewer: 'p-priya', techLead: 'p-neha', qaLead: 'p-rohan', governanceOwner: 'p-sanjay',
     uatTech: 'p-rohan', uatBiz: 'p-kavya', deploymentOwner: 'p-vikram', opsOwner: 'p-ananya', compliance: 'p-sanjay'
   };
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -121,7 +121,7 @@
 
   AIAE.defineSystemSeed({
     id: 'jp-consult', workspaceId: JP_WS, market: 'JP', contentRef: 'jp-consult', templateId: null,
-    seedCheckpoint: 'golive.done', createdOffsetMin: -41 * DAY, updatedOffsetMin: -6 * 60, kind: 'new', requesterId: 'u-aiko',
+    seedCheckpoint: 'acceptance.approved', createdOffsetMin: -41 * DAY, updatedOffsetMin: -6 * 60, kind: 'new', requesterId: 'u-aiko',
     name: 'Japan Consultation Request Fast-Track',
     shortName: 'Consultation Fast-Track',
     description: 'Moves consultation and web-to-call requests to advisors quickly with a complete handoff summary. Incomplete requests go to a review route first. Running in the Japan POC environment on sample traffic.',
@@ -316,7 +316,7 @@
 
   AIAE.defineSystemSeed({
     id: 'in-senior-dormant', workspaceId: IN_WS, seedOnStart: false, market: 'IN', contentRef: 'in-senior-dormant', templateId: null,
-    seedCheckpoint: 'golive.done', createdOffsetMin: -56 * DAY, updatedOffsetMin: -2 * 60, kind: 'new', requesterId: 'p-priya',
+    seedCheckpoint: 'acceptance.approved', createdOffsetMin: -56 * DAY, updatedOffsetMin: -2 * 60, kind: 'new', requesterId: 'p-priya',
     name: 'India Senior Customer & Dormant Lead Revival',
     shortName: 'Senior & Dormant Revival',
     description: 'Re-engages leads that have gone quiet and nurtures senior customers with longer gaps between messages. Consent, opt-out and do-not-contact are checked again before every revival message.',

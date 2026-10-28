@@ -112,3 +112,9 @@
   .p-index-account__role { font-size: var(--fs-12); font-weight: var(--fw-regular); color: var(--text-2); }
   .p-index-account__note { font-size: var(--fs-13); line-height: 19px; color: var(--text-2); }
 }
+
+/* v2.2 00: the automatic workspace-access check shown while signing in */
+@layer pages {
+  body[data-page="index"] .p-index-gate { display: flex; align-items: flex-start; gap: 6px; margin: var(--sp-3, 12px) 0 0; font-size: var(--fs-12, 12px); line-height: 18px; color: var(--text-2); }
+  body[data-page="index"] .p-index-gate .c-icon { flex: none; margin-top: 2px; color: var(--success-600, var(--text-2)); }
+}

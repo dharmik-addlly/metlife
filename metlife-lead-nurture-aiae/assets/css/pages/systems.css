@@ -178,6 +178,15 @@
   body[data-page="systems"] .p-systems-card__next:hover .p-systems-card__nextv { text-decoration: underline; }
   body[data-page="systems"] .p-systems-card__nextl { color: var(--text-2); white-space: nowrap; }
   body[data-page="systems"] .p-systems-card__nextv { font-weight: var(--fw-medium); min-width: 0; overflow-wrap: anywhere; }
+  body[data-page="systems"] .p-systems-card__ownertag,
+  body[data-page="systems"] .p-systems-towner { display: inline-flex; align-items: center; flex: none; padding: 1px 6px; border-radius: var(--r-full); font-size: 11px; line-height: 16px; font-weight: var(--fw-semibold); white-space: nowrap; }
+  body[data-page="systems"] .p-systems-card__ownertag[data-owner="aiae"],
+  body[data-page="systems"] .p-systems-towner[data-owner="aiae"] { background: var(--ai-50); color: var(--ai-700); }
+  body[data-page="systems"] .p-systems-card__ownertag[data-owner="human"],
+  body[data-page="systems"] .p-systems-towner[data-owner="human"] { background: var(--warning-50); color: var(--warning-800); }
+  body[data-page="systems"] .p-systems-card__ownertag[data-owner="system"],
+  body[data-page="systems"] .p-systems-towner[data-owner="system"] { background: var(--n-100); color: var(--n-700); }
+  body[data-page="systems"] .p-systems-towner { margin-top: 4px; }
   body[data-page="systems"] .p-systems-card__meta { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-2); }
   body[data-page="systems"] .p-systems-tname { font-weight: var(--fw-semibold); }
   body[data-page="systems"] .p-systems-tsub { display: block; font-size: var(--fs-12); font-weight: var(--fw-regular); color: var(--text-2); }

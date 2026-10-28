@@ -12,7 +12,7 @@
   }
   function stageHref(ctx, sysId, gate) {
     var def = AIAE.GATES[gate];
-    return ctx.nav.href(AIAE.stage(def.stage).page, { sys: sysId, view: AIAE.model.GATE_VIEW[gate] });
+    return ctx.nav.href(def.page || AIAE.stage(def.stage).page, { sys: sysId, view: AIAE.model.GATE_VIEW[gate] });
   }
   /* Gates that are ready (or awaiting) and need someone else. */
   function others(ctx) {
@@ -33,7 +33,7 @@
         var next = AIAE.GATE_ORDER[i + 1];
         out.push({ sysId: sys.id, sysName: sys.name, workspaceId: sys.workspaceId, market: sys.market, gate: k, label: AIAE.GATES[k].label, version: g.version,
           since: g.requestedAt || sys.updatedAt, requestedBy: g.requestedBy, status: g.status, waiting: names,
-          unlocks: AIAE.stageLabel(next ? AIAE.GATES[next].stage : 'monitor', sys.market), href: stageHref(ctx, sys.id, k) });
+          unlocks: next && AIAE.GATES[next].substage ? AIAE.GATES[next].label : AIAE.stageLabel(next ? AIAE.GATES[next].stage : 'monitor', sys.market), href: stageHref(ctx, sys.id, k) });
       });
     });
     return out.sort(function (a, b) { return (b.since || 0) - (a.since || 0); });

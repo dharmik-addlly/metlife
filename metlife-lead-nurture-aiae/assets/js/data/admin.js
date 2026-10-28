@@ -14,14 +14,14 @@
 
   var CONVERSATIONS = [
     {
-      id: 'cv-vikram-golive', sys: SYS, stage: 'golive', person: 'p-vikram', task: 'Release the pilot to India',
+      id: 'cv-vikram-golive', sys: SYS, stage: 'golive', person: 'p-vikram', task: 'Accept the handover for India',
       messages: [
-        m('user', 190, 'I am the Deployment Owner for the India pilot. What do I need to check before I approve go live?'),
-        m('aiae', 189, 'Three things. The test evidence report is approved on the same version, both user testing sign-offs (technical and business) are recorded, and the handover package is complete. I cannot approve for you: the Go live approval is on the Handover page.'),
-        m('user', 186, 'If the pilot misbehaves in the first week, can we roll back?'),
-        m('aiae', 185, 'Yes. The roll-back plan in the handover package returns the pilot to the tested sandbox version. The Operations Owner, Ananya Das, confirms it, and the roll-back itself is also a person’s decision.'),
-        m('user', 181, 'Which leads are in the pilot?'),
-        m('aiae', 180, 'Only the group listed in the handover package: new web and campaign leads during the pilot period. Existing leads stay on the current process until a later release.')
+        m('user', 190, 'I am the Deployment Owner for the India handover. What do I need to check before I accept it?'),
+        m('aiae', 189, 'Three things. The final test evidence is approved on the same version, every release document is reviewed, and the QA and UAT lead accepts as well. I cannot accept for you: the handover acceptance is on the Handover page.'),
+        m('user', 186, 'If the deployment misbehaves in UAT, can we roll back?'),
+        m('aiae', 185, 'Yes. The roll-back plan in the deployment guide returns the UAT environment to the previous version. The Operations Owner, Ananya Das, confirms it, and the roll-back itself is also a person’s decision.'),
+        m('user', 181, 'Which leads does UAT use?'),
+        m('aiae', 180, 'Only sample leads. No real customer data is used until MetLife decides on a later release.')
       ]
     },
     {
@@ -80,7 +80,7 @@
       id: 'cv-sanjay-build', sys: SYS, stage: 'build', person: 'p-sanjay', task: 'Keep reviewer version · record why it stays',
       messages: [
         m('user', 1500, 'A reviewer kept their own version of the consent check. Is that on record?'),
-        m('aiae', 1499, 'Yes. The reason they gave and who decided are saved with the code review, and the build cannot be approved while an approved rule is unmet and no compliance override is recorded.')
+        m('aiae', 1499, 'Yes. The reason they gave and who decided are saved with the code. A task does not merge while a check against an approved rule is failing, so the fix goes on the same branch.')
       ]
     }
   ];

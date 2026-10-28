@@ -55,7 +55,7 @@ test('Design reviews architecture and approves the selected prototype without a 
     'design.html?sys=in-lead-nurturing&view=review&at=design.done&u=1'
   ], 9561);
 
-  assert.deepEqual(results[0].stageViews, ['architecture', 'prototype']);
+  assert.deepEqual(results[0].stageViews, ['architecture', 'prototype', 'governance', 'preview']);
   assert.equal(results[0].architectureReview, 1);
   assert.equal(results[0].gate, 0);
   assert.equal(results[1].view, 'prototype');

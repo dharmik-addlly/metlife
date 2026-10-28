@@ -76,6 +76,23 @@
     if (approved.length) return Math.max.apply(null, approved);
     return content(sys).protoVersion || 1;
   };
+  /* v2.2 02a: the draft UAT sheet MetLife later executes (stage 15). It is generated when the QA Lead locks the test cases and
+   * stays labelled "Draft — not executed UAT" until a person runs it on the exact candidate. Rows come from the UAT scenarios;
+   * each row also counts the locked test cases for its requirement, so the sheet and the cases cannot drift apart. */
+  lib.DRAFT_NOTE = 'Draft — not executed UAT. A generated UAT sheet is not executed UAT.';
+  lib.draftSheet = function (sys) {
+    var c = content(sys) || {};
+    var plan = (AIAE.content(sys, 'plan') || {});
+    var cases = function (req) { return (plan.scenarios || []).filter(function (x) { return x.req === req; }).length * 4; };
+    var roleLabel = { uatBiz: 'Business UAT approver', uatTech: 'Technical UAT approver' };
+    var rows = (c.scenarios || []).map(function (s) {
+      return {
+        id: s.id, req: s.req, title: s.title, screen: s.screen || '', role: s.role, roleLabel: roleLabel[s.role] || 'UAT tester',
+        expected: s.expected || (s.steps && s.steps[s.steps.length - 1]) || 'Behaves as the approved requirement states.', lockedCases: cases(s.req), result: 'Not executed'
+      };
+    });
+    return { title: 'Draft UAT sheet', note: lib.DRAFT_NOTE, rows: rows, executed: false };
+  };
   lib.testers = function (sys) { return [sys.approvers.uatBiz, sys.approvers.uatTech].filter(Boolean); };
   lib.scenarioList = function (sys) {
     var u = slice(sys);
@@ -143,9 +160,11 @@
     var comment = String(patch.comment || '').trim();
     var outcome = patch.outcome;
     if (!actual) return { ok: false, error: 'Enter the actual result.' };
-    if (outcome !== 'passed' && outcome !== 'failed') return { ok: false, error: 'Select Pass or Fail.' };
+    if (outcome !== 'passed' && outcome !== 'failed' && outcome !== 'blocked') return { ok: false, error: 'Select Pass, Fail or Blocked.' };
     if (outcome === 'failed' && !comment) return { ok: false, error: 'Add feedback for a failed test case.' };
-    var record = { actual: actual, comment: comment, outcome: outcome, tester: actorId || null, completedAt: at || Date.now() };
+    if (outcome === 'blocked' && !comment) return { ok: false, error: 'Say what blocked this test case.' };
+    var before = slice(sys).cases[caseId] || {};
+    var record = { actual: actual, comment: comment, outcome: outcome, tester: actorId || null, completedAt: at || Date.now(), everFailed: !!before.everFailed || outcome !== 'passed' };
     slice(sys).cases[caseId] = record;
     lib.syncMilestones(sys);
     return { ok: true, record: record };
@@ -157,8 +176,10 @@
     var passed = records.filter(function (record) { return record.outcome === 'passed'; }).length;
     var failed = records.filter(function (record) { return record.outcome === 'failed'; }).length;
     var invalidFailed = records.filter(function (record) { return record.outcome === 'failed' && !String(record.comment || '').trim(); }).length;
-    var ready = list.length > 0 && completed === list.length && invalidFailed === 0;
-    return { total: list.length, completed: completed, passed: passed, failed: failed, ready: ready,
+    var blocked = records.filter(function (record) { return record.outcome === 'blocked'; }).length;
+    /* A blocked case is not finished: it has to be unblocked and run before sign-off. */
+    var ready = list.length > 0 && completed === list.length && invalidFailed === 0 && blocked === 0;
+    return { total: list.length, completed: completed, passed: passed, failed: failed, blocked: blocked, ready: ready,
       accepted: passed, open: invalidFailed, withFeedback: records.filter(function (record) { return !!record.comment; }).length,
       pct: list.length ? Math.round(completed / list.length * 100) : 0 };
   };

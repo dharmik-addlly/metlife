@@ -20,7 +20,7 @@ test('approval requests remain pending for the named human', () => {
 
 test('change governance exposes every required decision', () => {
   const page = read('assets/js/pages/change.js');
-  for (const label of ['Scope & requirements', 'Design & plan', 'Build & automated tests', 'PR & code review', 'Technical UAT', 'Business UAT', 'Release approval']) {
+  for (const label of ['Scope & requirements', 'Design & plan', 'Build & automated tests', 'PR and CI checks', 'Technical UAT', 'Business UAT', 'Release approval']) {
     assert.match(page, new RegExp(label.replace(/[&]/g, '\\&')));
   }
   assert.match(page, /Only affected reviews repeat/);

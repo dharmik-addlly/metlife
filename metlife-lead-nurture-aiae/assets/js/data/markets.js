@@ -29,7 +29,7 @@
     goLiveMode: 'poc',
     goLiveLabel: 'Hand over',
     goLiveTitle: 'Hand over the Japan POC',
-    goLiveAction: 'Approve hand-over and start monitoring',
+    goLiveAction: 'Accept the handover',
     monitoringChip: 'POC · sample traffic',
     envLabel: 'Japan POC environment · sample traffic',
     uatCases: [
@@ -96,9 +96,9 @@
       consentModel: 'per-channel', consentField: 'consent_active', doNotContactList: true
     },
     goLiveMode: 'pilot',
-    goLiveLabel: 'Go live',
-    goLiveTitle: 'Go live (pilot)',
-    goLiveAction: 'Release to pilot',
+    goLiveLabel: 'Handover',
+    goLiveTitle: 'Handover to MetLife',
+    goLiveAction: 'Accept the handover',
     monitoringChip: 'Pilot',
     envLabel: 'India pilot environment',
     uatCases: [],

@@ -1,5 +1,8 @@
 # Screen audit — old AIAE prototype (30 screens)
 
+> **Note (v2.1):** this is a historical design record. The stage list, order, gates and approvals have since changed to follow *AIAE Complete Delivery Lifecycle Flow v2.1*. For the current lifecycle see `docs/CONTRACT.md` §4.5.
+
+
 Source: the single-file prototype `METLIFE_AIAE_UI_PROTOTYPE (3).html` (660KB). It was audited read-only on 5 Oct 2026 by 7 screen auditors and a Blueprint domain extractor. The full structured findings, with line references and redesign proposals, are in `design/audit_and_domain.json`.
 
 Each section says what the screen showed, what was wrong, and where it now lives in the rebuilt prototype (`aiae_prototype_v2`). Screen IDs S01–S47 refer to the screen inventory in `design/APPROVED_PLAN.md`.

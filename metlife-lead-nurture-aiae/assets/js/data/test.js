@@ -355,6 +355,7 @@
     t.resolutions = t.resolutions || {};
     if (t.issue === undefined) t.issue = null;
     t.evidence = t.evidence || { status: 'none', at: null };
+    t.final = t.final || { status: 'none', at: null, results: {} };
     return t;
   }
   lib.slice = slice;
@@ -457,6 +458,42 @@
     if (!(last && last.failed.length === 0 && last.kind === 'retest')) lib.recordRun(sys, c, t, true, 'retest');
     lib.resolveIssue(sys, c, t);
   };
+  /* ---- final system testing (flow stage 12): runs once every task has passed, on the whole system together. */
+  var FINAL_KINDS = [
+    { id: 'regression', label: 'Regression', detail: 'Every scenario re-run on all merged tasks together', cases: function (sys, c) { return lib.total(sys, c); } },
+    { id: 'journeys', label: 'Complete journeys', detail: 'Whole lead journeys from sign-up to handoff', cases: function () { return 6; } },
+    { id: 'integration', label: 'Integrations and data contracts', detail: 'API contracts, data mapping and unusual cases on sample data', cases: function () { return 10; } },
+    { id: 'accessibility', label: 'Accessibility', detail: 'Keyboard use, labels and contrast on the advisor and sales screens', cases: function () { return 12; } },
+    { id: 'security', label: 'Security', detail: 'Secret and dependency scans, access control, personal data kept out of logs', cases: function () { return 14; } },
+    { id: 'recovery', label: 'Recovery', detail: 'Restart during a send, channel outage, queue replay and roll-back', cases: function () { return 8; } }
+  ];
+  lib.finalKinds = function (sys, c) {
+    var done = (slice(sys).final || {}).status === 'passed';
+    return FINAL_KINDS.map(function (k) { var n = k.cases(sys, c || content(sys)); return { id: k.id, label: k.label, detail: k.detail, total: n, passed: done ? n : 0 }; });
+  };
+  lib.finalDone = function (sys) { return (slice(sys).final || {}).status === 'passed'; };
+  lib.applyFinal = function (sys, c, t) {
+    var st = slice(sys), results = {};
+    FINAL_KINDS.forEach(function (k) { var n = k.cases(sys, c); results[k.id] = { passed: n, total: n }; });
+    st.final = { status: 'passed', at: t, results: results, version: (sys.revision && sys.revision.working) || 1 };
+    setMs(sys, 'finalChecks', 1);
+  };
+  /* Every requirement with its tasks, their PR and CI result, its scenarios and the defects still open. */
+  lib.traceability = function (sys, c) {
+    c = c || content(sys);
+    var plan = AIAE.content(sys, 'plan') || {}, tasks = plan.tasks || [], st = slice(sys);
+    var pipe = AIAE.buildPipeline ? AIAE.buildPipeline.taskStates(sys) : [];
+    var scen = lib.scenarios(sys, c);
+    var openIssue = st.issue && (st.issue.status === 'open' || st.issue.status === 'fixing') ? st.issue : null;
+    return (plan.requirements || []).map(function (r) {
+      var myTasks = tasks.filter(function (t) { return (t.reqs || []).indexOf(r.id) !== -1 && t.owner && t.owner.type === 'agent'; });
+      var rows = pipe.filter(function (x) { return (x.task.reqs || []).indexOf(r.id) !== -1; });
+      var mine = scen.filter(function (x) { return x.req === r.id; });
+      var passed = mine.filter(function (x) { return st.results[x.id] === 'passed'; }).length;
+      return { req: r.id, title: r.title, tasks: myTasks.map(function (t) { return t.id; }), merged: rows.length ? rows.every(function (x) { return x.pr === 'passed'; }) : null,
+        scenarios: mine.length, passed: passed, defects: openIssue && (openIssue.req || (c.issue || {}).req) === r.id ? 1 : 0 };
+    });
+  };
   lib.applyEvidence = function (sys, c, t) {
     var st = slice(sys);
     st.evidence = { status: 'ready', at: t, version: (sys.revision && sys.revision.working) || 1 };
@@ -483,7 +520,7 @@
 
   /* ------------------------------------------------------------------ stage slice + checkpoints */
   AIAE.defineStageInit('test', function () {
-    return { runs: [], results: {}, caseResults: {}, resolutions: {}, issue: null, evidence: { status: 'none', at: null } };
+    return { runs: [], results: {}, caseResults: {}, resolutions: {}, issue: null, evidence: { status: 'none', at: null }, final: { status: 'none', at: null, results: {} } };
   });
   AIAE.onCheckpoint('test.running', function (sys) { slice(sys); });
   AIAE.onCheckpoint('test.issue', function (sys, c, m, t) {
@@ -494,9 +531,11 @@
   AIAE.onCheckpoint('test.fixed', function (sys, c, m, t) { lib.applyFix(sys, c, t); });
   AIAE.onCheckpoint('test.evidence', function (sys, c, m, t) {
     if (!slice(sys).issue || slice(sys).issue.status !== 'resolved') lib.applyFix(sys, c, t - 60e3);
+    lib.applyFinal(sys, c, t - 30e3);
     lib.applyEvidence(sys, c, t);
   });
   AIAE.onCheckpoint('test.approved', function (sys, c, m, t) {
+    if (!lib.finalDone(sys)) lib.applyFinal(sys, c, t - 30e3);
     if (slice(sys).evidence.status !== 'ready') lib.applyEvidence(sys, c, t);
     var a = AIAE.lifecycle.artifact(sys, 'art-evidence-report');
     if (a) { a.status = 'approved'; a.approvedBy = sys.approvers.uatTech; a.approvedAt = t; }
@@ -506,6 +545,8 @@
     var st = sys.test || {};
     if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.run')) return 'running';
     if (!st.runs || !st.runs.length) return 'running';
+    if (st.issue && (st.issue.status === 'open' || st.issue.status === 'fixing')) return 'running';
+    if (!st.final || st.final.status !== 'passed') return 'final';
     if (st.evidence && st.evidence.status === 'ready') return 'evidence';
     return 'running';
   });
@@ -533,6 +574,7 @@
     if (AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.fix')) return { label: 'Re-testing after the fix (in progress)', view: 'running', kind: 'wait' };
     if (!st.runs || !st.runs.length) return { label: 'Run the tests', view: 'running' };
     if (st.issue && st.issue.status === 'open') return { label: 'Resolve the failed test case', view: 'running' };
+    if (!st.final || st.final.status !== 'passed') return AIAE.jobs && AIAE.jobs.isRunning(sys, 'test.final') ? { label: 'Running the final system tests (in progress)', view: 'final', kind: 'wait' } : { label: 'Run the final system tests', view: 'final' };
     if (!st.evidence || st.evidence.status !== 'ready') return { label: 'Create the evidence report', view: 'running' };
     return null;
   }
@@ -589,6 +631,15 @@
       ];
     },
     complete: function (sys, c) { lib.applyFix(sys, c, Date.now()); }
+  });
+  AIAE.defineJob('test.final', {
+    agent: 'testing', title: 'Final system testing',
+    steps: function (sys, c) {
+      var out = lib.finalKinds(sys, c).map(function (k) { return { id: 'f-' + k.id, label: k.label + ': ' + k.total + ' checks', detail: k.detail, ms: 900 }; });
+      out.push({ id: 'reconcile', label: 'Reconciling each requirement, task, PR, test result and open defect', ms: 1000, detail: 'Traceability for the evidence report' });
+      return out;
+    },
+    complete: function (sys, c) { lib.applyFinal(sys, c, Date.now()); lib.applyEvidence(sys, c, Date.now()); }
   });
   AIAE.defineJob('test.evidence', {
     agent: 'testing', title: 'Writing the evidence report',

@@ -1064,3 +1064,76 @@ body[data-page="context"] .p-context-gap {
 .p-context-journey__rule { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 20px; color: var(--text-2, var(--n-600)); }
 .p-context-journey__tag { flex: none; padding: 0 8px; border-radius: 4px; background: var(--ai-50, var(--ai-50)); color: var(--ai-700, var(--ai-600)); font-size: 11px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .p-context-journey__text { min-width: 0; }
+/* Source details: version, accountable owner and permitted use of each uploaded file. */
+.p-context-srcdetails { margin: 0 var(--sp-6, 24px) var(--sp-4, 16px); border: 1px solid var(--border, var(--n-200)); border-radius: var(--r-lg, 12px); background: var(--bg-surface, #fff); }
+.p-context-srcdetails > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2, 8px); padding: var(--sp-3, 12px) var(--sp-4, 16px); cursor: pointer; font-size: 13px; line-height: 20px; }
+.p-context-srcdetails > summary span { color: var(--text-2, var(--n-600)); }
+.p-context-srcdetails__body { padding: 0 var(--sp-4, 16px) var(--sp-4, 16px); overflow-x: auto; }
+.p-context-srcdetails__body table { width: 100%; }
+.p-context-srcdetails__ask, .p-context-srcdetails__done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3, 12px); margin: var(--sp-3, 12px) 0 0; font-size: 13px; color: var(--text-2, var(--n-600)); }
+
+/* ---- v2.2 01: intake honesty ---- */
+.p-context-trustchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--ai-200, var(--n-200));
+  border-radius: var(--r-md, 8px);
+  background: var(--ai-25, var(--n-50));
+  color: var(--ai-800, var(--n-700));
+  font-size: 12px;
+  line-height: 18px;
+  max-width: 100%;
+}
+.p-context-trustchip .c-icon { flex: none; color: var(--ai-600); }
+.p-context-quarantine {
+  display: flex;
+  gap: var(--sp-3, 12px);
+  margin: 0 0 var(--sp-4, 16px);
+  padding: var(--sp-4, 16px);
+  border: 1px solid var(--danger-200, #f3c2c2);
+  border-left: 3px solid var(--danger-600, #c0392b);
+  border-radius: var(--r-lg, 12px);
+  background: var(--danger-25, #fff7f7);
+}
+.p-context-quarantine__icon { flex: none; color: var(--danger-600, #c0392b); }
+.p-context-quarantine__body { min-width: 0; }
+.p-context-quarantine__body h2 { margin: 0 0 4px; font-size: 14px; line-height: 20px; color: var(--danger-800, #7d2323); }
+.p-context-quarantine__body p { margin: 0; font-size: 12.5px; line-height: 19px; color: var(--text-2, var(--n-600)); }
+.p-context-quarantine__list { list-style: none; margin: var(--sp-2, 8px) 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.p-context-quarantine__list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border, var(--n-200)); border-radius: var(--r-md, 8px); background: #fff; }
+.p-context-quarantine__list li > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 12.5px; }
+.p-context-quarantine__list strong { font-weight: 600; overflow-wrap: anywhere; }
+.p-context-quarantine__owner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: var(--sp-2, 8px); }
+.p-context-quarantine__facts { margin: 0; }
+
+/* ---- v2.2 01b: approval record keeps its source snapshot ---- */
+.u-pkg-approved-banner__body { min-width: 0; }
+.u-pkg-approved-banner__sources { margin-top: 6px; font-size: 12px; }
+.u-pkg-approved-banner__sources > summary { cursor: pointer; color: var(--text-2, var(--n-600)); }
+.u-pkg-approved-banner__sources ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.u-pkg-approved-banner__sources li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 3px 0; border-top: 1px dashed var(--border, var(--n-200)); }
+.u-pkg-approved-banner__sources li > span:first-child { overflow-wrap: anywhere; }
+
+/* ---- v2.2 01c: repository baseline gate (compact card; the checks live in the baseline drawer) ---- */
+.p-context-baseline {
+  display: flex; align-items: center; gap: var(--sp-3, 12px); flex-wrap: wrap;
+  margin: var(--sp-5, 20px) 0 0;
+  padding: var(--sp-4, 16px) var(--sp-5, 20px);
+  border: 1px solid var(--border, var(--n-200));
+  border-radius: var(--r-xl, 14px);
+  background: var(--bg-surface, #fff);
+  box-shadow: var(--sh-sm, 0 1px 3px rgba(16,24,40,.06));
+}
+.p-context-baseline__step { flex: none; display: grid; place-items: center; min-width: 40px; height: 40px; padding: 0 8px; border-radius: var(--r-md, 8px); background: var(--ai-50, var(--n-50)); color: var(--ai-700, var(--n-700)); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+.p-context-baseline__text { flex: 1 1 240px; min-width: 0; }
+.p-context-baseline__title { margin: 0; font-size: 16px; line-height: 22px; }
+.p-context-baseline__sub { margin: 2px 0 0; font-size: 12.5px; line-height: 19px; color: var(--text-2, var(--n-600)); }
+@media (max-width: 900px) {
+  .p-context-trustchip { margin-left: 0; }
+}
+.p-context-trustrow { display: flex; justify-content: flex-start; margin: 0 0 var(--sp-3, 12px); }
+.p-context-trustrow--package { margin: var(--sp-4, 16px) var(--sp-6, 24px) 0; }
+.p-context-trustrow .p-context-trustchip { margin-left: 0; }

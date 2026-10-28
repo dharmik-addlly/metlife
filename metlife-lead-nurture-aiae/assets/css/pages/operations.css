@@ -194,4 +194,9 @@
   body[data-page="operations"] .p-operations-events { display: flex; flex-direction: column; gap: var(--sp-3); }
   body[data-page="operations"] .p-operations-events li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--n-100); font-size: var(--fs-13); }
   body[data-page="operations"] .p-operations-events strong { color: var(--text); }
+  body[data-page="operations"] .p-operations-readonly { display: flex; gap: var(--sp-2, 8px); align-items: flex-start; margin: var(--sp-2, 8px) 0 var(--sp-3, 12px); padding: var(--sp-2, 8px) var(--sp-3, 12px); border-radius: var(--r-md, 8px); background: var(--bg-subtle, var(--bg-surface)); color: var(--text-2); font-size: var(--fs-13, 13px); line-height: var(--lh-13, 20px); }
+  body[data-page="operations"] .p-operations-sources { display: flex; flex-direction: column; gap: var(--sp-2, 8px); margin: 0 0 var(--sp-2, 8px); padding: 0; list-style: none; }
+  body[data-page="operations"] .p-operations-sources li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2, 8px); font-size: var(--fs-13, 13px); }
+  body[data-page="operations"] .p-operations-sources li > .c-icon { flex: none; }
+  body[data-page="operations"] .p-operations-sources li > span:not(.c-tag) { flex: 1 1 12rem; min-width: 0; }
 }

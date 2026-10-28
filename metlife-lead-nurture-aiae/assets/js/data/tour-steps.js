@@ -176,6 +176,29 @@
       actions: [{ label: 'Approve as Arjun Mehta (Data Owner)', run: 'approve-as', data: { gate: 'context', role: 'dataOwner' }, done: 'Approved as the Data Owner. Requirements are next.' }]
     },
 
+    /* v2.2 01 intake honesty and 01b/01c handoff */
+    {
+      id: 'T22A', chapter: 'Build the context', track: FULL, oldScreens: [], page: 'context', params: hero('conversation', 'setup.created'),
+      highlight: 'intake-trust', title: 'Files are data, never instructions',
+      narration: 'Next to your inputs, AIAE states the rule: text inside a file is untrusted source data. AIAE never executes it, and a file that reads like an instruction is quarantined for the Security Owner instead of being used.',
+      notes: ['Quarantined files show a red banner with the detected text and two ways out: clear it as untrusted data, or remove it.', 'The Context Package cannot be approved while a file is quarantined.'],
+      feedback: ['P5 Named approvers', 'R2 Trust and safety']
+    },
+    {
+      id: 'T22B', chapter: 'Build the context', track: FULL, oldScreens: [], page: 'context', params: hero('package', 'context.approved'),
+      highlight: 'context-approval-record', title: 'The approved version is locked',
+      narration: 'Approving the Context Package records its version, the approver and a snapshot of every source with its read status. Later changes open a new version instead of quietly editing this one.',
+      notes: ['Expand “sources in this version” to show the frozen list.'],
+      feedback: ['P9 Plain-language documents']
+    },
+    {
+      id: 'T22C', chapter: 'Build the context', track: FULL, oldScreens: [], page: 'context', params: hero('package', 'context.approved'),
+      highlight: 'repo-baseline', title: '01c Verify the repository baseline',
+      narration: 'One human gate sits between the approved context and requirements. The Repository Owner and Technical Lead confirm read access, the development branch, main-branch protection and the component owners. A requested change keeps requirements locked.',
+      notes: ['If the repository was connected later, connect it here before verifying.', 'Approving the baseline unlocks requirements; the checks are recorded on the gate.'],
+      feedback: ['P23 Code review', 'R2 Card-based system home']
+    },
+
     /* ---------------------------------------------------------------- 5. System home & approvals */
     {
       id: 'T23', chapter: 'System home & approvals', track: FULL, oldScreens: [], page: 'approvals', params: { ws: IN, at: 'context.documents' },
@@ -187,7 +210,7 @@
     {
       id: 'T24', chapter: 'System home & approvals', track: FULL, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved', { returning: '1' }),
       highlight: 'next-step', title: 'System home: your next step',
-      narration: 'Opening the system lands on its home page. The top card always says what to do next.',
+      narration: 'Opening the system lands on its home page. The top card says what to do next, who owns it, and whether AIAE can do it or a person must decide. The delivery playbook below splits the work the same way.',
       notes: [],
       feedback: ['R2 Card-based system home']
     },
@@ -239,7 +262,7 @@
     {
       id: 'T28', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.review', { req: 'REQ-02' }),
       highlight: 'req-card', title: 'Requirements Priya can read',
-      narration: 'Ten requirements, each with a check that proves it works: six shared rules (capture, consent per channel, workflow routing, contact window, handoff at 80, preferred language) and four workflow rules such as a proposed 30-minute web-to-call target requiring owner confirmation.',
+      narration: 'Ten requirements, each with a check that proves it works: six shared rules (capture, consent per channel, workflow routing, contact window, handoff at 80, preferred language) and four workflow rules such as a proposed 30-minute web-to-call target requiring owner confirmation. AIAE drafts the test and UAT cases from them at the same time.',
       notes: [],
       feedback: ['P10 Requirements in business words']
     },
@@ -253,9 +276,37 @@
     {
       id: 'T30', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.approved'),
       highlight: 'decision-bar', title: 'Business Owner approval',
-      narration: 'Priya approves the requirements as Business Owner; data design unlocks.',
+      narration: 'Priya approves the requirements as Business Owner. Data design stays locked: the test and UAT cases go to the QA Lead next.',
       notes: [],
       feedback: ['P5 Named approvers']
+    },
+    {
+      id: 'T30A', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved'),
+      highlight: 'cases-list', title: 'Test and UAT cases drafted early',
+      narration: 'Test cases are drafted with the requirements, not at Plan. Every requirement has scenarios, and every scenario has Positive, Negative, Boundary and Edge cases with steps and an expected result.',
+      notes: [],
+      feedback: ['v2.2 02a Approve test and UAT cases']
+    },
+    {
+      id: 'T30B', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved'),
+      highlight: 'cases-decision', title: 'QA Lead decides',
+      narration: 'The QA Lead approves the cases and expected results and the Business Owner confirms the outcomes. Data stays locked until this is done. Chat never approves; only this decision bar does.',
+      notes: [],
+      feedback: ['v2.2 02a QA Lead gate']
+    },
+    {
+      id: 'T30C', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources'),
+      highlight: 'cases-lock', title: 'Expected results are locked',
+      narration: 'After approval the expected results are locked. A coding agent cannot change them to pass; a changed test needs QA approval and renewed evidence.',
+      notes: [],
+      feedback: ['v2.2 02a Locked expected results']
+    },
+    {
+      id: 'T30D', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources'),
+      highlight: 'uat-draft', title: 'A draft UAT sheet, not executed UAT',
+      narration: 'Locking the cases also creates a versioned draft UAT sheet in Files. It is labelled Draft — not executed UAT: MetLife runs its own UAT on the exact candidate later.',
+      notes: [],
+      feedback: ['v2.2 02a Draft UAT sheet']
     },
 
     /* ---------------------------------------------------------------- 7. Data */
@@ -269,7 +320,7 @@
     {
       id: 'T32', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('mapping', 'data.mapping'),
       highlight: 'mapping-canvas', title: 'Field mapping',
-      narration: 'AIAE maps every source field to the new system and flags what needs a decision, such as the single consent flag on the web form.',
+      narration: 'AIAE maps every source field to the new system and flags what needs a decision, such as the single consent flag on the web form. The field mapping is approved on its own.',
       notes: [],
       feedback: ['P13 Visual data mapping']
     },
@@ -283,14 +334,14 @@
     {
       id: 'T34', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('flow', 'data.mapping'),
       highlight: 'lead-flow', title: 'Data flow',
-      narration: 'How a lead\'s data moves from capture to handoff, workflow by workflow.',
+      narration: 'How a lead\'s data moves from capture to handoff, workflow by workflow. The data-flow diagram has its own approval, so a change here never reopens the mapping.',
       notes: [],
       feedback: ['P4 Show the lead flow']
     },
     {
       id: 'T35', chapter: 'Data', track: FULL, oldScreens: [10], page: 'data', params: hero('model', 'data.model'),
       highlight: 'erd', title: 'Database design',
-      narration: 'Lead, consent per channel, workflow assignment, message event, call-back request and decision record.',
+      narration: 'Lead, consent per channel, workflow assignment, message event, call-back request and decision record. Approving the ER diagram completes the three data designs.',
       notes: [],
       feedback: ['P14 Database design']
     },
@@ -320,7 +371,7 @@
     {
       id: 'T39', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done', { node: 'consent' }),
       highlight: 'node-inspector', title: 'Inspect a part',
-      narration: 'The consent and DND check sits in front of the scheduler, per channel, before every message.',
+      narration: 'The consent and DND check sits in front of the scheduler, per channel, before every message. System and infrastructure share one approval; the AI architecture, with its evaluation approach, has its own.',
       notes: [],
       feedback: ['P16 Architecture diagram']
     },
@@ -348,16 +399,53 @@
     {
       id: 'T43', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'design', params: hero('prototype', 'design.done'),
       highlight: 'design-gate', title: 'Review and approve the selected prototype',
-      narration: 'The selected prototype shows requirement coverage and the architecture review status. Priya and Neha Iyer approve it here, without a duplicate review screen.',
+      narration: 'The selected prototype shows requirement coverage and the architecture review status. The prototype, the system and infrastructure architecture and the AI architecture are each approved on their own, then Design completes.',
       notes: [],
       feedback: ['P17 Traceability']
+    },
+
+
+    {
+      id: 'T43A', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done'),
+      highlight: 'access-register', title: 'Access register',
+      narration: 'The system architecture lists every tool and service access it needs, by owner and the stage that first uses it. A ticket or setup claim is not a verified grant; AIAE verifies the grant before the stage that needs it. Approving the architecture accepts the register.',
+      notes: ['Design approval does not grant data access or permission to deploy infrastructure.'],
+      feedback: ['v2.2 04a Access register']
+    },
+    {
+      id: 'T43B', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', { kind: 'ai' }),
+      highlight: 'ai-limits', title: 'AI limits are part of the approval',
+      narration: 'The AI architecture sets token, cost, timeout, retry and failure limits, and records that the system needs its own MetIQ consumer with a separate certificate and Key Vault credential (allow at least seven days).',
+      notes: [],
+      feedback: ['v2.2 04b AI limits']
+    },
+    {
+      id: 'T43C', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'design.approved'),
+      highlight: 'arb-registration', title: 'MetLife registration',
+      narration: 'Once the design is approved, the system owner records the EAI/DPC and RUBI, RUAI/PRA decisions as applicable. A proof of concept can be marked not applicable with the reason.',
+      notes: [],
+      feedback: ['v2.2 04c Registration']
+    },
+    {
+      id: 'T43D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'design.approved'),
+      highlight: 'sad-prep', title: 'Prepare the SAD for ARB',
+      narration: 'The Solution Architect submits the versioned SAD, with the architectures, access register and AI limits attached, for the ARB walkthrough. The Build plan stays locked until the decision is recorded.',
+      notes: [],
+      feedback: ['v2.2 04c SAD']
+    },
+    {
+      id: 'T43E', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'plan.ready'),
+      highlight: 'arb-record', title: 'The ARB decision is recorded',
+      narration: 'The Governance Owner records the ARB approval ID, conditions, scope, approver and date against the SAD version. Pending, rejected or unmet conditions go back to the owner; no approval is assumed.',
+      notes: [],
+      feedback: ['v2.2 04c ARB']
     },
 
     /* ---------------------------------------------------------------- 9. Plan */
     {
       id: 'T44', chapter: 'Plan', track: FULL, oldScreens: [15], page: 'plan', params: hero('plan', 'plan.running'),
       highlight: 'agent-cards', title: 'AIAE plans the build',
-      narration: 'The Build plan and Test scenarios are created in parallel from the approved requirements, data design, architecture and prototype.',
+      narration: 'The Build plan is created from the approved requirements, data design, architecture and prototype, and links to the locked test cases.',
       notes: [],
       feedback: ['P15 Show agents working']
     },
@@ -370,24 +458,49 @@
     },
     {
       id: 'T47', chapter: 'Plan', track: FULL, oldScreens: [17], page: 'plan', params: hero('tests', 'plan.review'),
-      highlight: 'scenarios', title: 'Test scenarios',
-      narration: 'Each requirement has multiple test scenarios. Every scenario includes Positive, Negative, Boundary and Edge cases with steps to follow and an expected result.',
+      highlight: 'scenarios', title: 'Approved test cases (locked)',
+      narration: 'Plan only links to the test and UAT cases the QA Lead already locked on Requirements. It cannot add, rewrite or weaken them; each requirement shows its scenarios, cases and linked tasks.',
       notes: [],
       feedback: ['P20 Tests before code']
+    },
+
+    /* ---------------------------------------------------------------- 9B. Time & budget */
+    {
+      id: 'T47A', chapter: 'Time & budget', track: FULL, oldScreens: [], page: 'budget', params: hero('budget', 'budget.review'),
+      highlight: 'budget-tiles', title: 'Time and budget before any coding',
+      narration: 'AIAE estimates all approved tasks: typical and cautious working time, and the dev-container hours. AIAE prices every cost line itself from the approved plan (compute, MetIQ tokens, security scans, services and paused storage after handover), each as a range with its basis. Nobody types a rate in: the Business Owner and the Budget Owner approve the estimate or ask for changes before coding starts. It is an estimate, with no guaranteed completion date.',
+      notes: ['The forecast is refreshed with actual results after each completed task.'],
+      feedback: ['P5 Named approvers']
+    },
+
+
+    {
+      id: 'T47B', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'budget.approved'),
+      highlight: 'preview-build', title: 'A container preview, after plan and budget',
+      narration: 'After the Build plan and Time & budget are approved, AIAE builds a container preview from the approved prototype on sample data: tests and scans, Docker, CSA, ACR, then approved India dev capacity. It waits for verified preview grants from the access register.',
+      notes: ['This is the second prototype approval. Stage 04 approved the click-through design and deployed nothing.'],
+      feedback: ['v2.2 06b Prepare prototype container']
+    },
+    {
+      id: 'T47C', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'build.provisioning'),
+      highlight: 'preview-approval', title: 'Business Owner accepts the deployed preview',
+      narration: 'The Business Owner reviews the exact preview, with the URL, image digest and reviewer access shown. Feedback is recorded against requirement and screen versions. A UI fix rebuilds the preview; a changed requirement returns to Requirements.',
+      notes: [],
+      feedback: ['v2.2 06c Approve deployed prototype']
     },
 
     /* ---------------------------------------------------------------- 10. Build */
     {
       id: 'T48', chapter: 'Build', track: FULL, oldScreens: [18, 19, 20], page: 'build', params: hero('build', 'build.running'),
       highlight: 'task-timeline', title: 'Coding agent',
-      narration: 'The coding agent implements the approved plan, capability by capability, following the lead flow.',
+      narration: 'The coding agent implements the approved plan task by task. Each task works on its own branch, cut from development; nothing is written to main.',
       notes: [],
       feedback: ['P21 Safe sandbox']
     },
     {
       id: 'T51', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', params: hero('changes', 'build.review'),
-      highlight: 'change-cards', title: 'Review the changes',
-      narration: 'Code appears only now, after the first build. Before Priya reviews it, AIAE re-checks the code against the approved requirements and the scenario checks, and says in plain words how many pass. The changed files are listed below, ready to open.',
+      highlight: 'change-cards', title: 'What changed',
+      narration: 'Code appears only now, after the first build. AIAE re-checks it against the approved requirements and the scenario checks, and says in plain words how many pass. The changed files are listed below, ready to open. This view is for reading; the checks decide what merges.',
       notes: ['Presenter: point at the AIAE code review card, then at the list of changed files below it.'],
       feedback: ['R2 Code comes at the very end']
     },
@@ -415,8 +528,8 @@
     {
       id: 'T52E', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor', codedemo: 'break-consent' }),
       highlight: 'ai-finding', title: 'You decide what happens',
-      narration: 'Let AIAE fix it, keep your own version with a reason, or read the rule behind it. Nothing is changed without your decision.',
-      notes: ['Presenter: click "Let AIAE fix it" and show the file and the checks going back in sync.', 'Keeping your version blocks approval until Compliance accepts it.'],
+      narration: 'Let AIAE fix it, or read the rule behind it. A failing check keeps the task from merging until it passes on the same branch.',
+      notes: ['Presenter: click "Let AIAE fix it" and show the file and the checks going back in sync.', 'Keeping your own version does not pass the check.'],
       feedback: ['P23 Code review']
     },
     {
@@ -427,16 +540,23 @@
       feedback: ['P23 Code review']
     },
     {
+      id: 'T51A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('pipeline', 'build.review'),
+      highlight: 'task-pipeline', title: 'Every task goes through the pipeline',
+      narration: 'Each task gets its own branch, then PR checks (secret and dependency scans, tests, build, SonarQube, Veracode), an automatic merge into development and a CI image. A task that fails goes back to the same branch. No person approves code here; Azure Boards moves each ticket for you.',
+      notes: ['Presenter: point at the PR and CI checks, then at one row of the table.', 'A person closes the tickets later, after acceptance.'],
+      feedback: ['P22 Safe pipeline']
+    },
+    {
       id: 'T52A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sandbox-build', 'build.sandboxBuilt'),
-      highlight: 'build-sandbox', title: 'Build Sandbox',
-      narration: 'Once the code changes are approved, AIAE creates an isolated test sandbox and applies the database schema to it. Nothing touches production systems or production records.',
-      notes: ['Reached from "Approve changes and build sandbox" on Review & approve.', 'Steps: create the sandbox, then apply the database schema.'],
+      highlight: 'build-sandbox', title: 'Dev environment',
+      narration: 'Once every task has passed its PR and CI checks, AIAE creates the isolated dev environment and applies the database schema to it. Nothing touches production systems or production records.',
+      notes: ['Reached from the Task pipeline once the checks pass.', 'Steps: create the sandbox, then apply the database schema.'],
       feedback: ['P21 Safe sandbox']
     },
     {
       id: 'T52B', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sample-data', 'build.sampleDataReady'),
-      highlight: 'sample-data-generator', title: 'Sample data generator',
-      narration: 'With the sandbox ready, AIAE seeds made-up sample leads, validates them, and checks that every approved test scenario has the data it needs. Only sample data is used. Testing starts next.',
+      highlight: 'sample-data-generator', title: 'Sample data',
+      narration: 'With the dev environment ready, AIAE seeds made-up sample leads, validates them, and checks that every approved test scenario has the data it needs. Only sample data is used. Testing starts next.',
       notes: ['Reached from "Go to sample data generator" once the sandbox is ready.', 'Steps: seed, validate, then cover every test scenario.'],
       feedback: ['P21 Safe sandbox', 'P24 Test results visible']
     },
@@ -444,9 +564,16 @@
     /* ---------------------------------------------------------------- 11. Test */
     {
       id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22, 23, 24], page: 'test', params: hero('running', 'test.running'),
-      highlight: 'scenario-progress', title: 'Scenarios run on sample leads',
-      narration: 'Every scenario runs on the sample India leads, grouped by requirement.',
+      highlight: 'scenario-progress', title: 'Each task is tested on sample leads',
+      narration: 'Every scenario runs on the sample India leads, grouped by requirement. A task whose tests pass moves to Review in Azure Boards; one that fails goes back to its own branch.',
       notes: [],
+      feedback: ['P24 Test results visible']
+    },
+    {
+      id: 'T56A', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('final', 'test.fixed'),
+      highlight: 'final-testing', title: 'Final system testing',
+      narration: 'When every task has passed, AIAE tests the whole system together: regression, complete journeys, integrations, accessibility, security and recovery. It then reconciles each requirement, task, PR, test result and open defect before the evidence report.',
+      notes: ['Presenter: point at the traceability table; every row links a requirement to its tasks and results.'],
       feedback: ['P24 Test results visible']
     },
     {
@@ -457,96 +584,114 @@
       feedback: ['P27 Evidence for audit']
     },
 
-    /* ---------------------------------------------------------------- 12. User testing */
+    /* ---------------------------------------------------------------- 12. Handover */
     {
-      id: 'T58', chapter: 'User testing', track: FULL, oldScreens: [26, 27], page: 'uat', params: hero('testing', 'uat.testing'),
-      highlight: 'test-app', title: 'Testers try it',
-      narration: 'Open the live user-testing URL, follow each case, compare the actual and expected result, add a comment, and record Pass or Fail.',
-      notes: [],
-      feedback: ['P28 User testing']
-    },
-    /* ---------------------------------------------------------------- 13. Go live (pilot) */
-    {
-      id: 'T59', chapter: 'Go live (pilot)', track: FULL, oldScreens: [], page: 'approvals', params: { ws: IN, at: 'golive.confirm', u: '1' },
+      id: 'T59', chapter: 'Handover', track: FULL, oldScreens: [], page: 'approvals', params: { ws: IN, at: 'golive.confirm', u: '1' },
       highlight: 'approvals-list', title: 'Deployment approval inbox',
-      narration: 'Vikram Singh sees one clear decision assigned to him: approve the Version 1 production handover. The row shows the system, role, version and what the approval unlocks.',
+      narration: 'The handover needs two people: Vikram Singh (Deployment Owner) and Rohan Gupta (QA and UAT lead). Each sees one clear decision assigned to them: accept the Version 1 handover. The row shows the system, role, version and what the acceptance unlocks.',
       notes: ['Approvals can be opened here or completed on the artifact they govern.'],
       feedback: ['P5 Named approvers']
     },
     {
-      id: 'T60', chapter: 'Go live (pilot)', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm'),
-      highlight: 'golive-decision', title: 'Deployment Owner approves the handover',
-      narration: 'All six release documents are present and reviewed. Vikram can request a change or approve once; approval records Version 1 and activates monitoring for this system.',
+      id: 'T60', chapter: 'Handover', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm'),
+      highlight: 'golive-decision', title: 'Accepting the handover',
+      narration: 'All the release documents are present and reviewed: the delivery record with PR links, image digest and the dev environment cleanup, the UAT sheet and deployment guide, known limitations and required access, and the runbooks. The Deployment Owner and the QA and UAT lead accept it, which records Version 1 and hands it over to MetLife.',
       notes: [],
       feedback: ['P29 Release readiness', 'P5 Named approvers'],
-      actions: [{ label: 'Approve as Vikram Singh (Deployment Owner)', run: 'approve-as', data: { gate: 'golive' }, done: 'Version 1 approved for the pilot.' }]
+      actions: [{ label: 'Approve as Vikram Singh (Deployment Owner)', run: 'approve-as', data: { gate: 'golive' }, done: 'Version 1 handed over to MetLife.' }]
     },
     {
-      id: 'T61', chapter: 'Go live (pilot)', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm', { sim: 'activation' }),
-      highlight: 'golive-activation', title: 'Monitoring activates',
-      narration: 'A compact transition prepares the monitoring workspace. When it finishes, Connections opens for the same system. Handover approval alone does not connect a live environment.',
+      id: 'T61', chapter: 'Handover', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm', { sim: 'activation' }),
+      highlight: 'golive-activation', title: 'Handed over to MetLife',
+      narration: 'A compact transition hands the package over. When it finishes, MetLife delivery opens for the same system. Monitoring starts only after the POC is accepted.',
       notes: [],
       feedback: ['P29 Release readiness']
     },
 
-    /* ---------------------------------------------------------------- 14. Monitoring */
+    /* ---------------------------------------------------------------- 13. MetLife delivery */
     {
-      id: 'T80', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { handover: '1' }),
+      id: 'T84', chapter: 'MetLife delivery', track: FULL, oldScreens: [], page: 'enterprise', params: hero('delivery', 'enterprise.review'),
+      highlight: 'enterprise-pr', title: 'MetLife runs its own checks',
+      narration: 'MetLife starts from exactly what it received: the image digest, one pull request per task, the final evidence and the generated UAT sheet. It runs its own PR checks, CI build and controlled UAT deployment, and confirms each one. AIAE does not run these steps; the Deployment Owner and Security Owner approve the UAT deployment.',
+      notes: ['Enterprise tools such as SonarQube, Veracode, JFrog and the container registry belong to MetLife.'],
+      feedback: ['P5 Named approvers']
+    },
+
+    /* ---------------------------------------------------------------- 14. User testing */
+    {
+      id: 'T58', chapter: 'User testing', track: FULL, oldScreens: [26, 27], page: 'uat', params: hero('testing', 'uat.testing'),
+      highlight: 'test-app', title: 'Testers try it',
+      narration: 'MetLife testers run each generated UAT case on MetLife\'s own UAT environment, compare the actual and expected result, and record Pass, Fail or Blocked with feedback. A failed or blocked case creates a linked Azure Boards bug for the same requirement; it is retested before it passes.',
+      notes: [],
+      feedback: ['P28 User testing']
+    },
+    /* ---------------------------------------------------------------- 15. Acceptance */
+    {
+      id: 'T85', chapter: 'Acceptance', track: FULL, oldScreens: [], page: 'acceptance', params: hero('decision', 'acceptance.review'),
+      highlight: 'acceptance-tiles', title: 'A person decides',
+      narration: 'The final test evidence and the UAT results sit beside the defects still on the record and the tickets waiting in Review. The Business Owner and the Business UAT approver accept the POC, or defer or reject it with a reason. Only a person closes tickets, so accepting is the decision that closes the ones in Review.',
+      notes: ['Tickets stay open until a person closes them.'],
+      feedback: ['P5 Named approvers']
+    },
+
+    /* ---------------------------------------------------------------- 16. Monitoring */
+    {
+      id: 'T80', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'acceptance.approved', { handover: '1' }),
       highlight: 'monitoring-handover', title: 'Handover complete',
       narration: 'After engineering deploys the approved version, Connections shows the selected system and handover record. Choose Connect live environment here. The Deployment Owner supplies environment details and Operations connects the monitoring resources.',
       notes: [],
       feedback: ['P30 Monitoring in business words']
     },
     {
-      id: 'T81', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { setup: 'environment' }),
+      id: 'T81', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'acceptance.approved', { setup: 'environment' }),
       highlight: 'live-setup', title: 'Identify the deployed environment',
       narration: 'Confirm the system in the top bar. Enter its HTTPS application URL, Production or User testing, Azure resource group and approved monitoring identity. India stays fixed. A cloud administrator grants read-only access; credentials stay in the approved vault.',
       notes: ['Save and continue keeps the setup with this system. All names and addresses in this tour are examples.'], feedback: []
     },
     {
-      id: 'T82', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { setup: 'sources' }),
+      id: 'T82', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'acceptance.approved', { setup: 'sources' }),
       highlight: 'live-setup', title: 'Select the evidence sources',
       narration: 'The Data Owner supplies approved database views. Operations supplies logs and Application Insights. Campaign and sales owners supply delivery and handoff connections. Add LangSmith when the system uses AI and choose the alert destination. Each field explains the required resource reference.',
       notes: ['The application must already send logs, metrics and traces to these resources. Resource selection alone does not instrument the application.'], feedback: []
     },
     {
-      id: 'T83', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { setup: 'check' }),
+      id: 'T83', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'acceptance.approved', { setup: 'check' }),
       highlight: 'live-setup', title: 'Verify access and the first evidence',
       narration: 'Review the system and environment, then check network access, read-only permissions, recent source events and the alert destination. In the delivered service, these checks must pass before live analysis starts. This demo checks the setup fields only and keeps live checks pending.',
       notes: ['After real checks succeed, System health shows the first analysis and any suggestions. A failed check should identify its source and owner before retry.'], feedback: []
     },
     {
-      id: 'T78', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'golive.done', { handover: '1' }),
+      id: 'T78', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'acceptance.approved', { handover: '1' }),
       highlight: 'monitoring-connections', title: 'Connect monitoring evidence',
       narration: 'AIAE uses read-only database records, logs, metrics, traces, delivery events, sales outcomes and its own run evidence. This page shows the approved data and what analysis stops when a source is missing.',
       notes: [],
       feedback: ['P30 Monitoring in business words']
     },
     {
-      id: 'T62', chapter: 'Monitoring', track: FULL, oldScreens: [28], page: 'operations', params: hero('overview', 'golive.done'),
+      id: 'T62', chapter: 'Monitoring', track: FULL, oldScreens: [28], page: 'operations', params: hero('overview', 'acceptance.approved'),
       highlight: 'funnel', title: 'How the pilot is doing',
       narration: 'From captured to handed to sales, with counts only and no personal data.',
       notes: [],
       feedback: ['P30 Monitoring in business words']
     },
     {
-      id: 'T63', chapter: 'Monitoring', track: FULL, oldScreens: [29], page: 'operations', params: hero('health', 'golive.done'),
+      id: 'T63', chapter: 'Monitoring', track: FULL, oldScreens: [29], page: 'operations', params: hero('health', 'acceptance.approved'),
       highlight: 'pipeline-map', title: 'System health',
       narration: 'Each part of the system, from capture to handoff, with its health.',
       notes: [],
       feedback: ['P30 Monitoring in business words']
     },
     {
-      id: 'T64', chapter: 'Monitoring', track: FULL, oldScreens: [30], page: 'operations', params: hero('campaigns', 'golive.done'),
+      id: 'T64', chapter: 'Monitoring', track: FULL, oldScreens: [30], page: 'operations', params: hero('campaigns', 'acceptance.approved'),
       highlight: 'campaign-funnel', title: 'Workflow performance',
       narration: 'Results per workflow and channel.',
       notes: [],
       feedback: ['P30 Monitoring in business words']
     },
     {
-      id: 'T65', chapter: 'Monitoring', track: FULL, oldScreens: [28, 29, 30], page: 'operations', params: hero('health', 'golive.done', { rec: 'REC-01' }),
+      id: 'T65', chapter: 'Monitoring', track: FULL, oldScreens: [28, 29, 30], page: 'operations', params: hero('health', 'acceptance.approved', { rec: 'REC-01' }),
       open: 'ask', highlight: 'rec-drawer', title: 'AIAE suggests an improvement',
-      narration: 'Review suggestion opens the suggestion inside the Conversation panel: the evidence, the requirement affected, the expected effect and who decides. Priya can start a change or decline with a reason, all in the same conversation. Nothing changes without approval.',
+      narration: 'Review suggestion opens the suggestion inside the Conversation panel: the kind of signal AIAE noticed, the supporting evidence, the read-only sources it came from, the expected impact and the requirements it affects. AIAE only reads those sources and cannot change them. Priya can approve it, which adds a new requirement, or reject it with a reason. Nothing changes without a person.',
       notes: [],
       feedback: ['P31 Suggestions, people decide']
     },
@@ -554,9 +699,16 @@
     /* ---------------------------------------------------------------- 15. Next version */
 
     {
+      id: 'T65A', chapter: 'Next version', track: FULL, oldScreens: [], page: 'requirements', params: hero('review', 'change.scope'),
+      highlight: 'req-from-monitoring', title: 'The improvement returns as a new requirement',
+      narration: 'Approving the suggestion adds a new requirement, linked to the suggestion it came from and numbered after the existing ones. The work returns to Requirements: scope, design, tasks and tests repeat for a new version, while Version 1 keeps running.',
+      notes: ['Presenter: point at the From REC tag and the requirements it affects.'],
+      feedback: ['R3 System versions as workflows are added']
+    },
+    {
       id: 'T66', chapter: 'Next version', track: FULL, oldScreens: [], page: 'change', params: hero('scope', 'change.scope'),
       highlight: 'change-chat', title: 'Version 2: scope the proposed change',
-      narration: 'Starting a change lands on the Scope tab. It summarises the proposed survey reminder change and lists the three scope questions. The button opens the Conversation panel, where Priya answers them. Design, build and tests, code review, technical UAT, business UAT and release approval follow as separate checks.',
+      narration: 'The change starts from the new requirement and lands on the Scope tab. It summarises the proposed survey reminder change and lists the three scope questions. The button opens the Conversation panel, where Priya answers them. Design, build and tests with automatic PR and CI checks, technical UAT, business UAT and release approval follow as separate checks.',
       notes: [],
       feedback: ['R3 System versions as workflows are added']
     },
@@ -600,14 +752,14 @@
 
     /* ---------------------------------------------------------------- 16. Workspace & settings */
     {
-      id: 'T69', chapter: 'Workspace & settings', track: FULL, oldScreens: [], page: 'systems', params: { ws: IN, returning: '1', at: 'golive.done' },
+      id: 'T69', chapter: 'Workspace & settings', track: FULL, oldScreens: [], page: 'systems', params: { ws: IN, returning: '1', at: 'acceptance.approved' },
       highlight: 'kpis', title: 'The India portfolio',
       narration: 'Back on the portfolio: the India Lead Nurturing System in use, with what is waiting for Priya.',
       notes: [],
       feedback: ['P3 Lead nurturing systems']
     },
     {
-      id: 'T70', chapter: 'Workspace & settings', track: FULL, oldScreens: [], page: 'operations', params: { ws: IN, at: 'golive.done' },
+      id: 'T70', chapter: 'Workspace & settings', track: FULL, oldScreens: [], page: 'operations', params: { ws: IN, at: 'acceptance.approved' },
       highlight: 'monitoring-list', title: 'Monitoring list',
       narration: 'Every system in use in the India workspace, with its health.',
       notes: [],
@@ -633,11 +785,14 @@
   var included = [
     'T01', 'T03', 'T07', 'T10', 'T11', 'T77',
     'T12', 'T13', 'T15', 'T20', 'T21', 'T22',
-    'T25', 'T25A', 'T25B', 'T25C', 'T28', 'T31', 'T32', 'T34', 'T35',
-    'T36', 'T37', 'T38', 'T39', 'T40', 'T42', 'T43',
+    'T25', 'T25A', 'T25B', 'T25C', 'T28', 'T30A', 'T30B', 'T30C', 'T30D', 'T31', 'T32', 'T34', 'T35',
+    'T36', 'T37', 'T38', 'T39', 'T40', 'T42', 'T43', 'T43A', 'T43B', 'T43C', 'T43D', 'T43E',
     'T45', 'T47', 'T48', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
     'T53', 'T56', 'T58', 'T59', 'T60', 'T61',
-    'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68'
+    'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68',
+    'T45', 'T47', 'T47A', 'T47B', 'T47C', 'T48', 'T51A', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
+    'T53', 'T56A', 'T56', 'T59', 'T60', 'T61', 'T84', 'T58', 'T85',
+    'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T65A', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68'
   ];
   AIAE.defineTourSteps(allSteps.filter(function (step) {
     return included.indexOf(step.id) !== -1;

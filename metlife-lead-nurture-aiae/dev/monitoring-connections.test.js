@@ -25,7 +25,7 @@ test('monitoring connections show every evidence source and its permission bound
     };
   })()`;
   const report = runSmoke(expression, [
-    'operations.html?sys=in-lead-nurturing&view=connections&at=golive.done&u=1'
+    'operations.html?sys=in-lead-nurturing&view=connections&at=acceptance.approved&u=1'
   ], 9399)[0];
   assert.deepEqual(report.errors, []);
   assert.equal(report.eval.view, 'connections');
@@ -68,7 +68,7 @@ test('missing monitoring evidence changes readiness and explains the unavailable
     };
   })()`;
   const report = runSmoke(expression, [
-    'operations.html?sys=in-lead-nurturing&view=connections&at=golive.done&u=1'
+    'operations.html?sys=in-lead-nurturing&view=connections&at=acceptance.approved&u=1'
   ], 9400)[0];
   assert.deepEqual(report.errors, []);
   assert.equal(report.eval.before, 'ready');
@@ -92,7 +92,7 @@ test('overview cannot report healthy when a required monitoring connection is mi
     };
   })()`;
   const report = runSmoke(expression, [
-    'operations.html?sys=in-lead-nurturing&view=overview&at=golive.done&u=1'
+    'operations.html?sys=in-lead-nurturing&view=overview&at=acceptance.approved&u=1'
   ], 9401)[0];
   assert.deepEqual(report.errors, []);
   assert.doesNotMatch(report.eval.state, /^Healthy\b/i);
@@ -101,19 +101,22 @@ test('overview cannot report healthy when a required monitoring connection is mi
 });
 
 test('system health exposes the current suggestion for review', () => {
-  const expression = `(() => {
+  const expression = `(async () => {
     const section = document.querySelector('[data-tour="suggestions"]');
     const button = section?.querySelector('[data-action="ops-open-rec"]');
+    const suggestion = button?.textContent.replace(/\\s+/g, ' ').trim();
     button?.click();
+    await new Promise(resolve => setTimeout(resolve, 400));
     return {
       heading: section?.querySelector('h2')?.textContent.trim(),
-      suggestion: button?.textContent.replace(/\\s+/g, ' ').trim(),
+      suggestion,
       headerAction: document.querySelector('.p-operations-actions [data-action="ops-open-rec"]')?.textContent.trim(),
-      drawer: document.querySelector('.c-sheet .c-overlay__title')?.textContent.trim()
+      /* A suggestion opens as a message in the Conversation panel, with its evidence card. */
+      drawer: !!document.querySelector('.s-ask .p-operations-recbody')
     };
   })()`;
   const report = runSmoke(expression, [
-    'operations.html?sys=in-lead-nurturing&view=health&at=golive.done&u=1'
+    'operations.html?sys=in-lead-nurturing&view=health&at=acceptance.approved&u=1'
   ], 9402)[0];
   assert.deepEqual(report.errors, []);
   assert.equal(report.eval.heading, 'Suggestions to review');

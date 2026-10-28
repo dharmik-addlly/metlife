@@ -72,16 +72,17 @@ test('Prototype V1 is a clean screen gallery with preview, scoped feedback, and 
   assert.equal(result.overflow, false);
 });
 
-test('Architecture separates system, infrastructure and AI views with one approval', () => {
+test('Architecture separates system, infrastructure and AI views; system and infrastructure share one approval and AI has its own', () => {
   const results = browser(`(() => ({
-    title: document.querySelector('main h1')?.textContent.trim(),
+    title: [...document.querySelectorAll('h1')].map(x => x.textContent.trim()).find(t => /architecture/i.test(t)),
     documentTitle: document.querySelector('.p-context-package-doc__cover h2')?.textContent.trim(),
     modes: [...document.querySelectorAll('[data-action="arch-kind"]')].map(x => ({ kind: x.dataset.kind, current: x.getAttribute('aria-pressed') })),
     canvas: document.querySelector('[data-p-canvas]')?.getAttribute('data-p-canvas'),
     aiDelivery: /MetIQ LLM|LangGraph|LangSmith/.test(document.querySelector('[data-p-canvas]')?.textContent || ''),
     aiArchitecture: /MetIQ|LangGraph|RAG|LangSmith/.test(document.querySelector('[data-p-canvas]')?.textContent || ''),
     infrastructure: /Azure SQL|Key Vault|Azure Monitor|Application Gateway/.test(document.querySelector('[data-p-canvas]')?.textContent || ''),
-    approvals: document.querySelectorAll('[data-action="design-approve-arch"]').length
+    approvals: document.querySelectorAll('[data-action="design-approve-arch"],[data-action="design-approve-ai"]').length,
+    approveAction: document.querySelector('[data-action="design-approve-arch"],[data-action="design-approve-ai"]')?.dataset.action
   }))()`, [
     'design.html?sys=in-lead-nurturing&view=architecture&at=design.done&u=1',
     'design.html?sys=in-lead-nurturing&view=architecture&kind=infrastructure&at=design.done&u=1',
@@ -95,6 +96,7 @@ test('Architecture separates system, infrastructure and AI views with one approv
   assert.equal(results[0].aiDelivery, false);
   assert.equal(results[0].infrastructure, false);
   assert.equal(results[0].approvals, 1);
+  assert.equal(results[0].approveAction, 'design-approve-arch');
 
   assert.match(results[1].title, /Infrastructure architecture/i);
   assert.match(results[1].documentTitle, /Infrastructure Architecture/i);
@@ -104,6 +106,7 @@ test('Architecture separates system, infrastructure and AI views with one approv
   assert.equal(results[1].aiDelivery, false);
   assert.equal(results[1].infrastructure, true);
   assert.equal(results[1].approvals, 1);
+  assert.equal(results[1].approveAction, 'design-approve-arch');
 
   assert.match(results[2].title, /AI architecture/i);
   assert.match(results[2].documentTitle, /AI Architecture/i);
@@ -111,6 +114,7 @@ test('Architecture separates system, infrastructure and AI views with one approv
   assert.equal(results[2].modes.find(x => x.kind === 'ai').current, 'true');
   assert.equal(results[2].aiArchitecture, true);
   assert.equal(results[2].approvals, 1);
+  assert.equal(results[2].approveAction, 'design-approve-ai');
 });
 
 test('a screen change request stays scoped to the selected prototype screen', () => {
@@ -146,7 +150,7 @@ test('a screen change request stays scoped to the selected prototype screen', ()
   assert.match(result.job, /running|done/);
 });
 
-test('architecture and prototype approve independently, then complete Design together', () => {
+test('system and infrastructure architecture, AI architecture and prototype approve independently, then complete Design together', () => {
   const results = browser(`(async () => {
     const editableUrl = new URL(location.href);
     editableUrl.searchParams.delete('at');
@@ -157,12 +161,18 @@ test('architecture and prototype approve independently, then complete Design tog
     AIAE.ctx().rerender();
     await new Promise(resolve => setTimeout(resolve, 60));
     const action = AIAE.ctx().view === 'architecture' ? 'design-approve-arch' : 'design-approve-stage';
+    if (AIAE.ctx().view === 'prototype') {
+      /* the AI architecture is the third approval; it was not approved on the first page */
+      const aiBefore = AIAE.lifecycle.artifact(AIAE.ctx().sys, 'art-ai-architecture')?.status;
+      if (aiBefore !== 'approved') { await AIAE.registry.pages.design.actions['design-approve-ai'](AIAE.ctx()); await new Promise(resolve => setTimeout(resolve, 120)); }
+    }
     document.querySelector('[data-action="' + action + '"]')?.click();
     await new Promise(resolve => setTimeout(resolve, 120));
     const ctx = AIAE.ctx();
     const artifact = id => AIAE.lifecycle.artifact(ctx.sys, id)?.status;
     return {
       view: ctx.view,
+      ai: artifact('art-ai-architecture'),
       architecture: artifact('art-architecture'),
       prototype: artifact('art-prototype-v1'),
       gate: ctx.sys.gates.design.status,
@@ -174,11 +184,13 @@ test('architecture and prototype approve independently, then complete Design tog
   ], 9475);
 
   assert.equal(results[0].architecture, 'approved');
+  assert.notEqual(results[0].ai, 'approved');
   assert.notEqual(results[0].prototype, 'approved');
   assert.notEqual(results[0].gate, 'approved');
   assert.equal(results[0].modal, 0);
 
   assert.equal(results[1].architecture, 'approved');
+  assert.equal(results[1].ai, 'approved');
   assert.equal(results[1].prototype, 'approved');
   assert.equal(results[1].gate, 'approved');
   assert.equal(results[1].modal, 0);

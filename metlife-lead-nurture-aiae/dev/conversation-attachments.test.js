@@ -26,7 +26,7 @@ test('every lifecycle stage opens the same conversation drawer with one multi-fi
     'test.html?sys=in-lead-nurturing&view=results&at=test.fixed&u=1',
     'uat.html?sys=in-lead-nurturing&view=testing&at=uat.testing&u=1',
     'go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.readiness&u=1',
-    'operations.html?sys=in-lead-nurturing&view=health&at=golive.done&u=1'
+    'operations.html?sys=in-lead-nurturing&view=health&at=acceptance.approved&u=1'
   ];
   const results = browser(`(() => {
     document.querySelector('[data-action="shell-toggle-ask"]').click();
