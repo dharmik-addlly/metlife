@@ -59,3 +59,43 @@ class ContextPackageSectionOutput(StructuredOutput):
 
 class ContextPackageOutput(StructuredOutput):
     sections: list[ContextPackageSectionOutput] = Field(min_length=1)
+
+
+class RequirementOutput(StructuredOutput):
+    requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    requirement_type: Literal["business", "functional", "non_functional", "control"]
+    priority: Literal["must", "should", "could"]
+    acceptance_criteria: list[str] = Field(min_length=1)
+    exclusions: list[str] = Field(default_factory=list)
+    source_references: list[str] = Field(min_length=1)
+
+
+class RequirementsBaselineOutput(StructuredOutput):
+    requirements: list[RequirementOutput] = Field(min_length=1)
+    assumptions: list[str] = Field(default_factory=list)
+    open_questions: list[str] = Field(default_factory=list)
+
+
+class TestCaseOutput(StructuredOutput):
+    case_id: str = Field(pattern=r"^TC-[0-9]{3,}$")
+    requirement_ids: list[str] = Field(min_length=1)
+    title: str = Field(min_length=1)
+    category: Literal[
+        "positive",
+        "negative",
+        "boundary",
+        "failure",
+        "consent",
+        "permission",
+        "recovery",
+    ]
+    preconditions: list[str] = Field(default_factory=list)
+    steps: list[str] = Field(min_length=1)
+    expected_result: str = Field(min_length=1)
+    mandatory: bool
+
+
+class TestCaseBaselineOutput(StructuredOutput):
+    cases: list[TestCaseOutput] = Field(min_length=1)

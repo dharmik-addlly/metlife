@@ -1,5 +1,3 @@
-"""Unified governed agent workflow service tests."""
-
 import unittest
 from uuid import uuid4
 
@@ -9,9 +7,14 @@ from model.api.v1.context import (
     AgentStreamRequest,
     BuildCodeAction,
     DecideContextPackageAction,
+    DecideRequirementsAction,
+    DecideTestCasesAction,
     RetryCurrentStepAction,
     ReviseContextPackageAction,
+    ReviseRequirementsAction,
+    ReviseTestCasesAction,
     StartContextAction,
+    StartRequirementsAction,
     SubmitAnswersAction,
 )
 
@@ -19,12 +22,12 @@ from model.api.v1.context import (
 class AgentActionContractTests(unittest.TestCase):
     def setUp(self) -> None:
         self.adapter = TypeAdapter(AgentStreamRequest)
-
     def test_action_discriminator_builds_each_command(self) -> None:
         question_id = uuid4()
         package_id = uuid4()
         cases = (
             ({"action": "start_context"}, StartContextAction),
+            ({"action": "start_requirements"}, StartRequirementsAction),
             ({"action": "build_code", "run_id": str(uuid4())}, BuildCodeAction),
             (
                 {
@@ -58,20 +61,50 @@ class AgentActionContractTests(unittest.TestCase):
             ),
             (
                 {
+                    "action": "decide_requirements",
+                    "conversation_id": str(uuid4()),
+                    "artifact_id": str(uuid4()),
+                    "decision": "approve",
+                },
+                DecideRequirementsAction,
+            ),
+            (
+                {
+                    "action": "decide_test_cases",
+                    "conversation_id": str(uuid4()),
+                    "artifact_id": str(uuid4()),
+                    "decision": "approve",
+                },
+                DecideTestCasesAction,
+            ),
+            (
+                {
+                    "action": "revise_requirements",
+                    "conversation_id": str(uuid4()),
+                },
+                ReviseRequirementsAction,
+            ),
+            (
+                {
+                    "action": "revise_test_cases",
+                    "conversation_id": str(uuid4()),
+                },
+                ReviseTestCasesAction,
+            ),
+            (
+                {
                     "action": "retry_current_step",
                     "conversation_id": str(uuid4()),
                 },
                 RetryCurrentStepAction,
             ),
         )
-
         for payload, expected_type in cases:
             with self.subTest(action=payload["action"]):
                 self.assertIsInstance(
                     self.adapter.validate_python(payload),
                     expected_type,
                 )
-
     def test_unknown_and_cross_action_fields_are_rejected(self) -> None:
         invalid_payloads = (
             {"action": "unknown"},
@@ -90,22 +123,24 @@ class AgentActionContractTests(unittest.TestCase):
                 "conversation_id": str(uuid4()),
             },
         )
-
         for payload in invalid_payloads:
             with self.subTest(payload=payload), self.assertRaises(ValidationError):
                 self.adapter.validate_python(payload)
-
     def test_request_changes_requires_a_comment(self) -> None:
-        with self.assertRaises(ValidationError):
-            self.adapter.validate_python(
-                {
-                    "action": "decide_context_package",
-                    "conversation_id": str(uuid4()),
-                    "package_artifact_id": str(uuid4()),
-                    "decision": "request_changes",
-                }
-            )
-
+        for action, artifact_field in (
+            ("decide_context_package", "package_artifact_id"),
+            ("decide_requirements", "artifact_id"),
+            ("decide_test_cases", "artifact_id"),
+        ):
+            with self.subTest(action=action), self.assertRaises(ValidationError):
+                self.adapter.validate_python(
+                    {
+                        "action": action,
+                        "conversation_id": str(uuid4()),
+                        artifact_field: str(uuid4()),
+                        "decision": "request_changes",
+                    }
+                )
     def test_chat_action_can_start_or_continue_one_conversation(self) -> None:
         started = self.adapter.validate_python(
             {

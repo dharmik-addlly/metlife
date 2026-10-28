@@ -42,7 +42,7 @@ class ArtifactResponse(SourceResponse):
     id: UUID
     system_id: UUID
     introduced_in_version_id: UUID
-    source_category: SourceCategoryResponse
+    source_category: SourceCategoryResponse | None
     created_by_id: UUID
     kind: str
     ingestion_method: str

@@ -26,6 +26,13 @@ from model.api.v1.context_source import (
     SourceUseResponse,
 )
 from model.api.v1.conversation import MessageResponse, StrictRequest, StrictResponse
+from model.api.v1.requirements import (
+    DecideRequirementsAction,
+    DecideTestCasesAction,
+    ReviseRequirementsAction,
+    ReviseTestCasesAction,
+    StartRequirementsAction,
+)
 from utils.v1.constant import (
     MAX_CONVERSATION_VIEW_KEY_LENGTH,
     MAX_MESSAGE_BODY_LENGTH,
@@ -180,6 +187,11 @@ AgentStreamRequest = Annotated[
     | ReviseContextPackageAction
     | RetryCurrentStepAction
     | ChatAction
+    | StartRequirementsAction
+    | DecideRequirementsAction
+    | DecideTestCasesAction
+    | ReviseRequirementsAction
+    | ReviseTestCasesAction
     | StartCodeAction
     | BuildCodeAction
     | DecideCodePlanAction

@@ -13,6 +13,10 @@ from starlette.datastructures import Headers, UploadFile
 
 from config.v1.artifact_storage_config import ArtifactStorageConfig
 from config.v1.database import get_db
+from core.v1.services.context.generated_artifact_service import (
+    GeneratedArtifactMetadata,
+    GeneratedArtifactService,
+)
 from core.v1.services.foundation_seed_service import FoundationSeedService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
@@ -113,7 +117,7 @@ class ArtifactUploadServiceTests(
         self.assertEqual(artifact.ingestion_method, "upload")
         self.assertEqual(artifact.original_filename, "requirements.pdf")
         self.assertEqual(artifact.file_extension, ".pdf")
-        self.assertEqual(artifact.scan_status, ArtifactScanStatus.NOT_SCANNED)
+        self.assertEqual(artifact.scan_status, ArtifactScanStatus.CLEAN)
         self.assertEqual(
             artifact.extraction_status,
             ArtifactExtractionStatus.PENDING,
@@ -130,10 +134,23 @@ class ArtifactUploadServiceTests(
         )
         self.assertEqual(audit.correlation_id, correlation_id)
         self.assertEqual(audit.user_id, self.principal.user_id)
+        scan_audit = await self.session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.subject_id == response.id,
+                AuditEvent.event_type == "artifact.scan_passed",
+            )
+        )
+        self.assertIsNotNone(scan_audit)
         self.assertEqual(
             (self.storage_root / artifact_object.object_key).read_bytes(),
             content,
         )
+
+    async def test_upload_rejects_unsafe_content_before_storage(self) -> None:
+        with self.assertRaisesRegex(BadRequestError, "Executable content"):
+            await self._upload(content=b"MZ" + b"unsafe executable")
+
+        self.assertEqual(self._stored_files(), [])
 
     async def test_upload_defaults_to_working_version_and_internal_classification(
         self,
@@ -703,6 +720,48 @@ class ArtifactReadServiceTests(
         self.assertEqual(detail.current_object.id, uploaded.current_object.id)
         self.assertEqual(detail.current_object.size_bytes, len(b"metadata"))
 
+    async def test_generated_artifact_is_readable_without_source_category(
+        self,
+    ) -> None:
+        staged = await GeneratedArtifactService.stage_markdown(
+            self.storage,
+            "# Generated package",
+        )
+        artifact = await GeneratedArtifactService.add_models(
+            self.session,
+            staged,
+            GeneratedArtifactMetadata(
+                system_id=self.system.id,
+                system_version_id=self.system.working_version_id,
+                created_by_id=self.principal.user_id,
+                kind="context_package",
+                filename="context-package.md",
+                classification=ArtifactClassification.INTERNAL,
+            ),
+        )
+        await self.session.commit()
+
+        detail = await ArtifactService.get_visible(
+            self.session,
+            self.principal,
+            self.system.id,
+            artifact.id,
+        )
+        download = await ArtifactService.get_content(
+            self.session,
+            self.principal,
+            self.system.id,
+            artifact.id,
+            self.storage,
+        )
+
+        self.assertIsNone(detail.source_category)
+        self.assertEqual(detail.kind, "context_package")
+        self.assertEqual(
+            b"".join([chunk async for chunk in download.content]),
+            b"# Generated package",
+        )
+
     async def test_download_streams_original_bytes_and_filename(self) -> None:
         content = b"downloaded in chunks"
         uploaded = await self._upload(
@@ -926,7 +985,7 @@ class ArtifactReadRouteTests(
 
         body = response.json()
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(body["message"], "Source loaded.")
+        self.assertEqual(body["message"], "Artifact loaded.")
         self.assertEqual(body["data"]["id"], str(self.uploaded.id))
 
     async def test_content_route_streams_bytes_and_safe_filename(self) -> None:

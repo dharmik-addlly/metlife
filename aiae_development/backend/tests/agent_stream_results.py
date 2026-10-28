@@ -8,6 +8,10 @@ from core.v1.services.agents.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
+    RequirementOutput,
+    RequirementsBaselineOutput,
+    TestCaseBaselineOutput,
+    TestCaseOutput,
     UnderstandingOutput,
     UnderstandingSectionOutput,
     UnderstandingStatementOutput,
@@ -124,4 +128,56 @@ def _package_result(suffix: str) -> AIResult:
             ]
         ),
         "p",
+    )
+
+
+def requirements_result(context_artifact_id: object) -> AIResult:
+    return _agent_result(
+        RequirementsBaselineOutput(
+            requirements=[
+                RequirementOutput(
+                    requirement_id="REQ-001",
+                    title="Consent-based lead contact",
+                    description="Contact an eligible India lead only with consent.",
+                    requirement_type="control",
+                    priority="must",
+                    acceptance_criteria=[
+                        "A lead without valid consent is not contacted."
+                    ],
+                    exclusions=["Non-India leads"],
+                    source_references=[str(context_artifact_id)],
+                )
+            ]
+        ),
+        "r",
+    )
+
+
+def test_cases_result() -> AIResult:
+    categories = (
+        "positive",
+        "negative",
+        "boundary",
+        "failure",
+        "consent",
+        "permission",
+        "recovery",
+    )
+    return _agent_result(
+        TestCaseBaselineOutput(
+            cases=[
+                TestCaseOutput(
+                    case_id=f"TC-{index:03}",
+                    requirement_ids=["REQ-001"],
+                    title=f"Consent control: {category}",
+                    category=category,
+                    preconditions=["The lead has no valid consent."],
+                    steps=["Attempt to schedule a contact."],
+                    expected_result="No contact is scheduled and the reason is logged.",
+                    mandatory=True,
+                )
+                for index, category in enumerate(categories, 1)
+            ]
+        ),
+        "t",
     )

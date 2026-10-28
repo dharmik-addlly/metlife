@@ -47,6 +47,7 @@ _SYSTEM_ROLES = {
     RoleKey.BUSINESS_OWNER,
     RoleKey.DATA_OWNER,
     RoleKey.TECHNICAL_OWNER,
+    RoleKey.QA_LEAD,
     RoleKey.REVIEWER,
     RoleKey.OPERATIONS_OWNER,
 }
@@ -67,6 +68,41 @@ _STAGE_ORDER = list(LifecycleStage)
 
 
 class SystemService:
+    @staticmethod
+    async def start_context(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        correlation_id: UUID,
+    ) -> None:
+        """Advance Intake to Context as part of the start-context transaction."""
+        system = await session.scalar(
+            select(System)
+            .where(
+                System.id == system_id,
+                System.workspace_id == principal.workspace_id,
+            )
+            .with_for_update()
+        )
+        if system is None:
+            raise NotFoundError("System not found.")
+        current_stage = LifecycleStage(system.current_stage)
+        if current_stage is LifecycleStage.CONTEXT:
+            return
+        if current_stage is not LifecycleStage.INTAKE:
+            raise BadRequestError("Context can start only from Intake.")
+        await SystemService._require_system_manager(session, principal, system_id)
+        system.current_stage = LifecycleStage.CONTEXT
+        SystemService._add_audit(
+            session,
+            principal,
+            system_id,
+            "system",
+            system_id,
+            EVENT_SYSTEM_UPDATED,
+            correlation_id,
+        )
+
     @staticmethod
     async def create(
         session: AsyncSession,

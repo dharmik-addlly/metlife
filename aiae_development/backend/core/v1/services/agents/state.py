@@ -16,6 +16,9 @@ AgentOperation = Literal[
     "chat",
     "understanding",
     "context_package",
+    "requirements",
+    "requirements_revision",
+    "test_cases_revision",
 ]
 AgentPhase = Literal[
     "starting",
@@ -29,6 +32,11 @@ AgentPhase = Literal[
     "chat_started",
     "chat_completed",
     "completed",
+    "waiting_for_requirements_approval",
+    "requirements_revision",
+    "test_cases_started",
+    "waiting_for_test_case_approval",
+    "test_cases_revision",
     "failed",
 ]
 
@@ -51,6 +59,10 @@ class ContextAgentState(TypedDict, total=False):
     understanding_artifact_id: str
     context_package_message_id: str
     context_package_artifact_id: str
+    requirement_baseline_artifact_id: str
+    test_case_baseline_artifact_id: str
+    approval_ids: list[str]
+    remaining_roles: list[str]
     approval_id: str
     decision: str
     review_comment: str

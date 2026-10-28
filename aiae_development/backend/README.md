@@ -20,7 +20,7 @@ cd aiae_development/backend
 cp .env.sample .env
 # Set POSTGRES_PASSWORD in .env to your local PostgreSQL password.
 uv sync --locked
-uv run uvicorn fastapi_application:application --reload --host 127.0.0.1 --port 8000
+uv run uvicorn fastapi_application:application --env-file .env --reload --host 127.0.0.1 --port 8000
 ```
 
 Run Uvicorn from the backend directory because the current imports are relative
@@ -168,9 +168,12 @@ to `.data/artifacts`, calculates a SHA-256 checksum, and keeps file bytes out of
 PostgreSQL. `.data/artifacts` is development storage only; it is not a production
 blob-storage design.
 
-Uploaded files are recorded truthfully with scan status `not_scanned` and
-extraction status `pending`. Malware scanning and document extraction are not
-marked successful because those services are not provisioned yet.
+Every upload passes through the document guardrail before storage. The guardrail
+rejects known unsafe test signatures, disguised executables, active
+PDF content, unsafe Office archives, macros, encrypted archives, path traversal,
+archive bombs, and files over the configured limits. Accepted files are recorded
+with scan status `clean`; rejected files are not stored. Extraction remains
+`pending` until the Context workflow reads the source.
 
 The optional Azure configuration helper is present but unused by the API. Its
 dependency can be installed with `uv sync --extra azure`; Azure credentials are

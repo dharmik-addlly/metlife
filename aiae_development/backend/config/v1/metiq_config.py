@@ -20,6 +20,8 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v1"
     GEMINI_UNDERSTANDING_PROMPT_VERSION: str = "understanding-v1"
     GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v1"
+    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v1"
+    GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v1"
     GEMINI_HISTORY_MESSAGE_LIMIT: int = Field(default=40, gt=0)
     GEMINI_MAX_SOURCE_ARTIFACTS: int = Field(default=20, gt=0)
     GEMINI_MAX_SOURCE_CHARACTERS: int = Field(default=300_000, gt=0)

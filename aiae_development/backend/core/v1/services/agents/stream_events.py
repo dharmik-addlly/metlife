@@ -14,6 +14,10 @@ _SAFE_UPDATE_KEYS = {
     "understanding_artifact_id",
     "context_package_artifact_id",
     "approval_id",
+    "approval_ids",
+    "remaining_roles",
+    "requirement_baseline_artifact_id",
+    "test_case_baseline_artifact_id",
     "chat_message_id",
     "message_id",
     "error_code",
@@ -54,6 +58,9 @@ class AgentEventFormatter:
             "start_context": "clarification_started",
             "submit_answers": "understanding_started",
             "revise_context_package": "revision_started",
+            "start_requirements": "requirements_started",
+            "revise_requirements": "requirements_revision_started",
+            "revise_test_cases": "test_cases_revision_started",
         }.get(action)
         if started is not None:
             yield AgentStreamEvent(
@@ -109,6 +116,19 @@ class AgentEventFormatter:
                     names.append("revision_completed")
             elif node == "context_chat_agent":
                 names.append("chat_completed")
+            elif node == "requirements_agent":
+                names.append("requirements_completed")
+            elif node == "test_cases_agent":
+                names.append("test_cases_completed")
+            elif node in {
+                "requirements_decision_gate",
+                "test_case_decision_gate",
+            }:
+                names.append("requirements_approval_recorded")
+                if phase in {"requirements_revision", "test_cases_revision"}:
+                    names.append("requirements_revision_requested")
+                elif phase == "completed":
+                    names.append("workflow_completed")
             elif node == "decision_gate" and phase == "revision_discussion":
                 names.append("revision_discussion")
             elif node == "decision_gate" and phase == "completed":
@@ -139,6 +159,10 @@ class AgentEventFormatter:
                 return "waiting_for_answers"
             if value.get("kind") == "data_owner_decision":
                 return "waiting_for_approval"
+            if value.get("kind") == "requirements_decision":
+                return "waiting_for_requirements_approval"
+            if value.get("kind") == "test_cases_decision":
+                return "waiting_for_test_case_approval"
         return None
 
     @classmethod

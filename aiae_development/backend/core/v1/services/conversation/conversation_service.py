@@ -34,6 +34,7 @@ _STATUS_ROLES = {
     RoleKey.BUSINESS_OWNER,
     RoleKey.DATA_OWNER,
     RoleKey.TECHNICAL_OWNER,
+    RoleKey.QA_LEAD,
 }
 
 

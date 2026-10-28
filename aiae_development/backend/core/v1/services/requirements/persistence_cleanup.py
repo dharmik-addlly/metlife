@@ -1,0 +1,31 @@
+"""Rollback and object cleanup for failed Requirements persistence."""
+
+import asyncio
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
+from core.v1.services.context.generated_artifact_service import (
+    GeneratedArtifactService,
+    StagedGeneratedArtifact,
+)
+from core.v1.storage.artifact_storage import ArtifactStorage
+
+
+async def cleanup_failed_persistence(
+    session: AsyncSession,
+    staged: StagedGeneratedArtifact,
+    storage: ArtifactStorage,
+    handle: ExecutionHandle,
+    error_code: str,
+) -> None:
+    await session.rollback()
+    await asyncio.shield(GeneratedArtifactService.discard(storage, staged))
+    await asyncio.shield(
+        ExecutionService.fail(
+            session,
+            handle,
+            error_code=error_code,
+            result_summary="Requirements deliverable could not be saved.",
+        )
+    )

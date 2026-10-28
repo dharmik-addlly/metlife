@@ -14,6 +14,8 @@ class AgentPromptName(StrEnum):
     UNDERSTANDING = "understanding_agent"
     CONTEXT_PACKAGE = "context_package_agent"
     CONTEXT_CHAT = "context_chat_agent"
+    REQUIREMENTS = "requirements_agent"
+    TEST_CASES = "test_cases_agent"
     CODE_PLAN = "code_plan_agent"
     CODE_CODING = "code_coding_agent"
     CODE_BUILD = "code_build_agent"

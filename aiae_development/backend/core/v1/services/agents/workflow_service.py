@@ -32,6 +32,10 @@ from model.api.v1.context import (
     SubmitAnswersAction,
 )
 from model.api.v1.conversation import MessageCreateRequest
+from model.api.v1.requirements import (
+    DecideRequirementsAction,
+    DecideTestCasesAction,
+)
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -132,6 +136,15 @@ class AgentWorkflowService(
                 )
             elif isinstance(payload, DecideContextPackageAction):
                 updates = await graph.prepare_decision_stream(
+                    invocation.state,
+                    payload,
+                    invocation.runtime,
+                )
+            elif isinstance(
+                payload,
+                (DecideRequirementsAction, DecideTestCasesAction),
+            ):
+                updates = await graph.prepare_requirements_decision_stream(
                     invocation.state,
                     payload,
                     invocation.runtime,

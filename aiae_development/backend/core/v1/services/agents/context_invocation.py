@@ -16,6 +16,7 @@ from core.v1.services.agents.stream_types import (
 )
 from core.v1.services.conversation.conversation_service import ConversationService
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.system import SystemService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -23,6 +24,11 @@ from model.api.v1.context import (
     ChatAction,
     ReviseContextPackageAction,
     StartContextAction,
+)
+from model.api.v1.requirements import (
+    ReviseRequirementsAction,
+    ReviseTestCasesAction,
+    StartRequirementsAction,
 )
 from utils.v1.enum import LifecycleStage
 
@@ -41,14 +47,25 @@ class ContextInvocation:
         conversation_id = payload.conversation_id
         if conversation_id is not None:
             return conversation_id, False
-        stage_key = (
-            payload.stage_key
-            if isinstance(payload, ChatAction)
-            else LifecycleStage.CONTEXT
-        )
+        if isinstance(payload, StartContextAction):
+            await SystemService.start_context(
+                session,
+                principal,
+                system_id,
+                correlation_id,
+            )
+        if isinstance(payload, ChatAction):
+            stage_key = payload.stage_key
+        elif isinstance(payload, StartRequirementsAction):
+            stage_key = LifecycleStage.REQUIREMENTS
+        else:
+            stage_key = LifecycleStage.CONTEXT
         view_key = (
             payload.view_key
-            if isinstance(payload, (ChatAction, StartContextAction))
+            if isinstance(
+                payload,
+                (ChatAction, StartContextAction, StartRequirementsAction),
+            )
             else None
         )
         conversation = await ConversationService.create_current(
@@ -115,6 +132,12 @@ class ContextInvocation:
             return "lifecycle", payload.artifact_ids
         if isinstance(payload, ReviseContextPackageAction):
             return "revision", payload.artifact_ids
+        if isinstance(payload, StartRequirementsAction):
+            return "requirements", None
+        if isinstance(payload, ReviseRequirementsAction):
+            return "requirements_revision", None
+        if isinstance(payload, ReviseTestCasesAction):
+            return "test_cases_revision", None
         if isinstance(payload, ChatAction):
             return "chat", payload.artifact_ids
         return "lifecycle", None

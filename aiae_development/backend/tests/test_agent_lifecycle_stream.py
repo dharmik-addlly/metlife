@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 
 from core.v1.services.conversation.message_service import MessageService
 from model.api.v1.conversation import MessageCreateRequest
-from model.database.v1 import Artifact, Message
+from model.database.v1 import Artifact, Conversation, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_fakes import parse_sse
 from utils.v1.enum import (
@@ -16,6 +16,31 @@ from utils.v1.enum import (
 
 
 class AgentLifecycleRegressionTests(AgentLifecycleCase):
+    async def test_start_context_advances_intake_and_creates_conversation(
+        self,
+    ) -> None:
+        self.system.current_stage = LifecycleStage.INTAKE
+        await self.session.commit()
+
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={"action": "start_context"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, LifecycleStage.CONTEXT)
+        conversation_id = UUID(
+            str(
+                self._event_data(response, "clarification_completed")[
+                    "conversation_id"
+                ]
+            )
+        )
+        conversation = await self.session.get(Conversation, conversation_id)
+        assert conversation is not None
+        self.assertEqual(conversation.stage_key, LifecycleStage.CONTEXT)
+
     async def test_complete_context_lifecycle_preserves_exact_approval_target(
         self,
     ) -> None:

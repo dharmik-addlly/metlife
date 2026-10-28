@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import PurePath
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import GeminiConfig, gemini_config
@@ -24,6 +24,7 @@ from model.database.v1 import Artifact, ArtifactObject, SourceCategory
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import (
     ArtifactClassification,
+    ArtifactExtractionStatus,
     ArtifactScanStatus,
     ArtifactStorageStatus,
 )
@@ -125,12 +126,29 @@ class SourceContextBuilder:
         if session.in_transaction():
             await session.commit()
 
-        return await self._prepare(
+        context = await self._prepare(
             snapshots,
             storage,
             version_id,
             explicitly_selected=selected_ids,
         )
+        used_ids = [item.artifact_id for item in context.sources_used]
+        if used_ids:
+            try:
+                await session.execute(
+                    update(Artifact)
+                    .where(
+                        Artifact.id.in_(used_ids),
+                        Artifact.extraction_status
+                        != ArtifactExtractionStatus.COMPLETE,
+                    )
+                    .values(extraction_status=ArtifactExtractionStatus.COMPLETE)
+                )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+        return context
 
     async def load_state_hash(
         self,
