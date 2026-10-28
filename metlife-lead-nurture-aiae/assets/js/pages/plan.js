@@ -119,7 +119,7 @@
       var tasks = (C(ctx).tasks || []).filter(function (t) { return (t.reqs || []).indexOf(req.id) !== -1; }).length;
       return h`<a class="p-plan-testtile" href="${casesHref(ctx, { req: req.id })}">
         <span class="p-plan-reqtile__top">${R.reqChip(req.id)}${R.icon(locked ? 'lock' : 'chevron-right', { size: 16 })}</span>
-        <strong>${req.title}</strong><span>${U.plural(groups.length, 'scenario')} · ${groups.length * 4} cases · ${U.plural(tasks, 'task')}</span>
+        <strong>${req.title}</strong><span>${U.plural(groups.length, 'scenario')} · ${groups.length * RM.CASE_TYPES.length} cases · ${U.plural(tasks, 'task')}</span>
       </a>`;
     });
     return h`${banner}<section data-tour="scenarios" aria-label="Approved test cases by requirement"><div class="p-plan-reqgrid">${rows}</div></section>`;

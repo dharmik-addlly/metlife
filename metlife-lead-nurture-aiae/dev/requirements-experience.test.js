@@ -140,7 +140,7 @@ test('requirements review is one reading column with inline dependencies and amb
   assert.notEqual(result.gateDisplay, 'missing');
   assert.equal(result.inlineDecision, true);
   assert.equal(result.stickyDecisions, 0);
-  assert.deepEqual(result.decisionLabels, ['Request changes', 'Approve & continue to test cases']);
+  assert.deepEqual(result.decisionLabels, ['Correct requirements', 'Approve & continue to test cases']);
 });
 
 test('requirement decisions remain visible and ambiguities move into the shared conversation', () => {
@@ -148,13 +148,13 @@ test('requirement decisions remain visible and ambiguities move into the shared 
   const assistant = read('assets/js/data/assistant.js');
 
   assert.match(page, /primaryLabel:\s*'Approve & continue to test cases'/);
-  assert.match(page, /secondaryLabel:\s*'Request changes'/);
+  assert.match(page, /secondaryLabel:\s*'Correct requirements'/);
   assert.match(page, /'req-resolve-ambiguity'/);
   assert.match(page, /openAsk\(true\)/);
   assert.doesNotMatch(assistant, /Open questions in the side panel/);
 });
 
-test('requirements approval records immediately without a second confirmation modal', () => {
+test('requirements records the Business Owner sign-off and waits for the Technical Lead', () => {
   const [result] = smoke(9466, `(async () => {
     const ctx = AIAE.ctx();
     history.replaceState(null, '', 'requirements.html?sys=' + ctx.sys.id + '&view=review&u=1&returning=1&coach=0');
@@ -173,14 +173,16 @@ test('requirements approval records immediately without a second confirmation mo
       foundButton: !!approve,
       modal: !!document.querySelector('.c-modal'),
       gate: sys.gates.requirements.status,
+      signoffs: Object.keys(sys.gates.requirements.signoffs || {}),
       prepareJob: ((sys.jobs || {})['data.prepare'] || {}).status || 'missing'
     };
   })()`, 'requirements.html?sys=in-lead-nurturing&view=review&at=requirements.review&u=1&returning=1&coach=0');
 
   assert.equal(result.foundButton, true);
   assert.equal(result.modal, false);
-  assert.equal(result.gate, 'approved');
-  assert.equal(result.prepareJob, 'running');
+  assert.equal(result.gate, 'awaiting');
+  assert.deepEqual(result.signoffs, ['businessOwner']);
+  assert.notEqual(result.prepareJob, 'running');
 });
 
 test('Data stays locked after requirements approval until the QA Lead locks the test cases', () => {

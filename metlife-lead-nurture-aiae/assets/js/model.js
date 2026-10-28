@@ -135,7 +135,7 @@
    * { checkpoint: 'design.running' } to be started by that checkpoint. */
   var RUNNING_JOBS = {
     'context.analysing': ['context.analysis'],
-    'requirements.approved': ['data.prepare'],
+    /* Data preparation begins only after the 02a test-case gate. */
     'design.running': ['design.architecture', 'design.prototype'],
     'plan.running': ['plan.planning'],
     'build.provisioning': ['sandbox.provision'],
@@ -174,7 +174,7 @@
     deploymentOwner: 'Deployment Owner', opsOwner: 'Operations Owner', compliance: 'Compliance',
     platformOwner: 'Platform Owner', budgetOwner: 'Budget Owner', techLead: 'Technical Lead', qaLead: 'QA Lead', governanceOwner: 'Governance Owner (ARB)', viewer: 'Viewer', admin: 'Administrator'
   };
-  var ROLE_RANK = ['admin', 'businessOwner', 'budgetOwner', 'dataOwner', 'designReviewer', 'prReviewer', 'deploymentOwner', 'opsOwner',
+  var ROLE_RANK = ['admin', 'businessOwner', 'techLead', 'budgetOwner', 'dataOwner', 'designReviewer', 'prReviewer', 'deploymentOwner', 'opsOwner',
     'securityOwner', 'uatTech', 'uatBiz', 'qaLead', 'governanceOwner', 'compliance', 'requester', 'platformOwner', 'viewer'];
   /* sys.approvers key → people role key */
   var PERSON_ROLE = { designReviewers: 'designReviewer' };

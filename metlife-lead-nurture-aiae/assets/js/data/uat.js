@@ -83,7 +83,7 @@
   lib.draftSheet = function (sys) {
     var c = content(sys) || {};
     var plan = (AIAE.content(sys, 'plan') || {});
-    var cases = function (req) { return (plan.scenarios || []).filter(function (x) { return x.req === req; }).length * 4; };
+    var cases = function (req) { return (plan.scenarios || []).filter(function (x) { return x.req === req; }).length * AIAE.requirementsModel.CASE_TYPES.length; };
     var roleLabel = { uatBiz: 'Business UAT approver', uatTech: 'Technical UAT approver' };
     var rows = (c.scenarios || []).map(function (s) {
       return {

@@ -427,6 +427,7 @@
   function freshItem(src) {
     return {
       id: src.id, title: src.title, statement: src.statement, acceptance: src.acceptance, flowStage: src.flowStage,
+      type: src.type || 'Functional', priority: src.priority || 'Must', exclusions: U.clone(src.exclusions || []),
       dependencies: U.clone(src.dependencies || []),
       businessReason: src.businessReason || null, dependencyNote: src.dependencyNote || null,
       markets: src.markets || null, cites: U.clone(src.cites || []), status: 'drafted', pendingReview: false,
@@ -541,10 +542,13 @@
    * Owner), and Plan only links to the locked set. State lives in sys.requirements.cases; the lock itself is derived from the gate,
    * so reopening or invalidating the gate unlocks the cases again. */
   var CASE_TYPES = [
-    { key: 'positive', label: 'Positive' },
-    { key: 'negative', label: 'Negative' },
-    { key: 'boundary', label: 'Boundary' },
-    { key: 'edge', label: 'Edge' }
+    { key: 'positive', label: 'Positive', suffix: 'P' },
+    { key: 'negative', label: 'Negative', suffix: 'N' },
+    { key: 'boundary', label: 'Boundary', suffix: 'B' },
+    { key: 'failure', label: 'Failure', suffix: 'F' },
+    { key: 'consent', label: 'Consent', suffix: 'C' },
+    { key: 'permission', label: 'Permission', suffix: 'A' },
+    { key: 'recovery', label: 'Recovery', suffix: 'R' }
   ];
   function planContent(sys) { return AIAE.content(sys, 'plan') || {}; }
   function casesState(sys) {
@@ -560,7 +564,22 @@
     if (items.length) return items.map(function (it) { return { id: it.id, title: it.title }; });
     return (planContent(sys).requirements || []).map(function (r) { return { id: r.id, title: r.title }; });
   }
-  /* Scenarios for one requirement, each with its Positive / Negative / Boundary / Edge cases. */
+  function casesForScenario(source, scenarioId) {
+    scenarioId = scenarioId || source.id;
+    var runStep = source.when || 'Run the requirement flow.';
+    return CASE_TYPES.map(function (type) {
+      var testId = 'TC-' + scenarioId + '-' + type.suffix;
+      var base = { id: testId, testId: testId, caseType: type.key, caseLabel: type.label };
+      if (type.key === 'positive') return Object.assign(base, { title: 'Expected path', steps: [source.given, runStep].filter(Boolean), expected: source.then || source.expected || 'The expected action completes and is recorded.' });
+      if (type.key === 'negative') return Object.assign(base, { title: 'Invalid input', steps: ['Change a required scenario input so it is missing or invalid.', runStep], expected: 'The invalid action is blocked safely and the reason is recorded.' });
+      if (type.key === 'boundary') return Object.assign(base, { title: 'Exact rule limit', steps: ['Set the relevant time, score, count, or field value exactly at its approved limit.', runStep], expected: 'The exact limit is handled correctly without an off-by-one error.' });
+      if (type.key === 'failure') return Object.assign(base, { title: 'Dependency failure', steps: ['Make a required dependency unavailable or return an error.', runStep], expected: 'The action fails safely, records the cause and does not create a partial outcome.' });
+      if (type.key === 'consent') return Object.assign(base, { title: 'Consent withdrawn', steps: ['Remove or withdraw the relevant channel consent.', runStep], expected: 'Contact is blocked before sending and the consent decision is recorded.' });
+      if (type.key === 'permission') return Object.assign(base, { title: 'Insufficient permission', steps: ['Run the action as a user or service without the required permission.', runStep], expected: 'Access is denied without exposing protected data, and the denial is recorded.' });
+      return Object.assign(base, { title: 'Recovery and retry', steps: ['Cause a temporary failure, restore the dependency, then retry once.', runStep], expected: 'The flow recovers without duplicate contact, duplicate handoff or lost data.' });
+    });
+  }
+  /* Every scenario gets the seven v2.2 case classes. */
   function caseGroups(sys, req) {
     var sources = (planContent(sys).scenarios || []).filter(function (x) { return x.req === req.id; });
     if (!sources.length) {
@@ -571,16 +590,7 @@
     }
     return sources.map(function (source, scenarioIndex) {
       var scenarioId = source.id || req.id + '-SC-' + (scenarioIndex + 1);
-      var runStep = source.when || 'Run the requirement flow.';
-      var cases = CASE_TYPES.map(function (type) {
-        var suffix = { positive: 'P', negative: 'N', boundary: 'B', edge: 'E' }[type.key];
-        var testId = 'TC-' + scenarioId + '-' + suffix;
-        var base = { id: testId, testId: testId, caseType: type.key, caseLabel: type.label };
-        if (type.key === 'positive') return Object.assign(base, { title: 'Expected path', steps: [source.given, runStep].filter(Boolean), expected: source.then });
-        if (type.key === 'negative') return Object.assign(base, { title: 'Invalid input', steps: ['Change a required scenario input so it is missing or invalid.', runStep], expected: 'The invalid action is blocked safely and the reason is recorded.' });
-        if (type.key === 'boundary') return Object.assign(base, { title: 'Exact rule limit', steps: ['Set the relevant time, score, count, or field value exactly at its approved limit.', runStep], expected: 'The exact limit is handled correctly without an off-by-one error.' });
-        return Object.assign(base, { title: 'Unusual valid input', steps: ['Use an unusual but valid variation of the scenario input.', runStep], expected: 'The variation is handled safely without losing data or bypassing the approved rule.' });
-      });
+      var cases = casesForScenario(source, scenarioId);
       return { id: scenarioId, title: source.title || 'Scenario ' + (scenarioIndex + 1), cases: cases };
     });
   }
@@ -597,9 +607,11 @@
     return [
       { label: 'Positive', n: count(function (x) { return x.type === 'happy'; }) },
       { label: 'Negative', n: count(function (x) { return x.type === 'negative'; }) },
-      { label: 'Boundary and edge', n: count(function (x) { return x.type === 'edge'; }) },
-      { label: 'Consent and permission', n: count(function (x) { return consentReqs.indexOf(x.req) !== -1; }) },
-      { label: 'Failure and recovery', n: count(function (x) { return x.type === 'negative' || /blocked|missing|without|fail|unavailable|not sent|held|recover|retry/i.test(x.title + ' ' + x.then); }) }
+      { label: 'Boundary', n: reqs.length },
+      { label: 'Consent', n: consentReqs.length || reqs.length },
+      { label: 'Permission', n: reqs.length },
+      { label: 'Failure', n: reqs.length },
+      { label: 'Recovery', n: reqs.length }
     ];
   }
   function casesArtifact(sys, patch) {
@@ -635,7 +647,7 @@
     active: active, isReviewed: isReviewed, counts: counts, sync: sync, ensure: ensure, build: build, findItem: findItem,
     questionContent: qContent, answer: answer, skip: skip, reopenQuestion: reopenQuestion, markAllReviewed: markAllReviewed,
     nextId: nextId, snapshot: snapshot, artifact: artifact, href: href, reviseTargets: reviseTargets, sentence: sentence,
-    CASE_TYPES: CASE_TYPES, casesState: casesState, casesLocked: casesLocked, caseRequirements: caseRequirements, caseGroups: caseGroups,
+    CASE_TYPES: CASE_TYPES, casesForScenario: casesForScenario, casesState: casesState, casesLocked: casesLocked, caseRequirements: caseRequirements, caseGroups: caseGroups,
     caseCounts: caseCounts, caseCoverage: caseCoverage, markDrafted: markDrafted, lockCases: lockCases
   };
 
@@ -748,7 +760,7 @@
       var n = caseRequirements(sys).length;
       return [
         { id: 'read', label: 'Reading ' + n + ' requirements and their acceptance checks', ms: 900, agent: 'test-design' },
-        { id: 'cases', label: 'Drafting Positive, Negative, Boundary and Edge cases', ms: 1300, agent: 'test-design' },
+        { id: 'cases', label: 'Drafting seven required case types for every scenario', ms: 1300, agent: 'test-design' },
         { id: 'consent', label: 'Adding consent, permission and failure-recovery cases', ms: 1100, agent: 'test-design' },
         { id: 'link', label: 'Linking every case to its requirement', ms: 1000, agent: 'test-design' },
         { id: 'expected', label: 'Writing expected results for the QA Lead to review', ms: 1100, agent: 'test-design' }

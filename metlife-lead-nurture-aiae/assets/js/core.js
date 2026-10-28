@@ -197,7 +197,8 @@
   AIAE.GATES = {
     context: { label: 'Context package', roles: ['dataOwner'], stage: 'context' },
     repoBaseline: { label: 'Repository baseline', roles: ['prReviewer', 'techLead'], stage: 'context', substage: true, page: 'context' },
-    requirements: { label: 'Requirements', roles: ['businessOwner'], stage: 'requirements' },
+    /* v2.2 02: business scope and technical feasibility are independent decisions. */
+    requirements: { label: 'Requirements', roles: ['businessOwner', 'techLead'], stage: 'requirements' },
     /* v2.2 02a: QA Lead approves the cases and expected results, the Business Owner confirms the outcomes. Locks the cases. */
     testCases: { label: 'Test and UAT cases', roles: ['qaLead', 'businessOwner'], stage: 'requirements', substage: true, page: 'requirements' },
     data: { label: 'Data design', roles: ['businessOwner', 'dataOwner'], stage: 'data' },

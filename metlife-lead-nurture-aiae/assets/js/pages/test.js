@@ -8,6 +8,8 @@
   var h = U.html;
   var raw = U.raw;
   var T = AIAE.testLib;
+  function caseTypeCount() { return T.caseTypes.length; }
+  function caseTypeLabels() { return T.caseTypes.map(function (type) { return type.label; }).join(', '); }
 
   function ui() { return AIAE.ui; }
   function icon(n, o) { return ui().icon(n, o); }
@@ -124,7 +126,7 @@
         lastGroup = sc.group;
         rows.push(h`<li class="p-test-rows__group"><span class="c-flow-num" data-n="${Math.min(sc.group + 1, 6)}" aria-hidden="true">${sc.group + 1}</span><span>${flowLabel(ctx, sc.flow)}</span><span class="u-subtle">· ${sc.groupLabel}</span></li>`);
       }
-      var counter = status === 'queued' ? 'Waiting to run · 4 cases' : (status === 'running' ? 'Checking ' + T.leads(ctx.sys, c) + ' leads · running 4 cases…' : counterOf(ctx, sc, status));
+      var counter = status === 'queued' ? 'Waiting to run · ' + caseTypeCount() + ' cases' : (status === 'running' ? 'Checking ' + T.leads(ctx.sys, c) + ' leads · running ' + caseTypeCount() + ' cases…' : counterOf(ctx, sc, status));
       rows.push(h`<li class="p-test-row p-test-task-row" data-status="${status}">
         <div class="p-test-task-col p-test-task-col--status">
           ${scStatusChip(status)}
@@ -142,7 +144,7 @@
           <div class="p-test-task-q">${sc.question}</div>
         </div>
         <div class="p-test-task-col p-test-task-col--cases">
-          <div class="p-test-casetypes" aria-label="4 test cases">
+          <div class="p-test-casetypes" aria-label="${caseTypeCount()} test cases">
             ${(sc.cases || []).map(function (tc) {
               var tcStat = T.caseStatus(sc, tc, status);
               return h`<span class="p-test-case-chip" data-type="${tc.caseType}" data-status="${tcStat}" title="${tc.testId}: ${tc.caseLabel} (${tc.title}) · ${tcStat}">${tc.caseLabel}</span>`;
@@ -162,14 +164,14 @@
     if (sim) return sim;
     var sys = ctx.sys, c = C(ctx), s = st(ctx);
     var total = T.total(sys, c);
-    var totalCases = total * 4;
+    var totalCases = total * caseTypeCount();
     if (sys.gates.code.status !== 'approved') {
       return ui().emptyState({ illustration: 'locked', boxed: true, tour: 'scenario-progress', title: 'Build the system before testing', body: 'Testing starts after the code changes are reviewed and approved in the Build stage.', actions: [{ label: 'Go to Build', href: ctx.nav.stageHref(sys, 'build'), variant: 'primary', iconRight: 'arrow-right' }] });
     }
     var j = job(ctx, 'test.run');
     if (j.status === 'running') {
       var done = T.scenarios(sys, c).filter(function (x) { return T.liveStatus(sys, x) === 'passed-live'; }).length;
-      var doneCases = done * 4;
+      var doneCases = done * caseTypeCount();
       var pct = total ? Math.round(done / total * 100) : 0;
       var cur = j.steps[j.stepIndex] || {};
       return h`<div class="p-test-stack">
@@ -196,15 +198,15 @@
           <div class="p-test-progress__top"><div class="p-test-progress__tags">${versionTag(ctx)}${datasetTag(ctx)}</div></div>
           <div class="p-test-start">
             <span class="p-test-start__icon" aria-hidden="true">${icon('flask', { size: 24 })}</span>
-            <div class="p-test-start__text"><h2>Ready to test ${T.versionLabel(sys).split(' · ')[0]}</h2><p>AIAE runs all ${total} test scenarios (${totalCases} test cases: Positive, Negative, Boundary, Edge) from the approved plan on ${T.leads(sys, c)} ${c.datasetLabel} in the isolated test workload. Each scenario includes 4 test cases with verified sandbox evidence.</p></div>
+            <div class="p-test-start__text"><h2>Ready to test ${T.versionLabel(sys).split(' · ')[0]}</h2><p>AIAE runs all ${total} test scenarios (${totalCases} test cases: ${caseTypeLabels()}) from the approved plan on ${T.leads(sys, c)} ${c.datasetLabel} in the isolated test workload. Each scenario includes ${caseTypeCount()} test cases with verified sandbox evidence.</p></div>
             ${ui().button({ label: stopped ? 'Run the tests again' : 'Start testing', variant: 'primary', size: 'lg', icon: 'play', action: 'test-start' })}
           </div>
         </section>
         <section class="p-test-card"><header class="p-test-card__head"><h2>Scenarios to run</h2><span class="u-subtle">${total} scenarios · ${totalCases} test cases · ${(c.groups || []).length} requirements</span></header>${scenarioRows(ctx, 'idle')}</section>
       </div>`;
     }
-    var lastCases = last.totalCases || (last.total * 4);
-    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
+    var lastCases = last.totalCases || (last.total * caseTypeCount());
+    var passedCases = last.passedCases || (last.passed * caseTypeCount() - (last.failed.length ? 1 : 0));
     return h`<div class="p-test-stack">
       ${ui().banner({ tone: last.failed.length ? 'warning' : 'success', title: 'Testing finished: ' + last.passed + ' of ' + last.total + ' passed (' + passedCases + ' of ' + lastCases + ' test cases)', body: 'Run ' + last.n + ' · ' + U.fmtDateTime(last.at, sys.market) + ' · ' + last.leads + ' ' + c.datasetLabel + ' · all test scenarios and test cases from the approved plan executed.', actions: [{ label: 'See results', variant: 'primary', href: href(ctx, 'results'), iconRight: 'arrow-right' }] })}
       <section class="p-test-progress p-test-progress--done" data-tour="scenario-progress">
@@ -263,7 +265,7 @@
     return h`<details class="p-testing-scenario" data-test-scenario="${scenario.id}" data-requirement="${scenario.req}" data-status="${status}"${index === 0 || status === 'in-progress' || hasFailed ? raw(' open') : ''}>
       <summary class="p-testing-scenario__summary">
         <span class="p-testing-scenario__number">${index + 1}</span>
-        <div class="p-testing-scenario__name"><span><strong>${scenario.id}</strong> · ${scenario.planTitle || scenario.title}</span><small>${scenario.req} · 4 cases</small></div>
+        <div class="p-testing-scenario__name"><span><strong>${scenario.id}</strong> · ${scenario.planTitle || scenario.title}</span><small>${scenario.req} · ${caseTypeCount()} cases</small></div>
         <span class="p-testing-scenario__status" data-scenario-status data-status="${status}">${workspaceStatusLabel(status)}</span>
         ${icon('chevron-down', { size: 18 })}
       </summary>
@@ -291,7 +293,7 @@
         <button type="button" class="c-btn c-btn--approve c-btn--lg" disabled aria-disabled="true" title="Resolve failed cases before the final system tests">${icon('check', { size: 16 })}<span>Run the final system tests</span></button>`;
     } else if (!T.finalDone(sys)) {
       title = 'Task tests passed · ' + done + ' of ' + total + ' scenarios';
-      subtitle = 'All ' + total + ' scenarios and ' + (total * 4) + ' test cases passed in sandbox. Next: test the whole system together.';
+      subtitle = 'All ' + total + ' scenarios and ' + (total * caseTypeCount()) + ' test cases passed in sandbox. Next: test the whole system together.';
       actionsHtml = h`<button type="button" class="c-btn c-btn--secondary" data-action="test-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>
         <a class="c-btn c-btn--approve c-btn--lg" href="${href(ctx, 'final')}">${icon('flask', { size: 16 })}<span>Run the final system tests</span></a>`;
     } else if (evReady) {
@@ -373,11 +375,11 @@
   /* ================================================================== S32 results */
   function kpis(ctx) {
     var c = C(ctx), last = T.lastRun(ctx.sys);
-    var totalCases = last.totalCases || (last.total * 4);
-    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
+    var totalCases = last.totalCases || (last.total * caseTypeCount());
+    var passedCases = last.passedCases || (last.passed * caseTypeCount() - (last.failed.length ? 1 : 0));
     var tiles = [
       ui().kpiTile({ label: 'Scenarios passed', value: last.passed + '/' + last.total, hint: last.failed.length ? U.plural(last.failed.length, 'scenario') + ' failed' : 'From approved plan' }),
-      ui().kpiTile({ label: 'Plan test cases', value: passedCases + '/' + totalCases, hint: 'Positive, Negative, Boundary & Edge' }),
+      ui().kpiTile({ label: 'Plan test cases', value: passedCases + '/' + totalCases, hint: caseTypeLabels() }),
       ui().kpiTile({ label: 'Leads tested', value: String(last.leads), hint: 'Sample data only' })
     ];
     (c.kpis || []).slice(0, 1).forEach(function (k) { tiles.push(ui().kpiTile({ label: k.label, value: k.value, hint: k.hint })); });
@@ -419,7 +421,7 @@
         { key: 'cases', label: 'All Tests (Plan cases)', render: function (r) {
           var scStat = s.results[r.id];
           return h`<div class="p-test-table__cases-cell">
-            <span class="p-test-casetypes" aria-label="4 test cases">
+            <span class="p-test-casetypes" aria-label="${caseTypeCount()} test cases">
               ${(r.cases || []).map(function (tc) {
                 var tcStat = T.caseStatus(r, tc, scStat);
                 return h`<span class="p-test-case-chip" data-type="${tc.caseType}" data-status="${tcStat}" title="${tc.testId}: ${tc.caseLabel} (${tc.title}) · ${tcStat}">${tc.caseLabel.charAt(0)}</span>`;
@@ -445,8 +447,8 @@
       ],
       rows: rows
     });
-    var totalCases = list.length * 4;
-    var passedCases = (counts.passed * 4) - (counts.failed ? 1 : 0);
+    var totalCases = list.length * caseTypeCount();
+    var passedCases = (counts.passed * caseTypeCount()) - (counts.failed ? 1 : 0);
     return h`<details class="p-test-card p-test-results-detail" data-tour="results-table" open><summary><span id="p-test-res-h">Test scenarios: Expected vs Actual results</span><span class="u-subtle">${counts.passed} of ${list.length} scenarios passed · ${passedCases} of ${totalCases} test cases verified</span>${icon('chevron-down', { size: 14 })}</summary><div class="p-test-results-detail__body">${tabs}${table}</div></details>`;
   }
   function issuesPanel(ctx) {
@@ -608,8 +610,8 @@
     if (!last) {
       return ui().emptyState({ illustration: 'search', boxed: true, tour: 'verdict', title: 'No results yet', body: running(ctx, 'test.run') ? 'Testing is running. Results appear here when it finishes.' : 'Run the tests to see results for ' + T.versionLabel(ctx.sys) + '.', actions: [{ label: running(ctx, 'test.run') ? 'Watch testing' : 'Go to testing', href: href(ctx, 'running'), variant: 'primary' }] });
     }
-    var totalCases = last.totalCases || (last.total * 4);
-    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
+    var totalCases = last.totalCases || (last.total * caseTypeCount());
+    var passedCases = last.passedCases || (last.passed * caseTypeCount() - (last.failed.length ? 1 : 0));
     var verdict;
     if (issueOpen(s)) {
       var fixing = running(ctx, 'test.fix');
@@ -811,8 +813,8 @@
     var sys = ctx.sys, c = C(ctx), s = st(ctx), last = T.lastRun(sys), iss = c.issue || {};
     var reqs = reqsOf(ctx);
     var covered = reqs.filter(function (r) { return r.scenarios.every(function (x) { return x.status === 'passed'; }); }).length;
-    var totalCases = last.totalCases || (last.total * 4);
-    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
+    var totalCases = last.totalCases || (last.total * caseTypeCount());
+    var passedCases = last.passedCases || (last.passed * caseTypeCount() - (last.failed.length ? 1 : 0));
     var reasons = [
       last.passed + ' of ' + last.total + ' scenarios (' + passedCases + ' of ' + totalCases + ' test cases) from the approved plan passed on ' + last.leads + ' ' + c.datasetLabel + '.',
       covered + ' of ' + reqs.length + ' requirements are covered by passing test scenarios and cases.',
@@ -832,7 +834,7 @@
         <div class="p-test-reco"><span class="p-test-reco__icon" aria-hidden="true">${icon('shield-check', { size: 24 })}</span><div><p class="p-test-reco__title">Recommendation: ready for user testing</p><ul class="p-test-reco__list">${reasons.map(function (r) { return h`<li>${icon('check', { size: 14 })}<span>${r}</span></li>`; })}</ul></div></div>
         <div class="p-test-kpis p-test-kpis--4">
           ${ui().kpiTile({ label: 'Scenarios passed', value: last.passed + '/' + last.total, hint: 'From approved plan' })}
-          ${ui().kpiTile({ label: 'Plan test cases', value: passedCases + '/' + totalCases, hint: 'Positive, Negative, Boundary & Edge' })}
+          ${ui().kpiTile({ label: 'Plan test cases', value: passedCases + '/' + totalCases, hint: caseTypeLabels() })}
           ${ui().kpiTile({ label: 'Requirements', value: covered + '/' + reqs.length, hint: 'Covered by passing scenarios' })}
           ${ui().kpiTile({ label: 'Leads tested', value: String(last.leads), hint: 'Sample data only' })}
         </div>
@@ -842,16 +844,16 @@
         ${ui().table({ caption: 'Requirement coverage', captionHidden: true, className: 'p-test-cov', columns: [
           { key: 'id', label: 'Requirement', render: function (r) { return h`${ui().reqChip(r.id)}<span class="p-test-cov__title">${r.title}</span>`; } },
           { key: 'sc', label: 'Plan Scenarios & Test Cases', render: function (r) {
-            var totalReqCases = r.scenarios.length * 4;
+            var totalReqCases = r.scenarios.length * caseTypeCount();
             return h`<div class="p-test-cov__group"><span class="p-test-cov__scs">${r.scenarios.map(function (x) { return h`<span class="p-test-sc" data-status="${x.status}">${x.id}</span>`; })}</span><span class="u-subtle">(${r.scenarios.length} scenarios · ${totalReqCases} cases)</span></div>`;
           } },
           { key: 'res', label: 'Result', render: function (r) { return r.scenarios.every(function (x) { return x.status === 'passed'; }) ? ui().statusChip('passed') : ui().statusChip({ label: 'Accepted risk', tone: 'warning' }); } }
         ], rows: reqs })}
       </section>
-      <section id="ev-evidence" class="p-test-doc__sec"><h3>Evidence</h3><p class="u-muted">Plan specifications, 4 test cases per scenario and recorded sandbox results.</p>
+      <section id="ev-evidence" class="p-test-doc__sec"><h3>Evidence</h3><p class="u-muted">Plan specifications, ${caseTypeCount()} test cases per scenario and recorded sandbox results.</p>
         ${reqs.map(function (r, i) {
           var list = T.scenarios(sys, c).filter(function (x) { return x.req === r.id; });
-          var reqCases = list.length * 4;
+          var reqCases = list.length * caseTypeCount();
           return h`<details class="p-test-acc"${i === 0 ? U.raw(' open') : ''}><summary>${ui().reqChip(r.id)}<span class="p-test-acc__title">${r.title}</span><span class="u-subtle">${U.plural(list.length, 'scenario')} · ${reqCases} test cases</span>${icon('chevron-down', { size: 14 })}</summary>
             <ul class="p-test-acc__list">${list.map(function (x) {
               return h`<li>
@@ -978,8 +980,8 @@
   }
   function compactEvidenceDoc(ctx) {
     var sys = ctx.sys, c = C(ctx), s = st(ctx), last = T.lastRun(sys), reqs = reqsOf(ctx);
-    var totalCases = last.totalCases || (last.total * 4);
-    var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
+    var totalCases = last.totalCases || (last.total * caseTypeCount());
+    var passedCases = last.passedCases || (last.passed * caseTypeCount() - (last.failed.length ? 1 : 0));
     var issue = s.issue;
     return h`<article class="p-evidence-doc" data-tour="evidence-toc">
       <header class="p-evidence-doc__head">
@@ -1118,7 +1120,7 @@
     var log = [
       U.fmtTime(at, ctx.sys.market) + '  run ' + (last ? last.n : 1) + '  ' + sc.id + '  start  leads=' + T.leads(ctx.sys, c),
       U.fmtTime(at + 1000, ctx.sys.market) + '  ' + sc.id + '  plan_scenario=' + (sc.planTitle || sc.title),
-      U.fmtTime(at + 2000, ctx.sys.market) + '  ' + sc.id + '  test_cases=4 (Positive, Negative, Boundary, Edge)',
+      U.fmtTime(at + 2000, ctx.sys.market) + '  ' + sc.id + '  test_cases=' + caseTypeCount() + ' (' + caseTypeLabels() + ')',
       U.fmtTime(at + 4000, ctx.sys.market) + '  ' + sc.id + '  rule=' + sc.req + '  version=1  ' + counterOf(ctx, sc, status),
       U.fmtTime(at + 6000, ctx.sys.market) + '  ' + sc.id + '  result=' + (failed ? 'FAILED' : 'PASSED')
     ];
@@ -1188,8 +1190,8 @@
     var sys = ctx.sys, c = C(ctx), s = st(ctx), last = T.lastRun(sys);
     var lines = ['AIAE Lead Nurturing · Evidence report · Version ' + ((s.evidence && s.evidence.version) || 1), sys.name, 'Sample data only. Nothing connects to MetLife systems or customers.', ''];
     if (last) {
-      var totalCases = last.totalCases || (last.total * 4);
-      var passedCases = last.passedCases || (last.passed * 4 - (last.failed.length ? 1 : 0));
+      var totalCases = last.totalCases || (last.total * caseTypeCount());
+      var passedCases = last.passedCases || (last.passed * caseTypeCount() - (last.failed.length ? 1 : 0));
       lines.push('Result: ' + last.passed + ' of ' + last.total + ' scenarios (' + passedCases + ' of ' + totalCases + ' test cases) passed on ' + last.leads + ' ' + c.datasetLabel + '.');
     }
     if (s.issue) lines.push(s.issue.id + ' (' + (c.issue || {}).title + '): ' + s.issue.status + '.');

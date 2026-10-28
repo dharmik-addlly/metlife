@@ -275,15 +275,15 @@
     },
     {
       id: 'T30', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.approved'),
-      highlight: 'decision-bar', title: 'Business Owner approval',
-      narration: 'Priya approves the requirements as Business Owner. Data design stays locked: the test and UAT cases go to the QA Lead next.',
+      highlight: 'decision-bar', title: 'Business and technical approval',
+      narration: 'The Business Owner approves the scope and the Technical Lead approves feasibility. Data design stays locked until the test and UAT cases are approved next.',
       notes: [],
       feedback: ['P5 Named approvers']
     },
     {
       id: 'T30A', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved'),
       highlight: 'cases-list', title: 'Test and UAT cases drafted early',
-      narration: 'Test cases are drafted with the requirements, not at Plan. Every requirement has scenarios, and every scenario has Positive, Negative, Boundary and Edge cases with steps and an expected result.',
+      narration: 'Test cases are drafted with the requirements. Every scenario includes Positive, Negative, Boundary, Failure, Consent, Permission and Recovery cases with steps and expected results.',
       notes: [],
       feedback: ['v2.2 02a Approve test and UAT cases']
     },
