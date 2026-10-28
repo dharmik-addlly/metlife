@@ -619,3 +619,8 @@
     body[data-page="test"] .u-pkg-actions .c-btn { width: 100%; justify-content: center; white-space: normal; text-align: center; }
   }
 }
+
+@layer pages {
+  /* Final system testing: check kinds and the requirement traceability matrix. */
+  body[data-page="test"] .p-test-trace__req { display: flex; align-items: center; gap: var(--sp-2); }
+}

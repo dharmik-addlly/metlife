@@ -76,7 +76,7 @@
       "id": "G12",
       "name": "Code and package check",
       "check": "Code, security, package and image checks pass. AI reviews cannot waive them or weaken tests.",
-      "where": "Code Review, before sandbox and merge"
+      "where": "PR checks, before the merge"
     },
     {
       "id": "G13",
@@ -624,6 +624,7 @@
       sampleData:    { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false },
       rules: r, saved: JSON.parse(JSON.stringify(r)), override: null, changelog: [], demoFailure: null,
       runs: [], files: [], viewed: {}, comments: {}, checklist: {}, revisions: 0,
+      pipeline: { status: 'idle', startedAt: null, finishedAt: null, failed: null, runs: 0 },
       /* The working copy of the code: base = what AIAE generated, current = what is on the branch. */
       code: { files: {}, findings: [], decisions: [], checks: null, analysis: { status: 'idle', at: Date.now(), open: 0 }, override: null }
     };
@@ -634,7 +635,7 @@
     sys.build.sandbox = { status: 'ready', readyAt: t, cleanup: 'after-evidence' };
     L().setMilestone(sys, 'build', 'sandboxReady', 1);
   }
-  function finishBuild(sys, content, t) {
+  function finishBuild(sys, content, t, passed) {
     var files = (content.files || []).map(function (x) { return x.path; });
     var startedAt = t - (content.durationMin || 4) * 60e3;
     sys.build.runs = [{ id: '#1', version: sys.revision.working, startedAt: startedAt, finishedAt: t, filesChanged: files.length, branch: sys.repo && sys.repo.workBranch, status: 'done' }];
@@ -642,19 +643,69 @@
     AIAE.buildUtil.seedCode(sys, content, t);
     L().setMilestone(sys, 'build', 'built', 1);
     L().setMilestone(sys, 'build', 'sandboxReady', 1);
-    L().setMilestone(sys, 'build', 'reviewChecklist', 1);
+    /* A coding run in the app starts the PR and CI checks next; a replayed checkpoint comes with the checks already passed. */
+    sys.build.pipeline = { status: passed ? 'passed' : 'idle', startedAt: passed ? t - 40e3 : null, finishedAt: passed ? t : null, failed: null, runs: passed ? 1 : 0 };
+    syncChecks(sys);
     L().upsertArtifact(sys, {
       id: 'art-code-changes', kind: 'code-changes', title: 'Code changes · Build #1', stage: 'build', version: 1, status: 'draft',
       href: AIAE.nav ? AIAE.nav.href('build', { sys: sys.id, view: 'changes' }) : null, builtFrom: ['art-build-plan', 'art-test-scenarios'], at: t
     });
   }
+  /* ================================================================ task pipeline (flow stages 07 to 11)
+   * Every coding task has its own branch. When its PR checks pass it merges into development by itself, then CI builds its
+   * image. A task that fails goes back to the same branch; nothing merges until it passes. No person approves any of this. */
+  var PR_CHECKS = ['Checkout', 'Secret scan', 'Dependency scan', 'Test', 'Build', 'SonarQube', 'Veracode SAST', 'Auto-merge'];
+  var CI_CHECKS = ['JFrog deps', 'Test', 'Build', 'SonarQube', 'Veracode Sandbox', 'Docker/BuildKit', 'CSA', 'ACR'];
+  function codeTasks(sys) {
+    return ((AIAE.content(sys, 'plan') || {}).tasks || []).filter(function (t) { return t.owner && t.owner.type === 'agent' && (t.owner.id === 'coding' || t.owner.id === 'frontend'); });
+  }
+  function pipelineOf(sys) { return (sys.build && sys.build.pipeline) || { status: 'idle', failed: null }; }
+  function openBlockers(sys) {
+    return (((sys.build || {}).code || {}).findings || []).filter(function (f) { return f.severity === 'blocker' && f.state !== 'applied'; });
+  }
+  /* The task a failing check belongs to: the first coding task for the requirement the finding is about. */
+  function failureFor(sys, finding) {
+    var tasks = codeTasks(sys);
+    var task = tasks.filter(function (t) { return (t.reqs || []).indexOf(finding.req) !== -1; })[0] || tasks[0] || null;
+    return { task: task ? task.id : null, check: 'Test', detail: finding.title, path: finding.path };
+  }
+  function syncChecks(sys) {
+    if (!sys || !sys.build) return;
+    var ok = pipelineOf(sys).status === 'passed' && !openBlockers(sys).length;
+    L().setMilestone(sys, 'build', 'checksPassed', ok ? 1 : 0);
+  }
+  function stepState(job, i) {
+    var s = job && job.steps && job.steps[i];
+    return !s ? 'queued' : s.status === 'done' ? 'passed' : s.status === 'running' ? 'running' : 'queued';
+  }
+  /** One row per coding task: where it is in branch, PR checks, CI image, dev environment and tests, and its Azure Boards state. */
+  function taskStates(sys) {
+    var tasks = codeTasks(sys), p = pipelineOf(sys), job = sys.jobs && sys.jobs['build.pipeline'];
+    var results = (sys.test && sys.test.results) || {};
+    var envReady = !!(sys.build && sys.build.sandboxBuild && sys.build.sandboxBuild.ready);
+    var coded = !!(sys.build && sys.build.runs && sys.build.runs.length);
+    var coding = !!(sys.jobs && sys.jobs['build.run'] && sys.jobs['build.run'].status === 'running');
+    var failedAt = p.status === 'failed' && p.failed ? tasks.map(function (t) { return t.id; }).indexOf(p.failed.task) : -1;
+    return tasks.map(function (t, i) {
+      var pr = 'queued';
+      if (p.status === 'passed') pr = 'passed';
+      else if (p.status === 'running') pr = stepState(job, i);
+      else if (p.status === 'failed') pr = failedAt === -1 ? 'queued' : (i < failedAt ? 'passed' : i === failedAt ? 'failed' : 'queued');
+      var ci = pr === 'passed' ? 'passed' : (pr === 'failed' ? 'blocked' : 'queued');
+      var sc = t.scenarios || [];
+      var got = sc.filter(function (id) { return results[id]; });
+      var tests = !sc.length || !got.length ? 'waiting' : got.some(function (id) { return results[id] === 'failed'; }) ? 'failed' : got.length === sc.length ? 'passed' : 'running';
+      var env = tests !== 'waiting' ? 'deployed' : (envReady && ci === 'passed' ? 'ready' : 'waiting');
+      var board = tests === 'passed' ? 'Review' : (coded || coding) ? 'In Progress' : 'To Do';
+      return { task: t, branch: ((sys.repo && sys.repo.workBranch) || ('aiae/' + sys.id)) + '/' + String(t.id).toLowerCase(), pr: pr, ci: ci, env: env, tests: tests, board: board,
+        note: pr === 'failed' && p.failed ? p.failed.detail : '' };
+    });
+  }
+  AIAE.buildPipeline = { PR_CHECKS: PR_CHECKS, CI_CHECKS: CI_CHECKS, codeTasks: codeTasks, taskStates: taskStates, openBlockers: openBlockers, syncChecks: syncChecks, state: pipelineOf };
+
   AIAE.buildUtil = {
     rulesFrom: rulesFrom,
-    syncChecklist: function (sys, content) {
-      var list = content.checklist || [];
-      var done = list.filter(function (c) { return sys.build.checklist[c.id]; }).length;
-      L().setMilestone(sys, 'build', 'reviewChecklist', list.length ? done / list.length : 1);
-    },
+    syncChecks: function (sys) { syncChecks(sys); },
     /* The working copy: the code AIAE generated (base), what is on the branch now (current)
      * and who touched it. The review screen and the code editor both read this. */
     seedCode: function (sys, content, t) {
@@ -905,6 +956,9 @@
       sys.build.revisions = (sys.build.revisions || 0) + 1;
       var run = sys.build.runs[0];
       if (run) run.revisedAt = Date.now();
+      sys.build.pipeline = { status: 'idle', startedAt: null, finishedAt: null, failed: null, runs: (sys.build.pipeline && sys.build.pipeline.runs) || 0 };
+      syncChecks(sys);
+      if (sys.gates && sys.gates.code && sys.gates.code.status === 'approved') L().invalidate(sys, 'code', 'The code was changed, so the checks run again');
     }
   });
 
@@ -922,7 +976,24 @@
       var code = sys.build.code;
       if (code) code.analysis = { status: 'running', at: Date.now(), open: (code.findings || []).length };
     },
-    complete: function (sys) { AIAE.buildAnalyzer.apply(sys); }
+    complete: function (sys) { AIAE.buildAnalyzer.apply(sys); syncChecks(sys); }
+  });
+
+  AIAE.defineJob('build.pipeline', {
+    agent: 'testing', title: 'PR and CI checks for every task',
+    steps: function (sys) {
+      var list = codeTasks(sys).map(function (t) { return { id: t.id, label: t.id + ' · ' + t.title, detail: 'PR checks, automatic merge into development, CI image', ms: 650, agent: 'testing' }; });
+      return list.length ? list : [{ id: 'checks', label: 'Running the PR and CI checks', ms: 900, agent: 'testing' }];
+    },
+    onStart: function (sys) { var p = sys.build.pipeline = sys.build.pipeline || {}; p.status = 'running'; p.startedAt = Date.now(); p.failed = null; },
+    fail: function (sys) { var p = sys.build.pipeline = sys.build.pipeline || {}; p.status = 'failed'; p.failed = { task: null, check: 'Pipeline', detail: 'The pipeline did not finish. Run it again.' }; syncChecks(sys); },
+    complete: function (sys) {
+      var p = sys.build.pipeline = sys.build.pipeline || {};
+      var blockers = openBlockers(sys);
+      if (blockers.length) { p.status = 'failed'; p.failed = failureFor(sys, blockers[0]); }
+      else { p.status = 'passed'; p.failed = null; p.finishedAt = Date.now(); p.runs = (p.runs || 0) + 1; }
+      syncChecks(sys);
+    }
   });
 
   AIAE.defineJob('build.sandboxBuild', {
@@ -947,7 +1018,7 @@
   AIAE.onCheckpoint('build.provisioning', function (sys) { sys.build.sandbox.status = 'provisioning'; });
   AIAE.onCheckpoint('build.sandboxReady', function (sys, c, m, t) { sandboxReady(sys, t); });
   AIAE.onCheckpoint('build.running', function (sys, c, m, t) { if (sys.build.sandbox.status !== 'ready') sandboxReady(sys, t); });
-  AIAE.onCheckpoint('build.review', function (sys, c, m, t) { if (sys.build.sandbox.status !== 'ready') sandboxReady(sys, t); finishBuild(sys, c, t); AIAE.buildAnalyzer.apply(sys); });
+  AIAE.onCheckpoint('build.review', function (sys, c, m, t) { if (sys.build.sandbox.status !== 'ready') sandboxReady(sys, t); finishBuild(sys, c, t, true); AIAE.buildAnalyzer.apply(sys); syncChecks(sys); });
   /* Approved code -> Build Sandbox done -> Sample data generator done (the demo tour previews each of these views). */
   AIAE.onCheckpoint('build.sandboxBuilt', function (sys, c, m, t) {
     L().completeJob(sys, 'build.sandboxBuild', t);
@@ -956,18 +1027,48 @@
     L().completeJob(sys, 'build.sampleData', t);
   });
   AIAE.onCheckpoint('build.approved', function (sys, c, m, t) {
-    if (!sys.build.runs.length) finishBuild(sys, c, t);
+    if (!sys.build.runs.length) finishBuild(sys, c, t, true);
     (c.checklist || []).forEach(function (x) { sys.build.checklist[x.id] = true; });
     (c.files || []).forEach(function (x) { sys.build.viewed[x.path] = true; });
     var a = L().artifact(sys, 'art-code-changes');
-    if (a) { a.status = 'approved'; a.approvedBy = sys.gates.code.approvedBy; a.approvedAt = sys.gates.code.approvedAt || t; }
+    if (a) { a.status = 'approved'; a.approvedBy = null; a.approvedAt = sys.gates.code.approvedAt || t; }
   });
 
   AIAE.defineStageView('build', function (sys) {
     if (!sys || !sys.build) return null;
-    var g = sys.gates.code.status;
-    if (g === 'approved') return 'changes';
     if (!sys.build.runs || !sys.build.runs.length) return 'build';
-    return 'changes';
+    if (!sys.gates || !sys.gates.code || sys.gates.code.status !== 'approved') return 'changes';
+    if (!sys.build.sandboxBuild || !sys.build.sandboxBuild.ready) return 'sandbox-build';
+    if (!sys.build.sampleData || !sys.build.sampleData.ready) return 'sample-data';
+    return 'sample-data';
   });
+
+  /* Keeps the checks honest after every change. A new blocking finding fails a pipeline that had passed (and reopens the
+   * gate); once it is fixed the pipeline runs again by itself. Starting the job is deferred so it never nests in a commit. */
+  var pipelineQueued = {};
+  if (AIAE.store && typeof AIAE.store.afterCommit === 'function') {
+    AIAE.store.afterCommit(function (st) {
+      if (!st || !st.systems) return;
+      Object.keys(st.systems).forEach(function (id) {
+        var sys = st.systems[id];
+        if (!sys || !sys.build || !sys.build.runs || !sys.build.runs.length || !sys.build.pipeline) return;
+        var p = sys.build.pipeline, blockers = openBlockers(sys);
+        if (p.status === 'passed' && blockers.length) {
+          p.status = 'failed'; p.failed = failureFor(sys, blockers[0]);
+          syncChecks(sys);
+          if (sys.gates && sys.gates.code && sys.gates.code.status === 'approved') L().invalidate(sys, 'code', 'A check no longer passes after a code change');
+        } else if (p.status === 'failed' && !blockers.length && !(sys.jobs && sys.jobs['build.pipeline'] && sys.jobs['build.pipeline'].status === 'running')) {
+          p.status = 'idle'; p.failed = null;
+        }
+        if (p.status === 'idle' && !AIAE.preview && AIAE.jobs && !pipelineQueued[id] && !sys.fixture) {
+          pipelineQueued[id] = true;
+          setTimeout(function () {
+            pipelineQueued[id] = false;
+            var s = AIAE.store.sys(id);
+            if (s && s.build && s.build.pipeline && s.build.pipeline.status === 'idle' && !(s.jobs && s.jobs['build.pipeline'] && s.jobs['build.pipeline'].status === 'running')) AIAE.jobs.start(id, 'build.pipeline');
+          }, 0);
+        }
+      });
+    });
+  }
 })();

@@ -49,27 +49,27 @@ test('Build plan is a clean task list with description, detail and requirement t
 test('each requirement has multiple scenarios and four cases per scenario', () => {
   const result = browser(`(async () => {
     const ctx = AIAE.ctx();
-    const reqs = ctx.content('plan').requirements;
-    const tiles = [...document.querySelectorAll('.p-plan-testtile')];
+    const reqs = AIAE.requirementsModel.caseRequirements(ctx.sys);
+    const tiles = [...document.querySelectorAll('.p-reqcases-tile')];
     tiles[0]?.click();
     await new Promise(resolve => setTimeout(resolve, 80));
     const sheet = document.querySelector('dialog.c-sheet[open]');
     return {
       requirements: reqs.length,
       tiles: tiles.length,
-      clutter: document.querySelectorAll('.p-plan-summary,.p-plan-cov,.p-plan-filters,.p-plan-rail').length,
+      clutter: document.querySelectorAll('.p-reqcases-summary,.p-reqcases-cov,.p-reqcases-filters,.p-reqcases-rail').length,
       sheetTitle: sheet?.querySelector('.c-overlay__title')?.textContent.trim(),
-      scenarios: sheet?.querySelectorAll('.p-plan-scenario').length,
-      scenarioIds: [...(sheet?.querySelectorAll('.p-plan-scenario__id') || [])].map(x => x.textContent.trim()),
-      casesPerScenario: [...(sheet?.querySelectorAll('.p-plan-scenario') || [])].map(x => x.querySelectorAll('.p-plan-case').length),
-      typesPerScenario: [...(sheet?.querySelectorAll('.p-plan-scenario') || [])].map(x => [...x.querySelectorAll('.p-plan-case__type')].map(y => y.textContent.trim())),
-      caseIds: [...(sheet?.querySelectorAll('.p-plan-case__id') || [])].map(x => x.textContent.trim()),
-      cases: sheet?.querySelectorAll('.p-plan-case').length,
-      steps: sheet?.querySelectorAll('.p-plan-case .p-plan-case__steps').length,
-      expected: sheet?.querySelectorAll('.p-plan-case .p-plan-case__expected').length,
+      scenarios: sheet?.querySelectorAll('.p-reqcases-scenario').length,
+      scenarioIds: [...(sheet?.querySelectorAll('.p-reqcases-scenario__id') || [])].map(x => x.textContent.trim()),
+      casesPerScenario: [...(sheet?.querySelectorAll('.p-reqcases-scenario') || [])].map(x => x.querySelectorAll('.p-reqcases-case').length),
+      typesPerScenario: [...(sheet?.querySelectorAll('.p-reqcases-scenario') || [])].map(x => [...x.querySelectorAll('.p-reqcases-case__type')].map(y => y.textContent.trim())),
+      caseIds: [...(sheet?.querySelectorAll('.p-reqcases-case__id') || [])].map(x => x.textContent.trim()),
+      cases: sheet?.querySelectorAll('.p-reqcases-case').length,
+      steps: sheet?.querySelectorAll('.p-reqcases-case .p-reqcases-case__steps').length,
+      expected: sheet?.querySelectorAll('.p-reqcases-case .p-reqcases-case__expected').length,
       oldLabels: /\b(Given|When|Then|Sample data)\b/i.test(sheet?.textContent || '')
     };
-  })()`, 'plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1', 9522);
+  })()`, 'requirements.html?sys=in-lead-nurturing&view=cases&at=requirements.approved&u=1', 9522);
 
   assert.equal(result.tiles, result.requirements);
   assert.equal(result.clutter, 0);
@@ -87,20 +87,33 @@ test('each requirement has multiple scenarios and four cases per scenario', () =
   assert.equal(result.oldLabels, false);
 });
 
-test('a requirement link opens the same requirement in Test scenarios', () => {
+test('a requirement link opens the same requirement in Test cases', () => {
   const result = browser(`(async () => {
     await new Promise(resolve => setTimeout(resolve, 120));
     const sheet = document.querySelector('dialog.c-sheet[open]');
     return {
       view: AIAE.ctx().view,
       title: sheet?.querySelector('.c-overlay__title')?.textContent.trim(),
-      scenarios: sheet?.querySelectorAll('.p-plan-scenario').length,
-      cases: sheet?.querySelectorAll('.p-plan-case').length
+      scenarios: sheet?.querySelectorAll('.p-reqcases-scenario').length,
+      cases: sheet?.querySelectorAll('.p-reqcases-case').length
     };
-  })()`, 'plan.html?sys=in-lead-nurturing&view=tests&req=REQ-04&at=plan.review&u=1', 9523);
+  })()`, 'requirements.html?sys=in-lead-nurturing&view=cases&req=REQ-04&at=requirements.approved&u=1', 9523);
 
-  assert.equal(result.view, 'tests');
+  assert.equal(result.view, 'cases');
   assert.match(result.title, /REQ-04/);
   assert.ok(result.scenarios > 1);
   assert.equal(result.cases, result.scenarios * 4);
+});
+
+test('Plan only summarises the locked test cases and links to Requirements', () => {
+  const result = browser(`(() => ({
+    generators: document.querySelectorAll('.p-plan-agent').length,
+    tiles: [...document.querySelectorAll('a.p-plan-testtile')].map(a => a.getAttribute('href')),
+    banner: document.querySelector('main')?.textContent || ''
+  }))()`, 'plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1', 9524);
+
+  assert.equal(result.generators, 0);
+  assert.ok(result.tiles.length > 0);
+  assert.ok(result.tiles.every(href => /requirements\.html.*view=cases.*req=REQ-\d+/.test(href)));
+  assert.match(result.banner, /Approved test cases \(locked\)/);
 });

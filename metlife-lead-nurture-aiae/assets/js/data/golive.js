@@ -15,16 +15,15 @@
   AIAE.defineContent('jp-newsletter', 'golive', {
     mode: 'poc',
     title: 'Hand over the Japan POC',
-    subtitle: 'Final checks before hand-over: sign-offs, hand-over notes, a comparison with the deployed Japan POC and a named operations owner. The POC never connects to live customers.',
-    primaryLabel: 'Approve hand-over and start monitoring',
+    subtitle: 'The handover package for MetLife: delivery record, UAT sheet, hand-over notes, a comparison with the deployed Japan POC and a named operations owner. The POC never connects to live customers.',
+    primaryLabel: 'Accept the handover',
     envLabel: 'Japan POC environment',
     envShort: 'Japan POC',
     traffic: 'sample traffic',
-    successTitle: 'Version {v} is running in the Japan POC environment (sample traffic)',
-    successBody: 'Monitoring has started. {opsOwner} watches health and guardrails, and every change from here goes through a new version while Version {v} keeps running.',
-    readyNote: 'Everything is ready. {deploymentOwner} approves the hand-over.',
+    successTitle: 'Version {v} handed over to MetLife',
+    successBody: 'MetLife now runs its own checks and deploys to its UAT environment. Monitoring starts only after the POC is accepted.',
+    readyNote: 'Everything is ready. {deploymentOwner} and the QA and UAT lead accept the handover.',
     items: [
-      { id: 'signoff', title: 'User testing signed off', desc: 'Both testers accepted every scenario on sample data.', owners: ['uatTech', 'uatBiz'], icon: 'user-check' },
       { id: 'handover', title: 'Handover package', desc: 'Knowledge transfer, install guide and operations runbook, drafted by AIAE from the approved work.', owners: ['opsOwner'], icon: 'package', tour: 'handover-package' },
       { id: 'comparison', title: 'Comparison with the deployed Japan POC', desc: 'J-01 to J-04 give the same results as the deployed Japan POC.', owners: ['uatTech'], icon: 'arrow-right-left' },
       { id: 'owner', title: 'Operations owner', desc: 'One named person watches health and approves technical fixes.', owners: ['opsOwner'], icon: 'user' },
@@ -129,24 +128,23 @@
       { id: 'adobe', label: 'Connecting the Adobe Campaign test workspace', ms: 1300 },
       { id: 'salesforce', label: 'Connecting the Salesforce sandbox queue', ms: 1200 },
       { id: 'smoke', label: 'Sending 5 sample leads end to end with the guardrails on', ms: 1600 },
-      { id: 'monitor', label: 'Starting monitoring (times in JST)', ms: 1000 }
+      { id: 'monitor', label: 'Handing the package to MetLife’s engineering team', ms: 1000 }
     ]
   });
 
   /* ---------------------------------------------------------------- India (pilot) */
   AIAE.defineContent('in-common', 'golive', {
     mode: 'pilot',
-    title: 'Handover for Production Go-Live',
-    subtitle: 'AIAE hands over the audited deployment package for your engineering team to deploy to production. Follow the connection guide below to link live monitoring so AIAE can monitor your system.',
-    primaryLabel: 'Sign off Handover & Enter Live Monitoring',
-    envLabel: 'Production environment',
-    envShort: 'Production',
+    title: 'Handover to MetLife',
+    subtitle: 'AIAE hands over the audited package so MetLife can run its own checks and deploy to its UAT environment. Monitoring starts after the pilot is accepted.',
+    primaryLabel: 'Accept the handover',
+    envLabel: 'MetLife UAT environment',
+    envShort: 'UAT',
     traffic: 'production',
-    successTitle: 'Version {v} handed over · Live monitoring active',
-    successBody: 'Live monitoring stream is connected. {opsOwner} watches health and guardrails, and any future change is developed in a separate version branch.',
+    successTitle: 'Version {v} handed over to MetLife',
+    successBody: 'MetLife now runs its own checks and deploys to its UAT environment. Monitoring starts only after the pilot is accepted.',
     readyNote: 'Handover package verified. {deploymentOwner} and {opsOwner} sign off the handover.',
     items: [
-      { id: 'signoff', title: 'User testing signed off', desc: 'Both testers accepted every scenario on sample data.', owners: ['uatTech', 'uatBiz'], icon: 'user-check' },
       { id: 'handover', title: 'Handover package', desc: 'Knowledge transfer, deployment guide and operations runbook, drafted by AIAE from the approved work.', owners: ['opsOwner'], icon: 'package', tour: 'handover-package' },
       { id: 'pilot', title: 'Handover decision recorded', desc: 'Enterprise deployment proceeds with the approved handover package.', owners: ['businessOwner'], icon: 'flag' },
       { id: 'owner', title: 'Operations owner', desc: 'One named person watches health and approves technical fixes.', owners: ['opsOwner'], icon: 'user' },
@@ -247,7 +245,7 @@
       { id: 'channels', label: 'Preparing channel connection details', ms: 1400 },
       { id: 'sales', label: 'Preparing the sales destination reference', ms: 1100 },
       { id: 'smoke', label: 'Collecting approved test evidence', ms: 1600 },
-      { id: 'monitor', label: 'Opening live environment setup', ms: 1000 }
+      { id: 'monitor', label: 'Handing the package to MetLife’s engineering team', ms: 1000 }
     ]
   });
 
@@ -300,8 +298,8 @@
       id: 'deployment', name: 'Deployment and rollback guide', role: 'deploymentOwner', icon: 'download',
       lead: 'How Version {v} is released, and how to return to the previous version.',
       sections: [
-        { title: '1. Before you start', body: '- The release is approved and every release document is reviewed\n- The evidence report for this exact version is saved\n- The working branch checks passed' },
-        { title: '2. Release', body: 'AIAE releases the approved build of Version {v} from branch {branch} into the production environment. The guardrails are part of the build: consent check on, follow-up cap 3, contact window 09:00–21:00 IST.' },
+        { title: '1. Before you start', body: '- The handover is accepted and every release document is reviewed\n- The evidence report for this exact version is saved\n- The working branch checks passed' },
+        { title: '2. Deploy', body: 'MetLife deploys the approved image of Version {v} (digest {digest}, built from branch {branch}) through its own PR and CI checks and its controlled UAT deployment. The guardrails are part of the build: consent check on, follow-up cap 3, contact window 09:00–21:00 IST.' },
         { title: '3. Connect', body: '- Campaign tool: sends the approved messages and returns delivery events\n- Sales queue: receives handoffs. Nothing is written back to the source tables.' },
         { title: '4. Verify', body: '- Run the agreed cases and compare with the last release\n- Send sample leads end to end\n- Confirm a message due outside the contact window is held until 09:00 IST' },
         { title: '5. Roll back', body: 'Return to the previous version at any time. Rolling back pauses sending; no lead records are deleted. {deploymentOwner} confirms the checks after a roll-back.' }
@@ -315,6 +313,34 @@
         { title: 'Escalation', body: '1. Raise it with the first contact above and note the lead ID.\n2. If not resolved within one working day, {businessOwner} decides whether work stops.\n3. Any consent breach is escalated to {compliance} immediately and the sending step stays paused until they confirm.' },
         { title: 'What to include', body: '- The lead ID and the time in {tz}\n- What was expected and what happened\n- The decision-log rule shown in AIAE, if the screen offers it' },
         { title: 'Out of hours', body: 'Pause sending first, then contact {opsOwner}. Never send a message to a lead to check whether the system is working.' }
+      ]
+    },
+    {
+      id: 'delivery', name: 'Delivery record: PR links, image digest and configuration', role: 'deploymentOwner', icon: 'git-branch',
+      lead: 'What was built, exactly which image, and how it was cleaned up.',
+      sections: [
+        { title: 'Code', body: '- Working branch {branch}\n- One pull request per task, each merged into development after its PR checks passed\n- The links to every pull request and its check results are in the evidence report' },
+        { title: 'The approved image', body: '- Image digest {digest}\n- Built once by CI after the last merge. MetLife deploys this exact digest and never a rebuilt image.\n- Scan and build evidence is stored with the digest' },
+        { title: 'Templates and configuration', body: '- Message templates marked Approved or Not approved, as agreed\n- Safety rules: consent, contact window, follow-up cap and handoff threshold\n- Secrets are referenced from the vault and none are in the package' },
+        { title: 'Dev environment cleanup', body: '- After the final evidence is saved, the temporary dev test containers and their test databases are removed\n- The cleanup record names each container removed and when. {opsOwner} confirms it.' }
+      ]
+    },
+    {
+      id: 'uat', name: 'UAT sheet and MetLife deployment guide', role: 'uatTech', icon: 'user-check',
+      lead: 'How MetLife deploys to UAT, enters results and raises defects.',
+      sections: [
+        { title: 'The UAT sheet', body: '- One UAT case for each requirement, generated from the approved requirements\n- Each case has its steps, the expected result and the screen to use\n- Results are Passed, Failed or Blocked, entered in AIAE with feedback and evidence' },
+        { title: 'Deploy to the UAT environment', body: '1. Run MetLife’s own PR and CI checks on the handed-over code.\n2. Deploy the exact image digest {digest} through the approvals and policy checks.\n3. Confirm the deployment in AIAE. User testing opens.' },
+        { title: 'Raise a defect', body: '- A failed case creates a linked Azure Boards bug for the same requirement\n- AIAE fixes approved defects on the same task branch and the checks run again\n- MetLife retests the case before it passes' }
+      ]
+    },
+    {
+      id: 'limits', name: 'Known limitations, open defects and required access', role: 'businessOwner', icon: 'alert-circle',
+      lead: 'What this version does not do yet and what MetLife needs to run it.',
+      sections: [
+        { title: 'Known limitations', body: '- Sample data only. No real customer data was used.\n- Anything marked proposed needs confirmation from its owner.\n- Anything outside the approved requirements is not built.' },
+        { title: 'Open defects', body: '- None block the handover. Any defect still open is listed in the evidence report with its fix plan.' },
+        { title: 'Access MetLife needs', body: '- Read access to the branch and the image registry\n- An approver for the UAT deployment and one for the security checks\n- {opsOwner} to connect read-only monitoring after acceptance' }
       ]
     }
   ];
@@ -332,6 +358,7 @@
       .split('{system}').join((sys && (sys.shortName || sys.name)) || 'this system')
       .split('{v}').join(String((sys && sys.revision && sys.revision.working) || 1))
       .split('{tz}').join(sys ? U.tzLabel(sys.market) : 'JST')
+      .split('{digest}').join(AIAE.delivery ? AIAE.delivery.digest(sys) : 'sha256:pending')
       .split('{branch}').join((sys && sys.repo && sys.repo.workBranch) || 'aiae/' + ((sys && sys.id) || 'system'));
   }
   function channelIds(sys) { return (sys.channels || []).filter(function (c) { return c.tier !== 'future'; }).map(function (c) { return c.id; }); }
@@ -509,7 +536,7 @@
     artifactHandover(sys, t - 20 * 60e3, 'draft');
     syncMilestone(sys, c);
   });
-  /* golive.done: approved by the Deployment Owner (model), released, monitoring started. */
+  /* golive.done: approved by the Deployment Owner (model) and handed over to MetLife. */
   AIAE.onCheckpoint('golive.done', function (sys, content, market, t) {
     var g = ensureSlice(sys);
     var c = content || {};
@@ -522,6 +549,9 @@
     g.released = true;
     g.releasedAt = t;
     artifactHandover(sys, t - 20 * 60e3, 'approved');
+  });
+  /* acceptance.approved: the POC is accepted, so the release is recorded and monitoring starts. */
+  AIAE.onCheckpoint('acceptance.approved', function (sys, content, market, t) {
     if (!sys.fixture) artifactReleaseRecord(sys, t);
     if (sys.monitor) {
       sys.monitor.startedAt = sys.monitor.startedAt || t;
@@ -554,13 +584,13 @@
     }
   });
   AIAE.defineJob('golive.prepare', {
-    agent: 'Release', title: 'Preparing go live documents',
+    agent: 'Release', title: 'Preparing the handover documents',
     steps: function () {
       return [
         { id: 'handover', label: 'Preparing the handover and knowledge-transfer documents', ms: 900 },
         { id: 'operations', label: 'Preparing operations and monitoring guides', ms: 900 },
         { id: 'release', label: 'Preparing deployment, rollback, and support documents', ms: 900 },
-        { id: 'ready', label: 'Go live documents are ready for review', ms: 500 }
+        { id: 'ready', label: 'The handover documents are ready for review', ms: 500 }
       ];
     },
     complete: function (sys) {
@@ -588,9 +618,7 @@
       g.released = true;
       g.releasedAt = t;
       artifactHandover(sys, t, 'approved');
-      artifactReleaseRecord(sys, t);
-      if (sys.monitor) { sys.monitor.startedAt = sys.monitor.startedAt || t; sys.monitor.health = sys.monitor.health || { status: 'healthy' }; }
-      if (live(sys) && AIAE.model && AIAE.model.notify) AIAE.model.notify(sys, 'Version ' + ((sys.revision && sys.revision.live) || 1) + ' is running. Monitoring has started.', 'operations.html?sys=' + encodeURIComponent(sys.id) + '&view=overview');
+      if (live(sys) && AIAE.model && AIAE.model.notify) AIAE.model.notify(sys, 'Version ' + ((sys.revision && sys.revision.working) || 1) + ' is handed over to MetLife.', 'enterprise.html?sys=' + encodeURIComponent(sys.id) + '&view=delivery');
     }
   });
 

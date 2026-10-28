@@ -36,8 +36,8 @@
 
     /* system home */
     'system.overview': [
-      s('next-step', 'Your next step', 'One clear action, based on where this system is.'),
-      s('lifecycle-rail', 'The lifecycle', 'Every stage with its progress. Locked stages say what unlocks them.'),
+      s('next-step', 'Your next step', 'One clear action, based on where this system is. It also says whether AIAE can do it or a person must decide.'),
+      s('lifecycle-rail', 'The lifecycle', 'Every stage with its progress. Locked stages say what unlocks them; the playbook splits AIAE work from person-owned decisions.'),
       s('explorer', 'Files', 'Your inputs, what AIAE created and every conversation.'),
       s('ask-aiae', 'Ask AIAE', 'Questions about this stage, answered from your documents. AIAE never approves anything.')
     ],
@@ -125,11 +125,11 @@
 
     /* user testing, hand-over, monitoring, change */
     'uat.testing': [
-      s('test-app', 'Open the test system', 'Use the one live URL, follow the steps, record the actual result and add a comment.'),
-      s('signoff-panel', 'Sign off once complete', 'Approval is available when every manual case has a Pass or Fail result and every failure has feedback.')
+      s('test-app', 'Open the UAT environment', 'Use the MetLife UAT environment, follow the steps, record the actual result and add a comment.'),
+      s('signoff-panel', 'Sign off once complete', 'Approval is available when every case is Passed, or Failed with feedback. A Blocked case has to be run first.')
     ],
     'go-live.readiness': [
-      s('handover-package', 'Six readiness documents', 'Open or upload each document, mark it reviewed, then approve the release on this screen.')
+      s('handover-package', 'The release documents', 'Open or upload each document and mark it reviewed. Then the Deployment Owner and the QA and UAT lead accept the handover on this screen.')
     ],
     'operations.overview': [
       s('funnel', 'How leads move', 'From sign-up to advisor handoff.'),

@@ -408,6 +408,7 @@
     var n = DM.counts(ctx.sys);
     var ro = approved(ctx);
     var isDone = n.done || (n.unmapped === 0 && n.conflicts === 0 && n.requiredOpen === 0);
+    var mapOk = DM.designApproved(ctx.sys, 'art-data-mapping');
 
     return h`<div class="p-data-sources-page">
       <article class="p-context-package-doc p-data-mapping-doc" aria-labelledby="p-data-mapping-title">
@@ -435,12 +436,12 @@
 
         <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
           <div>
-            <strong>${isDone ? 'Field Mapping confirmed' : 'Review & sign off'}</strong>
-            <span>${isDone ? 'All fields mapped and validated. Ready to verify end-to-end data flow.' : 'Confirm field mappings and conversion rules to unlock the Lead Data Flow view.'}</span>
+            <strong>${mapOk ? 'Field mapping approved' : (isDone ? 'Field Mapping ready to approve' : 'Review & sign off')}</strong>
+            <span>${mapOk ? 'The field mapping is signed off on its own. The data-flow diagram and the ER diagram are approved separately.' : (isDone ? 'All fields mapped and validated. Approve this design to move on to the data flow.' : 'Confirm field mappings and conversion rules to unlock the Lead Data Flow view.')}</span>
           </div>
           <div class="u-pkg-actions">
-            ${!ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-            ${!ro ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-mapping">${icon('check', { size: 16 })}<span>Approve Field Mapping</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('data', { sys: ctx.sys.id, view: 'flow' })}"><span>Continue to Data Flow</span>${icon('arrow-right', { size: 14 })}</a>`}
+            ${!ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes" data-artifact="art-data-mapping">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+            ${!ro && !mapOk ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-mapping">${icon('check', { size: 16 })}<span>Approve Field Mapping</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('data', { sys: ctx.sys.id, view: 'flow' })}"><span>Continue to Data Flow</span>${icon('arrow-right', { size: 14 })}</a>`}
           </div>
         </footer>
       </article>
@@ -562,12 +563,12 @@
 
         <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
           <div>
-            <strong>Review & sign off</strong>
-            <span>Verify that data ingress, journey triggers, and downstream handoffs match your architecture before checking the ER Diagram.</span>
+            <strong>${DM.designApproved(ctx.sys, 'art-data-flow') ? 'Data-flow diagram approved' : 'Review & sign off'}</strong>
+            <span>${DM.designApproved(ctx.sys, 'art-data-flow') ? 'The data-flow diagram is signed off on its own. Only the designs that are not approved yet need another decision.' : 'Verify that data ingress, journey triggers, and downstream handoffs match your architecture before checking the ER Diagram.'}</span>
           </div>
           <div class="u-pkg-actions">
-            ${!ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-            ${!ro ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-flow">${icon('check', { size: 16 })}<span>Approve Data Flow</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('data', { sys: ctx.sys.id, view: 'model' })}"><span>Continue to ER Diagram</span>${icon('arrow-right', { size: 14 })}</a>`}
+            ${!ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes" data-artifact="art-data-flow">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+            ${!ro && !DM.designApproved(ctx.sys, 'art-data-flow') ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-flow">${icon('check', { size: 16 })}<span>Approve Data Flow</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('data', { sys: ctx.sys.id, view: 'model' })}"><span>Continue to ER Diagram</span>${icon('arrow-right', { size: 14 })}</a>`}
           </div>
         </footer>
       </article>
@@ -691,12 +692,12 @@
 
         <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
           <div>
-            <strong>${ro ? 'Data Design approved' : 'Review & sign off'}</strong>
+            <strong>${ro ? 'Data Design approved' : (DM.designApproved(ctx.sys, 'art-database-design') ? 'ER diagram approved' : 'Review & sign off')}</strong>
             <span>${ro ? 'All data sources, field mappings, lead flows, and entity models are locked. Phase 4: Design & Architecture is unlocked.' : 'Verify ER diagram relationships, schema types, and data protection items to sign off on Phase 3 and unlock Design & Architecture.'}</span>
           </div>
           <div class="u-pkg-actions">
-            ${!ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-            ${!ro ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-model">${icon('check', { size: 16 })}<span>Approve Data Model & Unlock Design</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.stageHref(ctx.sys, 'design')}"><span>Continue to Design</span>${icon('arrow-right', { size: 14 })}</a>`}
+            ${!ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes" data-artifact="art-database-design">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+            ${!ro ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-model">${icon('check', { size: 16 })}<span>Approve ER diagram and unlock Design</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.stageHref(ctx.sys, 'design')}"><span>Continue to Design</span>${icon('arrow-right', { size: 14 })}</a>`}
           </div>
         </footer>
       </article>
@@ -741,25 +742,31 @@
       commit(ctx, 'Field mapping confirmed', function (sys) {
         DM.acceptHigh(sys);
         DM.state(sys).done = true;
+        if (!AIAE.lifecycle.artifact(sys, 'art-data-mapping')) DM.artMapping(sys, { status: 'draft' });
+        DM.approveDesign(sys, 'art-data-mapping', ctx.user && ctx.user.id);
       });
       if (AIAE.jobs && AIAE.jobs.start) {
         AIAE.jobs.start(ctx.sys.id, 'data.flow');
       }
       ui().toast({
         tone: 'success',
-        title: 'Field Mapping confirmed!',
-        text: 'Proceeding to Lead Data Flow...'
+        title: 'Field mapping approved',
+        text: 'Proceeding to the data-flow diagram...'
       });
       ctx.nav.setView('flow');
     },
     'data-approve-flow': function (ctx) {
+      commit(ctx, 'Data-flow diagram approved', function (sys) {
+        if (!AIAE.lifecycle.artifact(sys, 'art-data-flow')) DM.artFlow(sys, { status: 'draft' });
+        DM.approveDesign(sys, 'art-data-flow', ctx.user && ctx.user.id);
+      });
       if (AIAE.jobs && AIAE.jobs.start) {
         AIAE.jobs.start(ctx.sys.id, 'data.model');
       }
       ui().toast({
         tone: 'success',
-        title: 'Lead Data Flow verified!',
-        text: 'Proceeding to ER Diagram & Data Model...'
+        title: 'Data-flow diagram approved',
+        text: 'Proceeding to the ER diagram...'
       });
       ctx.nav.setView('model');
     },
@@ -771,9 +778,15 @@
       }
     },
     'data-approve-model': function (ctx) {
+      var pending = [['art-data-mapping', 'field mapping'], ['art-data-flow', 'data-flow diagram']].filter(function (x) { return !DM.designApproved(ctx.sys, x[0]); });
+      if (pending.length) {
+        ui().toast({ tone: 'danger', title: 'Approve the other data designs first', text: 'Still to approve: ' + pending.map(function (x) { return x[1]; }).join(' and ') + '.' });
+        return false;
+      }
       return ui().withApprovalLock(ctx, 'data', function () {
         var sys = ctx.sys;
         commit(ctx, 'Approve Data Design', function (sys) {
+        DM.approveDesign(sys, 'art-database-design', ctx.user && ctx.user.id);
         DM.confirmAll(sys);
         DM.state(sys).done = true;
         DM.state(sys).matched = true;
@@ -812,14 +825,17 @@
         return true;
       });
     },
-    'data-request-changes': function (ctx) {
+    'data-request-changes': function (ctx, el) {
+      /* A change request from one of the three data designs sends only that design back to draft. */
+      var artifactId = el && el.dataset && el.dataset.artifact;
+      if (artifactId && DM.designApproved(ctx.sys, artifactId)) commit(ctx, 'Reopen data design', function (sys) { DM.reopenDesign(sys, artifactId); });
       if (AIAE.shell && AIAE.shell.openAsk) {
         AIAE.shell.openAsk(true, {
           mode: 'request-changes',
           gate: 'data',
           stage: 'data',
           title: 'Request changes',
-          topic: 'Data design',
+          topic: ({ 'art-data-mapping': 'Field mapping', 'art-data-flow': 'Data-flow diagram', 'art-database-design': 'ER diagram' })[artifactId] || 'Data design',
           placeholder: 'Describe what to change in Data design…',
           initialMessage: 'What changes would you like to request for Data design? Describe any data source, mapping rule, lead flow, or schema adjustment below, or pick a suggested topic.',
           chips: [

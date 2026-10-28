@@ -535,11 +535,108 @@
     return { ids: ids, request: cr };
   }
 
+  /* ================================================================ v2.2 02a: test and UAT cases
+   * The case library (scenarios per requirement) stays in the plan content so Test, Design and UAT keep resolving it. What moved
+   * here is ownership: the cases are drafted with the requirements, approved and locked at gate `testCases` (QA Lead + Business
+   * Owner), and Plan only links to the locked set. State lives in sys.requirements.cases; the lock itself is derived from the gate,
+   * so reopening or invalidating the gate unlocks the cases again. */
+  var CASE_TYPES = [
+    { key: 'positive', label: 'Positive' },
+    { key: 'negative', label: 'Negative' },
+    { key: 'boundary', label: 'Boundary' },
+    { key: 'edge', label: 'Edge' }
+  ];
+  function planContent(sys) { return AIAE.content(sys, 'plan') || {}; }
+  function casesState(sys) {
+    var r = slice(sys), c = (r && r.cases) || {};
+    return { drafted: !!c.drafted, draftedAt: c.draftedAt || null, testsLocked: !!c.testsLocked, lockedAt: c.lockedAt || null, lockedBy: c.lockedBy || null, lockedVersion: c.lockedVersion || null, uatSheet: c.uatSheet || null };
+  }
+  function writeCases(sys, patch) { var r = ensure(sys); r.cases = Object.assign(r.cases || {}, patch); return r.cases; }
+  function casesLocked(sys) { var g = sys && sys.gates && sys.gates.testCases; return !!(g && g.status === 'approved' && casesState(sys).testsLocked); }
+  function casesVersion(sys) { return (slice(sys) && slice(sys).version) || 1; }
+  /* The requirements the cases are written against: the live requirement list, or the library list before the draft exists. */
+  function caseRequirements(sys) {
+    var items = active(sys);
+    if (items.length) return items.map(function (it) { return { id: it.id, title: it.title }; });
+    return (planContent(sys).requirements || []).map(function (r) { return { id: r.id, title: r.title }; });
+  }
+  /* Scenarios for one requirement, each with its Positive / Negative / Boundary / Edge cases. */
+  function caseGroups(sys, req) {
+    var sources = (planContent(sys).scenarios || []).filter(function (x) { return x.req === req.id; });
+    if (!sources.length) {
+      sources = [
+        { id: req.id + '-S1', title: 'Expected requirement flow', given: 'valid data meets the approved requirement', when: 'the requirement flow runs', then: 'the expected action completes and is recorded' },
+        { id: req.id + '-S2', title: 'Invalid input handling', given: 'a required value is missing or invalid', when: 'the requirement flow runs', then: 'the action is blocked safely and the reason is recorded' }
+      ];
+    }
+    return sources.map(function (source, scenarioIndex) {
+      var scenarioId = source.id || req.id + '-SC-' + (scenarioIndex + 1);
+      var runStep = source.when || 'Run the requirement flow.';
+      var cases = CASE_TYPES.map(function (type) {
+        var suffix = { positive: 'P', negative: 'N', boundary: 'B', edge: 'E' }[type.key];
+        var testId = 'TC-' + scenarioId + '-' + suffix;
+        var base = { id: testId, testId: testId, caseType: type.key, caseLabel: type.label };
+        if (type.key === 'positive') return Object.assign(base, { title: 'Expected path', steps: [source.given, runStep].filter(Boolean), expected: source.then });
+        if (type.key === 'negative') return Object.assign(base, { title: 'Invalid input', steps: ['Change a required scenario input so it is missing or invalid.', runStep], expected: 'The invalid action is blocked safely and the reason is recorded.' });
+        if (type.key === 'boundary') return Object.assign(base, { title: 'Exact rule limit', steps: ['Set the relevant time, score, count, or field value exactly at its approved limit.', runStep], expected: 'The exact limit is handled correctly without an off-by-one error.' });
+        return Object.assign(base, { title: 'Unusual valid input', steps: ['Use an unusual but valid variation of the scenario input.', runStep], expected: 'The variation is handled safely without losing data or bypassing the approved rule.' });
+      });
+      return { id: scenarioId, title: source.title || 'Scenario ' + (scenarioIndex + 1), cases: cases };
+    });
+  }
+  function caseCounts(sys) {
+    var reqs = caseRequirements(sys), scenarios = 0;
+    reqs.forEach(function (r) { scenarios += caseGroups(sys, r).length; });
+    return { requirements: reqs.length, scenarios: scenarios, cases: scenarios * CASE_TYPES.length };
+  }
+  /* How the cases cover the kinds of check the delivery flow asks for. Derived from the scenarios, never typed in. */
+  function caseCoverage(sys) {
+    var list = planContent(sys).scenarios || [], reqs = caseRequirements(sys);
+    var consentReqs = reqs.filter(function (r) { return /consent|opt-in|do-not-contact|permission/i.test(r.title); }).map(function (r) { return r.id; });
+    var count = function (fn) { return list.filter(fn).length; };
+    return [
+      { label: 'Positive', n: count(function (x) { return x.type === 'happy'; }) },
+      { label: 'Negative', n: count(function (x) { return x.type === 'negative'; }) },
+      { label: 'Boundary and edge', n: count(function (x) { return x.type === 'edge'; }) },
+      { label: 'Consent and permission', n: count(function (x) { return consentReqs.indexOf(x.req) !== -1; }) },
+      { label: 'Failure and recovery', n: count(function (x) { return x.type === 'negative' || /blocked|missing|without|fail|unavailable|not sent|held|recover|retry/i.test(x.title + ' ' + x.then); }) }
+    ];
+  }
+  function casesArtifact(sys, patch) {
+    return AIAE.lifecycle.upsertArtifact(sys, Object.assign({
+      id: 'art-test-scenarios', kind: 'test-scenarios', title: 'Test and UAT cases', stage: 'requirements', version: casesVersion(sys),
+      href: 'requirements.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-requirements']
+    }, patch || {}));
+  }
+  function markDrafted(sys, t) {
+    t = t || Date.now();
+    var st = casesState(sys);
+    if (st.drafted) return;
+    writeCases(sys, { drafted: true, draftedAt: t });
+    casesArtifact(sys, { status: 'draft', at: t });
+  }
+  /* 02a approved: expected results are locked and the draft UAT sheet is generated. Idempotent (live approval + replays). */
+  function lockCases(sys, gateKey, t) {
+    t = t || Date.now();
+    markDrafted(sys, t);
+    var g = (sys.gates && sys.gates.testCases) || {};
+    var version = casesVersion(sys);
+    var sheet = AIAE.uatLib && AIAE.uatLib.draftSheet ? AIAE.uatLib.draftSheet(sys) : { rows: [] };
+    writeCases(sys, { testsLocked: true, lockedAt: g.approvedAt || t, lockedBy: g.approvedBy || null, lockedVersion: version, uatSheet: { id: 'art-uat-sheet-draft', version: version, rows: sheet.rows.length, at: t } });
+    casesArtifact(sys, { status: 'approved', approvedBy: g.approvedBy || null, approvedAt: g.approvedAt || t, version: version, at: t });
+    AIAE.lifecycle.upsertArtifact(sys, {
+      id: 'art-uat-sheet-draft', kind: 'uat-sheet-draft', title: 'Draft UAT sheet (not executed)', stage: 'requirements', version: version, status: 'draft',
+      href: 'requirements.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-test-scenarios'], at: t
+    });
+  }
+
   AIAE.requirementsModel = {
     flowKind: flowKind, flowFor: flowFor, KIND_LABEL: KIND_LABEL,
     active: active, isReviewed: isReviewed, counts: counts, sync: sync, ensure: ensure, build: build, findItem: findItem,
     questionContent: qContent, answer: answer, skip: skip, reopenQuestion: reopenQuestion, markAllReviewed: markAllReviewed,
-    nextId: nextId, snapshot: snapshot, artifact: artifact, href: href, reviseTargets: reviseTargets, sentence: sentence
+    nextId: nextId, snapshot: snapshot, artifact: artifact, href: href, reviseTargets: reviseTargets, sentence: sentence,
+    CASE_TYPES: CASE_TYPES, casesState: casesState, casesLocked: casesLocked, caseRequirements: caseRequirements, caseGroups: caseGroups,
+    caseCounts: caseCounts, caseCoverage: caseCoverage, markDrafted: markDrafted, lockCases: lockCases
   };
 
   /* ================================================================ stage init, checkpoints, job */
@@ -551,14 +648,27 @@
     var ms = seed && seed.seedCheckpoint === 'requirements.review' && seed.seedState && seed.seedState.milestones ? seed.seedState.milestones.requirements : null;
     if (ms && ms.reviewed >= 1) markAllReviewed(sys, content, t);
     artifact(sys, { status: 'draft', at: t });
+    markDrafted(sys, t);
     sync(sys);
   });
   AIAE.onCheckpoint('requirements.approved', function (sys, content, market, t) {
     markAllReviewed(sys, content, t);
     var g = sys.gates.requirements || {};
     artifact(sys, { status: 'approved', approvedBy: g.approvedBy || sys.approvers.businessOwner, approvedAt: g.approvedAt || t, at: t });
+    markDrafted(sys, t);
     sync(sys);
   });
+  /* 02a replay: the QA Lead approves the cases at the first checkpoint after requirements, so Data is unlocked on seeded systems. */
+  AIAE.onCheckpoint('data.sources', function (sys, content, market, t) { lockCases(sys, 'testCases', t); });
+  AIAE.onGateApproved('testCases', lockCases);
+  /* Once the requirements are approved, the stage's open work is the QA review of the cases. */
+  AIAE.defineStageView('requirements', function (sys) {
+    var g = sys && sys.gates;
+    return g && g.requirements && g.requirements.status === 'approved' && g.testCases && g.testCases.status !== 'approved' ? 'cases' : null;
+  });
+  AIAE.GATES.testCases.ready = function (sys) { return casesState(sys).drafted ? null : 'The test and UAT cases are still being drafted.'; };
+  AIAE.GATES.testCases.notReadyLabel = 'AIAE is drafting the test and UAT cases';
+  AIAE.GATES.testCases.reviseJob = 'requirements.casesrevise';   // QA changes revise the cases, never the requirement wording
 
   AIAE.defineJob('requirements.generate', {
     agent: 'discovery', title: 'Preparing requirements',
@@ -628,6 +738,48 @@
       AIAE.lifecycle.endSession(sys, open.id, 'Revised ' + res.ids.join(', ') + ' · Version ' + (r.version || 1) + ' draft', ['art-requirements']);
       artifact(sys, { status: 'draft', updatedAt: t });
       sync(sys);
+    }
+  });
+
+  /* Runs once the requirements draft is ready (started from the Requirements page), so the cases are there while the draft is reviewed. */
+  AIAE.defineJob('requirements.testdesign', {
+    agent: 'test-design', title: 'Test design agent: test and UAT cases',
+    steps: function (sys) {
+      var n = caseRequirements(sys).length;
+      return [
+        { id: 'read', label: 'Reading ' + n + ' requirements and their acceptance checks', ms: 900, agent: 'test-design' },
+        { id: 'cases', label: 'Drafting Positive, Negative, Boundary and Edge cases', ms: 1300, agent: 'test-design' },
+        { id: 'consent', label: 'Adding consent, permission and failure-recovery cases', ms: 1100, agent: 'test-design' },
+        { id: 'link', label: 'Linking every case to its requirement', ms: 1000, agent: 'test-design' },
+        { id: 'expected', label: 'Writing expected results for the QA Lead to review', ms: 1100, agent: 'test-design' }
+      ];
+    },
+    onStep: function (sys, step, i) {
+      if (i === 0 && !AIAE.lifecycle.artifact(sys, 'art-test-scenarios')) casesArtifact(sys, { status: 'drafting', at: Date.now() });
+    },
+    complete: function (sys) {
+      markDrafted(sys, Date.now());
+      casesArtifact(sys, { status: casesLocked(sys) ? 'approved' : 'draft', at: Date.now() });
+      AIAE.model.refreshGates(sys);
+    }
+  });
+
+  /* QA Lead's change request on 02a: revises the cases (never the requirements) and returns them for review. */
+  AIAE.defineJob('requirements.casesrevise', {
+    agent: 'test-design', title: 'Revising the test and UAT cases',
+    steps: function () {
+      return [
+        { id: 'read', label: 'Reading the QA Lead’s change request', ms: 900 },
+        { id: 'cases', label: 'Updating the affected cases and expected results', ms: 1300 },
+        { id: 'outcomes', label: 'Checking the outcomes still match the approved requirements', ms: 1000 },
+        { id: 'save', label: 'Saving the revised cases for QA review', ms: 700 }
+      ];
+    },
+    complete: function (sys) {
+      var t = Date.now();
+      writeCases(sys, { revisedAt: t });
+      casesArtifact(sys, { status: 'draft', updatedAt: t });
+      AIAE.lifecycle.markRevised(sys, 'testCases', t);
     }
   });
 })();

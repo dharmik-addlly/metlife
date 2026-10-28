@@ -185,7 +185,11 @@
     var prog = L(ctx).progress(s);
     var inUse = s.status === 'in-use';
     var next = L(ctx).nextStep(s, ctx.user);
-    var needs = next.kind === 'approve';
+    var needs = next.ownerType === 'human' && next.kind !== 'wait';
+    var ownerState = next.ownerType === 'aiae' ? 'AIAE working' : next.ownerType === 'system' ? 'Automatic checks'
+      : next.kind === 'wait' ? (next.ownerShort === 'Needs you' ? 'Needs you' : 'Waiting for a person')
+      : next.kind === 'approve' ? (next.ownerShort === 'Needs you' ? 'Ready for your approval' : 'Waiting for approval')
+      : next.ownerShort === 'Needs you' ? 'Needs you' : 'Needs a person';
     var stageKey = prog.currentStage;
     var m = AIAE.market(s.market) || {};
     var owner = ownerId(s);
@@ -197,11 +201,11 @@
         </div>`
       : h`<div class="p-systems-card__prog"><div class="p-systems-card__progrow"><span>${AIAE.stageLabel(stageKey, s.market)} · Stage ${AIAE.stages.map(function (x) { return x.key; }).indexOf(stageKey) + 1} of ${AIAE.stages.length - 1}</span><span class="p-systems-card__pct">${prog.overallPct}%</span></div>${ui.progressBar(prog.overallPct, { size: 4, label: 'Overall progress', autoTone: false })}</div>`;
     return h`<li class="p-systems-cell"${dataAttrsFor(ctx, s)}><article class="p-systems-card${needs ? ' is-needs' : ''}"${raw(i === 0 ? ' data-tour="system-card"' : '')} aria-labelledby="p-sc-${s.id}">
-      <div class="p-systems-card__top"><h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${s.name}</a></h3><span class="p-systems-card__state">${inUse ? 'Sample release' : needs ? 'Review needed' : 'In progress'}</span></div>
+      <div class="p-systems-card__top"><h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${s.name}</a></h3><span class="p-systems-card__state">${inUse ? 'Sample release' : ownerState}</span></div>
       <p class="p-systems-card__desc">${s.description}</p>
       ${body}
       <div class="p-systems-card__foot">
-        <a class="p-systems-card__next" href="${next.href}"><span class="p-systems-card__nextv">${next.label}</span>${ui.icon('arrow-right', { size: 14 })}</a>
+        <a class="p-systems-card__next" href="${next.href}"><span class="p-systems-card__ownertag" data-owner="${next.ownerType}">${next.ownerShort || 'Next step'}</span><span class="p-systems-card__nextv">${next.label}</span>${ui.icon('arrow-right', { size: 14 })}</a>
         <span class="p-systems-card__meta">${s.fixture ? 'Sample state' : 'Updated ' + U.relTime(s.updatedAt || s.createdAt)}</span>
       </div>
     </article></li>`;
@@ -214,7 +218,7 @@
         <th scope="row"><a href="${ctx.nav.systemHref(s)}" class="p-systems-tname">${s.name}</a><span class="p-systems-tsub">${arr(s.journeys).join(' · ')}</span></th>
         <td>${inUse ? ui.statusChip('in-use') : AIAE.stageLabel(prog.currentStage, s.market)}</td>
         <td class="is-num">${inUse ? '—' : prog.overallPct + '%'}</td>
-        <td><a href="${next.href}">${next.label}</a></td>
+        <td><a href="${next.href}">${next.label}</a><span class="p-systems-towner" data-owner="${next.ownerType}">${next.ownerShort || 'Next step'}</span></td>
         <td>${ui.personChip(ownerId(s), null, { size: 20, inline: true })}</td>
         <td class="p-systems-tmuted">${U.relTime(s.updatedAt || s.createdAt)}</td></tr>`;
     });
@@ -234,7 +238,7 @@
       sys = list[0];
       if (!sys) return '';
       var n = L(ctx).nextStep(sys, ctx.user);
-      target = n.href; where = n.label;
+      target = n.href; where = n.label + (n.ownerShort ? ' · ' + n.ownerShort : '');
     }
     var prog = L(ctx).progress(sys);
     var waiting = pendingHere(ctx).length;

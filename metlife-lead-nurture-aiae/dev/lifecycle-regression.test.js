@@ -38,7 +38,17 @@ test('approval model enforces readiness, role and idempotent requests through ev
     for (const gate of A.GATE_ORDER) {
       const def = A.GATES[gate];
       L.milestones(sys, def.stage).forEach(m => L.setMilestone(sys, def.stage, m.id, 1));
+      if (gate === 'testCases') A.requirementsModel.markDrafted(sys, Date.now());   // 02a needs the drafted cases
+      if (gate === 'arb') { const K = A.accessKit; K.registrations(sys).forEach(r => K.setRegistration(sys, r.id, 'not-applicable', sys.approvers.businessOwner)); K.submitSad(sys, sys.approvers.techLead); }   // 04c needs the decisions and the SAD
+      if (gate === 'preview') { const K = A.accessKit; K.previewGrants(sys).items.forEach(x => K.setAccess(sys, x.id, 'verified-grant', sys.approvers.prReviewer, Date.now(), { force: true })); K.recordPreview(sys); }   // 06c needs the built preview
       M.refreshGates(sys);
+      if (def.auto) {
+        /* An automatic gate has no request and no approver: it passes by itself once its checks are complete. */
+        const index = A.GATE_ORDER.indexOf(gate), next = A.GATE_ORDER[index+1];
+        const asked = L.requestApproval(sys, gate, {by:sys.approvers.businessOwner});
+        transitions.push({gate, auto:true, asked:asked.ok, approved:sys.gates[gate].status, nextUnlocked:!next||sys.gates[next].status!=='locked'});
+        continue;
+      }
       const sent = L.requestApproval(sys, gate, {by:sys.approvers.businessOwner});
       const count = sys.gates[gate].history.length;
       L.requestApproval(sys, gate, {by:sys.approvers.businessOwner});
@@ -52,7 +62,7 @@ test('approval model enforces readiness, role and idempotent requests through ev
     L.invalidate(sys,'requirements','Changed the agreed scope');
     return {earlyApproval:earlyApproval.ok,earlyUnchanged,earlyRequest:earlyRequest.ok,requestUnchanged,wrongRole:wrongRole.ok,roleUnchanged,transitions,released,liveVersion,
       contextRetained:sys.gates.context.status,requirementsReopened:sys.gates.requirements.status,
-      downstreamInvalidated:A.GATE_ORDER.slice(2).every(k=>sys.gates[k].status==='invalidated'),livePreserved:sys.revision.live===liveVersion};
+      downstreamInvalidated:A.GATE_ORDER.slice(A.GATE_ORDER.indexOf('requirements') + 1).every(k=>A.GATES[k].auto ? sys.gates[k].status==='locked' : sys.gates[k].status==='invalidated'),livePreserved:sys.revision.live===liveVersion};
   })()`, ['context.html?sys=in-lead-nurturing&view=conversation&at=context.questions&u=1'], 9375);
   assert.equal(result.earlyApproval, false);
   assert.equal(result.earlyUnchanged, true);
@@ -61,6 +71,11 @@ test('approval model enforces readiness, role and idempotent requests through ev
   assert.equal(result.wrongRole, false);
   assert.equal(result.roleUnchanged, true);
   for (const transition of result.transitions) {
+    if (transition.auto) {
+      assert.equal(transition.approved, 'approved', transition.gate);
+      assert.equal(transition.nextUnlocked, true, transition.gate);
+      continue;
+    }
     assert.equal(transition.sent, true, transition.gate);
     assert.equal(transition.requested, 'awaiting', transition.gate);
     assert.equal(transition.duplicateRequest, false, transition.gate);
@@ -100,16 +115,16 @@ test('Requirements keeps one answer surface and preserves revised answers in sha
 test('Go-live checklist stays readable and Plan requirement tiles open in preview', () => {
   const results = browser(`(async () => {
     if (AIAE.ctx().pageKey==='go-live') return {widths:[...document.querySelectorAll('[data-golive-document] .p-golive-document__name')].map(e=>e.getBoundingClientRect().width)};
-    const tile = document.querySelector('.p-plan-testtile');
+    const tile = document.querySelector('.p-reqcases-tile');
     const value = tile.dataset.req;
     tile.click();
     await new Promise(r=>setTimeout(r,100));
     return {title:document.querySelector('.c-sheet h2')?.textContent,value,heading:document.querySelector('h1')?.textContent};
-  })()`, ['go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.readiness&u=1', 'plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1'], 9568);
+  })()`, ['go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.readiness&u=1', 'requirements.html?sys=in-lead-nurturing&view=cases&at=requirements.approved&u=1'], 9568);
   assert.ok(results[0].widths.length > 0);
   assert.ok(results[0].widths.every(width=>width>=200), JSON.stringify(results[0]));
   assert.match(results[1].title, new RegExp(results[1].value));
-  assert.equal(results[1].heading, 'Test scenarios');
+  assert.equal(results[1].heading, 'Test and UAT cases');
 });
 
 test('Design and User testing controls fit narrow screens', () => {
@@ -130,12 +145,12 @@ test('demo lifecycle previews every stage without carrying the Context snapshot'
     const A = AIAE, before = JSON.stringify(A.store.get().systems);
     const links = [...document.querySelectorAll('.s-rail__row')].map(link => {
       const url = new URL(link.href), step = A.registry.tourSteps[Number(url.searchParams.get('tour'))];
-      return {label:link.getAttribute('aria-label'),disabled:link.getAttribute('aria-disabled'),at:url.searchParams.get('at'),stepPage:step?.page,pathname:url.pathname};
+      return {label:link.getAttribute('aria-label')||link.getAttribute('title'),disabled:link.getAttribute('aria-disabled'),at:url.searchParams.get('at'),stepPage:step?.page,pathname:url.pathname};
     });
     A.runAction('ctx-finish', {dataset:{}});
     return {links, unchanged:JSON.stringify(A.store.get().systems)===before, stayed:A.ctx().view};
   })()`, ['context.html?sys=in-lead-nurturing&view=questions&preview=1&freeze=1&at=context.questions&u=1&tour=8'], 9376);
-  assert.equal(result.links.length, 10);
+  assert.equal(result.links.length, 14);
   result.links.forEach((link, index) => {
     assert.notEqual(link.disabled, 'true');
     assert.ok(link.label, JSON.stringify(link));

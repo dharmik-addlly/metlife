@@ -190,7 +190,7 @@ Artifacts: `art-build-plan` and `art-test-scenarios`, both approved at `plan.app
 | `web/advisor/LeadProfile.tsx` | priority |
 | `tests/test_journeys_j01_j04.py` | audit |
 
-The code review gate (`code`) is approved at `build.approved`.
+The `code` gate is automatic: nobody approves code. It passes by itself once every coding task has passed its PR and CI checks, which is the case at `build.review` and `build.approved`. Each coding task has its own branch and an Azure Boards ticket that AIAE moves.
 
 ## 7. Test
 **First run (`test.issue`):** 24 scenarios on 500 sample leads; 23 passed and SC-04 failed.
@@ -211,7 +211,7 @@ The code review gate (`code`) is approved at `build.approved`.
 - Follow-up limit breaches: 0
 - Handoffs routed: 61 of 500 sample leads (at 80+ or consultation request)
 
-**Evidence report:** `art-evidence-report` "Evidence report · Version 1", created at `test.evidence`. The `uatRelease` gate is approved at `test.approved` by Aiko Tanaka (Business Owner) and Daichi Suzuki (Technical UAT approver).
+**Evidence report:** `art-evidence-report` "Evidence report · Version 1", created at `test.evidence`. The `uatRelease` gate (the final test evidence) is approved at `test.approved` by Aiko Tanaka (Business Owner) and Daichi Suzuki (Technical UAT approver). It needs the final system tests (`test.final`, six kinds of check) to have passed.
 
 ## 8. User testing
 **Test app:** `prototype.html?sys=jp-newsletter&v=2&mode=uat`, opened in a new tab and running on sample data.
@@ -225,22 +225,23 @@ The code review gate (`code`) is approved at `build.approved`.
 
 **UAT issue:** UAT-ISSUE-01 "Lead profile shows dates as MM/DD instead of YYYY/MM/DD". AIAE fixes it and the testers re-test, then it is closed.
 
-The `uat` gate is signed off at `uat.signedoff` by Daichi Suzuki and Mei Kobayashi.
+The `uat` gate is signed off at `uat.signedoff` by Daichi Suzuki and Mei Kobayashi. User testing runs on MetLife's UAT environment after the `enterprise` gate; each case is Pass, Fail or Blocked, and a non-pass creates a linked Azure Boards bug.
 
 ## 9. Hand over (Japan POC)
-**Readiness items (6):**
-1. User testing signed off
-2. Handover notes (knowledge transfer, install guide, operations runbook)
-3. Output comparison with the deployed Japan POC (J-01–J-04 match)
-4. Operations owner: Sora Watanabe
-5. POC environment connections (sample data): Adobe Campaign test workspace, Salesforce sandbox queue
-6. Compliance check: Emi Nakamura
+**Readiness items (5):**
+1. Handover notes (knowledge transfer, install guide, operations runbook)
+2. Output comparison with the deployed Japan POC (J-01–J-04 match)
+3. Operations owner: Sora Watanabe
+4. POC environment connections (sample data): Adobe Campaign test workspace, Salesforce sandbox queue
+5. Compliance check: Emi Nakamura
 
-**Gate:** `golive`, approved by Ren Takahashi (Deployment Owner) at `golive.done`.
+**Gate:** `golive` (handover accepted), accepted by Ren Takahashi (Deployment Owner) and Daichi Suzuki (QA and UAT lead) at `golive.done`. The package has nine documents, including the delivery record (PR links, image digest, dev environment cleanup), the UAT sheet and deployment guide, and the known limitations and required access.
 
 The release record artifact is `art-release-record`. The POC never contacts live customers.
 
-## 10. Monitoring (`golive.done`, "POC · sample traffic")
+## 10. Monitoring (`acceptance.approved`, "POC · sample traffic")
+Monitoring opens only after the POC is accepted (`acceptance.approved`, by Aiko Tanaka and Mei Kobayashi), which is when Version 1 becomes live. MetLife delivery (`enterprise.deployed`) and user testing come before it.
+
 **Funnel (30 days):** 1,240 captured → 930 opted in → 860 in nurture → 112 at priority 80+ → 96 handed to advisors.
 
 **KPIs:**

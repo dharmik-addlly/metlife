@@ -25,7 +25,7 @@
     a('integration', 'Data / Integration', ['build'], 'Connects lead sources, Adobe Campaign and the handoff destination.'),
     a('ai', 'AI / LLM', ['build'], 'Builds the AI-assisted steps through approved models (MetIQ).'),
     a('devops', 'DevOps', ['build'], 'Prepares the build pipeline and sandbox templates.'),
-    a('code-review', 'Code Review', ['build'], 'Reviews every change before it reaches people.'),
+    a('code-review', 'Code Review', ['build'], 'Checks every task against the approved requirements before it merges.'),
     a('vuln-review', 'Vulnerability Review', ['build'], 'Scans code and packages for known vulnerabilities.'),
     a('quality', 'Code Quality', ['build'], 'Checks readability and maintainability.'),
     a('correctness', 'Correctness Review', ['build'], 'Checks the code does what the requirements say.'),

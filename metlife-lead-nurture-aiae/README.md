@@ -1,13 +1,26 @@
-# AIAE Lead Nurturing: clickable prototype (v2)
+# AIAE Lead Nurturing: clickable prototype (v2.1)
 
 A static, multi-page prototype of **AIAE Lead Nurturing** (AIAE = AI-first Adaptive Engineering), the MetLife workspace
 where people create, change and monitor lead nurturing systems for **Japan** and **India**. AI agents do the groundwork,
 and named people approve every step.
 
 The demo follows one hero system, *Japan Newsletter Subscriber Nurture with Consultation Handoff*, from sign-in to
-monitoring and its first change:
+monitoring and its first change. The lifecycle follows *AIAE Complete Delivery Lifecycle Flow v2.1* (the PM's flow, kept in the
+repository root):
 
-context → requirements → data → design and prototype → plan → build → test → user testing → hand over → monitor → change
+context → requirements → data → design and prototype → plan → **time and budget** → build (a pipeline per task) → test (per task, then
+the whole system) → **handover** → **MetLife delivery** → **user testing on MetLife's UAT environment** → **acceptance** → monitor →
+a suggested improvement returns as a new requirement and the work repeats on a new version
+
+Who decides, in short:
+
+- People approve business and design decisions: context, requirements, data (three designs one by one), design (prototype, system and
+  infrastructure architecture and AI architecture one by one), plan, time and budget, final test evidence, the handover, the MetLife UAT
+  deployment, user testing and acceptance.
+- **Nobody approves code.** Each coding task has its own branch; when its PR and CI checks pass it merges into development by itself.
+  The `code` gate is an *automatic gate*. A failed check goes back to the same task.
+- **Only a person closes tickets.** AIAE moves each Azure Boards ticket (To Do, In Progress, Review); accepting the POC closes them.
+- MetLife, not AIAE, runs its own PR checks and CI build and deploys the approved image digest to its UAT environment.
 
 Everything uses sample data. Nothing connects to MetLife systems or customers. The app bar's single
 "Demo environment" badge says so.
@@ -25,8 +38,7 @@ Each page URL holds its state, so any screen can be opened directly. For example
 
 ## Demo tour
 
-The tour has 72 steps in 16 chapters (the **Full** track) and a 21-step **Short** track that takes about 10 minutes.
-Every one of the 30 screens in the old prototype is covered. Each step:
+The tour has 65 steps in 19 chapters (one complete track). Every one of the 30 screens in the old prototype is covered. Each step:
 
 - opens the right page and state;
 - puts a spotlight on what to look at;
@@ -57,7 +69,6 @@ URL parameters:
 |---|---|
 | `tour=<n>` | Open step n |
 | `demo=1` | Open the tour panel |
-| `track=short` | Use the Short track |
 
 Other keys in the app: **Ctrl+K** or **/** opens search, **Esc** closes menus and drawers, and **?** shows all shortcuts.
 
@@ -89,7 +100,7 @@ Useful URL parameters:
 ## Folder map
 
 ```
-index.html … change.html, prototype.html   18 thin pages: <body data-page="…"> + one <script src="assets/js/load.js">
+index.html … change.html, prototype.html   23 thin pages: <body data-page="…"> + one <script src="assets/js/load.js">
 assets/css/
   tokens.css base.css components.css diagram.css   design tokens and components (cascade layers, prefix c- and d-)
   shell.css                                        app frame and demo tour (prefix s-)
@@ -105,6 +116,8 @@ assets/js/
   shell.js       app bar, sidebar with lifecycle rail, system header, view tabs, page header, Files and Ask AIAE drawers
   tour.js        demo tour engine (pill, panel, spotlight, keyboard)
   data/          seed and content: markets, people, workspaces, systems, stage content, glossary,
+                 boards.js (Azure Boards tickets, derived from the lifecycle), budget.js (time and cost estimate),
+                 delivery.js (MetLife delivery and the acceptance decision), build.js (the task pipeline),
                  coach.js (first-visit tips), assistant.js (Ask AIAE replies), tour-steps.js (the tour)
   widgets/       icons, charts, diagram engine, document viewer, lead-flow lanes, mapping canvas, ERD,
                  architecture viewer, prototype player, diff viewer
@@ -114,6 +127,7 @@ dev/
   check.js       static checker
   styleguide.html  every component state (internal)
   tests.html     runtime and model tests
+  *.test.js      browser tests (node --test), one file per area; lifecycle-v21/phase2–phase5 cover the v2.1 flow
 docs/            build contract, approved plan, design specs, old-screen audit
 ```
 
@@ -125,6 +139,12 @@ Static checks (files, links, banned patterns and words, tour steps and old-scree
 node dev/check.js            # readable report; exit code 1 on errors
 node dev/check.js --quiet    # errors and summary only
 node dev/check.js --json
+```
+
+Browser tests (Chrome or Edge, runs the pages headless over `file://`):
+
+```
+node --test --test-concurrency=1 dev/*.test.js
 ```
 
 It reports **errors** for:
@@ -154,8 +174,8 @@ Each page prints `ok: true` when it is clean. Use a different `--port` for each 
 
 These are summarised from `docs/CONTRACT.md`:
 
-- Japan and India only. Japan is a proof of concept: "Hand over", email through Adobe Campaign, LINE and SMS shown as Future. India is a pilot: "Go live (pilot)", WhatsApp template messages only.
+- Japan and India only. Japan is a proof of concept: email through Adobe Campaign, LINE and SMS shown as Future. India is a pilot: WhatsApp template messages only. Both follow the same flow: "Handover" to MetLife, MetLife's own UAT, then acceptance. Monitoring opens only after acceptance.
 - Say "lead nurturing system", never "project". Say "Version 1", "sample data", "user testing" and "priority score (rule-based)". Times carry JST or IST.
-- Approve buttons appear only in the sticky decision bar. Chat never approves.
+- Approve buttons appear only in the sticky decision bar. Chat never approves. The PR and CI checks are the one gate no person signs.
 - No code appears anywhere before the first build exists.
 - Colour rule: AI proposes in violet, people decide in blue, approved is green.

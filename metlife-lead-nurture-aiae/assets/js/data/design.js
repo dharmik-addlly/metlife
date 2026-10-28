@@ -114,9 +114,9 @@
       ]
     },
     environments: [
-      { id: 'env-sandbox', gate: 'Code review · PR Reviewer' },
-      { id: 'env-uat', gate: 'Test release · Business Owner + Technical UAT' },
-      { id: 'env-poc', gate: 'Hand over · Deployment Owner' }
+      { id: 'env-sandbox', gate: 'PR and CI checks · automatic' },
+      { id: 'env-uat', gate: 'Final test evidence · Business Owner + Technical UAT' },
+      { id: 'env-poc', gate: 'Handover and acceptance · Deployment Owner + Business Owner' }
     ],
     decisions: [
       { title: 'Email only in Version 1', body: 'Adobe Campaign sends every message. LINE and SMS are shown as Future.' },
@@ -333,9 +333,9 @@
       notes: ['India data protection rules apply (confirm with Compliance).', 'Data stays in the India instance.', 'Retention period (confirm with Compliance).', 'Contact details are masked in reports.', 'Only assigned sales staff see contact details.']
     },
     environments: [
-      { id: 'env-sandbox', gate: 'Code review · PR Reviewer' },
-      { id: 'env-uat', gate: 'Test release · Business Owner + Technical UAT' },
-      { id: 'env-poc', gate: 'Go live (pilot) · Deployment Owner' }
+      { id: 'env-sandbox', gate: 'PR and CI checks · automatic' },
+      { id: 'env-uat', gate: 'Final test evidence · Business Owner + Technical UAT' },
+      { id: 'env-poc', gate: 'Handover and acceptance · Deployment Owner + Business Owner' }
     ],
     decisions: [
       { title: 'Three channels, consent per channel', body: 'Email, SMS and WhatsApp template messages, each with its own consent.' },
@@ -400,8 +400,12 @@
   }
   function addArchitecture(sys, t) {
     AIAE.lifecycle.upsertArtifact(sys, {
-      id: 'art-architecture', kind: 'architecture', title: 'Architecture diagram', stage: 'design', version: 1, status: 'draft',
+      id: 'art-architecture', kind: 'architecture', title: 'System and infrastructure architecture', stage: 'design', version: 1, status: 'draft',
       href: 'design.html?sys=' + encodeURIComponent(sys.id) + '&view=architecture', builtFrom: ['requirements', 'art-data-mapping', 'art-database-design'], at: t
+    });
+    AIAE.lifecycle.upsertArtifact(sys, {
+      id: 'art-ai-architecture', kind: 'ai-architecture', title: 'AI architecture', stage: 'design', version: 1, status: 'draft',
+      href: 'design.html?sys=' + encodeURIComponent(sys.id) + '&view=architecture&kind=ai', builtFrom: ['requirements', 'art-data-mapping'], at: t
     });
   }
   function msg(role, text, at, extra) { return Object.assign({ id: U.uid('m'), role: role, text: text, at: at }, extra || {}); }
@@ -416,6 +420,11 @@
     L.setMilestone(sys, 'design', 'commentsResolved', !arch ? 0 : (comments.length ? (comments.length - open) / comments.length : 1));
     var gaps = (c.coverage || []).filter(function (r) { return !r.part || !r.screen; }).length;
     L.setMilestone(sys, 'design', 'coverage', arch && proto && !gaps ? 1 : 0);
+    /* The prototype and the two architectures are approved one by one; each approval is its own artifact status. */
+    var approved = function (id) { var a = L.artifact(sys, id); return !!(a && a.status === 'approved'); };
+    L.setMilestone(sys, 'design', 'prototypeApproved', (sys.artifacts || []).some(function (a) { return a.kind === 'prototype' && a.status === 'approved'; }) ? 1 : 0);
+    L.setMilestone(sys, 'design', 'systemApproved', approved('art-architecture') ? 1 : 0);
+    L.setMilestone(sys, 'design', 'aiApproved', approved('art-ai-architecture') ? 1 : 0);
   }
   /* Maps a free-text change request to a prototype feature. */
   function classify(text) {
@@ -472,6 +481,10 @@
   AIAE.onCheckpoint('design.approved', function (sys, c, market, t) {
     var v = (sys.design && (sys.design.reviewVersion || latestVersion(sys))) || 2;
     sys.design.approvedVersion = v;
+    ['art-architecture', 'art-ai-architecture'].forEach(function (id) {
+      var a = AIAE.lifecycle.artifact(sys, id);
+      if (a) { a.status = 'approved'; a.approvedBy = a.approvedBy || (sys.approvers && sys.approvers.designReviewers && sys.approvers.designReviewers[0]) || null; a.approvedAt = a.approvedAt || t; }
+    });
     (sys.artifacts || []).forEach(function (a) {
       if (a.kind === 'prototype') { if (a.version === v) { a.status = 'approved'; } else if (a.status === 'approved') { a.status = 'draft'; a.approvedBy = null; } }
     });

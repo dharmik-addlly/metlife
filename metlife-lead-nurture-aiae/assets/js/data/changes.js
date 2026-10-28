@@ -496,12 +496,35 @@
   function relHref(sys, chg, view) { return 'change.html?sys=' + encodeURIComponent(sys.id) + '&change=' + encodeURIComponent(chg.id) + '&view=' + view; }
   function sessionId(chg) { return 'ses-' + String(chg.id).toLowerCase() + '-scope'; }
   /* Fills in what the model's change.scope does not know (which suggestion, questions, session, artifact). Idempotent. */
+  /* An improvement returns as a new requirement, linked to the suggestion it came from. The next free number after every
+   * approved requirement and every earlier change is used, so ids never repeat. */
+  function nextReqId(sys) {
+    var max = 0, items = ((AIAE.content(sys, 'requirements') || {}).items) || [];
+    items.forEach(function (r) { var m = /REQ-(\d+)/.exec(r.id); if (m) max = Math.max(max, Number(m[1])); });
+    changes(sys).forEach(function (c) { var m = c.requirement && /REQ-(\d+)/.exec(c.requirement.id); if (m) max = Math.max(max, Number(m[1])); });
+    return 'REQ-' + pad2(max + 1);
+  }
+  function linkedRequirement(sys, chg, recId, t) {
+    var rec = (((AIAE.content(sys, 'monitor') || {}).suggestions) || []).filter(function (r) { return r.id === recId; })[0] || null;
+    return {
+      id: nextReqId(sys), title: (rec && rec.title) || chg.title,
+      statement: rec ? rec.summary : 'Update this system as requested: ' + chg.title + '.',
+      acceptance: rec ? 'After release, monitoring shows: ' + rec.effect + '.' : 'The UAT cases for this change pass on MetLife’s UAT environment.',
+      affects: rec ? rec.reqs.slice() : [],
+      origin: { type: rec ? 'monitoring' : 'request', rec: rec ? rec.id : null, signal: rec ? rec.signal : null, evidence: rec ? rec.evidence : '' },
+      status: 'proposed', createdAt: t
+    };
+  }
+  function linkedRequirements(sys) {
+    return changes(sys).filter(function (c) { return !!c.requirement; }).map(function (c) { return { change: c, requirement: c.requirement }; });
+  }
   function initChange(sys, chg, recId, t) {
     var d = defFor(sys, recId) || (content(sys).list || [])[0];
     if (!d) return;
     chg.recId = d.recId;
     chg.origin = { type: 'suggestion', recId: d.recId };
     chg.title = d.title;
+    if (!chg.requirement) chg.requirement = linkedRequirement(sys, chg, d.recId, t);
     chg.approverRoles = (d.approverRoles || ['businessOwner']).slice();
     chg.answers = chg.answers || {};
     chg.answerAt = chg.answerAt || {};
@@ -640,6 +663,7 @@
     g.history = g.history || [];
     g.history.push({ status: 'approved', by: g.approvedBy, role: roles[0], at: t, version: chg.workingVersion });
     chg.status = 'building';
+    if (chg.requirement) { chg.requirement.status = 'approved'; chg.requirement.approvedAt = t; }
     chg.reviews = chg.reviews || { design: 'approved', code: 'not-started', uatTech: 'not-started', uatBiz: 'not-started' };
     chg.reviews.design = 'approved';
     chg.updatedAt = t;
@@ -688,7 +712,7 @@
   AIAE.changeKit = {
     OPEN: OPEN, defFor: defFor, byId: byId, openChange: openChange, latest: latest, scenarioInfo: scenarioInfo, fill: fill,
     approverIds: approverIds, names: names, canDecide: canDecide, afterText: afterText, answeredCount: answeredCount,
-    progress: progress, viewFor: viewFor, startChange: startChange, startManualChange: startManualChange, approveScope: approveScope, rollback: rollback,
+    progress: progress, viewFor: viewFor, startChange: startChange, startManualChange: startManualChange, linkedRequirements: linkedRequirements, approveScope: approveScope, rollback: rollback,
     personName: personName, firstId: firstId, sessionId: sessionId, setRec: setRec
   };
 
@@ -773,7 +797,8 @@
       var t = Date.now();
       recordResults(sys, chg, t);
       chg.reviews = chg.reviews || {};
-      chg.reviews.code = 'ready';
+      chg.reviews.code = 'approved';
+      chg.codeAuto = true;
       chg.status = 'user-check';
       chg.updatedAt = t;
       var d = defFor(sys, chg.recId) || {};

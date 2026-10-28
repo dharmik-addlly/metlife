@@ -291,11 +291,11 @@
           segment: 'Five Version 1 workflows chosen by age, product interest, life event, quote activity and requests.',
           nurture: 'At most 3 follow-ups, 2 days apart; 09:00-21:00 IST, WhatsApp until 20:00 (proposed); English or Hindi.',
           priority: 'Rule-based score from replies, clicks and quote activity.', handoff: 'Score 80+ to Salesforce sales; call-back and branch requests to the call centre.' } }] },
-      { id: 'art-assumptions', kind: 'assumptions', title: 'Assumptions and open questions', icon: 'help', approverRole: 'businessOwner',
+      { id: 'art-assumptions', kind: 'assumptions', title: 'Assumptions, dependencies and exclusions', icon: 'help', approverRole: 'businessOwner',
         purpose: 'Everything not yet backed by a source, shown as an assumption or open question.', builtFrom: ['Optional answers', 'Placeholders'],
         sections: [
           { title: 'Assumptions', bullets: ['Contact window and the WhatsApp 20:00 IST stop are proposed until Compliance confirms.', 'Hindi SMS uses placeholder wording marked "Not approved".', 'Senior customer and dormant revival are Version 2.'] },
-          { title: 'Open questions', bullets: ['Call-centre hours and queue name.', 'Pilot KPI baseline values.'] }
+          { title: 'Open questions', bullets: ['Call-centre hours and queue name.', 'Pilot KPI baseline values.'] }, { title: 'Dependencies', bullets: ['Adobe Campaign, an SMS provider and a WhatsApp provider (to confirm in discovery).', 'Sales queue access, read-only in the sandbox.', 'Consent and do-not-contact lists from the source systems.'] }, { title: 'Exclusions', bullets: ['Senior customer and dormant revival journeys (Version 2).', 'Real customer data in the sandbox.', 'Chatbots, cross-sell, ULIP and bancassurance.'] }
         ] }
     ]
   });
@@ -581,8 +581,7 @@
       sc('SC-30', 'REQ-10', 'happy', 'Every handoff names its route', 'a lead is handed off', 'the decision is logged', 'the log shows sales or call-centre route and score', 'handoff')
     ]),
     jobSteps: {
-      planning: ['Reading 10 approved requirements', 'Mapping consent per channel to tasks', 'Ordering work by the lead flow and workflows', 'Estimating 17 tasks across 5 phases', 'Linking every task to its requirement'],
-      testdesign: ['Reading the approved prototype (v3)', 'Drafting the 22:40 IST call-back scenario', 'Adding DND and per-channel consent cases', 'Linking 30 scenarios to 10 requirements']
+      planning: ['Reading 10 approved requirements', 'Mapping consent per channel to tasks', 'Ordering work by the lead flow and workflows', 'Estimating 17 tasks across 5 phases', 'Linking every task to its requirement']
     }
   });
 
@@ -654,12 +653,12 @@
     protoVersion: 3,
     features: ['Lead capture and duplicate check', 'Consent and DND check per channel', 'Proposed first-version workflows', 'Message templates pending approval', 'Call-back target pending operational confirmation', 'Priority handoff proposal'],
     scenarios: [
-      { id: 'UAT-01', title: 'Young professional workflow', role: 'uatBiz', screen: 'lead-form', steps: ['Submit the lead form as a 27-year-old interested in term life, consent for email and WhatsApp', 'Check the first WhatsApp template', 'Confirm the workflow is "Young professional"'] },
-      { id: 'UAT-02', title: 'Life event workflow in Hindi', role: 'uatBiz', screen: 'nurture-timeline', steps: ['Open a life-event lead whose language is Hindi', 'Check every template is in Hindi', 'Confirm at most 3 follow-ups, 2 days apart'] },
-      { id: 'UAT-03', title: 'Web-to-call queue evidence', role: 'uatTech', screen: 'lead-queue', steps: ['Press "Call me back" at 11:00 IST', 'Check submission and queue acknowledgement timestamps are recorded separately'] },
-      { id: 'UAT-04', title: 'Late call-back gets a morning slot', role: 'uatTech', screen: 'handoff', steps: ['Press "Call me back" at 22:40 IST', 'Check the SMS confirms the 09:30 IST slot'] },
-      { id: 'UAT-05', title: 'An opted-out lead gets no messages', role: 'uatTech', screen: 'preferences', steps: ['Opt out of WhatsApp on the preferences screen', 'Check WhatsApp stops and email continues'] },
-      { id: 'UAT-06', title: 'Sales handoff summary is complete', role: 'uatTech', screen: 'lead-profile', steps: ['Open a lead at priority 80+', 'Check the handoff fields', 'Confirm dates read DD/MM/YYYY'] }
+      { id: 'UAT-01', req: 'REQ-03', title: 'Young professional workflow', role: 'uatBiz', screen: 'lead-form', steps: ['Submit the lead form as a 27-year-old interested in term life, consent for email and WhatsApp', 'Check the first WhatsApp template', 'Confirm the workflow is "Young professional"'] },
+      { id: 'UAT-02', req: 'REQ-06', title: 'Life event workflow in Hindi', role: 'uatBiz', screen: 'nurture-timeline', steps: ['Open a life-event lead whose language is Hindi', 'Check every template is in Hindi', 'Confirm at most 3 follow-ups, 2 days apart'] },
+      { id: 'UAT-03', req: 'REQ-07', title: 'Web-to-call queue evidence', role: 'uatTech', screen: 'lead-queue', steps: ['Press "Call me back" at 11:00 IST', 'Check submission and queue acknowledgement timestamps are recorded separately'] },
+      { id: 'UAT-04', req: 'REQ-07', title: 'Late call-back gets a morning slot', role: 'uatTech', screen: 'handoff', steps: ['Press "Call me back" at 22:40 IST', 'Check the SMS confirms the 09:30 IST slot'] },
+      { id: 'UAT-05', req: 'REQ-02', title: 'An opted-out lead gets no messages', role: 'uatTech', screen: 'preferences', steps: ['Opt out of WhatsApp on the preferences screen', 'Check WhatsApp stops and email continues'] },
+      { id: 'UAT-06', req: 'REQ-05', title: 'Sales handoff summary is complete', role: 'uatTech', screen: 'lead-profile', steps: ['Open a lead at priority 80+', 'Check the handoff fields', 'Confirm dates read DD/MM/YYYY'] }
     ]
   });
 

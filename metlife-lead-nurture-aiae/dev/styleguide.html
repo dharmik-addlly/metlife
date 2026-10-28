@@ -150,6 +150,7 @@
 
     var gates = {
       context: { status: 'awaiting', requestedAt: now - 2 * HOUR, history: [{ status: 'awaiting', by: 'u-aiko', at: now - 2 * HOUR, version: 2, note: 'Sent for approval' }] },
+      repoBaseline: { status: 'approved', approvedBy: 'u-aiko', role: 'prReviewer', approvedAt: now - 28 * HOUR, version: 2, history: [] },
       requirements: { status: 'ready', history: [] },
       data: { status: 'not-ready', history: [] },
       design: { status: 'approved', approvedBy: 'u-aiko', role: 'designReviewers', approvedAt: now - 26 * HOUR, version: 2, history: [

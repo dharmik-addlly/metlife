@@ -19,7 +19,7 @@
   var pendingUser = null;
   /* Sample accounts on the sign-in picker. The first is the standard demo user. */
   var ACCOUNTS = [
-    { id: 'p-priya', note: 'The standard walkthrough: approves requirements, design and code for the India workspace.', icon: 'user' },
+    { id: 'p-priya', note: 'The standard walkthrough: approves requirements, test cases and design for the India workspace.', icon: 'user' },
     { id: 'p-admin', note: 'Reads every conversation people have had with AIAE. Read-only: cannot approve or change anything.', icon: 'shield-check', admin: true }
   ];
   function defaultUserId() {
@@ -52,7 +52,7 @@
     var sim = ctx.sim;
     var busy = redirecting || sim === 'redirecting';
     var alert = '';
-    if (sim === 'not-provisioned') alert = ui.banner({ tone: 'warning', title: "You don't have access yet", body: 'Your MetLife account is not in the assigned regional Microsoft Entra ID group. Contact the group owner shown by your internal access process.', actions: [ui.button({ label: 'Access guidance', size: 'sm', variant: 'secondary', action: 'p-index-request' })] });
+    if (sim === 'not-provisioned') alert = ui.banner({ tone: 'warning', title: "You don't have access yet", body: 'Your MetLife account is not in the assigned regional Microsoft Entra ID group. Contact the group owner shown by your internal access process. AIAE waits for the missing permission (AIAE Administrator) and never bypasses this check.', actions: [ui.button({ label: 'Access guidance', size: 'sm', variant: 'secondary', action: 'p-index-request' })] });
     else if (sim === 'expired') alert = ui.banner({ tone: 'info', title: 'Your session has expired', body: 'For security you were signed out after a period of inactivity. Sign in again to continue where you left off.', actions: [ui.button({ label: 'Sign in again', size: 'sm', variant: 'secondary', action: 'p-index-sso' })] });
     else if (sim === 'signedout') alert = ui.banner({ tone: 'success', title: "You've signed out", body: 'Sign in again whenever you are ready.' });
     else if (sim === 'error') alert = ui.banner({ tone: 'danger', title: "MetLife SSO didn't respond", body: 'The sign-in service took too long to answer. Nothing was changed. Try again.', actions: [ui.button({ label: 'Try again', size: 'sm', variant: 'secondary', action: 'p-index-sso' })] });
@@ -66,6 +66,7 @@
       <p class="p-index-card__sub">Create, change and monitor lead nurturing systems for PNB MetLife India.</p>
       ${alert ? h`<div class="p-index-alert">${alert}</div>` : ''}
       <div class="p-index-actions">${body}</div>
+      ${busy ? h`<p class="p-index-gate" role="status">${ctx.ui.icon('check-circle', { size: 14 })}<span>Workspace access valid: India · Lead Nurturing, role checked. If a permission is missing, AIAE waits for the AIAE Administrator and never skips the check.</span></p>` : ''}
       ${busy ? h`<span data-tour="sso-button" class="p-index-tourhold"></span>` : ''}
       <p class="p-index-help">${ctx.ui.icon('shield-check', { size: 14 })}<span>Simulated sign-in using a sample persona. Production sign-in will use Microsoft Entra ID; this prototype provides no authentication or access protection.</span></p>
       <p class="p-index-help p-index-help--link">Need access? <button type="button" class="c-link-btn" data-action="p-index-request">View access guidance</button></p>`);

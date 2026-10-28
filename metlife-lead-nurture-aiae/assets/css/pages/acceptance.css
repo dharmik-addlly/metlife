@@ -1,0 +1,20 @@
+/* Acceptance: the evidence at a glance and one decision. */
+@layer pages {
+  body[data-page="acceptance"] .p-acceptance-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-5);
+    min-width: 0;
+  }
+  body[data-page="acceptance"] .p-acceptance-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--sp-4);
+  }
+  body[data-page="acceptance"] .p-acceptance-review {
+    display: flex;
+    justify-content: flex-end;
+  }
+  body[data-page="acceptance"] .p-acceptance-note { margin: 0 0 var(--sp-3); color: var(--text-2); }
+  body[data-page="acceptance"] .p-acceptance-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+}

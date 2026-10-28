@@ -528,8 +528,8 @@
         else { var s2 = call(vd.status, [ctx], null); if (s2) vs = { status: s2 }; }
       }
       return {
-        key: v.key, label: v.label, href: href(ctx.pageKey, Object.assign({}, keep, { view: v.key })),
-        locked: vs.status === 'locked', icon: vs.status === 'done' && v.key !== ctx.view ? 'check-circle' : null,
+        key: v.key, label: v.label, href: vs.status === 'locked' ? null : href(ctx.pageKey, Object.assign({}, keep, { view: v.key })),
+        locked: vs.status === 'locked', disabled: vs.status === 'locked', disabledReason: vs.reason || 'Not available yet', icon: vs.status === 'done' && v.key !== ctx.view ? 'check-circle' : null,
         description: vs.reason ? v.label + ': ' + vs.reason : null, data: { status: vs.status }
       };
     });
@@ -638,12 +638,15 @@
     { kind: 'source-register', title: 'Source register', stage: 'context', view: 'analysis', icon: 'table' },
     { kind: 'journey-map', title: 'Lead journey map', stage: 'context', view: 'analysis', icon: 'route' },
     { kind: 'requirements', title: 'Requirements', stage: 'requirements', view: 'review', icon: 'list-check' },
+    { kind: 'test-scenarios', title: 'Test and UAT cases', stage: 'requirements', view: 'cases', icon: 'flask' },
+    { kind: 'uat-sheet-draft', title: 'Draft UAT sheet (not executed)', stage: 'requirements', view: 'cases', icon: 'file-text' },
     { kind: 'data-mapping', title: 'Data mapping', stage: 'data', view: 'mapping', icon: 'arrow-right-left' },
-    { kind: 'database-design', title: 'Database design', stage: 'data', view: 'model', icon: 'database' },
-    { kind: 'architecture', title: 'Architecture diagram', stage: 'design', view: 'architecture', icon: 'systems' },
+    { kind: 'data-flow', title: 'Data-flow diagram', stage: 'data', view: 'flow', icon: 'workflow' },
+    { kind: 'database-design', title: 'ER diagram', stage: 'data', view: 'model', icon: 'database' },
+    { kind: 'architecture', title: 'System and infrastructure architecture', stage: 'design', view: 'architecture', icon: 'systems' },
+    { kind: 'ai-architecture', title: 'AI architecture', stage: 'design', view: 'architecture', icon: 'sparkles' },
     { kind: 'prototype', title: 'HTML prototype', stage: 'design', view: 'prototype', icon: 'smartphone' },
     { kind: 'build-plan', title: 'Build plan', stage: 'plan', view: 'plan', icon: 'plan' },
-    { kind: 'test-scenarios', title: 'Test scenarios', stage: 'plan', view: 'tests', icon: 'flask' },
     { kind: 'evidence-report', title: 'Evidence report', stage: 'test', view: 'evidence', icon: 'shield-check' }
   ];
   var ART_STATUS = { drafting: 'drafting', draft: 'ai-draft', approved: 'approved', 'needs-input': 'needs-review', stale: 'invalidated' };

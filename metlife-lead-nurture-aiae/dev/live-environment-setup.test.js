@@ -58,7 +58,7 @@ test('live setup validates fields, persists per system and never marks live chec
       otherConfig: other.monitor?.environment || null,
       connectionsUnchanged: connections === JSON.stringify(AIAE.ctx().sys.monitor.connections),
       finished: !AIAE.ctx().params.setup };
-  })()`, ['operations.html?sys=in-lead-nurturing&view=connections&setup=environment&at=golive.done&u=1&coach=0'], 9571);
+  })()`, ['operations.html?sys=in-lead-nurturing&view=connections&setup=environment&at=acceptance.approved&u=1&coach=0'], 9571);
   assert.equal(result.blockedEmpty, true);
   assert.match(result.urlError, /without credentials/);
   assert.equal(result.sourcesStep, 'sources');
@@ -83,8 +83,8 @@ test('connection setup is available before release and tour steps do not save sa
     notice: document.querySelector('.p-operations-setup__notice')?.textContent
   }))()`, [
     'operations.html?sys=in-lead-nurturing&view=connections&setup=environment&at=design.done&u=1',
-    'operations.html?sys=in-lead-nurturing&view=connections&setup=sources&at=golive.done&u=1',
-    'operations.html?sys=in-lead-nurturing&view=connections&setup=check&at=golive.done&u=1'
+    'operations.html?sys=in-lead-nurturing&view=connections&setup=sources&at=acceptance.approved&u=1',
+    'operations.html?sys=in-lead-nurturing&view=connections&setup=check&at=acceptance.approved&u=1'
   ], 9572);
   results.forEach(result => {
     assert.equal(result.form, true);

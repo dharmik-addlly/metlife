@@ -64,4 +64,6 @@
   body[data-page="change"] .p-change-q[data-state="done"] .c-icon { color: var(--success-700); }
   body[data-page="change"] .p-change-q[data-state="todo"] .c-icon { color: var(--text-3); }
   body[data-page="change"] .p-change-brief__cta { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+  body[data-page="change"] .p-change-linked { border-color: var(--ai-200, var(--border)); background: var(--ai-50, var(--bg-surface)); }
+  body[data-page="change"] .p-change-linked__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0 0; }
 }

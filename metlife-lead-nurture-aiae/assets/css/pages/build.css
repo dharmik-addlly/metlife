@@ -553,3 +553,17 @@ body[data-page="build"] .u-pkg-actions .c-btn--approve .c-icon {
   .d-ced__findings { padding-bottom: 0; }
   .d-ced__checkline[data-state="idle"] { color: var(--text-2); }
 }
+
+@layer pages {
+  /* Task pipeline: every coding task through branch, PR checks, merge, CI image, dev environment and tests. */
+  body[data-page="build"] .p-build-pipeline { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
+  body[data-page="build"] .p-build-checkflows { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-4); }
+  body[data-page="build"] .p-build-checkflow { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); }
+  body[data-page="build"] .p-build-checkflow__t { display: block; margin-bottom: var(--sp-2); font-size: var(--fs-12, 12px); font-weight: var(--fw-semibold, 600); letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
+  body[data-page="build"] .p-build-checkflow ol { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+  body[data-page="build"] .p-build-checkflow li { padding: 2px var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-subtle, var(--bg-surface)); font-size: var(--fs-12, 12px); }
+  body[data-page="build"] .p-build-checkflow li[data-tone="security"] { border-color: var(--ai-200, var(--border)); background: var(--ai-50, var(--bg-surface)); }
+  body[data-page="build"] .p-build-checkflow li[data-tone="deploy"] { border-color: var(--success-200, var(--border)); background: var(--success-50, var(--bg-surface)); }
+  body[data-page="build"] .p-build-pipetable { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; overflow-x: auto; }
+  body[data-page="build"] .p-build-task { display: flex; flex-direction: column; gap: 2px; }
+}

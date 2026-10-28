@@ -67,7 +67,7 @@
       reply: function (ctx) {
         var n = next(ctx);
         if (!n) return 'Open a lead nurturing system and I can tell you the next step.';
-        return { text: 'Your next step for {system}: ' + n.label + '.', links: nextLink(ctx) ? [nextLink(ctx)] : [] };
+        return { text: 'Your next step for {system}: ' + n.label + '. ' + (n.humanOwned ? 'A person owns this step' + (n.ownerRoleLabel ? ' (' + n.ownerRoleLabel + ')' : '') + '.' : 'AIAE can do this step.'), links: nextLink(ctx) ? [nextLink(ctx)] : [] };
       }
     },
     {
@@ -183,7 +183,7 @@
       chips: ['What should I do next?', 'How far along is this system?', 'Where are my documents?', 'Who approves each stage?'],
       intents: [
         { keywords: ['document', 'files', 'inputs', 'uploaded'], reply: 'Your documents, answers and setup are under "Your inputs" in Files, next to everything I created and every conversation. Open Files from the system header.' },
-        { keywords: ['each stage', 'all stages', 'stages'], reply: 'Each stage ends with an approval by a named person: the Data Owner for the context, the Business Owner for requirements, Business and Data Owners for data, design reviewers for design and the plan, a code reviewer for the build, testing approvers for user testing and the Deployment Owner for the release.' }
+        { keywords: ['each stage', 'all stages', 'stages'], reply: 'Each stage ends with a decision by named people: the Data Owner for the context, the Business Owner for requirements, Business and Data Owners for data, design reviewers for design and the plan, the Business and Budget Owners for time and budget, testing approvers for the final evidence, the Deployment Owner and QA lead for the handover, the Deployment Owner and Security Owner for the MetLife UAT deployment, testing approvers for user testing and the Business Owner and Business UAT approver for acceptance. The PR and CI checks in the build pass by themselves; nobody approves code.' }
       ]
     },
 
@@ -258,7 +258,7 @@
     design: {
       greeting: greet('design', function (ctx, i, done) {
         var s = sys(ctx), cp = (s && s.checkpoint) || '';
-        if (done) return 'Next, I turn the approved design into a build plan and test scenarios.';
+        if (done) return 'Next, I turn the approved design into a build plan that links to the locked test cases.';
         if (cp === 'design.ready' || cp === 'data.approved') return 'Design runs two agents at the same time: one draws the architecture, the other builds a clickable HTML prototype, both from your approved requirements and data design.';
         return 'The architecture and the prototype are ready to review. You can ask for prototype changes in plain words, and each change becomes a new version.';
       }),
@@ -281,14 +281,14 @@
         { keywords: ['will the system do', 'capabilit', 'feature'], reply: 'Each capability follows the lead flow: capture, consent check, journey routing, nurture messages, the priority score and the advisor handoff. Every one traces to an approved requirement.' },
         { keywords: ['need from me', 'needs from you', 'waiting for'], reply: 'The "Needs from you" list shows decisions or files the plan is waiting for, such as approved message templates. Each item says who it is waiting for.' },
         { keywords: ['test', 'scenario', 'given'], reply: 'Each test is a situation and an expected result: Given a lead with no opt-in, When the nurture runs, Then no message is sent. Tests run on sample data in the sandbox.' },
-        { keywords: ['after approv', 'then what', 'happens next'], reply: 'Approving the Build plan and Test scenarios prepares the test sandbox and starts the build. Nothing reaches customers.' }
+        { keywords: ['after approv', 'then what', 'happens next'], reply: 'Approving the Build plan confirms delivery coverage against the locked test cases. Next, approve Time & budget; coding starts after that approval.' }
       ]
     },
 
     build: {
       greeting: greet('build', function (ctx, i, done) {
-        if (done) return 'Next, the tests run in the sandbox.';
-        return 'I build in a private test sandbox that uses sample data only: no customers are contacted and nothing is written to ' + (isJP(ctx) ? 'Salesforce' : 'the sales destination') + '. You review a plain summary of the changes before any test runs.';
+        if (done) return 'Every task passed its PR and CI checks. Next, each task is tested in the dev environment.';
+        return 'I build in a private test sandbox that uses sample data only: no customers are contacted and nothing is written to ' + (isJP(ctx) ? 'Salesforce' : 'the sales destination') + '. Each task has its own branch and merges into development by itself when its PR checks pass, so nobody approves code in this stage.';
       }),
       chips: ['What is the sandbox?', 'Is any real email sent?', 'What changed?', 'Where is the code?'],
       intents: [
@@ -302,7 +302,7 @@
     test: {
       greeting: greet('test', function (ctx, i, done) {
         var m = M(ctx), s = sys(ctx), cp = (s && s.checkpoint) || '';
-        if (done) return 'Next, the release to user testing.';
+        if (done) return 'Next, the handover to MetLife.';
         if (cp === 'test.running') return 'Tests are running on ' + (m.sampleLeads || 0) + ' sample leads. Each one is a plain question, such as "Is any email sent without opt-in?".';
         if (cp === 'test.issue') return (m.firstRun ? m.firstRun.passed + ' of ' + m.firstRun.total : 'Most') + ' scenarios passed on the first run. One issue needs your decision; I have a fix ready and will re-run every scenario once a person approves it.';
         return 'All scenarios pass after the fix' + (m.finalRun ? ' (' + m.finalRun.passed + ' of ' + m.finalRun.total + ')' : '') + '. The evidence report links every requirement to its tests and results.';
@@ -318,27 +318,65 @@
 
     uat: {
       greeting: greet('uat', function (ctx, i, done) {
-        if (done) return 'Next: ' + (isJP(ctx) ? 'hand over the Japan POC.' : 'the go-live readiness checklist for the pilot.');
-        return 'User testing has four steps: review the evidence, approve the test release, set up the test app with sample data, then invite testers. Customers are never contacted.';
+        if (done) return 'Next, people decide whether to accept the ' + (isJP(ctx) ? 'POC' : 'pilot') + '.';
+        return 'MetLife testers run each generated UAT case on MetLife\'s UAT environment and record Pass, Fail or Blocked with feedback. A failed or blocked case creates a linked Azure Boards bug. Customers are never contacted.';
       }),
       chips: ['Who are the testers?', 'When can user testing be signed off?', 'Are customers contacted?'],
       intents: [
         { keywords: ['tester', 'who test'], reply: function (ctx) { return 'Testers are the named testing approvers for this system: ' + (approvers(ctx, 'uat') || 'the technical and business approvers') + '. Each one has assigned scenarios.'; } },
-        { keywords: ['sign off', 'signoff', 'sign-off', 'when can'], reply: 'Sign-off is possible when every scenario passes and no issues are open. Both the technical and the business approver sign.' },
+        { keywords: ['sign off', 'signoff', 'sign-off', 'when can'], reply: 'Sign-off is possible when every case is recorded: passed, or failed with feedback. A blocked case has to be run first. Both the technical and the business approver sign.' },
         { keywords: ['customer', 'contacted'], reply: 'No. The test app uses sample data only and sends nothing to real people.' }
       ]
     },
 
     golive: {
       greeting: greet('golive', function (ctx, i, done) {
-        if (done) return isJP(ctx) ? 'Monitoring has started on sample traffic.' : 'Monitoring has started for the pilot.';
-        if (isJP(ctx)) return 'Japan is a proof of concept, so this is a hand-over: sign-offs, hand-over notes, a comparison with the deployed Japan POC and a named operations owner. The POC never connects to live customers.';
-        return 'Live use in India starts only after the pilot decision and the Deployment Owner\'s approval. The readiness checklist covers sign-offs, connections, compliance and roll-back.';
+        if (done) return 'The handover is accepted. MetLife now runs its own checks and deploys to its UAT environment.';
+        return 'This is the handover to MetLife: the delivery record with PR links and the image digest, the UAT sheet and deployment guide, known limitations, the runbooks and the dev environment cleanup. The Deployment Owner and the QA and UAT lead accept it.';
       }),
-      chips: ['What is left before release?', 'How does roll-back work?', 'Who approves the release?'],
+      chips: ['What is left before the handover?', 'How does roll-back work?', 'Who accepts the handover?'],
       intents: [
-        { keywords: ['left', 'remaining', 'readiness', 'checklist'], reply: 'The readiness checklist lists each item with its owner. Every one must be done before the release can be approved.' },
-        { keywords: ['who approves the release', 'deployment owner'], reply: function (ctx) { return 'The release is approved by ' + (approvers(ctx, 'golive') || 'the Deployment Owner') + ', in the decision bar on this page.'; } }
+        { keywords: ['left', 'remaining', 'readiness', 'checklist'], reply: 'Each release document has an owner and has to be reviewed. Every one must be reviewed before the handover can be accepted.' },
+        { keywords: ['who accepts', 'who approves', 'deployment owner'], reply: function (ctx) { return 'The handover is accepted by ' + (approvers(ctx, 'golive') || 'the Deployment Owner and the QA and UAT lead') + ', in the decision bar on this page.'; } }
+      ]
+    },
+
+    budget: {
+      greeting: greet('budget', function (ctx, i, done) {
+        if (done) return 'Coding can start. After each completed task I record its real time and refresh the forecast.';
+        return 'Before any coding, I estimate every approved task: typical and cautious working time, dev-container hours, and each cost line on its own, priced from the approved plan. Nobody types a rate in: the Business Owner and the Budget Owner approve it or ask for changes.';
+      }),
+      chips: ['How is the time worked out?', 'How is the cost worked out?', 'Who approves this?'],
+      intents: [
+        { keywords: ['time', 'worked out', 'estimate', 'cautious'], reply: 'Typical time is the sum of the task estimates in the approved plan. The cautious time adds 40% for checks and retests, which is an assumption, not a measurement. After each completed task I replace the estimate with the real time.' },
+        { keywords: ['total', 'cost', 'rate', 'price'], reply: 'I price container compute, MetIQ token use, security tooling, registry and other services and paused storage from the approved plan and my sample rate card, each as a range with its basis. Nobody types a rate in. The total is an estimate, not a promise: there is no guaranteed completion date. The Business Owner and the Budget Owner decide by approving it or asking for changes.' },,
+        { keywords: ['who approves', 'approve'], reply: function (ctx) { return 'Time and budget are approved by ' + (approvers(ctx, 'budget') || 'the Business Owner and the Budget Owner') + ', before any coding starts.'; } }
+      ]
+    },
+
+    enterprise: {
+      greeting: greet('enterprise', function (ctx, i, done) {
+        if (done) return 'The UAT deployment is approved, so MetLife testers can run the UAT cases.';
+        return 'MetLife leads this stage. It runs its own PR checks and CI build, then deploys the exact approved image digest to its UAT environment. I only record what MetLife confirms.';
+      }),
+      chips: ['What did MetLife receive?', 'Does AIAE run these checks?', 'Who approves the deployment?'],
+      intents: [
+        { keywords: ['receive', 'received', 'package', 'digest'], reply: 'The image digest, one pull request per task, the final evidence report and the generated UAT sheet. MetLife deploys that exact digest and never a rebuilt image.' },
+        { keywords: ['aiae run', 'does aiae', 'who runs'], reply: 'No. The enterprise PR checks, CI build, scans and the controlled UAT deployment belong to MetLife. AIAE records each step when MetLife confirms it.' },
+        { keywords: ['who approves', 'approve'], reply: function (ctx) { return 'The UAT deployment is approved by ' + (approvers(ctx, 'enterprise') || 'the Deployment Owner and the Security Owner') + '.'; } }
+      ]
+    },
+
+    acceptance: {
+      greeting: greet('acceptance', function (ctx, i, done) {
+        if (done) return 'The POC is accepted and monitoring is open. Tickets that were in Review are closed.';
+        return 'People decide here. Review the final evidence, the UAT results and any defect still on the record, then accept the POC, or defer or reject it with a reason.';
+      }),
+      chips: ['What happens if we defer?', 'Who closes the tickets?', 'Who decides?'],
+      intents: [
+        { keywords: ['defer', 'reject'], reply: 'Nothing is accepted and no ticket is closed. The reason is recorded, and only the work that fixes the open defects is authorized until the decision is reopened.' },
+        { keywords: ['ticket', 'close'], reply: 'Only a person closes tickets. I move them to Review when their tests pass, and accepting the POC is the decision that closes them.' },
+        { keywords: ['who decides', 'approve'], reply: function (ctx) { return 'The POC is accepted by ' + (approvers(ctx, 'acceptance') || 'the Business Owner and the Business UAT approver') + '.'; } }
       ]
     },
 
@@ -346,7 +384,7 @@
       greeting: function (ctx) {
         var s = sys(ctx);
         if (!s) return 'Pick a system in use and I can summarise how it is doing.';
-        if (s.status !== 'in-use') return 'Monitoring starts after ' + (isJP(ctx) ? 'the hand-over to the Japan POC environment.' : 'the pilot release.') + ' I can explain what it will show.';
+        if (s.status !== 'in-use') return 'Monitoring starts after the ' + (isJP(ctx) ? 'POC' : 'pilot') + ' is accepted. I can explain what it will show.';
         var f = M(ctx).funnel || [];
         var first = f[0], last = f[f.length - 1];
         return '{system} is in use (' + (mk(ctx).monitoringChip || 'monitoring') + '). ' + (first && last ? first.count.toLocaleString('en-US') + ' leads were captured and ' + last.count.toLocaleString('en-US') + ' were handed to advisors. ' : '') + 'Ask me why leads stall or what I would change.';

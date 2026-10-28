@@ -5,24 +5,24 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261022-45';
+  var revision = '20261027-46';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   var files = [
     'core.js', 'a11y.js', 'widgets/icons.js',
     'data/markets.js', 'data/people.js', 'data/workspaces.js', 'data/agents.js', 'data/glossary.js',
     'data/coach.js', 'data/templates.js', 'data/documents.js', 'data/systems.js',
-    'data/context.js', 'data/requirements.js', 'data/data-design.js', 'data/design.js',
-    'data/prototype-screens.js', 'data/plan.js', 'data/build.js', 'data/boards.js', 'data/test.js',
-    'data/uat.js', 'data/golive.js', 'data/ops.js', 'data/changes.js', 'data/india.js',
+    'data/context.js', 'data/requirements.js', 'data/data-design.js', 'data/design.js', 'data/access.js',
+    'data/prototype-screens.js', 'data/plan.js', 'data/budget.js', 'data/build.js', 'data/boards.js', 'data/test.js',
+    'data/uat.js', 'data/golive.js', 'data/delivery.js', 'data/ops.js', 'data/changes.js', 'data/india.js',
     'data/assistant.js', 'data/admin.js', 'data/tour-steps.js',
     'model.js', 'jobs.js', 'components.js', 'chat.js',
     'widgets/charts.js', 'widgets/diagram.js', 'widgets/doc-viewer.js', 'widgets/flow-lanes.js',
-    'widgets/mapping-canvas.js', 'widgets/erd.js', 'widgets/architecture.js',
+    'widgets/mapping-canvas.js', 'widgets/erd.js', 'widgets/architecture.js', 'widgets/access-register.js',
     'widgets/prototype-player.js', 'widgets/diff-viewer.js', 'widgets/code-editor.js',
     'shell.js', 'tour.js'
   ];
   var PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'admin', 'boards', 'context',
-    'requirements', 'data', 'design', 'plan', 'build', 'test', 'uat', 'go-live', 'operations', 'change', 'prototype'];
+    'requirements', 'data', 'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype'];
   if (PAGE_KEYS.indexOf(page) !== -1) files.push('pages/' + page + '.js');
   files.push('boot.js');
   window.AIAE_LOAD = { base: base, page: page, files: files, loaded: [], failed: [] };

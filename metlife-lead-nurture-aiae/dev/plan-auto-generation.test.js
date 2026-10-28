@@ -15,7 +15,7 @@ function browser(expression, pages, port) {
   });
 }
 
-test('Plan starts with parallel Build plan and Test scenarios generation without a create screen', () => {
+test('Plan starts the Build plan generation alone, without a create screen or a test generator', () => {
   const [result] = browser(`(() => ({
     view: AIAE.ctx().view,
     views: AIAE.stage('plan').views.map(v => ({ key: v.key, label: v.label })),
@@ -30,19 +30,18 @@ test('Plan starts with parallel Build plan and Test scenarios generation without
   assert.equal(result.view, 'plan');
   assert.deepEqual(result.views, [
     { key: 'plan', label: 'Build plan' },
-    { key: 'tests', label: 'Test scenarios' }
+    { key: 'tests', label: 'Approved test cases' }
   ]);
   assert.equal(result.heading, 'Build plan');
-  assert.equal(result.agents.length, 2);
+  assert.equal(result.agents.length, 1);
   assert.match(result.agents[0], /Build plan/i);
-  assert.match(result.agents[1], /Test scenarios/i);
   assert.equal(result.createControls, 0);
   assert.doesNotMatch(result.body, /Tests & approval|Create plan and tests/i);
   assert.equal(result.planning, 'running');
-  assert.equal(result.scenarios, 'running');
+  assert.equal(result.scenarios, undefined);   // test cases are drafted at Requirements (02a), never at Plan
 });
 
-test('final Design approval immediately starts both Plan jobs', () => {
+test('final Design approval immediately starts the Build plan job', () => {
   const results = browser(`(async () => {
     if (AIAE.ctx().pageKey === 'design') {
       const editableUrl = new URL(location.href);
@@ -53,6 +52,8 @@ test('final Design approval immediately starts both Plan jobs', () => {
       AIAE.ctx().rerender();
       await new Promise(resolve => setTimeout(resolve, 60));
       document.querySelector('[data-action="design-approve-arch"]')?.click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      await AIAE.registry.pages.design.actions['design-approve-ai'](AIAE.ctx());
       await new Promise(resolve => setTimeout(resolve, 60));
       AIAE.ctx().nav.setView('prototype', { v: AIAE.design.latest(AIAE.ctx().sys) });
       await new Promise(resolve => setTimeout(resolve, 60));
@@ -75,14 +76,14 @@ test('final Design approval immediately starts both Plan jobs', () => {
 
   assert.equal(results[0].design, 'approved');
   assert.equal(results[0].planning, 'running');
-  assert.equal(results[0].scenarios, 'running');
+  assert.equal(results[0].scenarios, undefined);
   assert.equal(results[1].view, 'plan');
   assert.equal(results[1].heading, 'Build plan');
   assert.equal(results[1].planning, 'running');
-  assert.equal(results[1].scenarios, 'running');
+  assert.equal(results[1].scenarios, undefined);
 });
 
-test('Test scenarios keeps one shared Plan approval', () => {
+test('Approved test cases view is a read-only summary under one Plan approval', () => {
   const [result] = browser(`(() => ({
     heading: document.querySelector('h1')?.textContent.trim(),
     stageLabel: AIAE.stage('plan').views.find(v => v.key === 'tests')?.label,
@@ -90,8 +91,8 @@ test('Test scenarios keeps one shared Plan approval', () => {
     body: document.querySelector('main')?.textContent || ''
   }))()`, ['plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1'], 9573);
 
-  assert.equal(result.heading, 'Test scenarios');
-  assert.equal(result.stageLabel, 'Test scenarios');
-  assert.ok(result.approve.some(x => /Approve build plan and test scenarios/i.test(x)));
+  assert.equal(result.heading, 'Approved test cases');
+  assert.equal(result.stageLabel, 'Approved test cases');
+  assert.ok(result.approve.some(x => /Approve the Build plan/i.test(x)));
   assert.doesNotMatch(result.body, /Tests & approval|plan and tests approved/i);
 });

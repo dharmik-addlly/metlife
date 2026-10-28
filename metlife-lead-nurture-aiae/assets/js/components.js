@@ -120,7 +120,7 @@
     requester: 'Requester', businessOwner: 'Business Owner', dataOwner: 'Data Owner', designReviewers: 'Design Reviewer',
     designReviewer: 'Design Reviewer', securityOwner: 'Security Owner', prReviewer: 'PR Reviewer', uatTech: 'Technical UAT approver',
     uatBiz: 'Business UAT approver', deploymentOwner: 'Deployment Owner', opsOwner: 'Operations Owner', compliance: 'Compliance',
-    platformOwner: 'Platform Owner', viewer: 'Viewer', admin: 'Administrator'
+    platformOwner: 'Platform Owner', budgetOwner: 'Budget Owner', techLead: 'Technical Lead', qaLead: 'QA Lead', governanceOwner: 'Governance Owner (ARB)', viewer: 'Viewer', admin: 'Administrator'
   };
   ui.roleLabel = function (role) {
     if (!role) return '';
@@ -293,6 +293,7 @@
     'signed-off': ['Signed off', 'success', 'check'], 'live': ['Sample release', 'neutral'], 'in-use': ['Sample release', 'neutral'], 'connected': ['Simulated connection', 'neutral'],
     'healthy': ['Healthy', 'success'], 'resolved': ['Resolved', 'success', 'check'],
     'blocked': ['Blocked', 'danger'], 'failed': ['Failed', 'danger', 'x'], 'error': ['Error', 'danger'], 'unreadable': ["Couldn't read", 'danger'],
+    'quarantined': ['Quarantined', 'danger', 'shield'],
     'locked': ['Locked', 'locked', 'lock']
   };
   ui.STATUS = STATUS;
@@ -1721,6 +1722,113 @@
       });
       return { close: function () { if (AIAE.shell) AIAE.shell.openAsk(false); } };
     }
+  };
+
+  /* ============================================================ v2.2 01c repository baseline drawer
+   * One drawer, opened from the Context package and from the system overview. Checks are evidence the Repository Owner
+   * and Technical Lead confirm; a failure or change request keeps requirements locked. */
+  function baselineApprover(sys, role) {
+    var a = (sys && sys.approvers) || {};
+    var ws = (AIAE.workspace && sys && AIAE.workspace(sys.workspaceId)) || {};
+    return toArr(a[role])[0] || toArr((ws.approverDefaults || {})[role])[0] || null;
+  }
+  function baselineOwnerNames(sys) {
+    var a = (sys && sys.approvers) || {};
+    var ids = [a.businessOwner, a.dataOwner, a.prReviewer, a.techLead].concat(toArr(a.designReviewers));
+    var seen = [];
+    ids.filter(Boolean).forEach(function (id) { if (seen.indexOf(id) === -1) seen.push(id); });
+    return seen.map(function (id) { return personName(id); });
+  }
+  ui.baselineChecks = function (sys) {
+    var repo = (sys && sys.repo) || {};
+    var connected = repo.status === 'connected';
+    var owners = baselineOwnerNames(sys);
+    return [
+      { label: 'Repository reachable with read access', ok: connected, detail: connected
+        ? 'Read access confirmed · ' + [repo.org, repo.name].filter(Boolean).join('/')
+        : 'Not connected yet. The Repository Owner connects it, then verifies.' },
+      { label: 'Development branch named', ok: !!repo.workBranch, detail: repo.workBranch || 'No working branch recorded' },
+      { label: 'Main branch protected (read-only claim)', ok: repo.mainProtected !== false, detail: 'AIAE proposes every change on ' + (repo.workBranch || 'its own branch') + '; it never pushes to ' + (repo.defaultBranch || 'main') + '.' },
+      { label: 'Component owners listed', ok: owners.length > 0, detail: owners.join(' · ') }
+    ];
+  };
+  function baselineBody(ctx) {
+    var sys = ctx.sys, repo = sys.repo || {};
+    var g = (sys.gates && sys.gates.repoBaseline) || {};
+    var connected = repo.status === 'connected';
+    var approved = g.status === 'approved';
+    var checks = ui.baselineChecks(sys);
+    var repoOwner = baselineApprover(sys, 'prReviewer'), techLead = baselineApprover(sys, 'techLead');
+    var people = [
+      repoOwner ? ui.personChip(repoOwner, null, { size: 22, title: 'Repository Owner' }) : null,
+      techLead ? ui.personChip(techLead, null, { size: 22, title: 'Technical Lead' }) : null
+    ].filter(Boolean);
+    var bar = approved
+      ? h`<p class="c-baseline__locked">${icon('lock', { size: 14 })}<span>Verified by ${personName(g.approvedBy)} · Version ${g.version || sys.revision.working}. Changes to the repository reopen this check.</span></p>`
+      : ui.gateBar(ctx, 'repoBaseline', {
+        inline: true,
+        tour: 'repo-baseline',
+        summary: connected ? 'Ready for the Repository Owner and Technical Lead' : 'Connect the repository first',
+        primaryLabel: 'Verify the repository baseline',
+        sendLabel: 'Send for baseline verification',
+        allowReopen: false,
+        readiness: checks,
+        approveConfirm: { startsNext: ['Requirements review unlocks so AIAE can draft requirements from this baseline.'] },
+        afterApprove: function () {
+          var c2 = getCtx();
+          ui.mutateSys(c2, 'Record baseline verification', function (s) {
+            s.repo.baseline = { verifiedAt: Date.now(), verifiedBy: s.gates.repoBaseline.approvedBy, version: s.gates.repoBaseline.version || s.revision.working, branch: s.repo.workBranch, mainProtected: s.repo.mainProtected !== false };
+          });
+          ui.sheet.close();
+          ui.toast({ tone: 'success', title: 'Repository baseline verified', text: 'Requirements review is unlocked.' });
+          setTimeout(function () { window.location.href = AIAE.nav.stageHref(AIAE.store.get().systems[sys.id], 'requirements'); }, 250);
+        }
+      });
+    return h`<div class="c-baseline">
+      <p class="c-baseline__sub">${approved ? 'Verified. Requirements can begin from this baseline.' : 'Required before requirements. The Repository Owner and Technical Lead confirm the checks; reviewers can request changes, which keeps requirements locked.'}</p>
+      ${ui.checklist(checks)}
+      ${!connected ? h`<p class="c-baseline__connect"><span>Repository: ${(repo.org ? repo.org + '/' : '') + (repo.name || 'not named')}</span>${ui.button({ label: 'Connect the repository', variant: 'secondary', size: 'sm', icon: 'link', action: 'baseline-connect' })}</p>` : ''}
+      ${ui.dl([
+        { label: 'Repository', value: (repo.org ? repo.org + '/' : '') + (repo.name || 'Not connected') },
+        { label: 'Main branch', value: repo.defaultBranch || 'main' },
+        { label: 'AIAE working branch', value: repo.workBranch || ('aiae/' + (sys.id || 'system')) },
+        { label: 'Connection', value: connected ? 'Read access confirmed' : 'Not connected yet' }
+      ])}
+      <div class="c-baseline__roles"><span class="u-subtle">Approvers</span><div class="c-baseline__people">${people.length ? people : h`<span class="u-subtle">Repository Owner and Technical Lead</span>`}</div></div>
+      ${bar}
+    </div>`;
+  }
+  /* Status of the 01c gate for the compact card / overview row. */
+  ui.baselineStatus = function (sys) {
+    var g = (sys && sys.gates && sys.gates.repoBaseline) || {};
+    if (g.status === 'approved') return g.sample ? ui.statusChip({ label: 'Verified · sample', tone: 'success', icon: 'check-circle' }) : ui.statusChip({ label: 'Verified', tone: 'success', icon: 'check-circle' });
+    return ui.statusChip({ label: 'Pending verification', tone: 'warning', icon: 'alert-circle' });
+  };
+  ui.baselineSheet = function (ctx) {
+    ctx = getCtx(ctx);
+    if (!ctx.sys) return null;
+    var open = document.querySelector('dialog.c-baseline-sheet');
+    if (open) return null;
+    return ui.sheet.open({
+      title: 'Verify the repository baseline', description: '01c · Required before requirements', width: 560, className: 'c-baseline-sheet', tour: 'repo-baseline-sheet',
+      body: baselineBody(ctx)
+    });
+  };
+  function refreshBaselineSheet() {
+    var d = document.querySelector('dialog.c-baseline-sheet .c-overlay__body');
+    var ctx = getCtx();
+    if (d && ctx.sys) d.innerHTML = String(baselineBody(ctx));
+  }
+  actions['open-repo-baseline'] = function (ctx) { ui.baselineSheet(ctx); };
+  actions['baseline-connect'] = function (ctx) {
+    ctx = getCtx(ctx);
+    ui.mutateSys(ctx, 'Connect repository', function (sys) {
+      sys.repo.status = 'connected';
+      sys.repo.connectedAt = Date.now();
+      if (AIAE.lifecycle && AIAE.lifecycle.audit) AIAE.lifecycle.audit(sys, Date.now(), { type: 'human', id: ctx.user.id }, 'connected', 'context', 'Repository connected for baseline verification (sample).');
+    });
+    ui.toast({ tone: 'success', title: 'Repository connected', text: 'Read access recorded. Verify the baseline next.' });
+    refreshBaselineSheet();
   };
 
   ui.editGuard = function (ctx, gateKey, opts) {

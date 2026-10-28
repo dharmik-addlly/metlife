@@ -339,17 +339,19 @@
   function caseState(testCase) {
     var r = testCase.record || {};
     if (r.outcome === 'passed') return 'passed';
+    if (r.outcome === 'blocked') return 'blocked';
     if (r.outcome === 'failed') return String(r.comment || '').trim() ? 'failed' : 'needs-feedback';
     return 'pending';
   }
   function manualTally(ctx) {
-    var t = { all: 0, pending: 0, failed: 0, passed: 0, needsFeedback: 0 };
+    var t = { all: 0, pending: 0, failed: 0, passed: 0, needsFeedback: 0, blocked: 0 };
     UL.caseList(ctx.sys).forEach(function (testCase) {
       t.all++;
       var s = caseState(testCase);
       if (s === 'passed') t.passed++;
       else if (s === 'failed') t.failed++;
       else if (s === 'needs-feedback') { t.failed++; t.needsFeedback++; t.pending++; }
+      else if (s === 'blocked') { t.blocked++; t.pending++; }
       else t.pending++;
     });
     return t;
@@ -359,8 +361,8 @@
     return CASE_FILTERS.indexOf(f) !== -1 ? f : 'all';
   }
   function caseMatches(state, filter) {
-    if (filter === 'pending') return state === 'pending' || state === 'needs-feedback';
-    if (filter === 'failed') return state === 'failed' || state === 'needs-feedback';
+    if (filter === 'pending') return state === 'pending' || state === 'needs-feedback' || state === 'blocked';
+    if (filter === 'failed') return state === 'failed' || state === 'needs-feedback' || state === 'blocked';
     if (filter === 'passed') return state === 'passed';
     return true;
   }
@@ -368,12 +370,14 @@
     var record = testCase.record || {};
     var complete = record.outcome === 'passed' || record.outcome === 'failed';
     var outcomeName = 'outcome';
+    var ticket = (record.outcome && (record.outcome !== 'passed' || record.everFailed) && AIAE.boards) ? AIAE.boards.ticketForCase(ctx.sys, testCase.id) : null;
     var state = caseState(testCase);
     var chip = state === 'passed' ? ui().statusChip('passed')
       : state === 'failed' ? ui().statusChip('failed')
       : state === 'needs-feedback' ? ui().statusChip({ label: 'Needs feedback', tone: 'warning' })
+      : state === 'blocked' ? ui().statusChip({ label: 'Blocked', tone: 'warning' })
       : ui().statusChip('not-started', { label: 'Not recorded' });
-    return h`<details class="p-uat-manual-case" data-uat-case="${testCase.id}" data-case-type="${testCase.caseType}" data-state="${state}"${complete || manualErrors[testCase.id] ? U.raw(' open') : ''}>
+    return h`<details class="p-uat-manual-case" data-uat-case="${testCase.id}" data-case-type="${testCase.caseType}" data-state="${state}"${complete || record.outcome === 'blocked' || manualErrors[testCase.id] ? U.raw(' open') : ''}>
       <summary>
         <span class="p-uat-manual-case__type" data-type="${testCase.caseType}">${testCase.caseLabel}</span>
         <code>${testCase.id}</code>
@@ -388,12 +392,14 @@
         </div>
         <div class="p-uat-manual-entry">
           <label><span>Actual result</span><textarea class="c-textarea" name="actual" rows="3" data-uat-draft placeholder="Write what happened when you followed the steps">${record.actual || ''}</textarea></label>
-          <label><span>Comment or feedback${record.outcome === 'failed' ? ' (required)' : ''}</span><textarea class="c-textarea" name="comment" rows="3" data-uat-draft placeholder="Add feedback, especially when the test fails">${record.comment || ''}</textarea></label>
+          <label><span>Comment or feedback${record.outcome === 'failed' || record.outcome === 'blocked' ? ' (required)' : ''}</span><textarea class="c-textarea" name="comment" rows="3" data-uat-draft placeholder="Add feedback, especially when the test fails">${record.comment || ''}</textarea></label>
         </div>
         <fieldset class="p-uat-manual-outcome"><legend>Result</legend>
           <label><input type="radio" name="${outcomeName}" value="passed"${record.outcome === 'passed' ? U.raw(' checked') : ''}><span>${icon('check', { size: 16 })} Pass</span></label>
           <label><input type="radio" name="${outcomeName}" value="failed"${record.outcome === 'failed' ? U.raw(' checked') : ''}><span>${icon('x', { size: 16 })} Fail</span></label>
+          <label><input type="radio" name="${outcomeName}" value="blocked"${record.outcome === 'blocked' ? U.raw(' checked') : ''}><span>${icon('lock', { size: 16 })} Blocked</span></label>
         </fieldset>
+        ${ticket ? h`<p class="p-uat-manual-ticket" data-uat-ticket="${ticket.id}">${icon('azure', { size: 14 })}<span>Linked Azure Boards bug <strong>#${ticket.id}</strong> for ${testCase.req} · ${ticket.state}. ${ticket.state === 'Closed' ? '' : 'It is not closed until a person closes it after acceptance.'}</span><a class="c-link-btn" href="${ctx.nav.href('boards', { sys: ctx.sys.id, view: 'work-items' })}">Open Boards</a></p>` : ''}
         ${manualErrors[testCase.id] ? h`<p class="p-uat-manual-error" data-uat-error role="alert">${manualErrors[testCase.id]}</p>` : ''}
         <div class="p-uat-manual-actions">
           ${complete ? h`<span class="p-uat-manual-saved">Recorded by ${pname(record.tester)} · ${U.fmtDateTime(record.completedAt, ctx.sys.market)}</span>` : h`<span class="u-muted">Complete this after testing the live system.</span>`}
@@ -466,16 +472,17 @@
       <div class="p-uat-manual-progress__top">
         <div>
           <h2 id="p-uat-progress-h">Test cases</h2>
-          <p>${t.all - t.pending} of ${t.all} recorded · ${t.passed} passed · ${t.failed} failed</p>
+          <p>${t.all - t.pending} of ${t.all} recorded · ${t.passed} passed · ${t.failed} failed${t.blocked ? ' · ' + t.blocked + ' blocked' : ''}</p>
         </div>
         ${ui().progressBar(pct, { size: 6, label: 'User testing progress' })}
       </div>
+      ${t.blocked ? h`<p class="p-uat-manual-blockers">${icon('lock', { size: 14 })}<span>${U.plural(t.blocked, 'blocked case')} must be unblocked and run before sign-off.</span></p>` : ''}
       ${blockers ? h`<p class="p-uat-manual-blockers">${icon('alert-triangle', { size: 14 })}<span>${U.plural(blockers, 'failed case')} still ${blockers === 1 ? 'needs' : 'need'} feedback before sign-off.</span></p>` : ''}
       ${tabs}
     </section>`;
   }
   function renderManualTesting(ctx) {
-    var sim = simState(ctx, { emptyTitle: 'No user testing cases yet', emptyBody: 'Cases appear after the Evidence report is approved.', emptyActions: [{ label: 'Open Evidence report', href: ctx.nav.href('test', { sys: ctx.sys.id, view: 'evidence' }), variant: 'primary' }] });
+    var sim = simState(ctx, { emptyTitle: 'No user testing cases yet', emptyBody: 'The generated UAT cases open after MetLife deploys the handed-over version to its UAT environment.', emptyActions: [{ label: 'Open Evidence report', href: ctx.nav.href('test', { sys: ctx.sys.id, view: 'evidence' }), variant: 'primary' }] });
     if (sim) return sim;
     if (running(ctx, 'golive.prepare')) return golivePreparation(ctx);
     if (running(ctx, 'uat.deploy')) {
@@ -495,17 +502,18 @@
       readiness: [{ label: 'Every test case has a manual result and failed cases have feedback', ok: counts.ready }],
       afterApprove: function (approvalCtx, result) {
         if (!result || !result.approved) return;
-        var next = job(approvalCtx, 'golive.prepare');
-        if (next.status !== 'running' && next.status !== 'done') AIAE.jobs.start(approvalCtx.sys.id, 'golive.prepare');
         if (typeof approvalCtx.rerender === 'function') approvalCtx.rerender();
       }
     });
     var filter = caseFilter(ctx);
     var groups = manualScenarios(ctx);
+    var signedOff = ctx.sys.gates.uat.status === 'approved';
+    var doneBanner = signedOff ? ui().banner({ tone: 'success', title: 'User testing signed off', body: 'Every case is recorded. Failed cases stay on the record with their linked bugs. Next, people decide whether to accept the POC.', actions: [{ label: 'Go to the acceptance decision', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(ctx.sys, 'acceptance') }] }) : '';
     return h`<div class="p-uat-manual">
+      ${doneBanner}
       <section class="p-uat-manual-url" data-tour="test-app">
-        <div><span>User testing system</span><strong data-uat-url>${liveUrl}</strong></div>
-        <a class="c-btn c-btn--primary" data-uat-open-system href="${liveUrl}" target="_blank" rel="noopener"><span>Open test system</span>${icon('external', { size: 16 })}</a>
+        <div><span>MetLife UAT environment</span><strong data-uat-url>${liveUrl}</strong></div>
+        <a class="c-btn c-btn--primary" data-uat-open-system href="${liveUrl}" target="_blank" rel="noopener"><span>Open the UAT environment</span>${icon('external', { size: 16 })}</a>
       </section>
       ${manualTallyBar(ctx)}
       ${groups.length ? h`<div class="p-uat-manual-list" data-filter="${filter}">${groups}</div>`
@@ -729,8 +737,9 @@
     'uat-save-case': function (ctx, form, data) {
       var id = form.getAttribute('data-case-id');
       var validation = !String(data.actual || '').trim() ? 'Enter the actual result.'
-        : (data.outcome !== 'passed' && data.outcome !== 'failed') ? 'Select Pass or Fail.'
-          : (data.outcome === 'failed' && !String(data.comment || '').trim()) ? 'Add feedback for a failed test case.' : '';
+        : (data.outcome !== 'passed' && data.outcome !== 'failed' && data.outcome !== 'blocked') ? 'Select Pass, Fail or Blocked.'
+          : (data.outcome === 'failed' && !String(data.comment || '').trim()) ? 'Add feedback for a failed test case.'
+            : (data.outcome === 'blocked' && !String(data.comment || '').trim()) ? 'Say what blocked this test case.' : '';
       if (validation) {
         manualErrors[id] = validation;
         var error = form.querySelector('[data-uat-error]');
@@ -770,10 +779,7 @@
     if (!ctx.sys || ctx.sys.id !== p.sysId) return;
     if (p.key === 'uat.deploy') ui().toast({ tone: 'success', text: 'Test app ready. Invite your testers.' });
     if (p.key === 'uat.fix') ui().toast({ tone: 'success', text: 'AIAE fixed the issue. Ready to re-test.' });
-    if (p.key === 'golive.prepare') {
-      ui().toast({ tone: 'success', text: 'Go live documents are ready for review.' });
-      window.location.href = ctx.nav.href('go-live', { sys: ctx.sys.id, view: 'readiness' });
-    }
+
   });
 
   AIAE.page('uat', {
@@ -781,7 +787,7 @@
     views: {
       testing: {
         title: function () { return 'User testing (UAT)'; },
-        subtitle: function () { return 'Testers follow each case on the live test URL. Sign-off prepares the Go Live documents.'; },
+        subtitle: function () { return 'MetLife testers run each generated UAT case on MetLife’s UAT environment. A failed case creates a linked bug.'; },
         status: function (ctx) { return ctx.sys.gates.uat.status === 'approved' ? 'done' : 'current'; },
         render: renderManualTesting
       }

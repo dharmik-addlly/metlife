@@ -13,8 +13,8 @@
 /**
  * @typedef {'JP'|'IN'} MarketCode
  * @typedef {'locked'|'not-ready'|'ready'|'awaiting'|'approved'|'changes-requested'|'invalidated'} GateStatus
- * @typedef {'context'|'requirements'|'data'|'design'|'plan'|'code'|'uatRelease'|'uat'|'golive'} GateKey
- * @typedef {'context'|'requirements'|'data'|'design'|'plan'|'build'|'test'|'uat'|'golive'|'monitor'} StageKey
+ * @typedef {'context'|'repoBaseline'|'requirements'|'testCases'|'data'|'design'|'arb'|'plan'|'budget'|'preview'|'code'|'uatRelease'|'golive'|'enterprise'|'uat'|'acceptance'} GateKey
+ * @typedef {'context'|'requirements'|'data'|'design'|'plan'|'budget'|'build'|'test'|'golive'|'enterprise'|'uat'|'acceptance'|'monitor'} StageKey
  *
  * @typedef {Object} Person
  * @property {string} id            'u-aiko' | 'p-kenji' …
@@ -99,7 +99,7 @@
  * @property {{destination:string, note?:string, fields:string[]}} handoff
  * @property {{id:string, label:string}[]} flow
  * @property {{market:string, journeys:string[], channels:string[], products:string[]}} tags   derived
- * @property {{businessOwner:string, dataOwner:string, designReviewers:string[], securityOwner:string, prReviewer:string,
+ * @property {{businessOwner:string, dataOwner:string, designReviewers:string[], securityOwner:string, budgetOwner:string, prReviewer:string,
  *             uatTech:string, uatBiz:string, deploymentOwner:string, opsOwner:string, compliance?:string}} approvers
  * @property {{provider:'azure-repos', org:string, project:string, name:string, defaultBranch:string, workBranch:string,
  *             status:'not-connected'|'checking'|'connected'|'error', connectedAt:number|null}} repo
@@ -127,9 +127,9 @@
 
   /* ---------------------------------------------------------------- tables */
   var GATE_BY_CHECKPOINT = {
-    'context.approved': 'context', 'requirements.approved': 'requirements', 'data.approved': 'data',
-    'design.approved': 'design', 'plan.approved': 'plan', 'build.approved': 'code', 'test.approved': 'uatRelease',
-    'uat.signedoff': 'uat', 'golive.done': 'golive'
+    'context.approved': 'context', 'requirements.review': 'repoBaseline', 'requirements.approved': 'requirements', 'data.sources': 'testCases', 'data.approved': 'data',
+    'design.approved': 'design', 'plan.ready': 'arb', 'plan.approved': 'plan', 'budget.approved': 'budget', 'build.provisioning': 'preview', 'build.approved': 'code', 'test.approved': 'uatRelease',
+    'golive.done': 'golive', 'enterprise.deployed': 'enterprise', 'uat.signedoff': 'uat', 'acceptance.approved': 'acceptance'
   };
   /* Jobs left running (at step 2) by a "running" checkpoint. A job definition can also declare
    * { checkpoint: 'design.running' } to be started by that checkpoint. */
@@ -137,7 +137,7 @@
     'context.analysing': ['context.analysis'],
     'requirements.approved': ['data.prepare'],
     'design.running': ['design.architecture', 'design.prototype'],
-    'plan.running': ['plan.planning', 'plan.testdesign'],
+    'plan.running': ['plan.planning'],
     'build.provisioning': ['sandbox.provision'],
     'build.running': ['build.run'],
     'test.running': ['test.run'],
@@ -153,7 +153,8 @@
     'data.mapping': { data: { sourcesConfirmed: 1 } },
     'data.model': { data: { fieldsMapped: 1, conflictsResolved: 1 } },
     'design.done': { design: { architectureReady: 1, prototypeReady: 1 } },
-    'plan.review': { plan: { planCreated: 1, testsCreated: 1 } },
+    'plan.review': { plan: { planCreated: 1 } },
+    'budget.review': { budget: { estimateReviewed: 1 } },
     'build.sandboxReady': { build: { sandboxReady: 1 } },
     'build.review': { build: { built: 1 } },
     'test.issue': { test: { scenariosRun: 1, scenariosPassed: 0.96 } },
@@ -162,52 +163,169 @@
     'uat.testing': { uat: { appSetUp: 1 } },
     'uat.ready': { uat: { appSetUp: 1, scenariosAccepted: 1, issuesClosed: 1 } },
     'golive.readiness': { golive: { readiness: 0.5 } },
-    'golive.confirm': { golive: { readiness: 1 } }
+    'golive.confirm': { golive: { readiness: 1 } },
+    'enterprise.review': { enterprise: { enterprisePr: 1, enterpriseCi: 1 } },
+    'acceptance.review': { acceptance: { evidenceReviewed: 1 } }
   };
   var ROLE_LABELS = {
     requester: 'Requester', businessOwner: 'Business Owner', dataOwner: 'Data Owner',
     designReviewer: 'Design Reviewer', designReviewers: 'Design Reviewer', securityOwner: 'Security Owner',
     prReviewer: 'Code Reviewer', uatTech: 'Technical UAT Approver', uatBiz: 'Business UAT Approver',
     deploymentOwner: 'Deployment Owner', opsOwner: 'Operations Owner', compliance: 'Compliance',
-    platformOwner: 'Platform Owner', viewer: 'Viewer', admin: 'Administrator'
+    platformOwner: 'Platform Owner', budgetOwner: 'Budget Owner', techLead: 'Technical Lead', qaLead: 'QA Lead', governanceOwner: 'Governance Owner (ARB)', viewer: 'Viewer', admin: 'Administrator'
   };
-  var ROLE_RANK = ['admin', 'businessOwner', 'dataOwner', 'designReviewer', 'prReviewer', 'deploymentOwner', 'opsOwner',
-    'securityOwner', 'uatTech', 'uatBiz', 'compliance', 'requester', 'platformOwner', 'viewer'];
+  var ROLE_RANK = ['admin', 'businessOwner', 'budgetOwner', 'dataOwner', 'designReviewer', 'prReviewer', 'deploymentOwner', 'opsOwner',
+    'securityOwner', 'uatTech', 'uatBiz', 'qaLead', 'governanceOwner', 'compliance', 'requester', 'platformOwner', 'viewer'];
   /* sys.approvers key → people role key */
   var PERSON_ROLE = { designReviewers: 'designReviewer' };
   /* Where a milestone is worked on, and the next-step wording (verb + object). */
   var MILESTONE_VIEW = {
     context: { requiredCovered: 'analysis', analysisDone: 'analysis', questionsResolved: 'questions', documentsChecked: 'documents' },
     requirements: { reviewed: 'review', questionsResolved: 'review' },
-    data: { sourcesConfirmed: 'sources', fieldsMapped: 'mapping', conflictsResolved: 'mapping', protectionChecked: 'model' },
-    design: { architectureReady: 'start', prototypeReady: 'prototype', commentsResolved: 'review', coverage: 'review' },
-    plan: { planCreated: 'plan', testsCreated: 'plan' },
-    build: { sandboxReady: 'sandbox', built: 'build', reviewChecklist: 'changes' },
-    test: { scenariosRun: 'running', scenariosPassed: 'running', issuesResolved: 'running' },
+    data: { sourcesConfirmed: 'sources', fieldsMapped: 'mapping', conflictsResolved: 'mapping', protectionChecked: 'model', mappingApproved: 'mapping', flowApproved: 'flow', erApproved: 'model' },
+    design: { architectureReady: 'start', prototypeReady: 'prototype', commentsResolved: 'review', coverage: 'review', prototypeApproved: 'prototype', systemApproved: 'architecture', aiApproved: 'architecture' },
+    plan: { planCreated: 'plan' },
+    budget: { estimateReviewed: 'budget' },
+    build: { sandboxReady: 'build', built: 'build', checksPassed: 'pipeline' },
+    test: { scenariosRun: 'running', scenariosPassed: 'running', issuesResolved: 'running', finalChecks: 'final' },
     uat: { appSetUp: 'testing', scenariosAccepted: 'testing', issuesClosed: 'testing' },
-    golive: { readiness: 'readiness' }
+    golive: { readiness: 'readiness' },
+    enterprise: { enterprisePr: 'delivery', enterpriseCi: 'delivery', uatDeployed: 'delivery' },
+    acceptance: { evidenceReviewed: 'decision' }
   };
   var NEXT_LABEL = {
     context: { requiredCovered: 'Add your starting documents', analysisDone: 'Check what AIAE understood', questionsResolved: 'Answer AIAE’s questions', documentsChecked: 'Check the documents AIAE drafted' },
     requirements: { reviewed: 'Check your requirements', questionsResolved: 'Resolve the open questions' },
-    data: { sourcesConfirmed: 'Confirm your lead data sources', fieldsMapped: 'Check the field mapping', conflictsResolved: 'Resolve the mapping conflict', protectionChecked: 'Check the data protection items' },
-    design: { architectureReady: 'Start design', prototypeReady: 'Try the clickable prototype', commentsResolved: 'Resolve the design comments', coverage: 'Check requirement coverage' },
-    plan: { planCreated: 'Wait for the Build plan', testsCreated: 'Wait for the Test scenarios' },
-    build: { sandboxReady: 'Prepare the test sandbox', built: 'Build your system', reviewChecklist: 'Review what changed' },
-    test: { scenariosRun: 'Run the tests', scenariosPassed: 'Review the completed test cases', issuesResolved: 'Resolve the failed test case' },
+    data: { sourcesConfirmed: 'Confirm your lead data sources', fieldsMapped: 'Check the field mapping', conflictsResolved: 'Resolve the mapping conflict', protectionChecked: 'Check the data protection items', mappingApproved: 'Approve the field mapping', flowApproved: 'Approve the data-flow diagram', erApproved: 'Approve the ER diagram' },
+    design: { architectureReady: 'Start design', prototypeReady: 'Try the clickable prototype', commentsResolved: 'Resolve the design comments', coverage: 'Check requirement coverage', prototypeApproved: 'Approve the prototype', systemApproved: 'Approve the system and infrastructure architecture', aiApproved: 'Approve the AI architecture' },
+    plan: { planCreated: 'Wait for the Build plan' },
+    budget: { estimateReviewed: 'Review the time and budget estimate' },
+    build: { sandboxReady: 'Prepare the test sandbox', built: 'Build your system', checksPassed: 'Wait for the PR and CI checks' },
+    test: { scenariosRun: 'Run the task tests', scenariosPassed: 'Review the completed test cases', issuesResolved: 'Resolve the failed test case', finalChecks: 'Run the final system tests' },
     uat: { appSetUp: 'Prepare user testing', scenariosAccepted: 'Complete the manual test cases', issuesClosed: 'Add feedback to failed cases' },
-    golive: { readiness: 'Finish the readiness checklist' }
+    golive: { readiness: 'Finish the readiness checklist' },
+    enterprise: { enterprisePr: 'Confirm the MetLife PR checks', enterpriseCi: 'Confirm the MetLife CI build', uatDeployed: 'Confirm the UAT deployment' },
+    acceptance: { evidenceReviewed: 'Review the evidence and user testing results' }
   };
-  var GATE_VIEW = { context: 'documents', requirements: 'review', data: 'model', design: 'review', plan: 'tests', code: 'changes', uatRelease: 'evidence', uat: 'testing', golive: 'readiness' };
+  var MILESTONE_OWNER = {
+    context: { requiredCovered: 'human', analysisDone: 'aiae', questionsResolved: 'human', documentsChecked: 'aiae' },
+    requirements: { reviewed: 'human', questionsResolved: 'human' },
+    data: { sourcesConfirmed: 'human', fieldsMapped: 'aiae', conflictsResolved: 'human', protectionChecked: 'human', mappingApproved: 'human', flowApproved: 'human', erApproved: 'human' },
+    design: { architectureReady: 'aiae', prototypeReady: 'aiae', commentsResolved: 'human', coverage: 'aiae', prototypeApproved: 'human', systemApproved: 'human', aiApproved: 'human' },
+    plan: { planCreated: 'aiae' },
+    budget: { estimateReviewed: 'human' },
+    build: { sandboxReady: 'aiae', built: 'aiae', checksPassed: 'auto' },
+    test: { scenariosRun: 'aiae', scenariosPassed: 'aiae', issuesResolved: 'human', finalChecks: 'aiae' },
+    golive: { readiness: 'human' },
+    enterprise: { enterprisePr: 'human', enterpriseCi: 'human', uatDeployed: 'human' },
+    uat: { appSetUp: 'aiae', scenariosAccepted: 'human', issuesClosed: 'human' },
+    acceptance: { evidenceReviewed: 'human' }
+  };
+  var MILESTONE_ROLES = {
+    context: { requiredCovered: ['businessOwner'], questionsResolved: ['businessOwner'] },
+    requirements: { reviewed: ['businessOwner'], questionsResolved: ['businessOwner'] },
+    data: { sourcesConfirmed: ['dataOwner'], conflictsResolved: ['dataOwner'], protectionChecked: ['dataOwner'], mappingApproved: ['dataOwner'], flowApproved: ['dataOwner'], erApproved: ['dataOwner'] },
+    design: { commentsResolved: ['designReviewers'], prototypeApproved: ['designReviewers'], systemApproved: ['designReviewers'], aiApproved: ['designReviewers'] },
+    budget: { estimateReviewed: ['businessOwner'] },
+    test: { issuesResolved: ['uatTech'] },
+    golive: { readiness: ['deploymentOwner'] },
+    enterprise: { enterprisePr: ['deploymentOwner'], enterpriseCi: ['deploymentOwner'], uatDeployed: ['deploymentOwner'] },
+    uat: { scenariosAccepted: ['uatTech', 'uatBiz'], issuesClosed: ['uatBiz'] },
+    acceptance: { evidenceReviewed: ['businessOwner'] }
+  };
+  var STAGE_ACTIVITIES = {
+    context: [
+      { id: 'source-docs', label: 'Add or confirm the starting documents', ms: 'requiredCovered', view: 'analysis' },
+      { id: 'read-docs', label: 'Read and analyse the source documents', ms: 'analysisDone', view: 'analysis' },
+      { id: 'answer-questions', label: 'Answer AIAE’s clarification questions', ms: 'questionsResolved', view: 'questions' },
+      { id: 'draft-context', label: 'Draft the context documents', ms: 'documentsChecked', view: 'documents' },
+      { id: 'approve-context', label: 'Approve the context package', gate: 'context', view: 'documents' }
+    ],
+    requirements: [
+      { id: 'draft-requirements', label: 'Draft the requirements', stageOpen: true, view: 'review' },
+      { id: 'review-requirements', label: 'Review the requirements and settle open questions', ms: 'reviewed', view: 'review' },
+      { id: 'approve-requirements', label: 'Approve the requirements', gate: 'requirements', view: 'review' },
+      { id: 'draft-test-cases', label: 'Draft the test and UAT cases', stageOpen: true, view: 'cases' },
+      { id: 'approve-test-cases', label: 'Approve and lock the test and UAT cases', gate: 'testCases', view: 'cases' }
+    ],
+    data: [
+      { id: 'confirm-sources', label: 'Confirm the lead data sources', ms: 'sourcesConfirmed', view: 'sources' },
+      { id: 'map-fields', label: 'Map the required fields', ms: 'fieldsMapped', view: 'mapping' },
+      { id: 'resolve-mapping', label: 'Resolve the mapping conflict', ms: 'conflictsResolved', view: 'mapping' },
+      { id: 'check-protection', label: 'Check the data protection items', ms: 'protectionChecked', view: 'model' },
+      { id: 'approve-mapping', label: 'Approve the field mapping', ms: 'mappingApproved', view: 'mapping' },
+      { id: 'approve-flow', label: 'Approve the data-flow diagram', ms: 'flowApproved', view: 'flow' },
+      { id: 'approve-er', label: 'Approve the ER diagram', ms: 'erApproved', view: 'model' },
+      { id: 'approve-data', label: 'Approve the data design', gate: 'data', view: 'model' }
+    ],
+    design: [
+      { id: 'architecture', label: 'Draft the system and AI architecture', ms: 'architectureReady', view: 'architecture' },
+      { id: 'prototype', label: 'Build the clickable prototype', ms: 'prototypeReady', view: 'prototype' },
+      { id: 'coverage', label: 'Check the requirements are covered', ms: 'coverage', view: 'review' },
+      { id: 'resolve-design', label: 'Review the design and resolve comments', ms: 'commentsResolved', view: 'review' },
+      { id: 'approve-prototype', label: 'Approve the prototype', ms: 'prototypeApproved', view: 'prototype' },
+      { id: 'approve-system', label: 'Approve the system and infrastructure architecture', ms: 'systemApproved', view: 'architecture' },
+      { id: 'approve-ai', label: 'Approve the AI architecture', ms: 'aiApproved', view: 'architecture' },
+      { id: 'approve-design', label: 'Approve the design', gate: 'design', view: 'review' },
+      { id: 'approve-arb', label: 'Record the registration and ARB approval', gate: 'arb', view: 'governance' },
+      { id: 'approve-preview', label: 'Accept the deployed prototype preview', gate: 'preview', view: 'preview' }
+    ],
+    plan: [
+      { id: 'build-plan', label: 'Create the Build plan', ms: 'planCreated', view: 'plan' },
+      { id: 'approve-plan', label: 'Approve the Build plan, linked to the locked test cases', gate: 'plan', view: 'plan' }
+    ],
+    budget: [
+      { id: 'estimate', label: 'Estimate the time, container hours and cost', stageOpen: true, view: 'budget' },
+      { id: 'review-budget', label: 'Review the time and budget estimate', ms: 'estimateReviewed', view: 'budget' },
+      { id: 'approve-budget', label: 'Approve the time and budget', gate: 'budget', view: 'budget' }
+    ],
+    build: [
+      { id: 'sandbox', label: 'Prepare the test sandbox', ms: 'sandboxReady', view: 'build' },
+      { id: 'code', label: 'Code each task and open a PR', ms: 'built', view: 'build' },
+      { id: 'checks', label: 'Run the PR and CI checks', ms: 'checksPassed', view: 'pipeline' }
+    ],
+    test: [
+      { id: 'run-tests', label: 'Run the task tests', ms: 'scenariosRun', view: 'running' },
+      { id: 'pass-tests', label: 'Review the completed test cases', ms: 'scenariosPassed', view: 'running' },
+      { id: 'resolve-issue', label: 'Decide what to do about a failed test', ms: 'issuesResolved', view: 'running' },
+      { id: 'final-tests', label: 'Run the final system tests', ms: 'finalChecks', view: 'final' },
+      { id: 'approve-evidence', label: 'Approve the final test evidence', gate: 'uatRelease', view: 'evidence' }
+    ],
+    golive: [
+      { id: 'handover-pack', label: 'Prepare the handover package', stageOpen: true, view: 'readiness' },
+      { id: 'readiness', label: 'Finish the handover checklist', ms: 'readiness', view: 'readiness' },
+      { id: 'accept-handover', label: 'Accept the handover', gate: 'golive', view: 'readiness' }
+    ],
+    enterprise: [
+      { id: 'enterprise-pr', label: 'Run MetLife’s own PR checks', ms: 'enterprisePr', view: 'delivery' },
+      { id: 'enterprise-ci', label: 'Build and scan the CI image', ms: 'enterpriseCi', view: 'delivery' },
+      { id: 'enterprise-deploy', label: 'Deploy the approved image to UAT', ms: 'uatDeployed', view: 'delivery' },
+      { id: 'approve-enterprise', label: 'Approve the MetLife UAT deployment', gate: 'enterprise', view: 'delivery' }
+    ],
+    uat: [
+      { id: 'uat-setup', label: 'Set up the user-testing app with sample data', ms: 'appSetUp', view: 'testing' },
+      { id: 'uat-accept', label: 'Complete the manual test cases', ms: 'scenariosAccepted', view: 'testing' },
+      { id: 'uat-issues', label: 'Add feedback to failed cases', ms: 'issuesClosed', view: 'testing' },
+      { id: 'uat-signoff', label: 'Sign off user testing', gate: 'uat', view: 'testing' }
+    ],
+    acceptance: [
+      { id: 'review-evidence', label: 'Review the evidence and user testing results', ms: 'evidenceReviewed', view: 'decision' },
+      { id: 'accept-poc', label: 'Accept the POC', gate: 'acceptance', view: 'decision' }
+    ]
+  };
+  var GATE_VIEW = { context: 'documents', repoBaseline: 'package', requirements: 'review', testCases: 'cases', data: 'model', design: 'review', arb: 'governance', preview: 'preview', plan: 'tests', budget: 'budget', code: 'pipeline', uatRelease: 'evidence', golive: 'readiness', enterprise: 'delivery', uat: 'testing', acceptance: 'decision' };
   var APPROVE_LABEL = {
-    context: 'Approve the context package', requirements: 'Approve requirements', data: 'Approve data design', design: 'Approve design',
-    plan: 'Approve Build plan and Test scenarios', code: 'Approve changes and start testing', uatRelease: 'Approve the test release',
-    uat: 'Sign off user testing', golive: 'Approve hand-over'
+    context: 'Approve the context package', repoBaseline: 'Verify the repository baseline', requirements: 'Approve requirements', testCases: 'Approve and lock the test and UAT cases', data: 'Approve data design', design: 'Approve design', arb: 'Record the registration and ARB approval', preview: 'Accept the deployed prototype',
+    plan: 'Approve the Build plan', code: 'PR and CI checks pass automatically', uatRelease: 'Approve the final test evidence',
+    uat: 'Sign off user testing', golive: 'Accept the handover', budget: 'Approve time and budget',
+    enterprise: 'Approve the MetLife UAT deployment', acceptance: 'Accept the POC'
   };
   var SEND_LABEL = {
-    context: 'Send the context for data approval', requirements: 'Send requirements for approval', data: 'Send the data design for approval',
-    design: 'Send the design for review', plan: 'Send the plan for review', code: 'Send the changes for code review',
-    uatRelease: 'Send for user testing approval', uat: 'Send for user testing sign-off', golive: 'Send for release approval'
+    context: 'Send the context for data approval', repoBaseline: 'Send the baseline for verification', requirements: 'Send requirements for approval', testCases: 'Send the test and UAT cases for approval', data: 'Send the data design for approval',
+    arb: 'Send the SAD and registration to the Governance Owner', preview: 'Send the deployed preview for acceptance',
+    design: 'Send the design for review', plan: 'Send the plan for review', code: 'Run the PR and CI checks',
+    uatRelease: 'Send the final evidence for approval', uat: 'Send for user testing sign-off', golive: 'Send the handover for acceptance',
+    budget: 'Send time and budget for approval', enterprise: 'Send the UAT deployment for approval', acceptance: 'Send for the acceptance decision'
   };
   var HERO_STEP_MIN = 150;          // hero timeline spacing when it is created by ?at= (minutes per checkpoint)
   var approvalSources = [];
@@ -227,6 +345,11 @@
   function stageGate(stageKey) { var st = AIAE.stage(stageKey); return st ? st.gate : null; }
   function approverIds(sys, role) {
     var v = sys && sys.approvers ? sys.approvers[role] : null;
+    /* Older saved systems predate a role (e.g. techLead): fall back to the workspace default so the gate stays signable. */
+    if (!v && sys) {
+      var ws = AIAE.workspace(sys.workspaceId);
+      v = ws && ws.approverDefaults ? ws.approverDefaults[role] : null;
+    }
     if (!v) return [];
     return Array.isArray(v) ? v.slice() : [v];
   }
@@ -309,15 +432,31 @@
     if (prefix === 'approval') return gateStage(String(key).split('.')[1]);
     return prefix;
   }
+  /** An automatic gate (AIAE.GATES[k].auto) has no approver: it passes by itself once its checks are complete. */
+  function isAutoGate(k) { return !!(AIAE.GATES[k] && AIAE.GATES[k].auto); }
+  function autoApprove(sys, k) {
+    var g = sys.gates[k], def = AIAE.GATES[k], t = Date.now(), version = sys.revision.working;
+    g.status = 'approved';
+    g.auto = true;
+    g.approvedBy = null; g.role = null; g.approvedAt = t; g.version = version; g.comment = ''; g.signoffs = {};
+    g.invalidatedReason = null;
+    g.history.push({ status: 'approved', auto: true, by: null, at: t, version: version, note: 'Checks passed automatically' });
+    auditPush(sys, t, { type: 'system', id: 'aiae' }, 'passed automatically', k, def.label + ' passed its automatic checks (Version ' + version + ').');
+    (sys.artifacts || []).forEach(function (a) {
+      if (a.stage === def.stage && (a.status === 'draft' || a.status === 'needs-input')) { a.status = 'approved'; a.approvedAt = t; }
+    });
+  }
   function refreshGates(sys) {
     if (!sys || !sys.gates) return sys;
     AIAE.GATE_ORDER.forEach(function (k, i) {
       var g = sys.gates[k];
       if (!g) { g = sys.gates[k] = newGate(k); }
-      if (['approved', 'awaiting', 'changes-requested', 'invalidated'].indexOf(g.status) !== -1) return;
+      if (['approved', 'awaiting', 'changes-requested'].concat(isAutoGate(k) ? [] : ['invalidated']).indexOf(g.status) !== -1) return;
       var prevOk = i === 0 || sys.gates[AIAE.GATE_ORDER[i - 1]].status === 'approved';
       if (!prevOk) g.status = 'locked';
-      else g.status = milestonesComplete(sys, gateStage(k)) ? 'ready' : 'not-ready';
+      /* A substage gate (01c baseline, 02a cases) opens once its parent gate is approved; the parent stage's milestones were met then. */
+      else g.status = (AIAE.GATES[k].substage || milestonesComplete(sys, gateStage(k))) ? 'ready' : 'not-ready';
+      if (g.status === 'ready' && isAutoGate(k)) autoApprove(sys, k);
     });
     return sys;
   }
@@ -328,8 +467,8 @@
     sys.liveAt = t;
     if (wasLive !== sys.revision.live) {
       var m = AIAE.market(sys.market) || {};
-      auditPush(sys, t, { type: 'system', id: 'aiae' }, 'released', 'golive',
-        'Version ' + sys.revision.live + (m.goLiveMode === 'poc' ? ' handed over to the Japan POC environment (sample traffic).' : ' released to the pilot.'));
+      auditPush(sys, t, { type: 'system', id: 'aiae' }, 'released', 'acceptance',
+        'Version ' + sys.revision.live + (m.goLiveMode === 'poc' ? ' accepted as the Japan POC (sample traffic).' : ' accepted for the pilot.'));
     }
   }
 
@@ -337,7 +476,6 @@
   function inferRole(sys, gateKey, by, pending) {
     var mine = pending.filter(function (r) { return approverIds(sys, r).indexOf(by) !== -1; })[0];
     if (mine) return mine;
-    if (gateKey === 'code' && isDemoUser(by) && pending.indexOf('prReviewer') !== -1) return 'prReviewer';
     var byWs = pending.filter(function (r) { return personHasRole(by, sys.workspaceId, r); })[0];
     return byWs || pending[0] || AIAE.GATES[gateKey].roles[0];
   }
@@ -376,7 +514,10 @@
       (sys.artifacts || []).forEach(function (a) {
         if (a.stage === def.stage && (a.status === 'draft' || a.status === 'needs-input')) { a.status = 'approved'; a.approvedBy = by; a.approvedAt = t; }
       });
-      if (gateKey === 'golive') goLive(sys, t);
+      if (gateKey === 'acceptance') goLive(sys, t);
+      (R.gateHooks[gateKey] || []).forEach(function (fn) {
+        try { fn(sys, gateKey, t); } catch (e) { console.error('AIAE: gate hook failed for ' + gateKey, e); }
+      });
       if (!opts.replay) notify(sys, def.label + ' approved by ' + personName(by), AIAE.nav ? AIAE.nav.stageHref(sys, def.stage) : null);
     } else {
       g.status = 'awaiting';
@@ -410,6 +551,7 @@
     var def = AIAE.GATES[gateKey];
     if (!g || !def) { res.reasons.push('This approval does not exist.'); return res; }
     var uid = userIdOf(user);
+    if (def.auto && g.status !== 'approved') { res.reasons.push('This is an automatic check. It passes by itself when its checks are complete.'); return res; }
     if (g.status === 'approved') {
       res.approved = true;
       res.reasons.push('Already approved by ' + personName(g.approvedBy) + ' on ' + U.fmtDate(g.approvedAt, sys.market) + '.');
@@ -420,7 +562,9 @@
       var prevKey = AIAE.GATE_ORDER[idx - 1];
       if (sys.gates[prevKey].status !== 'approved') res.reasons.push(AIAE.GATES[prevKey].label + ' must be approved first.');
     }
-    milestonesOf(sys, def.stage).forEach(function (m) { if (m.value < 0.999) res.reasons.push('Not done yet: ' + m.label.toLowerCase() + '.'); });
+    if (!def.substage) milestonesOf(sys, def.stage).forEach(function (m) { if (m.value < 0.999) res.reasons.push('Not done yet: ' + m.label.toLowerCase() + '.'); });
+    /* A gate can name something that must exist before it can be approved (e.g. 02a needs the drafted test cases). */
+    if (typeof def.ready === 'function') { var notReady = def.ready(sys); if (notReady) res.reasons.push(notReady); }
     var job = runningStageJob(sys, def.stage);
     if (job && String(job.key).indexOf('approval.') !== 0) res.reasons.push((job.title || 'An AIAE job') + ' is still running.');
     if (g.status === 'changes-requested') {
@@ -493,7 +637,7 @@
     g.signoffs = {};
     g.history.push({ status: 'changes-requested', by: by, at: t, version: sys.revision.working, note: U.plural(list.length, 'change') + ' requested' });
     auditPush(sys, t, { type: 'human', id: by }, 'requested changes', gateKey, def.label + ': ' + U.plural(list.length, 'change') + ' requested.');
-    var jobKey = def.stage + '.revise';
+    var jobKey = def.reviseJob || (def.stage + '.revise');
     var started = false;
     if (AIAE.jobs && R.jobDefs[jobKey]) { AIAE.jobs.start(sys.id, jobKey); started = true; }
     refreshGates(sys);
@@ -559,6 +703,7 @@
       g.invalidatedAt = n === 0 ? null : t;
       g.approvedBy = null; g.role = null; g.approvedAt = null; g.comment = ''; g.signoffs = {};
       var stageKey = gateStage(k);
+      (AIAE.SIGNOFF_MILESTONES[stageKey] || []).forEach(function (id) { setMilestone(sys, stageKey, id, 0); });
       (sys.artifacts || []).forEach(function (a) {
         if (a.stage !== stageKey) return;
         if (n === 0 && a.status === 'approved') { a.status = 'draft'; a.approvedBy = null; a.updatedAt = t; }
@@ -611,7 +756,7 @@
       else {
         res.status = 'locked';
         var m = AIAE.market(sys.market) || {};
-        res.blockers.push(m.goLiveMode === 'poc' ? 'Unlocks after hand-over to the Japan POC environment.' : 'Unlocks after the pilot release.');
+        res.blockers.push(m.goLiveMode === 'poc' ? 'Unlocks after the Japan POC is accepted.' : 'Unlocks after the pilot is accepted.');
       }
       res.health = (sys.monitor && sys.monitor.health && sys.monitor.health.status) || (sys.status === 'in-use' ? 'healthy' : null);
       return res;
@@ -623,6 +768,12 @@
     var idx = gateIndex(st.gate);
     var prevKey = idx > 0 ? AIAE.GATE_ORDER[idx - 1] : null;
     var prevOk = !prevKey || sys.gates[prevKey].status === 'approved';
+    var held = g.status === 'approved' ? heldBy(sys, key) : null;
+    if (held) {
+      res.status = 'current'; res.pct = 90;
+      res.blockers.push(AIAE.GATES[held].label + ' still to be recorded.');
+      return res;
+    }
     if (g.status === 'approved') { res.status = 'done'; res.pct = 100; return res; }
     if (g.status === 'invalidated') {
       res.status = 'invalidated'; res.pct = 0;
@@ -631,7 +782,15 @@
     }
     if (!prevOk) {
       res.status = 'locked'; res.pct = 0;
-      res.blockers.push('Unlocks when ' + AIAE.GATES[prevKey].label.toLowerCase() + ' ' + (/s$/.test(AIAE.GATES[prevKey].label) ? 'are' : 'is') + ' approved.');
+      res.blockers.push(prevKey === 'repoBaseline'
+        ? 'Repository baseline must be verified (Repository Owner) before requirements begin.'
+        : prevKey === 'testCases'
+          ? 'Test and UAT cases must be approved and locked (QA Lead) before data design begins.'
+          : prevKey === 'arb'
+            ? 'Registration and ARB approval (Governance Owner) must be recorded before the plan is final.'
+            : prevKey === 'preview'
+              ? 'The deployed prototype preview must be accepted (Business Owner) before coding begins.'
+              : 'Unlocks when ' + AIAE.GATES[prevKey].label.toLowerCase() + ' ' + (/s$/.test(AIAE.GATES[prevKey].label) ? 'are' : 'is') + ' approved.');
       return res;
     }
     var firstOpen = AIAE.GATE_ORDER.filter(function (k) { return sys.gates[k].status !== 'approved'; })[0];
@@ -644,6 +803,15 @@
     res.pct = Math.min(90, Math.round(sum));
     return res;
   }
+  /* A substage gate with closesStage (e.g. 04c ARB) keeps its stage open after the stage's own gate is approved. */
+  function heldBy(sys, stageKey) {
+    var order = AIAE.GATE_ORDER;
+    for (var i = 0; i < order.length; i++) {
+      var d = AIAE.GATES[order[i]];
+      if (d && d.closesStage && d.stage === stageKey && sys.gates[order[i]] && sys.gates[order[i]].status !== 'approved') return order[i];
+    }
+    return null;
+  }
   function progress(sys) {
     var out = { overallPct: 0, currentStage: 'context', current: 'context', stages: {} };
     if (!sys) return out;
@@ -655,8 +823,10 @@
       if (w && typeof info.pct === 'number') total += w * info.pct / 100;
     });
     out.overallPct = Math.round(total);
-    var firstOpen = AIAE.GATE_ORDER.filter(function (k) { return sys.gates[k].status !== 'approved'; })[0];
-    out.currentStage = out.current = firstOpen ? gateStage(firstOpen) : 'monitor';
+    /* Current stage = first stage whose own gate is not yet approved (a substage gate like
+     * repoBaseline must not pin currentStage back to its parent stage once that stage is done). */
+    var firstOpenStage = AIAE.stages.filter(function (st) { return st.gate && sys.gates[st.gate] && (sys.gates[st.gate].status !== 'approved' || heldBy(sys, st.key)); })[0];
+    out.currentStage = out.current = firstOpenStage ? firstOpenStage.key : 'monitor';
     return out;
   }
   function needsYou(sys, stageKey, user) {
@@ -671,7 +841,7 @@
     var g = sys && sys.gates ? sys.gates[gateKey] : null;
     if (!g) return '';
     switch (g.status) {
-      case 'approved': return 'Approved by ' + personName(g.approvedBy) + ' · ' + U.fmtDate(g.approvedAt, sys.market);
+      case 'approved': return g.auto ? 'Passed automatically · ' + U.fmtDate(g.approvedAt, sys.market) : 'Approved by ' + personName(g.approvedBy) + ' · ' + U.fmtDate(g.approvedAt, sys.market);
       case 'awaiting': {
         var c = canApprove(sys, gateKey, user);
         if (c.roleOk) return 'Waiting for you';
@@ -703,11 +873,184 @@
     return info.pct + '%';
   }
 
+  function activityKind(stageKey, a) {
+    if (a.gate) return AIAE.GATES[a.gate] && AIAE.GATES[a.gate].auto ? 'auto' : 'human';
+    if (a.stageOpen) return 'aiae';
+    return (MILESTONE_OWNER[stageKey] || {})[a.ms] || 'aiae';
+  }
+  function activityRoles(stageKey, a) {
+    if (a.gate) return ((AIAE.GATES[a.gate] || {}).roles || []).slice();
+    return ((MILESTONE_ROLES[stageKey] || {})[a.ms] || []).slice();
+  }
+  function activityStatus(sys, stageKey, a) {
+    var info = stageInfo(sys, stageKey);
+    if (info.status === 'locked') return 'locked';
+    if (a.gate) {
+      var g = sys.gates[a.gate] || {};
+      if (g.status === 'approved') return 'done';
+      if (g.status === 'awaiting') return 'waiting';
+      if (g.status === 'changes-requested') return 'changes';
+      if (g.status === 'invalidated') return 'redo';
+      if (g.status === 'ready') return 'ready';
+      return 'upcoming';
+    }
+    if (a.ms) {
+      var v = (sys.milestones && sys.milestones[stageKey] && sys.milestones[stageKey][a.ms]) || 0;
+      if (v >= 0.999) return 'done';
+      if (v > 0) return 'active';
+      return info.status === 'done' ? 'done' : 'upcoming';
+    }
+    var sg = sys.gates[stageGate(stageKey)] || {};
+    if (['ready', 'awaiting', 'approved'].indexOf(sg.status) !== -1) return 'done';
+    var started = (info.milestones || []).some(function (m) { return m.value > 0; });
+    return info.status === 'done' || started ? 'done' : 'active';
+  }
+  function humanOwner(sys, roles, user, waiting) {
+    var ids = [];
+    (roles || []).forEach(function (r) {
+      approverIds(sys, r).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); });
+    });
+    var uid = userIdOf(user);
+    var mine = (roles || []).some(function (r) { return approverIds(sys, r).indexOf(uid) !== -1 || isDemoUser(uid); });
+    var names = ids.map(personName);
+    var roleText = (roles || []).map(roleLabel).join(' + ');
+    return {
+      type: 'human', canDo: mine, roles: roles || [], roleLabel: roleText, names: names,
+      label: mine ? 'You' : (names.join(' and ') || roleText || 'A person'),
+      short: mine ? 'Needs you' : (waiting ? 'Waiting for a person' : 'Needs a person')
+    };
+  }
+  function ownerFor(sys, stageKey, milestone, user, waiting) {
+    var kind = milestone ? (MILESTONE_OWNER[stageKey] || {})[milestone] : null;
+    if (kind === 'aiae') return { type: 'aiae', canDo: true, label: 'AIAE', short: 'AIAE can do this' };
+    if (kind === 'auto') return { type: 'system', canDo: true, label: 'Automated checks', short: 'Runs automatically' };
+    if (kind === 'human') return humanOwner(sys, (MILESTONE_ROLES[stageKey] || {})[milestone] || [], user, waiting);
+    var gk = stageGate(stageKey);
+    var g = gk ? sys.gates[gk] : null;
+    if (g && g.auto) return { type: 'system', canDo: true, label: 'Automated checks', short: 'Runs automatically' };
+    return humanOwner(sys, gk ? ((AIAE.GATES[gk] || {}).roles || []) : [], user, waiting);
+  }
+  function activityHref(sys, stageKey, view) {
+    var st = AIAE.stage(stageKey);
+    if (!st || !AIAE.nav) return null;
+    return AIAE.nav.href(st.page, { sys: sys.id, view: view || AIAE.nav.bestView(sys, stageKey) });
+  }
+  function playbook(sys, user) {
+    var p = progress(sys);
+    var stages = AIAE.stages.filter(function (st) { return st.key !== 'monitor'; }).map(function (st) {
+      var info = p.stages[st.key] || stageInfo(sys, st.key);
+      var activities = (STAGE_ACTIVITIES[st.key] || []).map(function (a) {
+        var roles = activityRoles(st.key, a);
+        var kind = activityKind(st.key, a);
+        return {
+          id: a.id, label: a.label, kind: kind, status: activityStatus(sys, st.key, a),
+          roles: roles, roleLabel: roles.map(roleLabel).join(' + '),
+          owner: kind === 'human' ? humanOwner(sys, roles, user) : kind === 'aiae'
+            ? { type: 'aiae', canDo: true, label: 'AIAE', short: 'AIAE can do this' }
+            : { type: 'system', canDo: true, label: 'Automated checks', short: 'Runs automatically' },
+          href: activityHref(sys, st.key, a.view)
+        };
+      });
+      var running = runningStageJob(sys, st.key);
+      if (running) {
+        var inFlight = activities.filter(function (a) { return a.kind !== 'human' && a.status !== 'done'; })[0];
+        if (inFlight && inFlight.status === 'upcoming') inFlight.status = 'active';
+      }
+      var ai = activities.filter(function (a) { return a.kind === 'aiae' || a.kind === 'system'; });
+      var human = activities.filter(function (a) { return a.kind === 'human'; });
+      return {
+        key: st.key, label: AIAE.stageLabel(st.key, sys.market), status: info.status, pct: info.pct,
+        activities: activities,
+        ai: { total: ai.length, remaining: ai.filter(function (a) { return a.status !== 'done'; }).length },
+        human: { total: human.length, remaining: human.filter(function (a) { return a.status !== 'done'; }).length }
+      };
+    });
+    var current = stages.filter(function (s) { return s.key === p.currentStage; })[0] || null;
+    return { currentStage: p.currentStage, current: current, stages: stages };
+  }
+  function describeOwner(owner) {
+    if (!owner) return '';
+    if (owner.type === 'aiae') return 'AIAE can do this';
+    if (owner.type === 'system') return 'Runs automatically';
+    return owner.canDo ? 'Needs you · ' + owner.roleLabel : 'Needs a person · ' + owner.label + (owner.roleLabel ? ' · ' + owner.roleLabel : '');
+  }
+  function activityForStep(sys, stageKey, res) {
+    var list = STAGE_ACTIVITIES[stageKey] || [];
+    var byId = function (id) { return list.filter(function (a) { return a.id === id; })[0]; };
+    if (res.milestone) {
+      var byMs = list.filter(function (a) { return a.ms === res.milestone; })[0];
+      if (byMs) return byMs;
+    }
+    var gk = stageGate(stageKey);
+    var g = gk ? sys.gates[gk] : null;
+    if ((res.kind === 'approve' || res.kind === 'send') || (res.kind === 'wait' && g && g.status === 'awaiting')) {
+      var gateAct = list.filter(function (a) { return a.gate === gk; })[0];
+      if (gateAct) return gateAct;
+    }
+    if (g && g.status === 'changes-requested') {
+      var revise = list.filter(function (a) { return a.id === 'review-requirements' || a.id === 'resolve-design' || a.id === 'resolve-issue'; })[0];
+      if (revise) return revise;
+    }
+    if (res.view) {
+      var byView = list.filter(function (a) { return a.view === res.view && activityStatus(sys, stageKey, a) !== 'done'; })[0];
+      if (byView) return byView;
+    }
+    return list.filter(function (a) { return activityStatus(sys, stageKey, a) !== 'done'; })[0] || null;
+  }
+  function enrichNextStep(sys, user, res) {
+    if (!sys || !res) return res;
+    var stageKey = res.stage && STAGE_ACTIVITIES[res.stage] ? res.stage : null;
+    if (!stageKey || res.kind === 'nav' || res.kind === 'monitor') {
+      res.ownerType = 'human'; res.ownerShort = 'Needs you'; res.ownerLabel = 'You'; res.aiaeCanDo = false; res.humanOwned = true;
+      return res;
+    }
+    var activity = activityForStep(sys, stageKey, res);
+    var gk = stageGate(stageKey);
+    var g = gk ? sys.gates[gk] : null;
+    var owner = null;
+    if (res.milestone) owner = ownerFor(sys, stageKey, res.milestone, user, res.kind === 'wait');
+    if (!owner && (res.kind === 'approve' || res.kind === 'send')) owner = ownerFor(sys, stageKey, null, user, res.kind === 'send');
+    if (!owner && res.kind === 'wait') {
+      owner = g && g.status === 'awaiting' ? ownerFor(sys, stageKey, null, user, true)
+        : { type: 'aiae', canDo: true, label: 'AIAE', short: 'AIAE can do this' };
+    }
+    if (!owner && activity) {
+      if (activity.stageOpen) owner = { type: 'aiae', canDo: true, label: 'AIAE', short: 'AIAE can do this' };
+      else owner = ownerFor(sys, stageKey, activity.gate ? null : activity.ms, user, false);
+    }
+    if (!owner) owner = ownerFor(sys, stageKey, null, user, false);
+    res.activityId = activity ? activity.id : null;
+    res.ownerType = owner.type;
+    res.ownerShort = owner.short;
+    res.ownerLabel = owner.label;
+    res.ownerRoleLabel = owner.roleLabel || '';
+    res.ownerNames = owner.names || [];
+    res.aiaeCanDo = owner.type === 'aiae' || owner.type === 'system';
+    res.humanOwned = owner.type === 'human';
+    res.guidance = describeOwner(owner);
+    return res;
+  }
+
   /* ---------------------------------------------------------------- lifecycle: next step */
   function changeView(chg) {
     return ({ scoping: 'scope', building: 'build-test', testing: 'build-test', 'user-check': 'user-check', ready: 'release' })[chg.status] || 'scope';
   }
   function nextStep(sys, user) {
+    return enrichNextStep(sys, user, computeNextStep(sys, user));
+  }
+  function substageStep(sys, user, subKey, nav) {
+    var subDef = AIAE.GATES[subKey], sg = sys.gates[subKey], sv = GATE_VIEW[subKey], sc = canApprove(sys, subKey, user);
+    var sRes = { href: nav.href(subDef.page || AIAE.stage(subDef.stage).page, { sys: sys.id, view: sv }), stage: subDef.stage, view: sv };
+    if (sg.status === 'awaiting' && !sc.roleOk) {
+      var sNames = [];
+      sc.waitingFor.forEach(function (w) { w.ids.forEach(function (id) { var n = personLabel(id, w.role); if (sNames.indexOf(n) === -1) sNames.push(n); }); });
+      return Object.assign(sRes, { label: 'Waiting for ' + (sNames.join(' and ') || 'approval'), kind: 'wait' });
+    }
+    if (!sc.ready) return Object.assign(sRes, { label: subDef.notReadyLabel || 'Finish the earlier step', kind: 'wait' });
+    if (sc.roleOk) return Object.assign(sRes, { label: APPROVE_LABEL[subKey] || 'Approve', kind: 'approve' });
+    return Object.assign(sRes, { label: SEND_LABEL[subKey] || 'Send for approval', kind: 'send' });
+  }
+  function computeNextStep(sys, user) {
     if (!sys) return { label: 'Open a lead nurturing system', href: AIAE.nav.href('systems', {}), stage: null, kind: 'nav' };
     var nav = AIAE.nav;
     var p = progress(sys);
@@ -733,6 +1076,13 @@
     var market = AIAE.market(sys.market) || {};
     var gateView = GATE_VIEW[gk];
     var link = function (view) { return nav.href(st.page, { sys: sys.id, view: view }); };
+    if (gk === 'requirements' && sys.gates.repoBaseline && sys.gates.repoBaseline.status !== 'approved') {
+      return { label: 'Verify the repository baseline', href: nav.href('requirements', { sys: sys.id, view: 'review' }), stage: stageKey, view: 'review', kind: 'task' };
+    }
+    /* A substage gate that is still open (it holds this stage open, or sits just before it and keeps it locked): send the person to it. */
+    var gi = gateIndex(gk), prevSub = gi > 0 ? AIAE.GATE_ORDER[gi - 1] : null, prevSubDef = prevSub ? AIAE.GATES[prevSub] : null;
+    var subKey = (g.status === 'approved' ? heldBy(sys, stageKey) : null) || (prevSubDef && prevSubDef.substage && prevSub !== 'repoBaseline' && sys.gates[prevSub] && sys.gates[prevSub].status !== 'approved' ? prevSub : null);
+    if (subKey) return substageStep(sys, user, subKey, nav);
     var c = canApprove(sys, gk, user);
     if (g.status === 'awaiting') {
       if (c.roleOk) return { label: approveLabel(gk, market), href: link(gateView), stage: stageKey, view: gateView, kind: 'approve' };
@@ -757,7 +1107,7 @@
         var left = Math.max(1, Math.round(total * (1 - todo.value)));
         label += ' (' + left + ')';
       }
-      if (stageKey === 'golive' && todo.id === 'readiness') label = market.goLiveMode === 'poc' ? 'Finish the hand-over checklist' : 'Finish the go-live checklist';
+      if (stageKey === 'golive' && todo.id === 'readiness') label = 'Finish the handover checklist';
       var view = (MILESTONE_VIEW[stageKey] || {})[todo.id] || gateView;
       if (stageKey === 'context' && todo.id === 'questionsResolved' && sys.checkpoint === 'context.ready') {
         /* Round 2: after reading, AIAE first shows what it understood; the conversation starts when the user is ready. */
@@ -770,7 +1120,7 @@
     return { label: SEND_LABEL[gk] || 'Send for approval', href: link(gateView), stage: stageKey, view: gateView, kind: 'send' };
   }
   function approveLabel(gk, market) {
-    if (gk === 'golive') return market && market.goLiveMode === 'pilot' ? 'Approve the pilot release' : 'Approve hand-over';
+    if (gk === 'golive') return 'Accept the handover';
     return APPROVE_LABEL[gk] || 'Approve';
   }
 
@@ -789,9 +1139,9 @@
       workspaceId: sys.workspaceId, market: sys.market, gate: gateKey, label: def.label, stage: def.stage,
       status: g.status, forMe: c.roleOk, ready: c.ready, reasons: c.reasons, role: c.role, roleLabel: c.roleLabel,
       waitingFor: waiting, since: g.requestedAt || g.invalidatedAt || sys.updatedAt, approvedAt: g.approvedAt, approvedBy: g.approvedBy,
-      version: g.version, unlocks: AIAE.stageLabel(nextStage, sys.market),
-      href: AIAE.nav.href(AIAE.stage(def.stage).page, { sys: sys.id, view: GATE_VIEW[gateKey] }),
-      statusText: gateStatusText(sys, gateKey, user)
+      version: g.version, unlocks: nextGate && AIAE.GATES[nextGate].substage ? AIAE.GATES[nextGate].label : AIAE.stageLabel(nextStage, sys.market),
+      statusText: gateStatusText(sys, gateKey, user),
+      href: AIAE.nav.href(def.page || AIAE.stage(def.stage).page, { sys: sys.id, view: GATE_VIEW[gateKey] })
     };
   }
   function allSystems(st) { return st && st.systems ? Object.keys(st.systems).map(function (id) { return st.systems[id]; }) : []; }
@@ -1065,7 +1415,7 @@
       var gate = sys.gates[gateKey];
       gate.status = 'approved'; gate.sample = true;
       gate.approvedBy = null; gate.approvedAt = null; gate.signoffs = {}; gate.history = [];
-      if (gateKey === 'golive') goLive(sys, t);
+      if (gateKey === 'acceptance') goLive(sys, t);
       return;
     }
     var roles = AIAE.GATES[gateKey].roles;
@@ -1349,7 +1699,8 @@
     canApprove: canApprove, approve: approve, approveAsPersonas: approveAsPersonas, requestApproval: requestApproval,
     requestChanges: requestChanges, markRevised: markRevised, impactOf: impactOf, invalidate: invalidate,
     pendingApprovals: pendingApprovals, approvalsInbox: approvalsInbox, pendingRoles: pendingRoles, approversFor: approversFor,
-    gateStatusText: gateStatusText, stageStatusText: stageStatusText, approveLabel: approveLabel,
+    gateStatusText: gateStatusText, stageStatusText: stageStatusText, approveLabel: approveLabel, isAutoGate: isAutoGate,
+    playbook: playbook, activityHref: activityHref,
     milestones: milestonesOf, setMilestone: setMilestone, milestonesComplete: milestonesComplete,
     upsertArtifact: upsertArtifact, artifact: getArtifact, artifactsFor: artifactsFor,
     startSession: startSession, updateSession: updateSession, endSession: endSession,

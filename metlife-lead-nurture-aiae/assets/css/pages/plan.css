@@ -125,6 +125,8 @@
     gap: var(--sp-2);
     transition: border-color var(--dur-fast, 120ms) ease, background-color var(--dur-fast, 120ms) ease;
   }
+  body[data-page="plan"] a.p-plan-testtile { text-decoration: none; }
+  body[data-page="plan"] a.p-plan-testtile { text-decoration: none; }
   body[data-page="plan"] .p-plan-testtile:hover { border-color: var(--primary); background: var(--blue-50); }
   body[data-page="plan"] .p-plan-testtile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   body[data-page="plan"] .p-plan-reqtile__top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
@@ -194,4 +196,12 @@
     body[data-page="plan"] .p-plan-page,
     body[data-page="plan"] .p-plan-tests { padding-bottom: var(--sp-12, 64px); }
   }
+}
+
+@layer pages {
+  /* How the scenarios cover each kind of check. */
+  body[data-page="plan"] .p-plan-coverage { display: flex; flex-wrap: wrap; gap: var(--sp-3, 12px); margin: 0; padding: 0; list-style: none; }
+  body[data-page="plan"] .p-plan-coverage li { display: flex; align-items: baseline; gap: var(--sp-2, 8px); padding: var(--sp-2, 8px) var(--sp-3, 12px); border: 1px solid var(--border); border-radius: var(--r-md, 8px); background: var(--bg-surface); font-size: var(--fs-13, 13px); }
+  body[data-page="plan"] .p-plan-coverage strong { font-size: var(--fs-18, 18px); }
+  body[data-page="plan"] .p-plan-coverage span { color: var(--text-2); }
 }

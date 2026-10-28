@@ -1,0 +1,46 @@
+/* MetLife delivery: three MetLife-owned flows and one deployment decision. */
+@layer pages {
+  body[data-page="enterprise"] .p-enterprise-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-5);
+    min-width: 0;
+  }
+  body[data-page="enterprise"] .p-enterprise-flows {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: var(--sp-4);
+  }
+  body[data-page="enterprise"] .p-enterprise-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  body[data-page="enterprise"] .p-enterprise-step {
+    padding: var(--sp-1) var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--bg-subtle, var(--bg-surface));
+    color: var(--text);
+    font-size: var(--fs-12);
+  }
+  body[data-page="enterprise"] .p-enterprise-step[data-tone="security"] { border-color: var(--ai-200, var(--border)); background: var(--ai-50, var(--bg-surface)); }
+  body[data-page="enterprise"] .p-enterprise-step[data-tone="deploy"] { border-color: var(--success-200, var(--border)); background: var(--success-50, var(--bg-surface)); }
+  body[data-page="enterprise"] .p-enterprise-step[data-tone="approval"] { border-color: var(--warning-200, var(--border)); background: var(--warning-50, var(--bg-surface)); }
+  body[data-page="enterprise"] .p-enterprise-state { margin: var(--sp-3) 0 0; }
+  body[data-page="enterprise"] .p-enterprise-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--sp-3);
+  }
+  body[data-page="enterprise"] .p-enterprise-note { margin: var(--sp-3) 0 0; color: var(--text-2); font-size: var(--fs-13, 13px); }
+  body[data-page="enterprise"] .p-enterprise-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+  body[data-page="enterprise"] .p-enterprise-prs { margin-top: var(--sp-3); font-size: var(--fs-13, 13px); }
+  body[data-page="enterprise"] .p-enterprise-prs summary { cursor: pointer; font-weight: var(--fw-medium, 500); }
+  body[data-page="enterprise"] .p-enterprise-prs ul { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
+  body[data-page="enterprise"] .p-enterprise-prs li { display: flex; gap: var(--sp-3); }
+}

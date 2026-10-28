@@ -75,8 +75,8 @@
     return h`<section class="p-golive-summary" data-golive-summary>
       <span class="p-golive-summary__icon" aria-hidden="true">${ui().icon('package', { size: 22 })}</span>
       <div class="p-golive-summary__body">
-        <h2>Production handover</h2>
-        <p>Review the six release documents. Approval records Version ${version(ctx)} and opens monitoring setup for this system.</p>
+        <h2>Handover to MetLife</h2>
+        <p>Review the ${readiness.total} release documents. When the Deployment Owner and the QA and UAT lead accept the handover, MetLife has everything it needs to run its own checks and deploy Version ${version(ctx)} to its UAT environment.</p>
       </div>
       <dl class="p-golive-summary__meta">
         <div><dt>Reviewed</dt><dd>${readiness.reviewed} of ${readiness.total}</dd></div>
@@ -102,7 +102,7 @@
     var step = (current.steps || [])[current.stepIndex] || {};
     return h`<section class="p-golive-loader p-golive-release-loader" aria-live="polite" aria-busy="true">
       <span class="p-golive-loader__spinner" aria-hidden="true"></span>
-      <div><h2>Preparing go live documents</h2><p>${step.label || 'Creating the handover documents for review.'}</p></div>
+      <div><h2>Preparing the handover documents</h2><p>${step.label || 'Creating the handover documents for review.'}</p></div>
       <strong>${Math.round(current.progress || 0)}%</strong>
     </section>`;
   }
@@ -111,10 +111,10 @@
     var current = job(ctx, 'golive.release');
     var step = (current.steps || [])[current.stepIndex] || {};
     var progress = preview ? 64 : Math.round(current.progress || 0);
-    var label = preview ? 'Preparing the environment connection workspace' : (step.label || 'Preparing monitoring for this system.');
+    var label = preview ? 'Preparing the handover package' : (step.label || 'Handing the package over to MetLife.');
     return h`<section class="p-golive-loader p-golive-release-loader" data-tour="golive-activation" aria-live="polite" aria-busy="true">
       <span class="p-golive-loader__spinner" aria-hidden="true"></span>
-      <div><h2>Preparing monitoring for Version ${version(ctx)}</h2><p>${label}</p></div>
+      <div><h2>Handing over Version ${version(ctx)}</h2><p>${label}</p></div>
       <strong>${progress}%</strong>
     </section>`;
   }
@@ -123,8 +123,8 @@
     var gate = ctx.sys.gates.golive || {};
     return h`<section class="p-golive-complete" data-tour="monitoring-handover">
       <span aria-hidden="true">${ui().icon('check-circle', { size: 28 })}</span>
-      <div><p>Handover approved</p><h2>Version ${version(ctx)} is ready in Monitoring</h2><span>Approved by ${personName(gate.approvedBy)} · Deployment Owner</span></div>
-      ${ui().button({ label: 'Open monitoring connections', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('operations', { sys: ctx.sys.id, view: 'connections', handover: '1' }) })}
+      <div><p>Handover accepted</p><h2>Version ${version(ctx)} is handed over to MetLife</h2><span>Accepted by ${Object.keys(gate.signoffs || {}).map(function (r) { return personName(gate.signoffs[r].by); }).join(' and ') || personName(gate.approvedBy)}</span></div>
+      ${ui().button({ label: 'Open MetLife delivery', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('enterprise', { sys: ctx.sys.id, view: 'delivery' }) })}
     </section>`;
   }
 
@@ -133,8 +133,8 @@
     var rows = K().requiredDocuments(ctx.sys);
     return ui().gateBar(ctx, 'golive', {
       readiness: rows.map(function (doc) { return { label: doc.name, ok: !!doc.file && !!doc.reviewed }; }),
-      summary: readiness.ready ? 'All six release documents reviewed' : readiness.reviewed + ' of ' + readiness.total + ' documents reviewed',
-      primaryLabel: 'Approve handover and continue to monitoring',
+      summary: readiness.ready ? 'All ' + readiness.total + ' release documents reviewed' : readiness.reviewed + ' of ' + readiness.total + ' documents reviewed',
+      primaryLabel: 'Accept the handover',
       secondaryLabel: 'Request changes',
       tour: 'golive-decision',
       allowReopen: false,
@@ -149,7 +149,7 @@
   function simView(ctx) {
     if (ctx.sim === 'loading') return ui().skeleton({ kind: 'card', count: 3 });
     if (ctx.sim === 'activation') return activationLoader(ctx, true);
-    if (ctx.sim === 'empty') return ui().emptyState({ illustration: 'documents', boxed: true, title: 'No release documents yet', body: 'The handover package appears after user testing is approved.', actions: [{ label: 'Open user testing', variant: 'primary', href: ctx.nav.stageHref(ctx.sys, 'uat') }] });
+    if (ctx.sim === 'empty') return ui().emptyState({ illustration: 'documents', boxed: true, title: 'No release documents yet', body: 'The handover package appears after the final test evidence is approved.', actions: [{ label: 'Open user testing', variant: 'primary', href: ctx.nav.stageHref(ctx.sys, 'uat') }] });
     if (ctx.sim === 'error') return ui().errorState({ title: 'The handover documents did not load', body: 'Nothing was changed. Try again.', retryAction: 'golive-retry' });
     return null;
   }
@@ -215,17 +215,22 @@
     if (!event || event.type !== 'done' || event.key !== 'golive.release' || !AIAE.booted || AIAE.nav.page() !== 'go-live') return;
     var ctx = AIAE.ctx();
     if (!ctx.sys || ctx.sys.id !== event.sysId) return;
-    ui().toast({ tone: 'success', title: 'Monitoring workspace ready', text: 'Connect the live environment for Version ' + version(ctx) + '.' });
+    ui().toast({ tone: 'success', title: 'Handed over to MetLife', text: 'MetLife runs its own checks and deploys Version ' + version(ctx) + ' to UAT.' });
     setTimeout(function () {
-      window.location.href = ctx.nav.href('operations', { sys: ctx.sys.id, view: 'connections', handover: '1' });
+      window.location.href = ctx.nav.href('enterprise', { sys: ctx.sys.id, view: 'delivery' });
     }, 350);
   });
 
   AIAE.page('go-live', {
     stage: 'golive', requiresSystem: true, layout: 'dashboard',
-    title: function () { return 'Go live readiness'; },
-    subtitle: function () { return 'Review the handover documents. Approval activates monitoring for this system.'; },
-    views: { readiness: { render: render } },
+    title: function () { return 'Handover readiness'; },
+    subtitle: function () { return 'Review the handover package. Accepting it hands this version over to MetLife.'; },
+    views: { readiness: { render: render, mount: function (ctx) {
+      /* The package is prepared by itself once the final evidence is approved; opening this page starts it if it has not started. */
+      if (AIAE.preview || !ctx.sys || ctx.sim) return;
+      var docs = K().documentReadiness(ctx.sys), g = ctx.sys.gates;
+      if (docs.present === 0 && g.uatRelease.status === 'approved' && g.golive.status !== 'approved' && job(ctx, 'golive.prepare').status === 'idle') ctx.jobs.start(ctx.sys.id, 'golive.prepare');
+    } } },
     defaultView: function () { return 'readiness'; },
     actions: actions
   });
