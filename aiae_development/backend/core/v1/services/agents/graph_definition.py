@@ -15,6 +15,7 @@ from core.v1.services.agents.nodes import (
     context_package_agent,
     understanding_agent,
 )
+from core.v1.services.agents.requirements_workflow import attach_requirements_workflow
 from core.v1.services.agents.state import (
     AgentOperation,
     AgentRuntimeContext,
@@ -146,6 +147,9 @@ def build_graph(
             "chat": "context_chat_agent",
             "understanding": "understanding_agent",
             "context_package": "context_package_agent",
+            "requirements": "requirements_agent",
+            "requirements_revision": "requirements_agent",
+            "test_cases_revision": "test_cases_agent",
         },
     )
     builder.add_edge("clarification_agent", "answer_gate")
@@ -162,4 +166,5 @@ def build_graph(
     )
     builder.add_edge("decision_gate", END)
     builder.add_edge("context_chat_agent", END)
+    attach_requirements_workflow(builder)
     return builder.compile(checkpointer=checkpointer, name="aiae-context")

@@ -111,7 +111,7 @@ test('go live readiness is based on nine documents', () => {
   assert.deepEqual(result.complete, { total: 9, present: 9, reviewed: 9, ready: true });
 });
 
-test('testing shows every scenario and four case types in requirement order', () => {
+test('testing shows every scenario and seven case types in requirement order', () => {
   const [result] = browser(`(() => {
     const expected = AIAE.testLib.scenarios(AIAE.ctx().sys);
     const scenarios = [...document.querySelectorAll('[data-test-scenario]')];
@@ -126,8 +126,8 @@ test('testing shows every scenario and four case types in requirement order', ()
   })()`, ['test.html?sys=in-lead-nurturing&view=running&at=test.fixed&u=1'], 9505);
 
   assert.deepEqual(result.actual.map(item => ({ id: item.id, req: item.req })), result.expected);
-  assert.ok(result.actual.every(item => item.cases.length === 4));
-  assert.ok(result.actual.every(item => item.cases.map(testCase => testCase.type).join(',') === 'positive,negative,boundary,edge'));
+  assert.ok(result.actual.every(item => item.cases.length === 7));
+  assert.ok(result.actual.every(item => item.cases.map(testCase => testCase.type).join(',') === 'positive,negative,boundary,failure,consent,permission,recovery'));
 });
 
 test('testing shows not started in progress and done states', () => {

@@ -104,7 +104,7 @@
       s('requirement-plan', 'Open a requirement', 'See its tasks, dependencies, owner and estimate.')
     ],
     'plan.tests': [
-      s('scenarios', 'Scenarios and cases', 'Each requirement has multiple scenarios. Every scenario has Positive, Negative, Boundary and Edge cases with steps and an expected result.')
+      s('scenarios', 'Scenarios and cases', 'Each requirement has scenarios with Positive, Negative, Boundary, Failure, Consent, Permission and Recovery cases.')
     ],
 
     /* build */

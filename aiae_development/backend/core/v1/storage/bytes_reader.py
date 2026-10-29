@@ -9,11 +9,7 @@ class BytesAsyncReader:
     async def read(self, size: int) -> bytes:
         if self._offset >= len(self._data):
             return b""
-        end = (
-            len(self._data)
-            if size < 0
-            else min(len(self._data), self._offset + size)
-        )
+        end = len(self._data) if size < 0 else min(len(self._data), self._offset + size)
         chunk = self._data[self._offset : end]
         self._offset = end
         return chunk

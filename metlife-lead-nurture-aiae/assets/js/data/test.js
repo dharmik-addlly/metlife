@@ -181,48 +181,12 @@
   function content(sys) { return AIAE.content(sys, 'test'); }
   lib.content = content;
 
-  var CASE_TYPES = [
-    { key: 'positive', label: 'Positive', suffix: 'P' },
-    { key: 'negative', label: 'Negative', suffix: 'N' },
-    { key: 'boundary', label: 'Boundary', suffix: 'B' },
-    { key: 'edge', label: 'Edge', suffix: 'E' }
-  ];
+  var CASE_TYPES = AIAE.requirementsModel.CASE_TYPES;
   lib.caseTypes = CASE_TYPES;
 
   lib.casesForScenario = function (source) {
     if (!source) return [];
-    var scenarioId = source.id;
-    var runStep = source.when || 'Run the requirement flow in the test sandbox.';
-    return CASE_TYPES.map(function (type) {
-      var testId = 'TC-' + scenarioId + '-' + type.suffix;
-      var base = { id: testId, testId: testId, caseType: type.key, caseLabel: type.label };
-      if (type.key === 'positive') {
-        return Object.assign(base, {
-          title: 'Expected path',
-          steps: [source.given, runStep].filter(Boolean),
-          expected: source.then || source.expected || 'Action completes and matches specification.'
-        });
-      }
-      if (type.key === 'negative') {
-        return Object.assign(base, {
-          title: 'Invalid input',
-          steps: ['Change a required scenario input so it is missing or invalid.', runStep],
-          expected: 'The invalid action is blocked safely and the reason is recorded.'
-        });
-      }
-      if (type.key === 'boundary') {
-        return Object.assign(base, {
-          title: 'Exact rule limit',
-          steps: ['Set the relevant time, score, count, or field value exactly at its approved limit.', runStep],
-          expected: 'The exact limit is handled correctly without an off-by-one error.'
-        });
-      }
-      return Object.assign(base, {
-        title: 'Unusual valid input',
-        steps: ['Use an unusual but valid variation of the scenario input.', runStep],
-        expected: 'The variation is handled safely without losing data or bypassing the approved rule.'
-      });
-    });
+    return AIAE.requirementsModel.casesForScenario(source);
   };
 
   lib.caseStatus = function (sc, testCase, scenarioStatus) {
@@ -340,7 +304,7 @@
     return out;
   };
   lib.total = function (sys, c) { return lib.scenarios(sys, c).length; };
-  lib.totalCases = function (sys, c) { return lib.scenarios(sys, c).length * 4; };
+  lib.totalCases = function (sys, c) { return lib.scenarios(sys, c).length * CASE_TYPES.length; };
   lib.leads = function (sys, c) { c = c || content(sys); return (sys && sys.metrics && sys.metrics.sampleLeads) || c.leads || 500; };
   lib.buildNo = function (sys) { var r = sys && sys.build && Array.isArray(sys.build.runs) ? sys.build.runs.length : 0; return Math.max(1, r); };
   lib.versionLabel = function (sys) { return 'Version ' + ((sys && sys.revision && sys.revision.working) || 1) + ' · Build #' + lib.buildNo(sys); };
@@ -416,7 +380,7 @@
     st.results = results;
     st.caseResults = caseResults;
     var passed = list.length - (failing ? 1 : 0);
-    var totalCases = list.length * 4;
+    var totalCases = list.length * CASE_TYPES.length;
     var passedCases = totalCases - (failing ? 1 : 0);
     st.runs.push({ n: st.runs.length + 1, at: t, passed: passed, total: list.length, passedCases: passedCases, totalCases: totalCases, failed: failing ? [failing] : [], kind: kind || 'full', leads: lib.leads(sys, c) });
     setMs(sys, 'scenariosRun', 1);
@@ -595,7 +559,7 @@
       (c.groups || []).forEach(function (g) {
         var groupScenarios = allSc.filter(function (s) { return s.req === g.req; });
         var n = groupScenarios.length;
-        var casesCount = n * 4;
+        var casesCount = n * CASE_TYPES.length;
         out.push({
           id: 'g-' + g.req,
           label: 'Checking ' + g.req + ': ' + g.label.charAt(0).toLowerCase() + g.label.slice(1),
@@ -621,7 +585,7 @@
     steps: function (sys, c) {
       var iss = c.issue || {};
       var total = lib.total(sys, c);
-      var totalCases = total * 4;
+      var totalCases = total * CASE_TYPES.length;
       return [
         { id: 'apply', label: 'Coding agent is applying the fix to ' + (iss.file || 'the consent check'), ms: 1100 },
         { id: 'targeted', label: 'Running ' + (iss.leads || 4) + ' targeted cases on the affected leads', ms: 1200 },

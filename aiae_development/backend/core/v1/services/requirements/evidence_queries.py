@@ -1,0 +1,111 @@
+"""Database queries for exact approved Requirements-stage evidence."""
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from model.database.v1 import Approval, Artifact, ArtifactObject, Message
+from utils.v1.enum import (
+    ApprovalStatus,
+    MessageKind,
+    MessageSenderType,
+    RoleKey,
+)
+from utils.v1.errors import ConflictError
+
+
+async def approved_input(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    artifact_kind: str,
+) -> tuple[Artifact, ArtifactObject]:
+    latest_object = (
+        select(ArtifactObject.id)
+        .where(ArtifactObject.artifact_id == Artifact.id)
+        .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
+        .limit(1)
+        .correlate(Artifact)
+        .scalar_subquery()
+    )
+    row = (
+        await session.execute(
+            select(Artifact, ArtifactObject)
+            .join(ArtifactObject, ArtifactObject.id == latest_object)
+            .where(
+                Artifact.system_id == system_id,
+                Artifact.introduced_in_version_id == version_id,
+                Artifact.kind == artifact_kind,
+            )
+            .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    if row is None:
+        label = artifact_kind.replace("_", " ")
+        raise ConflictError(f"No {label} is available.")
+    artifact, artifact_object = row
+    approved_roles = set(
+        await session.scalars(
+            select(Approval.required_role_key).where(
+                Approval.system_id == system_id,
+                Approval.system_version_id == version_id,
+                Approval.subject_id == artifact.id,
+                Approval.status == ApprovalStatus.APPROVED,
+            )
+        )
+    )
+    required = {role.value for role in required_roles(artifact_kind)}
+    if not required.issubset(approved_roles):
+        raise ConflictError("The required input approvals are incomplete.")
+    return artifact, artifact_object
+
+
+async def latest_artifact_object(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    artifact_kind: str,
+) -> tuple[Artifact, ArtifactObject] | None:
+    row = (
+        await session.execute(
+            select(Artifact, ArtifactObject)
+            .join(ArtifactObject, ArtifactObject.artifact_id == Artifact.id)
+            .where(
+                Artifact.system_id == system_id,
+                Artifact.introduced_in_version_id == version_id,
+                Artifact.kind == artifact_kind,
+            )
+            .order_by(
+                Artifact.artifact_revision.desc(),
+                ArtifactObject.created_at.desc(),
+            )
+            .limit(1)
+        )
+    ).one_or_none()
+    return None if row is None else (row[0], row[1])
+
+
+async def review_comments(
+    session: AsyncSession, conversation_id: UUID
+) -> tuple[Message, ...]:
+    return tuple(
+        await session.scalars(
+            select(Message)
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.sender_type == MessageSenderType.USER,
+                Message.message_kind == MessageKind.COMMENT,
+            )
+            .order_by(Message.sequence_no)
+        )
+    )
+
+
+def required_roles(artifact_kind: str) -> tuple[RoleKey, ...]:
+    if artifact_kind == "context_package":
+        return (RoleKey.DATA_OWNER,)
+    if artifact_kind == "requirement_baseline":
+        return (RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER)
+    raise ValueError("Unsupported Requirements evidence kind.")

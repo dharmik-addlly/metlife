@@ -16,6 +16,11 @@ from model.api.v1.context import (
     ClarificationAnswersRequest,
     ContextPackageDecisionRequest,
 )
+from model.api.v1.requirements import (
+    DecideRequirementsAction,
+    DecideTestCasesAction,
+    RequirementsDecisionRequest,
+)
 from utils.v1.errors import ConflictError
 
 
@@ -59,6 +64,26 @@ async def prepare_decision_resume(
     return config, _resume_command(request)
 
 
+async def prepare_requirements_decision_resume(
+    graph: CompiledStateGraph,
+    expected_state: ContextAgentState,
+    request: DecideRequirementsAction | DecideTestCasesAction,
+    runtime_context: AgentRuntimeContext,
+) -> tuple[dict[str, object], Command]:
+    config, checkpoint = await _load_checkpoint(
+        graph, expected_state, runtime_context
+    )
+    if isinstance(request, DecideRequirementsAction):
+        require_phase(checkpoint, "waiting_for_requirements_approval")
+        field = "requirement_baseline_artifact_id"
+    else:
+        require_phase(checkpoint, "waiting_for_test_case_approval")
+        field = "test_case_baseline_artifact_id"
+    if checkpoint.get(field) != str(request.artifact_id):
+        raise ConflictError("Decision must target the current baseline.")
+    return config, _resume_command(request)
+
+
 async def _load_checkpoint(
     graph: CompiledStateGraph,
     expected_state: ContextAgentState,
@@ -76,7 +101,11 @@ async def _load_checkpoint(
 
 
 def _resume_command(
-    request: ClarificationAnswersRequest | ContextPackageDecisionRequest,
+    request: (
+        ClarificationAnswersRequest
+        | ContextPackageDecisionRequest
+        | RequirementsDecisionRequest
+    ),
 ) -> Command:
     return Command(
         resume=request.model_dump(

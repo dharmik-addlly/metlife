@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import unittest
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -620,17 +620,30 @@ class UnderstandingServiceTests(
         self.assertEqual(execution.error_code, "persistence_failed")
 
     async def test_understanding_rejects_stale_source_object(self) -> None:
-        _, source_object = await self._add_source(
+        source, source_object = await self._add_source(
             b"Email is approved.",
             filename="channels.txt",
         )
         await self._add_current_batch(answer="Email")
 
         async def change_source_object() -> None:
-            await self.session.execute(
-                update(ArtifactObject)
-                .where(ArtifactObject.id == source_object.id)
-                .values(checksum_sha256="d" * 64)
+            replacement_id = uuid4()
+            object_key = f"memory/{replacement_id}/channels.txt"
+            replacement = b"Email approval was withdrawn."
+            self.storage_values[object_key] = replacement
+            self.session.add(
+                ArtifactObject(
+                    id=replacement_id,
+                    artifact_id=source.id,
+                    container_name="memory",
+                    object_key=object_key,
+                    blob_version_id=str(replacement_id),
+                    checksum_sha256=hashlib.sha256(replacement).hexdigest(),
+                    content_type="text/plain",
+                    size_bytes=len(replacement),
+                    storage_status=ArtifactStorageStatus.AVAILABLE,
+                    created_at=source_object.created_at + timedelta(seconds=1),
+                )
             )
             await self.session.commit()
 

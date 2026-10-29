@@ -69,7 +69,7 @@ async def download_artifact(
     session: Annotated[AsyncSession, Depends(get_db)],
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
 ) -> StreamingResponse:
-    """Download the stored content of one source file."""
+    """Download the stored content of one artifact."""
     download = await ArtifactService.get_content(
         session,
         principal,
@@ -97,7 +97,7 @@ async def get_artifact(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[ArtifactResponse]:
-    """Return the saved details of one source file."""
+    """Return the saved details of one artifact."""
     artifact = await ArtifactService.get_visible(
         session,
         principal,
@@ -106,7 +106,7 @@ async def get_artifact(
     )
     return APIResponse(
         success=True,
-        message="Source loaded.",
+        message="Artifact loaded.",
         data=artifact,
         status_code=status.HTTP_200_OK,
     )

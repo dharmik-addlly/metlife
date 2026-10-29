@@ -2,7 +2,14 @@
 
 import uuid
 
-from sqlalchemy import Column, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import (
+    Column,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+)
 
 from model.database.v1.base import GUID, Base
 
@@ -46,11 +53,24 @@ class System(Base):
     )
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["working_version_id", "id"],
+            ["system_versions.id", "system_versions.system_id"],
+            name="fk_systems_working_version_system",
+            use_alter=True,
+        ),
+        ForeignKeyConstraint(
+            ["live_version_id", "id"],
+            ["system_versions.id", "system_versions.system_id"],
+            name="fk_systems_live_version_system",
+            use_alter=True,
+        ),
         UniqueConstraint(
             "workspace_id",
             "system_key",
             name="uq_systems_workspace_key",
         ),
+        UniqueConstraint("id", "workspace_id", name="uq_systems_id_workspace"),
         Index(
             "ix_systems_workspace_status_stage",
             "workspace_id",

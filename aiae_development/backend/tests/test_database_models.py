@@ -41,6 +41,21 @@ EXPECTED_AIAE_TABLES = {
     "systems",
     "system_versions",
     "conversations",
+    "code_runs",
+    "code_run_events",
+    "code_run_workspaces",
+    "code_file_changes",
+    "code_file_change_requirements",
+    "code_check_results",
+    "code_check_requirements",
+    "code_review_packages",
+    "work_item_dependencies",
+    "approval_inputs",
+    "delivery_candidates",
+    "execution_operations",
+    "execution_budgets",
+    "data_retention_policies",
+    "managed_resources",
     "messages",
     "work_items",
     "approvals",
@@ -269,11 +284,21 @@ class DatabaseModelTests(unittest.TestCase):
                 "required_role_key",
                 "approver_id",
                 "evidence_artifact_id",
+                "authority_assignment_id",
                 "requested_by_id",
                 "status",
+                "subject_hash",
+                "input_fingerprint",
+                "scope_text",
+                "conditions_text",
+                "decision_revision",
                 "comment",
                 "requested_at",
+                "valid_from",
+                "valid_until",
                 "decided_at",
+                "invalidated_at",
+                "superseded_by_id",
             },
         }
         tables = (
@@ -321,12 +346,12 @@ class DatabaseModelTests(unittest.TestCase):
             for foreign_key in table.foreign_keys
         }
 
-        self.assertEqual(
-            foreign_keys["reply_to_message_id"],
-            (
-                "messages.id",
-                "fk_messages_reply_to_message_id_messages",
-            ),
+        self.assertTrue(
+            any(
+                key.target_fullname == "messages.id"
+                and key.constraint.name == "fk_messages_reply_to_message_id_messages"
+                for key in table.c.reply_to_message_id.foreign_keys
+            )
         )
         self.assertEqual(
             foreign_keys["generated_by_execution_id"],
@@ -399,7 +424,11 @@ class DatabaseModelTests(unittest.TestCase):
 
     def test_system_version_pointers_are_deferred_and_named(self) -> None:
         for column_name in ("working_version_id", "live_version_id"):
-            foreign_key = next(iter(System.__table__.c[column_name].foreign_keys))
+            foreign_key = next(
+                key
+                for key in System.__table__.c[column_name].foreign_keys
+                if key.name and key.name.endswith("_id_system_versions")
+            )
 
             self.assertEqual(foreign_key.target_fullname, "system_versions.id")
             self.assertTrue(foreign_key.use_alter)
@@ -449,6 +478,9 @@ class DatabaseModelTests(unittest.TestCase):
                 "storage_status",
                 "promoted_from_id",
                 "retention_until",
+                "legal_hold",
+                "deletion_approval_id",
+                "deleted_at",
                 "created_at",
             },
             "evidence_links": {
@@ -545,6 +577,10 @@ class DatabaseModelTests(unittest.TestCase):
                 "output_token_count",
                 "latency_ms",
                 "error_code",
+                "state_version",
+                "retry_count",
+                "last_verified_step",
+                "last_verified_at",
             },
             "tool_invocations": {
                 "id",
@@ -562,6 +598,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "id",
                 "system_version_id",
                 "execution_id",
+                "candidate_id",
                 "run_kind",
                 "environment_key",
                 "dataset_artifact_id",
@@ -573,6 +610,7 @@ class DatabaseModelTests(unittest.TestCase):
             "test_results": {
                 "id",
                 "test_run_id",
+                "system_version_id",
                 "scenario_work_item_id",
                 "status",
                 "expected_summary",
@@ -585,6 +623,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "system_id",
                 "system_version_id",
                 "deployment_execution_id",
+                "candidate_id",
                 "package_ref",
                 "package_digest",
                 "status",

@@ -1,0 +1,88 @@
+from pathlib import Path
+
+import fastapi_application
+from tests.application_integration_fixture import FoundationApplicationCase
+
+
+class ApplicationRouteTests(FoundationApplicationCase):
+    async def test_openapi_contains_exact_unique_foundation_routes(self) -> None:
+        schema = fastapi_application.application.openapi()
+        operations = [
+            (path, method.upper(), details["operationId"])
+            for path, methods in schema["paths"].items()
+            if path.startswith("/api/v1")
+            for method, details in methods.items()
+        ]
+        expected = {
+            ("/api/v1/auth/me", "GET"),
+            ("/api/v1/workspace", "GET"),
+            ("/api/v1/workspace/members", "GET"),
+            ("/api/v1/workspace/members", "POST"),
+            ("/api/v1/workspace/members/{assignment_id}", "PATCH"),
+            ("/api/v1/workspace/members/{assignment_id}/revoke", "POST"),
+            ("/api/v1/systems", "GET"),
+            ("/api/v1/systems", "POST"),
+            ("/api/v1/systems/{system_id}/artifacts", "POST"),
+            ("/api/v1/systems/{system_id}/artifacts", "GET"),
+            ("/api/v1/systems/{system_id}/artifacts/{artifact_id}", "GET"),
+            (
+                "/api/v1/systems/{system_id}/artifacts/{artifact_id}/content",
+                "GET",
+            ),
+            ("/api/v1/systems/{system_id}", "GET"),
+            ("/api/v1/systems/{system_id}", "PATCH"),
+            ("/api/v1/systems/{system_id}/members", "GET"),
+            ("/api/v1/systems/{system_id}/members", "POST"),
+            ("/api/v1/systems/{system_id}/versions", "GET"),
+            ("/api/v1/systems/{system_id}/versions", "POST"),
+            ("/api/v1/source-categories", "GET"),
+            (
+                "/api/v1/systems/{system_id}/versions/{version_id}/activate",
+                "POST",
+            ),
+            ("/api/v1/systems/{system_id}/conversations", "GET"),
+            (
+                "/api/v1/systems/{system_id}/conversations/{conversation_id}",
+                "GET",
+            ),
+            ("/api/v1/systems/{system_id}/agent-stream", "POST"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}", "GET"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/events/stream", "GET"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/review", "GET"),
+        }
+
+        self.assertEqual({(path, method) for path, method, _ in operations}, expected)
+        operation_ids = [operation_id for _, _, operation_id in operations]
+        self.assertEqual(len(operation_ids), len(set(operation_ids)))
+        forbidden = {"login", "register", "password", "token", "logout"}
+        self.assertFalse(
+            any(word in path.lower() for path, _, _ in operations for word in forbidden)
+        )
+        self.assertNotIn(("/api/v1/workspace", "POST"), expected)
+
+    async def test_openapi_exposes_one_clean_conversation_group(self) -> None:
+        schema = fastapi_application.application.openapi()
+        paths = schema["paths"]
+        conversation_paths = {
+            "/api/v1/systems/{system_id}/conversations": "get",
+            "/api/v1/systems/{system_id}/conversations/{conversation_id}": "get",
+        }
+
+        for path, method in conversation_paths.items():
+            with self.subTest(path=path):
+                self.assertEqual(paths[path][method]["tags"], ["Conversations"])
+        self.assertEqual(
+            paths["/api/v1/systems/{system_id}/agent-stream"]["post"]["tags"],
+            ["Agent Workflows"],
+        )
+
+    async def test_api_route_modules_remain_under_two_hundred_lines(self) -> None:
+        api_root = Path(__file__).parents[1] / "core" / "v1" / "api"
+        route_files = list(api_root.rglob("*_api.py"))
+        self.assertGreaterEqual(len(route_files), 5)
+        for route_file in route_files:
+            with self.subTest(route_file=route_file.name):
+                self.assertLess(
+                    len(route_file.read_text().splitlines()),
+                    200,
+                )

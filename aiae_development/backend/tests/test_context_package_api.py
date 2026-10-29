@@ -52,7 +52,10 @@ from model.database.v1 import (
     User,
     Workspace,
 )
-from tests.foundation_fakes import FoundationDatabaseTestCase
+from tests.foundation_fakes import (
+    FoundationDatabaseTestCase,
+    enable_database_maintenance,
+)
 from utils.v1.enum import (
     ApprovalStatus,
     ArtifactClassification,
@@ -923,6 +926,7 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self) -> None:
         async with AsyncSession(self.engine) as session:
+            await enable_database_maintenance(session)
             await session.execute(
                 delete(AuditEvent).where(AuditEvent.workspace_id == self.workspace_id)
             )

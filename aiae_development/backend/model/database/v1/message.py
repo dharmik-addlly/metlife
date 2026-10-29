@@ -7,6 +7,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -65,6 +66,12 @@ class Message(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
+        UniqueConstraint("id", "conversation_id", name="uq_messages_id_conversation"),
+        ForeignKeyConstraint(
+            ["reply_to_message_id", "conversation_id"],
+            ["messages.id", "messages.conversation_id"],
+            name="fk_messages_reply_conversation",
+        ),
         UniqueConstraint(
             "conversation_id",
             "sequence_no",

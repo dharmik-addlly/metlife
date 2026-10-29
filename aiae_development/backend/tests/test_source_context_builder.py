@@ -163,7 +163,18 @@ class SourceContextBuilderTests(
         self.assertEqual([item.artifact_id for item in context.sources], artifact_ids)
         self.assertEqual(len(context.sources_used), len(sources))
         self.assertEqual(context.sources_skipped, ())
-        self.assertLessEqual(self.executed_statements, 2)
+        self.assertLessEqual(self.executed_statements, 3)
+        statuses = (
+            await self.session.scalars(
+                select(Artifact.extraction_status).where(
+                    Artifact.id.in_(artifact_ids)
+                )
+            )
+        ).all()
+        self.assertEqual(
+            statuses,
+            [ArtifactExtractionStatus.COMPLETE] * len(sources),
+        )
         by_name = {item.display_name: item.content for item in context.sources}
         self.assertIn("Plain requirement\nSecond line", by_name["requirements.txt"])
         self.assertIn("source,target", by_name["mapping.csv"])
@@ -247,6 +258,16 @@ class SourceContextBuilderTests(
         self.assertIn("scan", skipped[rejected.id].lower())
         self.assertIn("read", skipped[malformed.id].lower())
         self.assertIn("format", skipped[unsupported.id].lower())
+        await self.session.refresh(valid)
+        await self.session.refresh(malformed)
+        self.assertEqual(
+            valid.extraction_status,
+            ArtifactExtractionStatus.COMPLETE,
+        )
+        self.assertEqual(
+            malformed.extraction_status,
+            ArtifactExtractionStatus.PENDING,
+        )
         self.assertEqual(
             {item.artifact_id for item in context.object_identities},
             {valid.id, rejected.id, malformed.id, unsupported.id},

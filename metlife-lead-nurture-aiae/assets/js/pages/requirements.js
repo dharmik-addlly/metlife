@@ -248,6 +248,7 @@
     });
     var revised = it.pendingReview && it.revisionNote ? h`<p class="p-requirements-req__revnote">${icon('sparkles', { size: 14 })}<span>${it.revisionNote}</span></p>` : '';
     var body = editing ? editor(ctx, it) : h`
+      <dl class="p-requirements-req__attributes"><div><dt>Type</dt><dd>${it.type || 'Functional'}</dd></div><div><dt>Priority</dt><dd>${it.priority || 'Must'}</dd></div><div><dt>Exclusions</dt><dd>${(it.exclusions || []).length ? it.exclusions.join('; ') : 'None recorded'}</dd></div></dl>
       <div class="p-requirements-req__rule"><span class="p-requirements-req__detail-label">Business rule</span><p class="p-requirements-req__statement">${it.statement}</p></div>
       <div class="p-requirements-req__reason"><span class="p-requirements-req__detail-label">Why it matters</span><p>${businessReason(ctx, it)}</p></div>
       <div class="p-requirements-req__check"><span class="p-requirements-req__checkicon" aria-hidden="true">${icon('check-square', { size: 16 })}</span><div><span class="p-requirements-req__checklabel">How this will be verified</span><p>${it.acceptance}</p></div></div>
@@ -364,9 +365,13 @@
     var job = reviseJob(ctx);
     var out = [];
     if (g.status === 'approved') {
+      var signoffs = Object.keys(g.signoffs || {}).map(function (role) {
+        var s = g.signoffs[role];
+        return AIAE.model.roleLabel(role) + ': ' + AIAE.model.personName(s.by);
+      });
       out.push(ui().banner({
         tone: 'success', className: 'p-requirements-banner',
-        title: 'Approved by ' + AIAE.model.personName(g.approvedBy) + ' · Version ' + (g.version || 1) + ' · ' + U.fmtDate(g.approvedAt, ctx.sys.market),
+        title: 'Approved by ' + (signoffs.join(' · ') || AIAE.model.personName(g.approvedBy)) + ' · Version ' + (g.version || 1) + ' · ' + U.fmtDate(g.approvedAt, ctx.sys.market),
         body: casesLocked(ctx)
           ? 'These requirements are locked, and so are their test and UAT cases. Data design is unlocked.'
           : 'These requirements are locked. The QA Lead approves the test and UAT cases next; Data design unlocks after that.',
@@ -465,11 +470,10 @@
       className: inline ? 'p-requirements-approval' : '',
       summary: summary,
       primaryLabel: 'Approve & continue to test cases',
-      secondaryLabel: 'Request changes',
+      secondaryLabel: 'Correct requirements',
       directApprove: true,
       afterApprove: function (approvalCtx, result) {
         if (!result || !result.approved) return;
-        AIAE.jobs.start(approvalCtx.sys.id, 'data.prepare');
         setTimeout(function () {
           window.location.href = approvalCtx.nav.href('requirements', { sys: approvalCtx.sys.id, view: 'cases' });
         }, 180);
@@ -485,6 +489,20 @@
       targets: targetOptions(ctx),
       tour: 'decision-bar'
     });
+  }
+
+  function traceability(ctx) {
+    var locked = casesLocked(ctx);
+    return h`<details class="p-requirements-support p-requirements-trace" data-tour="requirements-traceability"><summary><span>End-to-end traceability</span><span class="u-subtle">Requirement → source → test cases → approval</span>${icon('chevron-down', { size: 14 })}</summary>
+      <div class="p-requirements-trace__scroll"><table><thead><tr><th>Requirement</th><th>Source evidence</th><th>Test coverage</th><th>State</th></tr></thead><tbody>${RM.active(ctx.sys).map(function (it) {
+        var groups = RM.caseGroups(ctx.sys, { id: it.id, title: it.title });
+        var cases = groups.length * RM.CASE_TYPES.length;
+        return h`<tr><td>${ui().reqChip(it.id)} ${it.title}</td><td>${(it.cites || []).map(function (c) { return c.label; }).join('; ') || 'Approved Context Package'}</td><td>${U.plural(groups.length, 'scenario')} · ${U.plural(cases, 'case')}</td><td>${locked ? ui().statusChip({ label: 'Cases locked', tone: 'success', icon: 'lock' }) : ui().statusChip({ label: 'Draft coverage', tone: 'ai' })}</td></tr>`;
+      })}</tbody></table></div></details>`;
+  }
+
+  function changeRoutes(ctx) {
+    return h`<section class="p-requirements-change-routes" aria-label="Change routes"><div><strong>Need a change?</strong><span>Correct a requirement here. If the business scope changed, return to Context so dependent approvals are recalculated.</span></div><div>${ui().button({ label: 'Correct requirements', variant: 'secondary', size: 'sm', icon: 'edit', action: 'req-correction' })}${ui().button({ label: 'Change business scope', variant: 'tertiary', size: 'sm', icon: 'layers', action: 'req-scope-change' })}</div></section>`;
   }
 
   /* ------------------------------------------------------------ views */
@@ -563,6 +581,8 @@
           ${listSection('p-req-sec-assumptions', 'Assumptions to confirm', c.assumptions, 'assumption', opts)}
         </details>
         ${casesTeaser(ctx)}
+        ${traceability(ctx)}
+        ${changeRoutes(ctx)}
         ${gateBar(ctx, true)}
       </article>`;
   }
@@ -659,6 +679,12 @@
       ctx.ui.toast({ tone: 'success', title: 'Repository connected', text: 'Read access recorded. Verify the baseline next.' });
     },
     'req-retry': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
+    'req-correction': function (ctx) {
+      ui().requestChangesSheet(ctx, GATE, { title: 'Correct requirements', topic: 'Requirement correction', targets: targetOptions(ctx), initialMessage: 'Describe the affected requirement and the correction. AIAE revises only the impacted requirements and preserves their IDs and history.' });
+    },
+    'req-scope-change': function (ctx) {
+      ui().requestChangesSheet(ctx, 'context', { title: 'Change business scope', topic: 'Business scope change', initialMessage: 'Describe what changed in the business scope. This returns the work to Context and marks dependent approvals and evidence for renewed review.' });
+    },
     'req-review': function (ctx, el) {
       var id = el.dataset.req;
       commit(ctx, 'Requirement reviewed', function (sys) { var it = RM.findItem(sys, id); if (it) { it.status = it.status === 'changed' ? 'changed' : 'reviewed'; it.pendingReview = false; } });
@@ -867,7 +893,7 @@
     var groups = RM.caseGroups(ctx.sys, req);
     ui().sheet.open({
       title: req.id + ' · ' + req.title,
-      description: groups.length + ' test scenarios. Each scenario has Positive, Negative, Boundary and Edge cases.' + (casesLocked(ctx) ? ' Expected results are locked.' : ''),
+      description: groups.length + ' test scenarios. Each scenario has Positive, Negative, Boundary, Failure, Consent, Permission and Recovery cases.' + (casesLocked(ctx) ? ' Expected results are locked.' : ''),
       width: 640, secondary: 'Close',
       body: h`<div class="p-reqcases-scenarios">${groups.map(function (group, groupIndex) {
         return h`<details class="p-reqcases-scenario"${groupIndex === 0 ? ' open' : ''}><summary><span class="p-reqcases-scenario__id">${group.id}</span><strong>${group.title}</strong><span>${group.cases.length} cases ${icon('chevron-down', { size: 16 })}</span></summary>
@@ -892,7 +918,7 @@
     if (!ctx.sys) return '';
     var g = casesGate(ctx);
     if (g.status === 'approved') return 'The test and UAT cases are approved and locked. Data design is unlocked.';
-    if (!casesDrafted(ctx)) return 'AIAE is drafting Positive, Negative, Boundary and Edge cases for every requirement.';
+    if (!casesDrafted(ctx)) return 'AIAE is drafting seven case types for every requirement, including consent, permission, failure and recovery.';
     if (!isApproved(ctx)) return 'Cases drafted from the requirements. The QA Lead approves them after the requirements are approved.';
     return 'The QA Lead approves the cases and expected results; the Business Owner confirms the outcomes. Approval locks them.';
   }
@@ -907,8 +933,8 @@
       readiness: [
         { label: 'Requirements approved', ok: isApproved(ctx) },
         { label: drafted ? 'Cases drafted for every requirement (' + n.requirements + ' of ' + n.requirements + ')' : 'Cases drafted for every requirement', ok: drafted },
-        { label: 'Positive, Negative, Boundary and Edge cases in every scenario', ok: drafted },
-        { label: 'Consent, permission and failure-recovery cases covered', ok: drafted }
+        { label: 'All seven required case types exist for every scenario', ok: drafted },
+        { label: 'Consent, permission, failure and recovery are explicit', ok: drafted }
       ],
       targets: RM.caseRequirements(ctx.sys).map(function (r) { return { value: r.id, label: r.id + ' cases' }; }),
       chips: ['Add a withdrawn-consent case for each channel', 'Tighten the expected result for quiet hours', 'Add a recovery case for a failed handoff', 'Add a boundary case for the follow-up limit'],
@@ -930,7 +956,7 @@
     if (!drafted) {
       var job = casesJob(ctx);
       return h`<div class="p-reqcases" aria-live="polite">${ui().banner({ tone: job.status === 'failed' ? 'danger' : 'ai', title: job.status === 'failed' ? 'The test cases could not be drafted' : 'Drafting the test and UAT cases', body: job.status === 'failed' ? (job.error || 'Your requirements are safe. Try again.') : 'The test design agent works from the requirements draft. QA reviews the expected results next.' })}
-        <div data-tour="cases-list">${ui().agentCard({ job: job, jobKey: 'requirements.testdesign', agent: 'test-design', title: 'Test and UAT cases', description: 'Positive, Negative, Boundary and Edge cases for every requirement, with expected results', cancelAction: 'req-cases-cancel', retryAction: 'req-cases-retry' })}</div>
+        <div data-tour="cases-list">${ui().agentCard({ job: job, jobKey: 'requirements.testdesign', agent: 'test-design', title: 'Test and UAT cases', description: 'Seven required case types for every requirement, with measurable expected results', cancelAction: 'req-cases-cancel', retryAction: 'req-cases-retry' })}</div>
         ${casesGateBar(ctx)}</div>`;
     }
     var g = casesGate(ctx), locked = casesLocked(ctx), n = RM.caseCounts(ctx.sys);
@@ -948,7 +974,7 @@
       var groups = RM.caseGroups(ctx.sys, req);
       return h`<button type="button" class="p-reqcases-tile" data-action="req-open-cases" data-req="${req.id}">
         <span class="p-reqcases-reqtile__top">${ui().reqChip(req.id)}${icon('chevron-right', { size: 18 })}</span>
-        <strong>${req.title}</strong><span>${U.plural(groups.length, 'scenario')} · ${groups.length * 4} cases${locked ? h` <span class="p-reqcases-tile__lock">${icon('lock', { size: 12 })}Locked</span>` : ''}</span>
+        <strong>${req.title}</strong><span>${U.plural(groups.length, 'scenario')} · ${groups.length * RM.CASE_TYPES.length} cases${locked ? h` <span class="p-reqcases-tile__lock">${icon('lock', { size: 12 })}Locked</span>` : ''}</span>
         <span class="p-reqcases-casetypes">${RM.CASE_TYPES.map(function (type) { return h`<span data-type="${type.key}">${type.label}</span>`; })}</span>
       </button>`;
     });

@@ -77,10 +77,10 @@
       title: 'Review the requirements and settle open questions', body: 'Check each business requirement and decide the open questions AIAE has listed.',
       src: ['Requirements · Review & approve', 'requirements', 'review'], tags: ['review'] },
     { stage: 'requirements', gate: 'requirements', kind: 'gate', type: 'User story',
-      title: 'Approve the requirements', body: 'As the Business Owner, approve the requirements that the design will be built from.',
+      title: 'Approve the requirements', body: 'The Business Owner approves scope and the Technical Lead approves feasibility before test-case approval.',
       src: ['Requirements · Review & approve', 'requirements', 'review'], tags: ['approval'] },
     { stage: 'requirements', gate: 'testCases', kind: 'gate', type: 'User story',
-      title: 'Approve and lock the test and UAT cases', body: 'As the QA Lead, approve the Positive, Negative, Boundary and Edge cases and their expected results; the Business Owner confirms the outcomes. Approval locks the cases and creates the draft UAT sheet.',
+      title: 'Approve and lock the test and UAT cases', body: 'The QA Lead approves all seven required case types and expected results; the Business Owner confirms the outcomes. Approval locks the cases and creates the draft UAT sheet.',
       src: ['Requirements · Test cases', 'requirements', 'cases'], tags: ['approval', 'tests'] },
 
     { stage: 'data', gate: 'data', kind: 'ms', ms: ['sourcesConfirmed', 'fieldsMapped'], role: 'dataOwner', type: 'Task',

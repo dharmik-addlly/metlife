@@ -1,10 +1,17 @@
 """Request-scoped AI provider dependency."""
 
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 
 from config.v1.metiq_config import gemini_config
 from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.services.agents.provider_contracts import AIProvider
+from model.api.v1.context import (
+    AgentStreamRequest,
+    CodeRunControlAction,
+    DecideCodePlanAction,
+    DecideCodeReviewAction,
+)
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -19,3 +26,17 @@ async def get_ai_provider() -> AsyncIterator[AIProvider]:
         yield provider
     finally:
         await provider.aclose()
+
+
+async def get_agent_stream_provider(
+    payload: AgentStreamRequest,
+) -> AsyncIterator[AIProvider | None]:
+    """Skip model setup for code-run commands that only apply deterministic gates."""
+    if isinstance(
+        payload, (DecideCodePlanAction, DecideCodeReviewAction, CodeRunControlAction)
+    ):
+        yield None
+        return
+
+    async with aclosing(get_ai_provider()) as provider_stream:
+        yield await anext(provider_stream)

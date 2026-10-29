@@ -5,6 +5,8 @@ import uuid
 from sqlalchemy import (
     CHAR,
     BigInteger,
+    Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
@@ -12,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 
 from model.database.v1.base import GUID, Base, _utcnow
@@ -42,6 +45,9 @@ class ArtifactObject(Base):
         nullable=True,
     )
     retention_until = Column(DateTime(timezone=True), nullable=True)
+    legal_hold = Column(Boolean, nullable=False, default=False)
+    deletion_approval_id = Column(GUID(), ForeignKey("approvals.id"), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
@@ -51,10 +57,23 @@ class ArtifactObject(Base):
             "blob_version_id",
             name="uq_artifact_objects_storage_version",
         ),
+        UniqueConstraint("id", "artifact_id", name="uq_artifact_objects_id_artifact"),
         Index(
             "ix_artifact_objects_artifact_status",
             "artifact_id",
             "storage_status",
         ),
         Index("ix_artifact_objects_retention_until", "retention_until"),
+        Index(
+            "ix_artifact_objects_retention_due",
+            "retention_until",
+            postgresql_where=text("legal_hold = false AND storage_status <> 'deleted'"),
+        ),
+        CheckConstraint("size_bytes >= 0", name="ck_artifact_objects_size"),
+        CheckConstraint(
+            "storage_status <> 'deleted' OR "
+            "(deleted_at IS NOT NULL AND deletion_approval_id IS NOT NULL "
+            "AND legal_hold = false)",
+            name="ck_artifact_objects_governed_deletion",
+        ),
     )

@@ -1,11 +1,18 @@
 from collections.abc import AsyncGenerator
 from uuid import uuid4
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
+
+
+async def enable_database_maintenance(session: AsyncSession) -> None:
+    """Enable owner-only trigger bypass for committed integration-test cleanup."""
+    await session.execute(
+        text("SELECT set_config('aiae.maintenance_mode', 'on', true)")
+    )
 
 
 class FoundationDatabaseTestCase:
@@ -54,6 +61,6 @@ class FoundationDatabaseTestCase:
 
     def _record_statement(self, *_args: object) -> None:
         statement = str(_args[2]).lstrip().upper()
-        if statement.startswith(("SELECT", "WITH")):
+        if statement.startswith(("SELECT", "WITH")) and "SET_CONFIG" not in statement:
             self.executed_statements += 1
             self.executed_sql.append(statement)

@@ -535,7 +535,7 @@
   }
 
   /* ---------------------------------------------------------------- settings view */
-  var APPROVER_ROLES = ['businessOwner', 'dataOwner', 'designReviewers', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner'];
+  var APPROVER_ROLES = ['businessOwner', 'techLead', 'dataOwner', 'designReviewers', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner'];
   function settings(ctx) {
     var ui = ctx.ui, sys = ctx.sys;
     if (ctx.sim === 'loading') return ui.skeleton({ kind: 'card', count: 3 });

@@ -1,0 +1,183 @@
+"""Single governed agent-stream API tests."""
+
+import re
+from collections.abc import Sequence
+
+from core.v1.services.agents.provider_contracts import AIRequest, AIResult
+from core.v1.services.agents.schemas import (
+    ContextPackageOutput,
+    ContextPackageSectionOutput,
+    ContextPackageStatementOutput,
+    RequirementOutput,
+    RequirementsBaselineOutput,
+    TestCaseBaselineOutput,
+    TestCaseOutput,
+    UnderstandingOutput,
+    UnderstandingSectionOutput,
+    UnderstandingStatementOutput,
+)
+
+
+class LifecycleProvider:
+    def __init__(self, results: Sequence[AIResult]) -> None:
+        self.results = list(results)
+        self.requests: list[AIRequest] = []
+
+    async def generate(self, request: AIRequest) -> AIResult:
+        self.requests.append(request)
+        result = self.results.pop(0)
+        if not isinstance(result.output, ContextPackageOutput):
+            return result
+        match = re.search(
+            r"\[Understanding \| ([0-9a-f-]+)\]",
+            request.messages[-1].text,
+        )
+        if match is None:
+            raise AssertionError("Understanding reference was not supplied")
+        reference = f"Understanding | {match.group(1)}"
+        output = result.output.model_copy(deep=True)
+        for section in output.sections:
+            for statement in section.statements:
+                statement.source_references = [
+                    reference if value == "CURRENT_UNDERSTANDING" else value
+                    for value in statement.source_references
+                ]
+        return AIResult(
+            output=output,
+            provider=result.provider,
+            model=result.model,
+            input_token_count=result.input_token_count,
+            output_token_count=result.output_token_count,
+            latency_ms=result.latency_ms,
+            response_hash=result.response_hash,
+        )
+
+    async def aclose(self) -> None:
+        return None
+
+
+def _agent_result(output: object, marker: str) -> AIResult:
+    return AIResult(
+        output=output,
+        provider="fake-provider",
+        model="gemini-test",
+        input_token_count=12,
+        output_token_count=8,
+        latency_ms=4,
+        response_hash=marker * 64,
+    )
+
+
+def _understanding_result(text: str) -> AIResult:
+    return _agent_result(
+        UnderstandingOutput(
+            sections=[
+                UnderstandingSectionOutput(
+                    heading="Scope",
+                    statements=[
+                        UnderstandingStatementOutput(
+                            text=text,
+                            classification="assumption",
+                            source_references=[],
+                        )
+                    ],
+                )
+            ]
+        ),
+        "u",
+    )
+
+
+def _package_result(suffix: str) -> AIResult:
+    headings = (
+        "Goal",
+        "Scope",
+        "Journeys",
+        "Sources and fields",
+        "Channels",
+        "Rules",
+        "Handoff",
+        "Measures",
+        "Assumptions",
+        "Open items",
+    )
+    return _agent_result(
+        ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(
+                    heading=heading,
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text=f"Confirm {heading.lower()} {suffix}.",
+                            classification=(
+                                "assumption"
+                                if heading == "Assumptions"
+                                else "open_item"
+                                if heading == "Open items"
+                                else "supported"
+                            ),
+                            source_references=(
+                                []
+                                if heading in {"Assumptions", "Open items"}
+                                else ["CURRENT_UNDERSTANDING"]
+                            ),
+                        )
+                    ],
+                )
+                for heading in headings
+            ]
+        ),
+        "p",
+    )
+
+
+def requirements_result(context_artifact_id: object) -> AIResult:
+    return _agent_result(
+        RequirementsBaselineOutput(
+            requirements=[
+                RequirementOutput(
+                    requirement_id="REQ-001",
+                    title="Consent-based lead contact",
+                    description="Contact an eligible India lead only with consent.",
+                    requirement_type="control",
+                    priority="must",
+                    acceptance_criteria=[
+                        "A lead without valid consent is not contacted."
+                    ],
+                    exclusions=["Non-India leads"],
+                    source_references=[str(context_artifact_id)],
+                )
+            ]
+        ),
+        "r",
+    )
+
+
+def test_cases_result() -> AIResult:
+    categories = (
+        "positive",
+        "negative",
+        "boundary",
+        "failure",
+        "consent",
+        "permission",
+        "recovery",
+    )
+    return _agent_result(
+        TestCaseBaselineOutput(
+            cases=[
+                TestCaseOutput(
+                    case_id=f"TC-{index:03}",
+                    requirement_ids=["REQ-001"],
+                    title=f"Consent control: {category}",
+                    category=category,
+                    preconditions=["The lead has no valid consent."],
+                    steps=["Attempt to schedule a contact."],
+                    expected_result="No contact is scheduled and the reason is logged.",
+                    mandatory=True,
+                )
+                for index, category in enumerate(categories, 1)
+            ]
+        ),
+        "t",
+    )

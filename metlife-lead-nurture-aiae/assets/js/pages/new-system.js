@@ -19,7 +19,7 @@
     { id: 'subscriber', icon: 'mail', label: 'Newsletter & quote subscriber nurture', desc: { JP: 'Route newsletter and quote sign-ups into journeys.', IN: 'Nurture newsletter and quote subscribers.' }, journeys: { JP: ['Email newsletter subscriber', 'Brochure requester', 'OLB applicant', 'Seminar applicant'], IN: ['Life event'] } }
   ];
   var ROLES = [
-    ['businessOwner', 'Approves requirements, rules and expected results'], ['dataOwner', 'Approves how your inputs and data are used'],
+    ['businessOwner', 'Approves business scope, requirements and expected results'], ['techLead', 'Approves requirement feasibility and the repository baseline'], ['dataOwner', 'Approves how your inputs and data are used'],
     ['designReviewers', 'Review the design and the build plan'], ['securityOwner', 'Checks security in the design'],
     ['budgetOwner', 'Approves delivery time and budget'], ['prReviewer', 'Reviews code changes'], ['qaLead', 'Approves the test and UAT cases and their expected results'], ['governanceOwner', 'Records MetLife registration and the ARB decision on the design'], ['uatTech', 'Signs off technical user testing'], ['uatBiz', 'Signs off business user testing'],
     ['deploymentOwner', 'Approves the hand-over or release'], ['opsOwner', 'Runs the system after release']

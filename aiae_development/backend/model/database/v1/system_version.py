@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -42,10 +43,16 @@ class SystemVersion(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["based_on_id", "system_id"],
+            ["system_versions.id", "system_versions.system_id"],
+            name="fk_system_versions_base_system",
+        ),
         UniqueConstraint(
             "system_id",
             "version_no",
             name="uq_system_versions_system_version",
         ),
+        UniqueConstraint("id", "system_id", name="uq_system_versions_id_system"),
         Index("ix_system_versions_system_status", "system_id", "status"),
     )

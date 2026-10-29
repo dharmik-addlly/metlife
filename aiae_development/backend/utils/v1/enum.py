@@ -31,6 +31,7 @@ class RoleKey(StrEnum):
     BUSINESS_OWNER = "business_owner"
     DATA_OWNER = "data_owner"
     TECHNICAL_OWNER = "technical_owner"
+    QA_LEAD = "qa_lead"
     REVIEWER = "reviewer"
     OPERATIONS_OWNER = "operations_owner"
 
@@ -93,6 +94,8 @@ class ApprovalStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
     CHANGES_REQUESTED = "changes_requested"
+    REJECTED = "rejected"
+    INVALIDATED = "invalidated"
 
 
 class ContextDecision(StrEnum):

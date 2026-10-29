@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 
 from config.v1.database import get_db
 from core.v1.api.agents.agent_stream_api import router as agent_stream_router
-from core.v1.integrations.gemini.dependency import get_ai_provider
+from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
@@ -759,7 +759,7 @@ class ContextChatServiceTests(
         app.include_router(agent_stream_router, prefix="/systems")
         app.dependency_overrides[get_db] = self.database_override
         app.dependency_overrides[get_current_principal] = lambda: self.principal
-        app.dependency_overrides[get_ai_provider] = lambda: provider
+        app.dependency_overrides[get_agent_stream_provider] = lambda: provider
         app.dependency_overrides[get_artifact_storage] = lambda: self.storage
         graph = AgentGraphManager(checkpointer=InMemorySaver())
         await graph.connect()
@@ -778,9 +778,7 @@ class ContextChatServiceTests(
                     },
                 )
                 started_events = self._parse_sse(started.text)
-                conversation_id = UUID(
-                    str(started_events[0][1]["conversation_id"])
-                )
+                conversation_id = UUID(str(started_events[0][1]["conversation_id"]))
                 continued = await client.post(
                     f"/systems/{self.system_id}/agent-stream",
                     json={
@@ -844,9 +842,7 @@ class ContextChatServiceTests(
                 correlation_id=uuid4(),
             )
 
-        after = int(
-            await self.session.scalar(select(func.count(Conversation.id))) or 0
-        )
+        after = int(await self.session.scalar(select(func.count(Conversation.id))) or 0)
         self.assertEqual(after, before)
 
     @staticmethod

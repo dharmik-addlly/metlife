@@ -246,6 +246,17 @@ body[data-page="requirements"] .p-requirements-req__rule,
 body[data-page="requirements"] .p-requirements-req__reason { display: grid; gap: 4px; }
 body[data-page="requirements"] .p-requirements-req__reason { padding-left: 12px; border-left: 2px solid var(--blue-100); }
 body[data-page="requirements"] .p-requirements-req__reason p { margin: 0; color: var(--text-2); font-size: var(--fs-13); line-height: 20px; }
+body[data-page="requirements"] .p-requirements-req__attributes { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; }
+body[data-page="requirements"] .p-requirements-req__attributes div { display: inline-flex; gap: 5px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--n-50); font-size: var(--fs-12); }
+body[data-page="requirements"] .p-requirements-req__attributes dt { color: var(--text-3); }
+body[data-page="requirements"] .p-requirements-req__attributes dd { margin: 0; color: var(--text); font-weight: var(--fw-semibold); }
+body[data-page="requirements"] .p-requirements-trace__scroll { overflow-x: auto; padding: var(--sp-4); }
+body[data-page="requirements"] .p-requirements-trace table { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+body[data-page="requirements"] .p-requirements-trace th,
+body[data-page="requirements"] .p-requirements-trace td { padding: 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+body[data-page="requirements"] .p-requirements-change-routes { display: flex; justify-content: space-between; gap: var(--sp-4); align-items: center; padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+body[data-page="requirements"] .p-requirements-change-routes > div { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+body[data-page="requirements"] .p-requirements-change-routes span { color: var(--text-2); font-size: var(--fs-13); }
 body[data-page="requirements"] .p-requirements-req__dependencies {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);

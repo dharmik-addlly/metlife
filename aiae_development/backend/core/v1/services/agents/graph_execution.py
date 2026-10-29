@@ -10,6 +10,7 @@ from langgraph.types import Command, Interrupt
 from core.v1.services.agents.graph_resume import (
     prepare_answers_resume,
     prepare_decision_resume,
+    prepare_requirements_decision_resume,
 )
 from core.v1.services.agents.graph_validation import (
     graph_config,
@@ -26,6 +27,7 @@ from model.api.v1.context import (
     ClarificationAnswersRequest,
     ContextPackageDecisionRequest,
 )
+from model.api.v1.requirements import DecideRequirementsAction, DecideTestCasesAction
 from utils.v1.errors import ConflictError
 
 
@@ -53,10 +55,15 @@ class AgentGraphExecution:
         require_initial_scope(state, runtime_context)
         graph = self._require_graph()
         config = graph_config(state)
-        if state["operation"] == "revision":
+        revision_phases = {
+            "revision": "revision_discussion",
+            "requirements_revision": "requirements_revision",
+            "test_cases_revision": "test_cases_revision",
+        }
+        if state["operation"] in revision_phases:
             checkpoint = await graph.aget_state(config)
             require_checkpoint_scope(checkpoint.values, state, runtime_context)
-            require_phase(checkpoint.values, "revision_discussion")
+            require_phase(checkpoint.values, revision_phases[state["operation"]])
         output = await graph.ainvoke(state, config=config, context=runtime_context)
         return self._run_result(output, runtime_context.results)
 
@@ -125,10 +132,15 @@ class AgentGraphExecution:
         require_initial_scope(state, runtime_context)
         graph = self._require_graph()
         config = graph_config(state)
-        if state["operation"] == "revision":
+        revision_phases = {
+            "revision": "revision_discussion",
+            "requirements_revision": "requirements_revision",
+            "test_cases_revision": "test_cases_revision",
+        }
+        if state["operation"] in revision_phases:
             snapshot = await graph.aget_state(config)
             require_checkpoint_scope(snapshot.values, state, runtime_context)
-            require_phase(snapshot.values, "revision_discussion")
+            require_phase(snapshot.values, revision_phases[state["operation"]])
         return self._updates(graph, state, config, runtime_context)
 
     async def prepare_answers_stream(
@@ -185,6 +197,18 @@ class AgentGraphExecution:
         if snapshot.interrupts or len(failed_tasks) != 1:
             raise ConflictError("The workflow has no failed agent step to retry.")
         return self._updates(graph, None, config, runtime_context)
+
+    async def prepare_requirements_decision_stream(
+        self,
+        expected_state: ContextAgentState,
+        request: DecideRequirementsAction | DecideTestCasesAction,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        graph = self._require_graph()
+        config, command = await prepare_requirements_decision_resume(
+            graph, expected_state, request, runtime_context
+        )
+        return self._updates(graph, command, config, runtime_context)
 
     async def stream_answers(
         self,

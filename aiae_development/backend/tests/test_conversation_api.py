@@ -33,7 +33,10 @@ from model.database.v1 import (
     User,
     Workspace,
 )
-from tests.foundation_fakes import FoundationDatabaseTestCase
+from tests.foundation_fakes import (
+    FoundationDatabaseTestCase,
+    enable_database_maintenance,
+)
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,
@@ -778,6 +781,7 @@ class ConcurrentMessageTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self) -> None:
         async with AsyncSession(self.engine) as session:
+            await enable_database_maintenance(session)
             await session.execute(
                 delete(AuditEvent).where(AuditEvent.workspace_id == self.workspace_id)
             )
@@ -901,12 +905,9 @@ class ConversationRouteTests(
             transport=ASGITransport(app=self.app),
             base_url="http://test",
         ) as client:
-            listed = await client.get(
-                f"/api/v1/systems/{self.system.id}/conversations"
-            )
+            listed = await client.get(f"/api/v1/systems/{self.system.id}/conversations")
             loaded = await client.get(
-                f"/api/v1/systems/{self.system.id}/conversations/"
-                f"{conversation.id}"
+                f"/api/v1/systems/{self.system.id}/conversations/{conversation.id}"
             )
 
         for response in (listed, loaded):

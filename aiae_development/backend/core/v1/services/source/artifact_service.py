@@ -33,7 +33,7 @@ from model.database.v1 import (
     System,
     SystemVersion,
 )
-from utils.v1.constant import EVENT_ARTIFACT_UPLOADED
+from utils.v1.constant import EVENT_ARTIFACT_SCAN_PASSED, EVENT_ARTIFACT_UPLOADED
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,
@@ -44,12 +44,22 @@ from utils.v1.enum import (
     MessageSenderType,
     RoleKey,
 )
-from utils.v1.errors import AuthorizationError, BadRequestError, NotFoundError
+from utils.v1.errors import (
+    AuthorizationError,
+    BadRequestError,
+    NotFoundError,
+)
+from utils.v1.guardrails import (
+    DocumentGuardrail,
+    DocumentRejectedError,
+    get_document_guardrail,
+)
 
 _UPLOAD_ROLES = {
     RoleKey.BUSINESS_OWNER,
     RoleKey.DATA_OWNER,
     RoleKey.TECHNICAL_OWNER,
+    RoleKey.QA_LEAD,
 }
 logger = logging.getLogger(__name__)
 
@@ -75,6 +85,7 @@ class ArtifactService:
         storage: ArtifactStorage,
         *,
         origin_message_id: UUID | None = None,
+        document_guardrail: DocumentGuardrail | None = None,
     ) -> ArtifactResponse:
         stored_object = None
         try:
@@ -105,10 +116,21 @@ class ArtifactService:
             original_filename, safe_filename, extension = (
                 ArtifactService._validate_filename(file, category)
             )
+            guardrail = document_guardrail or get_document_guardrail()
+            content_type = file.content_type or "application/octet-stream"
+            data = await file.read(guardrail.max_bytes + 1)
+            await file.seek(0)
+            try:
+                guardrail_result = await guardrail.inspect(
+                    filename=safe_filename,
+                    content_type=content_type,
+                    data=data,
+                )
+            except DocumentRejectedError as error:
+                raise BadRequestError(error.finding.message) from error
             artifact_id = uuid4()
             object_id = uuid4()
             object_key = f"{system.id}/{artifact_id}/{object_id}/{safe_filename}"
-            content_type = file.content_type or "application/octet-stream"
             stored_object = await storage.save(
                 object_key=object_key,
                 content=file,
@@ -140,7 +162,7 @@ class ArtifactService:
                 original_filename=original_filename,
                 media_type=content_type,
                 file_extension=extension,
-                scan_status=ArtifactScanStatus.NOT_SCANNED,
+                scan_status=ArtifactScanStatus.CLEAN,
                 extraction_status=ArtifactExtractionStatus.PENDING,
                 artifact_revision=1,
                 classification=classification,
@@ -165,7 +187,21 @@ class ArtifactService:
                 subject_id=artifact_id,
                 correlation_id=correlation_id,
             )
-            session.add_all([artifact, artifact_object, audit])
+            scan_audit = AuditEvent(
+                workspace_id=principal.workspace_id,
+                system_id=system.id,
+                user_id=principal.user_id,
+                event_type=EVENT_ARTIFACT_SCAN_PASSED,
+                subject_type="artifact",
+                subject_id=artifact_id,
+                correlation_id=correlation_id,
+            )
+            logger.info(
+                "Document guardrail passed for artifact %s using %s.",
+                artifact_id,
+                guardrail_result.guardrail,
+            )
+            session.add_all([artifact, artifact_object, audit, scan_audit])
             await session.flush()
             response = ArtifactService._response(
                 artifact,
@@ -254,7 +290,7 @@ class ArtifactService:
             artifact_id,
         )
         if row is None:
-            raise NotFoundError("Source artifact not found.")
+            raise NotFoundError("Artifact not found.")
         return ArtifactService._response(*row)
 
     @staticmethod
@@ -272,10 +308,10 @@ class ArtifactService:
             artifact_id,
         )
         if row is None:
-            raise NotFoundError("Source artifact not found.")
+            raise NotFoundError("Artifact not found.")
         artifact, _category, artifact_object = row
         if artifact_object.storage_status != ArtifactStorageStatus.AVAILABLE:
-            raise NotFoundError("Source artifact content not found.")
+            raise NotFoundError("Artifact content not found.")
         return ArtifactDownload(
             content=storage.stream(artifact_object.object_key),
             content_type=artifact_object.content_type,
@@ -288,11 +324,14 @@ class ArtifactService:
         principal: CurrentPrincipal,
         system_id: UUID,
         artifact_id: UUID,
-    ) -> tuple[Artifact, SourceCategory, ArtifactObject] | None:
+    ) -> tuple[Artifact, SourceCategory | None, ArtifactObject] | None:
         statement = (
             select(Artifact, SourceCategory, ArtifactObject)
             .join(System, System.id == Artifact.system_id)
-            .join(SourceCategory, SourceCategory.id == Artifact.source_category_id)
+            .outerjoin(
+                SourceCategory,
+                SourceCategory.id == Artifact.source_category_id,
+            )
             .join(
                 ArtifactObject,
                 ArtifactObject.id == ArtifactService._latest_object_id(),
@@ -440,14 +479,16 @@ class ArtifactService:
     @staticmethod
     def _response(
         artifact: Artifact,
-        category: SourceCategory,
+        category: SourceCategory | None,
         artifact_object: ArtifactObject,
     ) -> ArtifactResponse:
         return ArtifactResponse(
             id=artifact.id,
             system_id=artifact.system_id,
             introduced_in_version_id=artifact.introduced_in_version_id,
-            source_category=SourceCategoryResponse.model_validate(category),
+            source_category=(
+                SourceCategoryResponse.model_validate(category) if category else None
+            ),
             created_by_id=artifact.created_by_id,
             kind=artifact.kind,
             ingestion_method=artifact.ingestion_method,

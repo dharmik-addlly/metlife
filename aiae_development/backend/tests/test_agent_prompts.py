@@ -22,6 +22,11 @@ class AgentPromptTests(unittest.TestCase):
             (AgentPromptName.UNDERSTANDING, "understanding"),
             (AgentPromptName.CONTEXT_PACKAGE, "context package"),
             (AgentPromptName.CONTEXT_CHAT, "context chat"),
+            (AgentPromptName.CODE_PLAN, "code plan"),
+            (AgentPromptName.CODE_CODING, "code coding"),
+            (AgentPromptName.CODE_BUILD, "code build"),
+            (AgentPromptName.CODE_REPAIR, "code repair"),
+            (AgentPromptName.CODE_REVIEW, "code review"),
         )
         for name, role_text in cases:
             with self.subTest(name=name):
@@ -41,27 +46,34 @@ class AgentPromptTests(unittest.TestCase):
 
     def test_unknown_or_unsafe_prompt_names_are_rejected(self) -> None:
         for name in ("unknown_agent", "../secret", "/tmp/secret"):
-            with self.subTest(name=name), self.assertRaisesRegex(
-                ValueError,
-                "Unknown agent prompt",
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(
+                    ValueError,
+                    "Unknown agent prompt",
+                ),
             ):
                 load_agent_prompt(name)
 
     def test_missing_or_empty_prompt_files_fail_closed(self) -> None:
         for content in (None, "", "   \n"):
-            with self.subTest(
-                content=content
-            ), tempfile.TemporaryDirectory() as directory:
+            with (
+                self.subTest(content=content),
+                tempfile.TemporaryDirectory() as directory,
+            ):
                 prompt_directory = Path(directory)
                 if content is not None:
                     (prompt_directory / "clarification_agent.md").write_text(
                         content,
                         encoding="utf-8",
                     )
-                with patch.object(
-                    prompt_loader,
-                    "_PROMPT_DIRECTORY",
-                    prompt_directory,
-                ), self.assertRaisesRegex(RuntimeError, "prompt"):
+                with (
+                    patch.object(
+                        prompt_loader,
+                        "_PROMPT_DIRECTORY",
+                        prompt_directory,
+                    ),
+                    self.assertRaisesRegex(RuntimeError, "prompt"),
+                ):
                     load_agent_prompt.cache_clear()
                     load_agent_prompt(AgentPromptName.CLARIFICATION)

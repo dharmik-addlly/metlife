@@ -145,8 +145,8 @@ test('the test cases view shows coverage of positive, negative, boundary, consen
   const [r] = browser(`(() => ({
     items: [...document.querySelectorAll('.p-reqcases-coverage li')].map(li => li.textContent.replace(/\\s+/g, ' ').trim())
   }))()`, ['requirements.html?sys=in-lead-nurturing&view=cases&at=requirements.approved&u=1&coach=0'], 9647);
-  assert.equal(r.items.length, 5);
-  ['Positive', 'Negative', 'Boundary and edge', 'Consent', 'Failure'].forEach((label, i) => assert.match(r.items[i], new RegExp(label)));
+  assert.equal(r.items.length, 7);
+  ['Positive', 'Negative', 'Boundary', 'Consent', 'Permission', 'Failure', 'Recovery'].forEach(label => assert.ok(r.items.some(item => new RegExp(label).test(item))));
 });
 
 test('AIAE prices every cost line itself, shows an estimated total range and offers no rate form', () => {

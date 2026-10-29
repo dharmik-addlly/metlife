@@ -268,6 +268,7 @@ class ContextPackageService:
                     classification=classification,
                 ),
             )
+            await session.flush()
             message = Message(
                 id=uuid4(),
                 conversation_id=conversation_id,

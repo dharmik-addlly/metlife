@@ -26,6 +26,18 @@ config.set_main_option(
 )
 
 target_metadata = Base.metadata
+EXTERNAL_TABLES = {
+    "checkpoint_blobs",
+    "checkpoint_migrations",
+    "checkpoint_writes",
+    "checkpoints",
+}
+
+
+def include_object(obj, name: str | None, type_: str, reflected: bool, _compare_to):
+    """Exclude LangGraph-owned checkpoint tables from AIAE schema comparison."""
+    table_name = name if type_ == "table" else getattr(obj, "table", obj).name
+    return not (reflected and table_name in EXTERNAL_TABLES)
 
 
 def render_item(type_: str, item, autogen_context):
@@ -42,6 +54,7 @@ def migration_options() -> dict:
         "target_metadata": target_metadata,
         "compare_type": True,
         "compare_server_default": True,
+        "include_object": include_object,
         "render_item": render_item,
     }
 

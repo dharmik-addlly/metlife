@@ -46,7 +46,7 @@ test('Build plan is a clean task list with description, detail and requirement t
   assert.equal(result.extraMetadata, false);
 });
 
-test('each requirement has multiple scenarios and four cases per scenario', () => {
+test('each requirement has multiple scenarios and all seven case types', () => {
   const result = browser(`(async () => {
     const ctx = AIAE.ctx();
     const reqs = AIAE.requirementsModel.caseRequirements(ctx.sys);
@@ -77,11 +77,11 @@ test('each requirement has multiple scenarios and four cases per scenario', () =
   assert.ok(result.scenarios > 1);
   assert.equal(new Set(result.scenarioIds).size, result.scenarios);
   assert.ok(result.scenarioIds.every(id => /^SC-\d+$/i.test(id)));
-  assert.ok(result.casesPerScenario.every(count => count === 4));
-  assert.ok(result.typesPerScenario.every(types => JSON.stringify(types) === JSON.stringify(['Positive', 'Negative', 'Boundary', 'Edge'])));
-  assert.equal(result.cases, result.scenarios * 4);
+  assert.ok(result.casesPerScenario.every(count => count === 7));
+  assert.ok(result.typesPerScenario.every(types => JSON.stringify(types) === JSON.stringify(['Positive', 'Negative', 'Boundary', 'Failure', 'Consent', 'Permission', 'Recovery'])));
+  assert.equal(result.cases, result.scenarios * 7);
   assert.equal(new Set(result.caseIds).size, result.cases);
-  assert.ok(result.caseIds.every(id => /^TC-SC-\d+-(P|N|B|E)$/i.test(id)));
+  assert.ok(result.caseIds.every(id => /^TC-SC-\d+-(P|N|B|F|C|A|R)$/i.test(id)));
   assert.equal(result.steps, result.cases);
   assert.equal(result.expected, result.cases);
   assert.equal(result.oldLabels, false);
@@ -102,7 +102,20 @@ test('a requirement link opens the same requirement in Test cases', () => {
   assert.equal(result.view, 'cases');
   assert.match(result.title, /REQ-04/);
   assert.ok(result.scenarios > 1);
-  assert.equal(result.cases, result.scenarios * 4);
+  assert.equal(result.cases, result.scenarios * 7);
+});
+
+test('Plan only summarises the locked test cases and links to Requirements', () => {
+  const result = browser(`(() => ({
+    generators: document.querySelectorAll('.p-plan-agent').length,
+    tiles: [...document.querySelectorAll('a.p-plan-testtile')].map(a => a.getAttribute('href')),
+    banner: document.querySelector('main')?.textContent || ''
+  }))()`, 'plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1', 9524);
+
+  assert.equal(result.generators, 0);
+  assert.ok(result.tiles.length > 0);
+  assert.ok(result.tiles.every(href => /requirements\.html.*view=cases.*req=REQ-\d+/.test(href)));
+  assert.match(result.banner, /Approved test cases \(locked\)/);
 });
 
 test('Plan only summarises the locked test cases and links to Requirements', () => {
