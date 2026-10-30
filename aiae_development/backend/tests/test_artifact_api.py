@@ -12,7 +12,6 @@ from sqlalchemy import func, select
 from starlette.datastructures import Headers, UploadFile
 
 from config.v1.artifact_storage_config import ArtifactStorageConfig
-from config.v1.database import get_db
 from core.v1.services.context.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
@@ -38,6 +37,7 @@ from model.database.v1 import (
     User,
 )
 from tests.foundation_fakes import FoundationDatabaseTestCase
+from utils.v1.connections import get_db
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,

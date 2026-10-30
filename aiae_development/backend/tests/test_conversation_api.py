@@ -10,7 +10,6 @@ from pydantic import ValidationError
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from config.v1.database import get_db
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
 from core.v1.services.foundation_seed_service import FoundationSeedService
@@ -37,6 +36,7 @@ from tests.foundation_fakes import (
     FoundationDatabaseTestCase,
     enable_database_maintenance,
 )
+from utils.v1.connections import get_db
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,

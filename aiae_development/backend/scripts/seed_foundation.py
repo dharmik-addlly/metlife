@@ -2,9 +2,9 @@
 
 import asyncio
 
-from config.v1.database import database
 from config.v1.foundation_config import foundation_config
 from core.v1.services.foundation_seed_service import FoundationSeedService
+from utils.v1.connections import database
 
 
 async def seed_foundation() -> None:

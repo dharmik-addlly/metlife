@@ -7,7 +7,6 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
-from config.v1.database import get_db
 from core.v1.services.foundation_seed_service import FoundationSeedService
 from model.api.v1.system import (
     SystemCreateRequest,
@@ -22,6 +21,7 @@ from model.database.v1 import (
     SystemVersion,
 )
 from tests.foundation_fakes import FoundationDatabaseTestCase
+from utils.v1.connections import get_db
 from utils.v1.enum import LifecycleStage, RoleKey, SystemStatus
 from utils.v1.errors import AuthorizationError, BadRequestError, NotFoundError
 

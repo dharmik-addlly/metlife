@@ -4,9 +4,9 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 import fastapi_application
-from config.v1.database import get_db
 from model.database.v1 import AuditEvent
 from tests.application_integration_fixture import FoundationApplicationCase
+from utils.v1.connections import get_db
 from utils.v1.errors import (
     AuthenticationError,
     AuthorizationError,

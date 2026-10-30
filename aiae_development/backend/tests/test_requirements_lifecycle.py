@@ -81,16 +81,29 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(self.system.current_stage, LifecycleStage.DATA_DESIGN)
         self.assertEqual(conversation.status, ConversationStatus.RESOLVED)
         self.assertEqual(
-            await self.session.scalar(select(func.count(WorkItem.id))),
-            8,
-        )
-        self.assertEqual(
-            await self.session.scalar(select(func.count(EvidenceLink.id))),
+            await self.session.scalar(
+                select(func.count(WorkItem.id)).where(
+                    WorkItem.system_version_id == self.system.working_version_id
+                )
+            ),
             8,
         )
         self.assertEqual(
             await self.session.scalar(
-                select(func.count()).select_from(WorkItemDependency)
+                select(func.count(EvidenceLink.id)).where(
+                    EvidenceLink.system_id == self.system.id
+                )
+            ),
+            8,
+        )
+        self.assertEqual(
+            await self.session.scalar(
+                select(func.count())
+                .select_from(WorkItemDependency)
+                .where(
+                    WorkItemDependency.system_version_id
+                    == self.system.working_version_id
+                )
             ),
             7,
         )

@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.database import get_db
 from core.v1.services.auth import get_current_principal
 from core.v1.services.system import VersionService
 from model.api.v1 import APIResponse
@@ -15,6 +14,7 @@ from model.api.v1.system import (
     SystemVersionCreateRequest,
     SystemVersionResponse,
 )
+from utils.v1.connections import get_db
 from utils.v1.request_context import get_request_correlation_id
 
 router = APIRouter()

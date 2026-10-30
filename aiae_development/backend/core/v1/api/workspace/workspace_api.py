@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.database import get_db
 from core.v1.services.auth import get_current_principal
 from core.v1.services.workspace import AccessService, WorkspaceService
 from model.api.v1 import APIResponse, Page
@@ -17,6 +16,7 @@ from model.api.v1.workspace import (
     WorkspaceMemberUpdateRequest,
     WorkspaceResponse,
 )
+from utils.v1.connections import get_db
 from utils.v1.constant import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from utils.v1.request_context import get_request_correlation_id
 
