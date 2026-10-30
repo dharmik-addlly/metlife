@@ -1,4 +1,9 @@
-"""Stable facade for build, review, and bounded repair."""
+"""Stable facade for build, review, and bounded repair.
+
+The facade combines build runner, assessment, review and decision components behind one
+public workflow type. Agent-stream code calls this interface instead of individual build
+components.
+"""
 
 from core.v1.services.code_change.build_assessment import _BuildAssessment
 from core.v1.services.code_change.build_decision import _BuildDecision

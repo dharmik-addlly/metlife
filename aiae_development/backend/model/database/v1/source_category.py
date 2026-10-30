@@ -1,4 +1,8 @@
-"""Controlled source types and extraction policies."""
+"""Controlled source types and extraction policies.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -9,6 +13,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class SourceCategory(Base):
+    """Store one source category record in the regional database."""
+
     __tablename__ = "source_categories"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

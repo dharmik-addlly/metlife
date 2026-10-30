@@ -1,4 +1,8 @@
-"""Lifecycle conversations attached to exact system versions."""
+"""Lifecycle conversations attached to exact system versions.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -16,6 +20,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Conversation(Base):
+    """Store one conversation record in the regional database."""
+
     __tablename__ = "conversations"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

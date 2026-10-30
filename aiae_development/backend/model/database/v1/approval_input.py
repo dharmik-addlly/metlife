@@ -1,4 +1,8 @@
-"""Exact immutable inputs covered by a human approval decision."""
+"""Exact immutable inputs covered by a human approval decision.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -18,6 +22,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ApprovalInput(Base):
+    """Store one approval input record in the regional database."""
+
     __tablename__ = "approval_inputs"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

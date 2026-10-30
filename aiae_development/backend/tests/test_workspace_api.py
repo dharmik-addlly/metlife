@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from model.api.v1.workspace import (
     WorkspaceMemberCreateRequest,
     WorkspaceMemberUpdateRequest,

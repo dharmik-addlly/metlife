@@ -1,4 +1,9 @@
-"""Stage generated Markdown and add its immutable database records."""
+"""Stage generated Markdown and add its immutable database records.
+
+The service stages generated Markdown in artifact storage and creates the matching
+immutable database records. Callers can finalize the staged object or clean it up when
+persistence fails.
+"""
 
 import logging
 from dataclasses import dataclass
@@ -22,11 +27,15 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class StagedGeneratedArtifact:
+    """Define the data and behavior for staged generated artifact."""
+
     stored_object: StoredArtifactObject
 
 
 @dataclass(frozen=True, slots=True)
 class GeneratedArtifactMetadata:
+    """Define the data and behavior for generated artifact metadata."""
+
     system_id: UUID
     system_version_id: UUID
     created_by_id: UUID
@@ -36,12 +45,15 @@ class GeneratedArtifactMetadata:
 
 
 class GeneratedArtifactService:
+    """Coordinate generated artifact business operations."""
+
     @staticmethod
     async def stage_markdown(
         storage: ArtifactStorage,
         markdown: str,
         content_type: str = "text/markdown; charset=utf-8",
     ) -> StagedGeneratedArtifact:
+        """Stage markdown before the database transaction commits."""
         object_id = uuid4()
         stored = await storage.save(
             object_key=f"generated/{object_id}.md",
@@ -56,6 +68,7 @@ class GeneratedArtifactService:
         staged: StagedGeneratedArtifact,
         metadata: GeneratedArtifactMetadata,
     ) -> Artifact:
+        """Record models in the authoritative store."""
         revision = (
             int(
                 await session.scalar(
@@ -107,6 +120,7 @@ class GeneratedArtifactService:
         storage: ArtifactStorage,
         staged: StagedGeneratedArtifact,
     ) -> None:
+        """Discard staged generated artifact data safely."""
         try:
             await storage.delete(staged.stored_object.object_key)
         except Exception:

@@ -1,4 +1,8 @@
-"""AIAE build-stage sequence: code, check, repair, and independent review."""
+"""AIAE build-stage sequence: code, check, repair, and independent review.
+
+This component records governed human decisions made during the build lifecycle. It
+checks role and run state before applying a decision or moving the workflow forward.
+"""
 
 import hashlib
 from datetime import UTC, datetime
@@ -24,6 +28,8 @@ from utils.v1.errors import AuthorizationError, ConflictError
 
 
 class _BuildDecision:
+    """Define the data and behavior for build decision."""
+
     @classmethod
     async def decide_review(
         cls,
@@ -34,6 +40,7 @@ class _BuildDecision:
         decision: CodeReviewDecision,
         correlation_id: UUID,
     ) -> CodeRunResponse:
+        """Record the governed decision for review."""
         run = await CodeChangeService._load(
             session, principal, system_id, run_id, lock=True
         )

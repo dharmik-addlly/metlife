@@ -1,4 +1,8 @@
-"""Safe lifecycle persistence for external AI executions."""
+"""Safe lifecycle persistence for external AI executions.
+
+This service creates, completes and fails execution records around external AI calls. It
+gives every generation attempt a durable status, timing and error trail.
+"""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -7,7 +11,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.provider_contracts import AIResult
+from core.v1.services.agents.runtime.contracts import AIResult
 from model.database.v1 import Execution
 
 _SAFE_ERROR_CODES = frozenset(
@@ -28,11 +32,15 @@ _SAFE_ERROR_CODES = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class ExecutionHandle:
+    """Define the data and behavior for execution handle."""
+
     id: UUID
     input_hash: str
 
 
 class ExecutionService:
+    """Coordinate execution business operations."""
+
     @staticmethod
     async def start(
         session: AsyncSession,
@@ -49,6 +57,7 @@ class ExecutionService:
         prompt_version: str,
         correlation_id: UUID,
     ) -> ExecutionHandle:
+        """Start execution and record its initial state."""
         execution = Execution(
             id=uuid4(),
             system_id=system_id,
@@ -81,6 +90,7 @@ class ExecutionService:
         checkpoint_id: UUID,
         result_summary: str,
     ) -> None:
+        """Mark execution as complete and save its evidence."""
         execution = await session.get(Execution, handle.id)
         if execution is None:
             raise RuntimeError("Execution record is missing.")
@@ -105,6 +115,7 @@ class ExecutionService:
         error_code: str,
         result_summary: str,
     ) -> None:
+        """Record the failure of execution."""
         await session.rollback()
         try:
             await session.execute(
@@ -125,6 +136,7 @@ class ExecutionService:
 
     @staticmethod
     def safe_error_code(error_code: str) -> str:
+        """Return a safe value for error code."""
         if error_code in _SAFE_ERROR_CODES:
             return error_code
         return "provider_unavailable"

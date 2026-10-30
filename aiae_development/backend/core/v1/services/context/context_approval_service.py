@@ -1,4 +1,9 @@
-"""Record the governed Data Owner decision for a Context Package."""
+"""Record the governed Data Owner decision for a Context Package.
+
+The service verifies Data Owner authority and confirms that the reviewed Context Package
+still matches current evidence. It records accept or change decisions without replacing
+external MetLife governance.
+"""
 
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -46,6 +51,8 @@ from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
 
 
 class ContextApprovalService:
+    """Coordinate context approval business operations."""
+
     @staticmethod
     async def decide(
         session: AsyncSession,
@@ -55,6 +62,7 @@ class ContextApprovalService:
         request: ContextPackageDecisionRequest,
         correlation_id: UUID,
     ) -> ContextDecisionResponse:
+        """Record and apply the decision for context approval."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )
@@ -218,6 +226,7 @@ class ContextApprovalService:
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> None:
+        """Require data owner before allowing the operation to continue."""
         assignment = await session.scalar(
             select(AccessAssignment.id).where(
                 AccessAssignment.user_id == principal.user_id,
@@ -239,6 +248,7 @@ class ContextApprovalService:
         conversation: Conversation,
         package: Artifact,
     ) -> None:
+        """Require fresh evidence before allowing the operation to continue."""
         package_execution = await session.scalar(
             select(Execution).where(
                 Execution.system_id == system_id,
@@ -293,6 +303,7 @@ class ContextApprovalService:
 
     @staticmethod
     def _require_current_context(system: System, conversation: Conversation) -> None:
+        """Require current context before allowing the operation to continue."""
         if system.working_version_id != conversation.system_version_id:
             raise ConflictError("The Context Package is not on the working version.")
         if (

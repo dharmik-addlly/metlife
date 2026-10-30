@@ -1,4 +1,8 @@
-"""Shared source-selection contracts for Context actions."""
+"""Shared source-selection contracts for Context actions.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from uuid import UUID
 
@@ -10,24 +14,34 @@ from utils.v1.enum import QuestionAnswerMode
 
 
 class SourceUseResponse(StrictResponse):
+    """Return source use data through the API."""
+
     artifact_id: UUID
     filename: str
     reason: str | None = None
 
 
 class SourceSelectionRequest(StrictRequest):
+    """Validate the API input for source selection."""
+
     artifact_ids: list[UUID] | None = None
 
 
 class ContextResponseGenerateRequest(SourceSelectionRequest):
+    """Validate the API input for context response generate."""
+
     pass
 
 
 class ClarificationGenerateRequest(SourceSelectionRequest):
+    """Validate the API input for clarification generate."""
+
     pass
 
 
 class ClarificationQuestionResponse(StrictResponse):
+    """Return clarification question data through the API."""
+
     id: UUID
     question: str
     topic: str

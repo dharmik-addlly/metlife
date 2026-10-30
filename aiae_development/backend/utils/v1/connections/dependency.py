@@ -1,4 +1,8 @@
-"""Provide database sessions to FastAPI routes."""
+"""Provide database sessions to FastAPI routes.
+
+This module provides a focused technical helper shared by backend components without
+owning business workflow decisions.
+"""
 
 from collections.abc import AsyncGenerator
 

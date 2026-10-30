@@ -1,4 +1,8 @@
-"""Governed source-artifact endpoints."""
+"""Governed source-artifact endpoints.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from typing import Annotated
 from urllib.parse import quote
@@ -18,7 +22,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.source.artifact_service import ArtifactService
+from core.v1.services.source import ArtifactService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1 import APIResponse, ArtifactResponse, Page

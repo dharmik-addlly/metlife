@@ -1,4 +1,8 @@
-"""Validated repository paths and bounded Git commands."""
+"""Validated repository paths and bounded Git commands.
+
+These helpers reject paths outside the allowed repository and execute Git commands with
+bounded output. Command failures are translated into stable domain errors for callers.
+"""
 
 import asyncio
 import os
@@ -8,10 +12,12 @@ from utils.v1.errors import BadRequestError, ConflictError
 
 
 def _inside(path: Path, root: Path) -> bool:
+    """Check that module remains inside the repository root."""
     return path == root or root in path.parents
 
 
 def checked_relative_path(value: str) -> str:
+    """Validate and return the repository path for relative path."""
     path = PurePosixPath(value)
     if (
         not value
@@ -31,6 +37,7 @@ def checked_relative_path(value: str) -> str:
 async def git(
     *args: str, cwd: Path, timeout: int = 30, output_limit: int = 1_000_000
 ) -> str:
+    """Run the controlled Git operation for module."""
     process = await asyncio.create_subprocess_exec(
         "git",
         *args,

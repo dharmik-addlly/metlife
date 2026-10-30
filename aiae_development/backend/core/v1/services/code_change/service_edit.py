@@ -1,4 +1,8 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This component sends the accepted plan and repository evidence to the coding agent and
+applies validated file changes. All writes remain inside the authorized task workspace.
+"""
 
 import hashlib
 import json
@@ -8,8 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.code_change.repository import LocalRepository
 from core.v1.services.code_change.service_core import _response
 from model.api.v1.auth import CurrentPrincipal
@@ -25,6 +29,8 @@ from utils.v1.errors import (
 
 
 class _CodeChangeEdit:
+    """Define the data and behavior for code change edit."""
+
     @classmethod
     async def edit(
         cls,
@@ -35,6 +41,7 @@ class _CodeChangeEdit:
         provider: AIProvider,
         correlation_id: UUID,
     ) -> CodeRunResponse:
+        """Apply the approved edit for code change edit."""
         run = await cls._load(session, principal, system_id, run_id, lock=True)
         if run.state not in {"workspace_ready", "repair_ready"}:
             raise ConflictError("Run is not ready for a code edit.")

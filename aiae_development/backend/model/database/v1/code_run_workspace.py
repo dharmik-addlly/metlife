@@ -1,4 +1,8 @@
-"""Isolated repository workspace allocated to a governed code run."""
+"""Isolated repository workspace allocated to a governed code run.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeRunWorkspace(Base):
+    """Store one code run workspace record in the regional database."""
+
     __tablename__ = "code_run_workspaces"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

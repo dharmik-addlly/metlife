@@ -1,4 +1,8 @@
-"""Compose the version-one FastAPI routes in one explicit blueprint."""
+"""Compose the version-one FastAPI routes in one explicit blueprint.
+
+This module is part of the AIAE backend and exposes the focused responsibility
+described above.
+"""
 
 from core import connect_router
 from core.v1.api.agents.agent_stream_api import router as agent_stream

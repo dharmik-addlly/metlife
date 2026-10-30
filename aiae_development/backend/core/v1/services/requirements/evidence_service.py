@@ -1,4 +1,9 @@
-"""Load the exact approved artifact used by a Requirements-stage agent."""
+"""Load the exact approved artifact used by a Requirements-stage agent.
+
+The service assembles the approved Context Package, prior baseline and correction
+feedback used for generation. It rejects missing, stale or mismatched evidence before a
+provider request is made.
+"""
 
 import hashlib
 from dataclasses import dataclass
@@ -6,7 +11,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.provider_contracts import AIMessage, AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.requirements.evidence_queries import (
     approved_input,
@@ -15,7 +20,7 @@ from core.v1.services.requirements.evidence_queries import (
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
-from model.database.v1 import ArtifactObject, Conversation, Message
+from model.database.v1 import ArtifactObject, Conversation, Message, System
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import (
     ArtifactClassification,
@@ -27,6 +32,8 @@ from utils.v1.errors import ConflictError
 
 @dataclass(frozen=True, slots=True)
 class ApprovedEvidence:
+    """Define the data and behavior for approved evidence."""
+
     system_version_id: UUID
     artifact_id: UUID
     object_id: UUID
@@ -40,6 +47,8 @@ class ApprovedEvidence:
 
 @dataclass(frozen=True, slots=True)
 class PriorEvidence:
+    """Define the data and behavior for prior evidence."""
+
     artifact_id: UUID
     object_id: UUID
     checksum_sha256: str
@@ -47,6 +56,8 @@ class PriorEvidence:
 
 
 class RequirementsEvidenceService:
+    """Coordinate requirements evidence business operations."""
+
     @staticmethod
     async def load(
         session: AsyncSession,
@@ -58,6 +69,7 @@ class RequirementsEvidenceService:
         artifact_kind: str,
         output_kind: str,
     ) -> ApprovedEvidence:
+        """Load and return requirements evidence."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )
@@ -85,9 +97,7 @@ class RequirementsEvidenceService:
         prior = None
         if prior_row is not None:
             prior_artifact, prior_object = prior_row
-            prior_data = await RequirementsEvidenceService._read(
-                storage, prior_object
-            )
+            prior_data = await RequirementsEvidenceService._read(storage, prior_object)
             prior = PriorEvidence(
                 artifact_id=prior_artifact.id,
                 object_id=prior_object.id,
@@ -130,6 +140,7 @@ class RequirementsEvidenceService:
         storage: ArtifactStorage,
         artifact_object: ArtifactObject,
     ) -> bytes:
+        """Read and return requirements evidence."""
         data = bytearray()
         async for chunk in storage.stream(artifact_object.object_key):
             data.extend(chunk)
@@ -151,6 +162,7 @@ class RequirementsEvidenceService:
         conversation_id: UUID,
         artifact_kind: str,
     ) -> str:
+        """Calculate and return the current fingerprint."""
         _, artifact_object = await approved_input(
             session, system_id, version_id, artifact_kind
         )
@@ -165,15 +177,19 @@ class RequirementsEvidenceService:
         artifact_object: ArtifactObject,
         comments: tuple[Message, ...],
     ) -> str:
+        """Calculate the deterministic fingerprint for requirements evidence."""
         digest = hashlib.sha256(f"requirements-v1:{version_id}".encode())
-        digest.update(f":{artifact_object.id}:{artifact_object.checksum_sha256}".encode())
+        digest.update(
+            f":{artifact_object.id}:{artifact_object.checksum_sha256}".encode()
+        )
         for message in comments:
             digest.update(f":{message.id}:".encode())
             digest.update(hashlib.sha256(message.body.encode()).digest())
         return digest.hexdigest()
 
     @staticmethod
-    def _require_requirements(system, conversation: Conversation) -> None:
+    def _require_requirements(system: System, conversation: Conversation) -> None:
+        """Require requirements before allowing the operation to continue."""
         if (
             system.working_version_id != conversation.system_version_id
             or LifecycleStage(system.current_stage) is not LifecycleStage.REQUIREMENTS

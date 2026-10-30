@@ -1,4 +1,9 @@
-"""Resolve the configured development identity and its visible systems."""
+"""Resolve the configured development identity and its visible systems.
+
+The service maps the configured development identity to its regional workspace
+assignment and visible systems. The FastAPI dependency returns a CurrentPrincipal or a
+clear authentication error.
+"""
 
 from typing import Annotated
 
@@ -22,13 +27,17 @@ from utils.v1.errors import AuthenticationError
 
 
 class AuthService:
+    """Coordinate auth business operations."""
+
     def __init__(self, config: FoundationConfig) -> None:
+        """Initialize the auth service with its required dependencies."""
         self._config = config
 
     async def resolve_current_principal(
         self,
         session: AsyncSession,
     ) -> CurrentPrincipal:
+        """Resolve current principal to the exact value required by the caller."""
         self._validate_auth_mode()
         statement = (
             select(
@@ -84,6 +93,7 @@ class AuthService:
         session: AsyncSession,
         principal: CurrentPrincipal,
     ) -> int:
+        """Count and return accessible systems."""
         if principal.is_workspace_admin:
             statement = select(func.count(System.id)).where(
                 System.workspace_id == principal.workspace_id
@@ -104,6 +114,7 @@ class AuthService:
         return int(await session.scalar(statement) or 0)
 
     def _validate_auth_mode(self) -> None:
+        """Validate auth mode and raise a clear error when it is invalid."""
         if (
             self._config.AUTH_MODE is not AuthMode.DEVELOPMENT
             or self._config.APP_ENVIRONMENT != DEFAULT_ENVIRONMENT
@@ -116,4 +127,5 @@ class AuthService:
 async def get_current_principal(
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> CurrentPrincipal:
+    """Return current principal."""
     return await AuthService(foundation_config).resolve_current_principal(session)

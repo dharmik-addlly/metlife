@@ -16,7 +16,7 @@ from core.v1.services.context.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
 )
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,

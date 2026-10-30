@@ -1,4 +1,8 @@
-"""Version-local dependency edges used to hold only affected work."""
+"""Version-local dependency edges used to hold only affected work.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 from sqlalchemy import (
     CheckConstraint,
@@ -14,6 +18,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class WorkItemDependency(Base):
+    """Store one work item dependency record in the regional database."""
+
     __tablename__ = "work_item_dependencies"
 
     system_version_id = Column(

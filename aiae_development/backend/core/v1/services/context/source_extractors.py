@@ -1,4 +1,9 @@
-"""Bounded in-memory extraction for supported Context evidence formats."""
+"""Bounded in-memory extraction for supported Context evidence formats.
+
+Extractors support controlled text, CSV, JSON, Office, spreadsheet and diagram formats.
+Archive size, entry count and output limits protect memory while extracted content
+remains labelled as untrusted evidence.
+"""
 
 import csv
 import json
@@ -49,12 +54,16 @@ class SourceExtractionError(ValueError):
 
 
 class _BoundedTextBuilder:
+    """Create validated bounded text values for callers."""
+
     def __init__(self, max_characters: int) -> None:
+        """Initialize the bounded text builder with its required dependencies."""
         self._max_characters = max_characters
         self._length = 0
         self._parts: list[str] = []
 
     def append(self, value: str, *, separator: str = "\n") -> None:
+        """Append bounded text builder to the rendered output."""
         if not value:
             return
         prefix = separator if self._parts else ""
@@ -65,6 +74,7 @@ class _BoundedTextBuilder:
         self._length = next_length
 
     def build(self) -> str:
+        """Build bounded text builder from validated inputs."""
         return _normalize("".join(self._parts))
 
 
@@ -74,6 +84,7 @@ def extract_source(
     *,
     max_output_characters: int,
 ) -> str | bytes:
+    """Extract and validate source from the supplied input."""
     extension = PurePath(filename).suffix.lower()
     try:
         if extension in _ZIP_SOURCE_EXTENSIONS:
@@ -110,10 +121,12 @@ def extract_source(
 
 
 def label_untrusted_text(text: str) -> str:
+    """Label untrusted text as untrusted source data."""
     return f"{UNTRUSTED_SOURCE_NOTICE}\n\nBEGIN SOURCE DATA\n{text}\nEND SOURCE DATA"
 
 
 def _validate_zip_archive(data: bytes) -> None:
+    """Validate zip archive and raise a clear error when it is invalid."""
     try:
         with zipfile.ZipFile(BytesIO(data)) as archive:
             members = archive.infolist()
@@ -142,6 +155,7 @@ def _validate_zip_archive(data: bytes) -> None:
 
 
 def _decode(data: bytes) -> str:
+    """Decode module into validated text."""
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -149,6 +163,7 @@ def _decode(data: bytes) -> str:
 
 
 def _normalize(text: str) -> str:
+    """Normalize module into its accepted form."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
     normalized = "\n".join(line.rstrip() for line in normalized.split("\n")).strip()
     if not normalized:
@@ -157,16 +172,19 @@ def _normalize(text: str) -> str:
 
 
 def _bounded_normalize(text: str, max_characters: int) -> str:
+    """Normalize normalize within its configured size limit."""
     if len(text) > max_characters:
         raise SourceExtractionError("The source content exceeds the allowed limit.")
     return _normalize(text)
 
 
 def _text(data: bytes, max_characters: int) -> str:
+    """Extract validated text from module."""
     return _bounded_normalize(_decode(data), max_characters)
 
 
 def _csv(data: bytes, max_characters: int) -> str:
+    """Extract text from the CSV source for module."""
     decoded = _bounded_normalize(_decode(data), max_characters)
     source = StringIO(decoded, newline="")
     output = _BoundedTextBuilder(max_characters)
@@ -178,6 +196,7 @@ def _csv(data: bytes, max_characters: int) -> str:
 
 
 def _json(data: bytes, max_characters: int) -> str:
+    """Extract text from the JSON source for module."""
     decoded = _bounded_normalize(_decode(data), max_characters)
     try:
         value = json.loads(decoded)
@@ -191,6 +210,7 @@ def _json(data: bytes, max_characters: int) -> str:
 
 
 def _docx(data: bytes, max_characters: int) -> str:
+    """Extract text from the DOCX source for module."""
     document = Document(BytesIO(data))
     output = _BoundedTextBuilder(max_characters)
     for paragraph in document.paragraphs:
@@ -208,6 +228,7 @@ def _docx(data: bytes, max_characters: int) -> str:
 
 
 def _xlsx(data: bytes, max_characters: int) -> str:
+    """Extract text from the XLSX source for module."""
     workbook = load_workbook(BytesIO(data), read_only=True, data_only=False)
     try:
         output = _BoundedTextBuilder(max_characters)
@@ -229,6 +250,7 @@ def _xlsx(data: bytes, max_characters: int) -> str:
 
 
 def _xls(data: bytes, max_characters: int) -> str:
+    """Extract text from the XLS source for module."""
     if data.lstrip().startswith(b"<"):
         return _spreadsheet_xml(data, max_characters)
     workbook = xlrd.open_workbook(file_contents=data, on_demand=True)
@@ -255,6 +277,7 @@ def _xls(data: bytes, max_characters: int) -> str:
 
 
 def _spreadsheet_xml(data: bytes, max_characters: int) -> str:
+    """Extract visible spreadsheet data for xml."""
     root = ElementTree.fromstring(data)
     output = _BoundedTextBuilder(max_characters)
     for worksheet in root.iter():
@@ -290,6 +313,7 @@ def _spreadsheet_xml(data: bytes, max_characters: int) -> str:
 
 
 def _spreadsheet_xml_sheet_is_visible(worksheet: object) -> bool:
+    """Extract visible spreadsheet data for xml sheet is visible."""
     attributes = getattr(worksheet, "attrib", {})
     for key, value in attributes.items():
         if _local_name(key) == "Visible" and str(value).lower() != "sheetvisible":
@@ -303,6 +327,7 @@ def _spreadsheet_xml_sheet_is_visible(worksheet: object) -> bool:
 
 
 def _pptx(data: bytes, max_characters: int) -> str:
+    """Extract text from the PowerPoint source for module."""
     presentation = Presentation(BytesIO(data))
     output = _BoundedTextBuilder(max_characters)
     for slide_no, slide in enumerate(presentation.slides, start=1):
@@ -324,6 +349,7 @@ def _pptx(data: bytes, max_characters: int) -> str:
 
 
 def _vsdx(data: bytes, max_characters: int) -> str:
+    """Extract text from the Visio source for module."""
     output = _BoundedTextBuilder(max_characters)
     output.append(
         "VSDX boundary: text labels were extracted; diagram geometry and visual "
@@ -345,10 +371,12 @@ def _vsdx(data: bytes, max_characters: int) -> str:
 
 
 def _local_name(value: str) -> str:
+    """Validate and return the local archive name for name."""
     return value.rsplit("}", 1)[-1]
 
 
 def _display_value(value: object) -> str:
+    """Convert value into a safe display value."""
     if value is None:
         return ""
     if isinstance(value, bool):

@@ -1,4 +1,8 @@
-"""Shared visibility checks for exact-version conversations."""
+"""Shared visibility checks for exact-version conversations.
+
+This service loads the system, exact version and conversation under one visibility rule.
+Other services reuse the verified scope instead of repeating authorization queries.
+"""
 
 from dataclasses import dataclass
 from uuid import UUID
@@ -20,6 +24,8 @@ from utils.v1.permissions import can_view_system
 
 @dataclass(frozen=True, slots=True)
 class ConversationScope:
+    """Define the data and behavior for conversation scope."""
+
     system: System
     version: SystemVersion | None
     conversation: Conversation | None
@@ -27,6 +33,8 @@ class ConversationScope:
 
 
 class ConversationScopeService:
+    """Coordinate conversation scope business operations."""
+
     @staticmethod
     async def load_visible(
         session: AsyncSession,
@@ -37,6 +45,7 @@ class ConversationScopeService:
         *,
         for_update: bool = False,
     ) -> ConversationScope:
+        """Load visible from its authoritative source."""
         roles = (
             select(
                 AccessAssignment.system_id,

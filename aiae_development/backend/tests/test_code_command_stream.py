@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter, ValidationError
 
-from core.v1.services.agents.workflow_service import AgentWorkflowService
+from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.code_change.build_workflow import CodeBuildWorkflow
 from core.v1.services.code_change.service import CodeChangeService
 from model.api.v1.context import AgentStreamRequest

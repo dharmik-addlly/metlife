@@ -1,4 +1,8 @@
-"""Idempotent external operations and their reconciliation evidence."""
+"""Idempotent external operations and their reconciliation evidence.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -21,6 +25,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ExecutionOperation(Base):
+    """Store one execution operation record in the regional database."""
+
     __tablename__ = "execution_operations"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

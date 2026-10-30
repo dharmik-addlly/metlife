@@ -10,9 +10,12 @@ Every model in this package inherits from ``Base``.
 
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import String, TypeDecorator
+from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import declarative_base
+from sqlalchemy.sql.type_api import TypeEngine
 
 try:
     from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -27,7 +30,7 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-class GUID(TypeDecorator):
+class GUID(TypeDecorator[uuid.UUID]):
     """Platform-independent UUID type.
 
     Uses PostgreSQL's native UUID when the dialect is ``postgresql``,
@@ -37,19 +40,30 @@ class GUID(TypeDecorator):
     impl = String(36)
     cache_ok = True
 
-    def load_dialect_impl(self, dialect):
+    def load_dialect_impl(self, dialect: Dialect) -> TypeEngine[Any]:
+        """Load dialect impl from its authoritative source."""
         if dialect.name == "postgresql" and PG_UUID is not None:
             return dialect.type_descriptor(PG_UUID(as_uuid=True))
         return dialect.type_descriptor(String(36))
 
-    def process_bind_param(self, value, dialect):
+    def process_bind_param(
+        self,
+        value: uuid.UUID | str | None,
+        dialect: Dialect,
+    ) -> uuid.UUID | str | None:
+        """Convert bind param between Python and database values."""
         if value is None:
             return value
         if dialect.name == "postgresql":
             return value if isinstance(value, uuid.UUID) else uuid.UUID(value)
         return str(value) if isinstance(value, uuid.UUID) else value
 
-    def process_result_value(self, value, dialect):
+    def process_result_value(
+        self,
+        value: uuid.UUID | str | None,
+        dialect: Dialect,
+    ) -> uuid.UUID | None:
+        """Convert result value between Python and database values."""
         if value is None:
             return value
         if not isinstance(value, uuid.UUID):

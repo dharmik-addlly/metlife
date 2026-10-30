@@ -3,8 +3,8 @@
 import re
 from collections.abc import Sequence
 
-from core.v1.services.agents.provider_contracts import AIRequest, AIResult
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
+from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,

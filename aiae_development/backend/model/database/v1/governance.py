@@ -1,4 +1,8 @@
-"""Owner-approved retention policy and governed resource lifecycle records."""
+"""Owner-approved retention policy and governed resource lifecycle records.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -21,6 +25,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class DataRetentionPolicy(Base):
+    """Store one data retention policy record in the regional database."""
+
     __tablename__ = "data_retention_policies"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -69,6 +75,8 @@ class DataRetentionPolicy(Base):
 
 
 class ManagedResource(Base):
+    """Store one managed resource record in the regional database."""
+
     __tablename__ = "managed_resources"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

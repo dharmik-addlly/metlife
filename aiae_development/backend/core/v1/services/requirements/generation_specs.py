@@ -1,4 +1,9 @@
-"""Fixed generation contracts for Requirements-stage deliverables."""
+"""Fixed generation contracts for Requirements-stage deliverables.
+
+Each specification binds a lifecycle stage to its prompt, output schema, artifact type,
+roles and completion state. Requirement and test-case generation therefore follow
+explicit, versioned contracts.
+"""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -6,8 +11,8 @@ from typing import Literal
 from pydantic import BaseModel
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompt_loader import AgentPromptName
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.prompts import AgentPromptName
+from core.v1.services.agents.runtime.schemas import (
     RequirementsBaselineOutput,
     TestCaseBaselineOutput,
 )
@@ -20,6 +25,8 @@ from utils.v1.enum import RoleKey
 
 @dataclass(frozen=True, slots=True)
 class GenerationSpec:
+    """Store the values that define generation spec."""
+
     kind: Literal["requirement_baseline", "test_case_baseline"]
     input_kind: Literal["context_package", "requirement_baseline"]
     filename: str

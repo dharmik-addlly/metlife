@@ -8,8 +8,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.graph import AgentGraphManager
-from core.v1.services.agents.provider_contracts import AIProvider
-from core.v1.services.agents.state import (
+from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.state import (
     AgentOperation,
     AgentResultSink,
     AgentRuntimeContext,
@@ -527,7 +527,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "core.v1.services.agents.graph_manager.AsyncPostgresSaver.from_conn_string",
+                "core.v1.services.agents.graph.manager.AsyncPostgresSaver.from_conn_string",
                 return_value=checkpoint_context,
             ),
             self.assertRaisesRegex(RuntimeError, "checkpoint setup failed"),

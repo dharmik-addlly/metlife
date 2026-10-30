@@ -1,4 +1,8 @@
-"""Durable, version-bound code change runs and their ordered evidence events."""
+"""Durable, version-bound code change runs and their ordered evidence events.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -21,6 +25,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeRun(Base):
+    """Store one code run record in the regional database."""
+
     __tablename__ = "code_runs"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -103,6 +109,8 @@ class CodeRun(Base):
 
 
 class CodeRunEvent(Base):
+    """Store one code run event record in the regional database."""
+
     __tablename__ = "code_run_events"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

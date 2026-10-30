@@ -1,4 +1,9 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This component runs the configured format, lint, type, test and security checks for a
+code candidate. Results are persisted as evidence and returned through the shared code-
+run response.
+"""
 
 import asyncio
 import hashlib
@@ -24,6 +29,8 @@ from utils.v1.errors import (
 
 
 class _CodeChangeCheck:
+    """Define the data and behavior for code change check."""
+
     @classmethod
     async def check(
         cls,
@@ -33,6 +40,7 @@ class _CodeChangeCheck:
         run_id: UUID,
         correlation_id: UUID,
     ) -> CodeRunResponse:
+        """Run the required checks for code change check."""
         if not CodeChangeConfig().AIAE_CODE_LOCAL_CHECKS_ENABLED:
             raise ConflictError("Local code checks are disabled on this server.")
         run = await cls._load(session, principal, system_id, run_id, lock=True)

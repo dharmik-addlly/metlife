@@ -1,4 +1,8 @@
-"""Contracts for the governed Requirements stage."""
+"""Contracts for the governed Requirements stage.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from typing import Literal
 from uuid import UUID
@@ -17,12 +21,16 @@ from utils.v1.enum import (
 
 
 class RequirementsArtifactResponse(StrictResponse):
+    """Return requirements artifact data through the API."""
+
     message: MessageResponse
     artifact_id: UUID
     approval_ids: list[UUID]
 
 
 class RequirementsDecisionRequest(StrictRequest):
+    """Validate the API input for requirements decision."""
+
     artifact_id: UUID
     decision: ContextDecision
     comment: str | None = Field(
@@ -33,12 +41,15 @@ class RequirementsDecisionRequest(StrictRequest):
 
     @model_validator(mode="after")
     def require_change_comment(self) -> RequirementsDecisionRequest:
+        """Validate require change comment before accepting the model."""
         if self.decision is ContextDecision.REQUEST_CHANGES and not self.comment:
             raise ValueError("Requesting changes requires a comment.")
         return self
 
 
 class RequirementsDecisionResponse(StrictResponse):
+    """Return requirements decision data through the API."""
+
     approval_id: UUID
     status: ApprovalStatus
     remaining_roles: list[RoleKey]
@@ -47,6 +58,8 @@ class RequirementsDecisionResponse(StrictResponse):
 
 
 class StartRequirementsAction(StrictRequest):
+    """Select the start requirements workflow action."""
+
     action: Literal["start_requirements"]
     conversation_id: UUID | None = None
     view_key: str | None = Field(
@@ -57,20 +70,28 @@ class StartRequirementsAction(StrictRequest):
 
 
 class DecideRequirementsAction(RequirementsDecisionRequest):
+    """Select the decide requirements workflow action."""
+
     action: Literal["decide_requirements"]
     conversation_id: UUID
 
 
 class DecideTestCasesAction(RequirementsDecisionRequest):
+    """Select the decide test cases workflow action."""
+
     action: Literal["decide_test_cases"]
     conversation_id: UUID
 
 
 class ReviseRequirementsAction(StrictRequest):
+    """Select the revise requirements workflow action."""
+
     action: Literal["revise_requirements"]
     conversation_id: UUID
 
 
 class ReviseTestCasesAction(StrictRequest):
+    """Select the revise test cases workflow action."""
+
     action: Literal["revise_test_cases"]
     conversation_id: UUID

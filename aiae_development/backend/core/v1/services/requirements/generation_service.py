@@ -1,4 +1,9 @@
-"""Generate governed requirement and test-case baselines."""
+"""Generate governed requirement and test-case baselines.
+
+The service selects the fixed generation contract, gathers approved evidence and
+validates structured provider output. Rendering and persistence are delegated to focused
+collaborators before returning the new baseline.
+"""
 
 from uuid import UUID
 
@@ -6,8 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompt_loader import load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.prompts import load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
@@ -29,6 +34,8 @@ from model.database.v1 import WorkItem
 
 
 class RequirementsGenerationService:
+    """Coordinate requirements generation business operations."""
+
     @staticmethod
     async def generate_requirements(
         session: AsyncSession,
@@ -39,6 +46,7 @@ class RequirementsGenerationService:
         storage: ArtifactStorage,
         correlation_id: UUID,
     ) -> RequirementsArtifactResponse:
+        """Generate requirements from the approved inputs."""
         return await RequirementsGenerationService._generate(
             session,
             principal,
@@ -60,6 +68,7 @@ class RequirementsGenerationService:
         storage: ArtifactStorage,
         correlation_id: UUID,
     ) -> RequirementsArtifactResponse:
+        """Generate test cases from the approved inputs."""
         return await RequirementsGenerationService._generate(
             session,
             principal,
@@ -82,6 +91,7 @@ class RequirementsGenerationService:
         correlation_id: UUID,
         spec: GenerationSpec,
     ) -> RequirementsArtifactResponse:
+        """Generate requirements generation from approved evidence."""
         evidence = await RequirementsEvidenceService.load(
             session,
             principal,

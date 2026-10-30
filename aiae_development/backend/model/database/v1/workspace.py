@@ -1,4 +1,8 @@
-"""Regional workspace boundaries for AIAE systems."""
+"""Regional workspace boundaries for AIAE systems.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -8,6 +12,8 @@ from model.database.v1.base import GUID, Base
 
 
 class Workspace(Base):
+    """Store one workspace record in the regional database."""
+
     __tablename__ = "workspaces"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

@@ -1,4 +1,8 @@
-"""Human decisions for exact versions and lifecycle gates."""
+"""Human decisions for exact versions and lifecycle gates.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -21,6 +25,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Approval(Base):
+    """Store one approval record in the regional database."""
+
     __tablename__ = "approvals"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

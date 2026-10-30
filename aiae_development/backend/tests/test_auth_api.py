@@ -3,7 +3,7 @@ import unittest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from model.database.v1 import AccessAssignment, System, User
 from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.connections import get_db

@@ -9,8 +9,8 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.provider_contracts import AIProvider
-from core.v1.services.agents.workflow_service import AgentWorkflowService
+from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -103,7 +103,7 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
         expected_calls = ("start", "answers", "decision", "start", "retry")
 
         with patch(
-            "core.v1.services.agents.context_invocation."
+            "core.v1.services.agents.workflow.context."
             "ConversationScopeService.load_visible",
             AsyncMock(return_value=self.scope),
         ) as load_visible:
@@ -141,7 +141,7 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             patch(
-                "core.v1.services.agents.context_invocation."
+                "core.v1.services.agents.workflow.context."
                 "ConversationScopeService.load_visible",
                 AsyncMock(return_value=self.scope),
             ),
@@ -177,7 +177,7 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with patch(
-            "core.v1.services.agents.context_invocation."
+            "core.v1.services.agents.workflow.context."
             "ConversationScopeService.load_visible",
             AsyncMock(return_value=self.scope),
         ):

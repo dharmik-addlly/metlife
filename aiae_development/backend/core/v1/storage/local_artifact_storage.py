@@ -1,4 +1,8 @@
-"""Chunked local-filesystem artifact storage for development."""
+"""Chunked local-filesystem artifact storage for development.
+
+This module owns artifact storage contracts or implementations and keeps stored
+bytes separate from database metadata.
+"""
 
 import asyncio
 import hashlib
@@ -13,7 +17,10 @@ from utils.v1.errors import BadRequestError, NotFoundError
 
 
 class LocalArtifactStorage:
+    """Define the data and behavior for local artifact storage."""
+
     def __init__(self, config: ArtifactStorageConfig) -> None:
+        """Initialize the local artifact storage with its required dependencies."""
         self._root = config.LOCAL_ARTIFACT_STORAGE_ROOT.resolve()
         self._max_size_bytes = config.MAX_ARTIFACT_SIZE_BYTES
         self._chunk_bytes = config.ARTIFACT_STREAM_CHUNK_BYTES
@@ -25,6 +32,7 @@ class LocalArtifactStorage:
         content: AsyncReadable,
         content_type: str,
     ) -> StoredArtifactObject:
+        """Store local artifact storage and return its immutable identity."""
         target = self._resolve_object_path(object_key)
         await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
         temporary = target.with_name(f".{target.name}.uploading-{uuid4().hex}")
@@ -64,6 +72,7 @@ class LocalArtifactStorage:
             raise
 
     def stream(self, object_key: str) -> AsyncIterator[bytes]:
+        """Stream local artifact storage without loading the full object into memory."""
         target = self._resolve_object_path(object_key)
         try:
             source = target.open("rb")
@@ -73,6 +82,7 @@ class LocalArtifactStorage:
             raise NotFoundError("The stored artifact was not found.") from error
 
         async def iterate_file() -> AsyncIterator[bytes]:
+            """Yield file as an asynchronous stream."""
             try:
                 while chunk := await asyncio.to_thread(
                     source.read,
@@ -85,10 +95,12 @@ class LocalArtifactStorage:
         return iterate_file()
 
     async def delete(self, object_key: str) -> None:
+        """Delete local artifact storage from its configured store."""
         target = self._resolve_object_path(object_key)
         await asyncio.to_thread(target.unlink, missing_ok=True)
 
     def _resolve_object_path(self, object_key: str) -> Path:
+        """Resolve object path to the exact value required by the caller."""
         if not object_key.strip():
             raise BadRequestError("A valid storage object key is required.")
         target = (self._root / object_key).resolve()

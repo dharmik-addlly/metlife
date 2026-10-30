@@ -1,4 +1,9 @@
-"""Generate source-linked, immutable Context Understanding documents."""
+"""Generate source-linked, immutable Context Understanding documents.
+
+The service combines approved source evidence and authoritative clarification answers
+into a structured Understanding document. It validates freshness, renders citations,
+stages the artifact and records failures without leaving partial state.
+"""
 
 import asyncio
 import logging
@@ -10,14 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import (
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
     AIRequest,
     AIResult,
 )
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.runtime.schemas import (
     UnderstandingOutput,
     UnderstandingStatementOutput,
 )
@@ -62,6 +67,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class _GroundingRecord:
+    """Store the values that define grounding record."""
+
     id: UUID
     sequence_no: int
     body: str
@@ -70,17 +77,23 @@ class _GroundingRecord:
 
 @dataclass(frozen=True, slots=True)
 class _ClarificationState:
+    """Store the values that define clarification state."""
+
     execution: Execution
     question_ids: tuple[UUID, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class _GroundingState:
+    """Store the values that define grounding state."""
+
     records: tuple[_GroundingRecord, ...]
     answers: tuple[Message, ...]
 
 
 class UnderstandingService:
+    """Coordinate understanding business operations."""
+
     @staticmethod
     async def generate(
         session: AsyncSession,
@@ -94,6 +107,7 @@ class UnderstandingService:
         *,
         allow_post_batch_evidence: bool = False,
     ) -> GeneratedDocumentResponse:
+        """Generate understanding from approved evidence."""
         scope = await ConversationScopeService.load_visible(
             session,
             principal,
@@ -331,6 +345,7 @@ class UnderstandingService:
         session: AsyncSession,
         conversation: Conversation,
     ) -> _ClarificationState:
+        """Load current clarification from its authoritative source."""
         execution = await session.scalar(
             select(Execution)
             .where(
@@ -409,6 +424,7 @@ class UnderstandingService:
         conversation: Conversation,
         clarification: _ClarificationState,
     ) -> None:
+        """Require current batch before allowing the operation to continue."""
         answer_ids = list(
             (
                 await session.scalars(
@@ -453,6 +469,7 @@ class UnderstandingService:
         producing_execution: Execution,
         question_ids: tuple[UUID, ...],
     ) -> list[Message]:
+        """Load batch producing history from its authoritative source."""
         generated_execution = aliased(Execution)
         recent = list(
             (
@@ -492,6 +509,7 @@ class UnderstandingService:
         session: AsyncSession,
         conversation_id: UUID,
     ) -> _GroundingState:
+        """Load grounding from its authoritative source."""
         generated_execution = aliased(Execution)
         history = list(
             (
@@ -548,6 +566,7 @@ class UnderstandingService:
         session: AsyncSession,
         conversation_id: UUID,
     ) -> tuple[tuple[Message, ...], tuple[_GroundingRecord, ...]]:
+        """Load authoritative answers from its authoritative source."""
         question = aliased(Message)
         answer_rank = (
             select(
@@ -591,6 +610,7 @@ class UnderstandingService:
         source_context: SourceContext,
         grounding: tuple[_GroundingRecord, ...],
     ) -> AIRequest:
+        """Build the model-provider input for request."""
         return AIRequest(
             system_instruction=load_agent_prompt(AgentPromptName.UNDERSTANDING),
             messages=tuple(
@@ -614,6 +634,7 @@ class UnderstandingService:
 
     @staticmethod
     def _understanding_output(result: AIResult) -> UnderstandingOutput:
+        """Build the Understanding data for output."""
         if not isinstance(result.output, UnderstandingOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         return result.output
@@ -624,6 +645,7 @@ class UnderstandingService:
         source_context: SourceContext,
         answers: tuple[Message, ...],
     ) -> str:
+        """Convert markdown into its required output format."""
         lines = ["# Understanding"]
         for section in output.sections:
             heading = " ".join(section.heading.split())
@@ -650,6 +672,7 @@ class UnderstandingService:
         source_context: SourceContext,
         answers: tuple[Message, ...],
     ) -> str:
+        """Convert statement into its required output format."""
         citations = UnderstandingService._canonical_references(
             statement.source_references,
             source_context,
@@ -671,6 +694,7 @@ class UnderstandingService:
         source_context: SourceContext,
         answers: tuple[Message, ...],
     ) -> list[str]:
+        """Normalize references into its canonical form."""
         candidates: dict[str, str] = {}
         filenames: dict[str, list[str]] = {}
         for source in source_context.sources:
@@ -708,6 +732,7 @@ class UnderstandingService:
         error_code: str,
         result_summary: str,
     ) -> None:
+        """Remove final failure and clean up related state."""
         try:
             await session.rollback()
         except BaseException:
@@ -728,6 +753,7 @@ class UnderstandingService:
 
     @staticmethod
     def _answer_record(answer: Message, question_body: str) -> _GroundingRecord:
+        """Build the normalized answer data for record."""
         return _GroundingRecord(
             id=answer.id,
             sequence_no=answer.sequence_no,
@@ -746,6 +772,7 @@ class UnderstandingService:
         handle: ExecutionHandle,
         exc: BaseException,
     ) -> None:
+        """Mark provider as failed and preserve safe failure evidence."""
         error_code = (
             exc.error_code
             if isinstance(exc, ProviderUnavailableError)
@@ -773,6 +800,7 @@ class UnderstandingService:
         error_code: str,
         result_summary: str,
     ) -> None:
+        """Mark execution as failed and preserve safe failure evidence."""
         await asyncio.shield(
             ExecutionService.fail(
                 session,
@@ -784,12 +812,14 @@ class UnderstandingService:
 
     @staticmethod
     def _selection_text(artifact_ids: list[UUID] | None) -> str | None:
+        """Convert text between persisted and runtime forms."""
         if artifact_ids is None:
             return None
         return "\n".join(str(artifact_id) for artifact_id in artifact_ids)
 
     @staticmethod
     def _selection_ids(value: str | None) -> list[UUID] | None:
+        """Convert ids between persisted and runtime forms."""
         if value is None:
             return None
         return [UUID(item) for item in value.splitlines()] if value else []
@@ -799,6 +829,7 @@ class UnderstandingService:
         current_stage: str,
         conversation: Conversation,
     ) -> None:
+        """Require open context before allowing the operation to continue."""
         if (
             LifecycleStage(current_stage) is not LifecycleStage.CONTEXT
             or LifecycleStage(conversation.stage_key) is not LifecycleStage.CONTEXT
@@ -809,6 +840,7 @@ class UnderstandingService:
 
     @staticmethod
     def _source_responses(items: tuple[SourceUse, ...]) -> list[SourceUseResponse]:
+        """Build responses from approved source evidence."""
         return [
             SourceUseResponse(
                 artifact_id=item.artifact_id,

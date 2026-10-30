@@ -1,4 +1,8 @@
-"""User roles granted at one workspace or system scope."""
+"""User roles granted at one workspace or system scope.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class AccessAssignment(Base):
+    """Store one access assignment record in the regional database."""
+
     __tablename__ = "access_assignments"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

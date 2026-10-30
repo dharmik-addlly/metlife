@@ -1,8 +1,14 @@
-"""Validate and render structured Requirements-stage outputs."""
+"""Validate and render structured Requirements-stage outputs.
 
+The renderer validates stable identifiers, citations and requirement-to-test
+relationships in structured model output. It produces deterministic Markdown plus
+normalized drafts for persistence.
+"""
+
+from collections.abc import Iterable
 from dataclasses import dataclass
 
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.runtime.schemas import (
     RequirementsBaselineOutput,
     TestCaseBaselineOutput,
 )
@@ -23,6 +29,8 @@ _REQUIRED_CASE_CATEGORIES = {
 
 @dataclass(frozen=True, slots=True)
 class WorkItemDraft:
+    """Store the values that define work item draft."""
+
     item_type: str
     item_key: str
     title: str
@@ -34,16 +42,21 @@ class WorkItemDraft:
 
 @dataclass(frozen=True, slots=True)
 class RenderedDeliverable:
+    """Define the data and behavior for rendered deliverable."""
+
     markdown: str
     work_items: tuple[WorkItemDraft, ...]
 
 
 class RequirementsRenderer:
+    """Define the data and behavior for requirements renderer."""
+
     @staticmethod
     def requirements(
         output: object,
         evidence: ApprovedEvidence,
     ) -> RenderedDeliverable:
+        """Build the governed requirements for requirements renderer."""
         if not isinstance(output, RequirementsBaselineOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         RequirementsRenderer._require_unique(
@@ -101,6 +114,7 @@ class RequirementsRenderer:
         output: object,
         requirement_ids: set[str],
     ) -> RenderedDeliverable:
+        """Build the governed test cases for cases."""
         if not isinstance(output, TestCaseBaselineOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         RequirementsRenderer._require_unique(item.case_id for item in output.cases)
@@ -152,18 +166,21 @@ class RequirementsRenderer:
 
     @staticmethod
     def _references(values: list[str], canonical: str) -> list[str]:
+        """Normalize and return references for requirements renderer."""
         if not values:
             raise ProviderUnavailableError("provider_invalid_response")
         return [f"[{canonical}]"]
 
     @staticmethod
-    def _require_unique(values) -> None:
+    def _require_unique(values: Iterable[str]) -> None:
+        """Require unique before allowing the operation to continue."""
         identifiers = list(values)
         if len(identifiers) != len(set(identifiers)):
             raise ProviderUnavailableError("provider_invalid_response")
 
     @staticmethod
     def _append_list(lines: list[str], heading: str, values: list[str]) -> None:
+        """Record list in the authoritative store."""
         lines.extend((f"## {heading}", ""))
         lines.extend(f"- {value}" for value in values)
         if not values:
@@ -171,9 +188,8 @@ class RequirementsRenderer:
         lines.append("")
 
     @staticmethod
-    def _finish(
-        lines: list[str], drafts: list[WorkItemDraft]
-    ) -> RenderedDeliverable:
+    def _finish(lines: list[str], drafts: list[WorkItemDraft]) -> RenderedDeliverable:
+        """Finish and validate the rendered requirements renderer."""
         markdown = "\n".join(lines).strip()
         if len(markdown) > MAX_MESSAGE_BODY_LENGTH:
             raise ProviderUnavailableError("provider_invalid_response")

@@ -1,11 +1,11 @@
 import unittest
 
 from core.v1.services.agents.graph import AgentGraphManager as PublicGraphManager
-from core.v1.services.agents.graph_definition import build_graph
-from core.v1.services.agents.graph_execution import AgentGraphExecution, AgentGraphRun
-from core.v1.services.agents.graph_manager import AgentGraphManager
-from core.v1.services.agents.graph_resume import prepare_answers_resume
-from core.v1.services.agents.graph_validation import graph_config
+from core.v1.services.agents.graph.definition import build_graph
+from core.v1.services.agents.graph.execution import AgentGraphExecution, AgentGraphRun
+from core.v1.services.agents.graph.manager import AgentGraphManager
+from core.v1.services.agents.graph.resume import prepare_answers_resume
+from core.v1.services.agents.graph.validation import graph_config
 
 
 class AgentGraphStructureTests(unittest.TestCase):

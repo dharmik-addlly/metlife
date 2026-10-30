@@ -148,7 +148,7 @@ class AgentStreamApiCase(unittest.IsolatedAsyncioTestCase):
         payload = {"conversation_id": str(self.conversation_id), **payload}
         self.app.dependency_overrides[get_agent_graph] = lambda: graph
         with patch(
-            "core.v1.services.agents.workflow_service."
+            "core.v1.services.agents.workflow.service."
             "AgentWorkflowService._create_invocation",
             AsyncMock(return_value=self.invocation),
         ):

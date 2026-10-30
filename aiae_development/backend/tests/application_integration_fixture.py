@@ -1,7 +1,7 @@
 import unittest
 
 import fastapi_application
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from tests.foundation_fakes import FoundationDatabaseTestCase
 
 

@@ -1,4 +1,9 @@
-"""Database queries for exact approved Requirements-stage evidence."""
+"""Database queries for exact approved Requirements-stage evidence.
+
+These queries load approved Context inputs, artifact objects, review comments and
+required reviewer roles. Every result is constrained to the active system and exact
+version.
+"""
 
 from uuid import UUID
 
@@ -21,6 +26,7 @@ async def approved_input(
     version_id: UUID,
     artifact_kind: str,
 ) -> tuple[Artifact, ArtifactObject]:
+    """Load and return the approved input."""
     latest_object = (
         select(ArtifactObject.id)
         .where(ArtifactObject.artifact_id == Artifact.id)
@@ -68,6 +74,7 @@ async def latest_artifact_object(
     version_id: UUID,
     artifact_kind: str,
 ) -> tuple[Artifact, ArtifactObject] | None:
+    """Load and return the latest artifact object."""
     row = (
         await session.execute(
             select(Artifact, ArtifactObject)
@@ -90,6 +97,7 @@ async def latest_artifact_object(
 async def review_comments(
     session: AsyncSession, conversation_id: UUID
 ) -> tuple[Message, ...]:
+    """Review comments and return its evidence."""
     return tuple(
         await session.scalars(
             select(Message)
@@ -104,6 +112,7 @@ async def review_comments(
 
 
 def required_roles(artifact_kind: str) -> tuple[RoleKey, ...]:
+    """Return the roles required to approve roles."""
     if artifact_kind == "context_package":
         return (RoleKey.DATA_OWNER,)
     if artifact_kind == "requirement_baseline":

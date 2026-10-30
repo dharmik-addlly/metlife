@@ -1,4 +1,8 @@
-"""Hash-bound file changes and their approved requirement links."""
+"""Hash-bound file changes and their approved requirement links.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -19,6 +23,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeFileChange(Base):
+    """Store one code file change record in the regional database."""
+
     __tablename__ = "code_file_changes"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -48,6 +54,8 @@ class CodeFileChange(Base):
 
 
 class CodeFileChangeRequirement(Base):
+    """Store one code file change requirement record in the regional database."""
+
     __tablename__ = "code_file_change_requirements"
 
     file_change_id = Column(

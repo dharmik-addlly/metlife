@@ -14,16 +14,16 @@ from starlette.datastructures import Headers, UploadFile
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
+from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
     ContextPackageOutput,
 )
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.source_context_builder import SourceContextBuilder
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,

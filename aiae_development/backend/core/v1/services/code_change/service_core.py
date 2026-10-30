@@ -1,4 +1,9 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This module contains shared authorization, hashing, response conversion and repository
+setup used by code-change components. It avoids duplicating core run invariants across
+planning and build operations.
+"""
 
 import hashlib
 import json
@@ -29,12 +34,14 @@ from utils.v1.errors import (
 
 
 def _hash_json(value: object) -> str:
+    """Return a deterministic digest for JSON."""
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
 def _response(run: CodeRun) -> CodeRunResponse:
+    """Build the API response for module."""
     return CodeRunResponse(
         id=run.id,
         system_id=run.system_id,
@@ -52,6 +59,8 @@ def _response(run: CodeRun) -> CodeRunResponse:
 
 
 class _CodeChangeCore:
+    """Define the data and behavior for code change core."""
+
     @staticmethod
     def _set_state(run: CodeRun, state: str) -> None:
         """Advance the durable state revision whenever the run state changes."""
@@ -61,6 +70,7 @@ class _CodeChangeCore:
 
     @classmethod
     async def _repository(cls, system_id: UUID, relative: str) -> LocalRepository:
+        """Load and return the configured repository for code change core."""
         settings = CodeChangeConfig()
         if (
             settings.APP_ENVIRONMENT != "development"
@@ -78,6 +88,7 @@ class _CodeChangeCore:
     async def _require_operator(
         cls, session: AsyncSession, principal: CurrentPrincipal, run: CodeRun
     ) -> None:
+        """Require operator before allowing the operation to continue."""
         if principal.is_workspace_admin or principal.user_id == run.created_by_id:
             return
         assignment = await session.scalar(
@@ -101,6 +112,7 @@ class _CodeChangeCore:
         *,
         lock: bool = False,
     ) -> CodeRun:
+        """Load and return code change core."""
         run = await session.scalar(
             select(CodeRun)
             .where(CodeRun.id == run_id, CodeRun.system_id == system_id)
@@ -127,6 +139,7 @@ class _CodeChangeCore:
         actor_id: UUID | None,
         correlation_id: UUID,
     ) -> None:
+        """Build the durable event for code change core."""
         run.event_sequence += 1
         session.add(
             CodeRunEvent(

@@ -1,4 +1,8 @@
-"""Stable defaults and event names for the foundation lifecycle."""
+"""Stable defaults and event names for the foundation lifecycle.
+
+This module provides a focused technical helper shared by backend components without
+owning business workflow decisions.
+"""
 
 from pathlib import Path
 

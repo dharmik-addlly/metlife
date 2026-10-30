@@ -18,7 +18,7 @@ from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import (
     SourceContextBuilder,
 )
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )

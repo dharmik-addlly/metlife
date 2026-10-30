@@ -1,4 +1,9 @@
-"""Governed conversation creation, reads, and status changes."""
+"""Governed conversation creation, reads, and status changes.
+
+The service creates conversations against an exact working version and controls reads,
+status changes and audit events. Visibility and role rules are applied before any
+conversation is returned or changed.
+"""
 
 from datetime import UTC, datetime
 from uuid import UUID
@@ -39,6 +44,8 @@ _STATUS_ROLES = {
 
 
 class ConversationService:
+    """Coordinate conversation business operations."""
+
     @staticmethod
     async def create_current(
         session: AsyncSession,
@@ -105,6 +112,7 @@ class ConversationService:
         *,
         commit: bool = True,
     ) -> ConversationResponse:
+        """Create and persist conversation."""
         try:
             scope = await ConversationScopeService.load_visible(
                 session,
@@ -153,6 +161,7 @@ class ConversationService:
         limit: int,
         offset: int,
     ) -> Page[ConversationResponse]:
+        """Return the visible visible collection."""
         await ConversationScopeService.load_visible(
             session,
             principal,
@@ -191,6 +200,7 @@ class ConversationService:
         system_id: UUID,
         conversation_id: UUID,
     ) -> ConversationResponse:
+        """Return visible."""
         scope = await ConversationScopeService.load_visible(
             session,
             principal,
@@ -242,6 +252,7 @@ class ConversationService:
         request: ConversationStatusUpdateRequest,
         correlation_id: UUID,
     ) -> ConversationResponse:
+        """Update status using the validated input."""
         try:
             scope = await ConversationScopeService.load_visible(
                 session,
@@ -295,6 +306,7 @@ class ConversationService:
 
     @staticmethod
     def _response(conversation: Conversation) -> ConversationResponse:
+        """Build the API response for conversation."""
         return ConversationResponse.model_validate(conversation)
 
     @staticmethod
@@ -306,6 +318,7 @@ class ConversationService:
         event_type: str,
         correlation_id: UUID,
     ) -> None:
+        """Record audit in the authoritative store."""
         session.add(
             AuditEvent(
                 workspace_id=principal.workspace_id,

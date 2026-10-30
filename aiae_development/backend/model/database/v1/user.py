@@ -1,4 +1,8 @@
-"""Enterprise identities authorized to use AIAE."""
+"""Enterprise identities authorized to use AIAE.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -9,6 +13,8 @@ from model.database.v1.base import GUID, Base
 
 
 class User(Base):
+    """Store one user record in the regional database."""
+
     __tablename__ = "users"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

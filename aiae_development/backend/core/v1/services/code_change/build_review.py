@@ -1,4 +1,8 @@
-"""AIAE build-stage sequence: code, check, repair, and independent review."""
+"""AIAE build-stage sequence: code, check, repair, and independent review.
+
+This component asks the review agent to assess the generated changes and evidence
+independently. It records the review result for the later human decision gate.
+"""
 
 import hashlib
 import json
@@ -8,8 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.code_change.build_assessment import _latest_event
 from core.v1.services.code_change.repository import LocalRepository
 from core.v1.services.code_change.service import CodeChangeService
@@ -25,6 +29,8 @@ from utils.v1.errors import ConflictError
 
 
 class _BuildReview:
+    """Define the data and behavior for build review."""
+
     @classmethod
     async def assess_review(
         cls,
@@ -35,6 +41,7 @@ class _BuildReview:
         provider: AIProvider,
         correlation_id: UUID,
     ) -> CodeRunResponse:
+        """Assess review and return the decision evidence."""
         run = await CodeChangeService._load(
             session, principal, system_id, run_id, lock=True
         )

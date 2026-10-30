@@ -1,4 +1,8 @@
-"""Approved limits, reservations, and measured execution usage."""
+"""Approved limits, reservations, and measured execution usage.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 from sqlalchemy import (
     CHAR,
@@ -14,6 +18,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ExecutionBudget(Base):
+    """Store one execution budget record in the regional database."""
+
     __tablename__ = "execution_budgets"
 
     execution_id = Column(GUID(), ForeignKey("executions.id"), primary_key=True)

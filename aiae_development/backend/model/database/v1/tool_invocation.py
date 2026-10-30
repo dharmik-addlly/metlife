@@ -1,4 +1,8 @@
-"""Auditable operations performed through approved integrations."""
+"""Auditable operations performed through approved integrations.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -8,6 +12,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ToolInvocation(Base):
+    """Store one tool invocation record in the regional database."""
+
     __tablename__ = "tool_invocations"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

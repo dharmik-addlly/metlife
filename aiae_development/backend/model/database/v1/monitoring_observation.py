@@ -1,4 +1,8 @@
-"""Normalized technical measurements and business outcomes."""
+"""Normalized technical measurements and business outcomes.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -19,6 +23,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class MonitoringObservation(Base):
+    """Store one monitoring observation record in the regional database."""
+
     __tablename__ = "monitoring_observations"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

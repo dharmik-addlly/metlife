@@ -1,4 +1,8 @@
-"""Immutable governed versions of an AIAE system."""
+"""Immutable governed versions of an AIAE system.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class SystemVersion(Base):
+    """Store one system version record in the regional database."""
+
     __tablename__ = "system_versions"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

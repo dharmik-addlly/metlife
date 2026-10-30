@@ -1,4 +1,8 @@
-"""Conversation history routes."""
+"""Conversation history routes.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from typing import Annotated
 from uuid import UUID
@@ -7,7 +11,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.conversation.conversation_service import ConversationService
+from core.v1.services.conversation import ConversationService
 from model.api.v1 import APIResponse, Page
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import (

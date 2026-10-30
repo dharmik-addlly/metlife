@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from core.v1.api.agents.agent_stream_api import _event_body
-from core.v1.services.agents.workflow_service import (
+from core.v1.services.agents.workflow import (
     AgentStreamEvent,
     PreparedAgentStream,
 )

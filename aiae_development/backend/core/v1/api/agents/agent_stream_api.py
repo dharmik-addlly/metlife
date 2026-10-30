@@ -1,4 +1,8 @@
-"""Server-sent events for the governed AIAE workflow."""
+"""Server-sent events for the governed AIAE workflow.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 import json
 import logging
@@ -12,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
-from core.v1.services.agents.provider_contracts import AIProvider
-from core.v1.services.agents.workflow_service import (
+from core.v1.services.agents.runtime import AIProvider
+from core.v1.services.agents.workflow import (
     AgentWorkflowService,
     PreparedAgentStream,
 )
@@ -30,6 +34,7 @@ router = APIRouter()
 
 
 def _encode_event(name: str, data: Mapping[str, object]) -> bytes:
+    """Convert event into its required output format."""
     serialized = json.dumps(data, separators=(",", ":"))
     return f"event: {name}\ndata: {serialized}\n\n".encode()
 
@@ -39,6 +44,7 @@ async def _event_body(
     prepared: PreparedAgentStream,
     system_id: UUID,
 ) -> AsyncIterator[bytes]:
+    """Build the durable event for body."""
     try:
         async for event in prepared.events:
             yield _encode_event(event.name, event.data)

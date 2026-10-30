@@ -1,4 +1,8 @@
-"""Immutable external object versions belonging to logical artifacts."""
+"""Immutable external object versions belonging to logical artifacts.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -21,6 +25,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ArtifactObject(Base):
+    """Store one artifact object record in the regional database."""
+
     __tablename__ = "artifact_objects"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

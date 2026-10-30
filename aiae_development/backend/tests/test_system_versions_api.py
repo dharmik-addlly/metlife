@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI
 
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from model.api.v1.system import (
     SystemCreateRequest,
     SystemMemberCreateRequest,

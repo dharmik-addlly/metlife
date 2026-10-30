@@ -1,4 +1,9 @@
-"""Seed the controlled source-category reference values."""
+"""Seed the controlled source-category reference values.
+
+This service inserts or updates the controlled source-category definitions required by
+intake. Repeated seeding keeps stable keys while bringing labels and ordering to the
+configured baseline.
+"""
 
 from typing import Final, TypedDict
 
@@ -9,6 +14,8 @@ from model.database.v1 import SourceCategory
 
 
 class SourceCategoryDefinition(TypedDict):
+    """Define the data and behavior for source category definition."""
+
     category_key: str
     label: str
     description: str
@@ -111,8 +118,11 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
 
 
 class SourceCategorySeedService:
+    """Coordinate source category seed business operations."""
+
     @staticmethod
     async def seed(session: AsyncSession) -> int:
+        """Create required source category seed records when they are missing."""
         rows = [
             {
                 **definition,

@@ -1,4 +1,8 @@
-"""Document guardrail contracts and construction helpers."""
+"""Document guardrail contracts and construction helpers.
+
+This module marks the document package and exposes its supported public interface to
+callers.
+"""
 
 from utils.v1.guardrails.document.contracts import (
     DocumentGuardrailResult,

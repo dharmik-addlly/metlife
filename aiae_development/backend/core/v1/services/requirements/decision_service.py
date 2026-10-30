@@ -1,4 +1,9 @@
-"""Record exact-role decisions for Requirements-stage approval groups."""
+"""Record exact-role decisions for Requirements-stage approval groups.
+
+The service records role-specific accept or change decisions for requirement and test-
+case baselines. It advances the lifecycle only after every required role has supplied a
+valid decision.
+"""
 
 from datetime import UTC, datetime
 from uuid import UUID
@@ -42,6 +47,8 @@ from utils.v1.errors import ConflictError, NotFoundError
 
 
 class RequirementsDecisionService:
+    """Coordinate requirements decision business operations."""
+
     @staticmethod
     async def decide(
         session: AsyncSession,
@@ -54,6 +61,7 @@ class RequirementsDecisionService:
         artifact_kind: str,
         gate_key: str,
     ) -> RequirementsDecisionResponse:
+        """Record and apply the decision for requirements decision."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )
@@ -108,9 +116,7 @@ class RequirementsDecisionService:
             approval, assignment = await actor_approval(
                 session, principal.user_id, system_id, approvals
             )
-            await require_fresh(
-                session, artifact, approval, conversation_id
-            )
+            await require_fresh(session, artifact, approval, conversation_id)
             now = datetime.now(UTC)
             approval.approver_id = principal.user_id
             approval.authority_assignment_id = assignment.id
@@ -134,7 +140,10 @@ class RequirementsDecisionService:
             ]
             if request.decision is ContextDecision.REQUEST_CHANGES:
                 await set_item_status(
-                    session, version_id, item_type, artifact.artifact_revision,
+                    session,
+                    version_id,
+                    item_type,
+                    artifact.artifact_revision,
                     "changes_requested",
                 )
                 await add_feedback(
@@ -181,9 +190,7 @@ class RequirementsDecisionService:
                 approval_id=approval.id,
                 status=ApprovalStatus(approval.status),
                 remaining_roles=(
-                    remaining
-                    if request.decision is ContextDecision.APPROVE
-                    else []
+                    remaining if request.decision is ContextDecision.APPROVE else []
                 ),
                 current_stage=LifecycleStage(system.current_stage),
                 conversation_status=ConversationStatus(conversation.status),

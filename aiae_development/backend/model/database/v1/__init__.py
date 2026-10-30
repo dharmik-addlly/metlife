@@ -1,4 +1,8 @@
-"""Central AIAE model registry used by application code and Alembic."""
+"""Central AIAE model registry used by application code and Alembic.
+
+This module marks the v1 package and exposes its supported public interface to
+callers.
+"""
 
 from model.database.v1.access_assignment import AccessAssignment
 from model.database.v1.approval import Approval

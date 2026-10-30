@@ -1,4 +1,8 @@
-"""Exact build candidate identity used by tests, approvals, and releases."""
+"""Exact build candidate identity used by tests, approvals, and releases.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -18,6 +22,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class DeliveryCandidate(Base):
+    """Store one delivery candidate record in the regional database."""
+
     __tablename__ = "delivery_candidates"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

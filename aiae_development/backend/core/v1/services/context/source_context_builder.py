@@ -1,4 +1,9 @@
-"""Prepare deterministic exact-version evidence for provider requests."""
+"""Prepare deterministic exact-version evidence for provider requests.
+
+The builder selects eligible exact-version artifacts, reads their immutable objects and
+extracts bounded text for model requests. It also produces source metadata,
+classifications and deterministic fingerprints for traceability.
+"""
 
 import asyncio
 import hashlib
@@ -10,7 +15,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import GeminiConfig, gemini_config
-from core.v1.services.agents.provider_contracts import AISource
+from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.context.source_extractors import (
     SUPPORTED_SOURCE_EXTENSIONS,
     SourceExtractionError,
@@ -33,6 +38,8 @@ from utils.v1.errors import BadRequestError, NotFoundError
 
 @dataclass(frozen=True, slots=True)
 class SourceUse:
+    """Define the data and behavior for source use."""
+
     artifact_id: UUID
     filename: str
     reason: str | None = None
@@ -40,6 +47,8 @@ class SourceUse:
 
 @dataclass(frozen=True, slots=True)
 class SourceObjectIdentity:
+    """Define the data and behavior for source object identity."""
+
     artifact_id: UUID
     object_id: UUID
     checksum_sha256: str
@@ -47,6 +56,8 @@ class SourceObjectIdentity:
 
 @dataclass(frozen=True, slots=True)
 class SourceContext:
+    """Define the data and behavior for source context."""
+
     system_version_id: UUID
     state_hash: str
     selected_artifact_ids: tuple[UUID, ...]
@@ -59,12 +70,16 @@ class SourceContext:
 
 @dataclass(frozen=True, slots=True)
 class SourceFingerprintState:
+    """Store the values that define source fingerprint state."""
+
     state_hash: str
     selected_artifact_ids: tuple[UUID, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class _SourceMetadata:
+    """Define the data and behavior for source metadata."""
+
     artifact_id: UUID
     filename: str
     category: str
@@ -81,7 +96,10 @@ class _SourceMetadata:
 
 
 class SourceContextBuilder:
+    """Create validated source context values for callers."""
+
     def __init__(self, config: GeminiConfig = gemini_config) -> None:
+        """Initialize the source context builder with its required dependencies."""
         self._config = config
 
     async def build(
@@ -93,6 +111,7 @@ class SourceContextBuilder:
         storage: ArtifactStorage,
         artifact_ids: list[UUID] | None = None,
     ) -> SourceContext:
+        """Build source context builder from validated inputs."""
         if artifact_ids is not None and len(artifact_ids) != len(set(artifact_ids)):
             raise BadRequestError("Each selected source artifact may appear once.")
         if session.new or session.dirty or session.deleted:
@@ -139,8 +158,7 @@ class SourceContextBuilder:
                     update(Artifact)
                     .where(
                         Artifact.id.in_(used_ids),
-                        Artifact.extraction_status
-                        != ArtifactExtractionStatus.COMPLETE,
+                        Artifact.extraction_status != ArtifactExtractionStatus.COMPLETE,
                     )
                     .values(extraction_status=ArtifactExtractionStatus.COMPLETE)
                 )
@@ -206,6 +224,7 @@ class SourceContextBuilder:
         system_id: UUID,
         version_id: UUID,
     ) -> list[_SourceMetadata]:
+        """Load metadata from its authoritative source."""
         latest_object_id = (
             select(ArtifactObject.id)
             .where(ArtifactObject.artifact_id == Artifact.id)
@@ -271,6 +290,7 @@ class SourceContextBuilder:
         *,
         explicitly_selected: set[UUID],
     ) -> SourceContext:
+        """Prepare source context builder from validated inputs."""
         sources: list[AISource] = []
         used: list[SourceUse] = []
         skipped: list[SourceUse] = []
@@ -357,6 +377,7 @@ class SourceContextBuilder:
         *,
         reject_missing: bool,
     ) -> list[_SourceMetadata]:
+        """Select metadata from validated inputs."""
         if artifact_ids is None:
             return metadata
         selected_ids = set(artifact_ids)
@@ -375,9 +396,11 @@ class SourceContextBuilder:
 
     @staticmethod
     def _metadata_fingerprint(metadata: tuple[_SourceMetadata, ...]) -> str:
+        """Calculate metadata for fingerprint."""
         digest = hashlib.sha256()
 
         def add(value: object) -> None:
+            """Add source context builder to the current operation."""
             encoded = str(value).encode("utf-8")
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)
@@ -400,6 +423,7 @@ class SourceContextBuilder:
         return digest.hexdigest()
 
     def _eligibility_reason(self, item: _SourceMetadata) -> str | None:
+        """Determine the eligibility reason for reason."""
         if item.object_id is None or item.object_key is None:
             return "The source has no stored content."
         if item.size_bytes is None or item.size_bytes <= 0:
@@ -425,6 +449,7 @@ class SourceContextBuilder:
         object_key: str,
         expected_size_bytes: int,
     ) -> bytes:
+        """Load source bytes from its authoritative source."""
         data = bytearray()
         async for chunk in storage.stream(object_key):
             next_size = len(data) + len(chunk)
@@ -449,6 +474,7 @@ class SourceContextBuilder:
         is_explicit: bool,
         skipped: list[SourceUse],
     ) -> None:
+        """Mark or skip as failed and preserve safe failure evidence."""
         if is_explicit:
             raise BadRequestError(reason)
         skipped.append(SourceUse(item.artifact_id, item.filename, reason))
@@ -458,6 +484,7 @@ class SourceContextBuilder:
         first: ArtifactClassification,
         second: ArtifactClassification,
     ) -> ArtifactClassification:
+        """Select the most restrictive value for restrictive."""
         rank = {
             ArtifactClassification.INTERNAL: 0,
             ArtifactClassification.CONFIDENTIAL: 1,

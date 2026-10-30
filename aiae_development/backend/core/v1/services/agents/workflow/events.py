@@ -1,0 +1,191 @@
+"""Unified application boundary for governed agent workflows and chat.
+
+The formatter converts raw graph and code-run updates into stable events consumed by the
+server-sent-event API. It includes accepted identifiers, completion data and safe
+failure information without exposing internal objects.
+"""
+
+from collections.abc import AsyncIterator, Mapping
+from uuid import UUID
+
+from langgraph.types import Interrupt
+
+from core.v1.services.agents.workflow.types import (
+    AgentStreamEvent,
+)
+
+_SAFE_UPDATE_KEYS = {
+    "question_batch_id",
+    "understanding_artifact_id",
+    "context_package_artifact_id",
+    "approval_id",
+    "approval_ids",
+    "remaining_roles",
+    "requirement_baseline_artifact_id",
+    "test_case_baseline_artifact_id",
+    "chat_message_id",
+    "message_id",
+    "error_code",
+}
+
+
+class AgentEventFormatter:
+    """Define the data and behavior for agent event formatter."""
+
+    @classmethod
+    async def _events(
+        cls,
+        action: str,
+        updates: AsyncIterator[dict[str, object]],
+        system_id: UUID,
+        conversation_id: UUID,
+        *,
+        conversation_created: bool,
+        accepted_message_id: UUID | None,
+    ) -> AsyncIterator[AgentStreamEvent]:
+        """Load and return ordered events for agent event formatter."""
+        if conversation_created:
+            yield AgentStreamEvent(
+                name="conversation_started",
+                data=cls._safe_data(
+                    {},
+                    system_id,
+                    conversation_id,
+                ),
+            )
+        if accepted_message_id is not None:
+            yield AgentStreamEvent(
+                name="message_accepted",
+                data=cls._safe_data(
+                    {"message_id": str(accepted_message_id)},
+                    system_id,
+                    conversation_id,
+                ),
+            )
+        started = {
+            "start_context": "clarification_started",
+            "submit_answers": "understanding_started",
+            "revise_context_package": "revision_started",
+            "start_requirements": "requirements_started",
+            "revise_requirements": "requirements_revision_started",
+            "revise_test_cases": "test_cases_revision_started",
+        }.get(action)
+        if started is not None:
+            yield AgentStreamEvent(
+                name=started,
+                data=cls._safe_data(
+                    {},
+                    system_id,
+                    conversation_id,
+                ),
+            )
+        async for update in updates:
+            for event in cls._events_for_update(
+                action,
+                update,
+                system_id,
+                conversation_id,
+            ):
+                yield event
+
+    @classmethod
+    def _events_for_update(
+        cls,
+        action: str,
+        update: Mapping[str, object],
+        system_id: UUID,
+        conversation_id: UUID,
+    ) -> list[AgentStreamEvent]:
+        """Load and return ordered events for for update."""
+        interrupt_event = cls._interrupt_event(update)
+        if interrupt_event is not None:
+            return [
+                AgentStreamEvent(
+                    name=interrupt_event,
+                    data=cls._safe_data(
+                        {},
+                        system_id,
+                        conversation_id,
+                    ),
+                )
+            ]
+
+        events: list[AgentStreamEvent] = []
+        for node, raw_value in update.items():
+            value = raw_value if isinstance(raw_value, Mapping) else {}
+            phase = value.get("phase")
+            names: list[str] = []
+            if node == "clarification_agent":
+                names.append("clarification_completed")
+            elif node == "understanding_agent":
+                names.append("understanding_completed")
+            elif node == "context_package_agent":
+                names.append("context_package_completed")
+                if action == "revise_context_package":
+                    names.append("revision_completed")
+            elif node == "context_chat_agent":
+                names.append("chat_completed")
+            elif node == "requirements_agent":
+                names.append("requirements_completed")
+            elif node == "test_cases_agent":
+                names.append("test_cases_completed")
+            elif node in {
+                "requirements_decision_gate",
+                "test_case_decision_gate",
+            }:
+                names.append("requirements_approval_recorded")
+                if phase in {"requirements_revision", "test_cases_revision"}:
+                    names.append("requirements_revision_requested")
+                elif phase == "completed":
+                    names.append("workflow_completed")
+            elif node == "decision_gate" and phase == "revision_discussion":
+                names.append("revision_discussion")
+            elif node == "decision_gate" and phase == "completed":
+                names.append("workflow_completed")
+            for name in names:
+                events.append(
+                    AgentStreamEvent(
+                        name=name,
+                        data=cls._safe_data(
+                            value,
+                            system_id,
+                            conversation_id,
+                        ),
+                    )
+                )
+        return events
+
+    @classmethod
+    def _interrupt_event(cls, update: Mapping[str, object]) -> str | None:
+        """Build the workflow interruption event for event."""
+        raw_interrupts = update.get("__interrupt__")
+        if not isinstance(raw_interrupts, (list, tuple)):
+            return None
+        for item in raw_interrupts:
+            value = item.value if isinstance(item, Interrupt) else item
+            if not isinstance(value, Mapping):
+                continue
+            if value.get("kind") == "clarification_answers":
+                return "waiting_for_answers"
+            if value.get("kind") == "data_owner_decision":
+                return "waiting_for_approval"
+            if value.get("kind") == "requirements_decision":
+                return "waiting_for_requirements_approval"
+            if value.get("kind") == "test_cases_decision":
+                return "waiting_for_test_case_approval"
+        return None
+
+    @classmethod
+    def _safe_data(
+        cls,
+        update: Mapping[str, object],
+        system_id: UUID,
+        conversation_id: UUID,
+    ) -> dict[str, object]:
+        """Return a safe value for data."""
+        data: dict[str, object] = {
+            "system_id": str(system_id),
+            "conversation_id": str(conversation_id),
+        }
+        data.update({key: update[key] for key in _SAFE_UPDATE_KEYS if key in update})
+        return data

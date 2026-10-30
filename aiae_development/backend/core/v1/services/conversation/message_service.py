@@ -1,4 +1,9 @@
-"""Ordered human messages and exact-version artifact links."""
+"""Ordered human messages and exact-version artifact links.
+
+The service writes ordered human or agent messages and lists messages visible to the
+caller. Linked artifacts must belong to the same authorized system version before the
+message is committed.
+"""
 
 from collections import defaultdict
 from uuid import UUID, uuid4
@@ -18,6 +23,8 @@ from utils.v1.errors import BadRequestError, ConflictError, NotFoundError
 
 
 class MessageService:
+    """Coordinate message business operations."""
+
     @staticmethod
     async def create(
         session: AsyncSession,
@@ -29,6 +36,7 @@ class MessageService:
         *,
         commit: bool = True,
     ) -> MessageResponse:
+        """Create and persist message."""
         try:
             if len(request.artifact_ids) != len(set(request.artifact_ids)):
                 raise BadRequestError("Each source artifact may be linked once.")
@@ -148,6 +156,7 @@ class MessageService:
         limit: int,
         offset: int,
     ) -> Page[MessageResponse]:
+        """Return the visible visible collection."""
         await ConversationScopeService.load_visible(
             session,
             principal,
@@ -200,6 +209,7 @@ class MessageService:
         version_id: UUID,
         artifact_ids: list[UUID],
     ) -> None:
+        """Validate artifacts and raise a clear error when it is invalid."""
         if not artifact_ids:
             return
         artifacts = list(
@@ -222,6 +232,7 @@ class MessageService:
 
     @staticmethod
     def _response(message: Message, artifact_ids: list[UUID]) -> MessageResponse:
+        """Build the API response for message."""
         return MessageResponse.model_validate(message).model_copy(
             update={"artifact_ids": artifact_ids},
         )

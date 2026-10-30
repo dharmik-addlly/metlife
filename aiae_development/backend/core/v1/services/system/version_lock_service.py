@@ -1,4 +1,9 @@
-"""Serialize evidence reads and mutations for one exact system version."""
+"""Serialize evidence reads and mutations for one exact system version.
+
+The lock service acquires the exact system-version row used by a generation or mutation.
+This serializes competing changes and prevents evidence from moving underneath an active
+operation.
+"""
 
 from uuid import UUID
 
@@ -10,12 +15,15 @@ from utils.v1.errors import NotFoundError
 
 
 class SystemVersionLockService:
+    """Coordinate system version lock business operations."""
+
     @staticmethod
     async def lock_exact(
         session: AsyncSession,
         system_id: UUID,
         version_id: UUID,
     ) -> SystemVersion:
+        """Lock exact for a consistent transaction."""
         version = await session.scalar(
             select(SystemVersion)
             .where(

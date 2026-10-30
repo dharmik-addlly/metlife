@@ -5,11 +5,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.v1.services.agents import prompt_loader
-from core.v1.services.agents.prompt_loader import (
+from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
 )
+from core.v1.services.agents.prompts import loader as prompt_loader
 
 
 class AgentPromptTests(unittest.TestCase):

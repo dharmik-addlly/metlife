@@ -1,4 +1,8 @@
-"""Versioned requirements, designs, tasks, and test scenarios."""
+"""Versioned requirements, designs, tasks, and test scenarios.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,8 @@ from model.database.v1.base import GUID, Base
 
 
 class WorkItem(Base):
+    """Store one work item record in the regional database."""
+
     __tablename__ = "work_items"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

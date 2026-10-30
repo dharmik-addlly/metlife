@@ -1,4 +1,8 @@
-"""Artifact-storage dependency factory."""
+"""Artifact-storage dependency factory.
+
+This module owns artifact storage contracts or implementations and keeps stored
+bytes separate from database metadata.
+"""
 
 from functools import lru_cache
 
@@ -9,6 +13,7 @@ from core.v1.storage.local_artifact_storage import LocalArtifactStorage
 
 @lru_cache(maxsize=1)
 def get_artifact_storage() -> ArtifactStorage:
+    """Return artifact storage."""
     if artifact_storage_config.ARTIFACT_STORAGE_PROVIDER == "local":
         return LocalArtifactStorage(artifact_storage_config)
     raise ValueError(

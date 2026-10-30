@@ -1,4 +1,9 @@
-"""Rollback and object cleanup for failed Requirements persistence."""
+"""Rollback and object cleanup for failed Requirements persistence.
+
+The cleanup helper rolls back failed baseline persistence and deletes any newly staged
+artifact object. Cleanup errors are handled without hiding the original generation
+failure.
+"""
 
 import asyncio
 
@@ -19,6 +24,7 @@ async def cleanup_failed_persistence(
     handle: ExecutionHandle,
     error_code: str,
 ) -> None:
+    """Remove failed persistence and clean up related state."""
     await session.rollback()
     await asyncio.shield(GeneratedArtifactService.discard(storage, staged))
     await asyncio.shield(

@@ -1,4 +1,8 @@
-"""Auditable root, agent, and workflow-step executions."""
+"""Auditable root, agent, and workflow-step executions.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -16,11 +20,15 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
 )
+from sqlalchemy.engine import Connection
+from sqlalchemy.orm import Mapper
 
 from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Execution(Base):
+    """Store one execution record in the regional database."""
+
     __tablename__ = "executions"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -140,7 +148,11 @@ class Execution(Base):
 
 
 @event.listens_for(Execution, "before_insert")
-def _set_execution_start_time(_mapper, _connection, execution: Execution) -> None:
+def _set_execution_start_time(
+    _mapper: Mapper[Execution],
+    _connection: Connection,
+    execution: Execution,
+) -> None:
     """Set insert-time starts before a supplied completion timestamp."""
     if execution.started_at is None:
         execution.started_at = execution.completed_at or _utcnow()

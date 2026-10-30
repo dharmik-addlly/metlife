@@ -1,4 +1,8 @@
-"""Command-level build evidence linked to governed test runs and requirements."""
+"""Command-level build evidence linked to governed test runs and requirements.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -18,6 +22,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeCheckResult(Base):
+    """Store one code check result record in the regional database."""
+
     __tablename__ = "code_check_results"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -50,6 +56,8 @@ class CodeCheckResult(Base):
 
 
 class CodeCheckRequirement(Base):
+    """Store one code check requirement record in the regional database."""
+
     __tablename__ = "code_check_requirements"
 
     check_result_id = Column(

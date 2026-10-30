@@ -1,4 +1,8 @@
-"""Controlled deployments and operations handovers."""
+"""Controlled deployments and operations handovers.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -18,6 +22,8 @@ from model.database.v1.base import GUID, Base
 
 
 class Release(Base):
+    """Store one release record in the regional database."""
+
     __tablename__ = "releases"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

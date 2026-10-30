@@ -1,4 +1,8 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This component creates the source-grounded code change plan before any repository write
+occurs. The plan records intended files, checks, assumptions and approval evidence.
+"""
 
 import hashlib
 import json
@@ -7,8 +11,8 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.code_change.service_core import _hash_json, _response
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -31,6 +35,8 @@ from utils.v1.errors import (
 
 
 class _CodeChangePlan:
+    """Define the data and behavior for code change plan."""
+
     @classmethod
     async def create(
         cls,
@@ -42,6 +48,7 @@ class _CodeChangePlan:
         storage: ArtifactStorage,
         correlation_id: UUID,
     ) -> CodeRunResponse:
+        """Create and persist code change plan."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, version_id=request.system_version_id
         )

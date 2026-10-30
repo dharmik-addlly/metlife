@@ -1,4 +1,8 @@
-"""Authenticated source-category reference endpoint."""
+"""Authenticated source-category reference endpoint.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from typing import Annotated
 
@@ -6,7 +10,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.source.source_category_service import SourceCategoryService
+from core.v1.services.source import SourceCategoryService
 from model.api.v1 import APIResponse, SourceCategoryResponse
 from model.api.v1.auth import CurrentPrincipal
 from utils.v1.connections import get_db

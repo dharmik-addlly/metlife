@@ -1,4 +1,8 @@
-"""Orchestrates deterministic safety checks for uploaded documents."""
+"""Orchestrates deterministic safety checks for uploaded documents.
+
+This module provides a focused technical helper shared by backend components without
+owning business workflow decisions.
+"""
 
 from pathlib import PurePath
 
@@ -25,6 +29,8 @@ _EXECUTABLE_MAGICS = (
 
 
 class DocumentGuardrail:
+    """Define the data and behavior for document guardrail."""
+
     def __init__(
         self,
         *,
@@ -33,6 +39,7 @@ class DocumentGuardrail:
         max_archive_expanded_bytes: int,
         max_archive_compression_ratio: int,
     ) -> None:
+        """Initialize the document guardrail with its required dependencies."""
         self._max_bytes = max_bytes
         self._max_archive_members = max_archive_members
         self._max_archive_expanded_bytes = max_archive_expanded_bytes
@@ -40,6 +47,7 @@ class DocumentGuardrail:
 
     @property
     def max_bytes(self) -> int:
+        """Return max bytes."""
         return self._max_bytes
 
     async def inspect(
@@ -49,6 +57,7 @@ class DocumentGuardrail:
         content_type: str,
         data: bytes,
     ) -> DocumentGuardrailResult:
+        """Inspect document guardrail and return its guardrail findings."""
         del content_type  # Reserved for stricter media-type policy by deployment.
         if not data:
             self._reject("empty_file", "The uploaded file is empty.")
@@ -82,9 +91,11 @@ class DocumentGuardrail:
 
     @staticmethod
     def _reject(code: str, message: str) -> None:
+        """Reject document guardrail with a controlled validation error."""
         raise DocumentRejectedError(GuardrailFinding(code, message))
 
     def _validate_file_family(self, extension: str, data: bytes) -> None:
+        """Validate file family and raise a clear error when it is invalid."""
         detected = None
         expected = None
         if data.startswith(b"%PDF-"):
@@ -106,6 +117,7 @@ class DocumentGuardrail:
             )
 
     def _validate_content_signatures(self, data: bytes) -> None:
+        """Validate content signatures and raise a clear error when it is invalid."""
         if _EICAR_MARKER in data:
             self._reject(
                 "unsafe_test_signature",

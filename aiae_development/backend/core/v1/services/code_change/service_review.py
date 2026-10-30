@@ -1,4 +1,8 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This component builds the review package and returns review evidence for the current
+code candidate. It keeps reviewed commit and check results linked to the correct run.
+"""
 
 import hashlib
 from uuid import UUID
@@ -19,6 +23,8 @@ from model.database.v1 import (
 
 
 class _CodeChangeReview:
+    """Define the data and behavior for code change review."""
+
     @classmethod
     async def review(
         cls,
@@ -27,6 +33,7 @@ class _CodeChangeReview:
         system_id: UUID,
         run_id: UUID,
     ) -> CodeReviewResponse:
+        """Review code change review and return its evidence."""
         run = await cls._load(session, principal, system_id, run_id)
         if not run.worktree_path:
             return CodeReviewResponse(

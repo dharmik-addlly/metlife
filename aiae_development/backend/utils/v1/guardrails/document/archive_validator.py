@@ -1,4 +1,8 @@
-"""Fail-closed checks for ZIP-based Office and Visio documents."""
+"""Fail-closed checks for ZIP-based Office and Visio documents.
+
+This module provides a focused technical helper shared by backend components without
+owning business workflow decisions.
+"""
 
 import stat
 import zipfile
@@ -45,6 +49,7 @@ def validate_archive(
     max_expanded_bytes: int,
     max_compression_ratio: int,
 ) -> None:
+    """Validate archive and raise a clear error when it is invalid."""
     if extension not in ZIP_EXTENSIONS:
         return
     if not zipfile.is_zipfile(BytesIO(data)):
@@ -80,6 +85,7 @@ def _validate_members(
     max_expanded_bytes: int,
     max_compression_ratio: int,
 ) -> None:
+    """Validate members and raise a clear error when it is invalid."""
     expanded_bytes = 0
     for member in members:
         path = PurePosixPath(member.filename.replace("\\", "/"))
@@ -106,4 +112,5 @@ def _validate_members(
 
 
 def _reject(code: str, message: str) -> None:
+    """Reject module with a controlled validation error."""
     raise DocumentRejectedError(GuardrailFinding(code, message))

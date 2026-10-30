@@ -1,4 +1,8 @@
-"""Google Gemini adapter for the provider-neutral AI boundary."""
+"""Google Gemini adapter for the provider-neutral AI boundary.
+
+This module adapts an external platform to an internal AIAE contract so business
+services remain provider independent.
+"""
 
 from __future__ import annotations
 
@@ -17,7 +21,7 @@ from google.genai import types
 from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import GeminiConfig
-from core.v1.services.agents.provider_contracts import AIRequest, AIResult, AISource
+from core.v1.services.agents.runtime.contracts import AIRequest, AIResult, AISource
 from utils.v1.errors import ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -26,42 +30,68 @@ _PROVIDER_KEY = "google-vertex-ai"
 
 
 class GeminiResponse(Protocol):
-    @property
-    def parsed(self) -> object | None: ...
+    """Expose the structured output and safety metadata returned by Gemini."""
 
     @property
-    def usage_metadata(self) -> object | None: ...
+    def parsed(self) -> object | None:
+        """Return the response parsed against the requested output schema."""
+        ...
 
     @property
-    def prompt_feedback(self) -> object | None: ...
+    def usage_metadata(self) -> object | None:
+        """Return token usage metadata when Gemini supplies it."""
+        ...
 
     @property
-    def candidates(self) -> Sequence[object] | None: ...
+    def prompt_feedback(self) -> object | None:
+        """Return prompt-level safety feedback when Gemini supplies it."""
+        ...
+
+    @property
+    def candidates(self) -> Sequence[object] | None:
+        """Return response candidates used for finish and safety checks."""
+        ...
 
 
 class GeminiModels(Protocol):
+    """Describe the asynchronous Gemini model operation used by AIAE."""
+
     async def generate_content(
         self,
         *,
         model: str,
         contents: list[types.Content],
         config: types.GenerateContentConfig,
-    ) -> GeminiResponse: ...
+    ) -> GeminiResponse:
+        """Generate content from the approved inputs."""
+        ...
 
 
 class GeminiAsyncClient(Protocol):
-    @property
-    def models(self) -> GeminiModels: ...
+    """Expose Gemini model operations and asynchronous client cleanup."""
 
-    async def aclose(self) -> None: ...
+    @property
+    def models(self) -> GeminiModels:
+        """Return the Gemini model operation interface."""
+        ...
+
+    async def aclose(self) -> None:
+        """Close gemini async client and release its resources."""
+        ...
 
 
 class GeminiClient(Protocol):
+    """Expose the asynchronous interface of a Gemini client."""
+
     @property
-    def aio(self) -> GeminiAsyncClient: ...
+    def aio(self) -> GeminiAsyncClient:
+        """Return the asynchronous Gemini client interface."""
+        ...
 
 
 class GeminiClientFactory(Protocol):
+    """Create a Gemini client from validated regional configuration."""
+
     def __call__(
         self,
         *,
@@ -69,7 +99,9 @@ class GeminiClientFactory(Protocol):
         project: str | None,
         location: str,
         http_options: types.HttpOptions,
-    ) -> GeminiClient: ...
+    ) -> GeminiClient:
+        """Run the gemini client factory as a callable and return its result."""
+        ...
 
 
 def _create_gemini_client(
@@ -79,6 +111,7 @@ def _create_gemini_client(
     location: str,
     http_options: types.HttpOptions,
 ) -> GeminiClient:
+    """Create gemini client and return the resulting value."""
     return cast(
         GeminiClient,
         genai.Client(
@@ -91,17 +124,21 @@ def _create_gemini_client(
 
 
 class GeminiAIProvider:
+    """Run governed Gemini requests through the provider-neutral AI contract."""
+
     def __init__(
         self,
         config: GeminiConfig,
         *,
         client_factory: GeminiClientFactory = _create_gemini_client,
     ) -> None:
+        """Initialize Gemini with regional settings and a client factory."""
         self._config = config
         self._client_factory = client_factory
         self._client: GeminiClient | None = None
 
     def _get_client(self) -> GeminiClient:
+        """Create the regional Gemini client once and return the cached instance."""
         if self._client is None:
             self._client = self._client_factory(
                 vertexai=True,
@@ -112,6 +149,7 @@ class GeminiAIProvider:
         return self._client
 
     async def generate(self, request: AIRequest) -> AIResult:
+        """Generate, validate, and measure one governed Gemini request."""
         started_at = perf_counter()
         try:
             async with asyncio.timeout(self._config.GEMINI_TIMEOUT_SECONDS):
@@ -161,18 +199,21 @@ class GeminiAIProvider:
         )
 
     async def aclose(self) -> None:
+        """Close gemini ai provider and release its resources."""
         if self._client is not None:
             await self._client.aio.aclose()
             self._client = None
 
     @staticmethod
     def _thinking_level(level: str) -> types.ThinkingLevel:
+        """Convert level to the Gemini thinking-level value."""
         if level == "low":
             return types.ThinkingLevel.LOW
         raise ValueError("Unsupported Gemini thinking level.")
 
     @staticmethod
     def _build_contents(request: AIRequest) -> list[types.Content]:
+        """Build contents from validated inputs."""
         contents = [
             types.Content(
                 role="model" if message.role == "assistant" else "user",
@@ -187,6 +228,7 @@ class GeminiAIProvider:
 
     @staticmethod
     def _source_content(source: AISource) -> types.Content:
+        """Build content from approved source evidence."""
         label = (
             f"SOURCE\nartifact_id: {source.artifact_id}\n"
             f"filename: {source.display_name}\ncategory: {source.category}\n"
@@ -209,6 +251,7 @@ class GeminiAIProvider:
         response: GeminiResponse,
         schema: type[BaseModel],
     ) -> BaseModel:
+        """Validate output and raise a clear error when it is invalid."""
         parsed = getattr(response, "parsed", None)
         if parsed is None:
             if GeminiAIProvider._is_safety_blocked(response):
@@ -225,6 +268,7 @@ class GeminiAIProvider:
 
     @staticmethod
     def _is_safety_blocked(response: GeminiResponse) -> bool:
+        """Return whether safety blocked."""
         feedback = getattr(response, "prompt_feedback", None)
         block_reason = getattr(feedback, "block_reason", None)
         block_value = getattr(block_reason, "value", block_reason)
@@ -239,6 +283,7 @@ class GeminiAIProvider:
 
     @staticmethod
     def _api_error_code(status_code: object) -> str:
+        """Map error code to a stable API error code."""
         if status_code in {401, 403}:
             return "provider_authentication"
         if status_code == 429:
@@ -247,6 +292,7 @@ class GeminiAIProvider:
 
     @staticmethod
     def _raise_unavailable(error_code: str, cause: Exception) -> None:
+        """Raise the mapped provider error for unavailable."""
         logger.warning(
             "Gemini provider request failed",
             extra={"error_code": error_code},

@@ -1,4 +1,8 @@
-"""Safely terminalize failed Requirements-stage executions."""
+"""Safely terminalize failed Requirements-stage executions.
+
+These helpers mark provider or artifact-staging failures on the active execution record.
+They also remove staged objects so failed generation leaves no orphaned evidence.
+"""
 
 import asyncio
 
@@ -13,6 +17,7 @@ async def fail_provider(
     handle: ExecutionHandle,
     exc: BaseException,
 ) -> None:
+    """Mark provider as failed and preserve safe failure evidence."""
     code = (
         exc.error_code
         if isinstance(exc, ProviderUnavailableError)
@@ -37,6 +42,7 @@ async def fail_staging(
     session: AsyncSession,
     handle: ExecutionHandle,
 ) -> None:
+    """Mark staging as failed and preserve safe failure evidence."""
     await asyncio.shield(
         ExecutionService.fail(
             session,

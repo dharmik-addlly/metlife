@@ -1,4 +1,8 @@
-"""Expected-versus-actual results for approved test scenarios."""
+"""Expected-versus-actual results for approved test scenarios.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,8 @@ from model.database.v1.base import GUID, Base
 
 
 class TestResult(Base):
+    """Store one test result record in the regional database."""
+
     __tablename__ = "test_results"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

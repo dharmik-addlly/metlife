@@ -1,4 +1,9 @@
-"""Build Requirements-stage persistence records without side effects."""
+"""Build Requirements-stage persistence records without side effects.
+
+These builders convert validated drafts into database work items, approvals, inputs and
+traceability links. They construct records only; transaction control remains with
+RequirementsPersistence.
+"""
 
 import hashlib
 from uuid import UUID, uuid4
@@ -24,6 +29,7 @@ def work_items(
     revision: int,
     rendered: RenderedDeliverable,
 ) -> list[WorkItem]:
+    """Build the work-item records for items."""
     return [
         WorkItem(
             id=uuid4(),
@@ -50,6 +56,7 @@ def approvals(
     gate_key: str,
     roles: tuple[RoleKey, ...],
 ) -> list[Approval]:
+    """Build the approval records for module."""
     group_id = uuid4()
     return [
         Approval(
@@ -77,6 +84,7 @@ def approval_inputs(
     evidence: ApprovedEvidence,
     records: list[Approval],
 ) -> list[ApprovalInput]:
+    """Build the approval input records for inputs."""
     records_by_approval = [
         ApprovalInput(
             system_id=system_id,
@@ -111,6 +119,7 @@ async def add_traceability(
     rendered: RenderedDeliverable,
     records: list[WorkItem],
 ) -> None:
+    """Record traceability in the authoritative store."""
     by_key: dict[str, UUID] = {item.item_key: item.id for item in records}
     if any(draft.dependency_keys for draft in rendered.work_items):
         requirements = await session.execute(

@@ -3,7 +3,7 @@
 import unittest
 from uuid import uuid4
 
-from core.v1.services.agents.requirements_workflow import (
+from core.v1.services.agents.graph.requirements import (
     _after_requirements_decision,
     _after_test_case_decision,
     _decision_update,

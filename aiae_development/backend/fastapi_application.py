@@ -1,14 +1,19 @@
-"""FastAPI application lifecycle configuration."""
+"""FastAPI application lifecycle configuration.
+
+This module creates the FastAPI application, manages startup and shutdown resources
+and installs shared middleware.
+"""
 
 import logging
 import logging.config
 import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.middleware.cors import CORSMiddleware
 
 from config.v1.api_config import api_config
@@ -39,7 +44,7 @@ def _get_cors_origins() -> list[str]:
 
 
 @asynccontextmanager
-async def lifespan(application_instance: FastAPI):
+async def lifespan(application_instance: FastAPI) -> AsyncIterator[None]:
     """Manage startup and shutdown resources for the application."""
     logger.info("Starting application...")
 
@@ -102,13 +107,17 @@ application = FastAPI(
 @application.exception_handler(InternalServerException)
 async def internal_server_exception_handler(
     _request: Request, exception: InternalServerException
-):
+) -> JSONResponse:
+    """Run the internal server exception handler step for this module."""
     message = exception.message or "Internal Server Error"
     return JSONResponse(status_code=500, content={"message": message})
 
 
 @application.exception_handler(DomainError)
-async def domain_error_handler(_request: Request, exception: DomainError):
+async def domain_error_handler(
+    _request: Request, exception: DomainError
+) -> JSONResponse:
+    """Run the domain error handler step for this module."""
     return JSONResponse(
         status_code=exception.status_code,
         content={
@@ -121,7 +130,11 @@ async def domain_error_handler(_request: Request, exception: DomainError):
 
 
 @application.middleware("http")
-async def request_logging_middleware(request: Request, call_next):
+async def request_logging_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Run the request logging middleware step for this module."""
     request_id = str(uuid4())
     request.state.request_id = request_id
     logger.info("rid=%s start request path=%s", request_id, request.url.path)
@@ -155,5 +168,6 @@ application.include_router(connect_router_v1, prefix=api_config.API_VER_STR_V1)
 
 
 @application.get("/health-check")
-def health_check():
+def health_check() -> dict[str, str]:
+    """Run the health check step for this module."""
     return {"status": "ok", "service": SERVICE_NAME}

@@ -1,4 +1,8 @@
-"""Evidence-backed technical or business change proposals."""
+"""Evidence-backed technical or business change proposals.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Recommendation(Base):
+    """Store one recommendation record in the regional database."""
+
     __tablename__ = "recommendations"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

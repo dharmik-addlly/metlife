@@ -1,4 +1,8 @@
-"""Frozen candidate and evidence package presented for independent review."""
+"""Frozen candidate and evidence package presented for independent review.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -19,6 +23,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeReviewPackage(Base):
+    """Store one code review package record in the regional database."""
+
     __tablename__ = "code_review_packages"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

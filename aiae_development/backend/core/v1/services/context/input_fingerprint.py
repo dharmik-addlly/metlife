@@ -1,4 +1,9 @@
-"""Deterministic fingerprints for exact-version generation inputs."""
+"""Deterministic fingerprints for exact-version generation inputs.
+
+Fingerprints combine ordered evidence identifiers, content hashes and relevant messages
+into a stable digest. Services use the digest to detect stale approvals and changed
+generation inputs.
+"""
 
 import hashlib
 from collections.abc import Iterable
@@ -9,17 +14,22 @@ from core.v1.services.context.source_context_builder import SourceContext
 
 
 class FingerprintMessage(Protocol):
+    """Define the data and behavior for fingerprint message."""
+
     id: UUID
     sequence_no: int
     body: str
 
 
 class InputFingerprint:
+    """Define the data and behavior for input fingerprint."""
+
     @staticmethod
     def build(
         source_context: SourceContext,
         messages: Iterable[FingerprintMessage],
     ) -> str:
+        """Build input fingerprint from validated inputs."""
         return InputFingerprint.build_from_state(
             source_context.system_version_id,
             source_context.state_hash,
@@ -34,9 +44,11 @@ class InputFingerprint:
         selected_artifact_ids: Iterable[UUID],
         messages: Iterable[FingerprintMessage],
     ) -> str:
+        """Build from state from validated inputs."""
         digest = hashlib.sha256()
 
         def add(value: object) -> None:
+            """Add input fingerprint to the current operation."""
             encoded = str(value).encode("utf-8")
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)

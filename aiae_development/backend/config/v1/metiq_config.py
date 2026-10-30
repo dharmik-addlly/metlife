@@ -1,4 +1,8 @@
-"""Typed Gemini configuration with no client or credential side effects."""
+"""Typed Gemini configuration with no client or credential side effects.
+
+This module defines validated configuration loaded from environment variables and
+fails early when settings are unsafe.
+"""
 
 from typing import Literal
 
@@ -8,6 +12,8 @@ from config.v1 import BaseSettingsWrapper
 
 
 class GeminiConfig(BaseSettingsWrapper):
+    """Hold validated gemini settings loaded from the environment."""
+
     APP_ENVIRONMENT: str = "development"
     GEMINI_ENABLED: bool = False
     GOOGLE_CLOUD_PROJECT: str | None = None
@@ -29,6 +35,7 @@ class GeminiConfig(BaseSettingsWrapper):
 
     @model_validator(mode="after")
     def validate_unscanned_source_boundary(self) -> GeminiConfig:
+        """Validate unscanned source boundary."""
         if (
             self.GEMINI_ALLOW_UNSCANNED_SOURCES_IN_DEVELOPMENT
             and self.APP_ENVIRONMENT != "development"

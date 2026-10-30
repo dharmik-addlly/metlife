@@ -1,13 +1,18 @@
-"""Seed the fixed workspace and local development administrator."""
+"""Seed the fixed workspace and local development administrator.
+
+This command runs one controlled backend setup operation and reports failures
+through the normal application configuration.
+"""
 
 import asyncio
 
 from config.v1.foundation_config import foundation_config
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from utils.v1.connections import database
 
 
 async def seed_foundation() -> None:
+    """Create required foundation records when they are missing."""
     await database.connect()
     try:
         async with database.session() as session:

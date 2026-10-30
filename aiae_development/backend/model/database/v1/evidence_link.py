@@ -1,4 +1,8 @@
-"""Exact source locations supporting governed work."""
+"""Exact source locations supporting governed work.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class EvidenceLink(Base):
+    """Store one evidence link record in the regional database."""
+
     __tablename__ = "evidence_links"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

@@ -1,4 +1,8 @@
-"""Strict contracts for the first governed local code-change slice."""
+"""Strict contracts for the first governed local code-change slice.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from datetime import datetime
 from typing import Literal
@@ -8,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class CodeRunCreate(BaseModel):
+    """Define the data and behavior for code run create."""
+
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     system_version_id: UUID
@@ -19,6 +25,7 @@ class CodeRunCreate(BaseModel):
 
     @model_validator(mode="after")
     def unique_paths(self) -> CodeRunCreate:
+        """Validate unique paths before accepting the model."""
         if len(self.allowed_paths) != len(set(self.allowed_paths)):
             raise ValueError("Allowed paths must be unique.")
         permitted = {
@@ -33,6 +40,8 @@ class CodeRunCreate(BaseModel):
 
 
 class CodePlan(BaseModel):
+    """Define the data and behavior for code plan."""
+
     model_config = ConfigDict(extra="forbid")
 
     summary: str = Field(min_length=10, max_length=4000)
@@ -43,6 +52,8 @@ class CodePlan(BaseModel):
 
 
 class CodeEdit(BaseModel):
+    """Define the data and behavior for code edit."""
+
     model_config = ConfigDict(extra="forbid")
 
     path: str
@@ -52,6 +63,8 @@ class CodeEdit(BaseModel):
 
 
 class CodeEditProposal(BaseModel):
+    """Define the data and behavior for code edit proposal."""
+
     model_config = ConfigDict(extra="forbid")
 
     rationale: str = Field(min_length=1, max_length=4000)
@@ -59,6 +72,8 @@ class CodeEditProposal(BaseModel):
 
 
 class CodeBuildAssessment(BaseModel):
+    """Define the data and behavior for code build assessment."""
+
     model_config = ConfigDict(extra="forbid")
 
     summary: str = Field(min_length=1, max_length=2000)
@@ -68,6 +83,8 @@ class CodeBuildAssessment(BaseModel):
 
 
 class CodeReviewFinding(BaseModel):
+    """Define the data and behavior for code review finding."""
+
     model_config = ConfigDict(extra="forbid")
 
     severity: Literal["high", "medium", "low"]
@@ -77,6 +94,8 @@ class CodeReviewFinding(BaseModel):
 
 
 class CodeReviewAssessment(BaseModel):
+    """Define the data and behavior for code review assessment."""
+
     model_config = ConfigDict(extra="forbid")
 
     summary: str = Field(min_length=1, max_length=2000)
@@ -86,6 +105,8 @@ class CodeReviewAssessment(BaseModel):
 
 
 class CodeReviewDecision(BaseModel):
+    """Define the data and behavior for code review decision."""
+
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     decision: Literal["approve", "request_changes", "reject"]
@@ -94,6 +115,8 @@ class CodeReviewDecision(BaseModel):
 
 
 class CodeDecision(BaseModel):
+    """Define the data and behavior for code decision."""
+
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     decision: Literal["approve", "request_changes", "reject"]
@@ -102,6 +125,8 @@ class CodeDecision(BaseModel):
 
 
 class CodeRunResponse(BaseModel):
+    """Describe the API response returned for code run response."""
+
     id: UUID
     system_id: UUID
     system_version_id: UUID
@@ -117,6 +142,8 @@ class CodeRunResponse(BaseModel):
 
 
 class CodeEventResponse(BaseModel):
+    """Describe the API response returned for code event response."""
+
     sequence: int
     event_type: str
     payload: dict
@@ -126,6 +153,8 @@ class CodeEventResponse(BaseModel):
 
 
 class CodeReviewResponse(BaseModel):
+    """Describe the API response returned for code review response."""
+
     run_id: UUID
     state: str
     base_sha: str

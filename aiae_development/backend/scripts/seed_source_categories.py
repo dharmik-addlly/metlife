@@ -1,4 +1,8 @@
-"""Synchronize the controlled source-category reference values."""
+"""Synchronize the controlled source-category reference values.
+
+This command runs one controlled backend setup operation and reports failures
+through the normal application configuration.
+"""
 
 import asyncio
 
@@ -9,6 +13,7 @@ from utils.v1.connections import database
 
 
 async def seed_source_categories() -> None:
+    """Create required source categories records when they are missing."""
     await database.connect()
     try:
         async with database.session() as session:

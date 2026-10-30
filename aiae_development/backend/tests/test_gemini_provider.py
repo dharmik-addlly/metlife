@@ -18,12 +18,12 @@ from core.v1.integrations.gemini.provider import (
     GeminiModels,
     GeminiResponse,
 )
-from core.v1.services.agents.prompt_loader import (
+from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
 )
-from core.v1.services.agents.provider_contracts import AIMessage, AIRequest, AISource
-from core.v1.services.agents.schemas import GroundedChatOutput
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.schemas import GroundedChatOutput
 from utils.v1.errors import ProviderUnavailableError
 
 
