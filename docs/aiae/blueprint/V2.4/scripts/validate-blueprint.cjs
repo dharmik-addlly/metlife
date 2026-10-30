@@ -8,11 +8,11 @@ const folder=path.resolve(__dirname,'..');
 const mainName='AIAE Lead Nurturing Pilot – POC Generation Blueprint v2.4.html';
 const lifecycleName='AIAE Complete POC Generation and Handoff Lifecycle v2.4.html';
 const files=[
- {name:mainName,role:'stakeholder-blueprint',pages:152},
+ {name:mainName,role:'stakeholder-blueprint',pages:153},
  {name:lifecycleName,role:'lifecycle-source'}
 ].map(x=>({...x,file:path.join(folder,x.name)}));
 const checklist=path.resolve(folder,'../../../../MetLife_New_Use_Case_E2E_Checklist_v3.html');
-const stageOrder=['00','00a','01','01c','02','02a','03','04','05','06','07','08','09','M1','M2','M3','M4','M5'];
+const stageOrder=['00','00a','01','01c','02','02a','03','04','M1','M2','05','06','06a','06b','07','08','09','M3','M4','M5'];
 const sha=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 const bools=o=>Object.values(o).every(Boolean);
 (async()=>{
@@ -24,6 +24,7 @@ const bools=o=>Object.values(o).every(Boolean);
    page.on('pageerror',e=>browserErrors.push(`${item.name}: ${e.message}`));
    page.on('console',m=>{if(m.type()==='error')browserErrors.push(`${item.name}: ${m.text()}`)});
    await page.goto(pathToFileURL(item.file).href,{waitUntil:'load'}); await page.waitForTimeout(250); await page.emulateMedia({media:'print'});
+   await page.evaluate(()=>document.querySelectorAll('details').forEach(d=>d.open=true));
    documents[item.role]=await page.evaluate(()=>{
     const pages=[...document.querySelectorAll('section.page')];
     const ids=[...document.querySelectorAll('[id]')].map(x=>x.id);
@@ -36,7 +37,7 @@ const bools=o=>Object.values(o).every(Boolean);
     const links=[...document.querySelectorAll('a[href]')].map(a=>a.getAttribute('href'));
     const headings=[...document.querySelectorAll('section.page .content h1,section.page .content h2,section.page .content h3,section.page .content h4')];
     const body=[...document.querySelectorAll('section.page .content p,section.page .content li,section.page .content td,section.page .content th')];
-    return {pages:pages.length,directPages:document.querySelectorAll('main#document>section.page').length,ids,duplicateIds,brokenAnchors,tocMismatches,overflows,unloadedImages,links,text:document.body.innerText,actions,agentSpecs:document.querySelectorAll('.agent-name').length,lastFooter:pages.at(-1)?.querySelector('.pf span:last-child')?.textContent||'',typography:{family:headings.concat(body).every(e=>getComputedStyle(e).fontFamily.startsWith('Inter')),hierarchy:headings.every(e=>Number.parseInt(getComputedStyle(e).fontWeight,10)>=700)},companionLinks:[...document.querySelectorAll('.companion-index-grid a')].map(a=>a.getAttribute('href'))};
+    return {sections:Object.fromEntries(pages.map(p=>[p.id,p.innerText])),checklistActions:[...document.querySelectorAll('[data-checklist-action]')].map(e=>Number(e.dataset.checklistAction)),pages:pages.length,directPages:document.querySelectorAll('main#document>section.page').length,ids,duplicateIds,brokenAnchors,tocMismatches,overflows,unloadedImages,links,text:document.body.innerText,actions,agentSpecs:document.querySelectorAll('.agent-name').length,lastFooter:pages.at(-1)?.querySelector('.pf span:last-child')?.textContent||'',typography:{family:headings.concat(body).every(e=>getComputedStyle(e).fontFamily.startsWith('Inter')),hierarchy:headings.every(e=>Number.parseInt(getComputedStyle(e).fontWeight,10)>=700)},companionLinks:[...document.querySelectorAll('.companion-index-grid a')].map(a=>a.getAttribute('href'))};
    });
    if(process.argv.includes('--pdf')&&item.pages){
     const pdf=item.file.replace(/\.html$/,'.pdf');
@@ -68,9 +69,11 @@ const bools=o=>Object.values(o).every(Boolean);
   }
   const check=await browser.newPage(); await check.goto(pathToFileURL(checklist).href);
   const sourceActions=await check.evaluate(()=>[...document.querySelectorAll('.ws-table tbody tr')].map(r=>{const who=r.querySelector('.who')?.textContent.replace(/\s+/g,' ').trim()||'';return{n:Number(r.cells[0]?.textContent.trim()),title:r.querySelector('.act .t')?.textContent.replace(/\s+/g,' ').trim(),owner:who.replace(/\s*Needs\s+.+$/,'').trim(),dependency:(who.match(/Needs\s+(.+)/)||[])[1]?.trim()||''}}).filter(x=>x.n)); await check.close();
-  const summaryRanges=['01–07','08–20','21–31','32–41','42–46','47–52','53–56'];
+  const summaryRanges=['01–07','08–20','21–31','32–41','42–44','45–52','53–56'];
   const actionExact=sourceActions.length===56&&summaryRanges.every(x=>main.text.includes(x))&&main.text.includes('MetLife New Use Case E2E Checklist v3');
   const policy={
+   lifecycleOrder:JSON.stringify(lifecycle.ids.filter(id=>id.startsWith('step-')))===JSON.stringify(stageOrder.map(id=>'step-'+id)),
+   parallelReadiness:lifecycle.text.includes('Both branches meet here')&&lifecycle.text.includes('Can continue:')&&lifecycle.text.includes('Pause:'),
    intakeHasNoApproval:lifecycle.text.includes('No business approval occurs at intake'),
    contextAcceptedBeforeBrd:lifecycle.text.includes('Understanding and scope basis accepted for BRD generation?'),
    formalBrdApproval:lifecycle.text.includes('Formal POC scope, requirements and BRD approved?'),
@@ -86,8 +89,9 @@ const bools=o=>Object.values(o).every(Boolean);
    correctionLoop:lifecycle.text.includes('raises an updated PR')&&lifecycle.text.includes('Stage 06'),
    acceptanceAfterUat:lifecycle.text.includes('final POC acceptance only after all required UAT cases pass'),
    governance:lifecycle.text.includes('PEGA AI Lifecycle, RUAI, PRA and AI ARB'),
-   actionRanges:['actions 01–07','actions 08–31','actions 32–41','actions 42–46','actions 53–56'].every(x=>lifecycle.text.toLowerCase().includes(x)),
-   noSso:!lifecycle.text.includes('SSO'),
+   actionRanges:['actions 01–07','actions 08–31','actions 32–41','actions 42–44','actions 53–56'].every(x=>lifecycle.text.toLowerCase().includes(x)),
+   excludedChecklistWork:lifecycle.checklistActions.every(n=>n<45||n>52),
+   pocChecklistCoverage:JSON.stringify([...lifecycle.checklistActions].sort((a,b)=>a-b))===JSON.stringify(Array.from({length:56},(_,i)=>i+1).filter(n=>n<45||n>52)),
    pipelineAgent:lifecycle.text.includes('Use the Azure DevOps agent for code execution'),
    separateRuntime:lifecycle.text.includes('separate application development environment'),
    federatedIdentity:lifecycle.text.includes('workload-identity federation'),
@@ -126,7 +130,13 @@ const bools=o=>Object.values(o).every(Boolean);
    metlifeQaCaseApproval:main.text.includes('MetLife QA approves the final sheet before execution'),
    mainMergeAuthority:main.text.includes('AIAE cannot merge to main')&&main.text.includes('MetLife owns the merge'),
    intakeApprovalBoundary:main.text.includes('Intake records material without approving it.'),
-   verifiedAccessBoundary:main.text.includes('A submitted ticket is not working access.')
+   verifiedAccessBoundary:main.text.includes('A submitted ticket is not working access.'),
+   mandatoryCasesCannotBeWaived:main.sections['runtime-controls'].includes('Non-blocking limitations cannot waive a required case')&&!main.text.includes('until it passes or an authorized limitation is accepted'),
+   enablementBeforeDependentWork:main.sections['delivery-readiness'].includes('M1/M2 approvals and access precede dependent work')&&!main.sections['delivery-readiness'].includes('AIAE candidate + open PR\nMetLife governance'),
+   pocExclusionsInReadiness:['baseline-23','v22-schedule'].every(id=>/New SSO, DNS and network setup are (?:excluded|outside)/.test(main.sections[id])),
+   handoffDecisionOwners:main.sections['baseline-15'].includes('Business Product Owner + Technical Reviewer decide handoff')&&lifecycle.text.includes('Business Product Owner and the assigned AIAE Technical Reviewer decide handoff readiness'),
+   reviewerRoleDefined:main.sections['baseline-22'].includes('AIAE Technical Reviewer means the assigned Engineering Technical Lead'),
+   correctionApprovalRequired:main.sections['delivery-readiness'].includes('recorded and approved by MetLife')&&main.sections['baseline-23'].includes('approves any applicable POC correction')
   };
   const gapEvidence={
    outcomeCharter:combined.includes('signed Outcome Validation Charter')&&combined.includes('Positive, Neutral, Harmful or Inconclusive')&&combined.includes('≥80% precision and recall on independently labelled episodes')&&combined.includes('zero accepted unsafe proposals'),
@@ -142,10 +152,10 @@ const bools=o=>Object.values(o).every(Boolean);
   };
   const counts={mainPages:main.pages,packagePages:files.filter(x=>x.pages).reduce((n,x)=>n+documents[x.role].pages,0),agentSpecs:catalogue.agentSpecs,readinessActions:sourceActions.length,lifecycleStages:stageOrder.filter(x=>lifecycle.ids.includes(`step-${x}`)).length};
   const hashes=Object.fromEntries(files.map(x=>[x.role,sha(x.file)])); hashes.sourceChecklist=sha(checklist);
-  const failed=!Object.values(layout).every(x=>x.valid)||localLinkErrors.length||browserErrors.length||!bools(policy)||!bools(navigation)||!bools(terminology)||!bools(conflictAudit)||!bools(gapEvidence)||!actionExact||counts.agentSpecs!==28||counts.lifecycleStages!==18;
+  const failed=!Object.values(layout).every(x=>x.valid)||localLinkErrors.length||browserErrors.length||!bools(policy)||!bools(navigation)||!bools(terminology)||!bools(conflictAudit)||!bools(gapEvidence)||!actionExact||counts.agentSpecs!==28||counts.lifecycleStages!==stageOrder.length;
   const result={status:failed?'failed':'passed',counts,layout,localLinkErrors,browserErrors,navigation,policy,terminology,conflictAudit,gapEvidence,checklist:{sourceActions:sourceActions.length,blueprintSummaryRanges:summaryRanges.length,exact:actionExact},hashes};
   const out=path.join(folder,'architecture-verification-v2.4.json');
-  fs.writeFileSync(out,JSON.stringify({verifiedAt:new Date().toISOString(),scope:'Stakeholder blueprint, six controlled companions, lifecycle source, checklist-v3 fidelity, navigation, links, images, print layout and terminology. This does not claim implementation, integration, approval or production readiness.',...result},null,2)+'\n');
+  fs.writeFileSync(out,JSON.stringify({verifiedAt:new Date().toISOString(),scope:'Stakeholder blueprint and lifecycle source, checklist-v3 applicability, navigation, links, images, print layout and terminology. This does not claim implementation, integration, approval or production readiness.',...result},null,2)+'\n');
   console.log(JSON.stringify(result,null,2)); if(failed)process.exitCode=1;
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

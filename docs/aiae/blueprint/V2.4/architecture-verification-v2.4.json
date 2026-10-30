@@ -1,25 +1,25 @@
 {
-  "verifiedAt": "2026-10-30T11:18:19.856Z",
-  "scope": "Stakeholder blueprint, six controlled companions, lifecycle source, checklist-v3 fidelity, navigation, links, images, print layout and terminology. This does not claim implementation, integration, approval or production readiness.",
+  "verifiedAt": "2026-10-30T12:42:16.663Z",
+  "scope": "Stakeholder blueprint and lifecycle source, checklist-v3 applicability, navigation, links, images, print layout and terminology. This does not claim implementation, integration, approval or production readiness.",
   "status": "passed",
   "counts": {
-    "mainPages": 152,
-    "packagePages": 152,
+    "mainPages": 153,
+    "packagePages": 153,
     "agentSpecs": 28,
     "readinessActions": 56,
-    "lifecycleStages": 18
+    "lifecycleStages": 20
   },
   "layout": {
     "stakeholder-blueprint": {
-      "expectedPages": 152,
-      "pages": 152,
-      "directPages": 152,
+      "expectedPages": 153,
+      "pages": 153,
+      "directPages": 153,
       "duplicateIds": [],
       "brokenAnchors": [],
       "tocMismatches": [],
       "overflows": [],
       "unloadedImages": [],
-      "lastFooter": "Page 152 of 152",
+      "lastFooter": "Page 153 of 153",
       "typography": {
         "family": true,
         "hierarchy": true
@@ -42,6 +42,8 @@
     "glossary": true
   },
   "policy": {
+    "lifecycleOrder": true,
+    "parallelReadiness": true,
     "intakeHasNoApproval": true,
     "contextAcceptedBeforeBrd": true,
     "formalBrdApproval": true,
@@ -58,7 +60,8 @@
     "acceptanceAfterUat": true,
     "governance": true,
     "actionRanges": true,
-    "noSso": true,
+    "excludedChecklistWork": true,
+    "pocChecklistCoverage": true,
     "pipelineAgent": true,
     "separateRuntime": true,
     "federatedIdentity": true,
@@ -85,7 +88,13 @@
     "metlifeQaCaseApproval": true,
     "mainMergeAuthority": true,
     "intakeApprovalBoundary": true,
-    "verifiedAccessBoundary": true
+    "verifiedAccessBoundary": true,
+    "mandatoryCasesCannotBeWaived": true,
+    "enablementBeforeDependentWork": true,
+    "pocExclusionsInReadiness": true,
+    "handoffDecisionOwners": true,
+    "reviewerRoleDefined": true,
+    "correctionApprovalRequired": true
   },
   "gapEvidence": {
     "outcomeCharter": true,
@@ -105,8 +114,8 @@
     "exact": true
   },
   "hashes": {
-    "stakeholder-blueprint": "34a60d6f263f6100f9414dc326b3617cd80b6e2b4aa4cc999eed78da4bda1ab5",
-    "lifecycle-source": "082910e68d598f9297576059c2e23e602f88c6aabf37bce9c4cbdca2747d67fc",
+    "stakeholder-blueprint": "e6d639d98fd8e12e377d6d0049dd57bffdc4d372a619195618f87cbaf0b98e5e",
+    "lifecycle-source": "967cb5f30262852b398d8aad27c81ae1a98bcbc8bdc7a527f533f4613c247046",
     "sourceChecklist": "b494d77e4e39e576f26c6eb66256d18bb1b1eda5a331c4deba03c9e3555de8fe"
   }
 }
