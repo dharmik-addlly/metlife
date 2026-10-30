@@ -12,6 +12,6 @@
 <text x="785" y="934" font-family="Segoe UI,Arial,sans-serif" font-size="15" fill="#516979">Permitted purpose · approved response</text>
 <rect x="1342" y="889" width="600" height="53" rx="7" fill="white" stroke="#8fcab7" stroke-width="1.4"/>
 <rect x="1357" y="899" width="54" height="33" rx="6" fill="#e7f6f0"/>
-<text x="1372" y="922" font-family="Segoe UI,Arial,sans-serif" font-size="20" font-weight="700" fill="#258166">J4</text>
+<text x="1372" y="922" font-family="Segoe UI,Arial,sans-serif" font-size="20" font-weight="700" fill="#258166">J3</text>
 <text x="1427" y="913" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="700" fill="#0f3a52">Dormant revival</text>
 <text x="1427" y="934" font-family="Segoe UI,Arial,sans-serif" font-size="15" fill="#516979">Recheck consent · waiting period · exclusions</text><text x="42" y="1000" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#0f3a52">Boundary: AIAE dev testing uses synthetic data and mocks. MetLife owns real-interface SIT, QA/UAT and any later production release.</text><text x="42" y="1027" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#516979">No Japan customer data or new scoring model. Unknown consent or identity blocks contact. Additional channels require separate scope.</text></svg>
