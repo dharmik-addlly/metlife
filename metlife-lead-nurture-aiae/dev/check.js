@@ -369,7 +369,7 @@ const TOUR_KEYS = {
   context: ['clarification-form', 'clarification-review', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate', 'intake-trust', 'intake-quarantine', 'context-approval-record', 'repo-baseline'],
   requirements: ['req-from-monitoring', 'req-card', 'open-questions', 'request-sheet', 'decision-bar', 'repo-baseline', 'cases-list', 'cases-decision', 'cases-lock', 'uat-draft'],
   data: ['source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection'],
-  design: ['design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'ai-limits', 'arb-registration', 'sad-prep', 'arb-record', 'arb-decision', 'preview-build', 'preview-approval'],
+  design: ['design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'ai-limits', 'arb-registration', 'sad-prep', 'arb-record', 'arb-decision', 'preview-build', 'preview-approval'],
   plan: ['agent-cards', 'requirement-plan', 'scenarios', 'decision-bar'],
   build: ['task-pipeline', 'safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator', 'code-editor', 'ai-review', 'ai-finding', 'ai-checks'],
   boards: ['boards-list', 'boards-board'],

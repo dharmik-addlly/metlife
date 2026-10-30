@@ -13,8 +13,8 @@
  * The panel never covers the spotlighted section (FEEDBACK_ROUND3 §8): it docks to the corner of the screen that does not
  * overlap the highlight (data-dock="br|bl|tr|tl"), and shrinks to a compact view (title + controls) when no corner is
  * free. The presenter can also collapse or expand it (session.tour.size 'auto' | 'mini' | 'full').
- * State lives in session.tour {active, index, track, open, spot, size} and in the URL (?tour=<index>&demo=1), so it works
- * without storage. goto(i) navigates to the step's page with its params plus tour=i. */
+ * State lives in session.tour {active, index, stepId, track, open, spot, size} and in the URL (?tour=<index>&tourId=<id>&demo=1).
+ * The stable step ID keeps saved tour positions aligned when steps are inserted. */
 (function () {
   'use strict';
   var AIAE = window.AIAE = window.AIAE || {};
@@ -36,6 +36,7 @@
     if (!s) return { active: false, index: 0, track: 'full', open: false, spot: true };
     s.tour = s.tour || {};
     var t = s.tour;
+    if (t.stepId) { var saved = steps().findIndex(function (x) { return x.id === t.stepId; }); if (saved !== -1) t.index = saved; }
     if (typeof t.index !== 'number' || !steps()[t.index]) t.index = 0;
     t.track = 'full';
     if (t.spot === undefined) t.spot = true;
@@ -44,6 +45,14 @@
   }
   function save() { if (AIAE.store && AIAE.store.persist) AIAE.store.persist(); }
   function pageKey(p) { return String(p || 'index').replace(/^.*\//, '').replace(/\.html$/, ''); }
+  function indexForId(id) { return steps().findIndex(function (s) { return s.id === id; }); }
+  function routeMatches(s, c) {
+    if (!s || !c || pageKey(s.page) !== c.pageKey) return false;
+    var expected = s.params || {}, actual = c.params || {};
+    return ['view', 'step', 'at', 'sys', 'ws', 'node', 'kind', 'req', 'screen', 'phase'].every(function (key) {
+      return expected[key] === undefined || String(expected[key]) === String(actual[key]);
+    });
+  }
   function trackList() { return steps().map(function (s, i) { return i; }); }
   function step() { var t = tstate(); return t.active ? steps()[t.index] || null : null; }
   function stepFrom(i, dir) {
@@ -100,15 +109,15 @@
     var list = steps();
     var index = list.findIndex(function (step) { return pageKey(step.page) === stage.page && step.params && step.params.at; });
     if (index === -1) return null;
-    var current = Number(ctx.params.tour);
-    if (ctx.params.tour !== undefined && list[current] && pageKey(list[current].page) === stage.page) index = current;
+    var current = ctx.params.tourId ? indexForId(ctx.params.tourId) : Number(ctx.params.tour);
+    if ((ctx.params.tourId || ctx.params.tour !== undefined) && list[current] && pageKey(list[current].page) === stage.page) index = current;
     var step = list[index];
-    var params = Object.assign({}, step.params, { sys: ctx.sys.id, tour: index, preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
+    var params = Object.assign({}, step.params, { sys: ctx.sys.id, tour: index, tourId: step.id, preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
     return AIAE.nav.href(stage.page, params);
   };
   function keepParams(c) {
     var out = {};
-    var drop = ['reset', 'firstrun', 'returning', 'at', 'atsys', 'u', 'ws', 'tour', 'demo', 'track'];
+    var drop = ['reset', 'firstrun', 'returning', 'at', 'atsys', 'u', 'ws', 'tour', 'tourId', 'demo', 'track'];
     Object.keys(c.params || {}).forEach(function (k) { if (drop.indexOf(k) === -1) out[k] = c.params[k]; });
     return out;
   }
@@ -116,9 +125,9 @@
     var s = steps()[i];
     if (!s) return;
     var t = tstate();
-    t.active = true; t.index = i; t.open = true;
+    t.active = true; t.index = i; t.stepId = s.id; t.open = true;
     save();
-    var params = Object.assign({}, s.params || {}, { tour: i, demo: '1', preview: '1', freeze: '1' });
+    var params = Object.assign({}, s.params || {}, { tour: i, tourId: s.id, demo: '1', preview: '1', freeze: '1' });
     AIAE.nav.go(pageKey(s.page), params);
   };
   tour.next = function () {
@@ -158,7 +167,7 @@
     AIAE.store.commit('View as first-time user', function (st) { st.session.firstRun = { welcome: true, coach: {} }; st.session.lastVisited = null; });
     try { localStorage.removeItem('aiae.v2.coachSeen'); } catch (e) { /* storage blocked */ }
     var p = Object.assign(keepParams(c), { firstrun: '1' });
-    if (t.active) p.tour = t.index;
+    if (t.active) { p.tour = t.index; p.tourId = steps()[t.index] && steps()[t.index].id; }
     if (t.open) p.demo = '1';
     AIAE.nav.go(c.pageKey || 'systems', p);
   }
@@ -420,9 +429,14 @@
     var t = tstate();
     var p = c.params || {};
     var arrived = false;
-    if (p.tour !== undefined && p.tour !== '') {
-      var i = parseInt(p.tour, 10);
-      if (!isNaN(i) && steps()[i]) { t.active = true; t.index = i; arrived = true; }
+    if (p.tourId || (p.tour !== undefined && p.tour !== '')) {
+      var i = p.tourId ? indexForId(p.tourId) : -1;
+      if (i === -1) i = parseInt(p.tour, 10);
+      if (!isNaN(i) && steps()[i] && !routeMatches(steps()[i], c)) {
+        var candidates = steps().map(function (s, n) { return routeMatches(s, c) ? n : -1; }).filter(function (n) { return n !== -1; });
+        if (candidates.length) i = candidates.sort(function (a, b) { return Math.abs(a - i) - Math.abs(b - i); })[0];
+      }
+      if (!isNaN(i) && steps()[i]) { t.active = true; t.index = i; t.stepId = steps()[i].id; arrived = true; }
     }
     if (p.demo === '1') t.open = true;
     t.track = 'full';

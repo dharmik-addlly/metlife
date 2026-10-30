@@ -305,6 +305,8 @@
     var R = ui(), c = C(ctx), pc = PC(ctx);
     var j = job(ctx, 'build.run');
     var nReq = (pc.requirements || []).length;
+    var missingAccess = AIAE.accessKit.missingGrants(ctx.sys, ['repo', 'boards', 'pipeline', 'jfrog']);
+    if (!built(ctx) && missingAccess.length && j.status !== 'running') return h`<div class="p-build-running">${R.banner({ tone: 'warning', title: 'Coding waits for MetLife access confirmation', body: 'MetLife IT submits and follows up with support outside AIAE. A person returns with the approved identity, scope, evidence and expiry before this linked coding task starts. Missing: ' + missingAccess.map(function (x) { return x.label; }).join(', ') + '.' })}<a class="c-btn c-btn--primary" href="${href(ctx, 'design', 'it-requests')}">Open IT support requests</a></div>`;
     if (built(ctx)) {
       var run = B(ctx).runs[0];
       var mins = Math.max(1, Math.round((run.finishedAt - run.startedAt) / 60e3));
@@ -456,9 +458,11 @@
     var P = AIAE.buildPipeline, rows = P.taskStates(ctx.sys), p = P.state(ctx.sys), j = job(ctx, 'build.pipeline');
     var merged = rows.filter(function (r) { return r.pr === 'passed'; }).length;
     var g = ctx.sys.gates.code, banner;
+    var missingChecks = AIAE.accessKit.missingGrants(ctx.sys, ['pipeline', 'sonar', 'veracode', 'containerscan']);
     if (g.status === 'approved' && p.status === 'passed') banner = R.banner({ tone: 'success', title: 'All ' + rows.length + ' tasks passed their PR and CI checks', body: 'Each task merged into development automatically and its image was built. The gate passed by itself; nobody approves code here.', actions: [{ label: 'Continue to the dev environment', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sandbox-build') }] });
     else if (p.status === 'failed') banner = R.banner({ tone: 'danger', title: (p.failed && p.failed.task ? p.failed.task + ': ' : '') + 'a check failed and the merge is blocked', body: ((p.failed && p.failed.detail) || 'A check failed') + '. The fix goes on the same branch, then the checks run again. The next task waits.', actions: [{ label: 'Open the code editor', variant: 'primary', icon: 'code', action: 'build-open-editor' }, { label: 'Run the checks again', variant: 'secondary', icon: 'refresh', action: 'build-pipeline-run' }] });
     else if (p.status === 'running') banner = R.banner({ tone: 'ai', title: 'Running the PR and CI checks · ' + merged + ' of ' + rows.length + ' merged', body: 'Each task merges into development as soon as its own checks pass. Failed checks return to the same task.' });
+    else if (missingChecks.length) banner = R.banner({ tone: 'warning', title: 'PR and CI checks wait for MetLife IT grants', body: 'MetLife IT resolves the support tickets; AIAE verifies the linked tool profiles before running checks.', actions: [{ label: 'Open IT support requests', variant: 'primary', href: href(ctx, 'design', 'it-requests') }] });
     else banner = R.banner({ tone: 'ai', title: 'The checks start by themselves', body: 'Every task gets its own branch, then PR checks, an automatic merge and a CI image.', actions: [{ label: 'Run the checks now', variant: 'primary', icon: 'play', action: 'build-pipeline-run' }] });
     var table = R.table({
       columns: [
@@ -552,7 +556,7 @@
         mount: function (ctx) {
           if (AIAE.preview) return;
           var j = job(ctx, 'build.run');
-          if (!built(ctx) && j.status !== 'running' && j.status !== 'failed') {
+          if (!built(ctx) && j.status !== 'running' && j.status !== 'failed' && AIAE.accessKit.missingGrants(ctx.sys, ['repo', 'boards', 'pipeline', 'jfrog']).length === 0) {
             ctx.jobs.start(ctx.sys.id, 'build.run');
           }
         }
@@ -684,7 +688,7 @@
           ui().toast({ tone: 'info', text: 'Sample data reset.' });
         });
       },
-      'build-start': function (ctx) { ctx.jobs.start(ctx.sys.id, 'build.run'); },
+      'build-start': function (ctx) { if (AIAE.accessKit.missingGrants(ctx.sys, ['repo', 'boards', 'pipeline', 'jfrog']).length === 0) ctx.jobs.start(ctx.sys.id, 'build.run'); else ctx.nav.go('design', { sys: ctx.sys.id, view: 'it-requests' }); },
       'build-cancel': function (ctx) {
         ui().confirm({ title: 'Cancel coding?', body: 'Nothing from this run is applied. You can start again at any time.', confirmLabel: 'Cancel coding', cancelLabel: 'Keep coding', tone: 'danger' }).then(function (ok) { if (ok) ctx.jobs.cancel(ctx.sys.id, 'build.run'); });
       },
@@ -742,6 +746,7 @@
       'diff-open-editor': function (ctx, el) { openEditor(ctx, el.getAttribute('data-path')); },
       'build-open-editor': function (ctx) { openEditor(ctx, ctx.params.file); },
       'build-pipeline-run': function (ctx) {
+        if (AIAE.accessKit.missingGrants(ctx.sys, ['pipeline', 'sonar', 'veracode', 'containerscan']).length) { ctx.nav.go('design', { sys: ctx.sys.id, view: 'it-requests' }); return; }
         mutate(ctx, 'Run the PR and CI checks', function (sys) { sys.build.pipeline = { status: 'idle', startedAt: null, finishedAt: null, failed: null, runs: (sys.build.pipeline && sys.build.pipeline.runs) || 0 }; });
         ctx.jobs.start(ctx.sys.id, 'build.pipeline');
       }

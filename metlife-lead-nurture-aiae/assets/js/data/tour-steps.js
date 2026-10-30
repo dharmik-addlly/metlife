@@ -221,12 +221,12 @@
       notes: [],
       feedback: ['R2 Show the story stage by stage']
     },
-    /* Azure Boards is introduced once, the moment the first stage approval creates tickets for the next stage. */
+    /* These in-app approval work items are separate from MetLife IT's manually raised support tickets. */
     {
       id: 'T25A', chapter: 'Azure Boards', track: FULL, oldScreens: [], page: 'boards', params: hero('board', 'context.approved'),
       highlight: 'boards-rail', title: 'Your tickets are in Azure Boards',
-      narration: 'Approving the Context package closed its three tickets and opened the Requirements stage, so AIAE created the next tickets for the people who have to act. You can check your tickets any time in Azure Boards, under the lifecycle. Whenever a stage needs a person to do something, a ticket appears there.',
-      notes: ['Presenter: point at Azure Boards in the left menu, with its count of tickets still to do.', 'AIAE\u2019s own work, like analysing and building, is not ticketed: only work that needs a person.', 'This introduction appears once. Later, opening Azure Boards from the menu just opens it.'],
+      narration: 'These cards are AIAE approval work items for people working on this lead nurturing system. They are separate from MetLife IT support tickets. MetLife IT raises and follows up on support requests manually, outside AIAE; this board does not track them.',
+      notes: ['Presenter: point at Azure Boards in the left menu.', 'AIAE\u2019s own work, like analysing and building, is not ticketed here: only work that needs a person.', 'The support-request boundary appears later on the IT support requests screen.'],
       feedback: ['P23 Code review']
     },
     {
@@ -275,9 +275,9 @@
     },
     {
       id: 'T30', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.approved'),
-      highlight: 'decision-bar', title: 'Business and technical approval',
-      narration: 'The Business Owner approves the scope and the Technical Lead approves feasibility. Data design stays locked until the test and UAT cases are approved next.',
-      notes: [],
+      highlight: 'decision-bar', title: 'MetLife approves final requirements',
+      narration: 'The MetLife Business Owner approves the final scope and the Technical Lead approves feasibility. AIAE creates the architecture and clickable prototype only after these requirements are approved. The test and UAT cases are approved and locked next.',
+      notes: ['This is a human decision, not an AIAE approval.'],
       feedback: ['P5 Named approvers']
     },
     {
@@ -376,6 +376,55 @@
       feedback: ['P16 Architecture diagram']
     },
     {
+      id: 'T43A', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done'),
+      highlight: 'access-register', title: 'Access register',
+      narration: 'The architecture lists access needed for each activity. AIAE prepares text for MetLife IT to send to support. A MetLife person later tells AIAE when access is approved and active; AIAE does not see the support queue. Design approval alone does not grant access.',
+      notes: ['Design approval does not grant data access or permission to deploy infrastructure.'],
+      feedback: ['v2.2 04a Access register']
+    },
+    {
+      id: 'T43AA', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('it-requests', 'design.done'),
+      highlight: 'it-requests', title: 'Three steps for MetLife support access',
+      narration: 'AIAE prepares the request text. A MetLife person submits it and follows up with MetLife support outside AIAE. After MetLife approves active access, the person returns here and tells AIAE. AIAE cannot raise a ticket or check its progress.',
+      notes: ['Known source requests can start during intake. Architecture supplies the exact later access needs. Only work using an unconfirmed grant waits.'],
+      feedback: ['v2.3 00a MetLife-led enabler readiness']
+    },
+    {
+      id: 'T43AB', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('it-requests', 'design.done'),
+      highlight: 'it-ticket-content', title: 'Copy the prepared ticket text',
+      narration: 'Each card names the MetLife IT owner, support route, access scope and when it is needed. Copy the text into MetLife\'s support process. The Copy button only copies text; it does not submit a ticket or monitor one.',
+      notes: ['A MetLife person owns submission, follow-up and closure outside AIAE.'],
+      feedback: ['v2.3 00a Manual support requests']
+    },
+    {
+      id: 'T43AC', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('it-requests', 'design.done'),
+      highlight: 'it-approval', title: 'Tell AIAE after MetLife approves access',
+      narration: 'Once MetLife IT confirms that access is active, a person records who confirmed it, the approval evidence, granted identity, scope and expiry. AIAE then has the facts needed to proceed with linked work. Until that confirmation, the linked work waits; other ready work continues.',
+      notes: ['This form reports MetLife\'s decision. It is not a support ticket form or a live support-status feed.'],
+      feedback: ['v2.3 00a Human approval handoff']
+    },
+    {
+      id: 'T43B', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', { kind: 'ai' }),
+      highlight: 'ai-limits', title: 'AI limits are part of the approval',
+      narration: 'The AI architecture sets token, cost, timeout, retry and failure limits, and records that the system needs its own MetIQ consumer with a separate certificate and Key Vault credential (allow at least seven days).',
+      notes: [],
+      feedback: ['v2.2 04b AI limits']
+    },
+    {
+      id: 'T43C', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'design.done'),
+      highlight: 'arb-registration', title: 'MetLife registration',
+      narration: 'Before reviewing the prototype, the system owner records the EAI/DPC and RUBI, RUAI/PRA decisions as applicable. A proof of concept can be marked not applicable with the reason.',
+      notes: [],
+      feedback: ['v2.2 04c Registration']
+    },
+    {
+      id: 'T43D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'design.done'),
+      highlight: 'sad-prep', title: 'Prepare the SAD for ARB',
+      narration: 'After the system and AI architectures are approved, the Solution Architect submits the versioned SAD with the access register and AI limits for the ARB walkthrough. Registration and SAD preparation are available here before the prototype review.',
+      notes: [],
+      feedback: ['v2.2 04c SAD']
+    },
+    {
       id: 'T40', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
       highlight: 'prototype-versions', title: 'Prototype versions by chat',
       narration: 'Each change Priya asks for in chat becomes a new prototype version: v2 sorted the sales queue and clarified consent; v3 added the WhatsApp and SMS template preview for every workflow, in English and Hindi.',
@@ -405,34 +454,6 @@
     },
 
 
-    {
-      id: 'T43A', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done'),
-      highlight: 'access-register', title: 'Access register',
-      narration: 'The system architecture lists every tool and service access it needs, by owner and the stage that first uses it. A ticket or setup claim is not a verified grant; AIAE verifies the grant before the stage that needs it. Approving the architecture accepts the register.',
-      notes: ['Design approval does not grant data access or permission to deploy infrastructure.'],
-      feedback: ['v2.2 04a Access register']
-    },
-    {
-      id: 'T43B', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', { kind: 'ai' }),
-      highlight: 'ai-limits', title: 'AI limits are part of the approval',
-      narration: 'The AI architecture sets token, cost, timeout, retry and failure limits, and records that the system needs its own MetIQ consumer with a separate certificate and Key Vault credential (allow at least seven days).',
-      notes: [],
-      feedback: ['v2.2 04b AI limits']
-    },
-    {
-      id: 'T43C', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'design.approved'),
-      highlight: 'arb-registration', title: 'MetLife registration',
-      narration: 'Once the design is approved, the system owner records the EAI/DPC and RUBI, RUAI/PRA decisions as applicable. A proof of concept can be marked not applicable with the reason.',
-      notes: [],
-      feedback: ['v2.2 04c Registration']
-    },
-    {
-      id: 'T43D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'design.approved'),
-      highlight: 'sad-prep', title: 'Prepare the SAD for ARB',
-      narration: 'The Solution Architect submits the versioned SAD, with the architectures, access register and AI limits attached, for the ARB walkthrough. The Build plan stays locked until the decision is recorded.',
-      notes: [],
-      feedback: ['v2.2 04c SAD']
-    },
     {
       id: 'T43E', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'plan.ready'),
       highlight: 'arb-record', title: 'The ARB decision is recorded',
@@ -477,7 +498,7 @@
     {
       id: 'T47B', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'budget.approved'),
       highlight: 'preview-build', title: 'A container preview, after plan and budget',
-      narration: 'After the Build plan and Time & budget are approved, AIAE builds a container preview from the approved prototype on sample data: tests and scans, Docker, CSA, ACR, then approved India dev capacity. It waits for verified preview grants from the access register.',
+      narration: 'After the Build plan and Time & budget are approved, AIAE builds a container preview from the approved prototype on sample data: tests and scans, Docker, CSA, ACR, then approved India dev capacity. It waits until MetLife reports that the required access is approved and active.',
       notes: ['This is the second prototype approval. Stage 04 approved the click-through design and deployed nothing.'],
       feedback: ['v2.2 06b Prepare prototype container']
     },
@@ -785,8 +806,8 @@
   var included = [
     'T01', 'T03', 'T07', 'T10', 'T11', 'T77',
     'T12', 'T13', 'T15', 'T20', 'T21', 'T22',
-    'T25', 'T25A', 'T25B', 'T25C', 'T28', 'T30A', 'T30B', 'T30C', 'T30D', 'T31', 'T32', 'T34', 'T35',
-    'T36', 'T37', 'T38', 'T39', 'T40', 'T42', 'T43', 'T43A', 'T43B', 'T43C', 'T43D', 'T43E',
+    'T25', 'T25A', 'T25B', 'T25C', 'T28', 'T30', 'T30A', 'T30B', 'T30C', 'T30D', 'T31', 'T32', 'T34', 'T35',
+    'T36', 'T37', 'T38', 'T39', 'T43A', 'T43AA', 'T43AB', 'T43AC', 'T43B', 'T43C', 'T43D', 'T40', 'T42', 'T43', 'T43E',
     'T45', 'T47', 'T48', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
     'T53', 'T56', 'T58', 'T59', 'T60', 'T61',
     'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68',

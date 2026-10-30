@@ -22,6 +22,7 @@
   function hasDesign(ctx) { return !!art(ctx, 'art-architecture') && versions(ctx).length > 0; }
   function gate(ctx) { return ctx.sys.gates.design; }
   function approved(ctx) { return gate(ctx).status === 'approved'; }
+  function requirementsApproved(ctx) { var g = ctx.sys && ctx.sys.gates || {}; return !!(g.requirements && g.requirements.status === 'approved' && g.testCases && g.testCases.status === 'approved'); }
   function mk(ctx) { return ctx.sys.market; }
   function href(ctx, view, extra) { return ctx.nav.href('design', Object.assign({ sys: ctx.sys.id, view: view }, extra || {})); }
   function protoHref(ctx, v, extra) { return ctx.nav.href('prototype', Object.assign({ sys: ctx.sys.id, v: v }, extra || {})); }
@@ -97,7 +98,7 @@
     if (AIAE.model && AIAE.model.refreshGates) AIAE.model.refreshGates(s);
     return true;
   }
-  /* The plan is drafted at once, but it stays locked until the ARB decision (04c) is recorded, so the next screen is Registration & ARB. */
+  /* The plan is drafted at once, but it stays locked until the ARB decision (04c) is recorded. */
   function startPlanAndOpen(ctx) {
     ctx.jobs.startGroup(ctx.sys.id, PLAN_JOBS);
     setTimeout(function () {
@@ -190,6 +191,7 @@
 
   function startPreparation(ctx) {
     if (!ctx.sys || hasDesign(ctx)) return false;
+    if (!requirementsApproved(ctx)) return false;
     var a = job(ctx, 'design.architecture'), p = job(ctx, 'design.prototype');
     if ((a && a.status === 'running') || (p && p.status === 'running')) return true;
     if ((a && a.status === 'failed') || (p && p.status === 'failed')) return false;
@@ -299,7 +301,7 @@
         <label class="p-limits__field p-limits__field--wide"><span class="p-limits__label">Failure policy</span><textarea class="c-textarea" name="failurePolicy" rows="2"${locked ? ' disabled' : ''}>${l.failurePolicy}</textarea><span class="u-subtle">What happens when a call fails after its retries.</span></label>
         ${locked ? '' : h`<div class="p-limits__foot">${ui().button({ label: 'Save the AI limits', variant: 'secondary', type: 'submit', icon: 'check' })}<span class="u-subtle">${fmt(l.tokensPerDay)} tokens · ${cur} ${fmt(l.costCeilingPerDay)} per day · ${l.timeoutSec}s · ${l.maxRetries} retries</span></div>`}
       </form>
-      ${ui().banner({ tone: 'warning', title: 'System MetIQ consumer needed', body: l.metiq.note + ' It is requested from the access register and verified before the real route is used (never paste secrets into AIAE).' })}
+      ${ui().banner({ tone: 'warning', title: 'System MetIQ consumer needed', body: l.metiq.note + ' MetLife IT uses the prepared request text and later reports approved access before the real route is used (never paste secrets into AIAE).' })}
     </section>`;
   }
 
@@ -412,7 +414,7 @@
             ${node ? inspectorHtml(ctx, node) : ''}
           </div>
           ${kind === 'ai' ? architectureSummary('ai') : ''}
-          ${kind === 'ai' ? aiLimitsPanel(ctx, archApproved) : AIAE.widgets.accessRegister.render(ctx.sys, { action: 'design-access-set', tour: 'access-register' })}
+          ${kind === 'ai' ? aiLimitsPanel(ctx, archApproved) : h`<div class="p-it-link"><a class="c-btn c-btn--secondary" href="${href(ctx, 'it-requests')}">Open IT support requests ${icon('arrow-right', { size: 14 })}</a><p>AIAE prepares request text. MetLife IT submits and follows up outside AIAE, then tells AIAE when access is approved.</p></div>${AIAE.widgets.accessRegister.render(ctx.sys, { editable: false, tour: 'access-register' })}`}
 
           <footer class="p-context-package-doc__review u-pkg-footer">
             <div>
@@ -670,6 +672,7 @@
     status: function (ctx) { var proto = artifactApproved(ctx, 'art-prototype-v' + selV(ctx)) || approved(ctx); return proto ? 'done' : archApprovals(ctx).both ? 'current' : 'available'; },
     render: function (ctx) {
       var s = simView(ctx); if (s) return s;
+      if (!requirementsApproved(ctx)) return ui().banner({ tone: 'warning', title: 'Awaiting MetLife requirements approval', body: 'AIAE creates the click-through prototype only after the MetLife Business Owner and Technical Lead approve the final requirements and the test cases are accepted. Continue the requirements review first.' });
       if (preparationPending(ctx, 'design.prototype')) return preparationView(ctx, 'design.prototype');
       if (!versions(ctx).length) return notReady(ctx, 'Prototype');
       var curV = selV(ctx);
@@ -702,7 +705,7 @@
         <div data-tour="coverage-matrix" hidden></div>
 
         ${ui().banner({ tone: 'info', title: 'Two approvals on the prototype', body: 'This approval accepts the click-through screens and journeys (stage 04). It does not deploy anything. After the Build plan and Time & budget are approved, AIAE builds a container preview and the Business Owner accepts the deployed preview (06c).', actions: [ui().button({ label: 'See the deployed preview', variant: 'tertiary', size: 'sm', iconRight: 'arrow-right', href: href(ctx, 'preview') })] })}
-        ${isApproved ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>Design approved</strong><p>Architecture and Prototype v${reviewV(ctx)} are locked. Registration and the ARB decision come next.</p></div><a class="c-btn c-btn--primary c-btn--sm" href="${ctx.nav.href('design', { sys: ctx.sys.id, view: 'governance' })}"><span>View progress</span>${icon('arrow-right', { size: 13 })}</a></div>` : ''}
+        ${isApproved ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>Design approved</strong><p>Architecture and Prototype v${reviewV(ctx)} are locked. Registration and SAD preparation are on the previous tab; the ARB decision completes governance.</p></div><a class="c-btn c-btn--primary c-btn--sm" href="${ctx.nav.href('design', { sys: ctx.sys.id, view: 'governance' })}"><span>View progress</span>${icon('arrow-right', { size: 13 })}</a></div>` : ''}
         ${protoApproved && !isApproved ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>Prototype V${curV} approved</strong><p>The prototype is locked. Design completes when ${missing.length === 1 ? missing[0].label + ' is' : 'the System and infrastructure architecture and the AI architecture are'} also approved.</p></div><a class="c-btn c-btn--primary c-btn--sm" href="${missingArchHref(ctx, missing.length === 1 ? missing[0].kind : 'system')}"><span>${missing.length === 1 ? 'Approve ' + missing[0].label : 'Open Architecture'}</span>${icon('arrow-right', { size: 13 })}</a></div>` : ''}
 
         <article class="p-context-package-doc p-design-doc p-design-proto-clean" aria-label="Prototype screens">
@@ -806,7 +809,7 @@
             <footer class="p-context-package-doc__review u-pkg-footer">
               <div>
                 <strong>${isApproved ? 'Design approved · Phase 4 complete' : protoApproved && missing.length ? 'Prototype V' + curV + ' approved · architecture still to approve' : protoApproved ? 'Prototype V' + curV + ' approved' : 'Review Prototype V' + curV}</strong>
-                <span>${isApproved ? 'Architecture and Prototype V' + reviewV(ctx) + ' are signed off. Registration and the ARB decision come next.' : protoApproved && missing.length ? 'Design completes when ' + (missing.length === 1 ? missing[0].label + ' is' : 'the System and infrastructure architecture and the AI architecture are') + ' approved.' : protoApproved ? 'This version is locked. Architecture approval is still needed to complete Design.' : 'Preview the screens above. Request changes or approve the complete prototype version.'}</span>
+                <span>${isApproved ? 'Architecture and Prototype V' + reviewV(ctx) + ' are signed off. The ARB decision completes governance.' : protoApproved && missing.length ? 'Design completes when ' + (missing.length === 1 ? missing[0].label + ' is' : 'the System and infrastructure architecture and the AI architecture are') + ' approved.' : protoApproved ? 'This version is locked. Architecture approval is still needed to complete Design.' : 'Preview the screens above. Request changes or approve the complete prototype version.'}</span>
               </div>
               <div class="u-pkg-actions">
                 ${!protoApproved ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="design-approve-stage">${icon('check', { size: 16 })}<span>Approve Prototype V${curV}</span></button>` : isApproved ? h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.stageHref(ctx.sys, 'plan')}"><span>Continue to Build Plan</span>${icon('arrow-right', { size: 14 })}</a>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${missingArchHref(ctx, missing.length === 1 ? missing[0].kind : 'system')}"><span>${missing.length === 1 ? 'Approve ' + missing[0].label : 'Open Architecture'}</span>${icon('arrow-right', { size: 14 })}</a>`}
@@ -846,7 +849,7 @@
     var items = [
       { label: 'System and infrastructure architecture v' + v, href: href(ctx, 'architecture'), ok: artifactApproved(ctx, 'art-architecture') || approved(ctx) },
       { label: 'AI architecture v' + v + ' with its AI limits', href: href(ctx, 'architecture', { kind: 'ai' }), ok: artifactApproved(ctx, 'art-ai-architecture') || approved(ctx) },
-      { label: 'Access register (' + n.total + ' items, ' + n.verified + ' verified)', href: href(ctx, 'architecture'), ok: K.registerAccepted(ctx.sys) },
+      { label: 'Access register (' + n.total + ' items, ' + n.verified + ' approved or demo)', href: href(ctx, 'architecture'), ok: K.registerAccepted(ctx.sys) },
       { label: 'Review conditions and open decisions', href: href(ctx, 'architecture'), ok: true }
     ];
     return h`<section class="p-gov__card" data-tour="sad-prep" aria-labelledby="p-gov-sad-h">
@@ -855,7 +858,7 @@
       ${ui().checklist(items.map(function (x) { return { label: x.label, ok: x.ok, href: x.href }; }))}
       <div class="p-gov__foot">${rec
         ? h`<span class="u-subtle">Submitted by ${nameOf(rec.by)} · ${U.fmtDate(rec.submittedAt, ctx.sys.market)}</span>`
-        : ui().button({ label: 'Submit SAD v' + v + ' for the ARB walkthrough', variant: 'secondary', icon: 'send', action: 'design-sad-submit', disabled: !ready || locked, disabledReason: ready ? null : 'Approve the prototype, system architecture and AI architecture first.' })}</div>
+        : ui().button({ label: 'Submit SAD v' + v + ' for the ARB walkthrough', variant: 'secondary', icon: 'send', action: 'design-sad-submit', disabled: !ready || locked, disabledReason: ready ? null : 'Approve the system architecture and AI architecture first.' })}</div>
     </section>`;
   }
   function arbRecordCard(ctx) {
@@ -913,10 +916,9 @@
     title: function () { return 'Registration & ARB'; },
     subtitle: function (ctx) {
       if (arbApproved(ctx)) return 'MetLife registration and the ARB decision are recorded for this SAD version.';
-      return 'MetLife governance approves the exact system design before dependent onboarding, provisioning and the final plan.';
+      return 'Prepare MetLife registration and the versioned SAD from the approved architectures. The ARB decision follows design approval.';
     },
-    status: function (ctx) { return arbApproved(ctx) ? 'done' : approved(ctx) ? 'current' : 'available'; },
-    locked: function (ctx) { return ctx.sim || approved(ctx) ? null : 'Registration and the ARB decision start once the prototype, system architecture and AI architecture are approved.'; },
+    status: function (ctx) { return arbApproved(ctx) ? 'done' : archApprovals(ctx).both ? 'current' : 'available'; },
     render: govRender
   };
 
@@ -942,7 +944,8 @@
     } else if (!p) {
       body = h`<section class="p-preview__card" data-tour="preview-build"><header class="p-gov__head"><div><h2>Prepare the prototype container</h2><p>AIAE uses approved India dev capacity, sample data and no live customer data or system calls.</p></div>${ui().statusChip({ label: blockers.length ? 'Waiting' : 'Ready to build', tone: blockers.length ? 'warning' : 'info' })}</header>
         ${blockers.length ? h`<ul class="p-preview__blockers">${blockers.map(function (b) { return h`<li>${icon('alert-circle', { size: 14 })}<span>${b}</span></li>`; })}</ul>` : ''}
-        ${AIAE.widgets.accessRegister.render(ctx.sys, { previewOnly: true, action: 'design-access-set', tour: 'preview-grants' })}
+        <div class="p-it-link"><a class="c-btn c-btn--secondary" href="${href(ctx, 'it-requests')}">Review MetLife IT support requests ${icon('arrow-right', { size: 14 })}</a></div>
+        ${AIAE.widgets.accessRegister.render(ctx.sys, { previewOnly: true, editable: false, tour: 'preview-grants' })}
         <div class="p-gov__foot">${ui().button({ label: 'Build the preview', variant: 'primary', icon: 'play', action: 'design-preview-build', disabled: blockers.length > 0, disabledReason: blockers.join(' ') })}</div></section>`;
     } else {
       var fb = (p.feedback || []);
@@ -969,7 +972,7 @@
       primaryLabel: 'Accept the deployed prototype', sendLabel: 'Send the deployed preview for acceptance', secondaryLabel: 'Request a UI fix',
       readiness: [
         { label: 'Build plan and Time & budget approved', ok: (ctx.sys.gates.plan.status === 'approved') && (ctx.sys.gates.budget.status === 'approved') },
-        { label: 'Preview grants verified (access register)', ok: K.previewGrants(ctx.sys).ok },
+        { label: 'MetLife-approved preview access recorded', ok: K.previewGrants(ctx.sys).ok },
         { label: 'Preview built, scanned and deployed to approved dev capacity', ok: !!p },
         { label: 'ARB conditions acknowledged', ok: K.openConditions(ctx.sys).length === 0 }
       ],
@@ -1000,16 +1003,38 @@
     }
   };
 
+  function itRequestsRender(ctx) {
+    var list = AIAE.accessKit.manualRequests(ctx.sys);
+    var pending = list.filter(function (r) { return !r.verified; }).length;
+    var samples = list.filter(function (r) { return r.sample; }).length;
+    return h`<div class="p-gov p-it-requests">
+      <div data-tour="it-requests">${ui().banner({ tone: pending || samples ? 'warning' : 'success', title: pending ? 'Request text ready for MetLife IT' : samples ? 'Demo sample grants shown for this checkpoint' : 'MetLife access approval recorded', body: '1. Copy the prepared text. 2. A MetLife person raises and follows up with MetLife support outside AIAE. 3. After MetLife approves and grants access, that person returns here to provide the approval details. AIAE cannot submit or monitor support tickets. Only work needing unconfirmed access waits; other ready work continues.' + (samples ? ' Demo grants are illustrative, not real MetLife approvals.' : '') })}</div>
+      ${list.map(function (r, i) { return h`<section class="p-preview__card p-it-card" data-request="${r.id}">
+        <header class="p-gov__head"><div><h2>${r.title}</h2><p>${r.when} · Needed ${r.needed}</p></div>${ui().statusChip({ label: r.sample ? 'Demo sample' : r.verified ? 'MetLife approval recorded' : 'Approval details needed', tone: r.sample ? 'neutral' : r.verified ? 'success' : 'warning' })}</header>
+        ${ui().dl([{ label: 'For MetLife IT / owner', value: r.owner }, { label: 'MetLife support route', value: r.route }, { label: 'Access needed', value: r.grants.map(function (g) { return g.label; }).join(' · ') }])}
+        <div ${i === 0 ? raw('data-tour="it-ticket-content"') : ''}><label class="p-it-card__contents"><span>Prepared text for a person to submit to MetLife support</span><textarea class="c-textarea" readonly rows="4">${r.content}</textarea></label>
+        <div class="p-gov__foot">${ui().button({ label: 'Copy ticket contents', variant: 'secondary', icon: 'copy', action: 'design-it-copy', data: { id: r.id } })}<span class="u-subtle">MetLife IT submits and follows up outside AIAE.</span></div></div>
+        ${r.sample ? h`<p class="p-it-card__record">Illustrative grant for the read-only demo. A real delivery requires MetLife to confirm approval and active access.</p>` : r.verified ? h`<p class="p-it-card__record"><strong>MetLife approval recorded</strong> · Confirmed by ${r.confirmedBy} · ${r.identity} · ${r.approvedScope} · Evidence: ${r.evidence} · Expires ${U.fmtDate(r.expires, ctx.sys.market)}</p>` : h`<form data-form="design-it-confirm" ${i === 0 ? raw('data-tour="it-approval"') : ''} class="p-it-form" novalidate><input type="hidden" name="id" value="${r.id}"><strong>Tell AIAE when MetLife has approved access</strong><p class="u-subtle">Complete this only after MetLife IT confirms that the grant is active. AIAE does not check the support queue.</p><label>MetLife person confirming approval<input class="c-input" name="confirmedBy" required></label><label>Approval reference or evidence<input class="c-input" name="evidence" required></label><label>Granted identity<input class="c-input" name="identity" required></label><label>Approved access scope<input class="c-input" name="scope" required></label><label>Grant expiry date<input class="c-input" type="date" name="expires" required></label><label class="p-it-form__attest"><input type="checkbox" name="attested" value="yes" required><span>I confirm MetLife approved this request and the access is active.</span></label>${ui().button({ label: 'Record MetLife approval', type: 'submit', variant: 'primary' })}</form>`}
+      </section>`; })}
+      ${AIAE.widgets.accessRegister.render(ctx.sys, { editable: false })}
+    </div>`;
+  }
+  var itRequestsView = { layout: 'dashboard', title: function () { return 'MetLife IT support requests'; }, subtitle: function () { return 'AIAE prepares text for manual submission; MetLife tells AIAE when access is approved (00a · 04a · 06a).'; }, status: function (ctx) { return AIAE.accessKit.manualRequests(ctx.sys).every(function (r) { return r.verified && !r.sample; }) ? 'done' : 'current'; }, render: itRequestsRender };
+
   AIAE.page('design', {
     stage: 'design', requiresSystem: true,
     layout: function (ctx, v) { return v === 'architecture' ? 'canvas' : 'dashboard'; },
-    views: { architecture: archView, prototype: protoView, governance: govView, preview: previewView },
+    views: { architecture: archView, 'it-requests': itRequestsView, governance: govView, prototype: protoView, preview: previewView },
     defaultView: function (ctx) { return 'architecture'; },
     actions: {
-      'design-access-set': function (ctx, el) {
-        var id = el.dataset.id, status = el.dataset.status, ok = true;
-        commit(ctx, 'Access register', function (sys) { ok = AIAE.accessKit.setAccess(sys, id, status, me(ctx)); });
-        if (!ok) ui().toast({ tone: 'warning', title: 'Not recorded', text: 'A grant is verified only after it has been requested.' });
+      'design-it-copy': function (ctx, el) {
+        var card = el.closest('[data-request]');
+        var field = card && card.querySelector('textarea[readonly]');
+        if (!field) return;
+        var copied = function () { ui().toast({ tone: 'success', text: 'Ticket contents copied. MetLife IT submits them through its own support process.' }); };
+        var fallback = function () { field.focus(); field.select(); if (document.execCommand && document.execCommand('copy')) copied(); else ui().toast({ tone: 'info', text: 'Select and copy the prepared text for MetLife IT.' }); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(field.value).then(copied, fallback);
+        else fallback();
       },
       'design-reg-set': function (ctx, el) {
         commit(ctx, 'Registration decision', function (sys) { AIAE.accessKit.setRegistration(sys, el.dataset.id, el.dataset.status, me(ctx)); });
@@ -1036,7 +1061,7 @@
           ui().toast({
             tone: 'success',
             title: completed ? 'Design approved' : 'System and infrastructure architecture approved',
-            text: completed ? 'Both architectures and Prototype V' + v + ' are locked. Registration and the ARB decision come next; the Build plan is drafted meanwhile.' : 'The AI architecture and the prototype are approved separately.'
+            text: completed ? 'Both architectures and Prototype V' + v + ' are locked. The ARB decision completes governance; the Build plan is drafted meanwhile.' : 'The AI architecture and the prototype are approved separately.'
           });
           if (completed) startPlanAndOpen(ctx);
           else AIAE.ctx().rerender();
@@ -1056,7 +1081,7 @@
           ui().toast({
             tone: 'success',
             title: completed ? 'Design approved' : 'AI architecture approved',
-            text: completed ? 'Both architectures and Prototype V' + v + ' are locked. Registration and the ARB decision come next; the Build plan is drafted meanwhile.' : 'The system and infrastructure architecture and the prototype are approved separately.'
+            text: completed ? 'Both architectures and Prototype V' + v + ' are locked. The ARB decision completes governance; the Build plan is drafted meanwhile.' : 'The system and infrastructure architecture and the prototype are approved separately.'
           });
           if (completed) startPlanAndOpen(ctx);
           else AIAE.ctx().rerender();
@@ -1075,7 +1100,7 @@
           ui().toast({
             tone: 'success',
             title: completed ? 'Design approved' : 'Prototype V' + v + ' approved',
-            text: completed ? 'Both architectures and Prototype V' + v + ' are locked. Registration and the ARB decision come next; the Build plan is drafted meanwhile.' : 'The system and infrastructure architecture and the AI architecture are still to approve.'
+            text: completed ? 'Both architectures and Prototype V' + v + ' are locked. The ARB decision completes governance; the Build plan is drafted meanwhile.' : 'The system and infrastructure architecture and the AI architecture are still to approve.'
           });
           if (completed) startPlanAndOpen(ctx);
           else AIAE.ctx().rerender();
@@ -1294,10 +1319,12 @@
       },
       'design-sim-retry': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
       'design-start': function (ctx) {
+        if (!requirementsApproved(ctx)) { ui().toast({ tone: 'warning', text: 'Wait for MetLife to approve final requirements and test cases before generating the prototype.' }); return; }
         AIAE.jobs.startGroup(ctx.sys.id, JOBS);
         ui().toast({ tone: 'ai', title: 'Design started', text: 'Two agents are drafting the architecture and the prototype.' });
       },
       'design-retry': function (ctx, el) {
+        if (!requirementsApproved(ctx)) return;
         var k = el.dataset.job;
         if (k) AIAE.jobs.start(ctx.sys.id, k); else JOBS.forEach(function (j) { if (job(ctx, j).status !== 'done') AIAE.jobs.start(ctx.sys.id, j); });
       },
@@ -1305,6 +1332,7 @@
         ui().popover(el, ui().menu([{ label: 'Ask AIAE to redo the design', icon: 'refresh', action: 'design-redo' }, { label: 'View approval record', icon: 'history', action: 'gate-record', data: { gate: 'design' } }], { label: 'Design actions' }), { pad: false, placement: 'bottom-end' });
       },
       'design-redo': function (ctx) {
+        if (!requirementsApproved(ctx)) return;
         ui().editGuard(ctx, 'design', { what: 'the design', reason: 'Asked AIAE to redo the design' }).then(function (ok) {
           if (!ok) return;
           AIAE.jobs.startGroup(ctx.sys.id, JOBS);
@@ -1357,6 +1385,12 @@
       }
     },
     forms: {
+      'design-it-confirm': function (ctx, form, data) {
+        if (data.attested !== 'yes') { ui().toast({ tone: 'warning', text: 'Confirm that MetLife approved and activated access first.' }); return; }
+        try { commit(ctx, 'Record MetLife access approval', function (sys) { AIAE.accessKit.recordMetLifeApproval(sys, data.id, data, me(ctx)); }); }
+        catch (e) { ui().toast({ tone: 'warning', title: 'MetLife approval details needed', text: e.message }); return; }
+        ui().toast({ tone: 'success', title: 'MetLife approval recorded', text: 'The linked activity may proceed when its other prerequisites are ready.' });
+      },
       'design-ai-limits': function (ctx, form, data) {
         try { commit(ctx, 'Save the AI limits', function (sys) { AIAE.accessKit.setLimits(sys, data, me(ctx)); }); }
         catch (e) { ui().toast({ tone: 'warning', title: 'Check the limits', text: 'Enter whole numbers for tokens, cost, timeout and retries.' }); return; }

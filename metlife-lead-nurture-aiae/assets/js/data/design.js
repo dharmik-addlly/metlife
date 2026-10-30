@@ -493,6 +493,7 @@
   /* ------------------------------------------------------------------ jobs */
   AIAE.defineJob('design.architecture', {
     agent: 'architecture', title: 'Drafting the architecture',
+    canStart: function (sys) { var g = sys.gates || {}; return !!(g.requirements && g.requirements.status === 'approved' && g.testCases && g.testCases.status === 'approved'); },
     steps: function (sys, c) {
       var n = (c.requirements || []).length;
       var m = sys.market === 'IN' ? 'consent and contact-window' : 'opt-in and quiet-hour';
@@ -508,6 +509,7 @@
   });
   AIAE.defineJob('design.prototype', {
     agent: 'prototype', title: 'Building the clickable prototype',
+    canStart: function (sys) { var g = sys.gates || {}; return !!(g.requirements && g.requirements.status === 'approved' && g.testCases && g.testCases.status === 'approved'); },
     steps: function (sys, c) {
       var lang = sys.market === 'IN' ? 'English and Hindi' : 'Japanese and English';
       var screenCount = ((c.prototype || {}).screens || []).length;

@@ -85,7 +85,7 @@ test('tour previews preserve saved work and cannot create approval records', () 
     assert.equal(report.eval.pilotBy, null, report.page);
     assert.equal(report.eval.platformControls, 19);
     assert.equal(report.eval.shortSteps, 0);
-    assert.equal(report.eval.fullSteps, 78);
+    assert.equal(report.eval.fullSteps, 65);
     assert.equal(report.eval.tourTrack, 'full');
     assert.equal(report.eval.trackControl, false);
     assert.equal(report.eval.shortLabel, false);
@@ -108,8 +108,8 @@ test('legacy short-tour links open the single complete demo flow', () => {
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const report = JSON.parse(run.stdout)[0].eval;
   assert.equal(report.track, 'full');
-  assert.equal(report.steps, 78);
-  assert.equal(report.progress, 'Step 1 of 78');
+  assert.equal(report.steps, 65);
+  assert.equal(report.progress, 'Step 1 of 65');
   assert.equal(report.hasTrackControl, false);
   assert.equal(report.hasShortCopy, false);
 });

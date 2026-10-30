@@ -143,7 +143,7 @@
     { key: 'data', label: 'Data', page: 'data', gate: 'data', group: 'Discover',
       views: [{ key: 'sources', label: 'Sources' }, { key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Data flow' }, { key: 'model', label: 'ER Diagram' }] },
     { key: 'design', label: 'Design', page: 'design', gate: 'design', group: 'Design & plan',
-      views: [{ key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & versions' }, { key: 'governance', label: 'Registration & ARB' }, { key: 'preview', label: 'Deployed preview' }] },
+      views: [{ key: 'architecture', label: 'Architecture' }, { key: 'it-requests', label: 'IT support requests' }, { key: 'governance', label: 'Registration & ARB' }, { key: 'prototype', label: 'Prototype & versions' }, { key: 'preview', label: 'Deployed preview' }] },
     { key: 'plan', label: 'Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
       views: [{ key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Approved test cases' }] },
     { key: 'budget', label: 'Time & budget', page: 'budget', gate: 'budget', group: 'Design & plan',

@@ -148,9 +148,9 @@ test('demo lifecycle previews every stage without carrying the Context snapshot'
       return {label:link.getAttribute('aria-label')||link.getAttribute('title'),disabled:link.getAttribute('aria-disabled'),at:url.searchParams.get('at'),stepPage:step?.page,pathname:url.pathname};
     });
     A.runAction('ctx-finish', {dataset:{}});
-    return {links, unchanged:JSON.stringify(A.store.get().systems)===before, stayed:A.ctx().view};
+    return {links, stages:A.stages.findIndex(s=>s.key==='golive')+2, unchanged:JSON.stringify(A.store.get().systems)===before, stayed:A.ctx().view};
   })()`, ['context.html?sys=in-lead-nurturing&view=questions&preview=1&freeze=1&at=context.questions&u=1&tour=8'], 9376);
-  assert.equal(result.links.length, 14);
+  assert.equal(result.links.length, result.stages);
   result.links.forEach((link, index) => {
     assert.notEqual(link.disabled, 'true');
     assert.ok(link.label, JSON.stringify(link));

@@ -32,7 +32,7 @@ test('the active lifecycle stage exposes its real sub-steps without expanding ot
     ['Clarification questions', 'Understanding', 'Context package'],
     ['Review & approve', 'Test cases'],
     ['Sources', 'Field mapping', 'Data flow', 'ER Diagram'],
-    ['Architecture', 'Prototype & versions', 'Registration & ARB', 'Deployed preview'],
+    ['Architecture', 'IT support requests', 'Registration & ARB', 'Prototype & versions', 'Deployed preview'],
     ['Build plan', 'Approved test cases'],
     ['Coding', 'What changed', 'Task pipeline', 'Dev environment', 'Sample data'],
     ['Task tests', 'Final system testing', 'Evidence report'],
