@@ -5,7 +5,6 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
-from config.v1.database import get_db
 from core.v1.services.foundation_seed_service import FoundationSeedService
 from model.api.v1.workspace import (
     WorkspaceMemberCreateRequest,
@@ -13,6 +12,7 @@ from model.api.v1.workspace import (
 )
 from model.database.v1 import AccessAssignment, AuditEvent, User
 from tests.foundation_fakes import FoundationDatabaseTestCase
+from utils.v1.connections import get_db
 from utils.v1.enum import AssignmentStatus, RoleKey, UserStatus
 from utils.v1.errors import AuthorizationError, ConflictError
 

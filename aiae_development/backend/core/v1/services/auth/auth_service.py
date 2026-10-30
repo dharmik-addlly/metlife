@@ -6,11 +6,10 @@ from fastapi import Depends
 from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.database import get_db
-from config.v1.database_scope import set_workspace_scope
 from config.v1.foundation_config import FoundationConfig, foundation_config
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import AccessAssignment, System, User, Workspace
+from utils.v1.connections import get_db
 from utils.v1.constant import DEFAULT_ENVIRONMENT
 from utils.v1.enum import (
     AssignmentStatus,
@@ -78,7 +77,6 @@ class AuthService:
             workspace_role=role,
             is_workspace_admin=role is RoleKey.WORKSPACE_ADMIN,
         )
-        await set_workspace_scope(session, principal.workspace_id)
         return principal
 
     async def count_accessible_systems(

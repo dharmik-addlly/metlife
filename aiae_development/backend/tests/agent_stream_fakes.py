@@ -11,7 +11,6 @@ from uuid import uuid4
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from config.v1.database import get_db
 from core.v1.api.agents.agent_stream_api import router
 from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import get_agent_graph
@@ -19,6 +18,7 @@ from core.v1.services.auth import get_current_principal
 from core.v1.storage.artifact_storage import AsyncReadable, StoredArtifactObject
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
+from utils.v1.connections import get_db
 from utils.v1.enum import (
     RoleKey,
 )

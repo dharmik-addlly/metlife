@@ -2,10 +2,10 @@
 
 import asyncio
 
-from config.v1.database import database
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )
+from utils.v1.connections import database
 
 
 async def seed_source_categories() -> None:

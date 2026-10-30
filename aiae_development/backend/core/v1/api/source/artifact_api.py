@@ -17,13 +17,13 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.database import get_db
 from core.v1.services.auth import get_current_principal
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1 import APIResponse, ArtifactResponse, Page
 from model.api.v1.auth import CurrentPrincipal
+from utils.v1.connections import get_db
 from utils.v1.constant import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from utils.v1.enum import ArtifactClassification
 from utils.v1.request_context import get_request_correlation_id

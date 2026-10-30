@@ -10,7 +10,6 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.database import get_db
 from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.provider_contracts import AIProvider
@@ -23,6 +22,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import AgentStreamRequest
+from utils.v1.connections import get_db
 from utils.v1.request_context import get_request_correlation_id
 
 logger = logging.getLogger(__name__)

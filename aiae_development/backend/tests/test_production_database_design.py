@@ -142,6 +142,7 @@ class ProductionDatabaseDesignTests(unittest.TestCase):
         sql = result.stdout
         for fragment in (
             "CREATE FUNCTION aiae_current_workspace_id()",
+            "current_setting('aiae.workspace_key', true)",
             "ENABLE ROW LEVEL SECURITY",
             "CREATE POLICY workspace_isolation",
             "CREATE FUNCTION aiae_reject_mutation()",

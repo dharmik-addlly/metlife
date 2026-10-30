@@ -11,7 +11,6 @@ from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select, update
 
-from config.v1.database import get_db
 from core.v1.api.agents.agent_stream_api import router as agent_stream_router
 from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
@@ -45,6 +44,7 @@ from model.database.v1 import (
     SystemVersion,
 )
 from tests.foundation_fakes import FoundationDatabaseTestCase
+from utils.v1.connections import get_db
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,

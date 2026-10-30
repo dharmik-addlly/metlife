@@ -18,9 +18,11 @@ class DatabaseConfig(BaseSettingsWrapper):
     POSTGRES_POOL_RECYCLE_SECONDS: int = Field(default=1800, gt=0)
     POSTGRES_CONNECT_TIMEOUT_SECONDS: float = Field(default=10, gt=0)
     POSTGRES_COMMAND_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
+    POSTGRES_SHUTDOWN_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
     POSTGRES_APPLICATION_NAME: str = Field(
         default="aiae-backend", min_length=1, max_length=63
     )
+    AIAE_WORKSPACE_KEY: str = Field(default="india", min_length=1, max_length=80)
 
     def get_database_url(self) -> URL:
         """Build the SQLAlchemy URL without storing a plain-text DSN."""
@@ -44,6 +46,24 @@ class DatabaseConfig(BaseSettingsWrapper):
             port=self.POSTGRES_PORT,
             database=self.POSTGRES_DB_NAME,
         ).render_as_string(hide_password=False)
+
+    @property
+    def max_pool_connections_per_process(self) -> int:
+        """Return the SQLAlchemy pool ceiling for one worker process."""
+
+        return self.POSTGRES_POOL_SIZE + self.POSTGRES_MAX_OVERFLOW
+
+    @property
+    def asyncpg_connect_args(self) -> dict[str, object]:
+        """Return bounded asyncpg connection settings."""
+        return {
+            "timeout": self.POSTGRES_CONNECT_TIMEOUT_SECONDS,
+            "command_timeout": self.POSTGRES_COMMAND_TIMEOUT_SECONDS,
+            "server_settings": {
+                "application_name": self.POSTGRES_APPLICATION_NAME,
+                "aiae.workspace_key": self.AIAE_WORKSPACE_KEY,
+            },
+        }
 
 
 db_config = DatabaseConfig()

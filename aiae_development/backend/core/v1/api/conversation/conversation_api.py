@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.database import get_db
 from core.v1.services.auth import get_current_principal
 from core.v1.services.conversation.conversation_service import ConversationService
 from model.api.v1 import APIResponse, Page
@@ -15,6 +14,7 @@ from model.api.v1.conversation import (
     ConversationDetailResponse,
     ConversationResponse,
 )
+from utils.v1.connections import get_db
 from utils.v1.constant import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 
 router = APIRouter()

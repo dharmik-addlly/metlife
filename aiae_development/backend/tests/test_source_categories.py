@@ -5,7 +5,6 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
-from config.v1.database import get_db
 from core.v1.services.foundation_seed_service import FoundationSeedService
 from core.v1.services.source.source_category_seed_service import (
     CANONICAL_SOURCE_CATEGORIES,
@@ -14,6 +13,7 @@ from core.v1.services.source.source_category_seed_service import (
 from core.v1.services.source.source_category_service import SourceCategoryService
 from model.database.v1 import SourceCategory
 from tests.foundation_fakes import FoundationDatabaseTestCase
+from utils.v1.connections import get_db
 
 
 class SourceCategorySeedTests(
