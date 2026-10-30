@@ -100,6 +100,17 @@
       <div class="p-enterprise-flows">${FLOWS.map(function (f) { return flowCard(ctx, f); })}</div></div>${approvalBar(ctx)}`;
   }
 
+  function renderExternal(ctx) {
+    var R = ui();
+    return h`<div class="p-enterprise-stack">
+      ${R.banner({ tone: 'info', title: 'MetLife owns validation after handover', body: 'AIAE has handed over the candidate, draft cases and evidence. MetLife controls its PR checks, CI, SIT, QA and UAT environments. AIAE cannot access or approve those environments.', actions: [{ label: 'View results return', variant: 'secondary', href: ctx.nav.stageHref(ctx.sys, 'uat') }] })}
+      ${packageCard(ctx)}
+      <div class="p-enterprise-flows">${FLOWS.map(function (flow) {
+        return R.card({ title: flow.title, icon: 'workflow', tour: flow.tour, body: h`<ol class="p-enterprise-steps">${flow.steps.map(function (label) { return h`<li class="p-enterprise-step" data-tone="${stepTone(label)}">${label}</li>`; })}</ol><p class="p-enterprise-note">${flow.note}</p><p class="p-enterprise-note">Performed and approved by MetLife outside AIAE.</p>` });
+      })}</div>
+    </div>`;
+  }
+
   var actions = {
     'enterprise-confirm': function (ctx, element) {
       var id = element && element.getAttribute('data-milestone');
@@ -121,10 +132,10 @@
   };
 
   AIAE.page('enterprise', {
-    stage: 'enterprise', requiresSystem: true, layout: 'dashboard',
+    stage: 'enterprise', stageLock: false, eyebrow: 'MetLife-owned activity · after AIAE handover', requiresSystem: true, layout: 'dashboard',
     title: function () { return 'MetLife delivery'; },
-    subtitle: function () { return 'MetLife runs its own checks and deploys the handed-over version to its UAT environment.'; },
-    views: { delivery: { render: render } },
+    subtitle: function () { return 'Reference for MetLife-owned validation after AIAE handover.'; },
+    views: { delivery: { render: renderExternal } },
     defaultView: function () { return 'delivery'; },
     actions: actions
   });

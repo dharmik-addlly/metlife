@@ -744,6 +744,13 @@
       }
     }
   };
-  Object.defineProperty(def, 'tabs', { get: function () { try { return !!AIAE.nav.params().sys; } catch (e) { return false; } }, enumerable: true });
+  function futureScope(ctx) {
+    return h`<div class="p-operations-stack" data-tour="monitoring-handover">${ui().banner({ tone: 'info', title: 'Outcome monitoring is future scope', body: 'AIAE work ends at candidate handover. MetLife owns SIT, QA, UAT, acceptance and any later production or monitoring decisions. Monitoring in AIAE requires separate approval.' })}${ctx.sys ? ui().button({ label: 'View handover', variant: 'secondary', href: ctx.nav.stageHref(ctx.sys, 'golive') }) : ''}</div>`;
+  }
+  def.title = function () { return 'Future scope: monitoring'; };
+  def.subtitle = function () { return 'Monitoring is outside the current POC handover.'; };
+  def.headerActions = null;
+  Object.keys(def.views).forEach(function (key) { def.views[key] = { render: futureScope }; });
+  Object.defineProperty(def, 'tabs', { get: function () { return false; }, enumerable: true });
   AIAE.page('operations', def);
 })();

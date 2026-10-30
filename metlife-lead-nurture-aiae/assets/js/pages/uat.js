@@ -482,43 +482,36 @@
     </section>`;
   }
   function renderManualTesting(ctx) {
-    var sim = simState(ctx, { emptyTitle: 'No user testing cases yet', emptyBody: 'The generated UAT cases open after MetLife deploys the handed-over version to its UAT environment.', emptyActions: [{ label: 'Open Evidence report', href: ctx.nav.href('test', { sys: ctx.sys.id, view: 'evidence' }), variant: 'primary' }] });
-    if (sim) return sim;
-    if (running(ctx, 'golive.prepare')) return golivePreparation(ctx);
-    if (running(ctx, 'uat.deploy')) {
-      var deploy = job(ctx, 'uat.deploy');
-      var current = (deploy.steps || [])[deploy.stepIndex] || {};
-      return h`<section class="p-uat-next-loader" aria-live="polite" aria-busy="true"><span class="p-uat-next-loader__spinner" aria-hidden="true"></span><div><h2>Preparing the user testing system</h2><p>${current.label || 'Creating the test system and loading sample data.'}</p></div><strong>${Math.round(deploy.progress || 0)}%</strong></section>`;
-    }
-    if (!u(ctx).deployed) UL.deploy(ctx.sys, Date.now());
-    var counts = UL.counts(ctx.sys);
-    var liveUrl = appHref(ctx);
-    var decision = ui().gateBar(ctx, 'uat', {
-      inline: true,
-      tour: 'uat-gate',
-      primaryLabel: 'Approve user testing',
-      secondaryLabel: 'Request changes',
-      summary: counts.ready ? 'All manual test cases are complete' : counts.completed + ' of ' + counts.total + ' test cases completed',
-      readiness: [{ label: 'Every test case has a manual result and failed cases have feedback', ok: counts.ready }],
-      afterApprove: function (approvalCtx, result) {
-        if (!result || !result.approved) return;
-        if (typeof approvalCtx.rerender === 'function') approvalCtx.rerender();
-      }
-    });
-    var filter = caseFilter(ctx);
-    var groups = manualScenarios(ctx);
-    var signedOff = ctx.sys.gates.uat.status === 'approved';
-    var doneBanner = signedOff ? ui().banner({ tone: 'success', title: 'User testing signed off', body: 'Every case is recorded. Failed cases stay on the record with their linked bugs. Next, people decide whether to accept the POC.', actions: [{ label: 'Go to the acceptance decision', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(ctx.sys, 'acceptance') }] }) : '';
-    return h`<div class="p-uat-manual">
-      ${doneBanner}
-      <section class="p-uat-manual-url" data-tour="test-app">
-        <div><span>MetLife UAT environment</span><strong data-uat-url>${liveUrl}</strong></div>
-        <a class="c-btn c-btn--primary" data-uat-open-system href="${liveUrl}" target="_blank" rel="noopener"><span>Open the UAT environment</span>${icon('external', { size: 16 })}</a>
+    var cases = UL.caseList(ctx.sys);
+    var returns = (ctx.sys.uat && ctx.sys.uat.feedbackPackages) || [];
+    return h`<div class="p-uat-manual p-uat-external">
+      ${ui().banner({ tone: 'info', title: 'Initial AIAE generation ends at handover', body: 'MetLife runs SIT, QA and UAT in its own environments. AIAE has no access to those environments and does not execute or approve the tests. It resumes only for an applicable POC correction recorded by MetLife.' })}
+      <section class="p-uat-external__card" data-tour="test-app">
+        <h2>MetLife testing after handover</h2>
+        <ol><li>MetLife deploys the handed-over candidate in its controlled environments.</li><li>MetLife runs the generated cases and any additional scenarios, then records its own results and evidence.</li><li>If a POC fix is needed, MetLife sends the failed case, actual result and supporting evidence back to AIAE.</li></ol>
       </section>
-      ${manualTallyBar(ctx)}
-      ${groups.length ? h`<div class="p-uat-manual-list" data-filter="${filter}">${groups}</div>`
-        : ui().emptyState({ illustration: 'check-circle', boxed: true, title: filter === 'pending' ? 'Every test case is recorded' : 'No test cases match this filter', body: filter === 'pending' ? 'Sign-off is ready when no failed case is missing feedback.' : 'Choose another filter to see the rest of the cases.' })}
-      ${decision}
+      <section class="p-uat-external__card" data-tour="uat-cases">
+        <h2>Generated cases supplied to MetLife <small>${cases.length} draft cases</small></h2>
+        <p>Draft SIT, QA and UAT material — not executed by AIAE. MetLife keeps authoritative test evidence in its own systems.</p>
+        <details><summary>View case IDs and scenarios</summary><ul class="p-uat-external__cases">${cases.map(function (item) { return h`<li><code>${item.id}</code><span>${item.title}</span></li>`; })}</ul></details>
+      </section>
+      <section class="p-uat-external__card" data-tour="uat-results">
+        <h2>Return results for a POC fix</h2>
+        <p>MetLife records an applicable POC correction here. Environment, integration and access issues stay with MetLife. This local prototype saves the correction details and file name in this browser; it does not transfer the file.</p>
+        <form data-form="uat-return-results" class="p-uat-external__form">
+          <label>Failed case ID <input name="caseIds" type="text" required placeholder="For example: UAT-01"></label>
+          <label>Requirement ID <input name="requirementId" type="text" required placeholder="For example: REQ-01"></label>
+          <label>Candidate commit <input name="candidateCommit" type="text" required placeholder="Exact tested commit"></label>
+          <label>MetLife environment <select name="environment" required><option value="">Select environment</option><option value="SIT">SIT</option><option value="QA">QA</option><option value="UAT">UAT</option></select></label>
+          <label class="p-uat-external__summary">Expected result <textarea name="expected" rows="2" required></textarea></label>
+          <label class="p-uat-external__summary">Actual result <textarea name="actual" rows="2" required></textarea></label>
+          <label>Severity <select name="severity" required><option value="">Select severity</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label>MetLife owner <input name="owner" type="text" required placeholder="Name or team"></label>
+          <label class="p-uat-external__summary">Results evidence <input name="resultsFile" type="file" accept=".pdf,.csv,.xlsx,.xls,.json,.txt,.docx" required></label>
+          ${ui().button({ label: 'Record POC correction', variant: 'primary', type: 'submit' })}
+        </form>
+        ${returns.length ? h`<h3>POC corrections recorded by MetLife</h3><ul class="p-uat-external__returns">${returns.map(function (item) { return h`<li><strong>${item.caseIds} · ${item.requirementId || 'Requirement pending'}</strong><span>${item.environment || 'Environment pending'} · ${item.candidateCommit || 'Commit pending'} · ${item.severity || 'Severity pending'} · Owner: ${item.owner || 'Pending'}</span><span>Expected: ${item.expected || 'Not recorded'} · Actual: ${item.actual || item.summary || 'Not recorded'}</span><span>Evidence reference: ${item.fileName}</span></li>`; })}</ul>` : ''}
+      </section>
     </div>`;
   }
   function renderTesting(ctx) {
@@ -734,6 +727,33 @@
     }
   };
   var forms = {
+    'uat-return-results': function (ctx, form, data) {
+      var file = data.resultsFile;
+      var caseIds = String(data.caseIds || '').trim();
+      var requirementId = String(data.requirementId || '').trim();
+      var candidateCommit = String(data.candidateCommit || '').trim();
+      var environment = String(data.environment || '');
+      var expected = String(data.expected || '').trim();
+      var actual = String(data.actual || '').trim();
+      var severity = String(data.severity || '');
+      var owner = String(data.owner || '').trim();
+      if (!caseIds || !requirementId || !candidateCommit || ['SIT', 'QA', 'UAT'].indexOf(environment) === -1 ||
+        !expected || !actual || ['critical', 'high', 'medium', 'low'].indexOf(severity) === -1 || !owner || !file || !file.name) {
+        ui().toast({ tone: 'warning', text: 'Complete the failed case, candidate, environment, outcome, severity, owner and evidence.' });
+        return;
+      }
+      commitSys(ctx, 'Record MetLife results return', function (sys) {
+        sys.uat = sys.uat || {};
+        sys.uat.feedbackPackages = sys.uat.feedbackPackages || [];
+        sys.uat.feedbackPackages.push({
+          caseIds: caseIds, requirementId: requirementId, candidateCommit: candidateCommit,
+          environment: environment, expected: expected, actual: actual, severity: severity,
+          owner: owner, fileName: file.name, classification: 'applicable-poc-correction',
+          route: 'build-stage-06', status: 'reported', at: Date.now()
+        });
+      });
+      ui().toast({ tone: 'success', text: 'POC correction reference recorded in this browser for AIAE review.' });
+    },
     'uat-save-case': function (ctx, form, data) {
       var id = form.getAttribute('data-case-id');
       var validation = !String(data.actual || '').trim() ? 'Enter the actual result.'
@@ -783,12 +803,12 @@
   });
 
   AIAE.page('uat', {
-    stage: 'uat', requiresSystem: true, layout: 'dashboard',
+    stage: 'uat', stageLock: false, eyebrow: 'MetLife-owned activity · after AIAE handover', requiresSystem: true, layout: 'dashboard',
     views: {
       testing: {
-        title: function () { return 'User testing (UAT)'; },
-        subtitle: function () { return 'MetLife testers run each generated UAT case on MetLife’s UAT environment. A failed case creates a linked bug.'; },
-        status: function (ctx) { return ctx.sys.gates.uat.status === 'approved' ? 'done' : 'current'; },
+        title: function () { return 'MetLife SIT and UAT'; },
+        subtitle: function () { return 'MetLife tests in its own environments and returns results when a POC fix is needed.'; },
+        status: function () { return 'done'; },
         render: renderManualTesting
       }
     },

@@ -125,8 +125,8 @@
 
     /* user testing, hand-over, monitoring, change */
     'uat.testing': [
-      s('test-app', 'Open the UAT environment', 'Use the MetLife UAT environment, follow the steps, record the actual result and add a comment.'),
-      s('signoff-panel', 'Sign off once complete', 'Approval is available when every case is Passed, or Failed with feedback. A Blocked case has to be run first.')
+      s('test-app', 'MetLife runs SIT and UAT', 'AIAE hands over the candidate and cases. MetLife tests in its own environments.'),
+      s('uat-results', 'Record an applicable POC correction', 'MetLife links the failed case, requirement, exact commit, environment, expected and actual results, evidence, severity and owner. AIAE then reviews the correction request.')
     ],
     'go-live.readiness': [
       s('handover-package', 'The release documents', 'Open or upload each document and mark it reviewed. Then the Deployment Owner and the QA and UAT lead accept the handover on this screen.')

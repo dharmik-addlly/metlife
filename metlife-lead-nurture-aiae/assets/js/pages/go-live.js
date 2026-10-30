@@ -76,7 +76,7 @@
       <span class="p-golive-summary__icon" aria-hidden="true">${ui().icon('package', { size: 22 })}</span>
       <div class="p-golive-summary__body">
         <h2>Handover to MetLife</h2>
-        <p>Review the ${readiness.total} release documents. When the Deployment Owner and the QA and UAT lead accept the handover, MetLife has everything it needs to run its own checks and deploy Version ${version(ctx)} to its UAT environment.</p>
+        <p>Review the ${readiness.total} release documents. When the Deployment Owner and the QA and UAT lead accept the handover, AIAE's work on this candidate is complete. MetLife then runs SIT, QA and UAT in its own environments using the generated cases and evidence.</p>
       </div>
       <dl class="p-golive-summary__meta">
         <div><dt>Reviewed</dt><dd>${readiness.reviewed} of ${readiness.total}</dd></div>
@@ -123,8 +123,8 @@
     var gate = ctx.sys.gates.golive || {};
     return h`<section class="p-golive-complete" data-tour="monitoring-handover">
       <span aria-hidden="true">${ui().icon('check-circle', { size: 28 })}</span>
-      <div><p>Handover accepted</p><h2>Version ${version(ctx)} is handed over to MetLife</h2><span>Accepted by ${Object.keys(gate.signoffs || {}).map(function (r) { return personName(gate.signoffs[r].by); }).join(' and ') || personName(gate.approvedBy)}</span></div>
-      ${ui().button({ label: 'Open MetLife delivery', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('enterprise', { sys: ctx.sys.id, view: 'delivery' }) })}
+      <div><p>AIAE work complete</p><h2>Version ${version(ctx)} is handed over to MetLife</h2><span>Accepted by ${Object.keys(gate.signoffs || {}).map(function (r) { return personName(gate.signoffs[r].by); }).join(' and ') || personName(gate.approvedBy)}. MetLife runs SIT and UAT; results return only if a POC fix is needed.</span></div>
+      ${ui().button({ label: 'View MetLife validation guidance', variant: 'secondary', iconRight: 'arrow-right', href: ctx.nav.href('enterprise', { sys: ctx.sys.id, view: 'delivery' }) })}
     </section>`;
   }
 

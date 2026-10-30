@@ -210,11 +210,7 @@
       { label: 'Prototype', done: protos.length > 0, at: protos[0] && protos[0].createdAt, href: pageHref(ctx, 'design', 'prototype') },
       { label: 'Time & budget', done: approved(sys, 'budget'), at: gate(sys, 'budget').approvedAt, href: pageHref(ctx, 'budget', 'budget') },
       { label: 'Build', done: approved(sys, 'code'), at: gate(sys, 'code').approvedAt, href: pageHref(ctx, 'build', ctx.nav.bestView(sys, 'build')) },
-      { label: 'Handover', done: approved(sys, 'golive'), at: gate(sys, 'golive').approvedAt, href: pageHref(ctx, 'golive', 'readiness') },
-      { label: 'MetLife delivery', done: approved(sys, 'enterprise'), at: gate(sys, 'enterprise').approvedAt, href: pageHref(ctx, 'enterprise', 'delivery') },
-      { label: 'User testing', done: approved(sys, 'uat'), at: gate(sys, 'uat').approvedAt, href: pageHref(ctx, 'uat', ctx.nav.bestView(sys, 'uat')) },
-      { label: 'Acceptance', done: approved(sys, 'acceptance'), at: gate(sys, 'acceptance').approvedAt, href: pageHref(ctx, 'acceptance', 'decision') },
-      { label: 'Monitor', done: false, live: sys.status === 'in-use', href: ctx.nav.href('operations', { sys: sys.id, view: 'overview' }) }
+      { label: 'Handover', done: approved(sys, 'golive'), at: gate(sys, 'golive').approvedAt, href: pageHref(ctx, 'golive', 'readiness') }
     ];
     var cur = -1;
     nodes.forEach(function (n, i) { if (cur === -1 && !n.done) cur = i; });
@@ -358,8 +354,7 @@
     var items = [
       { title: 'Coding', icon: 'code', ok: ms(sys, 'build', 'built'), stage: 'build', view: 'build', text: 'Coding finished' },
       { title: 'Tests & sandbox', icon: 'flask', ok: approved(sys, 'uatRelease'), stage: 'test', view: ctx.nav.bestView(sys, 'test'), text: 'Evidence report approved' },
-      { title: 'User testing (UAT)', icon: 'users', ok: approved(sys, 'uat'), stage: 'uat', view: 'testing', text: 'Signed off' },
-      { title: 'Monitoring', icon: 'activity', ok: sys.status === 'in-use', href: ctx.nav.href('operations', { sys: sys.id, view: 'overview' }), text: m.monitoringChip || 'In use' }
+      { title: 'Handover to MetLife', icon: 'package', ok: approved(sys, 'golive'), stage: 'golive', view: 'readiness', text: 'AIAE work complete' }
     ];
     var info = L(ctx).progress(sys).stages;
     return h`<section class="p-system-sec" aria-labelledby="p-system-br-t"><details class="p-system-br" open><summary class="p-system-br__sum"><h2 class="p-system-sec__title" id="p-system-br-t">Build &amp; release</h2>${ui.icon('chevron-down', { size: 16 })}</summary>
@@ -399,8 +394,8 @@
 
     return h`<div class="p-system-home">
       ${header(ctx)}
-      ${inUse ? ui.banner({ tone: 'success', title: m.goLiveMode === 'poc' ? 'Running in the Japan POC environment on sample traffic' : 'Running in the India pilot', body: 'Monitoring shows how leads move through the system and any suggestions AIAE has.', actions: [ui.button({ label: 'Open monitoring', variant: 'secondary', size: 'sm', href: ctx.nav.href('operations', { sys: sys.id, view: 'overview' }) })] }) : ''}
-      ${inUse ? '' : playbookSection(ctx)}
+      ${approved(sys, 'golive') ? ui.banner({ tone: 'success', title: 'Candidate handed over to MetLife', body: 'AIAE work on this candidate is complete. MetLife owns SIT, QA, UAT and acceptance in its own environments.', actions: [ui.button({ label: 'View handover', variant: 'secondary', size: 'sm', href: ctx.nav.stageHref(sys, 'golive') })] }) : ''}
+      ${approved(sys, 'golive') ? '' : playbookSection(ctx)}
 
       <!-- Clean, unified 2-column Overview Console -->
       <div class="u-console-layout">

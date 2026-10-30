@@ -274,8 +274,6 @@
   });
 
   AIAE.defineStageView('uat', function (sys) {
-    var u = sys.uat || {};
-    if (!u.deployed) lib.startTesting(sys, Date.now());
     return 'testing';
   });
 

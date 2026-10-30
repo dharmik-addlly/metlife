@@ -38,12 +38,12 @@ Click **Demo tour** at the bottom-right of the prototype, then **Start the tour*
 | Azure Boards | Right after the Context package is approved: see where the tickets are, how each status follows the work, and drag cards between columns. |
 | Test | Each task is tested on sample leads, then the whole system is tested together before the final evidence is approved. |
 | Handover | The Deployment Owner and the QA and UAT lead accept the handover package for MetLife. |
-| MetLife delivery | MetLife runs its own checks and deploys the exact approved image to its UAT environment. AIAE records what MetLife confirms. |
-| User testing | MetLife testers run each generated UAT case and record Pass, Fail or Blocked. A failed case creates a linked bug. |
-| Acceptance | People accept, defer or reject the POC with a reason. Accepting closes the tickets in Review. |
-| Monitor and next version | After acceptance, see system health and a suggested improvement. Approving it adds a new requirement and the work repeats on a new version. |
+| MetLife delivery | After AIAE handover, MetLife runs its own PR checks, CI, SIT and UAT deployment. AIAE has no access to those environments. |
+| User testing | MetLife runs the generated cases in its own environments and keeps the results. If a POC fix is required, MetLife returns the failed cases and evidence to AIAE. |
+| Acceptance | MetLife decides whether to accept, defer or reject the POC outside AIAE. |
+| Future scope | Outcome monitoring and any later version need separate approval; they are outside the current POC handover. |
 
-For a fast overview, use the chapter menu to focus on creating the system, approving the context, the build pipeline, the handover and MetLife delivery, acceptance, and monitoring.
+For a fast overview, use the chapter menu to focus on creating the system, approving the context, the build pipeline, the handover and the MetLife-owned follow-up reference screens.
 
 At each stage, notice what AIAE prepares, what the reviewer checks and who approves the next step.
 
