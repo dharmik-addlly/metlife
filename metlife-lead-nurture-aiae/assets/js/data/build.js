@@ -938,6 +938,7 @@
   });
   AIAE.defineJob('build.run', {
     agent: 'coding', title: 'Coding agent: Build #1',
+    canStart: function (sys) { return AIAE.accessKit.missingGrants(sys, ['repo', 'boards', 'pipeline', 'jfrog']).length === 0; },
     steps: function (sys, c) { return (c.buildSteps || []).map(function (s) { return { id: s.id, label: s.label, detail: s.detail, ms: s.ms, agent: 'coding' }; }); },
     signature: function (sys) { return String(sys.gates.plan.status); },
     complete: function (sys, c) { finishBuild(sys, c, Date.now()); }
@@ -981,6 +982,7 @@
 
   AIAE.defineJob('build.pipeline', {
     agent: 'testing', title: 'PR and CI checks for every task',
+    canStart: function (sys) { return AIAE.accessKit.missingGrants(sys, ['pipeline', 'sonar', 'veracode', 'containerscan']).length === 0; },
     steps: function (sys) {
       var list = codeTasks(sys).map(function (t) { return { id: t.id, label: t.id + ' · ' + t.title, detail: 'PR checks, automatic merge into development, CI image', ms: 650, agent: 'testing' }; });
       return list.length ? list : [{ id: 'checks', label: 'Running the PR and CI checks', ms: 900, agent: 'testing' }];
