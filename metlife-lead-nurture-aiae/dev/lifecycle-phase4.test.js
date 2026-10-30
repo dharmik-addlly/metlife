@@ -17,7 +17,7 @@ function browser(expression, pages, port, width = 1440) {
 }
 const ANY = 'context.html?sys=in-lead-nurturing&view=conversation&at=context.questions&u=1';
 
-test('the handover is accepted by the Deployment Owner and the QA and UAT lead, with the full package', () => {
+test('the handover review lists release documents and the required draft-case label', () => {
   const [r] = browser(`(() => {
     const A = AIAE, K = A.golive, M = A.model;
     const sys = M.build(M.spineFor(A.ctx().sys), 'golive.readiness');
@@ -25,7 +25,7 @@ test('the handover is accepted by the Deployment Owner and the QA and UAT lead, 
     const text = docs.map(d => d.sections.map(s => s.title + ' ' + s.body).join(' ')).join(' ');
     const filled = K.fill(sys, '{digest}');
     return { roles: A.GATES.golive.roles, label: A.GATES.golive.label, names: docs.map(d => d.name), digest: filled, hasToken: text.indexOf('{digest}') !== -1,
-      cleanup: /cleanup/i.test(text), prLinks: /pull request/i.test(text), uatSheet: /UAT sheet/i.test(text), limits: /Known limitations/i.test(text), access: /Access MetLife needs/i.test(text) };
+      cleanup: /cleanup/i.test(text), prLinks: /pull request/i.test(text), uatSheet: /Draft SIT, QA and UAT material/.test(text), limits: /Known limitations/i.test(text), access: /Access MetLife needs/i.test(text) };
   })()`, [ANY], 9691);
   assert.deepEqual(r.roles, ['deploymentOwner', 'uatTech']);
   assert.equal(r.label, 'Handover accepted');
@@ -61,7 +61,7 @@ test('MetLife confirms its PR checks, CI build and UAT deployment, and AIAE reco
   assert.equal(r.ok, false);
 });
 
-test('the MetLife delivery page shows what MetLife received and one confirmation at a time', () => {
+test('the MetLife delivery reference shows the handover package without AIAE confirmation controls', () => {
   const [open, pending] = browser(`(() => ({
     cards: document.querySelectorAll('.p-enterprise-flows .c-card').length,
     confirms: [...document.querySelectorAll('[data-action="enterprise-confirm"]')].map(b => b.dataset.milestone),
@@ -73,12 +73,12 @@ test('the MetLife delivery page shows what MetLife received and one confirmation
     'enterprise.html?sys=in-lead-nurturing&view=delivery&at=golive.done&u=1&coach=0'
   ], 9693);
   assert.equal(open.cards, 3);
-  assert.deepEqual(open.confirms, ['uatDeployed']);
+  assert.deepEqual(open.confirms, []);
   assert.match(open.pkg, /Image digest.*sha256:/);
   assert.match(open.pkg, /UAT sheet/);
   assert.ok(open.prs >= 5);
   assert.equal(open.externalLinks, 0);
-  assert.deepEqual(pending.confirms, ['enterprisePr']);
+  assert.deepEqual(pending.confirms, []);
 });
 
 test('a UAT case can be Pass, Fail or Blocked, and a non-pass creates a linked Azure Boards bug that a person closes', () => {
@@ -119,9 +119,13 @@ test('a UAT case can be Pass, Fail or Blocked, and a non-pass creates a linked A
   assert.equal(r.ids, true);
 });
 
-test('user testing runs on the MetLife UAT environment with Pass, Fail and Blocked, and signing off leads to acceptance', () => {
+test('the MetLife testing reference does not execute UAT or open an environment', () => {
   const [open, signed] = browser(`(() => ({
     outcomes: [...document.querySelectorAll('[data-uat-case]')][0]?.querySelectorAll('[name="outcome"]').length,
+    returnForm: !!document.querySelector('[data-form="uat-return-results"]'),
+    correctionFields: [...document.querySelectorAll('[data-form="uat-return-results"] [name]')].map(el => el.name),
+    environmentLink: !!document.querySelector('[data-uat-open-system]'),
+    approval: !!document.querySelector('[data-action="gate-approve"]'),
     env: document.querySelector('.p-uat-manual-url')?.textContent.replace(/\\s+/g, ' ') || '',
     stepper: document.querySelectorAll('.p-uat-stepper').length,
     acceptanceLink: !!document.querySelector('main a[href*="acceptance.html"]'),
@@ -130,11 +134,15 @@ test('user testing runs on the MetLife UAT environment with Pass, Fail and Block
     'uat.html?sys=in-lead-nurturing&view=testing&at=uat.testing&u=1&coach=0',
     'uat.html?sys=in-lead-nurturing&view=testing&at=uat.signedoff&u=1&coach=0'
   ], 9695);
-  assert.equal(open.outcomes, 3);
-  assert.match(open.env, /MetLife UAT environment/);
+  assert.equal(open.outcomes, undefined);
+  assert.equal(open.returnForm, true);
+  assert.deepEqual(open.correctionFields, ['caseIds', 'requirementId', 'candidateCommit', 'environment', 'expected', 'actual', 'severity', 'owner', 'resultsFile']);
+  assert.equal(open.environmentLink, false);
+  assert.equal(open.approval, false);
+  assert.equal(open.env, '');
   assert.equal(open.stepper, 0);
   assert.equal(open.acceptanceLink, false);
-  assert.equal(signed.acceptanceLink, true);
+  assert.equal(signed.acceptanceLink, false);
 });
 
 test('acceptance records accept, defer or reject with a reason, lists the defects and the tickets a person closes', () => {
@@ -162,21 +170,18 @@ test('acceptance records accept, defer or reject with a reason, lists the defect
   assert.equal(r.closedAfter, true);
 });
 
-test('the acceptance page shows defects, tickets in Review and conditions, and a deferred POC cannot be accepted until reopened', () => {
+test('the acceptance reference leaves the decision with MetLife outside AIAE', () => {
   const [r] = browser(`(() => {
     const text = document.querySelector('main')?.textContent.replace(/\\s+/g, ' ') || '';
-    const A = AIAE, sys = A.ctx().sys;
     const cards = ['acceptance-defects', 'acceptance-tickets', 'acceptance-conditions'].map(k => !!document.querySelector('[data-tour="' + k + '"]'));
     const secondary = [...document.querySelectorAll('.c-gatebar button')].map(b => b.textContent.replace(/\\s+/g, ' ').trim());
-    A.delivery.decide(sys, 'defer', { by: sys.approvers.businessOwner, reason: 'Defects still open' });
-    const blocked = A.registry.pages.acceptance.actions['gate-approve'](A.ctx(), { getAttribute: () => 'acceptance' });
-    return { cards, text: text.slice(0, 500), secondary, blocked, gate: sys.gates.acceptance.status };
+    return { cards, text: text.slice(0, 500), secondary,
+      resultsLink: !!document.querySelector('main a[href*="uat.html"]') };
   })()`, ['acceptance.html?sys=in-lead-nurturing&view=decision&at=acceptance.review&u=1&coach=0'], 9697);
-  assert.deepEqual(r.cards, [true, true, true]);
-  assert.match(r.text, /Review the final test evidence/);
-  assert.ok(r.secondary.some(x => /Defer or reject/.test(x)), JSON.stringify(r.secondary));
-  assert.equal(r.blocked, false);
-  assert.notEqual(r.gate, 'approved');
+  assert.deepEqual(r.cards, [false, false, false]);
+  assert.match(r.text, /MetLife makes the POC acceptance decision/);
+  assert.deepEqual(r.secondary, []);
+  assert.equal(r.resultsLink, true);
 });
 
 test('the handover package is prepared on its own once the final evidence is approved', () => {

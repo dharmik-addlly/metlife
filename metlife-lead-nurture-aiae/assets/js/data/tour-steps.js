@@ -603,7 +603,7 @@
     {
       id: 'T61', chapter: 'Handover', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm', { sim: 'activation' }),
       highlight: 'golive-activation', title: 'Handed over to MetLife',
-      narration: 'A compact transition hands the package over. When it finishes, MetLife delivery opens for the same system. Monitoring starts only after the POC is accepted.',
+      narration: 'A compact transition hands the package over. AIAE work on this candidate ends here. MetLife then runs SIT, QA and UAT in its own environments.',
       notes: [],
       feedback: ['P29 Release readiness']
     },
@@ -612,7 +612,7 @@
     {
       id: 'T84', chapter: 'MetLife delivery', track: FULL, oldScreens: [], page: 'enterprise', params: hero('delivery', 'enterprise.review'),
       highlight: 'enterprise-pr', title: 'MetLife runs its own checks',
-      narration: 'MetLife starts from exactly what it received: the image digest, one pull request per task, the final evidence and the generated UAT sheet. It runs its own PR checks, CI build and controlled UAT deployment, and confirms each one. AIAE does not run these steps; the Deployment Owner and Security Owner approve the UAT deployment.',
+      narration: 'MetLife starts from the handed-over candidate, code, final evidence and generated UAT sheet. It runs its own PR checks, CI, SIT and UAT deployment outside AIAE. MetLife owns all environment access and approvals.',
       notes: ['Enterprise tools such as SonarQube, Veracode, JFrog and the container registry belong to MetLife.'],
       feedback: ['P5 Named approvers']
     },
@@ -620,25 +620,25 @@
     /* ---------------------------------------------------------------- 14. User testing */
     {
       id: 'T58', chapter: 'User testing', track: FULL, oldScreens: [26, 27], page: 'uat', params: hero('testing', 'uat.testing'),
-      highlight: 'test-app', title: 'Testers try it',
-      narration: 'MetLife testers run each generated UAT case on MetLife\'s own UAT environment, compare the actual and expected result, and record Pass, Fail or Blocked with feedback. A failed or blocked case creates a linked Azure Boards bug for the same requirement; it is retested before it passes.',
+      highlight: 'test-app', title: 'MetLife runs SIT and UAT',
+      narration: 'MetLife testers run the draft cases in their own SIT and UAT environments and keep authoritative execution results. For an applicable POC correction, MetLife records the failed case, exact candidate, expected and actual results, evidence, severity and owner in AIAE.',
       notes: [],
       feedback: ['P28 User testing']
     },
     /* ---------------------------------------------------------------- 15. Acceptance */
     {
       id: 'T85', chapter: 'Acceptance', track: FULL, oldScreens: [], page: 'acceptance', params: hero('decision', 'acceptance.review'),
-      highlight: 'acceptance-tiles', title: 'A person decides',
-      narration: 'The final test evidence and the UAT results sit beside the defects still on the record and the tickets waiting in Review. The Business Owner and the Business UAT approver accept the POC, or defer or reject it with a reason. Only a person closes tickets, so accepting is the decision that closes the ones in Review.',
+      highlight: 'acceptance-tiles', title: 'MetLife decides',
+      narration: 'After its own testing, MetLife decides whether to accept, defer or reject the POC. This decision happens outside AIAE. AIAE receives results only when a correction to the handed-over candidate is needed.',
       notes: ['Tickets stay open until a person closes them.'],
       feedback: ['P5 Named approvers']
     },
 
     /* ---------------------------------------------------------------- 16. Monitoring */
     {
-      id: 'T80', chapter: 'Monitoring', track: FULL, oldScreens: [], page: 'operations', params: hero('connections', 'acceptance.approved', { handover: '1' }),
-      highlight: 'monitoring-handover', title: 'Handover complete',
-      narration: 'After engineering deploys the approved version, Connections shows the selected system and handover record. Choose Connect live environment here. The Deployment Owner supplies environment details and Operations connects the monitoring resources.',
+      id: 'T80', chapter: 'Future scope', track: FULL, oldScreens: [28, 29, 30], page: 'operations', params: hero('connections', 'golive.done'),
+      highlight: 'monitoring-handover', title: 'Monitoring needs separate approval',
+      narration: 'AIAE work ends at handover. MetLife owns SIT, QA, UAT, acceptance and any later production decision. Outcome monitoring is outside this POC and would need separate approval.',
       notes: [],
       feedback: ['P30 Monitoring in business words']
     },
@@ -795,7 +795,7 @@
     'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T65A', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68'
   ];
   AIAE.defineTourSteps(allSteps.filter(function (step) {
-    return included.indexOf(step.id) !== -1;
+    return included.indexOf(step.id) !== -1 && step.chapter !== 'Monitoring' && step.chapter !== 'Next version';
   }).map(function (step) {
     var clean = Object.assign({}, step);
     delete clean.actions;

@@ -1,0 +1,216 @@
+{
+  "capturedAt": "2026-10-30T07:57:28.712Z",
+  "source": "Current AIAE India prototype",
+  "note": "Nine AIAE stages through handover, then four MetLife ownership and future-scope references. Clean 1600 × 900 PNGs in PPT order. Routes use read-only preview state.",
+  "files": [
+    {
+      "order": 1,
+      "stage": "context",
+      "stageLabel": "Context",
+      "tourStep": "T20",
+      "checkpointTitle": "The Context Package",
+      "file": "01-context.png",
+      "page": "context.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "package",
+        "at": "context.documents"
+      },
+      "highlightedControl": "context-package",
+      "targetFound": true
+    },
+    {
+      "order": 2,
+      "stage": "requirements",
+      "stageLabel": "Requirements",
+      "tourStep": "T28",
+      "checkpointTitle": "Requirements Priya can read",
+      "file": "02-requirements.png",
+      "page": "requirements.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "review",
+        "at": "requirements.review",
+        "req": "REQ-02"
+      },
+      "highlightedControl": "req-card",
+      "targetFound": true
+    },
+    {
+      "order": 3,
+      "stage": "data",
+      "stageLabel": "Data",
+      "tourStep": "T32",
+      "checkpointTitle": "Field mapping",
+      "file": "03-data.png",
+      "page": "data.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "mapping",
+        "at": "data.mapping"
+      },
+      "highlightedControl": "mapping-canvas",
+      "targetFound": true
+    },
+    {
+      "order": 4,
+      "stage": "design",
+      "stageLabel": "Design & prototype",
+      "tourStep": "T40",
+      "checkpointTitle": "Prototype versions by chat",
+      "file": "04-design.png",
+      "page": "design.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "prototype",
+        "at": "design.done"
+      },
+      "highlightedControl": "prototype-versions",
+      "targetFound": true
+    },
+    {
+      "order": 5,
+      "stage": "plan",
+      "stageLabel": "Plan",
+      "tourStep": "T45",
+      "checkpointTitle": "Build plan by requirement",
+      "file": "05-plan.png",
+      "page": "plan.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "plan",
+        "at": "plan.review"
+      },
+      "highlightedControl": "requirement-plan",
+      "targetFound": true
+    },
+    {
+      "order": 6,
+      "stage": "budget",
+      "stageLabel": "Time & budget",
+      "tourStep": "T47A",
+      "checkpointTitle": "Time and budget before any coding",
+      "file": "06-budget.png",
+      "page": "budget.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "budget",
+        "at": "budget.review"
+      },
+      "highlightedControl": "budget-tiles",
+      "targetFound": true
+    },
+    {
+      "order": 7,
+      "stage": "build",
+      "stageLabel": "Build",
+      "tourStep": "T51A",
+      "checkpointTitle": "Every task goes through the pipeline",
+      "file": "07-build.png",
+      "page": "build.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "pipeline",
+        "at": "build.review"
+      },
+      "highlightedControl": "task-pipeline",
+      "targetFound": true
+    },
+    {
+      "order": 8,
+      "stage": "test",
+      "stageLabel": "Test",
+      "tourStep": "T56",
+      "checkpointTitle": "Evidence report",
+      "file": "08-test.png",
+      "page": "test.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "evidence",
+        "at": "test.evidence"
+      },
+      "highlightedControl": "evidence-toc",
+      "targetFound": true
+    },
+    {
+      "order": 9,
+      "stage": "golive",
+      "stageLabel": "Handover",
+      "tourStep": "T60",
+      "checkpointTitle": "Accepting the handover",
+      "file": "09-golive.png",
+      "page": "go-live.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "readiness",
+        "at": "golive.confirm"
+      },
+      "highlightedControl": "golive-decision",
+      "targetFound": true
+    },
+    {
+      "order": 10,
+      "stage": "enterprise",
+      "stageLabel": "MetLife delivery",
+      "tourStep": "T84",
+      "checkpointTitle": "MetLife runs its own checks",
+      "file": "10-enterprise.png",
+      "page": "enterprise.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "delivery",
+        "at": "enterprise.review"
+      },
+      "highlightedControl": "enterprise-pr",
+      "targetFound": true
+    },
+    {
+      "order": 11,
+      "stage": "uat",
+      "stageLabel": "MetLife SIT and UAT",
+      "tourStep": "T58",
+      "checkpointTitle": "MetLife runs SIT and UAT",
+      "file": "11-uat.png",
+      "page": "uat.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "testing",
+        "at": "uat.testing"
+      },
+      "highlightedControl": "test-app",
+      "targetFound": true
+    },
+    {
+      "order": 12,
+      "stage": "acceptance",
+      "stageLabel": "MetLife acceptance",
+      "tourStep": "T85",
+      "checkpointTitle": "MetLife decides",
+      "file": "12-acceptance.png",
+      "page": "acceptance.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "decision",
+        "at": "acceptance.review"
+      },
+      "highlightedControl": "acceptance-tiles",
+      "targetFound": true
+    },
+    {
+      "order": 13,
+      "stage": "monitor",
+      "stageLabel": "Future scope",
+      "tourStep": "T80",
+      "checkpointTitle": "Monitoring needs separate approval",
+      "file": "13-monitor.png",
+      "page": "operations.html",
+      "params": {
+        "sys": "in-lead-nurturing",
+        "view": "connections",
+        "at": "golive.done"
+      },
+      "highlightedControl": "monitoring-handover",
+      "targetFound": true
+    }
+  ]
+}

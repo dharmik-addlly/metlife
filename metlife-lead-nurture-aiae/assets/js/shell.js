@@ -299,7 +299,6 @@
           ${ctx.user && ctx.user.admin ? navItem({ href: href('admin'), icon: 'chat', label: 'Conversations', active: pk === 'admin' }) : ''}
           ${navItem({ href: href('systems'), icon: 'systems', label: 'Systems', active: pk === 'systems' || pk === 'new-system' })}
           ${navItem({ href: href('approvals'), icon: 'approvals', label: 'Approvals', active: pk === 'approvals', count: count })}
-          ${navItem({ href: href('operations'), icon: 'activity', label: 'Monitoring', active: pk === 'operations' })}
         </ul>
         ${recent.length ? h`<div class="s-nav__section"><h2 class="s-nav__heading">Recent systems</h2><ul class="s-nav__list s-nav__list--recent">${recent}</ul></div>` : ''}
       </nav>
@@ -415,7 +414,7 @@
     var running = runningStages(sys);
     var inUse = sys.status === 'in-use';
     var live = sys.revision && sys.revision.live;
-    var rows = AIAE.stages.map(function (st) {
+    var rows = AIAE.stages.filter(function (st) { return AIAE.stages.indexOf(st) <= AIAE.stages.findIndex(function (item) { return item.key === 'golive'; }); }).map(function (st) {
       var info = prog.stages[st.key] || safeStage(sys, st.key) || { key: st.key, status: 'locked', pct: 0, blockers: [] };
       info.key = st.key;
       return railRow(ctx, st, info, prog, running);

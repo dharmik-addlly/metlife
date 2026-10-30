@@ -1308,7 +1308,11 @@
       if (p.coach === '0' || p.returning === '1') return false;
       var steps = AIAE.registry && AIAE.registry.coach && AIAE.registry.coach[key];
       if (steps && !Array.isArray(steps)) steps = steps.steps;
-      steps = toArr(steps).filter(function (s) { return s && (s.title || s.body); });
+      steps = toArr(steps).filter(function (s) {
+        if (!s || !(s.title || s.body)) return false;
+        var target = resolveTarget(s.target);
+        return !!(target && target.getClientRects().length);
+      });
       if (!steps.length) return false;
       if (!o.force && p.firstrun !== '1' && coachSeen(key)) return false;
       if (coachState) ui.coach.hide(false);
@@ -1337,12 +1341,11 @@
     if (!s) return;
     var step = s.steps[s.i];
     var target = resolveTarget(step.target);
-    if (!target && s.steps.length > 1) {
-      var tries = 0;
-      while (!target && tries < s.steps.length) {
-        s.i = (s.i + 1) % s.steps.length; tries++;
-        step = s.steps[s.i]; target = resolveTarget(step.target);
-      }
+    if (!target || !target.getClientRects().length) {
+      s.steps.splice(s.i, 1);
+      if (s.i >= s.steps.length) { ui.coach.hide(true); return; }
+      renderCoach();
+      return;
     }
     if (s.release) s.release();
     if (!s.spot) {

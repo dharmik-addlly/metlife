@@ -125,6 +125,13 @@
     });
   }
 
+  function renderExternal(ctx) {
+    return h`<div class="p-acceptance-stack" data-tour="acceptance-tiles">
+      ${ui().banner({ tone: 'info', title: 'MetLife makes the POC acceptance decision', body: 'After AIAE handover, MetLife runs SIT, QA and UAT in its own environments. MetLife records test outcomes and decides whether to accept, defer or reject the POC outside AIAE. Send results back only when AIAE needs to correct the handed-over POC.' })}
+      ${ui().card({ title: 'AIAE handover boundary', icon: 'package', body: h`<p>The candidate, generated test cases, release documents and evidence are handed over. AIAE has no SIT or UAT environment access and cannot approve MetLife testing or close MetLife tickets.</p>${ui().button({ label: 'View returned results', variant: 'secondary', href: ctx.nav.stageHref(ctx.sys, 'uat') })}` })}
+    </div>`;
+  }
+
   var actions = {
     'acceptance-review': function (ctx) {
       mutate(ctx, 'Review acceptance evidence', function (sys) { ctx.lifecycle.setMilestone(sys, 'acceptance', 'evidenceReviewed', 1); });
@@ -154,10 +161,10 @@
   };
 
   AIAE.page('acceptance', {
-    stage: 'acceptance', requiresSystem: true, layout: 'dashboard',
+    stage: 'acceptance', stageLock: false, eyebrow: 'MetLife-owned activity · after AIAE handover', requiresSystem: true, layout: 'dashboard',
     title: function () { return 'Acceptance'; },
-    subtitle: function () { return 'Decide whether the tested POC is accepted. Only a person closes tickets.'; },
-    views: { decision: { render: render } },
+    subtitle: function () { return 'MetLife decides acceptance after its own SIT and UAT.'; },
+    views: { decision: { render: renderExternal } },
     defaultView: function () { return 'decision'; },
     actions: actions, forms: forms
   });

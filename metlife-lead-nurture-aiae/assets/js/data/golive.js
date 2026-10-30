@@ -317,9 +317,9 @@
     },
     {
       id: 'delivery', name: 'Delivery record: PR links, image digest and configuration', role: 'deploymentOwner', icon: 'git-branch',
-      lead: 'What was built, exactly which image, and how it was cleaned up.',
+      lead: 'What was built, the exact candidate, and the open handoff PR for MetLife review.',
       sections: [
-        { title: 'Code', body: '- Working branch {branch}\n- One pull request per task, each merged into development after its PR checks passed\n- The links to every pull request and its check results are in the evidence report' },
+        { title: 'Code', body: '- Working branch {branch}\n- One pull request per task, each merged into development after its PR checks passed\n- The exact candidate needs one open, unmerged development-to-main handoff PR for MetLife review; AIAE cannot merge it\n- The links to every pull request and its check results are in the evidence report' },
         { title: 'The approved image', body: '- Image digest {digest}\n- Built once by CI after the last merge. MetLife deploys this exact digest and never a rebuilt image.\n- Scan and build evidence is stored with the digest' },
         { title: 'Templates and configuration', body: '- Message templates marked Approved or Not approved, as agreed\n- Safety rules: consent, contact window, follow-up cap and handoff threshold\n- Secrets are referenced from the vault and none are in the package' },
         { title: 'Dev environment cleanup', body: '- After the final evidence is saved, the temporary dev test containers and their test databases are removed\n- The cleanup record names each container removed and when. {opsOwner} confirms it.' }
@@ -327,11 +327,11 @@
     },
     {
       id: 'uat', name: 'UAT sheet and MetLife deployment guide', role: 'uatTech', icon: 'user-check',
-      lead: 'How MetLife deploys to UAT, enters results and raises defects.',
+      lead: 'Draft cases for MetLife-led SIT, QA and UAT, with the correction return path.',
       sections: [
-        { title: 'The UAT sheet', body: '- One UAT case for each requirement, generated from the approved requirements\n- Each case has its steps, the expected result and the screen to use\n- Results are Passed, Failed or Blocked, entered in AIAE with feedback and evidence' },
-        { title: 'Deploy to the UAT environment', body: '1. Run MetLife’s own PR and CI checks on the handed-over code.\n2. Deploy the exact image digest {digest} through the approvals and policy checks.\n3. Confirm the deployment in AIAE. User testing opens.' },
-        { title: 'Raise a defect', body: '- A failed case creates a linked Azure Boards bug for the same requirement\n- AIAE fixes approved defects on the same task branch and the checks run again\n- MetLife retests the case before it passes' }
+        { title: 'Draft test material', body: '- Draft SIT, QA and UAT material — not executed by AIAE\n- Each case links to its requirement, steps and expected result\n- MetLife keeps authoritative execution results and approval evidence in its own systems' },
+        { title: 'MetLife deployment and validation', body: '1. MetLife reviews or declines the open development-to-main handoff PR under its own branch controls.\n2. MetLife builds, integrates and deploys the reviewed candidate in its authorized environments.\n3. MetLife executes SIT, QA and UAT and makes the final POC acceptance decision.' },
+        { title: 'Return an applicable POC correction', body: '- MetLife records the failed case, requirement, exact commit, environment, expected and actual results, evidence, severity and owner in AIAE\n- Environment, integration and access issues stay with MetLife\n- AIAE repairs on a new feature branch, repeats development checks and raises an updated handoff PR; MetLife retests the affected cases' }
       ]
     },
     {

@@ -1,0 +1,102 @@
+{
+  "verifiedAt": "2026-10-30T06:03:11.294Z",
+  "scope": "Stakeholder blueprint, six controlled companions, lifecycle source, checklist-v3 fidelity, navigation, links, images, print layout and terminology. This does not claim implementation, integration, approval or production readiness.",
+  "status": "passed",
+  "counts": {
+    "mainPages": 152,
+    "packagePages": 152,
+    "agentSpecs": 28,
+    "readinessActions": 56,
+    "lifecycleStages": 18
+  },
+  "layout": {
+    "stakeholder-blueprint": {
+      "expectedPages": 152,
+      "pages": 152,
+      "directPages": 152,
+      "duplicateIds": [],
+      "brokenAnchors": [],
+      "tocMismatches": [],
+      "overflows": [],
+      "unloadedImages": [],
+      "lastFooter": "Page 152 of 152",
+      "typography": {
+        "family": true,
+        "hierarchy": true
+      },
+      "valid": true
+    }
+  },
+  "localLinkErrors": [],
+  "browserErrors": [],
+  "navigation": {
+    "pageNumbers": true,
+    "appendixNavigation": true,
+    "executiveSummary": true,
+    "scope": true,
+    "architecture": true,
+    "lifecycleSummary": true,
+    "agentSummary": true,
+    "testSummary": true,
+    "checklistSummary": true,
+    "glossary": true
+  },
+  "policy": {
+    "intakeHasNoApproval": true,
+    "contextAcceptedBeforeBrd": true,
+    "formalBrdApproval": true,
+    "platformBaseline": true,
+    "exactEnablers": true,
+    "verifiedBuildAccess": true,
+    "handoffPr": true,
+    "noMainMerge": true,
+    "metlifeMerge": true,
+    "metlifeSitQa": true,
+    "metlifeUat": true,
+    "draftCasesOnly": true,
+    "correctionLoop": true,
+    "acceptanceAfterUat": true,
+    "governance": true,
+    "actionRanges": true,
+    "noSso": true
+  },
+  "terminology": {
+    "aiaeDefinition": true,
+    "regionalPilot": true,
+    "noSandbox": true,
+    "noOldChecklist": true,
+    "noProductionClaim": true
+  },
+  "conflictAudit": {
+    "indiaSystemNaming": true,
+    "developmentRunTerminology": true,
+    "strictUatAcceptance": true,
+    "metlifeUatAuthority": true,
+    "metlifeQaCaseApproval": true,
+    "mainMergeAuthority": true,
+    "intakeApprovalBoundary": true,
+    "verifiedAccessBoundary": true
+  },
+  "gapEvidence": {
+    "outcomeCharter": true,
+    "language": true,
+    "modelRoutes": true,
+    "approvals": true,
+    "kpis": true,
+    "goldenPath": true,
+    "observability": true,
+    "schedule": true,
+    "agentEvidence": true,
+    "marketIds": true
+  },
+  "checklist": {
+    "sourceActions": 56,
+    "blueprintSummaryRanges": 7,
+    "exact": true
+  },
+  "hashes": {
+    "stakeholder-blueprint": "1a5c4bb26ce2c7c88cf6540d4640a229f6e8d183f3a4991420bfd60269579954",
+    "lifecycle-source": "2004685d2b0b295745a57a2a0604d061440759fe8383434cc60396323855da5b",
+    "sourceChecklist": "b494d77e4e39e576f26c6eb66256d18bb1b1eda5a331c4deba03c9e3555de8fe"
+  }
+}
