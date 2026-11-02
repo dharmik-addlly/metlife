@@ -7,8 +7,10 @@ remains labelled as untrusted evidence.
 
 import csv
 import json
+import re
 import zipfile
 from datetime import date, datetime, time
+from html.parser import HTMLParser
 from io import BytesIO, StringIO
 from pathlib import PurePath
 
@@ -17,6 +19,7 @@ from defusedxml import ElementTree
 from docx import Document
 from openpyxl import load_workbook
 from pptx import Presentation
+from pypdf import PdfReader
 
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 
@@ -24,6 +27,8 @@ SUPPORTED_SOURCE_EXTENSIONS = frozenset(
     {
         ".csv",
         ".docx",
+        ".htm",
+        ".html",
         ".json",
         ".md",
         ".pdf",
@@ -83,6 +88,7 @@ def extract_source(
     data: bytes,
     *,
     max_output_characters: int,
+    extract_pdf_text: bool = False,
 ) -> str | bytes:
     """Extract and validate source from the supplied input."""
     extension = PurePath(filename).suffix.lower()
@@ -92,6 +98,14 @@ def extract_source(
         if extension == ".pdf":
             if not data:
                 raise SourceExtractionError("The PDF source is empty.")
+            if extract_pdf_text:
+                reader = PdfReader(BytesIO(data))
+                output = _BoundedTextBuilder(max_output_characters)
+                for page_no, page in enumerate(reader.pages, start=1):
+                    text = (page.extract_text() or "").strip()
+                    if text:
+                        output.append(f"Page {page_no}\n{text}", separator="\n\n")
+                return output.build()
             if len(data) > max_output_characters:
                 raise SourceExtractionError(
                     "The source content exceeds the allowed limit."
@@ -99,6 +113,8 @@ def extract_source(
             return data
         if extension in {".txt", ".md", ".vtt", ".srt"}:
             return _text(data, max_output_characters)
+        if extension in {".htm", ".html"}:
+            return _html(data, max_output_characters)
         if extension == ".csv":
             return _csv(data, max_output_characters)
         if extension == ".json":
@@ -181,6 +197,111 @@ def _bounded_normalize(text: str, max_characters: int) -> str:
 def _text(data: bytes, max_characters: int) -> str:
     """Extract validated text from module."""
     return _bounded_normalize(_decode(data), max_characters)
+
+
+_HTML_BLOCK_TAGS = frozenset(
+    {
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "br",
+        "dd",
+        "div",
+        "dl",
+        "dt",
+        "figcaption",
+        "figure",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "li",
+        "main",
+        "nav",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "tr",
+        "ul",
+    }
+)
+_HTML_IGNORED_TAGS = frozenset({"noscript", "script", "style", "svg", "template"})
+
+
+class _HTMLTextExtractor(HTMLParser):
+    """Collect visible HTML text without executing or retaining active content."""
+
+    def __init__(self, max_characters: int) -> None:
+        """Initialize a bounded visible-text collector."""
+        super().__init__(convert_charrefs=True)
+        self._output = _BoundedTextBuilder(max_characters)
+        self._ignored_depth = 0
+        self._block_boundary = False
+
+    def handle_starttag(
+        self,
+        tag: str,
+        attrs: list[tuple[str, str | None]],
+    ) -> None:
+        """Track ignored regions and visible block boundaries."""
+        del attrs
+        if tag in _HTML_IGNORED_TAGS:
+            self._ignored_depth += 1
+            return
+        if not self._ignored_depth and tag in _HTML_BLOCK_TAGS:
+            self._block_boundary = True
+
+    def handle_startendtag(
+        self,
+        tag: str,
+        attrs: list[tuple[str, str | None]],
+    ) -> None:
+        """Process a self-closing tag without leaving ignored state active."""
+        self.handle_starttag(tag, attrs)
+        if tag in _HTML_IGNORED_TAGS:
+            self._ignored_depth -= 1
+
+    def handle_endtag(self, tag: str) -> None:
+        """Close ignored regions and visible block boundaries."""
+        if tag in _HTML_IGNORED_TAGS:
+            self._ignored_depth = max(0, self._ignored_depth - 1)
+            return
+        if not self._ignored_depth and tag in _HTML_BLOCK_TAGS:
+            self._block_boundary = True
+
+    def handle_data(self, data: str) -> None:
+        """Append normalized visible character data within the output bound."""
+        if self._ignored_depth:
+            return
+        visible = re.sub(r"\s+", " ", data).strip()
+        if not visible:
+            return
+        self._output.append(
+            visible,
+            separator="\n" if self._block_boundary else " ",
+        )
+        self._block_boundary = False
+
+    def build(self) -> str:
+        """Return normalized visible text or reject an empty document."""
+        return self._output.build()
+
+
+def _html(data: bytes, max_characters: int) -> str:
+    """Extract bounded visible text from an HTML source."""
+    parser = _HTMLTextExtractor(max_characters)
+    parser.feed(_decode(data))
+    parser.close()
+    return parser.build()
 
 
 def _csv(data: bytes, max_characters: int) -> str:

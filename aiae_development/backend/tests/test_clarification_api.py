@@ -346,7 +346,8 @@ class ClarificationServiceTests(
             provider.requests[0].system_instruction,
             load_agent_prompt(AgentPromptName.CLARIFICATION),
         )
-        self.assertEqual(provider.requests[0].prompt_version, "clarification-v1")
+        self.assertEqual(provider.requests[0].prompt_version, "clarification-v2")
+        self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertEqual(provider.requests[0].messages[0].role, "user")
 
     async def test_generate_empty_batch_allows_understanding(self) -> None:
@@ -370,6 +371,44 @@ class ClarificationServiceTests(
             "Clarification batch created: 0 questions; 0 sources used; "
             "0 sources skipped.",
         )
+
+    async def test_generate_keeps_understanding_beyond_recent_history(self) -> None:
+        self.session.add(
+            Message(
+                conversation_id=self.conversation_id,
+                sender_id=None,
+                sender_type=MessageSenderType.AGENT,
+                sequence_no=2,
+                body="Email is approved and consent is mandatory.",
+                message_kind=MessageKind.UNDERSTANDING,
+            )
+        )
+        self.session.add_all(
+            [
+                Message(
+                    conversation_id=self.conversation_id,
+                    sender_id=self.principal.user_id,
+                    sender_type=MessageSenderType.USER,
+                    sequence_no=sequence_no,
+                    body=f"Refinement turn {sequence_no}",
+                    message_kind=MessageKind.COMMENT,
+                )
+                for sequence_no in range(3, 48)
+            ]
+        )
+        await self.session.commit()
+        provider = InspectingProvider(self.session, self._result())
+
+        await self._generate(provider)
+
+        texts = [message.text for message in provider.requests[0].messages]
+        self.assertEqual(len(texts), 41)
+        self.assertIn(
+            "Current Understanding\nEmail is approved and consent is mandatory.",
+            texts,
+        )
+        self.assertIn("Refinement turn 47", texts)
+        self.assertNotIn("Refinement turn 3", texts)
 
     async def test_generate_omits_topics_that_already_have_answers(self) -> None:
         old_batch = uuid4()
@@ -988,7 +1027,7 @@ class ClarificationServiceTests(
 
         await self._save_answers(request)
 
-        self.assertLessEqual(self.executed_statements, 9)
+        self.assertLessEqual(self.executed_statements, 10)
 
     async def _generate_default_batch(self):
         return await self._generate(

@@ -13,17 +13,14 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseBaselineOutput,
 )
 from core.v1.services.requirements.evidence_service import ApprovedEvidence
-from utils.v1.constant import MAX_MESSAGE_BODY_LENGTH
+from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES, MAX_MESSAGE_BODY_LENGTH
 from utils.v1.errors import ProviderUnavailableError
 
-_REQUIRED_CASE_CATEGORIES = {
+_CORE_CASE_CATEGORIES = {
     "positive",
     "negative",
     "boundary",
-    "failure",
-    "consent",
-    "permission",
-    "recovery",
+    "edge",
 }
 
 
@@ -45,6 +42,7 @@ class RenderedDeliverable:
     """Define the data and behavior for rendered deliverable."""
 
     markdown: str
+    message_body: str
     work_items: tuple[WorkItemDraft, ...]
 
 
@@ -63,14 +61,40 @@ class RequirementsRenderer:
             item.requirement_id for item in output.requirements
         )
         canonical = f"{evidence.source.display_name} | {evidence.artifact_id}"
-        lines = ["# Requirement Baseline", ""]
+        evidence_label = "[Approved Context Package]"
+        lines = ["# Requirement Story Baseline", ""]
         drafts: list[WorkItemDraft] = []
         for item in output.requirements:
+            RequirementsRenderer._require_story_format(item.description)
+            scenario_types = {
+                scenario.scenario_type for scenario in item.acceptance_scenarios
+            }
+            if not _CORE_CASE_CATEGORIES.issubset(scenario_types):
+                raise ProviderUnavailableError("provider_invalid_response")
             references = RequirementsRenderer._references(
                 item.source_references,
                 canonical,
             )
-            criteria = "\n".join(f"- {value}" for value in item.acceptance_criteria)
+            implementation_details = "\n".join(
+                (
+                    f"- **{detail.area.replace('_', ' ').title()} "
+                    f"({detail.status.replace('_', ' ')}):** {detail.detail}"
+                )
+                for detail in item.implementation_details
+            )
+            dependencies = (
+                "\n".join(f"- {value}" for value in item.dependencies)
+                or "- None recorded"
+            )
+            criteria = "\n".join(
+                (
+                    f"### {scenario.scenario_type.title()} · {scenario.title}\n\n"
+                    f"- **Given:** {scenario.given}\n"
+                    f"- **When:** {scenario.when}\n"
+                    f"- **Then:** {scenario.then}"
+                )
+                for scenario in item.acceptance_scenarios
+            )
             exclusions = (
                 "\n".join(f"- {value}" for value in item.exclusions)
                 or "- None recorded"
@@ -82,14 +106,20 @@ class RequirementsRenderer:
                     f"- **Type:** {item.requirement_type}",
                     f"- **Priority:** {item.priority}",
                     f"- **Description:** {item.description}",
-                    f"- **Evidence:** {' '.join(references)}",
-                    "- **Acceptance criteria:**",
-                    criteria,
-                    "- **Exclusions:**",
-                    exclusions,
+                    f"- **Evidence:** {evidence_label}",
+                    "- **Implementation details:**",
+                    implementation_details,
+                    "- **Dependencies:**",
+                    dependencies,
                     "",
+                    "### Acceptance scenarios",
+                    "",
+                    criteria,
                 ]
             )
+            if item.exclusions:
+                lines.extend(("- **Exclusions:**", exclusions))
+            lines.append("")
             drafts.append(
                 WorkItemDraft(
                     item_type="requirement",
@@ -97,7 +127,9 @@ class RequirementsRenderer:
                     title=item.title,
                     description=(
                         f"Type: {item.requirement_type}\nPriority: {item.priority}\n"
-                        f"{item.description}\nExclusions:\n{exclusions}"
+                        f"{item.description}\nImplementation details:\n"
+                        f"{implementation_details}\nDependencies:\n{dependencies}\n"
+                        f"Exclusions:\n{exclusions}"
                     ),
                     acceptance_criteria=criteria,
                     references=tuple(references),
@@ -107,7 +139,14 @@ class RequirementsRenderer:
         RequirementsRenderer._append_list(
             lines, "Open questions", output.open_questions
         )
-        return RequirementsRenderer._finish(lines, drafts)
+        lines.extend(
+            ("## Evidence Source", "", f"- {evidence_label}: [{canonical}]", "")
+        )
+        return RequirementsRenderer._finish(
+            lines,
+            drafts,
+            title="Requirement Story Baseline",
+        )
 
     @staticmethod
     def test_cases(
@@ -118,14 +157,18 @@ class RequirementsRenderer:
         if not isinstance(output, TestCaseBaselineOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         RequirementsRenderer._require_unique(item.case_id for item in output.cases)
-        categories = {item.category for item in output.cases}
-        if not _REQUIRED_CASE_CATEGORIES.issubset(categories):
-            raise ProviderUnavailableError("provider_invalid_response")
         lines = ["# Test and Draft UAT Case Baseline", ""]
         drafts: list[WorkItemDraft] = []
+        referenced_requirement_ids: set[str] = set()
+        coverage: dict[str, set[str]] = {
+            requirement_id: set() for requirement_id in requirement_ids
+        }
         for item in output.cases:
             if not set(item.requirement_ids).issubset(requirement_ids):
                 raise ProviderUnavailableError("provider_invalid_response")
+            referenced_requirement_ids.update(item.requirement_ids)
+            for requirement_id in item.requirement_ids:
+                coverage[requirement_id].add(item.category)
             preconditions = "\n".join(f"- {value}" for value in item.preconditions)
             if not preconditions:
                 preconditions = "- None recorded"
@@ -162,7 +205,18 @@ class RequirementsRenderer:
                     dependency_keys=tuple(item.requirement_ids),
                 )
             )
-        return RequirementsRenderer._finish(lines, drafts)
+        if referenced_requirement_ids != requirement_ids:
+            raise ProviderUnavailableError("provider_invalid_response")
+        if any(
+            not _CORE_CASE_CATEGORIES.issubset(categories)
+            for categories in coverage.values()
+        ):
+            raise ProviderUnavailableError("provider_invalid_response")
+        return RequirementsRenderer._finish(
+            lines,
+            drafts,
+            title="Test and Draft UAT Case Baseline",
+        )
 
     @staticmethod
     def _references(values: list[str], canonical: str) -> list[str]:
@@ -170,6 +224,16 @@ class RequirementsRenderer:
         if not values:
             raise ProviderUnavailableError("provider_invalid_response")
         return [f"[{canonical}]"]
+
+    @staticmethod
+    def _require_story_format(description: str) -> None:
+        """Require one correctly formed user story."""
+        story = description.casefold()
+        starts_with_actor = story.startswith(("as a ", "as an "))
+        want_at = story.find(" i want ")
+        value_at = story.find(" so that ")
+        if not starts_with_actor or want_at < 0 or value_at <= want_at:
+            raise ProviderUnavailableError("provider_invalid_response")
 
     @staticmethod
     def _require_unique(values: Iterable[str]) -> None:
@@ -188,9 +252,27 @@ class RequirementsRenderer:
         lines.append("")
 
     @staticmethod
-    def _finish(lines: list[str], drafts: list[WorkItemDraft]) -> RenderedDeliverable:
+    def _finish(
+        lines: list[str],
+        drafts: list[WorkItemDraft],
+        *,
+        title: str,
+    ) -> RenderedDeliverable:
         """Finish and validate the rendered requirements renderer."""
         markdown = "\n".join(lines).strip()
-        if len(markdown) > MAX_MESSAGE_BODY_LENGTH:
+        if len(markdown.encode("utf-8")) > DEFAULT_MAX_ARTIFACT_SIZE_BYTES:
             raise ProviderUnavailableError("provider_invalid_response")
-        return RenderedDeliverable(markdown, tuple(drafts))
+        message_lines = [
+            f"# {title}",
+            "",
+            (
+                f"Generated {len(drafts)} detailed items in the attached "
+                "baseline artifact."
+            ),
+            "",
+            *[f"- {draft.item_key} · {draft.title}" for draft in drafts],
+        ]
+        message_body = "\n".join(message_lines)
+        if len(message_body) > MAX_MESSAGE_BODY_LENGTH:
+            raise ProviderUnavailableError("provider_invalid_response")
+        return RenderedDeliverable(markdown, message_body, tuple(drafts))

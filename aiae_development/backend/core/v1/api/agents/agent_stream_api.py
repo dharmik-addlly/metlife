@@ -4,6 +4,7 @@ This module validates HTTP inputs, delegates work to services and converts servi
 results into versioned API responses.
 """
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Mapping
@@ -31,6 +32,7 @@ from utils.v1.request_context import get_request_correlation_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+_STREAM_HEARTBEAT_SECONDS = 15
 
 
 def _encode_event(name: str, data: Mapping[str, object]) -> bytes:
@@ -45,8 +47,21 @@ async def _event_body(
     system_id: UUID,
 ) -> AsyncIterator[bytes]:
     """Build the durable event for body."""
+    pending: asyncio.Task[object] | None = None
     try:
-        async for event in prepared.events:
+        events = aiter(prepared.events)
+        while True:
+            pending = asyncio.create_task(anext(events))
+            while not pending.done():
+                done, _ = await asyncio.wait(
+                    {pending}, timeout=_STREAM_HEARTBEAT_SECONDS
+                )
+                if not done:
+                    yield b": keepalive\n\n"
+            try:
+                event = pending.result()
+            except StopAsyncIteration:
+                break
             yield _encode_event(event.name, event.data)
             if await request.is_disconnected():
                 break
@@ -65,6 +80,9 @@ async def _event_body(
             },
         )
     finally:
+        if pending is not None and not pending.done():
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
         await prepared.aclose()
 
 

@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
@@ -20,12 +21,14 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
 )
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
 )
 from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
+from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
@@ -88,6 +91,8 @@ class ClarificationService:
         provider: AIProvider,
         storage: ArtifactStorage,
         correlation_id: UUID,
+        *,
+        progress: ProgressReporter | None = None,
     ) -> ClarificationBatchResponse:
         """Generate clarification from approved evidence."""
         scope = await ConversationScopeService.load_visible(
@@ -102,6 +107,12 @@ class ClarificationService:
             scope.system.current_stage,
             conversation,
         )
+        report_progress(
+            progress,
+            stage="clarification",
+            step="preparing_sources",
+            message="Preparing your documents",
+        )
         source_builder = SourceContextBuilder()
         source_context = await source_builder.build(
             session,
@@ -110,6 +121,9 @@ class ClarificationService:
             conversation.system_version_id,
             storage,
             request.artifact_ids,
+            large_corpus=True,
+            progress=progress,
+            progress_stage="clarification",
         )
         messages = await ClarificationService._load_history(session, conversation_id)
         input_hash = InputFingerprint.build(source_context, messages)
@@ -130,8 +144,28 @@ class ClarificationService:
             correlation_id=correlation_id,
         )
         try:
+            report_progress(
+                progress,
+                stage="clarification",
+                step="organizing_information",
+                message="Organizing the information",
+            )
+            prepared_sources = await LargeSourceEvidence.prepare(
+                source_context,
+                provider,
+                storage,
+                purpose="clarification",
+                progress=progress,
+                progress_stage="clarification",
+            )
+            report_progress(
+                progress,
+                stage="clarification",
+                step="drafting",
+                message="Finding questions that need your input",
+            )
             result = await provider.generate(
-                ClarificationService._provider_request(source_context, messages)
+                ClarificationService._provider_request(prepared_sources, messages)
             )
             output = ClarificationService._clarification_output(result)
         except ProviderUnavailableError as exc:
@@ -152,6 +186,12 @@ class ClarificationService:
             raise ProviderUnavailableError("provider_unavailable") from None
 
         try:
+            report_progress(
+                progress,
+                stage="clarification",
+                step="checking",
+                message="Checking the questions for accuracy",
+            )
             await SystemVersionLockService.lock_exact(
                 session,
                 system_id,
@@ -210,6 +250,12 @@ class ClarificationService:
                 )
                 for index, question in enumerate(questions)
             ]
+            report_progress(
+                progress,
+                stage="clarification",
+                step="saving",
+                message="Saving the questions",
+            )
             session.add_all(persisted)
             await ExecutionService.complete(
                 session,
@@ -245,6 +291,13 @@ class ClarificationService:
                 ),
             )
             await session.commit()
+            report_progress(
+                progress,
+                stage="clarification",
+                step="completed",
+                status="completed",
+                message="Your questions are ready",
+            )
             return response
         except ConflictError:
             await ExecutionService.fail(
@@ -427,19 +480,10 @@ class ClarificationService:
         session: AsyncSession,
         conversation_id: UUID,
     ) -> list[Message]:
-        """Load history from its authoritative source."""
-        recent = list(
-            (
-                await session.scalars(
-                    select(Message)
-                    .where(Message.conversation_id == conversation_id)
-                    .order_by(Message.sequence_no.desc(), Message.id.desc())
-                    .limit(gemini_config.GEMINI_HISTORY_MESSAGE_LIMIT)
-                )
-            ).all()
+        """Load recent turns plus the durable Understanding summary."""
+        return await ClarificationService._load_condensed_history(
+            session, conversation_id
         )
-        recent.reverse()
-        return recent
 
     @staticmethod
     async def _load_producing_history(
@@ -453,28 +497,52 @@ class ClarificationService:
             Message.generated_by_execution_id == execution_id,
             Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
         )
+        return await ClarificationService._load_condensed_history(
+            session,
+            conversation_id,
+            or_(
+                Message.generated_by_execution_id.is_(None),
+                Message.generated_by_execution_id != execution_id,
+            ),
+            ~and_(
+                Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+                Message.reply_to_message_id.in_(produced_question_ids),
+            ),
+        )
+
+    @staticmethod
+    async def _load_condensed_history(
+        session: AsyncSession,
+        conversation_id: UUID,
+        *conditions: ColumnElement[bool],
+    ) -> list[Message]:
+        """Preserve one semantic summary beside bounded recent conversation turns."""
+        base_conditions = (Message.conversation_id == conversation_id, *conditions)
         recent = list(
             (
                 await session.scalars(
                     select(Message)
                     .where(
-                        Message.conversation_id == conversation_id,
-                        or_(
-                            Message.generated_by_execution_id.is_(None),
-                            Message.generated_by_execution_id != execution_id,
-                        ),
-                        ~and_(
-                            Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
-                            Message.reply_to_message_id.in_(produced_question_ids),
-                        ),
+                        *base_conditions,
+                        Message.message_kind != MessageKind.UNDERSTANDING,
                     )
                     .order_by(Message.sequence_no.desc(), Message.id.desc())
                     .limit(gemini_config.GEMINI_HISTORY_MESSAGE_LIMIT)
                 )
             ).all()
         )
-        recent.reverse()
-        return recent
+        understanding = await session.scalar(
+            select(Message)
+            .where(
+                *base_conditions,
+                Message.message_kind == MessageKind.UNDERSTANDING,
+            )
+            .order_by(Message.sequence_no.desc(), Message.id.desc())
+            .limit(1)
+        )
+        if understanding is not None:
+            recent.append(understanding)
+        return sorted(recent, key=lambda item: (item.sequence_no, str(item.id)))
 
     @staticmethod
     async def _batch_answer_ids(
@@ -536,7 +604,11 @@ class ClarificationService:
                         if message.sender_type == MessageSenderType.AGENT
                         else "user"
                     ),
-                    text=message.body,
+                    text=(
+                        f"Current Understanding\n{message.body}"
+                        if message.message_kind == MessageKind.UNDERSTANDING
+                        else message.body
+                    ),
                 )
                 for message in messages
             ),
@@ -544,7 +616,7 @@ class ClarificationService:
             response_schema=ClarificationBatchOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_CLARIFICATION_PROMPT_VERSION,
-            max_output_tokens=gemini_config.GEMINI_MAX_OUTPUT_TOKENS,
+            max_output_tokens=None,
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
 

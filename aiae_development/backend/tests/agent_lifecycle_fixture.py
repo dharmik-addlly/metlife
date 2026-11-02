@@ -99,6 +99,12 @@ class AgentLifecycleCase(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTes
         )
         await self.session.commit()
         self.storage = MemoryArtifactStorage()
+        first_understanding = _understanding_result("India lead nurturing is in scope.")
+        first_package = _package_result("before review")
+        revised_understanding = _understanding_result(
+            "India lead nurturing uses the revised channel rule."
+        )
+        revised_package = _package_result("after review")
         self.provider = LifecycleProvider(
             [
                 _agent_result(
@@ -117,12 +123,14 @@ class AgentLifecycleCase(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTes
                     ),
                     "c",
                 ),
-                _understanding_result("India lead nurturing is in scope."),
-                _package_result("before review"),
-                _understanding_result(
-                    "India lead nurturing uses the revised channel rule."
-                ),
-                _package_result("after review"),
+                first_understanding,
+                first_understanding,
+                first_package,
+                first_package,
+                revised_understanding,
+                revised_understanding,
+                revised_package,
+                revised_package,
             ]
         )
         self.graph = AgentGraphManager(checkpointer=InMemorySaver())

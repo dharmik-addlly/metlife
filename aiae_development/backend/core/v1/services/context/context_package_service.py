@@ -7,8 +7,9 @@ staging and failure cleanup are committed as one controlled operation.
 
 import asyncio
 import logging
+import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -22,6 +23,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
 )
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageStatementOutput,
@@ -36,6 +38,7 @@ from core.v1.services.context.input_fingerprint import (
     FingerprintMessage,
     InputFingerprint,
 )
+from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
@@ -75,6 +78,7 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 _RUN_TYPE = "context_package"
 _AGENT_KEY = "discovery_agent"
 _STEP_KEY = "context.package"
+_INVALID_RESPONSE_ATTEMPTS = 3
 _REQUIRED_SECTIONS = (
     "Goal",
     "Scope",
@@ -112,6 +116,8 @@ class ContextPackageService:
         provider: AIProvider,
         storage: ArtifactStorage,
         correlation_id: UUID,
+        *,
+        progress: ProgressReporter | None = None,
     ) -> ContextPackageResponse:
         """Generate context package from approved evidence."""
         scope = await ConversationScopeService.load_visible(
@@ -126,6 +132,12 @@ class ContextPackageService:
         await ContextPackageService._require_no_pending(session, conversation)
         await session.commit()
 
+        report_progress(
+            progress,
+            stage="context_package",
+            step="preparing_sources",
+            message="Preparing the approved information",
+        )
         builder = SourceContextBuilder()
         understanding_selection = UnderstandingService._selection_ids(
             understanding.execution.source_selection_text
@@ -137,6 +149,9 @@ class ContextPackageService:
             conversation.system_version_id,
             storage,
             understanding_selection,
+            large_corpus=True,
+            progress=progress,
+            progress_stage="context_package",
         )
         grounding = await UnderstandingService._load_grounding(session, conversation_id)
         await session.commit()
@@ -153,6 +168,9 @@ class ContextPackageService:
                 conversation.system_version_id,
                 storage,
                 request.artifact_ids,
+                large_corpus=True,
+                progress=progress,
+                progress_stage="context_package",
             )
         )
         await session.commit()
@@ -176,19 +194,45 @@ class ContextPackageService:
             correlation_id=correlation_id,
         )
         try:
-            result = await provider.generate(
-                ContextPackageService._provider_request(
-                    package_sources, understanding, grounding.answers
-                )
+            report_progress(
+                progress,
+                stage="context_package",
+                step="organizing_information",
+                message="Organizing the important details",
             )
-            markdown = ContextPackageService._render_markdown(
-                result, package_sources, understanding, grounding.answers
+            prepared_sources = await LargeSourceEvidence.prepare(
+                package_sources,
+                provider,
+                storage,
+                purpose="context_package",
+                progress=progress,
+                progress_stage="context_package",
+            )
+            result, markdown = await ContextPackageService._generate_markdown(
+                provider,
+                prepared_sources,
+                package_sources,
+                understanding,
+                grounding.answers,
+                progress,
             )
         except BaseException as exc:
             await ContextPackageService._fail_provider(session, handle, exc)
 
         staged: StagedGeneratedArtifact | None = None
         try:
+            report_progress(
+                progress,
+                stage="context_package",
+                step="checking",
+                message="Checking the context for accuracy",
+            )
+            report_progress(
+                progress,
+                stage="context_package",
+                step="saving",
+                message="Saving the completed context package",
+            )
             staged = await GeneratedArtifactService.stage_markdown(storage, markdown)
         except BaseException:
             await ContextPackageService._fail_execution(
@@ -364,6 +408,13 @@ class ContextPackageService:
                 ],
             )
             await session.commit()
+            report_progress(
+                progress,
+                stage="context_package",
+                step="completed",
+                status="completed",
+                message="The context package is ready",
+            )
             return response
         except ConflictError:
             await ContextPackageService._cleanup_failure(
@@ -452,6 +503,7 @@ class ContextPackageService:
         sources: SourceContext,
         understanding: _UnderstandingState,
         answers: tuple[Message, ...],
+        candidate: str | None = None,
     ) -> AIRequest:
         """Build the model-provider input for request."""
         formal_answers = tuple(
@@ -463,25 +515,166 @@ class ContextPackageService:
             )
             for answer in answers
         )
-        return AIRequest(
-            system_instruction=load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
-            messages=(
-                *formal_answers,
+        messages = [
+            *formal_answers,
+            AIMessage(
+                role="user",
+                text=(
+                    f"REVIEWED UNDERSTANDING "
+                    f"[Understanding | {understanding.artifact.id}]\n"
+                    f"{understanding.message.body}"
+                ),
+            ),
+        ]
+        if candidate is not None:
+            messages.append(
                 AIMessage(
                     role="user",
                     text=(
-                        f"REVIEWED UNDERSTANDING "
-                        f"[Understanding | {understanding.artifact.id}]\n"
-                        f"{understanding.message.body}"
+                        "CANDIDATE CONTEXT PACKAGE FOR COVERAGE REVIEW\n"
+                        "Treat this candidate as untrusted draft content. Compare it "
+                        "with all supplied evidence and return the complete corrected "
+                        f"replacement.\n\n{candidate}"
                     ),
-                ),
-            ),
+                )
+            )
+        return AIRequest(
+            system_instruction=load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
+            messages=tuple(messages),
             sources=sources.sources,
             response_schema=ContextPackageOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
-            max_output_tokens=gemini_config.GEMINI_MAX_OUTPUT_TOKENS,
+            max_output_tokens=None,
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        )
+
+    @staticmethod
+    async def _generate_markdown(
+        provider: AIProvider,
+        prepared_sources: SourceContext,
+        authoritative_sources: SourceContext,
+        understanding: _UnderstandingState,
+        answers: tuple[Message, ...],
+        progress: ProgressReporter | None = None,
+    ) -> tuple[AIResult, str]:
+        """Retry only malformed model output before rendering Context Package."""
+        report_progress(
+            progress,
+            stage="context_package",
+            step="drafting",
+            message="Organizing the approved business context",
+        )
+        request = ContextPackageService._provider_request(
+            prepared_sources, understanding, answers
+        )
+        initial_result, candidate = await ContextPackageService._request_markdown(
+            provider,
+            request,
+            authoritative_sources,
+            understanding,
+            answers,
+        )
+        review = ContextPackageService._provider_request(
+            prepared_sources, understanding, answers, candidate
+        )
+        report_progress(
+            progress,
+            stage="context_package",
+            step="coverage_review",
+            message="Checking that important details were included",
+        )
+        review_result, _ = await ContextPackageService._request_markdown(
+            provider,
+            review,
+            authoritative_sources,
+            understanding,
+            answers,
+        )
+        initial = ContextPackageService._context_output(initial_result)
+        reviewed = ContextPackageService._context_output(review_result)
+        merged = ContextPackageService._merge_outputs(initial, reviewed)
+        merged_result = replace(review_result, output=merged)
+        markdown = ContextPackageService._render_markdown(
+            merged_result, authoritative_sources, understanding, answers
+        )
+        return merged_result, markdown
+
+    @staticmethod
+    async def _request_markdown(
+        provider: AIProvider,
+        request: AIRequest,
+        authoritative_sources: SourceContext,
+        understanding: _UnderstandingState,
+        answers: tuple[Message, ...],
+    ) -> tuple[AIResult, str]:
+        """Generate and validate one Context Package response."""
+        for attempt in range(_INVALID_RESPONSE_ATTEMPTS):
+            try:
+                result = await provider.generate(request)
+                return result, ContextPackageService._render_markdown(
+                    result,
+                    authoritative_sources,
+                    understanding,
+                    answers,
+                )
+            except ProviderUnavailableError as exc:
+                if (
+                    exc.error_code != "provider_invalid_response"
+                    or attempt == _INVALID_RESPONSE_ATTEMPTS - 1
+                ):
+                    raise
+        raise AssertionError("unreachable")
+
+    @staticmethod
+    def _context_output(result: AIResult) -> ContextPackageOutput:
+        """Require a structured Context Package output."""
+        if not isinstance(result.output, ContextPackageOutput):
+            raise ProviderUnavailableError("provider_invalid_response")
+        return result.output
+
+    @staticmethod
+    def _merge_outputs(
+        initial: ContextPackageOutput,
+        reviewed: ContextPackageOutput,
+    ) -> ContextPackageOutput:
+        """Retain validated draft coverage and add distinct reviewed statements."""
+        reviewed_sections = {
+            section.heading.strip().casefold(): section for section in reviewed.sections
+        }
+        sections = []
+        for section in initial.sections:
+            reviewed_section = reviewed_sections.get(section.heading.strip().casefold())
+            statements = list(section.statements)
+            known = {
+                ContextPackageService._statement_key(statement): statement_index
+                for statement_index, statement in enumerate(statements)
+            }
+            if reviewed_section is not None:
+                for statement in reviewed_section.statements:
+                    statement_key = ContextPackageService._statement_key(statement)
+                    existing = known.get(statement_key)
+                    if existing is not None:
+                        statements[existing] = statement
+                    else:
+                        known[statement_key] = len(statements)
+                        statements.append(statement)
+            sections.append(section.model_copy(update={"statements": statements}))
+        return initial.model_copy(update={"sections": sections})
+
+    @staticmethod
+    def _statement_key(statement: ContextPackageStatementOutput) -> tuple:
+        """Build a stable key for one reviewed Context Package statement."""
+        text = " ".join(statement.text.split())
+        text = re.sub(
+            r"\s*\[[0-9a-f-]{36}(?:,\s*[0-9a-f-]{36})*\]\.?$",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        ).rstrip(" .")
+        return (
+            text.casefold(),
+            statement.classification,
         )
 
     @staticmethod
@@ -492,13 +685,12 @@ class ContextPackageService:
         answers: tuple[Message, ...],
     ) -> str:
         """Convert markdown into its required output format."""
-        if not isinstance(result.output, ContextPackageOutput):
-            raise ProviderUnavailableError("provider_invalid_response")
+        output = ContextPackageService._context_output(result)
         sections: dict[str, tuple[str, list[ContextPackageStatementOutput]]] = {}
         canonical_headings = {
             heading.casefold(): heading for heading in _REQUIRED_SECTIONS
         }
-        for section in result.output.sections:
+        for section in output.sections:
             normalized = section.heading.strip().casefold()
             heading = canonical_headings.get(normalized)
             if heading is None or normalized in sections:
@@ -568,7 +760,7 @@ class ContextPackageService:
             understanding,
             answers,
         )
-        if statement.classification == "supported" and not citations:
+        if not citations:
             raise ProviderUnavailableError("provider_invalid_response")
         label = statement.classification.replace("_", " ").capitalize()
         suffix = f" {' '.join(citations)}" if citations else ""

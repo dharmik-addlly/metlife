@@ -86,6 +86,42 @@ class ContextPackageOutput(StructuredOutput):
     sections: list[ContextPackageSectionOutput] = Field(min_length=1)
 
 
+class RequirementImplementationDetailOutput(StructuredOutput):
+    """Describe one implementation concern without hiding unresolved decisions."""
+
+    area: Literal[
+        "user_experience",
+        "business_rule",
+        "integration",
+        "identity_security",
+        "data",
+        "observability",
+        "operations",
+        "other",
+    ]
+    detail: str = Field(min_length=1)
+    status: Literal["specified", "decision_required"]
+
+
+class RequirementScenarioOutput(StructuredOutput):
+    """Describe one observable scenario belonging to a requirement story."""
+
+    scenario_type: Literal[
+        "positive",
+        "negative",
+        "boundary",
+        "edge",
+        "failure",
+        "consent",
+        "permission",
+        "recovery",
+    ]
+    title: str = Field(min_length=1)
+    given: str = Field(min_length=1)
+    when: str = Field(min_length=1)
+    then: str = Field(min_length=1)
+
+
 class RequirementOutput(StructuredOutput):
     """Validate the model output for requirement."""
 
@@ -94,7 +130,11 @@ class RequirementOutput(StructuredOutput):
     description: str = Field(min_length=1)
     requirement_type: Literal["business", "functional", "non_functional", "control"]
     priority: Literal["must", "should", "could"]
-    acceptance_criteria: list[str] = Field(min_length=1)
+    implementation_details: list[RequirementImplementationDetailOutput] = Field(
+        min_length=1
+    )
+    dependencies: list[str] = Field(default_factory=list)
+    acceptance_scenarios: list[RequirementScenarioOutput] = Field(min_length=4)
     exclusions: list[str] = Field(default_factory=list)
     source_references: list[str] = Field(min_length=1)
 
@@ -117,6 +157,7 @@ class TestCaseOutput(StructuredOutput):
         "positive",
         "negative",
         "boundary",
+        "edge",
         "failure",
         "consent",
         "permission",

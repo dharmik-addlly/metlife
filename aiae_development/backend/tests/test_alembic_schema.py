@@ -12,6 +12,7 @@ from sqlalchemy import Column, Constraint
 from sqlalchemy.engine import URL, make_url
 
 from model.database.v1 import (
+    AGENT_RUN_TABLE_NAMES,
     AIAE_TABLE_NAMES,
     CODE_CHANGE_TABLE_NAMES,
     DELIVERY_CONTROL_TABLE_NAMES,
@@ -24,7 +25,7 @@ INITIAL_REVISION = "20261014_01"
 CONTEXT_REVISION = "20261015_01"
 CONVERSATION_CREATED_AT_REVISION = "20261015_02"
 EXECUTION_SOURCE_SELECTION_REVISION = "20261015_03"
-HEAD_REVISION = "20261030_14"
+HEAD_REVISION = "20261102_15"
 
 
 class AlembicSchemaTests(unittest.TestCase):
@@ -182,7 +183,11 @@ class AlembicSchemaTests(unittest.TestCase):
             table.name: set(table.columns.keys())
             for table in Base.metadata.tables.values()
         }
-        for name in (*CODE_CHANGE_TABLE_NAMES, *DELIVERY_CONTROL_TABLE_NAMES):
+        for name in (
+            *CODE_CHANGE_TABLE_NAMES,
+            *DELIVERY_CONTROL_TABLE_NAMES,
+            *AGENT_RUN_TABLE_NAMES,
+        ):
             model_tables.pop(name)
         model_tables["messages"] -= context_message_columns
         model_tables["executions"] -= context_execution_columns
@@ -225,7 +230,7 @@ class AlembicSchemaTests(unittest.TestCase):
         }
         model_constraints -= {
             constraint.name
-            for name in CODE_CHANGE_TABLE_NAMES
+            for name in (*CODE_CHANGE_TABLE_NAMES, *AGENT_RUN_TABLE_NAMES)
             for constraint in Base.metadata.tables[name].constraints
             if constraint.name is not None
         }
@@ -240,7 +245,7 @@ class AlembicSchemaTests(unittest.TestCase):
         }
         model_indexes -= {
             index.name
-            for name in CODE_CHANGE_TABLE_NAMES
+            for name in (*CODE_CHANGE_TABLE_NAMES, *AGENT_RUN_TABLE_NAMES)
             for index in Base.metadata.tables[name].indexes
         }
         model_indexes -= {

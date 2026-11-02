@@ -5,8 +5,7 @@ operations. It applies bounded retry behavior and yields durable state updates t
 workflow event layer.
 """
 
-from collections.abc import AsyncIterator
-from typing import cast
+from collections.abc import AsyncIterator, Mapping
 
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
@@ -175,13 +174,20 @@ class AgentGraphStreaming:
         config: dict[str, object],
         runtime_context: AgentRuntimeContext,
     ) -> AsyncIterator[dict[str, object]]:
-        """Build the state updates for agent graph streaming."""
-        return cast(
-            AsyncIterator[dict[str, object]],
-            graph.astream(
+        """Combine durable state changes with live, user-facing progress."""
+
+        async def iterate() -> AsyncIterator[dict[str, object]]:
+            """Yield normalized state updates and custom progress milestones."""
+            stream = graph.astream(
                 input_value,
                 config=config,
                 context=runtime_context,
-                stream_mode="updates",
-            ),
-        )
+                stream_mode=["updates", "custom"],
+            )
+            async for mode, value in stream:
+                if mode == "updates" and isinstance(value, Mapping):
+                    yield dict(value)
+                elif mode == "custom" and isinstance(value, Mapping):
+                    yield {"__progress__": dict(value)}
+
+        return iterate()

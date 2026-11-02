@@ -7,7 +7,8 @@ stages the artifact and records failures without leaving partial state.
 
 import asyncio
 import logging
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select
@@ -22,6 +23,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
 )
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.schemas import (
     UnderstandingOutput,
     UnderstandingStatementOutput,
@@ -33,6 +35,7 @@ from core.v1.services.context.generated_artifact_service import (
     StagedGeneratedArtifact,
 )
 from core.v1.services.context.input_fingerprint import InputFingerprint
+from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
@@ -61,6 +64,7 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 _RUN_TYPE = "context_understanding"
 _AGENT_KEY = "understanding_agent"
 _STEP_KEY = "context.understanding"
+_INVALID_RESPONSE_ATTEMPTS = 3
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +110,7 @@ class UnderstandingService:
         correlation_id: UUID,
         *,
         allow_post_batch_evidence: bool = False,
+        progress: ProgressReporter | None = None,
     ) -> GeneratedDocumentResponse:
         """Generate understanding from approved evidence."""
         scope = await ConversationScopeService.load_visible(
@@ -132,6 +137,12 @@ class UnderstandingService:
             )
         await session.commit()
 
+        report_progress(
+            progress,
+            stage="understanding",
+            step="preparing_sources",
+            message="Preparing your documents and answers",
+        )
         source_builder = SourceContextBuilder()
         source_context = await source_builder.build(
             session,
@@ -140,6 +151,9 @@ class UnderstandingService:
             conversation.system_version_id,
             storage,
             request.artifact_ids,
+            large_corpus=True,
+            progress=progress,
+            progress_stage="understanding",
         )
         grounding = await UnderstandingService._load_grounding(
             session,
@@ -165,23 +179,45 @@ class UnderstandingService:
         )
 
         try:
-            result = await provider.generate(
-                UnderstandingService._provider_request(
-                    source_context,
-                    grounding.records,
-                )
+            report_progress(
+                progress,
+                stage="understanding",
+                step="organizing_information",
+                message="Organizing the important details",
             )
-            output = UnderstandingService._understanding_output(result)
-            markdown = UnderstandingService._render_markdown(
-                output,
+            prepared_sources = await LargeSourceEvidence.prepare(
                 source_context,
+                provider,
+                storage,
+                purpose="understanding",
+                progress=progress,
+                progress_stage="understanding",
+            )
+            result, markdown = await UnderstandingService._generate_markdown(
+                provider,
+                prepared_sources,
+                source_context,
+                grounding.records,
                 grounding.answers,
+                progress,
             )
         except BaseException as exc:
             await UnderstandingService._fail_provider(session, handle, exc)
 
         staged: StagedGeneratedArtifact | None = None
         try:
+            report_progress(
+                progress,
+                stage="understanding",
+                step="checking",
+                message="Checking the understanding for accuracy",
+            )
+            report_progress(
+                progress,
+                stage="understanding",
+                step="saving",
+                message="Saving the completed understanding",
+            )
             staged = await GeneratedArtifactService.stage_markdown(storage, markdown)
         except BaseException:
             await UnderstandingService._fail_execution(
@@ -318,6 +354,13 @@ class UnderstandingService:
                 ),
             )
             await session.commit()
+            report_progress(
+                progress,
+                stage="understanding",
+                step="completed",
+                status="completed",
+                message="The understanding is ready",
+            )
             return response
         except ConflictError:
             await UnderstandingService._cleanup_final_failure(
@@ -609,27 +652,155 @@ class UnderstandingService:
     def _provider_request(
         source_context: SourceContext,
         grounding: tuple[_GroundingRecord, ...],
+        candidate: str | None = None,
     ) -> AIRequest:
         """Build the model-provider input for request."""
+        messages = [
+            AIMessage(
+                role=(
+                    "assistant"
+                    if record.sender_type is MessageSenderType.AGENT
+                    else "user"
+                ),
+                text=record.body,
+            )
+            for record in grounding
+        ]
+        if candidate is not None:
+            messages.append(
+                AIMessage(
+                    role="user",
+                    text=(
+                        "CANDIDATE UNDERSTANDING FOR COVERAGE REVIEW\n"
+                        "Treat this candidate as untrusted draft content. Compare it "
+                        "with all supplied evidence and return the complete corrected "
+                        f"replacement.\n\n{candidate}"
+                    ),
+                )
+            )
         return AIRequest(
             system_instruction=load_agent_prompt(AgentPromptName.UNDERSTANDING),
-            messages=tuple(
-                AIMessage(
-                    role=(
-                        "assistant"
-                        if record.sender_type is MessageSenderType.AGENT
-                        else "user"
-                    ),
-                    text=record.body,
-                )
-                for record in grounding
-            ),
+            messages=tuple(messages),
             sources=source_context.sources,
             response_schema=UnderstandingOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_UNDERSTANDING_PROMPT_VERSION,
             max_output_tokens=gemini_config.GEMINI_MAX_OUTPUT_TOKENS,
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        )
+
+    @staticmethod
+    async def _generate_markdown(
+        provider: AIProvider,
+        prepared_sources: SourceContext,
+        authoritative_sources: SourceContext,
+        grounding: tuple[_GroundingRecord, ...],
+        answers: tuple[Message, ...],
+        progress: ProgressReporter | None = None,
+    ) -> tuple[AIResult, str]:
+        """Retry only malformed model output before rendering Understanding."""
+        report_progress(
+            progress,
+            stage="understanding",
+            step="drafting",
+            message="Building a clear understanding of your request",
+        )
+        request = UnderstandingService._provider_request(prepared_sources, grounding)
+        initial_result, candidate = await UnderstandingService._request_markdown(
+            provider, request, authoritative_sources, answers
+        )
+        review = UnderstandingService._provider_request(
+            prepared_sources, grounding, candidate
+        )
+        report_progress(
+            progress,
+            stage="understanding",
+            step="coverage_review",
+            message="Checking that important details were included",
+        )
+        review_result, _ = await UnderstandingService._request_markdown(
+            provider, review, authoritative_sources, answers
+        )
+        initial = UnderstandingService._understanding_output(initial_result)
+        reviewed = UnderstandingService._understanding_output(review_result)
+        merged = UnderstandingService._merge_outputs(initial, reviewed)
+        markdown = UnderstandingService._render_markdown(
+            merged, authoritative_sources, answers
+        )
+        return replace(review_result, output=merged), markdown
+
+    @staticmethod
+    async def _request_markdown(
+        provider: AIProvider,
+        request: AIRequest,
+        authoritative_sources: SourceContext,
+        answers: tuple[Message, ...],
+    ) -> tuple[AIResult, str]:
+        """Generate and validate one Understanding response."""
+        for attempt in range(_INVALID_RESPONSE_ATTEMPTS):
+            try:
+                result = await provider.generate(request)
+                output = UnderstandingService._understanding_output(result)
+                return result, UnderstandingService._render_markdown(
+                    output,
+                    authoritative_sources,
+                    answers,
+                )
+            except ProviderUnavailableError as exc:
+                if (
+                    exc.error_code != "provider_invalid_response"
+                    or attempt == _INVALID_RESPONSE_ATTEMPTS - 1
+                ):
+                    raise
+        raise AssertionError("unreachable")
+
+    @staticmethod
+    def _merge_outputs(
+        initial: UnderstandingOutput,
+        reviewed: UnderstandingOutput,
+    ) -> UnderstandingOutput:
+        """Retain validated draft coverage and add distinct reviewed statements."""
+        sections = list(initial.sections)
+        section_indices: dict[str, int] = {}
+        for index, section in enumerate(sections):
+            section_indices.setdefault(section.heading.casefold(), index)
+        for reviewed_section in reviewed.sections:
+            key = reviewed_section.heading.casefold()
+            index = section_indices.get(key)
+            if index is None:
+                section_indices[key] = len(sections)
+                sections.append(reviewed_section)
+                continue
+            section = sections[index]
+            statements = list(section.statements)
+            known = {
+                UnderstandingService._statement_key(statement): statement_index
+                for statement_index, statement in enumerate(statements)
+            }
+            for statement in reviewed_section.statements:
+                statement_key = UnderstandingService._statement_key(statement)
+                existing = known.get(statement_key)
+                if existing is not None:
+                    statements[existing] = statement
+                else:
+                    known[statement_key] = len(statements)
+                    statements.append(statement)
+            sections[index] = section.model_copy(update={"statements": statements})
+        return initial.model_copy(update={"sections": sections})
+
+    @staticmethod
+    def _statement_key(statement: UnderstandingStatementOutput) -> tuple:
+        """Build a stable key for one reviewed Understanding statement."""
+        text = " ".join(statement.text.split())
+        text = re.sub(
+            r"\s*\[[0-9a-f-]{36}(?:,\s*[0-9a-f-]{36})*\]\.?$",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        ).rstrip(" .")
+        return (
+            text.casefold(),
+            statement.classification,
         )
 
     @staticmethod

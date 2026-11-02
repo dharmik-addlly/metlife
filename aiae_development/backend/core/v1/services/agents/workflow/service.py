@@ -5,6 +5,7 @@ stream actions. It dispatches each request to the correct preparer, controls tra
 ownership and returns one PreparedAgentStream.
 """
 
+from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,6 +62,7 @@ class AgentWorkflowService(
         storage: ArtifactStorage,
         graph: AgentGraphManager,
         correlation_id: UUID,
+        conversation_resolved: Callable[[UUID], None] | None = None,
     ) -> PreparedAgentStream:
         """Prepare stream for the next backend operation."""
         if isinstance(
@@ -109,6 +111,8 @@ class AgentWorkflowService(
                 correlation_id=correlation_id,
                 commit=False,
             )
+            if conversation_resolved is not None:
+                conversation_resolved(conversation_id)
             if isinstance(payload, ChatAction):
                 accepted = await MessageService.create(
                     session,

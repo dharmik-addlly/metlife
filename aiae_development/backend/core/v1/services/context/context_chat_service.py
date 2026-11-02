@@ -21,9 +21,11 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
 )
+from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
 from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
+from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
@@ -107,6 +109,8 @@ class ContextChatService:
         provider: AIProvider,
         storage: ArtifactStorage,
         correlation_id: UUID,
+        *,
+        progress: ProgressReporter | None = None,
     ) -> MessageResponse:
         """Generate the grounded response for context chat."""
         scope = await ConversationScopeService.load_visible(
@@ -137,6 +141,9 @@ class ContextChatService:
             conversation.system_version_id,
             storage,
             request.artifact_ids,
+            large_corpus=True,
+            progress=progress,
+            progress_stage="context_chat",
         )
         input_hash = InputFingerprint.build(source_context, grounding.records)
         handle = await ExecutionService.start(
@@ -156,13 +163,22 @@ class ContextChatService:
             correlation_id=correlation_id,
         )
         try:
+            prepared_sources = await LargeSourceEvidence.prepare(
+                source_context,
+                provider,
+                storage,
+                purpose="context_chat",
+                focus=human_turn.body,
+                progress=progress,
+                progress_stage="context_chat",
+            )
             result = await provider.generate(
-                ContextChatService._provider_request(source_context, grounding)
+                ContextChatService._provider_request(prepared_sources, grounding)
             )
             output = ContextChatService._chat_output(result)
             response_body = ContextChatService._response_body(
                 output,
-                source_context,
+                prepared_sources,
                 grounding,
             )
             if len(response_body) > MAX_MESSAGE_BODY_LENGTH:

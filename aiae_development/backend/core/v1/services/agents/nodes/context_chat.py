@@ -38,6 +38,7 @@ async def context_chat_agent(
         context.provider,
         context.storage,
         context.correlation_id,
+        progress=runtime.stream_writer,
     )
     context.results.set("chat", response)
     return {

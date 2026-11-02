@@ -6,9 +6,10 @@ clear authentication error.
 """
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends
-from sqlalchemy import distinct, func, select
+from sqlalchemy import and_, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.foundation_config import FoundationConfig, foundation_config
@@ -112,6 +113,57 @@ class AuthService:
                 )
             )
         return int(await session.scalar(statement) or 0)
+
+    @staticmethod
+    async def resolve_worker_principal(
+        session: AsyncSession,
+        user_id: UUID,
+        system_id: UUID,
+    ) -> CurrentPrincipal:
+        """Revalidate the submitting user's active workspace access for a worker."""
+        statement = (
+            select(
+                User.id,
+                User.tenant_id,
+                User.object_id,
+                User.email,
+                Workspace.id.label("workspace_id"),
+                AccessAssignment.role_key,
+            )
+            .select_from(User)
+            .join(System, System.id == system_id)
+            .join(Workspace, Workspace.id == System.workspace_id)
+            .join(
+                AccessAssignment,
+                and_(
+                    AccessAssignment.user_id == User.id,
+                    AccessAssignment.workspace_id == Workspace.id,
+                    AccessAssignment.system_id.is_(None),
+                ),
+            )
+            .where(
+                User.id == user_id,
+                User.status == UserStatus.ACTIVE,
+                Workspace.status == WorkspaceStatus.ACTIVE,
+                AccessAssignment.status == AssignmentStatus.ACTIVE,
+            )
+        )
+        rows = (await session.execute(statement)).all()
+        if len(rows) != 1:
+            raise AuthenticationError(
+                "The run owner no longer has one active workspace role."
+            )
+        row = rows[0]
+        role = RoleKey(row.role_key)
+        return CurrentPrincipal(
+            user_id=row.id,
+            tenant_id=row.tenant_id,
+            object_id=row.object_id,
+            email=row.email,
+            workspace_id=row.workspace_id,
+            workspace_role=role,
+            is_workspace_admin=role is RoleKey.WORKSPACE_ADMIN,
+        )
 
     def _validate_auth_mode(self) -> None:
         """Validate auth mode and raise a clear error when it is invalid."""

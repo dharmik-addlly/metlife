@@ -106,14 +106,16 @@ The `/api/v1` foundation includes:
 - governed source upload, listing, detail, and streamed download; and
 - governed Context clarification, side conversation, Understanding, Context
   Package, approval, revision, and safe progress-event endpoints; and
+- durable asynchronous Context and Requirements commands with persisted status,
+  replayable progress, idempotent submission, and crash recovery; and
 - a local code-change pilot with version-bound planning, Technical Owner plan
   approval, isolated Git worktrees, hash-checked edits, local checks, events,
   and diff review through `agent-stream` and code-run read endpoints.
 
 The API intentionally has no workspace creation, registration, password,
-login, token, refresh-token, or logout endpoint. Agents for Requirements and
-later lifecycle stages, lead journeys, timers, and dormant-lead workers remain
-outside the current implementation.
+login, token, refresh-token, or logout endpoint. Lifecycle agents after test-case
+approval, lead journeys, timers, and dormant-lead workers remain outside the current
+implementation.
 
 ## Local Code Change Pilot
 
@@ -145,6 +147,56 @@ and approves or requests changes for the exact Context Package during the
 current pilot. Side conversation is advisory and cannot approve or advance the
 lifecycle. A request for changes must be followed by the explicit Context
 Package revision action before the revised package can be approved.
+
+### Durable agent runs
+
+Use the durable run API for Context and Requirements work that must survive a lost
+browser connection or API restart. Submission returns `202 Accepted` immediately:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/systems/SYSTEM_ID/agent-runs \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: start-context-001' \
+  -d '{"action":"start_context"}'
+```
+
+Run the worker in a separate process from the API:
+
+```bash
+uv run python -m scripts.run_agent_worker
+```
+
+Read current status at `GET /api/v1/systems/{system_id}/agent-runs/{run_id}`.
+Replay progress at `GET .../{run_id}/events`, or follow it over SSE at
+`GET .../{run_id}/events/stream`. The SSE event ID is a durable sequence cursor;
+clients can reconnect with `Last-Event-ID`. The renewable worker lease only detects
+abandoned work and imposes no overall generation deadline. The existing
+`agent-stream` endpoint remains available for synchronous clients.
+`workflow_progress` events include the current stage and step plus document totals,
+completed-document counts, and page or evidence-section counts when source preparation
+is active.
+
+For oversized Context sources, the workflow extracts every eligible source in
+bounded parallel UTF-8 byte batches, validates exact source quotes in structured
+evidence, and caches completed batches, a resumable progress manifest, and the
+document evidence ledger by source checksum. `GEMINI_EVIDENCE_MAX_CONCURRENCY`
+limits simultaneous provider requests for one document.
+Clarification, Understanding, and Context Package requests reuse the prepared
+evidence. The approved Context Package remains the input to requirement generation.
+Searchable PDFs are extracted with page labels. Image-only PDFs are transcribed page
+by page through the multimodal provider and the OCR text is cached by source checksum.
+Each Context stage builds its own evidence view from the complete document ledger;
+chat retrieval also focuses on the current user question. If the combined views exceed
+one model request, they are recursively compacted from the complete ledgers while
+preserving the original source identities. Source evidence preparation can run through
+a durable worker, so a large corpus does not require the original browser connection
+to remain open. Persisted progress can be replayed after reconnecting, and retries
+reuse completed cached batches. Long conversations retain the
+current Understanding as their durable summary, preserve formal clarification answers,
+and include only recent casual turns in model requests.
+The large-corpus workflow has no application deadline, document-count ceiling, or
+aggregate character ceiling. Per-upload safety checks and per-request chunk sizes
+remain because stored artifacts and model calls still have finite technical bounds.
 
 Alembic manages only the AIAE application tables. The LangGraph checkpointer
 creates and upgrades its own `checkpoint_migrations`, `checkpoints`,

@@ -46,7 +46,7 @@ class AIRequest:
     response_schema: type[BaseModel]
     model: str
     prompt_version: str
-    max_output_tokens: int
+    max_output_tokens: int | None
     thinking_level: Literal["low"]
 
 

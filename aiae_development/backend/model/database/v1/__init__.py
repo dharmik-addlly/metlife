@@ -5,6 +5,7 @@ callers.
 """
 
 from model.database.v1.access_assignment import AccessAssignment
+from model.database.v1.agent_run import AgentRun, AgentRunEvent
 from model.database.v1.approval import Approval
 from model.database.v1.approval_input import ApprovalInput
 from model.database.v1.artifact import Artifact
@@ -54,6 +55,11 @@ CODE_CHANGE_TABLE_NAMES = (
     "code_review_packages",
 )
 
+AGENT_RUN_TABLE_NAMES = (
+    "agent_runs",
+    "agent_run_events",
+)
+
 DELIVERY_CONTROL_TABLE_NAMES = (
     "work_item_dependencies",
     "approval_inputs",
@@ -71,6 +77,7 @@ AIAE_TABLE_NAMES = (
     "systems",
     "system_versions",
     "conversations",
+    *AGENT_RUN_TABLE_NAMES,
     *CODE_CHANGE_TABLE_NAMES,
     "messages",
     "work_items",
@@ -109,11 +116,14 @@ EXTERNAL_STORAGE_BOUNDARIES = ("blob_storage",)
 
 __all__ = [
     "AIAE_TABLE_NAMES",
+    "AGENT_RUN_TABLE_NAMES",
     "CODE_CHANGE_TABLE_NAMES",
     "DELIVERY_CONTROL_TABLE_NAMES",
     "EXTERNAL_STORAGE_BOUNDARIES",
     "LANGGRAPH_TABLE_NAMES",
     "AccessAssignment",
+    "AgentRun",
+    "AgentRunEvent",
     "Approval",
     "ApprovalInput",
     "Artifact",

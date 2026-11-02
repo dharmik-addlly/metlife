@@ -1,0 +1,87 @@
+"""Claim and renew durable agent runs with PostgreSQL worker leases.
+
+Workers use row locking to acquire one queued or abandoned run. Renewable leases allow
+another process to recover work after a crash without imposing a workflow deadline.
+"""
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.agents.jobs.store import AgentRunStore
+from model.database.v1 import AgentRun
+
+
+class AgentRunQueue:
+    """Provide queue claiming and renewable ownership operations."""
+
+    @staticmethod
+    async def claim(
+        session: AsyncSession,
+        worker_id: str,
+        lease_seconds: int,
+    ) -> AgentRun | None:
+        """Claim the oldest ready run or one whose worker lease expired."""
+        now = datetime.now(UTC)
+        run = await session.scalar(
+            select(AgentRun)
+            .where(
+                or_(
+                    AgentRun.status == "queued",
+                    (
+                        (AgentRun.status == "running")
+                        & (AgentRun.lease_expires_at.is_not(None))
+                        & (AgentRun.lease_expires_at < now)
+                    ),
+                )
+            )
+            .order_by(AgentRun.created_at, AgentRun.id)
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if run is None:
+            await session.rollback()
+            return None
+        recovered = run.status == "running"
+        run.status = "running"
+        run.attempt_count += 1
+        run.lease_owner = worker_id
+        run.lease_expires_at = now + timedelta(seconds=lease_seconds)
+        run.started_at = run.started_at or now
+        run.completed_at = None
+        await AgentRunStore.append(
+            session,
+            run,
+            "agent_run_recovered" if recovered else "agent_run_started",
+            {
+                "system_id": str(run.system_id),
+                "run_id": str(run.id),
+                "status": "running",
+                "message": "Resuming your request" if recovered else "Work has started",
+            },
+        )
+        await session.commit()
+        return run
+
+    @staticmethod
+    async def renew(
+        session: AsyncSession,
+        run_id: UUID,
+        worker_id: str,
+        lease_seconds: int,
+    ) -> bool:
+        """Renew ownership only while the same worker still owns a running run."""
+        now = datetime.now(UTC)
+        result = await session.execute(
+            update(AgentRun)
+            .where(
+                AgentRun.id == run_id,
+                AgentRun.status == "running",
+                AgentRun.lease_owner == worker_id,
+            )
+            .values(lease_expires_at=now + timedelta(seconds=lease_seconds))
+        )
+        await session.commit()
+        return bool(result.rowcount)

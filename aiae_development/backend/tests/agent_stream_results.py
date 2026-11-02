@@ -8,8 +8,10 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
+    RequirementImplementationDetailOutput,
     RequirementOutput,
     RequirementsBaselineOutput,
+    RequirementScenarioOutput,
     TestCaseBaselineOutput,
     TestCaseOutput,
     UnderstandingOutput,
@@ -116,11 +118,7 @@ def _package_result(suffix: str) -> AIResult:
                                 if heading == "Open items"
                                 else "supported"
                             ),
-                            source_references=(
-                                []
-                                if heading in {"Assumptions", "Open items"}
-                                else ["CURRENT_UNDERSTANDING"]
-                            ),
+                            source_references=["CURRENT_UNDERSTANDING"],
                         )
                     ],
                 )
@@ -138,11 +136,29 @@ def requirements_result(context_artifact_id: object) -> AIResult:
                 RequirementOutput(
                     requirement_id="REQ-001",
                     title="Consent-based lead contact",
-                    description="Contact an eligible India lead only with consent.",
+                    description=(
+                        "As an advisor, I want contact to require valid consent, "
+                        "so that only permitted India leads are contacted."
+                    ),
                     requirement_type="control",
                     priority="must",
-                    acceptance_criteria=[
-                        "A lead without valid consent is not contacted."
+                    implementation_details=[
+                        RequirementImplementationDetailOutput(
+                            area="business_rule",
+                            detail="Require valid consent before scheduling contact.",
+                            status="specified",
+                        )
+                    ],
+                    dependencies=[],
+                    acceptance_scenarios=[
+                        RequirementScenarioOutput(
+                            scenario_type=category,
+                            title=f"{category.title()} consent handling",
+                            given="A lead and its consent state are available.",
+                            when="An advisor attempts to schedule contact.",
+                            then="The consent rule produces the documented outcome.",
+                        )
+                        for category in ("positive", "negative", "boundary", "edge")
                     ],
                     exclusions=["Non-India leads"],
                     source_references=[str(context_artifact_id)],
@@ -158,6 +174,7 @@ def test_cases_result() -> AIResult:
         "positive",
         "negative",
         "boundary",
+        "edge",
         "failure",
         "consent",
         "permission",

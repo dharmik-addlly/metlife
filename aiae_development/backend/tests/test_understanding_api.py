@@ -114,7 +114,7 @@ class InspectingProvider:
         if self.session.in_transaction():
             raise AssertionError("provider was called inside a transaction")
         self.requests.append(request)
-        if self.during_generate is not None:
+        if self.during_generate is not None and len(self.requests) == 1:
             await self.during_generate()
         if self.error is not None:
             raise self.error
@@ -124,6 +124,16 @@ class InspectingProvider:
 
     async def aclose(self) -> None:
         return None
+
+
+class SequencedUnderstandingProvider(InspectingProvider):
+    def __init__(self, session, results: list[AIResult]) -> None:
+        super().__init__(session)
+        self.results = results
+
+    async def generate(self, request: AIRequest) -> AIResult:
+        self.result = self.results[min(len(self.requests), len(self.results) - 1)]
+        return await super().generate(request)
 
 
 class UnderstandingServiceTests(
@@ -242,6 +252,11 @@ class UnderstandingServiceTests(
         response = await self._generate(provider)
 
         grounding = "\n".join(message.text for message in provider.requests[0].messages)
+        self.assertEqual(len(provider.requests), 2)
+        self.assertIn(
+            "CANDIDATE UNDERSTANDING FOR COVERAGE REVIEW",
+            provider.requests[1].messages[-1].text,
+        )
         self.assertIn(journey_reference, grounding)
         self.assertIn(f"Conversation answer | {channel_answer.id}", grounding)
         self.assertIn(f"[{journey_reference}]", response.message.body)
@@ -275,6 +290,104 @@ class UnderstandingServiceTests(
         grounding = "\n".join(message.text for message in provider.requests[0].messages)
         self.assertIn(answer_reference, grounding)
         self.assertIn(f"[{answer_reference}]", response.message.body)
+
+    async def test_understanding_retries_malformed_model_output(self) -> None:
+        await self._add_current_batch(answer="Email")
+        invalid = self._result(
+            UnderstandingSectionOutput(
+                heading="Open items",
+                statements=[
+                    UnderstandingStatementOutput(
+                        text="Two sources disagree.",
+                        classification="conflict",
+                        source_references=[],
+                    )
+                ],
+            )
+        )
+        provider = SequencedUnderstandingProvider(
+            self.session, [invalid, self._result()]
+        )
+
+        response = await self._generate(provider)
+
+        self.assertIn("Dormant revival", response.message.body)
+        self.assertEqual(len(provider.requests), 3)
+
+    def test_coverage_review_merge_cannot_remove_initial_statements(self) -> None:
+        initial = UnderstandingOutput(
+            sections=[
+                UnderstandingSectionOutput(
+                    heading="Rules",
+                    statements=[
+                        UnderstandingStatementOutput(
+                            text="Permission is required.",
+                            classification="supported",
+                            source_references=["rules.txt"],
+                        )
+                    ],
+                )
+            ]
+        )
+        reviewed = UnderstandingOutput(
+            sections=[
+                UnderstandingSectionOutput(
+                    heading="Rules",
+                    statements=[
+                        UnderstandingStatementOutput(
+                            text="Suppression stops contact.",
+                            classification="supported",
+                            source_references=["rules.txt"],
+                        )
+                    ],
+                )
+            ]
+        )
+
+        merged = UnderstandingService._merge_outputs(initial, reviewed)
+
+        self.assertEqual(len(merged.sections[0].statements), 2)
+        self.assertEqual(
+            merged.sections[0].statements[0].text, "Permission is required."
+        )
+
+    def test_coverage_review_deduplicates_embedded_uuid_citations(self) -> None:
+        source_id = uuid4()
+        initial = UnderstandingOutput(
+            sections=[
+                UnderstandingSectionOutput(
+                    heading="Rules",
+                    statements=[
+                        UnderstandingStatementOutput(
+                            text=f"Permission is required [{source_id}].",
+                            classification="supported",
+                            source_references=[str(source_id)],
+                        )
+                    ],
+                )
+            ]
+        )
+        reviewed = UnderstandingOutput(
+            sections=[
+                UnderstandingSectionOutput(
+                    heading="Rules",
+                    statements=[
+                        UnderstandingStatementOutput(
+                            text="Permission is required.",
+                            classification="supported",
+                            source_references=[str(source_id)],
+                        )
+                    ],
+                )
+            ]
+        )
+
+        merged = UnderstandingService._merge_outputs(initial, reviewed)
+
+        self.assertEqual(len(merged.sections[0].statements), 1)
+        self.assertEqual(
+            merged.sections[0].statements[0].text, "Permission is required."
+        )
 
     async def test_understanding_uses_corrected_answer_from_earlier_batch(self) -> None:
         question, old_answer = await self._add_current_batch(
@@ -396,7 +509,7 @@ class UnderstandingServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.UNDERSTANDING),
         )
-        self.assertEqual(request.prompt_version, "understanding-v1")
+        self.assertEqual(request.prompt_version, "understanding-v6")
         self.assertIn(
             conversation_reference,
             "\n".join(message.text for message in request.messages),
@@ -491,7 +604,7 @@ class UnderstandingServiceTests(
         self.assertEqual(execution.run_type, "context_understanding")
         self.assertEqual(execution.agent_key, "understanding_agent")
         self.assertEqual(execution.step_key, "context.understanding")
-        self.assertEqual(execution.prompt_version, "understanding-v1")
+        self.assertEqual(execution.prompt_version, "understanding-v6")
         self.assertIsNotNone(audit)
         assert audit is not None
         self.assertEqual(audit.correlation_id, correlation_id)

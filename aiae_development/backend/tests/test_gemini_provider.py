@@ -1,8 +1,7 @@
-import asyncio
 import logging
 import unittest
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, get_args, get_type_hints
 from unittest.mock import patch
 from uuid import UUID
@@ -134,19 +133,6 @@ class ProviderError(Exception):
         super().__init__("sensitive upstream detail")
 
 
-class NeverReturnsModels(FakeModels):
-    async def generate_content(
-        self,
-        *,
-        model: str,
-        contents: list[types.Content],
-        config: types.GenerateContentConfig,
-    ) -> GeminiResponse:
-        self.calls.append(FakeGenerateCall(model, contents, config))
-        await asyncio.Event().wait()
-        raise AssertionError("unreachable")
-
-
 def client_factory_with_error(error: Exception) -> FakeClientFactory:
     return FakeClientFactory(FakeClient(FakeModels(error=error)))
 
@@ -241,6 +227,22 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(result.latency_ms, 0)
         self.assertEqual(len(result.response_hash), 64)
 
+    async def test_provider_allows_model_native_output_capacity(self) -> None:
+        """Leave the output token setting unset when a workflow has no app limit."""
+        output = GroundedChatOutput(
+            answer="The goal is documented.",
+            evidence_basis="documents",
+        )
+        models = FakeModels(response=FakeResponse(parsed=output))
+        provider = GeminiAIProvider(
+            self.config,
+            client_factory=FakeClientFactory(FakeClient(models)),
+        )
+
+        await provider.generate(replace(self.request(), max_output_tokens=None))
+
+        self.assertIsNone(models.calls[0].config.max_output_tokens)
+
     async def test_neutral_role_rejects_model_and_translates_assistant(self) -> None:
         with self.assertRaisesRegex(ValueError, "role"):
             AIMessage(role="model", text="provider-specific role")  # type: ignore[arg-type]
@@ -285,28 +287,6 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(contains_any(constructor_hints["client_factory"]))
         self.assertFalse(contains_any(client_hints["return"]))
-
-    async def test_provider_maps_timeout_without_logging_content(self) -> None:
-        secret = "DO-NOT-LOG-THIS-PROMPT"
-        models = NeverReturnsModels()
-        provider = GeminiAIProvider(
-            self.config.model_copy(update={"GEMINI_TIMEOUT_SECONDS": 0.001}),
-            client_factory=FakeClientFactory(FakeClient(models)),
-        )
-
-        with (
-            self.assertLogs(
-                "core.v1.integrations.gemini.provider",
-                logging.WARNING,
-            ) as logs,
-            self.assertRaises(ProviderUnavailableError) as raised,
-        ):
-            await provider.generate(self.request(secret=secret))
-
-        self.assertEqual(raised.exception.error_code, "provider_timeout")
-        self.assertEqual(raised.exception.status_code, 503)
-        self.assertNotIn(secret, str(raised.exception))
-        self.assertNotIn(secret, "\n".join(logs.output))
 
     async def test_provider_rejects_empty_or_malformed_output(self) -> None:
         invalid_responses = (

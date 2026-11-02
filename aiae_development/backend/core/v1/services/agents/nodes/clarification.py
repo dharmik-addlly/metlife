@@ -33,6 +33,7 @@ async def clarification_agent(
         context.provider,
         context.storage,
         context.correlation_id,
+        progress=runtime.stream_writer,
     )
     context.results.set("clarification", response)
     return {

@@ -29,6 +29,7 @@ async def requirements_agent(
         context.provider,
         context.storage,
         context.correlation_id,
+        progress=runtime.stream_writer,
     )
     context.results.set("requirements", response)
     return {
@@ -54,6 +55,7 @@ async def test_cases_agent(
         context.provider,
         context.storage,
         context.correlation_id,
+        progress=runtime.stream_writer,
     )
     context.results.set("test_cases", response)
     return {

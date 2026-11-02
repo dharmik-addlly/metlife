@@ -141,7 +141,7 @@ class RequirementsPersistence:
                     )
                     + 1
                 ),
-                body=rendered.markdown,
+                body=rendered.message_body,
                 message_kind=MessageKind.AGENT_RESPONSE,
             )
             approval_records = approvals(

@@ -35,6 +35,7 @@ async def understanding_agent(
         context.storage,
         context.correlation_id,
         allow_post_batch_evidence=state["operation"] == "revision",
+        progress=runtime.stream_writer,
     )
     context.results.set("understanding", response)
     return {

@@ -1,0 +1,118 @@
+"""Persist ordered events and state transitions for durable agent runs.
+
+All event appends lock the parent run, allocate one monotonic sequence, and update the
+small current-progress projection used by inexpensive run status reads.
+"""
+
+from collections.abc import Mapping
+from contextlib import suppress
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.conversation.scope_service import ConversationScopeService
+from model.api.v1.agent_run import AgentRunEventResponse
+from model.api.v1.auth import CurrentPrincipal
+from model.database.v1 import AgentRun, AgentRunEvent
+from utils.v1.errors import NotFoundError
+
+
+class AgentRunStore:
+    """Provide consistent durable run and event persistence operations."""
+
+    @staticmethod
+    async def load_visible(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        run_id: UUID,
+    ) -> AgentRun:
+        """Load a run after enforcing the standard system visibility rule."""
+        run = await session.scalar(
+            select(AgentRun).where(
+                AgentRun.id == run_id, AgentRun.system_id == system_id
+            )
+        )
+        if run is None:
+            raise NotFoundError("Agent run not found.")
+        await ConversationScopeService.load_visible(
+            session,
+            principal,
+            system_id,
+            version_id=run.system_version_id,
+        )
+        return run
+
+    @staticmethod
+    async def append(
+        session: AsyncSession,
+        run: AgentRun,
+        event_type: str,
+        payload: Mapping[str, object],
+    ) -> AgentRunEvent:
+        """Append one event and update the run's current progress projection."""
+        run.event_sequence += 1
+        stage = payload.get("stage")
+        step = payload.get("step")
+        message = payload.get("message")
+        if isinstance(stage, str):
+            run.current_stage = stage
+        if isinstance(step, str):
+            run.current_step = step
+        if isinstance(message, str):
+            run.current_message = message
+        conversation_id = payload.get("conversation_id")
+        if run.conversation_id is None and isinstance(conversation_id, str):
+            with suppress(ValueError):
+                run.conversation_id = UUID(conversation_id)
+        event = AgentRunEvent(
+            id=uuid4(),
+            run_id=run.id,
+            sequence=run.event_sequence,
+            event_type=event_type,
+            payload=dict(payload),
+            correlation_id=run.correlation_id,
+        )
+        session.add(event)
+        return event
+
+    @staticmethod
+    async def events(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        run_id: UUID,
+        after: int,
+    ) -> list[AgentRunEventResponse]:
+        """Return up to two hundred immutable events after the supplied cursor."""
+        await AgentRunStore.load_visible(session, principal, system_id, run_id)
+        rows = (
+            await session.scalars(
+                select(AgentRunEvent)
+                .where(
+                    AgentRunEvent.run_id == run_id,
+                    AgentRunEvent.sequence > after,
+                )
+                .order_by(AgentRunEvent.sequence)
+                .limit(200)
+            )
+        ).all()
+        return [AgentRunEventResponse.model_validate(row) for row in rows]
+
+    @staticmethod
+    async def finish(
+        session: AsyncSession,
+        run: AgentRun,
+        status: str,
+        *,
+        error_code: str | None = None,
+    ) -> None:
+        """Finish one claimed command and release its worker lease."""
+        run.status = status
+        run.error_code = error_code
+        run.lease_owner = None
+        run.lease_expires_at = None
+        run.completed_at = datetime.now(UTC)
+        await session.commit()

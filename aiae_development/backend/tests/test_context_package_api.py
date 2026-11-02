@@ -138,6 +138,16 @@ class PackageProvider:
         return None
 
 
+class SequencedPackageProvider(PackageProvider):
+    def __init__(self, session, outputs: list[ContextPackageOutput]) -> None:
+        super().__init__(session, outputs[0])
+        self.outputs = outputs
+
+    async def generate(self, request: AIRequest) -> AIResult:
+        self.output = self.outputs[min(len(self.requests), len(self.outputs) - 1)]
+        return await super().generate(request)
+
+
 class ContextPackageTests(
     FoundationDatabaseTestCase,
     unittest.IsolatedAsyncioTestCase,
@@ -202,14 +212,20 @@ class ContextPackageTests(
         provider_text = "\n".join(
             message.text for message in provider.requests[0].messages
         )
+        self.assertEqual(len(provider.requests), 2)
+        self.assertIn(
+            "CANDIDATE CONTEXT PACKAGE FOR COVERAGE REVIEW",
+            provider.requests[1].messages[-1].text,
+        )
         self.assertEqual(
             provider.requests[0].system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
         )
         self.assertEqual(
             provider.requests[0].prompt_version,
-            "context-package-v1",
+            "context-package-v5",
         )
+        self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertIn("FORMAL ANSWER", provider_text)
         self.assertIn("REVIEWED UNDERSTANDING", provider_text)
         self.assertIn(
@@ -223,6 +239,32 @@ class ContextPackageTests(
         )
         assert execution is not None
         self.assertEqual(execution.agent_key, "discovery_agent")
+
+    async def test_package_retries_malformed_model_output(self) -> None:
+        invalid = self._package_output()
+        invalid.sections.pop()
+        provider = SequencedPackageProvider(
+            self.session, [invalid, self._package_output()]
+        )
+
+        response = await self._generate_package(provider)
+
+        self.assertIn("## Open items", response.message.body)
+        self.assertEqual(len(provider.requests), 3)
+
+    def test_coverage_review_merge_cannot_remove_initial_statements(self) -> None:
+        initial = self._package_output()
+        reviewed = self._package_output()
+        reviewed.sections[0].statements[0] = ContextPackageStatementOutput(
+            text="A second supported goal.",
+            classification="supported",
+            source_references=[f"Understanding | {self.understanding_artifact.id}"],
+        )
+
+        merged = ContextPackageService._merge_outputs(initial, reviewed)
+
+        self.assertEqual(len(merged.sections[0].statements), 2)
+        self.assertEqual(merged.sections[0].statements[0].text, "Confirmed goal.")
 
     async def test_package_canonicalizes_all_supported_evidence_types(self) -> None:
         source, _ = await self._add_source(
@@ -260,6 +302,12 @@ class ContextPackageTests(
 
     async def test_package_rejects_malformed_evidence_reference(self) -> None:
         output = self._package_output(goal_references=["not-a-reference"])
+
+        await self._assert_invalid_provider_output(output)
+
+    async def test_package_rejects_uncited_assumption(self) -> None:
+        output = self._package_output()
+        output.sections[-2].statements[0].source_references = []
 
         await self._assert_invalid_provider_output(output)
 
@@ -573,7 +621,7 @@ class ContextPackageTests(
                         ContextPackageStatementOutput(
                             text="Channel connection remains pending.",
                             classification="assumption",
-                            source_references=[],
+                            source_references=[supported_reference],
                         )
                     ],
                 ),
@@ -583,7 +631,7 @@ class ContextPackageTests(
                         ContextPackageStatementOutput(
                             text="Confirm the campaign tool.",
                             classification="open_item",
-                            source_references=[],
+                            source_references=[supported_reference],
                         )
                     ],
                 ),
@@ -808,7 +856,7 @@ class ContextPackageTests(
             thread_id=str(self.conversation.id),
             provider_key="fake-provider",
             model_name="gemini-test",
-            prompt_version="understanding-v1",
+            prompt_version="understanding-v6",
             correlation_id=uuid4(),
             completed_at=datetime.now(UTC),
         )

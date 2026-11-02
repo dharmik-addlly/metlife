@@ -86,7 +86,7 @@ class SourceCategorySeedTests(
         self.assertEqual(refreshed.label, "Business requirements")
         self.assertEqual(
             refreshed.allowed_extensions,
-            [".pdf", ".docx", ".txt", ".md"],
+            [".pdf", ".docx", ".txt", ".md", ".html", ".htm"],
         )
         self.assertTrue(refreshed.active)
 

@@ -5,6 +5,7 @@ described above.
 """
 
 from core import connect_router
+from core.v1.api.agents.agent_run_api import router as agent_runs
 from core.v1.api.agents.agent_stream_api import router as agent_stream
 from core.v1.api.agents.code_change_api import router as code_changes
 from core.v1.api.auth.auth_api import router as authentication
@@ -48,6 +49,11 @@ connect_router.include_router(
 )
 connect_router.include_router(
     agent_stream,
+    prefix="/systems",
+    tags=["Agent Workflows"],
+)
+connect_router.include_router(
+    agent_runs,
     prefix="/systems",
     tags=["Agent Workflows"],
 )

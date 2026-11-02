@@ -6,7 +6,6 @@ services remain provider independent.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -152,23 +151,20 @@ class GeminiAIProvider:
         """Generate, validate, and measure one governed Gemini request."""
         started_at = perf_counter()
         try:
-            async with asyncio.timeout(self._config.GEMINI_TIMEOUT_SECONDS):
-                response = await self._get_client().aio.models.generate_content(
-                    model=request.model,
-                    contents=self._build_contents(request),
-                    config=types.GenerateContentConfig(
-                        system_instruction=request.system_instruction,
-                        max_output_tokens=request.max_output_tokens,
-                        response_mime_type="application/json",
-                        response_schema=request.response_schema,
-                        thinking_config=types.ThinkingConfig(
-                            thinking_level=self._thinking_level(request.thinking_level)
-                        ),
+            response = await self._get_client().aio.models.generate_content(
+                model=request.model,
+                contents=self._build_contents(request),
+                config=types.GenerateContentConfig(
+                    system_instruction=request.system_instruction,
+                    max_output_tokens=request.max_output_tokens,
+                    response_mime_type="application/json",
+                    response_schema=request.response_schema,
+                    thinking_config=types.ThinkingConfig(
+                        thinking_level=self._thinking_level(request.thinking_level)
                     ),
-                )
+                ),
+            )
             output = self._validate_output(response, request.response_schema)
-        except TimeoutError as exc:
-            self._raise_unavailable("provider_timeout", exc)
         except (DefaultCredentialsError, RefreshError) as exc:
             self._raise_unavailable("provider_authentication", exc)
         except ValidationError as exc:

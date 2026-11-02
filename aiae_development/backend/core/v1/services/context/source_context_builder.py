@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import GeminiConfig, gemini_config
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.source_extractors import (
     SUPPORTED_SOURCE_EXTENSIONS,
     SourceExtractionError,
@@ -110,6 +111,10 @@ class SourceContextBuilder:
         version_id: UUID,
         storage: ArtifactStorage,
         artifact_ids: list[UUID] | None = None,
+        *,
+        large_corpus: bool = False,
+        progress: ProgressReporter | None = None,
+        progress_stage: str = "context",
     ) -> SourceContext:
         """Build source context builder from validated inputs."""
         if artifact_ids is not None and len(artifact_ids) != len(set(artifact_ids)):
@@ -135,7 +140,10 @@ class SourceContextBuilder:
             await session.commit()
             raise
 
-        if len(metadata) > self._config.GEMINI_MAX_SOURCE_ARTIFACTS:
+        if (
+            not large_corpus
+            and len(metadata) > self._config.GEMINI_MAX_SOURCE_ARTIFACTS
+        ):
             await session.commit()
             raise BadRequestError(
                 "The selected source count exceeds the allowed limit."
@@ -150,6 +158,9 @@ class SourceContextBuilder:
             storage,
             version_id,
             explicitly_selected=selected_ids,
+            large_corpus=large_corpus,
+            progress=progress,
+            progress_stage=progress_stage,
         )
         used_ids = [item.artifact_id for item in context.sources_used]
         if used_ids:
@@ -289,6 +300,9 @@ class SourceContextBuilder:
         version_id: UUID,
         *,
         explicitly_selected: set[UUID],
+        large_corpus: bool = False,
+        progress: ProgressReporter | None = None,
+        progress_stage: str = "context",
     ) -> SourceContext:
         """Prepare source context builder from validated inputs."""
         sources: list[AISource] = []
@@ -298,7 +312,17 @@ class SourceContextBuilder:
         total_content = 0
         highest_classification = ArtifactClassification.INTERNAL
 
-        for item in metadata:
+        character_limit = self._config.GEMINI_MAX_SOURCE_CHARACTERS
+        documents_total = len(metadata)
+        for document_index, item in enumerate(metadata, start=1):
+            self._report_document(
+                progress,
+                progress_stage,
+                item,
+                document_index,
+                documents_total,
+                complete=False,
+            )
             is_explicit = item.artifact_id in explicitly_selected
             if item.object_id is not None and item.checksum_sha256 is not None:
                 identities.append(
@@ -311,6 +335,14 @@ class SourceContextBuilder:
             reason = self._eligibility_reason(item)
             if reason is not None:
                 self._reject_or_skip(item, reason, is_explicit, skipped)
+                self._report_document(
+                    progress,
+                    progress_stage,
+                    item,
+                    document_index,
+                    documents_total,
+                    complete=True,
+                )
                 continue
             assert item.object_id is not None
             assert item.object_key is not None
@@ -322,23 +354,59 @@ class SourceContextBuilder:
                     item.object_key,
                     item.size_bytes,
                 )
-                extracted = await asyncio.to_thread(
-                    extract_source,
-                    item.filename,
-                    data,
-                    max_output_characters=(self._config.GEMINI_MAX_SOURCE_CHARACTERS),
-                )
+                if hashlib.sha256(data).hexdigest() != item.checksum_sha256:
+                    raise SourceExtractionError(
+                        "The source content does not match its recorded checksum."
+                    )
+                try:
+                    extracted = await asyncio.to_thread(
+                        extract_source,
+                        item.filename,
+                        data,
+                        max_output_characters=(
+                            DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+                            if large_corpus
+                            else character_limit
+                        ),
+                        extract_pdf_text=(
+                            large_corpus
+                            and item.extension == ".pdf"
+                            and len(data)
+                            > self._config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                        ),
+                    )
+                except SourceExtractionError:
+                    if not (
+                        large_corpus
+                        and item.extension == ".pdf"
+                        and len(data) > self._config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                    ):
+                        raise
+                    extracted = data
             except SourceExtractionError, NotFoundError, KeyError, OSError:
+                if large_corpus:
+                    raise BadRequestError(
+                        f"The source {item.filename} could not be read safely."
+                    ) from None
                 reason = "The source could not be read safely."
                 self._reject_or_skip(item, reason, is_explicit, skipped)
+                self._report_document(
+                    progress,
+                    progress_stage,
+                    item,
+                    document_index,
+                    documents_total,
+                    complete=True,
+                )
                 continue
 
             content_length = len(extracted)
-            total_content += content_length
-            if total_content > self._config.GEMINI_MAX_SOURCE_CHARACTERS:
-                raise BadRequestError(
-                    "The selected source content exceeds the allowed limit."
-                )
+            if not large_corpus:
+                total_content += content_length
+                if total_content > character_limit:
+                    raise BadRequestError(
+                        "The selected source content exceeds the allowed limit."
+                    )
             content = (
                 label_untrusted_text(extracted)
                 if isinstance(extracted, str)
@@ -358,6 +426,14 @@ class SourceContextBuilder:
                 highest_classification,
                 item.classification,
             )
+            self._report_document(
+                progress,
+                progress_stage,
+                item,
+                document_index,
+                documents_total,
+                complete=True,
+            )
 
         return SourceContext(
             system_version_id=version_id,
@@ -368,6 +444,31 @@ class SourceContextBuilder:
             sources_skipped=tuple(skipped),
             classification=highest_classification,
             object_identities=tuple(identities),
+        )
+
+    @staticmethod
+    def _report_document(
+        progress: ProgressReporter | None,
+        stage: str,
+        item: _SourceMetadata,
+        index: int,
+        total: int,
+        *,
+        complete: bool,
+    ) -> None:
+        """Report one document read without exposing storage details."""
+        report_progress(
+            progress,
+            stage=stage,
+            step="reading_documents",
+            message=(
+                f"Read document {index} of {total}"
+                if complete
+                else f"Reading document {index} of {total}"
+            ),
+            current_document=item.filename,
+            documents_completed=index if complete else index - 1,
+            documents_total=total,
         )
 
     @staticmethod

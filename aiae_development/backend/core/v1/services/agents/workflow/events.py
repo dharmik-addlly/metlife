@@ -10,6 +10,7 @@ from uuid import UUID
 
 from langgraph.types import Interrupt
 
+from core.v1.services.agents.workflow.progress_events import progress_event
 from core.v1.services.agents.workflow.types import (
     AgentStreamEvent,
 )
@@ -97,6 +98,10 @@ class AgentEventFormatter:
         conversation_id: UUID,
     ) -> list[AgentStreamEvent]:
         """Load and return ordered events for for update."""
+        progress = progress_event(update, system_id, conversation_id)
+        if progress is not None:
+            return [progress]
+
         interrupt_event = cls._interrupt_event(update)
         if interrupt_event is not None:
             return [

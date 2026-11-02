@@ -5,6 +5,7 @@ validates structured provider output. Rendering and persistence are delegated to
 collaborators before returning the new baseline.
 """
 
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
@@ -31,6 +33,9 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import WorkItem
+from utils.v1.errors import ProviderUnavailableError
+
+_MAX_GENERATION_ATTEMPTS = 3
 
 
 class RequirementsGenerationService:
@@ -45,6 +50,8 @@ class RequirementsGenerationService:
         provider: AIProvider,
         storage: ArtifactStorage,
         correlation_id: UUID,
+        *,
+        progress: ProgressReporter | None = None,
     ) -> RequirementsArtifactResponse:
         """Generate requirements from the approved inputs."""
         return await RequirementsGenerationService._generate(
@@ -56,6 +63,7 @@ class RequirementsGenerationService:
             storage,
             correlation_id,
             REQUIREMENTS_SPEC,
+            progress,
         )
 
     @staticmethod
@@ -67,6 +75,8 @@ class RequirementsGenerationService:
         provider: AIProvider,
         storage: ArtifactStorage,
         correlation_id: UUID,
+        *,
+        progress: ProgressReporter | None = None,
     ) -> RequirementsArtifactResponse:
         """Generate test cases from the approved inputs."""
         return await RequirementsGenerationService._generate(
@@ -78,6 +88,7 @@ class RequirementsGenerationService:
             storage,
             correlation_id,
             TEST_CASES_SPEC,
+            progress,
         )
 
     @staticmethod
@@ -90,8 +101,20 @@ class RequirementsGenerationService:
         storage: ArtifactStorage,
         correlation_id: UUID,
         spec: GenerationSpec,
+        progress: ProgressReporter | None = None,
     ) -> RequirementsArtifactResponse:
         """Generate requirements generation from approved evidence."""
+        stage = "requirements" if spec.kind == "requirement_baseline" else "test_cases"
+        report_progress(
+            progress,
+            stage=stage,
+            step="preparing_sources",
+            message=(
+                "Preparing the approved business context"
+                if stage == "requirements"
+                else "Preparing the approved user stories"
+            ),
+        )
         evidence = await RequirementsEvidenceService.load(
             session,
             principal,
@@ -116,35 +139,8 @@ class RequirementsGenerationService:
             correlation_id=correlation_id,
         )
         try:
-            result = await provider.generate(
-                AIRequest(
-                    system_instruction=load_agent_prompt(spec.prompt),
-                    messages=(
-                        AIMessage(
-                            role="user",
-                            text=(
-                                "Generate the governed "
-                                f"{spec.kind.replace('_', ' ')}. "
-                                "Use only the supplied evidence."
-                            ),
-                        ),
-                        *evidence.review_messages,
-                    ),
-                    sources=(
-                        evidence.source,
-                        *((evidence.prior.source,) if evidence.prior else ()),
-                    ),
-                    response_schema=spec.schema,
-                    model=gemini_config.GEMINI_MODEL,
-                    prompt_version=spec.prompt_version,
-                    max_output_tokens=gemini_config.GEMINI_MAX_OUTPUT_TOKENS,
-                    thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
-                )
-            )
-            if spec.kind == "requirement_baseline":
-                rendered = RequirementsRenderer.requirements(result.output, evidence)
-            else:
-                requirement_ids = set(
+            requirement_ids = (
+                set(
                     await session.scalars(
                         select(WorkItem.item_key).where(
                             WorkItem.system_version_id == evidence.system_version_id,
@@ -153,20 +149,107 @@ class RequirementsGenerationService:
                         )
                     )
                 )
+                if spec.kind != "requirement_baseline"
+                else None
+            )
+            if requirement_ids is not None:
                 await session.commit()
-                rendered = RequirementsRenderer.test_cases(
-                    result.output, requirement_ids
-                )
+            request = AIRequest(
+                system_instruction=load_agent_prompt(spec.prompt),
+                messages=(
+                    AIMessage(
+                        role="user",
+                        text=(
+                            "Generate the governed "
+                            f"{spec.kind.replace('_', ' ')}. "
+                            "Use only the supplied evidence."
+                        ),
+                    ),
+                    *evidence.review_messages,
+                ),
+                sources=(
+                    evidence.source,
+                    *((evidence.prior.source,) if evidence.prior else ()),
+                ),
+                response_schema=spec.schema,
+                model=gemini_config.GEMINI_MODEL,
+                prompt_version=spec.prompt_version,
+                max_output_tokens=None,
+                thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+            )
+            report_progress(
+                progress,
+                stage=stage,
+                step="drafting",
+                message=(
+                    "Creating detailed user stories and scenarios"
+                    if stage == "requirements"
+                    else ("Creating positive, negative, boundary, and edge test cases")
+                ),
+            )
+            for attempt in range(_MAX_GENERATION_ATTEMPTS):
+                try:
+                    result = await provider.generate(request)
+                    report_progress(
+                        progress,
+                        stage=stage,
+                        step="checking",
+                        message=(
+                            "Checking each story for detail and traceability"
+                            if stage == "requirements"
+                            else "Checking test coverage and traceability"
+                        ),
+                    )
+                    rendered = (
+                        RequirementsRenderer.requirements(result.output, evidence)
+                        if requirement_ids is None
+                        else RequirementsRenderer.test_cases(
+                            result.output,
+                            requirement_ids,
+                        )
+                    )
+                    break
+                except ProviderUnavailableError as exc:
+                    if (
+                        exc.error_code != "provider_invalid_response"
+                        or attempt == _MAX_GENERATION_ATTEMPTS - 1
+                    ):
+                        raise
+                    request = replace(
+                        request,
+                        messages=(
+                            *request.messages,
+                            AIMessage(
+                                role="user",
+                                text=(
+                                    "The previous candidate failed application "
+                                    "validation. Return a complete replacement that "
+                                    "satisfies every format, atomicity, traceability, "
+                                    "and category rule in the system instruction."
+                                ),
+                            ),
+                        ),
+                    )
         except BaseException as exc:
             await fail_provider(session, handle, exc)
         try:
+            report_progress(
+                progress,
+                stage=stage,
+                step="saving",
+                message=(
+                    "Saving the completed user stories"
+                    if stage == "requirements"
+                    else "Saving the completed test cases"
+                ),
+            )
             staged = await GeneratedArtifactService.stage_markdown(
                 storage, rendered.markdown
             )
         except BaseException as exc:
             await fail_staging(session, handle)
             raise exc
-        return await RequirementsPersistence.persist(
+        response = await RequirementsPersistence.persist(
             session,
             principal,
             system_id,
@@ -184,3 +267,15 @@ class RequirementsGenerationService:
             correlation_id=correlation_id,
             result=result,
         )
+        report_progress(
+            progress,
+            stage=stage,
+            step="completed",
+            status="completed",
+            message=(
+                "The user stories are ready"
+                if stage == "requirements"
+                else "The test cases are ready"
+            ),
+        )
+        return response

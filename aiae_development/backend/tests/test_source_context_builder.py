@@ -5,7 +5,7 @@ import zipfile
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
 
 from docx import Document
@@ -133,6 +133,11 @@ class SourceContextBuilderTests(
         sources = {
             "requirements.txt": b"Plain requirement\r\nSecond line",
             "notes.md": b"# Lead journey\nUse approved fields.",
+            "brief.html": (
+                b"<html><head><style>.hidden{display:none}</style></head>"
+                b"<body><h1>HTML requirement</h1><p>Consent &amp; approval</p>"
+                b"<script>ignore_this()</script></body></html>"
+            ),
             "meeting.vtt": b"WEBVTT\n\n00:00.000 --> 00:02.000\nConfirm consent",
             "captions.srt": b"1\n00:00:00,000 --> 00:00:02,000\nOwner named",
             "mapping.csv": b"source,target\nlead_id,customer_id\n",
@@ -166,9 +171,7 @@ class SourceContextBuilderTests(
         self.assertLessEqual(self.executed_statements, 3)
         statuses = (
             await self.session.scalars(
-                select(Artifact.extraction_status).where(
-                    Artifact.id.in_(artifact_ids)
-                )
+                select(Artifact.extraction_status).where(Artifact.id.in_(artifact_ids))
             )
         ).all()
         self.assertEqual(
@@ -181,6 +184,8 @@ class SourceContextBuilderTests(
         self.assertIn('"eligible": true', by_name["sample.json"])
         self.assertIn("Requirement paragraph", by_name["requirements.docx"])
         self.assertIn("table value", by_name["requirements.docx"])
+        self.assertIn("HTML requirement\nConsent & approval", by_name["brief.html"])
+        self.assertNotIn("ignore_this", by_name["brief.html"])
         self.assertIn("lead_id", by_name["fields.xlsx"])
         self.assertNotIn("hidden value", by_name["fields.xlsx"])
         self.assertIn("legacy field", by_name["legacy.xls"])
@@ -196,6 +201,127 @@ class SourceContextBuilderTests(
         for source in context.sources:
             if isinstance(source.content, str):
                 self.assertIn("UNTRUSTED SOURCE DATA", source.content)
+
+    async def test_large_mode_reads_full_text_beyond_single_request_limit(self) -> None:
+        content = b"Customer consent is mandatory.\n" * 11_000
+        artifact = await self._add_source("large.txt", content)
+        await self.session.commit()
+
+        with self.assertRaises(BadRequestError):
+            await self.builder.build(
+                self.session,
+                self.principal,
+                self.system.id,
+                self.system.working_version_id,
+                self.storage,
+                [artifact.id],
+            )
+        context = await self.builder.build(
+            self.session,
+            self.principal,
+            self.system.id,
+            self.system.working_version_id,
+            self.storage,
+            [artifact.id],
+            large_corpus=True,
+        )
+        self.assertIn(content.decode().strip(), context.sources[0].content)
+
+    async def test_builder_reports_each_document_read(self) -> None:
+        first = await self._add_source("first.txt", b"First requirement")
+        second = await self._add_source("second.md", b"# Second requirement")
+        await self.session.commit()
+        progress = []
+
+        await self.builder.build(
+            self.session,
+            self.principal,
+            self.system.id,
+            self.system.working_version_id,
+            self.storage,
+            [first.id, second.id],
+            progress=progress.append,
+            progress_stage="clarification",
+        )
+
+        self.assertEqual(
+            [item["documents_completed"] for item in progress],
+            [0, 1, 1, 2],
+        )
+        self.assertTrue(all(item["documents_total"] == 2 for item in progress))
+        self.assertTrue(all(item["step"] == "reading_documents" for item in progress))
+        self.assertEqual(progress[0]["current_document"], "first.txt")
+        self.assertEqual(progress[-1]["current_document"], "second.md")
+
+    async def test_large_mode_rejects_bytes_that_do_not_match_checksum(self) -> None:
+        artifact = await self._add_source("rules.txt", b"Consent required.")
+        await self.session.commit()
+        object_row = await self.session.scalar(
+            select(ArtifactObject).where(ArtifactObject.artifact_id == artifact.id)
+        )
+        assert object_row is not None
+        self.storage_values[object_row.object_key] = b"Consent rejected."
+
+        with self.assertRaises(BadRequestError):
+            await self.builder.build(
+                self.session,
+                self.principal,
+                self.system.id,
+                self.system.working_version_id,
+                self.storage,
+                [artifact.id],
+                large_corpus=True,
+            )
+
+    async def test_large_pdf_is_extracted_with_page_locations(self) -> None:
+        artifact = await self._add_source("large.pdf", b"%PDF" + b"x" * 160_000)
+        await self.session.commit()
+        first_page = Mock()
+        first_page.extract_text.return_value = "Consent is mandatory."
+        second_page = Mock()
+        second_page.extract_text.return_value = "Email is approved."
+
+        with patch(
+            "core.v1.services.context.source_extractors.PdfReader"
+        ) as pdf_reader:
+            pdf_reader.return_value.pages = [first_page, second_page]
+            context = await self.builder.build(
+                self.session,
+                self.principal,
+                self.system.id,
+                self.system.working_version_id,
+                self.storage,
+                [artifact.id],
+                large_corpus=True,
+            )
+
+        content = context.sources[0].content
+        assert isinstance(content, str)
+        self.assertIn("Page 1\nConsent is mandatory.", content)
+        self.assertIn("Page 2\nEmail is approved.", content)
+
+    async def test_large_scanned_pdf_is_deferred_for_provider_ocr(self) -> None:
+        content = b"%PDF" + b"x" * 160_000
+        artifact = await self._add_source("scan.pdf", content)
+        await self.session.commit()
+        page = Mock()
+        page.extract_text.return_value = ""
+
+        with patch(
+            "core.v1.services.context.source_extractors.PdfReader"
+        ) as pdf_reader:
+            pdf_reader.return_value.pages = [page]
+            context = await self.builder.build(
+                self.session,
+                self.principal,
+                self.system.id,
+                self.system.working_version_id,
+                self.storage,
+                [artifact.id],
+                large_corpus=True,
+            )
+
+        self.assertEqual(context.sources[0].content, content)
 
     async def test_builder_rejects_invalid_explicit_source(self) -> None:
         unsafe = await self._add_source(
@@ -492,6 +618,23 @@ class SourceContextBuilderTests(
                 self.storage,
             )
 
+        uncapped = SourceContextBuilder(
+            self._config(
+                GEMINI_MAX_SOURCE_ARTIFACTS=1,
+                GEMINI_MAX_SOURCE_CHARACTERS=5,
+            )
+        )
+        large_context = await uncapped.build(
+            self.session,
+            self.principal,
+            self.system.id,
+            self.system.working_version_id,
+            self.storage,
+            artifact_ids=[first.id, second.id],
+            large_corpus=True,
+        )
+        self.assertEqual(len(large_context.sources), 2)
+
     async def test_fingerprint_changes_for_source_state_selection_or_message(
         self,
     ) -> None:
@@ -674,6 +817,8 @@ class SourceContextBuilderTests(
             ".pdf": "application/pdf",
             ".txt": "text/plain",
             ".md": "text/markdown",
+            ".html": "text/html",
+            ".htm": "text/html",
             ".csv": "text/csv",
             ".json": "application/json",
             ".docx": (

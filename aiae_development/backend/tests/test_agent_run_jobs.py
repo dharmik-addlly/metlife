@@ -1,0 +1,217 @@
+"""Durable asynchronous agent submission, claiming, execution, and replay tests."""
+
+from collections.abc import Mapping
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from sqlalchemy import func, select
+
+from core.v1.api.agents.agent_run_api import router as agent_run_router
+from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
+from core.v1.services.agents.jobs.queue import AgentRunQueue
+from core.v1.services.agents.jobs.store import AgentRunStore
+from model.api.v1.context import StartContextAction
+from model.database.v1 import AgentRun, AgentRunEvent
+from tests.agent_lifecycle_fixture import AgentLifecycleCase
+from utils.v1.connections import database
+from utils.v1.errors import ConflictError
+
+
+class DurableAgentRunTests(AgentLifecycleCase):
+    """Exercise durable commands against the real Context graph and database."""
+
+    async def asyncSetUp(self) -> None:
+        """Add durable run routes to the existing full lifecycle fixture."""
+        await super().asyncSetUp()
+        self.app.include_router(agent_run_router, prefix="/systems")
+
+    async def test_submit_worker_execution_and_event_replay(self) -> None:
+        """Run queued Clarification to its human gate with replayable progress."""
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+            "clarification-1",
+        )
+        self.assertEqual(submitted.status, "queued")
+        self.assertFalse(submitted.reused)
+        repeated = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+            "clarification-1",
+        )
+        self.assertTrue(repeated.reused)
+        self.assertEqual(repeated.id, submitted.id)
+        run_id = submitted.id
+
+        claimed = await AgentRunQueue.claim(self.session, "worker-1", 120)
+        assert claimed is not None
+
+        @asynccontextmanager
+        async def unused_provider():
+            """Provide the fixture provider if the worker factory is invoked."""
+            yield self.provider
+
+        captured: list[tuple[str, Mapping[str, object]]] = []
+
+        class FixtureWorker(AgentRunWorker):
+            async def _record_event(
+                self,
+                _run_id,
+                event_type: str,
+                payload: Mapping[str, object],
+            ) -> None:
+                captured.append((event_type, payload))
+
+            async def _complete(self, _run_id, *, waiting: bool) -> None:
+                for event_type, payload in captured:
+                    await AgentRunStore.append(
+                        self_session, claimed, event_type, payload
+                    )
+                await AgentRunStore.append(
+                    self_session,
+                    claimed,
+                    "agent_run_waiting" if waiting else "agent_run_completed",
+                    {
+                        "system_id": str(claimed.system_id),
+                        "run_id": str(claimed.id),
+                        "status": "waiting_human" if waiting else "completed",
+                        "message": (
+                            "Your input is needed"
+                            if waiting
+                            else "Your request is complete"
+                        ),
+                    },
+                )
+                await AgentRunStore.finish(
+                    self_session,
+                    claimed,
+                    "waiting_human" if waiting else "completed",
+                )
+
+        self_session = self.session
+        worker = FixtureWorker(
+            database,
+            self.graph,
+            unused_provider,
+            self.storage,
+            worker_id="worker-1",
+            lease_seconds=120,
+            poll_seconds=1,
+        )
+        await worker.execute_claimed(
+            self.session,
+            claimed,
+            self.principal,
+            self.provider,
+        )
+
+        run = await self.session.get(AgentRun, run_id)
+        assert run is not None
+        self.assertEqual(run.status, "waiting_human")
+        self.assertIsNotNone(run.conversation_id)
+        self.assertIsNone(run.lease_owner)
+        events = list(
+            await self.session.scalars(
+                select(AgentRunEvent)
+                .where(AgentRunEvent.run_id == run_id)
+                .order_by(AgentRunEvent.sequence)
+            )
+        )
+        self.assertEqual(
+            [event.sequence for event in events],
+            list(range(1, len(events) + 1)),
+        )
+        self.assertIn("workflow_progress", {event.event_type for event in events})
+        self.assertEqual(events[-1].event_type, "agent_run_waiting")
+        penultimate_sequence = events[-2].sequence
+        final_sequence = events[-1].sequence
+
+        replay = await self.client.get(
+            f"/systems/{self.system.id}/agent-runs/{run_id}/events",
+            params={"after": penultimate_sequence},
+        )
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertEqual(
+            [item["sequence"] for item in replay.json()],
+            [final_sequence],
+        )
+        streamed = await self.client.get(
+            f"/systems/{self.system.id}/agent-runs/{run_id}/events/stream",
+            params={"after": penultimate_sequence},
+        )
+        self.assertEqual(streamed.status_code, 200, streamed.text)
+        self.assertIn(f"id: {final_sequence}", streamed.text)
+        self.assertIn("event: agent_run_waiting", streamed.text)
+
+    async def test_submit_route_returns_accepted_run_immediately(self) -> None:
+        """Expose the durable command boundary without invoking the provider."""
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-runs",
+            json={"action": "start_context"},
+            headers={"Idempotency-Key": "route-submission"},
+        )
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertEqual(response.json()["status"], "queued")
+        self.assertEqual(len(self.provider.requests), 0)
+
+    async def test_expired_lease_is_recovered_without_duplicate_run(self) -> None:
+        """Reclaim one abandoned run and preserve its ordered event history."""
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        first = await AgentRunQueue.claim(self.session, "worker-1", 120)
+        assert first is not None
+        first.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+
+        recovered = await AgentRunQueue.claim(self.session, "worker-2", 120)
+        assert recovered is not None
+        self.assertEqual(recovered.id, submitted.id)
+        self.assertEqual(recovered.attempt_count, 2)
+        self.assertEqual(recovered.lease_owner, "worker-2")
+        count = await self.session.scalar(
+            select(func.count(AgentRun.id)).where(AgentRun.id == submitted.id)
+        )
+        self.assertEqual(count, 1)
+        event_types = list(
+            await self.session.scalars(
+                select(AgentRunEvent.event_type)
+                .where(AgentRunEvent.run_id == submitted.id)
+                .order_by(AgentRunEvent.sequence)
+            )
+        )
+        self.assertEqual(
+            event_types,
+            ["agent_run_queued", "agent_run_started", "agent_run_recovered"],
+        )
+
+    async def test_idempotency_key_rejects_a_different_command(self) -> None:
+        """Reject key reuse when the serialized command changed."""
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+            "same-key",
+        )
+        with self.assertRaises(ConflictError):
+            await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                StartContextAction(action="start_context", view_key="different"),
+                uuid4(),
+                "same-key",
+            )
