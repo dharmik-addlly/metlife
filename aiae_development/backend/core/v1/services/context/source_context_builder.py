@@ -53,6 +53,9 @@ class SourceObjectIdentity:
     artifact_id: UUID
     object_id: UUID
     checksum_sha256: str
+    object_key: str | None = None
+    size_bytes: int | None = None
+    extension: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +116,7 @@ class SourceContextBuilder:
         artifact_ids: list[UUID] | None = None,
         *,
         large_corpus: bool = False,
+        defer_content: bool = False,
         progress: ProgressReporter | None = None,
         progress_stage: str = "context",
     ) -> SourceContext:
@@ -159,10 +163,15 @@ class SourceContextBuilder:
             version_id,
             explicitly_selected=selected_ids,
             large_corpus=large_corpus,
+            defer_content=defer_content,
             progress=progress,
             progress_stage=progress_stage,
         )
-        used_ids = [item.artifact_id for item in context.sources_used]
+        used_ids = (
+            []
+            if defer_content
+            else [item.artifact_id for item in context.sources_used]
+        )
         if used_ids:
             try:
                 await session.execute(
@@ -301,6 +310,7 @@ class SourceContextBuilder:
         *,
         explicitly_selected: set[UUID],
         large_corpus: bool = False,
+        defer_content: bool = False,
         progress: ProgressReporter | None = None,
         progress_stage: str = "context",
     ) -> SourceContext:
@@ -330,6 +340,9 @@ class SourceContextBuilder:
                         artifact_id=item.artifact_id,
                         object_id=item.object_id,
                         checksum_sha256=item.checksum_sha256,
+                        object_key=item.object_key,
+                        size_bytes=item.size_bytes,
+                        extension=item.extension,
                     )
                 )
             reason = self._eligibility_reason(item)
@@ -348,6 +361,30 @@ class SourceContextBuilder:
             assert item.object_key is not None
             assert item.checksum_sha256 is not None
             assert item.size_bytes is not None
+            if defer_content:
+                sources.append(
+                    AISource(
+                        artifact_id=item.artifact_id,
+                        display_name=item.filename,
+                        category=item.category,
+                        media_type=item.media_type,
+                        content="",
+                    )
+                )
+                used.append(SourceUse(item.artifact_id, item.filename))
+                highest_classification = self._most_restrictive(
+                    highest_classification,
+                    item.classification,
+                )
+                self._report_document(
+                    progress,
+                    progress_stage,
+                    item,
+                    document_index,
+                    documents_total,
+                    complete=True,
+                )
+                continue
             try:
                 data = await self._read_source_bytes(
                     storage,
@@ -567,6 +604,51 @@ class SourceContextBuilder:
                 "The source stream does not match its recorded size."
             )
         return bytes(data)
+
+    @staticmethod
+    async def materialize_deferred_source(
+        source: AISource,
+        identity: SourceObjectIdentity,
+        storage: ArtifactStorage,
+        config: GeminiConfig = gemini_config,
+    ) -> AISource:
+        """Read and extract one deferred source while bounding resident corpus data."""
+        if identity.object_key is None or identity.size_bytes is None:
+            raise SourceExtractionError("Deferred source storage metadata is missing.")
+        data = await SourceContextBuilder._read_source_bytes(
+            storage, identity.object_key, identity.size_bytes
+        )
+        if hashlib.sha256(data).hexdigest() != identity.checksum_sha256:
+            raise SourceExtractionError(
+                "The source content does not match its recorded checksum."
+            )
+        extension = identity.extension or PurePath(source.display_name).suffix.lower()
+        try:
+            extracted = await asyncio.to_thread(
+                extract_source,
+                source.display_name,
+                data,
+                max_output_characters=DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
+                extract_pdf_text=(
+                    extension == ".pdf"
+                    and len(data) > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                ),
+            )
+        except SourceExtractionError:
+            if not (
+                extension == ".pdf"
+                and len(data) > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+            ):
+                raise
+            extracted = data
+        return replace(
+            source,
+            content=(
+                label_untrusted_text(extracted)
+                if isinstance(extracted, str)
+                else extracted
+            ),
+        )
 
     @staticmethod
     def _reject_or_skip(

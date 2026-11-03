@@ -77,7 +77,7 @@ class ContextPackageSectionOutput(StructuredOutput):
     """Validate the model output for context package section."""
 
     heading: str = Field(min_length=1)
-    statements: list[ContextPackageStatementOutput] = Field(min_length=1)
+    statements: list[ContextPackageStatementOutput] = Field(default_factory=list)
 
 
 class ContextPackageOutput(StructuredOutput):
@@ -106,6 +106,7 @@ class RequirementImplementationDetailOutput(StructuredOutput):
 class RequirementScenarioOutput(StructuredOutput):
     """Describe one observable scenario belonging to a requirement story."""
 
+    scenario_id: str = Field(pattern=r"^REQ-[0-9]{3,}-SC-[0-9]{2,}$")
     scenario_type: Literal[
         "positive",
         "negative",
@@ -116,6 +117,8 @@ class RequirementScenarioOutput(StructuredOutput):
         "permission",
         "recovery",
     ]
+    coverage_status: Literal["specified", "decision_required"]
+    coverage_rationale: str = Field(min_length=1)
     title: str = Field(min_length=1)
     given: str = Field(min_length=1)
     when: str = Field(min_length=1)
@@ -129,7 +132,7 @@ class RequirementOutput(StructuredOutput):
     title: str = Field(min_length=1)
     description: str = Field(min_length=1)
     requirement_type: Literal["business", "functional", "non_functional", "control"]
-    priority: Literal["must", "should", "could"]
+    priority: Literal["must", "should", "could", "decision_required"]
     implementation_details: list[RequirementImplementationDetailOutput] = Field(
         min_length=1
     )
@@ -152,6 +155,7 @@ class TestCaseOutput(StructuredOutput):
 
     case_id: str = Field(pattern=r"^TC-[0-9]{3,}$")
     requirement_ids: list[str] = Field(min_length=1)
+    scenario_ids: list[str] = Field(min_length=1)
     title: str = Field(min_length=1)
     category: Literal[
         "positive",

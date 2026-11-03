@@ -126,10 +126,8 @@ class AgentLifecycleCase(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTes
                 first_understanding,
                 first_understanding,
                 first_package,
-                first_package,
                 revised_understanding,
                 revised_understanding,
-                revised_package,
                 revised_package,
             ]
         )

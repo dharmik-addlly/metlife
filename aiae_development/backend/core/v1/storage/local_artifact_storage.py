@@ -6,14 +6,19 @@ bytes separate from database metadata.
 
 import asyncio
 import hashlib
+import logging
 import os
+import time
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
 
 from config.v1.artifact_storage_config import ArtifactStorageConfig
 from core.v1.storage.artifact_storage import AsyncReadable, StoredArtifactObject
 from utils.v1.errors import BadRequestError, NotFoundError
+
+logger = logging.getLogger(__name__)
 
 
 class LocalArtifactStorage:
@@ -24,6 +29,10 @@ class LocalArtifactStorage:
         self._root = config.LOCAL_ARTIFACT_STORAGE_ROOT.resolve()
         self._max_size_bytes = config.MAX_ARTIFACT_SIZE_BYTES
         self._chunk_bytes = config.ARTIFACT_STREAM_CHUNK_BYTES
+        self._evidence_retention_seconds = (
+            config.EVIDENCE_CACHE_RETENTION_DAYS * 24 * 60 * 60
+        )
+        self._last_evidence_cleanup = 0.0
 
     async def save(
         self,
@@ -34,6 +43,8 @@ class LocalArtifactStorage:
     ) -> StoredArtifactObject:
         """Store local artifact storage and return its immutable identity."""
         target = self._resolve_object_path(object_key)
+        if object_key.startswith("evidence/"):
+            await self._cleanup_evidence_cache_if_due()
         await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
         temporary = target.with_name(f".{target.name}.uploading-{uuid4().hex}")
         checksum = hashlib.sha256()
@@ -59,6 +70,7 @@ class LocalArtifactStorage:
             output = None
             await asyncio.to_thread(os.replace, temporary, target)
             return StoredArtifactObject(
+                container_name="local-artifacts",
                 object_key=object_key,
                 blob_version_id=str(uuid4()),
                 checksum_sha256=checksum.hexdigest(),
@@ -98,6 +110,35 @@ class LocalArtifactStorage:
         """Delete local artifact storage from its configured store."""
         target = self._resolve_object_path(object_key)
         await asyncio.to_thread(target.unlink, missing_ok=True)
+
+    async def _cleanup_evidence_cache_if_due(self) -> None:
+        """Remove expired derived evidence without delaying every cache write."""
+        now = time.monotonic()
+        if now - self._last_evidence_cleanup < 60 * 60:
+            return
+        self._last_evidence_cleanup = now
+        try:
+            await asyncio.to_thread(self._cleanup_evidence_cache)
+        except OSError:
+            logger.warning("Evidence cache cleanup failed.", exc_info=True)
+
+    def _cleanup_evidence_cache(self) -> None:
+        """Delete old evidence files and any empty cache directories."""
+        root = self._root / "evidence"
+        if not root.exists():
+            return
+        cutoff = time.time() - self._evidence_retention_seconds
+        for path in root.rglob("*"):
+            if path.is_file() and path.stat().st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+        directories = sorted(
+            (path for path in root.rglob("*") if path.is_dir()),
+            key=lambda path: len(path.parts),
+            reverse=True,
+        )
+        for directory in directories:
+            with suppress(OSError):
+                directory.rmdir()
 
     def _resolve_object_path(self, object_key: str) -> Path:
         """Resolve object path to the exact value required by the caller."""

@@ -26,6 +26,9 @@ class RequirementsRenderingTests(unittest.TestCase):
         RequirementsRenderer._require_story_format(
             "As an advisor, I want to authenticate, so that I can access my work."
         )
+        RequirementsRenderer._require_story_format(
+            "As operations staff, I want to review leads, so that I can resolve gaps."
+        )
 
     def test_story_format_rejects_prose_and_non_scenario_criteria(self) -> None:
         """Reject requirement prose that is not an implementation story."""
@@ -48,7 +51,7 @@ class RequirementsRenderingTests(unittest.TestCase):
 
         self.assertIn("Identity Security (decision required)", rendered.markdown)
         for category in ("Positive", "Negative", "Boundary", "Edge"):
-            self.assertIn(f"### {category} ·", rendered.markdown)
+            self.assertIn(f"· {category} ·", rendered.markdown)
 
     def test_requirement_story_rejects_duplicate_core_scenario_category(self) -> None:
         """Reject four scenarios when they do not cover all four core types."""
@@ -63,7 +66,11 @@ class RequirementsRenderingTests(unittest.TestCase):
         output = self._baseline(last_requirement_id="REQ-001")
 
         with self.assertRaises(ProviderUnavailableError):
-            RequirementsRenderer.test_cases(output, {"REQ-001", "REQ-002"})
+            RequirementsRenderer.test_cases(
+                output,
+                {"REQ-001", "REQ-002"},
+                self._scenario_ids("REQ-001", "REQ-002"),
+            )
 
     def test_test_case_baseline_accepts_complete_requirement_coverage(self) -> None:
         """Render when every approved requirement has a valid test reference."""
@@ -72,23 +79,54 @@ class RequirementsRenderingTests(unittest.TestCase):
         rendered = RequirementsRenderer.test_cases(
             output,
             {"REQ-001", "REQ-002"},
+            self._scenario_ids("REQ-001", "REQ-002"),
         )
 
         self.assertEqual(len(rendered.work_items), 12)
         self.assertIn("REQ-002", rendered.markdown)
         self.assertLess(len(rendered.message_body), len(rendered.markdown))
 
+    def test_test_case_steps_have_one_numbering_layer(self) -> None:
+        output = self._baseline(last_requirement_id="REQ-002")
+        output.cases[0].steps = ["1. Open the form", "2) Submit the form"]
+
+        rendered = RequirementsRenderer.test_cases(
+            output,
+            {"REQ-001", "REQ-002"},
+            self._scenario_ids("REQ-001", "REQ-002"),
+        )
+
+        self.assertIn("1. Open the form\n2. Submit the form", rendered.markdown)
+        self.assertNotIn("1. 1.", rendered.markdown)
+
     def test_test_case_baseline_rejects_missing_category_for_one_story(self) -> None:
         """Reject global category coverage when one story lacks an edge case."""
         output = self._baseline(last_requirement_id="REQ-002")
-        output.cases = [
+        next(
             case
             for case in output.cases
-            if not (case.requirement_ids == ["REQ-002"] and case.category == "edge")
-        ]
+            if case.requirement_ids == ["REQ-002"] and case.category == "edge"
+        ).category = "recovery"
+
+        with self.assertRaises(ProviderUnavailableError) as raised:
+            RequirementsRenderer.test_cases(
+                output,
+                {"REQ-001", "REQ-002"},
+                self._scenario_ids("REQ-001", "REQ-002"),
+            )
+        self.assertIn("REQ-002", raised.exception.detail)
+        self.assertIn("edge", raised.exception.detail)
+
+    def test_test_case_baseline_rejects_unknown_scenario_reference(self) -> None:
+        output = self._baseline(last_requirement_id="REQ-002")
+        output.cases[0].scenario_ids = ["REQ-001-SC-99"]
 
         with self.assertRaises(ProviderUnavailableError):
-            RequirementsRenderer.test_cases(output, {"REQ-001", "REQ-002"})
+            RequirementsRenderer.test_cases(
+                output,
+                {"REQ-001", "REQ-002"},
+                self._scenario_ids("REQ-001", "REQ-002"),
+            )
 
     def test_detailed_artifact_can_exceed_conversation_message_limit(self) -> None:
         """Keep full detail in the artifact and a compact conversation summary."""
@@ -118,6 +156,7 @@ class RequirementsRenderingTests(unittest.TestCase):
             TestCaseOutput(
                 case_id=f"TC-{index:03}",
                 requirement_ids=["REQ-001"],
+                scenario_ids=[f"REQ-001-SC-{min(index, 4):02d}"],
                 title=f"{category.title()} case",
                 category=category,
                 preconditions=["The governed baseline is available."],
@@ -132,6 +171,9 @@ class RequirementsRenderingTests(unittest.TestCase):
                 TestCaseOutput(
                     case_id=f"TC-{index:03}",
                     requirement_ids=[last_requirement_id],
+                    scenario_ids=[
+                        f"{last_requirement_id}-SC-{index - len(categories):02d}"
+                    ],
                     title=f"Second story {category} case",
                     category=category,
                     preconditions=["The governed baseline is available."],
@@ -150,13 +192,18 @@ class RequirementsRenderingTests(unittest.TestCase):
     def _requirement_baseline() -> RequirementsBaselineOutput:
         scenarios = [
             RequirementScenarioOutput(
+                scenario_id=f"REQ-001-SC-{index:02d}",
                 scenario_type=category,
+                coverage_status="specified",
+                coverage_rationale="The approved authentication behavior covers it.",
                 title=f"{category.title()} authentication",
                 given="An enterprise user and authentication state exist.",
                 when="The user performs the authentication action.",
                 then="The documented authentication outcome is observable.",
             )
-            for category in ("positive", "negative", "boundary", "edge")
+            for index, category in enumerate(
+                ("positive", "negative", "boundary", "edge"), 1
+            )
         ]
         return RequirementsBaselineOutput(
             requirements=[
@@ -186,6 +233,14 @@ class RequirementsRenderingTests(unittest.TestCase):
                 )
             ]
         )
+
+    @staticmethod
+    def _scenario_ids(*requirement_ids: str) -> set[str]:
+        return {
+            f"{requirement_id}-SC-{index:02d}"
+            for requirement_id in requirement_ids
+            for index in range(1, 5)
+        }
 
     @staticmethod
     def _evidence() -> ApprovedEvidence:

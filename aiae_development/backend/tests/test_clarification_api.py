@@ -107,6 +107,7 @@ class MemoryStorage:
         value = bytes(data)
         self.values[object_key] = value
         return StoredArtifactObject(
+            container_name="memory",
             object_key=object_key,
             blob_version_id=uuid4().hex,
             checksum_sha256=hashlib.sha256(value).hexdigest(),
@@ -197,6 +198,7 @@ class ConcurrentArtifactStorage:
         self.values[object_key] = value
         self.object_saved.set()
         return StoredArtifactObject(
+            container_name="memory",
             object_key=object_key,
             blob_version_id=uuid4().hex,
             checksum_sha256=hashlib.sha256(value).hexdigest(),
@@ -346,7 +348,7 @@ class ClarificationServiceTests(
             provider.requests[0].system_instruction,
             load_agent_prompt(AgentPromptName.CLARIFICATION),
         )
-        self.assertEqual(provider.requests[0].prompt_version, "clarification-v2")
+        self.assertEqual(provider.requests[0].prompt_version, "clarification-v5")
         self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertEqual(provider.requests[0].messages[0].role, "user")
 

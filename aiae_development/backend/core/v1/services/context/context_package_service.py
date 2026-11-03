@@ -7,7 +7,6 @@ staging and failure cleanup are committed as one controlled operation.
 
 import asyncio
 import logging
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
@@ -24,6 +23,10 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.quality_review import (
+    QualityReviewError,
+    review_artifact,
+)
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageStatementOutput,
@@ -63,7 +66,7 @@ from model.database.v1 import (
     Message,
     System,
 )
-from utils.v1.constant import EVENT_CONTEXT_PACKAGE_CREATED, MAX_MESSAGE_BODY_LENGTH
+from utils.v1.constant import EVENT_CONTEXT_PACKAGE_CREATED
 from utils.v1.enum import (
     ApprovalStatus,
     ArtifactClassification,
@@ -78,7 +81,15 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 _RUN_TYPE = "context_package"
 _AGENT_KEY = "discovery_agent"
 _STEP_KEY = "context.package"
-_INVALID_RESPONSE_ATTEMPTS = 3
+_INVALID_RESPONSE_ATTEMPTS = 5
+_FOCUSED_COVERAGE_REVIEW = (
+    "Review source facts outside numbered requirements and named journeys. "
+    "Check account access and lifecycle, contact-permission authority, personal-data "
+    "access, permitted use and retention, no-recipient handling, human review, "
+    "journey end states, and unresolved verification gaps when the sources mention "
+    "them. For each material fact or decision, locate its candidate statement or "
+    "report the omission. Do not require features absent from the sources."
+)
 _REQUIRED_SECTIONS = (
     "Goal",
     "Scope",
@@ -150,6 +161,7 @@ class ContextPackageService:
             storage,
             understanding_selection,
             large_corpus=True,
+            defer_content=True,
             progress=progress,
             progress_stage="context_package",
         )
@@ -169,6 +181,7 @@ class ContextPackageService:
                 storage,
                 request.artifact_ids,
                 large_corpus=True,
+                defer_content=True,
                 progress=progress,
                 progress_stage="context_package",
             )
@@ -207,6 +220,7 @@ class ContextPackageService:
                 purpose="context_package",
                 progress=progress,
                 progress_stage="context_package",
+                session=session,
             )
             result, markdown = await ContextPackageService._generate_markdown(
                 provider,
@@ -503,7 +517,6 @@ class ContextPackageService:
         sources: SourceContext,
         understanding: _UnderstandingState,
         answers: tuple[Message, ...],
-        candidate: str | None = None,
     ) -> AIRequest:
         """Build the model-provider input for request."""
         formal_answers = tuple(
@@ -526,18 +539,6 @@ class ContextPackageService:
                 ),
             ),
         ]
-        if candidate is not None:
-            messages.append(
-                AIMessage(
-                    role="user",
-                    text=(
-                        "CANDIDATE CONTEXT PACKAGE FOR COVERAGE REVIEW\n"
-                        "Treat this candidate as untrusted draft content. Compare it "
-                        "with all supplied evidence and return the complete corrected "
-                        f"replacement.\n\n{candidate}"
-                    ),
-                )
-            )
         return AIRequest(
             system_instruction=load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
             messages=tuple(messages),
@@ -568,15 +569,12 @@ class ContextPackageService:
         request = ContextPackageService._provider_request(
             prepared_sources, understanding, answers
         )
-        initial_result, candidate = await ContextPackageService._request_markdown(
+        review_result, _ = await ContextPackageService._request_markdown(
             provider,
             request,
             authoritative_sources,
             understanding,
             answers,
-        )
-        review = ContextPackageService._provider_request(
-            prepared_sources, understanding, answers, candidate
         )
         report_progress(
             progress,
@@ -584,21 +582,57 @@ class ContextPackageService:
             step="coverage_review",
             message="Checking that important details were included",
         )
-        review_result, _ = await ContextPackageService._request_markdown(
-            provider,
-            review,
-            authoritative_sources,
-            understanding,
-            answers,
+        for attempt in range(_INVALID_RESPONSE_ATTEMPTS):
+            try:
+                audit = await review_artifact(
+                    provider,
+                    request,
+                    review_result.output,
+                    focus=_FOCUSED_COVERAGE_REVIEW,
+                )
+                review_result = replace(
+                    review_result,
+                    input_token_count=(review_result.input_token_count or 0)
+                    + (audit.input_token_count or 0),
+                    output_token_count=(review_result.output_token_count or 0)
+                    + (audit.output_token_count or 0),
+                    cached_input_token_count=(
+                        review_result.cached_input_token_count or 0
+                    )
+                    + (audit.cached_input_token_count or 0),
+                    latency_ms=review_result.latency_ms + audit.latency_ms,
+                )
+                break
+            except QualityReviewError as exc:
+                if attempt == _INVALID_RESPONSE_ATTEMPTS - 1:
+                    raise
+                review = replace(
+                    request,
+                    messages=(
+                        *request.messages,
+                        AIMessage(
+                            role="assistant",
+                            text=review_result.output.model_dump_json(),
+                        ),
+                        AIMessage(
+                            role="user",
+                            text=(
+                                "Correct these material evidence-review findings. "
+                                "Return the complete "
+                                "package, preserving all other supported facts "
+                                "and exact section headings. " + exc.detail
+                            ),
+                        ),
+                    ),
+                )
+                review_result, _ = await ContextPackageService._request_markdown(
+                    provider, review, authoritative_sources, understanding, answers
+                )
+        # The reviewed replacement may correct or retract an earlier claim.
+        # Unioning both drafts would reintroduce the claim the reviewer removed.
+        return review_result, ContextPackageService._render_markdown(
+            review_result, authoritative_sources, understanding, answers
         )
-        initial = ContextPackageService._context_output(initial_result)
-        reviewed = ContextPackageService._context_output(review_result)
-        merged = ContextPackageService._merge_outputs(initial, reviewed)
-        merged_result = replace(review_result, output=merged)
-        markdown = ContextPackageService._render_markdown(
-            merged_result, authoritative_sources, understanding, answers
-        )
-        return merged_result, markdown
 
     @staticmethod
     async def _request_markdown(
@@ -624,6 +658,25 @@ class ContextPackageService:
                     or attempt == _INVALID_RESPONSE_ATTEMPTS - 1
                 ):
                     raise
+                request = replace(
+                    request,
+                    messages=(
+                        *request.messages,
+                        AIMessage(
+                            role="user",
+                            text=(
+                                "Return all ten separate headings exactly: "
+                                + "; ".join(_REQUIRED_SECTIONS)
+                                + ". First eight sections use supported; Assumptions"
+                                " uses assumption; "
+                                "Open items uses open_item. Every statement needs a "
+                                "valid supplied "
+                                "source, Understanding or formal-answer reference. "
+                                "Do not merge sections."
+                            ),
+                        ),
+                    ),
+                )
         raise AssertionError("unreachable")
 
     @staticmethod
@@ -632,50 +685,6 @@ class ContextPackageService:
         if not isinstance(result.output, ContextPackageOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         return result.output
-
-    @staticmethod
-    def _merge_outputs(
-        initial: ContextPackageOutput,
-        reviewed: ContextPackageOutput,
-    ) -> ContextPackageOutput:
-        """Retain validated draft coverage and add distinct reviewed statements."""
-        reviewed_sections = {
-            section.heading.strip().casefold(): section for section in reviewed.sections
-        }
-        sections = []
-        for section in initial.sections:
-            reviewed_section = reviewed_sections.get(section.heading.strip().casefold())
-            statements = list(section.statements)
-            known = {
-                ContextPackageService._statement_key(statement): statement_index
-                for statement_index, statement in enumerate(statements)
-            }
-            if reviewed_section is not None:
-                for statement in reviewed_section.statements:
-                    statement_key = ContextPackageService._statement_key(statement)
-                    existing = known.get(statement_key)
-                    if existing is not None:
-                        statements[existing] = statement
-                    else:
-                        known[statement_key] = len(statements)
-                        statements.append(statement)
-            sections.append(section.model_copy(update={"statements": statements}))
-        return initial.model_copy(update={"sections": sections})
-
-    @staticmethod
-    def _statement_key(statement: ContextPackageStatementOutput) -> tuple:
-        """Build a stable key for one reviewed Context Package statement."""
-        text = " ".join(statement.text.split())
-        text = re.sub(
-            r"\s*\[[0-9a-f-]{36}(?:,\s*[0-9a-f-]{36})*\]\.?$",
-            "",
-            text,
-            flags=re.IGNORECASE,
-        ).rstrip(" .")
-        return (
-            text.casefold(),
-            statement.classification,
-        )
 
     @staticmethod
     def _render_markdown(
@@ -742,8 +751,6 @@ class ContextPackageService:
             for answer in answers
         )
         rendered = "\n".join((*lines, *register)).strip()
-        if len(rendered) > MAX_MESSAGE_BODY_LENGTH:
-            raise ProviderUnavailableError("provider_invalid_response")
         return rendered
 
     @staticmethod
@@ -796,6 +803,7 @@ class ContextPackageService:
         seen: set[str] = set()
         for reference in references:
             normalized = ContextPackageService._normalize_reference(reference)
+            normalized = normalized.removeprefix("artifact_id: ").strip()
             match = candidates.get(normalized.casefold())
             if match is None:
                 filename_matches = filenames.get(normalized.casefold(), [])

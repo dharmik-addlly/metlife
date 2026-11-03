@@ -10,10 +10,12 @@ from uuid import UUID
 
 from langgraph.types import Interrupt
 
-from core.v1.services.agents.workflow.progress_events import progress_event
-from core.v1.services.agents.workflow.types import (
-    AgentStreamEvent,
+from core.v1.services.agents.workflow.data_design_events import (
+    data_design_interrupt,
+    data_design_update_events,
 )
+from core.v1.services.agents.workflow.progress_events import progress_event
+from core.v1.services.agents.workflow.types import AgentStreamEvent
 
 _SAFE_UPDATE_KEYS = {
     "question_batch_id",
@@ -24,6 +26,8 @@ _SAFE_UPDATE_KEYS = {
     "remaining_roles",
     "requirement_baseline_artifact_id",
     "test_case_baseline_artifact_id",
+    "data_design_artifact_id",
+    "data_design_step",
     "chat_message_id",
     "message_id",
     "error_code",
@@ -32,7 +36,6 @@ _SAFE_UPDATE_KEYS = {
 
 class AgentEventFormatter:
     """Define the data and behavior for agent event formatter."""
-
     @classmethod
     async def _events(
         cls,
@@ -70,6 +73,8 @@ class AgentEventFormatter:
             "start_requirements": "requirements_started",
             "revise_requirements": "requirements_revision_started",
             "revise_test_cases": "test_cases_revision_started",
+            "start_data_design": "data_sources_started",
+            "revise_data_design": "data_design_revision_started",
         }.get(action)
         if started is not None:
             yield AgentStreamEvent(
@@ -98,10 +103,8 @@ class AgentEventFormatter:
         conversation_id: UUID,
     ) -> list[AgentStreamEvent]:
         """Load and return ordered events for for update."""
-        progress = progress_event(update, system_id, conversation_id)
-        if progress is not None:
+        if progress := progress_event(update, system_id, conversation_id):
             return [progress]
-
         interrupt_event = cls._interrupt_event(update)
         if interrupt_event is not None:
             return [
@@ -134,6 +137,8 @@ class AgentEventFormatter:
                 names.append("requirements_completed")
             elif node == "test_cases_agent":
                 names.append("test_cases_completed")
+            elif (data_events := data_design_update_events(node, value)) is not None:
+                names.extend(data_events)
             elif node in {
                 "requirements_decision_gate",
                 "test_case_decision_gate",
@@ -145,8 +150,8 @@ class AgentEventFormatter:
                     names.append("workflow_completed")
             elif node == "decision_gate" and phase == "revision_discussion":
                 names.append("revision_discussion")
-            elif node == "decision_gate" and phase == "completed":
-                names.append("workflow_completed")
+            elif node == "decision_gate" and phase == "requirements_started":
+                names.append("context_approval_recorded")
             for name in names:
                 events.append(
                     AgentStreamEvent(
@@ -159,7 +164,6 @@ class AgentEventFormatter:
                     )
                 )
         return events
-
     @classmethod
     def _interrupt_event(cls, update: Mapping[str, object]) -> str | None:
         """Build the workflow interruption event for event."""
@@ -178,6 +182,8 @@ class AgentEventFormatter:
                 return "waiting_for_requirements_approval"
             if value.get("kind") == "test_cases_decision":
                 return "waiting_for_test_case_approval"
+            if event := data_design_interrupt(value):
+                return event
         return None
 
     @classmethod
@@ -188,9 +194,6 @@ class AgentEventFormatter:
         conversation_id: UUID,
     ) -> dict[str, object]:
         """Return a safe value for data."""
-        data: dict[str, object] = {
-            "system_id": str(system_id),
-            "conversation_id": str(conversation_id),
-        }
+        data = dict(system_id=str(system_id), conversation_id=str(conversation_id))
         data.update({key: update[key] for key in _SAFE_UPDATE_KEYS if key in update})
         return data

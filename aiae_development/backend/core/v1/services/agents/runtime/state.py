@@ -24,6 +24,11 @@ AgentOperation = Literal[
     "requirements",
     "requirements_revision",
     "test_cases_revision",
+    "data_sources",
+    "data_sources_revision",
+    "data_mapping_revision",
+    "data_flow_revision",
+    "data_model_revision",
 ]
 AgentPhase = Literal[
     "starting",
@@ -34,6 +39,7 @@ AgentPhase = Literal[
     "context_package_started",
     "waiting_for_approval",
     "revision_discussion",
+    "requirements_started",
     "chat_started",
     "chat_completed",
     "completed",
@@ -42,6 +48,18 @@ AgentPhase = Literal[
     "test_cases_started",
     "waiting_for_test_case_approval",
     "test_cases_revision",
+    "data_sources_check",
+    "waiting_for_data_sources",
+    "data_sources_revision",
+    "data_mapping_started",
+    "waiting_for_data_mapping_approval",
+    "data_mapping_revision",
+    "data_flow_started",
+    "waiting_for_data_flow_approval",
+    "data_flow_revision",
+    "data_model_started",
+    "waiting_for_data_model_approval",
+    "data_model_revision",
     "failed",
 ]
 
@@ -66,6 +84,8 @@ class ContextAgentState(TypedDict, total=False):
     context_package_artifact_id: str
     requirement_baseline_artifact_id: str
     test_case_baseline_artifact_id: str
+    data_design_step: str
+    data_design_artifact_id: str
     approval_ids: list[str]
     remaining_roles: list[str]
     approval_id: str

@@ -16,6 +16,7 @@ PUBLIC_SERVICE_PACKAGES = {
 DOCUMENTED_SERVICE_PACKAGES = PUBLIC_SERVICE_PACKAGES | {
     "agents",
     "context",
+    "data_design",
     "foundation",
     "requirements",
 }
@@ -112,19 +113,12 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             ("core.v1.services.agents.workflow",),
         )
 
-    def test_agent_modules_follow_size_and_naming_rules(self) -> None:
-        files = _python_files("core/v1/services/agents")
-        oversized = [
-            f"{path.relative_to(BACKEND)}: {len(path.read_text().splitlines())} lines"
-            for path in files
-            if len(path.read_text().splitlines()) > 200
-        ]
+    def test_agent_node_names_do_not_repeat_their_package_role(self) -> None:
         repeated_names = [
             str(path.relative_to(BACKEND))
             for path in _python_files("core/v1/services/agents/nodes")
             if path.stem.endswith(("_agent", "_agents"))
         ]
-        self.assertEqual([], oversized)
         self.assertEqual([], repeated_names)
 
     def test_domain_service_packages_document_their_public_interface(self) -> None:

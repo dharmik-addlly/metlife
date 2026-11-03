@@ -49,6 +49,9 @@ class FakeGraph:
     async def prepare_retry_stream(self, _state, _runtime):
         return _iterator(self.updates)
 
+    async def prepare_data_design_decision_stream(self, _state, _payload, _runtime):
+        return _iterator(self.updates)
+
 
 class FailingGraph(FakeGraph):
     @staticmethod
@@ -92,6 +95,7 @@ class MemoryArtifactStorage:
         value = bytes(data)
         self.values[object_key] = value
         return StoredArtifactObject(
+            container_name="memory",
             object_key=object_key,
             blob_version_id=uuid4().hex,
             checksum_sha256=hashlib.sha256(value).hexdigest(),
@@ -147,10 +151,17 @@ class AgentStreamApiCase(unittest.IsolatedAsyncioTestCase):
     ):
         payload = {"conversation_id": str(self.conversation_id), **payload}
         self.app.dependency_overrides[get_agent_graph] = lambda: graph
-        with patch(
-            "core.v1.services.agents.workflow.service."
-            "AgentWorkflowService._create_invocation",
-            AsyncMock(return_value=self.invocation),
+        lock = SimpleNamespace(acquire=AsyncMock(), release=AsyncMock())
+        with (
+            patch(
+                "core.v1.services.agents.workflow.service."
+                "AgentWorkflowService._create_invocation",
+                AsyncMock(return_value=self.invocation),
+            ),
+            patch(
+                "core.v1.services.agents.workflow.service.ConversationExecutionLock",
+                return_value=lock,
+            ),
         ):
             async with AsyncClient(
                 transport=ASGITransport(app=self.app),

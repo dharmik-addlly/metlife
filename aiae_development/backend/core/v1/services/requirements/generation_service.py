@@ -5,6 +5,7 @@ validates structured provider output. Rendering and persistence are delegated to
 collaborators before returning the new baseline.
 """
 
+import re
 from dataclasses import replace
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
@@ -29,13 +31,18 @@ from core.v1.services.requirements.generation_specs import (
 )
 from core.v1.services.requirements.persistence import RequirementsPersistence
 from core.v1.services.requirements.rendering import RequirementsRenderer
+from core.v1.services.requirements.story_generation import (
+    generate_cases,
+    generate_stories,
+    repair_baseline,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import WorkItem
 from utils.v1.errors import ProviderUnavailableError
 
-_MAX_GENERATION_ATTEMPTS = 3
+_MAX_GENERATION_ATTEMPTS = 5
 
 
 class RequirementsGenerationService:
@@ -123,6 +130,7 @@ class RequirementsGenerationService:
             storage,
             artifact_kind=spec.input_kind,
             output_kind=spec.kind,
+            supplemental_kinds=spec.supplemental_input_kinds,
         )
         handle = await ExecutionService.start(
             session,
@@ -132,7 +140,13 @@ class RequirementsGenerationService:
             agent_key=spec.prompt.value,
             step_key="generate",
             input_hash=evidence.fingerprint,
-            source_selection_text=str(evidence.artifact_id),
+            source_selection_text=",".join(
+                str(item)
+                for item in (
+                    evidence.artifact_id,
+                    *(value.artifact_id for value in evidence.additional),
+                )
+            ),
             thread_id=str(conversation_id),
             model_name=gemini_config.GEMINI_MODEL,
             prompt_version=spec.prompt_version,
@@ -154,6 +168,17 @@ class RequirementsGenerationService:
             )
             if requirement_ids is not None:
                 await session.commit()
+            scenario_ids = (
+                set(
+                    re.findall(
+                        r"\bREQ-[0-9]{3,}-SC-[0-9]{2,}\b", evidence.source.content
+                    )
+                )
+                if requirement_ids is not None
+                else None
+            )
+            if requirement_ids is not None and not scenario_ids:
+                raise ProviderUnavailableError("provider_invalid_response")
             request = AIRequest(
                 system_instruction=load_agent_prompt(spec.prompt),
                 messages=(
@@ -169,6 +194,7 @@ class RequirementsGenerationService:
                 ),
                 sources=(
                     evidence.source,
+                    *(item.source for item in evidence.additional),
                     *((evidence.prior.source,) if evidence.prior else ()),
                 ),
                 response_schema=spec.schema,
@@ -187,9 +213,23 @@ class RequirementsGenerationService:
                     else ("Creating positive, negative, boundary, and edge test cases")
                 ),
             )
+            review_request = request
+            scoped_feedback = {}
+            result = None
             for attempt in range(_MAX_GENERATION_ATTEMPTS):
                 try:
-                    result = await provider.generate(request)
+                    if scoped_feedback:
+                        result = await repair_baseline(
+                            provider, review_request, result, scoped_feedback
+                        )
+                    elif evidence.prior is not None or result is not None:
+                        result = await provider.generate(request)
+                    elif requirement_ids is None:
+                        result = await generate_stories(provider, request, progress)
+                    else:
+                        result = await generate_cases(
+                            provider, request, requirement_ids, progress
+                        )
                     report_progress(
                         progress,
                         stage=stage,
@@ -206,7 +246,23 @@ class RequirementsGenerationService:
                         else RequirementsRenderer.test_cases(
                             result.output,
                             requirement_ids,
+                            scenario_ids or set(),
                         )
+                    )
+                    review_result = await review_artifact(
+                        provider,
+                        review_request,
+                        result.output,
+                    )
+                    result = replace(
+                        result,
+                        input_token_count=(result.input_token_count or 0)
+                        + (review_result.input_token_count or 0),
+                        output_token_count=(result.output_token_count or 0)
+                        + (review_result.output_token_count or 0),
+                        cached_input_token_count=(result.cached_input_token_count or 0)
+                        + (review_result.cached_input_token_count or 0),
+                        latency_ms=result.latency_ms + review_result.latency_ms,
                     )
                     break
                 except ProviderUnavailableError as exc:
@@ -215,17 +271,48 @@ class RequirementsGenerationService:
                         or attempt == _MAX_GENERATION_ATTEMPTS - 1
                     ):
                         raise
+                    scoped_feedback = getattr(exc, "item_reviews", {})
+                    if (
+                        result is not None
+                        and hasattr(result.output, "cases")
+                        and any(
+                            len(case.requirement_ids) != 1
+                            for case in result.output.cases
+                        )
+                    ):
+                        scoped_feedback = {}
+                    report_progress(
+                        progress,
+                        stage=stage,
+                        step="refining",
+                        message=(
+                            f"Refining {len(scoped_feedback)} stories after review"
+                            if scoped_feedback
+                            else "Refining the draft after reviewing its details"
+                        ),
+                    )
                     request = replace(
                         request,
                         messages=(
                             *request.messages,
+                            *(
+                                [
+                                    AIMessage(
+                                        role="assistant",
+                                        text=result.output.model_dump_json(),
+                                    )
+                                ]
+                                if result is not None
+                                else []
+                            ),
                             AIMessage(
                                 role="user",
                                 text=(
                                     "The previous candidate failed application "
                                     "validation. Return a complete replacement that "
                                     "satisfies every format, atomicity, traceability, "
-                                    "and category rule in the system instruction."
+                                    "and category rule in the system instruction. "
+                                    + getattr(exc, "detail", "")
                                 ),
                             ),
                         ),

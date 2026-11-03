@@ -1,0 +1,143 @@
+"""Planned capabilities and per-story test coverage survive generation assembly."""
+
+import re
+import unittest
+from dataclasses import replace
+from uuid import uuid4
+
+from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.quality_review import ReviewFinding
+from core.v1.services.agents.runtime.schemas import (
+    RequirementOutput,
+    RequirementsBaselineOutput,
+    TestCaseBaselineOutput,
+)
+from core.v1.services.requirements.story_generation import (
+    PlannedStory,
+    StoryPlan,
+    generate_cases,
+    generate_stories,
+    repair_baseline,
+)
+from tests.agent_stream_results import (
+    _agent_result,
+    requirements_result,
+    test_cases_result,
+)
+from utils.v1.errors import ProviderUnavailableError
+
+
+class StoryProvider:
+    def __init__(self, wrong_id=False):
+        self.requests = []
+        self.wrong_id = wrong_id
+
+    async def generate(self, request):
+        self.requests.append(request)
+        if request.response_schema is StoryPlan:
+            return _agent_result(
+                StoryPlan(
+                    stories=[
+                        PlannedStory(
+                            requirement_id=f"REQ-{index:03d}",
+                            title=f"Capability {index}",
+                            outcome=f"Outcome {index}",
+                            source_references=["context.md"],
+                            unresolved_decisions=[],
+                        )
+                        for index in (1, 2)
+                    ],
+                    assumptions=[],
+                    open_questions=[],
+                ),
+                "p",
+            )
+        if request.response_schema is RequirementOutput:
+            match = re.search(
+                r'"requirement_id":"(REQ-[0-9]+)"', request.messages[-1].text
+            )
+            output = (
+                requirements_result(uuid4())
+                .output.requirements[0]
+                .model_copy(
+                    update={
+                        "requirement_id": "REQ-999" if self.wrong_id else match.group(1)
+                    }
+                )
+            )
+            return _agent_result(output, "r")
+        requirement_id = re.search(
+            r"ONLY for (REQ-[0-9]+)", request.messages[-1].text
+        ).group(1)
+        output = test_cases_result().output
+        return _agent_result(
+            output.model_copy(
+                update={
+                    "cases": [
+                        case.model_copy(update={"requirement_ids": [requirement_id]})
+                        for case in output.cases
+                    ]
+                }
+            ),
+            "t",
+        )
+
+
+class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
+    def request(self):
+        return AIRequest(
+            "Ground stories in evidence.",
+            (),
+            (),
+            RequirementsBaselineOutput,
+            "fake",
+            "v1",
+            None,
+            "medium",
+        )
+
+    async def test_every_planned_story_is_expanded(self):
+        provider = StoryProvider()
+        result = await generate_stories(provider, self.request())
+        self.assertEqual(
+            [story.requirement_id for story in result.output.requirements],
+            ["REQ-001", "REQ-002"],
+        )
+        self.assertEqual(len(provider.requests), 3)
+        self.assertEqual(result.input_token_count, 36)
+
+    async def test_wrong_story_identity_cannot_enter_baseline(self):
+        with self.assertRaises(ProviderUnavailableError):
+            await generate_stories(StoryProvider(wrong_id=True), self.request())
+
+    async def test_repair_preserves_unaffected_story_and_only_calls_for_failed_one(
+        self,
+    ):
+        prior = await generate_stories(StoryProvider(), self.request())
+        original = prior.output.requirements[0].model_dump_json()
+        provider = StoryProvider()
+        findings = {
+            "REQ-002": ReviewFinding(
+                location="REQ-002",
+                issue="Unapproved default",
+                evidence="Policy is open",
+                correction="Use an approved fixture precondition",
+                severity="material",
+                confidence="high",
+            )
+        }
+        repaired = await repair_baseline(provider, self.request(), prior, findings)
+        self.assertEqual(len(provider.requests), 1)
+        self.assertEqual(repaired.output.requirements[0].model_dump_json(), original)
+        self.assertEqual(repaired.output.requirements[1].requirement_id, "REQ-002")
+
+    async def test_cases_cover_each_story_and_receive_unique_ids(self):
+        request = replace(self.request(), response_schema=TestCaseBaselineOutput)
+        result = await generate_cases(StoryProvider(), request, {"REQ-002", "REQ-001"})
+        cases = result.output.cases
+        self.assertEqual(
+            {req for case in cases for req in case.requirement_ids},
+            {"REQ-001", "REQ-002"},
+        )
+        self.assertEqual(len({case.case_id for case in cases}), len(cases))
+        self.assertEqual(cases[0].case_id, "TC-001")

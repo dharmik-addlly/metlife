@@ -21,6 +21,7 @@ class AsyncReadable(Protocol):
 class StoredArtifactObject:
     """Define the data and behavior for stored artifact object."""
 
+    container_name: str
     object_key: str
     blob_version_id: str
     checksum_sha256: str

@@ -30,6 +30,7 @@ class ArtifactStorageConfig(BaseSettingsWrapper):
         default=DEFAULT_ARTIFACT_STREAM_CHUNK_BYTES,
         gt=0,
     )
+    EVIDENCE_CACHE_RETENTION_DAYS: int = Field(default=30, ge=1)
 
 
 artifact_storage_config = ArtifactStorageConfig()

@@ -1,3 +1,5 @@
+import os
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -132,3 +134,22 @@ class LocalArtifactStorageTests(unittest.IsolatedAsyncioTestCase):
         await self.storage.delete(key)
 
         self.assertFalse((self.root / key).exists())
+
+    async def test_evidence_save_removes_expired_cache_files(self) -> None:
+        stale = self.root / "evidence" / "old" / "ledger.json"
+        stale.parent.mkdir(parents=True)
+        stale.write_bytes(b"old")
+        expired = time.time() - (31 * 24 * 60 * 60)
+        os.utime(stale, (expired, expired))
+
+        await self.storage.save(
+            object_key="evidence/current/ledger.json",
+            content=FakeAsyncReader(b"fresh"),
+            content_type="application/json",
+        )
+
+        self.assertFalse(stale.exists())
+        self.assertEqual(
+            (self.root / "evidence/current/ledger.json").read_bytes(),
+            b"fresh",
+        )

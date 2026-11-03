@@ -47,7 +47,7 @@ class AIRequest:
     model: str
     prompt_version: str
     max_output_tokens: int | None
-    thinking_level: Literal["low"]
+    thinking_level: Literal["low", "medium", "high"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +61,7 @@ class AIResult:
     output_token_count: int | None
     latency_ms: int
     response_hash: str
+    cached_input_token_count: int | None = None
 
 
 class AIProvider(Protocol):

@@ -113,9 +113,11 @@ The `/api/v1` foundation includes:
   and diff review through `agent-stream` and code-run read endpoints.
 
 The API intentionally has no workspace creation, registration, password,
-login, token, refresh-token, or logout endpoint. Lifecycle agents after test-case
-approval, lead journeys, timers, and dormant-lead workers remain outside the current
-implementation.
+login, token, refresh-token, or logout endpoint. The governed lifecycle currently
+continues from approved test cases through data-source selection, mapping and
+feasibility, data flow, and entity relationship design. Lead journeys, timers,
+dormant-lead workers, deployment, and production monitoring remain outside the
+current implementation.
 
 ## Local Code Change Pilot
 
@@ -172,12 +174,19 @@ Replay progress at `GET .../{run_id}/events`, or follow it over SSE at
 clients can reconnect with `Last-Event-ID`. The renewable worker lease only detects
 abandoned work and imposes no overall generation deadline. The existing
 `agent-stream` endpoint remains available for synchronous clients.
+The requester or a workspace admin can cancel a queued or running command with
+`POST .../{run_id}/cancel`. Queued work stops immediately; running work reports a
+cancellation request and becomes `cancelled` after its active transaction has stopped.
+The final event is replayable. A second command for the
+same conversation is rejected while its graph is running, so concurrent requests
+cannot write the same checkpoint.
 `workflow_progress` events include the current stage and step plus document totals,
 completed-document counts, and page or evidence-section counts when source preparation
 is active.
 
-For oversized Context sources, the workflow extracts every eligible source in
-bounded parallel UTF-8 byte batches, validates exact source quotes in structured
+For oversized Context sources, the workflow catalogs metadata first, materializes one
+document at a time, processes it in bounded parallel UTF-8 byte batches, validates
+exact source quotes in structured
 evidence, and caches completed batches, a resumable progress manifest, and the
 document evidence ledger by source checksum. `GEMINI_EVIDENCE_MAX_CONCURRENCY`
 limits simultaneous provider requests for one document.
@@ -185,15 +194,16 @@ Clarification, Understanding, and Context Package requests reuse the prepared
 evidence. The approved Context Package remains the input to requirement generation.
 Searchable PDFs are extracted with page labels. Image-only PDFs are transcribed page
 by page through the multimodal provider and the OCR text is cached by source checksum.
-Each Context stage builds its own evidence view from the complete document ledger;
-chat retrieval also focuses on the current user question. If the combined views exceed
-one model request, they are recursively compacted from the complete ledgers while
-preserving the original source identities. Source evidence preparation can run through
+Each Context stage builds its own bounded evidence view from the complete document
+ledger; chat retrieval also focuses on the current user question. The workflow
+preserves the original source identities. Source evidence preparation can run through
 a durable worker, so a large corpus does not require the original browser connection
 to remain open. Persisted progress can be replayed after reconnecting, and retries
 reuse completed cached batches. Long conversations retain the
 current Understanding as their durable summary, preserve formal clarification answers,
 and include only recent casual turns in model requests.
+Local derived evidence cache files expire after `EVIDENCE_CACHE_RETENTION_DAYS`;
+authoritative uploaded artifacts are outside that cleanup path.
 The large-corpus workflow has no application deadline, document-count ceiling, or
 aggregate character ceiling. Per-upload safety checks and per-request chunk sizes
 remain because stored artifacts and model calls still have finite technical bounds.

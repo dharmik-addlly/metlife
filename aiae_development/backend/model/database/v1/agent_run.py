@@ -48,6 +48,7 @@ class AgentRun(Base):
     lease_expires_at = Column(DateTime(timezone=True), nullable=True)
     correlation_id = Column(GUID(), nullable=False)
     error_code = Column(String(80), nullable=True)
+    cancel_requested_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at = Column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow

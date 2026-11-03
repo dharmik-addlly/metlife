@@ -117,4 +117,10 @@ def required_roles(artifact_kind: str) -> tuple[RoleKey, ...]:
         return (RoleKey.DATA_OWNER,)
     if artifact_kind == "requirement_baseline":
         return (RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER)
+    if artifact_kind == "test_case_baseline":
+        return (RoleKey.QA_LEAD, RoleKey.BUSINESS_OWNER)
+    if artifact_kind == "data_mapping_feasibility":
+        return (RoleKey.DATA_OWNER, RoleKey.BUSINESS_OWNER)
+    if artifact_kind in {"data_flow_design", "entity_relationship_design"}:
+        return (RoleKey.DATA_OWNER, RoleKey.TECHNICAL_OWNER)
     raise ValueError("Unsupported Requirements evidence kind.")

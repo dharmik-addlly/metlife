@@ -142,6 +142,7 @@ class ContextChatService:
             storage,
             request.artifact_ids,
             large_corpus=True,
+            defer_content=True,
             progress=progress,
             progress_stage="context_chat",
         )
@@ -171,6 +172,7 @@ class ContextChatService:
                 focus=human_turn.body,
                 progress=progress,
                 progress_stage="context_chat",
+                session=session,
             )
             result = await provider.generate(
                 ContextChatService._provider_request(prepared_sources, grounding)

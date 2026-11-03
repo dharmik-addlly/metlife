@@ -1,0 +1,82 @@
+"""Thin graph nodes for the four Data Design generation steps.
+
+Each node delegates evidence, provider, validation and persistence work to the Data
+Design domain service and returns checkpoint safe identifiers only.
+"""
+
+from uuid import UUID
+
+from langgraph.runtime import Runtime
+
+from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.data_design import DataDesignGenerationService
+from model.api.v1.data_design import DataDesignStep
+
+
+async def _generate(
+    state: ContextAgentState,
+    runtime: Runtime[AgentRuntimeContext],
+    step: DataDesignStep,
+) -> dict[str, object]:
+    """Generate one step and return only durable result identifiers."""
+    context = runtime.context
+    if context is None:
+        raise RuntimeError("Agent runtime context is required.")
+    response = await DataDesignGenerationService.generate(
+        context.session,
+        context.principal,
+        UUID(state["system_id"]),
+        UUID(state["conversation_id"]),
+        context.provider,
+        context.storage,
+        context.correlation_id,
+        step,
+        progress=runtime.stream_writer,
+    )
+    context.results.set(f"data_design_{step.value}", response)
+    return {
+        "data_design_step": step.value,
+        "data_design_artifact_id": str(response.artifact_id),
+        "approval_ids": [str(item) for item in response.approval_ids],
+        "phase": (
+            "data_mapping_started"
+            if step is DataDesignStep.SOURCES
+            else f"waiting_for_data_{step.value}_approval"
+        ),
+    }
+
+
+async def data_sources_agent(
+    state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
+) -> dict[str, object]:
+    """Generate the source inventory."""
+    return await _generate(state, runtime, DataDesignStep.SOURCES)
+
+
+async def data_mapping_agent(
+    state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
+) -> dict[str, object]:
+    """Generate field mappings and feature feasibility."""
+    return await _generate(state, runtime, DataDesignStep.MAPPING)
+
+
+async def data_flow_agent(
+    state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
+) -> dict[str, object]:
+    """Generate the end to end data flow."""
+    return await _generate(state, runtime, DataDesignStep.FLOW)
+
+
+async def data_model_agent(
+    state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
+) -> dict[str, object]:
+    """Generate the logical entity relationship model."""
+    return await _generate(state, runtime, DataDesignStep.MODEL)
+
+
+__all__ = [
+    "data_flow_agent",
+    "data_mapping_agent",
+    "data_model_agent",
+    "data_sources_agent",
+]

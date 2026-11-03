@@ -1,9 +1,7 @@
-"""Validate and stream updates from compiled AIAE agent graphs.
+"""Validate and stream compiled AIAE graph work.
 
-This module opens asynchronous graph streams for new work and approved resume
-operations. It applies bounded retry behavior and yields durable state updates to the
-workflow event layer.
-"""
+This facade handles new runs, approved resumes, retries, and checkpoint-safe updates
+before the workflow layer converts them into public events."""
 
 from collections.abc import AsyncIterator, Mapping
 
@@ -12,6 +10,8 @@ from langgraph.types import Command
 
 from core.v1.services.agents.graph.resume import (
     prepare_answers_resume,
+    prepare_data_design_decision_resume,
+    prepare_data_sources_resume,
     prepare_decision_resume,
     prepare_requirements_decision_resume,
 )
@@ -26,25 +26,14 @@ from model.api.v1.context import (
     ClarificationAnswersRequest,
     ContextPackageDecisionRequest,
 )
+from model.api.v1.data_design import DecideDataDesignAction, StartDataDesignAction
 from model.api.v1.requirements import DecideRequirementsAction, DecideTestCasesAction
 from utils.v1.errors import ConflictError
 
 
 class AgentGraphStreaming:
     """Prepare and stream new runs, decisions, answers, and retries."""
-
     _graph: CompiledStateGraph | None
-
-    async def stream(
-        self,
-        state: ContextAgentState,
-        runtime_context: AgentRuntimeContext,
-    ) -> AsyncIterator[dict[str, object]]:
-        """Stream node updates for API adapters without exposing graph internals."""
-
-        updates = await self.prepare_stream(state, runtime_context)
-        async for update in updates:
-            yield update
 
     async def prepare_stream(
         self,
@@ -60,6 +49,10 @@ class AgentGraphStreaming:
             "revision": "revision_discussion",
             "requirements_revision": "requirements_revision",
             "test_cases_revision": "test_cases_revision",
+            "data_sources_revision": "data_sources_revision",
+            "data_mapping_revision": "data_mapping_revision",
+            "data_flow_revision": "data_flow_revision",
+            "data_model_revision": "data_model_revision",
         }
         if state["operation"] in revision_phases:
             snapshot = await graph.aget_state(config)
@@ -134,6 +127,37 @@ class AgentGraphStreaming:
             graph, expected_state, request, runtime_context
         )
         return self._updates(graph, command, config, runtime_context)
+
+    async def prepare_data_design_decision_stream(
+        self,
+        expected_state: ContextAgentState,
+        request: DecideDataDesignAction,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Prepare a validated resume for one Data Design approval gate."""
+        graph = self._require_graph()
+        config, command = await prepare_data_design_decision_resume(
+            graph, expected_state, request, runtime_context
+        )
+        return self._updates(graph, command, config, runtime_context)
+
+    async def prepare_data_sources_stream(
+        self,
+        expected_state: ContextAgentState,
+        request: StartDataDesignAction,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Resume uploaded sources or start Data Design on an unused thread."""
+        graph = self._require_graph()
+        config = graph_config(expected_state)
+        snapshot = await graph.aget_state(config)
+        if snapshot.values.get("phase") == "waiting_for_data_sources":
+            config, command = await prepare_data_sources_resume(
+                graph, expected_state, request, runtime_context
+            )
+            return self._updates(graph, command, config, runtime_context)
+        require_initial_scope(expected_state, runtime_context)
+        return self._updates(graph, expected_state, config, runtime_context)
 
     async def stream_answers(
         self,

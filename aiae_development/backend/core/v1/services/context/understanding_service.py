@@ -7,7 +7,6 @@ stages the artifact and records failures without leaving partial state.
 
 import asyncio
 import logging
-import re
 from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
@@ -52,7 +51,7 @@ from model.api.v1.context import (
 )
 from model.api.v1.conversation import MessageResponse
 from model.database.v1 import AuditEvent, Conversation, Execution, Message
-from utils.v1.constant import EVENT_UNDERSTANDING_CREATED, MAX_MESSAGE_BODY_LENGTH
+from utils.v1.constant import EVENT_UNDERSTANDING_CREATED
 from utils.v1.enum import (
     ConversationStatus,
     LifecycleStage,
@@ -152,6 +151,7 @@ class UnderstandingService:
             storage,
             request.artifact_ids,
             large_corpus=True,
+            defer_content=True,
             progress=progress,
             progress_stage="understanding",
         )
@@ -192,6 +192,7 @@ class UnderstandingService:
                 purpose="understanding",
                 progress=progress,
                 progress_stage="understanding",
+                session=session,
             )
             result, markdown = await UnderstandingService._generate_markdown(
                 provider,
@@ -685,7 +686,7 @@ class UnderstandingService:
             response_schema=UnderstandingOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_UNDERSTANDING_PROMPT_VERSION,
-            max_output_tokens=gemini_config.GEMINI_MAX_OUTPUT_TOKENS,
+            max_output_tokens=None,
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
 
@@ -706,7 +707,7 @@ class UnderstandingService:
             message="Building a clear understanding of your request",
         )
         request = UnderstandingService._provider_request(prepared_sources, grounding)
-        initial_result, candidate = await UnderstandingService._request_markdown(
+        _, candidate = await UnderstandingService._request_markdown(
             provider, request, authoritative_sources, answers
         )
         review = UnderstandingService._provider_request(
@@ -721,13 +722,11 @@ class UnderstandingService:
         review_result, _ = await UnderstandingService._request_markdown(
             provider, review, authoritative_sources, answers
         )
-        initial = UnderstandingService._understanding_output(initial_result)
         reviewed = UnderstandingService._understanding_output(review_result)
-        merged = UnderstandingService._merge_outputs(initial, reviewed)
         markdown = UnderstandingService._render_markdown(
-            merged, authoritative_sources, answers
+            reviewed, authoritative_sources, answers
         )
-        return replace(review_result, output=merged), markdown
+        return review_result, markdown
 
     @staticmethod
     async def _request_markdown(
@@ -752,56 +751,32 @@ class UnderstandingService:
                     or attempt == _INVALID_RESPONSE_ATTEMPTS - 1
                 ):
                     raise
+                request = replace(
+                    request,
+                    messages=(
+                        *request.messages,
+                        AIMessage(
+                            role="user",
+                            text=(
+                                "Return schema-valid sections and statements. "
+                                "Cite only exact "
+                                "supplied source IDs or filename | ID, or "
+                                "Conversation answer | ID. "
+                                "Supported claims and conflicts need "
+                                "evidence references. "
+                                "Uncertain definitions are gaps, not conflicts. "
+                                "A conflict "
+                                "must describe the two incompatible evidenced claims. "
+                                "Valid source references: "
+                                + "; ".join(
+                                    str(source.artifact_id)
+                                    for source in authoritative_sources.sources
+                                )
+                            ),
+                        ),
+                    ),
+                )
         raise AssertionError("unreachable")
-
-    @staticmethod
-    def _merge_outputs(
-        initial: UnderstandingOutput,
-        reviewed: UnderstandingOutput,
-    ) -> UnderstandingOutput:
-        """Retain validated draft coverage and add distinct reviewed statements."""
-        sections = list(initial.sections)
-        section_indices: dict[str, int] = {}
-        for index, section in enumerate(sections):
-            section_indices.setdefault(section.heading.casefold(), index)
-        for reviewed_section in reviewed.sections:
-            key = reviewed_section.heading.casefold()
-            index = section_indices.get(key)
-            if index is None:
-                section_indices[key] = len(sections)
-                sections.append(reviewed_section)
-                continue
-            section = sections[index]
-            statements = list(section.statements)
-            known = {
-                UnderstandingService._statement_key(statement): statement_index
-                for statement_index, statement in enumerate(statements)
-            }
-            for statement in reviewed_section.statements:
-                statement_key = UnderstandingService._statement_key(statement)
-                existing = known.get(statement_key)
-                if existing is not None:
-                    statements[existing] = statement
-                else:
-                    known[statement_key] = len(statements)
-                    statements.append(statement)
-            sections[index] = section.model_copy(update={"statements": statements})
-        return initial.model_copy(update={"sections": sections})
-
-    @staticmethod
-    def _statement_key(statement: UnderstandingStatementOutput) -> tuple:
-        """Build a stable key for one reviewed Understanding statement."""
-        text = " ".join(statement.text.split())
-        text = re.sub(
-            r"\s*\[[0-9a-f-]{36}(?:,\s*[0-9a-f-]{36})*\]\.?$",
-            "",
-            text,
-            flags=re.IGNORECASE,
-        ).rstrip(" .")
-        return (
-            text.casefold(),
-            statement.classification,
-        )
 
     @staticmethod
     def _understanding_output(result: AIResult) -> UnderstandingOutput:
@@ -833,8 +808,6 @@ class UnderstandingService:
             if rendered:
                 lines.extend(("", f"## {heading}", "", *rendered))
         markdown = "\n".join(lines).strip()
-        if len(markdown) > MAX_MESSAGE_BODY_LENGTH:
-            raise ProviderUnavailableError("provider_invalid_response")
         return markdown
 
     @staticmethod
@@ -849,11 +822,9 @@ class UnderstandingService:
             source_context,
             answers,
         )
-        if len(citations) != len(set(statement.source_references)):
-            raise ProviderUnavailableError("provider_invalid_response")
         if statement.classification == "supported" and not citations:
             raise ProviderUnavailableError("provider_invalid_response")
-        if statement.classification == "conflict" and len(citations) < 2:
+        if statement.classification == "conflict" and not citations:
             raise ProviderUnavailableError("provider_invalid_response")
         label = statement.classification.capitalize()
         suffix = f" {' '.join(citations)}" if citations else ""
@@ -870,7 +841,11 @@ class UnderstandingService:
         filenames: dict[str, list[str]] = {}
         for source in source_context.sources:
             canonical = f"{source.display_name} | {source.artifact_id}"
-            for accepted in (str(source.artifact_id), canonical):
+            for accepted in (
+                str(source.artifact_id),
+                canonical,
+                f"{source.artifact_id} | {source.display_name}",
+            ):
                 candidates[accepted.casefold()] = canonical
             filenames.setdefault(source.display_name.casefold(), []).append(canonical)
         for answer in answers:
@@ -881,6 +856,7 @@ class UnderstandingService:
         seen: set[str] = set()
         for reference in references:
             normalized = reference.strip().strip("[]").casefold()
+            normalized = normalized.removeprefix("artifact_id: ").strip()
             match = candidates.get(normalized)
             if match is None:
                 filename_matches = filenames.get(normalized, [])

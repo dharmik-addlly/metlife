@@ -35,7 +35,6 @@ from model.database.v1 import (
 from utils.v1.constant import (
     EVENT_CONTEXT_DECISION_RECORDED,
     EVENT_CONVERSATION_REOPENED,
-    EVENT_CONVERSATION_RESOLVED,
 )
 from utils.v1.enum import (
     ApprovalStatus,
@@ -152,12 +151,11 @@ class ContextApprovalService:
             if request.decision is ContextDecision.APPROVE:
                 approval.status = ApprovalStatus.APPROVED
                 system.current_stage = LifecycleStage.REQUIREMENTS
-                locked_conversation.status = ConversationStatus.RESOLVED
-                locked_conversation.resolution_summary = (
-                    request.comment or "Context Package approved by the Data Owner."
-                )
-                locked_conversation.resolved_at = now
-                conversation_event_type = EVENT_CONVERSATION_RESOLVED
+                locked_conversation.stage_key = LifecycleStage.REQUIREMENTS
+                locked_conversation.status = ConversationStatus.OPEN
+                locked_conversation.resolution_summary = None
+                locked_conversation.resolved_at = None
+                conversation_event_type = None
             else:
                 approval.status = ApprovalStatus.CHANGES_REQUESTED
                 locked_conversation.status = ConversationStatus.OPEN
@@ -185,8 +183,19 @@ class ContextApprovalService:
                         message_kind=MessageKind.COMMENT,
                     )
                 )
-            session.add_all(
-                [
+            audit_events = [
+                AuditEvent(
+                    workspace_id=principal.workspace_id,
+                    system_id=system_id,
+                    user_id=principal.user_id,
+                    event_type=EVENT_CONTEXT_DECISION_RECORDED,
+                    subject_type="approval",
+                    subject_id=approval.id,
+                    correlation_id=correlation_id,
+                )
+            ]
+            if conversation_event_type is not None:
+                audit_events.append(
                     AuditEvent(
                         workspace_id=principal.workspace_id,
                         system_id=system_id,
@@ -195,18 +204,9 @@ class ContextApprovalService:
                         subject_type="conversation",
                         subject_id=locked_conversation.id,
                         correlation_id=correlation_id,
-                    ),
-                    AuditEvent(
-                        workspace_id=principal.workspace_id,
-                        system_id=system_id,
-                        user_id=principal.user_id,
-                        event_type=EVENT_CONTEXT_DECISION_RECORDED,
-                        subject_type="approval",
-                        subject_id=approval.id,
-                        correlation_id=correlation_id,
-                    ),
-                ]
-            )
+                    )
+                )
+            session.add_all(audit_events)
             await session.flush()
             response = ContextDecisionResponse(
                 approval_id=approval.id,

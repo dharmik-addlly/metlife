@@ -39,6 +39,7 @@ from model.api.v1.conversation import MessageResponse
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import AuditEvent, Conversation, Execution, Message, System
 from utils.v1.enum import (
+    LifecycleStage,
     MessageKind,
     MessageSenderType,
     RoleKey,
@@ -93,13 +94,19 @@ class RequirementsPersistence:
             )
             if system is None or conversation is None:
                 raise ConflictError("Requirements scope is no longer current.")
-            require_current(system, conversation)
+            expected_stage = (
+                LifecycleStage.REQUIREMENTS
+                if artifact_kind == "requirement_baseline"
+                else LifecycleStage.DATA_DESIGN
+            )
+            require_current(system, conversation, expected_stage)
             current = await RequirementsEvidenceService.current_fingerprint(
                 session,
                 system_id,
                 evidence.system_version_id,
                 conversation_id,
                 evidence.source.category,
+                tuple(item.source.category for item in evidence.additional),
             )
             if current != evidence.fingerprint:
                 raise ConflictError("Requirements inputs changed during generation.")

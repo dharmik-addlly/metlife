@@ -42,6 +42,8 @@ class GeneratedArtifactMetadata:
     kind: str
     filename: str
     classification: ArtifactClassification
+    media_type: str = "text/markdown"
+    file_extension: str = ".md"
 
 
 class GeneratedArtifactService:
@@ -59,6 +61,20 @@ class GeneratedArtifactService:
             object_key=f"generated/{object_id}.md",
             content=BytesAsyncReader(markdown.encode("utf-8")),
             content_type=content_type,
+        )
+        return StagedGeneratedArtifact(stored_object=stored)
+
+    @staticmethod
+    async def stage_json(
+        storage: ArtifactStorage,
+        content: str,
+    ) -> StagedGeneratedArtifact:
+        """Stage structured JSON before the database transaction commits."""
+        object_id = uuid4()
+        stored = await storage.save(
+            object_key=f"generated/{object_id}.json",
+            content=BytesAsyncReader(content.encode("utf-8")),
+            content_type="application/json; charset=utf-8",
         )
         return StagedGeneratedArtifact(stored_object=stored)
 
@@ -93,8 +109,8 @@ class GeneratedArtifactService:
             kind=metadata.kind,
             ingestion_method="generated",
             original_filename=metadata.filename,
-            media_type="text/markdown",
-            file_extension=".md",
+            media_type=metadata.media_type,
+            file_extension=metadata.file_extension,
             scan_status=ArtifactScanStatus.CLEAN,
             extraction_status=ArtifactExtractionStatus.COMPLETE,
             artifact_revision=revision,
@@ -104,7 +120,7 @@ class GeneratedArtifactService:
         artifact_object = ArtifactObject(
             id=uuid4(),
             artifact_id=artifact.id,
-            container_name="local-artifacts",
+            container_name=stored.container_name,
             object_key=stored.object_key,
             blob_version_id=stored.blob_version_id,
             checksum_sha256=stored.checksum_sha256,

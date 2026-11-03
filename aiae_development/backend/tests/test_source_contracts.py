@@ -30,6 +30,7 @@ class ArtifactStorageConfigTests(unittest.TestCase):
         )
         self.assertEqual(config.MAX_ARTIFACT_SIZE_BYTES, 25 * 1024 * 1024)
         self.assertEqual(config.ARTIFACT_STREAM_CHUNK_BYTES, 64 * 1024)
+        self.assertEqual(config.EVIDENCE_CACHE_RETENTION_DAYS, 30)
 
     def test_storage_provider_rejects_unknown_value(self) -> None:
         with self.assertRaises(ValidationError):

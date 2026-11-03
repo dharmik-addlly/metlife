@@ -7,10 +7,10 @@ import re
 import unittest
 from dataclasses import replace
 from io import BytesIO
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 
 from config.v1.metiq_config import GeminiConfig
 from core.v1.services.agents.runtime.contracts import AIResult, AISource
@@ -18,8 +18,8 @@ from core.v1.services.context.large_source_evidence import (
     EvidenceFact,
     EvidenceFacts,
     LargeSourceEvidence,
-    OcrPageOutput,
 )
+from core.v1.services.context.pdf_evidence import OcrPageOutput, _page_batch
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceObjectIdentity,
@@ -202,6 +202,7 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertGreater(len(provider.requests), 2)
+        self.assertTrue(all(r.max_output_tokens is None for r in provider.requests))
         self.assertTrue(
             all(
                 len(request.sources[0].content.encode()) <= 4_096
@@ -225,6 +226,114 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         manifest = json.loads(self.storage.values[manifest_key])
         self.assertEqual(manifest["status"], "complete")
         self.assertEqual(len(manifest["completed_chunks"]), manifest["chunks_total"])
+
+    async def test_materializes_deferred_sources_one_document_at_a_time(self) -> None:
+        second_id = uuid4()
+        first = b"Consent required.\n" * 2_000
+        second = b"Consent required.\n" * 2_000
+        first_key = "sources/first.txt"
+        second_key = "sources/second.txt"
+        self.storage.values[first_key] = first
+        self.storage.values[second_key] = second
+        context = replace(
+            self.context,
+            selected_artifact_ids=(self.artifact_id, second_id),
+            sources=(
+                replace(self.context.sources[0], content=""),
+                AISource(
+                    artifact_id=second_id,
+                    display_name="second.txt",
+                    category="general_document",
+                    media_type="text/plain",
+                    content="",
+                ),
+            ),
+            sources_used=(
+                SourceUse(self.artifact_id, "rules.txt"),
+                SourceUse(second_id, "second.txt"),
+            ),
+            object_identities=(
+                SourceObjectIdentity(
+                    artifact_id=self.artifact_id,
+                    object_id=uuid4(),
+                    checksum_sha256=hashlib.sha256(first).hexdigest(),
+                    object_key=first_key,
+                    size_bytes=len(first),
+                    extension=".txt",
+                ),
+                SourceObjectIdentity(
+                    artifact_id=second_id,
+                    object_id=uuid4(),
+                    checksum_sha256=hashlib.sha256(second).hexdigest(),
+                    object_key=second_key,
+                    size_bytes=len(second),
+                    extension=".txt",
+                ),
+            ),
+        )
+
+        prepared = await LargeSourceEvidence.prepare(
+            context,
+            EvidenceProvider(),
+            self.storage,
+            self.config,
+        )
+
+        self.assertEqual(len(prepared.sources), 2)
+        self.assertTrue(all(source.content for source in prepared.sources))
+        prepared_bytes = sum(
+            len(source.content.encode())
+            for source in prepared.sources
+            if isinstance(source.content, str)
+        )
+        self.assertLessEqual(
+            prepared_bytes,
+            self.config.GEMINI_MAX_PREPARED_SOURCE_BYTES,
+        )
+
+    async def test_keeps_deferred_corpus_lossless_when_total_fits(self) -> None:
+        content = ("Material requirement.\n" * 60 + "FINAL-MATERIAL-FACT").encode()
+        object_key = "sources/material.txt"
+        self.storage.values[object_key] = content
+        context = replace(
+            self.context,
+            sources=(replace(self.context.sources[0], content=""),),
+            object_identities=(
+                SourceObjectIdentity(
+                    artifact_id=self.artifact_id,
+                    object_id=uuid4(),
+                    checksum_sha256=hashlib.sha256(content).hexdigest(),
+                    object_key=object_key,
+                    size_bytes=len(content),
+                    extension=".txt",
+                ),
+            ),
+        )
+        config = self.config.model_copy(
+            update={"GEMINI_MAX_PREPARED_SOURCE_BYTES": 2_000}
+        )
+        provider = EvidenceProvider()
+
+        prepared = await LargeSourceEvidence.prepare(
+            context, provider, self.storage, config
+        )
+
+        self.assertIn("FINAL-MATERIAL-FACT", prepared.sources[0].content)
+        self.assertEqual(provider.requests, [])
+
+    def test_data_design_preserves_long_spreadsheet_field_row(self) -> None:
+        line = (
+            "Row 20\t19\tData and Field Dictionary\tWhich fields?\tPSF: "
+            + ", ".join(f"FIELD-{index:03}" for index in range(80))
+        )
+        text = f"Worksheet: Responses\n{line}"
+
+        facts = LargeSourceEvidence._listed_source_rows(text)
+
+        self.assertGreater(len(facts), 1)
+        self.assertTrue(all(fact.quote in text for fact in facts))
+        self.assertTrue(all("Responses, Row 20" in fact.claim for fact in facts))
+        self.assertIn("FIELD-079", " ".join(fact.quote for fact in facts))
 
     async def test_bounds_parallel_chunk_requests(self) -> None:
         provider = ConcurrentEvidenceProvider()
@@ -385,7 +494,7 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
         context = replace(self.context, sources=(pdf_source,))
         with patch(
-            "core.v1.services.context.large_source_evidence.extract_source",
+            "core.v1.services.context.pdf_evidence.extract_source",
             return_value="Consent required.\n" * 500,
         ) as extractor:
             prepared = await LargeSourceEvidence.prepare(
@@ -418,7 +527,7 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         provider = EvidenceProvider()
 
         with patch(
-            "core.v1.services.context.large_source_evidence.extract_source",
+            "core.v1.services.context.pdf_evidence.extract_source",
             side_effect=SourceExtractionError("no text"),
         ):
             prepared = await LargeSourceEvidence.prepare(
@@ -438,6 +547,21 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 for request in provider.requests
             )
         )
+
+    def test_scanned_pdf_materializes_only_the_requested_page_batch(self) -> None:
+        """Keep page-level PDF buffers bounded by OCR concurrency."""
+        output = BytesIO()
+        writer = PdfWriter()
+        for _ in range(5):
+            writer.add_blank_page(width=100, height=100)
+        writer.write(output)
+        reader = PdfReader(BytesIO(output.getvalue()))
+
+        first = _page_batch(reader, 0, 2)
+        final = _page_batch(reader, 4, 2)
+
+        self.assertEqual([page_no for page_no, _ in first], [1, 2])
+        self.assertEqual([page_no for page_no, _ in final], [5])
 
     async def test_task_focus_builds_a_new_view_and_reuses_full_ledger(self) -> None:
         provider = EvidenceProvider()
@@ -472,58 +596,6 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 for request in provider.requests
             )
         )
-
-    async def test_hierarchical_fit_preserves_sources_and_reduces_request(self) -> None:
-        second_id = uuid4()
-        original = replace(
-            self.context,
-            selected_artifact_ids=(self.artifact_id, second_id),
-            sources=(
-                replace(self.context.sources[0], content="a" * 8_000),
-                replace(
-                    self.context.sources[0],
-                    artifact_id=second_id,
-                    display_name="journey.txt",
-                    content="b" * 8_000,
-                ),
-            ),
-        )
-        prepared = replace(
-            original,
-            sources=tuple(
-                replace(source, content="x" * 4_000) for source in original.sources
-            ),
-        )
-        config = self.config.model_copy(
-            update={
-                "GEMINI_MAX_PREPARED_SOURCE_BYTES": 5_000,
-                "GEMINI_EVIDENCE_SOURCE_BYTES": 4_000,
-            }
-        )
-        checksums = {self.artifact_id: "a" * 64, second_id: "b" * 64}
-        digest = AsyncMock(return_value="verified evidence" * 100)
-
-        with patch.object(LargeSourceEvidence, "_cached_digest", digest):
-            fitted = await LargeSourceEvidence._fit_request(
-                original,
-                prepared,
-                checksums,
-                "context_package",
-                None,
-                EvidenceProvider(),
-                self.storage,
-                config,
-            )
-
-        self.assertLessEqual(
-            LargeSourceEvidence._context_bytes(fitted),
-            config.GEMINI_MAX_PREPARED_SOURCE_BYTES,
-        )
-        self.assertEqual(
-            [source.artifact_id for source in fitted.sources],
-            [self.artifact_id, second_id],
-        )
-        self.assertTrue(all(call.args[2] < 4_000 for call in digest.await_args_list))
 
     async def test_coverage_eval_retains_facts_across_the_entire_document(self) -> None:
         markers = [f"FACT-{index:03}" for index in range(12)]

@@ -30,6 +30,10 @@ from model.api.v1.context import (
     ReviseContextPackageAction,
     StartContextAction,
 )
+from model.api.v1.data_design import (
+    ReviseDataDesignAction,
+    StartDataDesignAction,
+)
 from model.api.v1.requirements import (
     ReviseRequirementsAction,
     ReviseTestCasesAction,
@@ -66,13 +70,20 @@ class ContextInvocation:
             stage_key = payload.stage_key
         elif isinstance(payload, StartRequirementsAction):
             stage_key = LifecycleStage.REQUIREMENTS
+        elif isinstance(payload, StartDataDesignAction):
+            stage_key = LifecycleStage.DATA_DESIGN
         else:
             stage_key = LifecycleStage.CONTEXT
         view_key = (
             payload.view_key
             if isinstance(
                 payload,
-                (ChatAction, StartContextAction, StartRequirementsAction),
+                (
+                    ChatAction,
+                    StartContextAction,
+                    StartRequirementsAction,
+                    StartDataDesignAction,
+                ),
             )
             else None
         )
@@ -148,6 +159,10 @@ class ContextInvocation:
             return "requirements_revision", None
         if isinstance(payload, ReviseTestCasesAction):
             return "test_cases_revision", None
+        if isinstance(payload, StartDataDesignAction):
+            return "data_sources", None
+        if isinstance(payload, ReviseDataDesignAction):
+            return f"data_{payload.step.value}_revision", None
         if isinstance(payload, ChatAction):
             return "chat", payload.artifact_ids
         return "lifecycle", None

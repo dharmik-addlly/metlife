@@ -5,6 +5,7 @@ relationships in structured model output. It produces deterministic Markdown plu
 normalized drafts for persistence.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -13,7 +14,7 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseBaselineOutput,
 )
 from core.v1.services.requirements.evidence_service import ApprovedEvidence
-from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES, MAX_MESSAGE_BODY_LENGTH
+from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.errors import ProviderUnavailableError
 
 _CORE_CASE_CATEGORIES = {
@@ -64,13 +65,30 @@ class RequirementsRenderer:
         evidence_label = "[Approved Context Package]"
         lines = ["# Requirement Story Baseline", ""]
         drafts: list[WorkItemDraft] = []
+        all_scenario_ids: list[str] = []
         for item in output.requirements:
             RequirementsRenderer._require_story_format(item.description)
+            scenario_ids = [
+                scenario.scenario_id for scenario in item.acceptance_scenarios
+            ]
+            RequirementsRenderer._require_unique(scenario_ids)
+            expected_prefix = f"{item.requirement_id}-SC-"
+            if any(not value.startswith(expected_prefix) for value in scenario_ids):
+                raise ProviderUnavailableError("provider_invalid_response")
+            all_scenario_ids.extend(scenario_ids)
             scenario_types = {
                 scenario.scenario_type for scenario in item.acceptance_scenarios
             }
             if not _CORE_CASE_CATEGORIES.issubset(scenario_types):
-                raise ProviderUnavailableError("provider_invalid_response")
+                error = ProviderUnavailableError("provider_invalid_response")
+                error.detail = (
+                    f"{item.requirement_id} is missing scenario categories: "
+                    f"{sorted(_CORE_CASE_CATEGORIES - scenario_types)}. "
+                    "Use positive, negative, boundary and edge for the core cases; "
+                    "permission or consent labels do not replace these categories. "
+                    "Preserve every other story and its stable ID."
+                )
+                raise error
             references = RequirementsRenderer._references(
                 item.source_references,
                 canonical,
@@ -88,7 +106,10 @@ class RequirementsRenderer:
             )
             criteria = "\n".join(
                 (
-                    f"### {scenario.scenario_type.title()} · {scenario.title}\n\n"
+                    f"### {scenario.scenario_id} · "
+                    f"{scenario.scenario_type.title()} · {scenario.title}\n\n"
+                    f"- **Coverage status:** {scenario.coverage_status}\n"
+                    f"- **Coverage rationale:** {scenario.coverage_rationale}\n"
                     f"- **Given:** {scenario.given}\n"
                     f"- **When:** {scenario.when}\n"
                     f"- **Then:** {scenario.then}"
@@ -135,6 +156,7 @@ class RequirementsRenderer:
                     references=tuple(references),
                 )
             )
+        RequirementsRenderer._require_unique(all_scenario_ids)
         RequirementsRenderer._append_list(lines, "Assumptions", output.assumptions)
         RequirementsRenderer._append_list(
             lines, "Open questions", output.open_questions
@@ -152,6 +174,7 @@ class RequirementsRenderer:
     def test_cases(
         output: object,
         requirement_ids: set[str],
+        scenario_ids: set[str],
     ) -> RenderedDeliverable:
         """Build the governed test cases for cases."""
         if not isinstance(output, TestCaseBaselineOutput):
@@ -160,26 +183,40 @@ class RequirementsRenderer:
         lines = ["# Test and Draft UAT Case Baseline", ""]
         drafts: list[WorkItemDraft] = []
         referenced_requirement_ids: set[str] = set()
+        referenced_scenario_ids: set[str] = set()
         coverage: dict[str, set[str]] = {
             requirement_id: set() for requirement_id in requirement_ids
         }
         for item in output.cases:
             if not set(item.requirement_ids).issubset(requirement_ids):
                 raise ProviderUnavailableError("provider_invalid_response")
+            if not set(item.scenario_ids).issubset(scenario_ids):
+                raise ProviderUnavailableError("provider_invalid_response")
+            if any(
+                not any(
+                    scenario_id.startswith(f"{requirement_id}-SC-")
+                    for requirement_id in item.requirement_ids
+                )
+                for scenario_id in item.scenario_ids
+            ):
+                raise ProviderUnavailableError("provider_invalid_response")
             referenced_requirement_ids.update(item.requirement_ids)
+            referenced_scenario_ids.update(item.scenario_ids)
             for requirement_id in item.requirement_ids:
                 coverage[requirement_id].add(item.category)
             preconditions = "\n".join(f"- {value}" for value in item.preconditions)
             if not preconditions:
                 preconditions = "- None recorded"
             steps = "\n".join(
-                f"{index}. {value}" for index, value in enumerate(item.steps, 1)
+                f"{index}. {re.sub(r'^\s*\d+[.)]\s+', '', value)}"
+                for index, value in enumerate(item.steps, 1)
             )
             lines.extend(
                 [
                     f"## {item.case_id} · {item.title}",
                     "",
                     f"- **Requirements:** {', '.join(item.requirement_ids)}",
+                    f"- **Scenarios:** {', '.join(item.scenario_ids)}",
                     f"- **Category:** {item.category}",
                     f"- **Mandatory:** {'Yes' if item.mandatory else 'No'}",
                     "- **Preconditions:**",
@@ -198,6 +235,7 @@ class RequirementsRenderer:
                     description=(
                         f"Category: {item.category}\nMandatory: {item.mandatory}\n"
                         f"Requirements: {', '.join(item.requirement_ids)}\n"
+                        f"Scenarios: {', '.join(item.scenario_ids)}\n"
                         f"Preconditions:\n{preconditions}\nSteps:\n{steps}"
                     ),
                     acceptance_criteria=item.expected_result,
@@ -207,11 +245,25 @@ class RequirementsRenderer:
             )
         if referenced_requirement_ids != requirement_ids:
             raise ProviderUnavailableError("provider_invalid_response")
+        if referenced_scenario_ids != scenario_ids:
+            raise ProviderUnavailableError("provider_invalid_response")
         if any(
             not _CORE_CASE_CATEGORIES.issubset(categories)
             for categories in coverage.values()
         ):
-            raise ProviderUnavailableError("provider_invalid_response")
+            missing = {
+                requirement_id: sorted(_CORE_CASE_CATEGORIES - categories)
+                for requirement_id, categories in coverage.items()
+                if not _CORE_CASE_CATEGORIES.issubset(categories)
+            }
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = (
+                "Test coverage is missing mandatory core categories: "
+                f"{missing}. Add those cases without replacing supported consent, "
+                "permission, failure, or recovery cases. Preserve all requirement "
+                "and acceptance-scenario coverage."
+            )
+            raise error
         return RequirementsRenderer._finish(
             lines,
             drafts,
@@ -228,12 +280,18 @@ class RequirementsRenderer:
     @staticmethod
     def _require_story_format(description: str) -> None:
         """Require one correctly formed user story."""
-        story = description.casefold()
-        starts_with_actor = story.startswith(("as a ", "as an "))
+        story = " ".join(description.casefold().split())
+        starts_with_actor = story.startswith("as ")
         want_at = story.find(" i want ")
         value_at = story.find(" so that ")
         if not starts_with_actor or want_at < 0 or value_at <= want_at:
-            raise ProviderUnavailableError("provider_invalid_response")
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = (
+                "A story description must state its actor, capability and value: "
+                "As <actor>, I want <capability>, so that <value>. "
+                "Correct the description while preserving story IDs and scope."
+            )
+            raise error
 
     @staticmethod
     def _require_unique(values: Iterable[str]) -> None:
@@ -273,6 +331,4 @@ class RequirementsRenderer:
             *[f"- {draft.item_key} · {draft.title}" for draft in drafts],
         ]
         message_body = "\n".join(message_lines)
-        if len(message_body) > MAX_MESSAGE_BODY_LENGTH:
-            raise ProviderUnavailableError("provider_invalid_response")
         return RenderedDeliverable(markdown, message_body, tuple(drafts))

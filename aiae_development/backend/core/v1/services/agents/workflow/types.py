@@ -5,7 +5,7 @@ stream. Their close method releases both iterators when a request completes or t
 client disconnects.
 """
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -28,15 +28,21 @@ class PreparedAgentStream:
     events: AsyncIterator[AgentStreamEvent]
     updates: AsyncIterator[dict[str, object]] | None
     run_id: UUID | None = None
+    on_close: Callable[[], Awaitable[None]] | None = None
 
     async def aclose(self) -> None:
         """Close prepared agent stream and release its resources."""
-        close_events = getattr(self.events, "aclose", None)
-        if close_events is not None:
-            await close_events()
-        close_updates = getattr(self.updates, "aclose", None)
-        if close_updates is not None:
-            await close_updates()
+        close, self.on_close = self.on_close, None
+        try:
+            close_events = getattr(self.events, "aclose", None)
+            if close_events is not None:
+                await close_events()
+            close_updates = getattr(self.updates, "aclose", None)
+            if close_updates is not None:
+                await close_updates()
+        finally:
+            if close is not None:
+                await close()
 
 
 @dataclass(frozen=True, slots=True)

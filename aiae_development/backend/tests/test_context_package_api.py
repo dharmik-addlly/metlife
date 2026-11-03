@@ -93,6 +93,7 @@ class MemoryStorage:
         value = bytes(data)
         self.values[object_key] = value
         return StoredArtifactObject(
+            container_name="memory",
             object_key=object_key,
             blob_version_id=uuid4().hex,
             checksum_sha256=hashlib.sha256(value).hexdigest(),
@@ -123,6 +124,26 @@ class PackageProvider:
     async def generate(self, request: AIRequest) -> AIResult:
         if self.session.in_transaction():
             raise AssertionError("provider call occurred inside a transaction")
+        from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
+
+        if request.response_schema is ArtifactQualityReview:
+            from tests.agent_stream_results import _agent_result
+
+            return _agent_result(
+                ArtifactQualityReview(
+                    decision_checks=[],
+                    coverage=[
+                        dict(
+                            evidence="Fixture evidence",
+                            candidate_location="fixture",
+                            status="covered",
+                            explanation="Fixture covers its evidence",
+                        )
+                    ],
+                    findings=[],
+                ),
+                "q",
+            )
         self.requests.append(request)
         return AIResult(
             output=self.output,
@@ -212,18 +233,14 @@ class ContextPackageTests(
         provider_text = "\n".join(
             message.text for message in provider.requests[0].messages
         )
-        self.assertEqual(len(provider.requests), 2)
-        self.assertIn(
-            "CANDIDATE CONTEXT PACKAGE FOR COVERAGE REVIEW",
-            provider.requests[1].messages[-1].text,
-        )
+        self.assertEqual(len(provider.requests), 1)
         self.assertEqual(
             provider.requests[0].system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
         )
         self.assertEqual(
             provider.requests[0].prompt_version,
-            "context-package-v5",
+            "context-package-v9",
         )
         self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertIn("FORMAL ANSWER", provider_text)
@@ -250,21 +267,7 @@ class ContextPackageTests(
         response = await self._generate_package(provider)
 
         self.assertIn("## Open items", response.message.body)
-        self.assertEqual(len(provider.requests), 3)
-
-    def test_coverage_review_merge_cannot_remove_initial_statements(self) -> None:
-        initial = self._package_output()
-        reviewed = self._package_output()
-        reviewed.sections[0].statements[0] = ContextPackageStatementOutput(
-            text="A second supported goal.",
-            classification="supported",
-            source_references=[f"Understanding | {self.understanding_artifact.id}"],
-        )
-
-        merged = ContextPackageService._merge_outputs(initial, reviewed)
-
-        self.assertEqual(len(merged.sections[0].statements), 2)
-        self.assertEqual(merged.sections[0].statements[0].text, "Confirmed goal.")
+        self.assertEqual(len(provider.requests), 2)
 
     async def test_package_canonicalizes_all_supported_evidence_types(self) -> None:
         source, _ = await self._add_source(
@@ -405,7 +408,8 @@ class ContextPackageTests(
         assert approval is not None
         self.assertEqual(response.status, ApprovalStatus.APPROVED)
         self.assertEqual(self.system.current_stage, LifecycleStage.REQUIREMENTS)
-        self.assertEqual(self.conversation.status, ConversationStatus.RESOLVED)
+        self.assertEqual(self.conversation.stage_key, LifecycleStage.REQUIREMENTS)
+        self.assertEqual(self.conversation.status, ConversationStatus.OPEN)
         self.assertEqual(approval.approver_id, self.principal.user_id)
         self.assertIsNotNone(approval.decided_at)
         events = list(
@@ -419,7 +423,7 @@ class ContextPackageTests(
         )
         self.assertEqual(
             {event.event_type for event in events},
-            {"context.decision_recorded", "conversation.resolved"},
+            {"context.decision_recorded"},
         )
         self.assertEqual({event.correlation_id for event in events}, {correlation_id})
 
@@ -856,7 +860,7 @@ class ContextPackageTests(
             thread_id=str(self.conversation.id),
             provider_key="fake-provider",
             model_name="gemini-test",
-            prompt_version="understanding-v6",
+            prompt_version="understanding-v7",
             correlation_id=uuid4(),
             completed_at=datetime.now(UTC),
         )

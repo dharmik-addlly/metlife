@@ -122,6 +122,7 @@ class ClarificationService:
             storage,
             request.artifact_ids,
             large_corpus=True,
+            defer_content=True,
             progress=progress,
             progress_stage="clarification",
         )
@@ -157,6 +158,7 @@ class ClarificationService:
                 purpose="clarification",
                 progress=progress,
                 progress_stage="clarification",
+                session=session,
             )
             report_progress(
                 progress,

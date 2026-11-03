@@ -83,7 +83,7 @@ class _BuildAssessment:
                 sources=(),
                 response_schema=CodeBuildAssessment,
                 model=gemini_config.GEMINI_MODEL,
-                prompt_version="code-build-v1",
+                prompt_version="code-build-v2",
                 max_output_tokens=1800,
                 thinking_level="low",
             )
@@ -97,7 +97,7 @@ class _BuildAssessment:
                 "assessment": assessment.model_dump(mode="json"),
                 "last_check_sequence": last_check.sequence,
                 "model": result.model,
-                "prompt_version": "code-build-v1",
+                "prompt_version": "code-build-v2",
                 "prompt_sha256": hashlib.sha256(instruction.encode()).hexdigest(),
             },
             principal.user_id,

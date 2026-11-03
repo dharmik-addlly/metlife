@@ -67,6 +67,20 @@ async def get_agent_run(
     return await AgentRunService.read(session, principal, system_id, run_id)
 
 
+@router.post(
+    "/{system_id}/agent-runs/{run_id}/cancel",
+    response_model=AgentRunResponse,
+)
+async def cancel_agent_run(
+    system_id: UUID,
+    run_id: UUID,
+    principal: Principal,
+    session: Session,
+) -> AgentRunResponse:
+    """Cancel queued work or request cooperative cancellation of running work."""
+    return await AgentRunService.cancel(session, principal, system_id, run_id)
+
+
 @router.get(
     "/{system_id}/agent-runs/{run_id}/events",
     response_model=list[AgentRunEventResponse],
@@ -79,9 +93,7 @@ async def list_agent_run_events(
     after: int = Query(default=0, ge=0),
 ) -> list[AgentRunEventResponse]:
     """Return an ordered page of persisted events after one sequence cursor."""
-    return await AgentRunService.events(
-        session, principal, system_id, run_id, after
-    )
+    return await AgentRunService.events(session, principal, system_id, run_id, after)
 
 
 @router.get("/{system_id}/agent-runs/{run_id}/events/stream")

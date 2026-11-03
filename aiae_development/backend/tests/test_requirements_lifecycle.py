@@ -2,10 +2,12 @@
 
 import hashlib
 from dataclasses import replace
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 
+from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     UnderstandingOutput,
@@ -27,7 +29,6 @@ from tests.agent_stream_results import (
     LifecycleProvider,
     _agent_result,
     requirements_result,
-    test_cases_result,
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.enum import (
@@ -102,19 +103,28 @@ class LargeCorpusProvider(LifecycleProvider):
 
 class RequirementsLifecycleTests(RequirementsLifecycleCase):
     async def test_requirement_generation_retries_invalid_story_format(self) -> None:
-        context_id = await self.approve_context()
+        def results(context_id):
+            valid = requirements_result(context_id)
+            invalid_output = valid.output.model_copy(deep=True)
+            invalid_output.requirements[0].description = "Contact leads with consent."
+            return [replace(valid, output=invalid_output), valid]
+
+        with patch(
+            "core.v1.services.requirements.generation_service.review_artifact",
+            wraps=review_artifact,
+        ) as reviewer:
+            await self.approve_context(results)
+            started = self.requirements_started_response
+
         self.grant_roles(RoleKey.BUSINESS_OWNER)
         await self.session.commit()
-        valid = requirements_result(context_id)
-        invalid_output = valid.output.model_copy(deep=True)
-        invalid_output.requirements[0].description = "Contact leads with consent."
-        self.provider = LifecycleProvider(
-            [replace(valid, output=invalid_output), valid]
-        )
 
-        started = await self.client.post(
-            f"/systems/{self.system.id}/agent-stream",
-            json={"action": "start_requirements"},
+        reviewed_request = reviewer.call_args.args[1]
+        self.assertFalse(
+            any(
+                "previous candidate failed" in message.text
+                for message in reviewed_request.messages
+            )
         )
 
         self.assertEqual(started.status_code, 200, started.text)
@@ -162,11 +172,12 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         )
         await self.session.commit()
         self.provider = LargeCorpusProvider(self.provider.results, source.id)
+        context_provider = self.provider
 
-        context_id = await self.approve_context()
+        await self.approve_context()
         evidence_requests = [
             request
-            for request in self.provider.requests
+            for request in context_provider.requests
             if request.response_schema is EvidenceFacts
         ]
         self.assertGreater(len(evidence_requests), 1)
@@ -180,11 +191,11 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             len(
                 [
                     request
-                    for request in self.provider.requests
-                    if request.prompt_version == "context-package-v5"
+                    for request in context_provider.requests
+                    if request.prompt_version == "context-package-v9"
                 ]
             ),
-            2,
+            1,
         )
         self.assertEqual(
             len([key for key in self.storage.values if key.endswith(".ledger.json")]),
@@ -193,11 +204,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
 
         self.grant_roles(RoleKey.BUSINESS_OWNER)
         await self.session.commit()
-        self.provider = LifecycleProvider([requirements_result(context_id)])
-        started = await self.client.post(
-            f"/systems/{self.system.id}/agent-stream",
-            json={"action": "start_requirements"},
-        )
+        started = self.requirements_started_response
         self.assertEqual(started.status_code, 200, started.text)
         self.assertIsNotNone(self._event_data(started, "requirements_completed"))
         self.assertIn(
@@ -214,18 +221,13 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             1,
         )
 
-    async def test_two_governed_gates_advance_to_data_design(self) -> None:
-        context_id = await self.approve_context()
+    async def test_requirement_gate_advances_to_data_design(self) -> None:
+        context_id = await self.approve_context(
+            lambda package_id: [requirements_result(package_id)]
+        )
         self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)
         await self.session.commit()
-        self.provider = LifecycleProvider(
-            [requirements_result(context_id), test_cases_result()]
-        )
-
-        started = await self.client.post(
-            f"/systems/{self.system.id}/agent-stream",
-            json={"action": "start_requirements"},
-        )
+        started = self.requirements_started_response
         self.assertEqual(started.status_code, 200, started.text)
         requirement_event = self._event_data(started, "requirements_completed")
         requirement_progress = [
@@ -238,6 +240,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             [
                 "Preparing the approved business context",
                 "Creating detailed user stories and scenarios",
+                "Drafted 1 of 1 user stories",
                 "Checking each story for detail and traceability",
                 "Saving the completed user stories",
                 "The user stories are ready",
@@ -266,48 +269,20 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             conversation_id, "decide_requirements", requirement_id
         )
         self.assertEqual(second.status_code, 200, second.text)
-        case_event = self._event_data(second, "test_cases_completed")
-        case_progress = [
-            data["message"]
-            for name, data in parse_sse(second.text)
-            if name == "workflow_progress"
-        ]
-        self.assertEqual(
-            case_progress,
-            [
-                "Preparing the approved user stories",
-                "Creating positive, negative, boundary, and edge test cases",
-                "Checking test coverage and traceability",
-                "Saving the completed test cases",
-                "The test cases are ready",
-            ],
-        )
-        self.assertIsNone(self.provider.requests[1].max_output_tokens)
-        test_artifact_id = UUID(str(case_event["test_case_baseline_artifact_id"]))
-        await self.assert_gate(test_artifact_id, [requirement_id], "test_cases")
-
-        first_case = await self.decide(
-            conversation_id, "decide_test_cases", test_artifact_id
-        )
-        self.assertEqual(first_case.status_code, 200, first_case.text)
-        second_case = await self.decide(
-            conversation_id, "decide_test_cases", test_artifact_id
-        )
-        self.assertEqual(second_case.status_code, 200, second_case.text)
-        self.assertEqual(parse_sse(second_case.text)[-1][0], "workflow_completed")
+        self.assertEqual(parse_sse(second.text)[-1][0], "waiting_for_data_sources")
 
         await self.session.refresh(self.system)
         conversation = await self.session.get(Conversation, conversation_id)
         assert conversation is not None
         self.assertEqual(self.system.current_stage, LifecycleStage.DATA_DESIGN)
-        self.assertEqual(conversation.status, ConversationStatus.RESOLVED)
+        self.assertEqual(conversation.status, ConversationStatus.OPEN)
         self.assertEqual(
             await self.session.scalar(
                 select(func.count(WorkItem.id)).where(
                     WorkItem.system_version_id == self.system.working_version_id
                 )
             ),
-            9,
+            1,
         )
         self.assertEqual(
             await self.session.scalar(
@@ -315,7 +290,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                     EvidenceLink.system_id == self.system.id
                 )
             ),
-            9,
+            1,
         )
         self.assertEqual(
             await self.session.scalar(
@@ -326,7 +301,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                     == self.system.working_version_id
                 )
             ),
-            8,
+            0,
         )
         statuses = set(
             await self.session.scalars(

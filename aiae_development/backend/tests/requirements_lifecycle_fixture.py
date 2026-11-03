@@ -1,9 +1,11 @@
 """Reusable setup helpers for Requirements lifecycle integration tests."""
 
+from collections.abc import Callable, Sequence
 from uuid import UUID
 
 from sqlalchemy import select
 
+from core.v1.services.agents.runtime.contracts import AIResult
 from model.database.v1 import (
     AccessAssignment,
     Approval,
@@ -11,6 +13,7 @@ from model.database.v1 import (
     Message,
 )
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
+from tests.agent_stream_results import LifecycleProvider, requirements_result
 from utils.v1.enum import (
     ApprovalStatus,
     AssignmentStatus,
@@ -20,7 +23,10 @@ from utils.v1.enum import (
 
 
 class RequirementsLifecycleCase(AgentLifecycleCase):
-    async def approve_context(self) -> UUID:
+    async def approve_context(
+        self,
+        next_results: Callable[[UUID], Sequence[AIResult]] | None = None,
+    ) -> UUID:
         started = await self._stream({"action": "start_context"})
         batch_id = self._event_data(started, "clarification_completed")[
             "question_batch_id"
@@ -48,6 +54,13 @@ class RequirementsLifecycleCase(AgentLifecycleCase):
                 ]
             )
         )
+        self.provider = LifecycleProvider(
+            list(
+                next_results(package_id)
+                if next_results is not None
+                else [requirements_result(package_id)]
+            )
+        )
         approved = await self._stream(
             {
                 "action": "decide_context_package",
@@ -56,6 +69,7 @@ class RequirementsLifecycleCase(AgentLifecycleCase):
             }
         )
         self.assertEqual(approved.status_code, 200, approved.text)
+        self.requirements_started_response = approved
         return package_id
 
     async def decide(self, conversation_id, action, artifact_id, **values):

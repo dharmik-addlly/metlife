@@ -14,6 +14,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.data_design import attach_data_design_workflow
 from core.v1.services.agents.graph.requirements import attach_requirements_workflow
 from core.v1.services.agents.nodes import (
     clarification_agent,
@@ -98,7 +99,7 @@ async def _decision_gate(
     )
     context.results.set("decision", response)
     phase = (
-        "completed"
+        "requirements_started"
         if request.decision is ContextDecision.APPROVE
         else "revision_discussion"
     )
@@ -131,6 +132,11 @@ def _after_context_package(state: ContextAgentState) -> str:
     return "decision_gate"
 
 
+def _after_context_decision(state: ContextAgentState) -> str:
+    """Continue approved context into requirements or stop for revision."""
+    return "requirements_agent" if state["phase"] == "requirements_started" else "end"
+
+
 def build_graph(
     checkpointer: BaseCheckpointSaver[Any],
 ) -> CompiledStateGraph:
@@ -159,6 +165,11 @@ def build_graph(
             "requirements": "requirements_agent",
             "requirements_revision": "requirements_agent",
             "test_cases_revision": "test_cases_agent",
+            "data_sources": "data_source_readiness",
+            "data_sources_revision": "data_sources_agent",
+            "data_mapping_revision": "data_mapping_agent",
+            "data_flow_revision": "data_flow_agent",
+            "data_model_revision": "data_model_agent",
         },
     )
     builder.add_edge("clarification_agent", "answer_gate")
@@ -173,7 +184,12 @@ def build_graph(
         _after_context_package,
         {"decision_gate": "decision_gate", "end": END},
     )
-    builder.add_edge("decision_gate", END)
+    builder.add_conditional_edges(
+        "decision_gate",
+        _after_context_decision,
+        {"requirements_agent": "requirements_agent", "end": END},
+    )
     builder.add_edge("context_chat_agent", END)
     attach_requirements_workflow(builder)
+    attach_data_design_workflow(builder)
     return builder.compile(checkpointer=checkpointer, name="aiae-context")

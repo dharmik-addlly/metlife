@@ -1,9 +1,7 @@
-"""Unified application boundary for governed agent workflows and chat.
+"""Dispatch governed agent, chat, and code requests.
 
-This is the single application entry point for Context, Requirements, chat and code-
-stream actions. It dispatches each request to the correct preparer, controls transaction
-ownership and returns one PreparedAgentStream.
-"""
+The service resolves workflow scope, selects a validated preparer, owns request-level
+transactions, and returns the public event-stream boundary."""
 
 from collections.abc import Callable
 from uuid import UUID
@@ -15,13 +13,10 @@ from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.workflow.code_commands import CodeCommandPreparer
 from core.v1.services.agents.workflow.code_stream import CodeStreamPreparer
 from core.v1.services.agents.workflow.context import ContextInvocation
+from core.v1.services.agents.workflow.conversation_lock import ConversationExecutionLock
 from core.v1.services.agents.workflow.events import AgentEventFormatter
-from core.v1.services.agents.workflow.types import (
-    AgentStreamEvent as AgentStreamEvent,
-)
-from core.v1.services.agents.workflow.types import (
-    PreparedAgentStream,
-)
+from core.v1.services.agents.workflow.types import AgentStreamEvent as AgentStreamEvent
+from core.v1.services.agents.workflow.types import PreparedAgentStream
 from core.v1.services.conversation.message_service import MessageService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -38,6 +33,7 @@ from model.api.v1.context import (
     SubmitAnswersAction,
 )
 from model.api.v1.conversation import MessageCreateRequest
+from model.api.v1.data_design import DecideDataDesignAction, StartDataDesignAction
 from model.api.v1.requirements import (
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -99,9 +95,9 @@ class AgentWorkflowService(
         conversation_created = False
         accepted_message_id: UUID | None = None
         owns_mutation = payload.conversation_id is None or isinstance(
-            payload,
-            ChatAction,
+            payload, ChatAction
         )
+        execution_lock: ConversationExecutionLock | None = None
         try:
             conversation_id, conversation_created = await cls._resolve_conversation(
                 session=session,
@@ -113,6 +109,8 @@ class AgentWorkflowService(
             )
             if conversation_resolved is not None:
                 conversation_resolved(conversation_id)
+            execution_lock = ConversationExecutionLock(conversation_id)
+            await execution_lock.acquire()
             if isinstance(payload, ChatAction):
                 accepted = await MessageService.create(
                     session,
@@ -161,6 +159,18 @@ class AgentWorkflowService(
                     payload,
                     invocation.runtime,
                 )
+            elif isinstance(payload, DecideDataDesignAction):
+                updates = await graph.prepare_data_design_decision_stream(
+                    invocation.state,
+                    payload,
+                    invocation.runtime,
+                )
+            elif isinstance(payload, StartDataDesignAction) and payload.conversation_id:
+                updates = await graph.prepare_data_sources_stream(
+                    invocation.state,
+                    payload,
+                    invocation.runtime,
+                )
             elif isinstance(payload, RetryCurrentStepAction):
                 updates = await graph.prepare_retry_stream(
                     invocation.state,
@@ -174,6 +184,8 @@ class AgentWorkflowService(
             if conversation_created or accepted_message_id is not None:
                 await session.commit()
         except BaseException:
+            if execution_lock is not None:
+                await execution_lock.release()
             if owns_mutation:
                 await session.rollback()
             raise
@@ -189,4 +201,5 @@ class AgentWorkflowService(
             conversation_id=conversation_id,
             events=events,
             updates=updates,
+            on_close=execution_lock.release,
         )

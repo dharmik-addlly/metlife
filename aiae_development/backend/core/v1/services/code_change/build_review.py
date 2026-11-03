@@ -93,7 +93,7 @@ class _BuildReview:
                 sources=(),
                 response_schema=CodeReviewAssessment,
                 model=gemini_config.GEMINI_MODEL,
-                prompt_version="code-review-v1",
+                prompt_version="code-review-v2",
                 max_output_tokens=2500,
                 thinking_level="low",
             )
@@ -131,7 +131,7 @@ class _BuildReview:
                 "changed_paths": paths,
                 "check_sequences": [row.sequence for row in checks],
                 "model": result.model,
-                "prompt_version": "code-review-v1",
+                "prompt_version": "code-review-v2",
                 "prompt_sha256": hashlib.sha256(instruction.encode()).hexdigest(),
             },
             principal.user_id,

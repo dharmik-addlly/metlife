@@ -21,6 +21,11 @@ from model.api.v1.context import (
     ClarificationAnswersRequest,
     ContextPackageDecisionRequest,
 )
+from model.api.v1.data_design import (
+    DataDesignDecisionRequest,
+    DecideDataDesignAction,
+    StartDataDesignAction,
+)
 from model.api.v1.requirements import (
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -88,6 +93,34 @@ async def prepare_requirements_decision_resume(
     return config, _resume_command(request)
 
 
+async def prepare_data_design_decision_resume(
+    graph: CompiledStateGraph,
+    expected_state: ContextAgentState,
+    request: DecideDataDesignAction,
+    runtime_context: AgentRuntimeContext,
+) -> tuple[dict[str, object], Command]:
+    """Validate a Data Design decision against the exact active gate."""
+    config, checkpoint = await _load_checkpoint(graph, expected_state, runtime_context)
+    require_phase(checkpoint, f"waiting_for_data_{request.step.value}_approval")
+    if checkpoint.get("data_design_step") != request.step.value:
+        raise ConflictError("Decision must target the current Data Design step.")
+    if checkpoint.get("data_design_artifact_id") != str(request.artifact_id):
+        raise ConflictError("Decision must target the current Data Design artifact.")
+    return config, _resume_command(request)
+
+
+async def prepare_data_sources_resume(
+    graph: CompiledStateGraph,
+    expected_state: ContextAgentState,
+    request: StartDataDesignAction,
+    runtime_context: AgentRuntimeContext,
+) -> tuple[dict[str, object], Command]:
+    """Resume the lifecycle after source documents have been uploaded."""
+    config, checkpoint = await _load_checkpoint(graph, expected_state, runtime_context)
+    require_phase(checkpoint, "waiting_for_data_sources")
+    return config, _resume_command(request)
+
+
 async def _load_checkpoint(
     graph: CompiledStateGraph,
     expected_state: ContextAgentState,
@@ -110,6 +143,8 @@ def _resume_command(
         ClarificationAnswersRequest
         | ContextPackageDecisionRequest
         | RequirementsDecisionRequest
+        | DataDesignDecisionRequest
+        | StartDataDesignAction
     ),
 ) -> Command:
     """Resume command from its saved checkpoint."""

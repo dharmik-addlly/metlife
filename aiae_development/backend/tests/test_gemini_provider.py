@@ -6,6 +6,7 @@ from typing import Any, get_args, get_type_hints
 from unittest.mock import patch
 from uuid import UUID
 
+from google.auth.credentials import Credentials
 from google.genai import types
 from pydantic import BaseModel
 
@@ -30,6 +31,7 @@ from utils.v1.errors import ProviderUnavailableError
 class FakeUsageMetadata:
     prompt_token_count: int | None = None
     candidates_token_count: int | None = None
+    cached_content_token_count: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +48,7 @@ class FakeCandidate:
 @dataclass(frozen=True, slots=True)
 class FakeResponse:
     parsed: object | None
+    text: str | None = None
     usage_metadata: object | None = None
     prompt_feedback: object | None = None
     candidates: Sequence[object] | None = None
@@ -110,6 +113,7 @@ class FakeClientFactory:
         self.vertexai: bool | None = None
         self.project: str | None = None
         self.location: str | None = None
+        self.credentials: Credentials | None = None
         self.http_options: types.HttpOptions | None = None
 
     def __call__(
@@ -118,11 +122,13 @@ class FakeClientFactory:
         vertexai: bool,
         project: str | None,
         location: str,
+        credentials: Credentials | None,
         http_options: types.HttpOptions,
     ) -> GeminiClient:
         self.vertexai = vertexai
         self.project = project
         self.location = location
+        self.credentials = credentials
         self.http_options = http_options
         return self.client
 
@@ -201,6 +207,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(client_factory.vertexai)
         self.assertEqual(client_factory.project, "test-project")
         self.assertEqual(client_factory.location, "global")
+        self.assertIsNone(client_factory.credentials)
         self.assertEqual(client_factory.http_options.api_version, "v1")
         self.assertEqual(len(models.calls), 1)
         call = models.calls[0]
@@ -226,6 +233,30 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.output_token_count, 7)
         self.assertGreaterEqual(result.latency_ms, 0)
         self.assertEqual(len(result.response_hash), 64)
+
+    async def test_provider_loads_configured_credentials_with_vertex_scope(
+        self,
+    ) -> None:
+        output = GroundedChatOutput(answer="Grounded", evidence_basis="documents")
+        factory = FakeClientFactory(
+            FakeClient(FakeModels(response=FakeResponse(parsed=output)))
+        )
+        credentials = unittest.mock.Mock(spec=Credentials)
+        config = self.config.model_copy(
+            update={"GOOGLE_APPLICATION_CREDENTIALS": "/secure/service-account.json"}
+        )
+        with patch(
+            "core.v1.integrations.gemini.provider.load_credentials_from_file",
+            return_value=(credentials, "test-project"),
+        ) as loader:
+            provider = GeminiAIProvider(config, client_factory=factory)
+            await provider.generate(self.request())
+
+        loader.assert_called_once_with(
+            "/secure/service-account.json",
+            scopes=["https://www.googleapis.com/auth/cloud-platform"],
+        )
+        self.assertIs(factory.credentials, credentials)
 
     async def test_provider_allows_model_native_output_capacity(self) -> None:
         """Leave the output token setting unset when a workflow has no app limit."""
@@ -274,7 +305,18 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         await provider.generate(request)
 
         contents = models.calls[0].contents
-        self.assertEqual([content.role for content in contents[:2]], ["user", "model"])
+        self.assertEqual([content.role for content in contents[-2:]], ["user", "model"])
+
+    def test_valid_json_text_is_validated_when_sdk_parsed_is_absent(self) -> None:
+        response = FakeResponse(
+            parsed=None, text='{"answer":"Grounded", "evidence_basis":"documents"}'
+        )
+        output = GeminiAIProvider._validate_output(response, GroundedChatOutput)
+        self.assertEqual(output.answer, "Grounded")
+        with self.assertRaises(ProviderUnavailableError):
+            GeminiAIProvider._validate_output(
+                FakeResponse(parsed=None, text='{"answer":"cut off'), GroundedChatOutput
+            )
 
     def test_client_factory_and_client_boundary_do_not_use_any(self) -> None:
         def contains_any(annotation: object) -> bool:

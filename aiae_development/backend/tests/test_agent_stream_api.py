@@ -162,17 +162,17 @@ class AgentStreamApiTests(AgentStreamApiCase):
         self.assertEqual(progress[1]["chunks_total"], 12)
         self.assertNotIn("internal_cache_key", progress[1])
 
-    async def test_approve_emits_workflow_completed(self) -> None:
+    async def test_context_approval_emits_continuation_event(self) -> None:
         response = await self._post(
             {
                 "action": "decide_context_package",
                 "package_artifact_id": str(uuid4()),
                 "decision": "approve",
             },
-            FakeGraph([{"decision_gate": {"phase": "completed"}}]),
+            FakeGraph([{"decision_gate": {"phase": "requirements_started"}}]),
         )
 
         self.assertEqual(
             [name for name, _ in parse_sse(response.text)],
-            ["workflow_completed"],
+            ["context_approval_recorded"],
         )

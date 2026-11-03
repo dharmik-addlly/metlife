@@ -9,6 +9,7 @@ from model.api.v1.conversation import MessageCreateRequest
 from model.database.v1 import Artifact, Conversation, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_fakes import parse_sse
+from tests.agent_stream_results import LifecycleProvider, requirements_result
 from utils.v1.enum import (
     LifecycleStage,
     MessageKind,
@@ -169,6 +170,7 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
             }
         )
         self.assertEqual(stale_approval.status_code, 409)
+        self.provider = LifecycleProvider([requirements_result(revised_package_id)])
         approved = await self._stream(
             {
                 "action": "decide_context_package",
@@ -177,7 +179,11 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
             }
         )
         self.assertEqual(approved.status_code, 200)
-        self.assertEqual(parse_sse(approved.text)[-1][0], "workflow_completed")
+        self.assertIsNotNone(self._event_data(approved, "requirements_completed"))
+        self.assertEqual(
+            parse_sse(approved.text)[-1][0],
+            "waiting_for_requirements_approval",
+        )
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.REQUIREMENTS)
-        self.assertEqual(len(self.provider.requests), 9)
+        self.assertEqual(len(self.provider.requests), 1)

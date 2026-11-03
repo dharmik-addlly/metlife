@@ -1,0 +1,601 @@
+"""Validate and render structured Data Design drafts for human review.
+
+The renderer performs only integrity checks that prevent broken traceability or graphs,
+then creates concise Markdown while preserving the provider output as canonical JSON.
+"""
+
+import json
+import re
+from dataclasses import dataclass
+
+from pydantic import BaseModel
+
+from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.data_design.schemas import (
+    DataFlowDesign,
+    DataSourceCatalog,
+    EntityRelationshipDesign,
+    MappingFeasibilityDesign,
+)
+from utils.v1.errors import ProviderUnavailableError
+
+
+@dataclass(frozen=True, slots=True)
+class RenderedDataDesign:
+    """Hold canonical structured content and the Markdown review presentation."""
+
+    structured_json: str
+    markdown: str
+
+
+class DataDesignValidationError(ProviderUnavailableError):
+    """Keep an internal correction hint while exposing the normal provider error."""
+
+    def __init__(self, detail: str) -> None:
+        """Create a provider-compatible error with an actionable repair detail."""
+        super().__init__("provider_invalid_response")
+        self.detail = detail
+
+
+class DataDesignRenderer:
+    """Check cross references and render one typed Data Design deliverable."""
+
+    @staticmethod
+    def source_profiles(output: BaseModel, profiles: tuple[AISource, ...]) -> None:
+        """Keep exact observed fields attached to their own file and worksheet."""
+        value = DataSourceCatalog.model_validate(output)
+        for profile_source in profiles:
+            profile = json.loads(profile_source.content)
+            for sheet in profile["worksheets"]:
+                matching = [
+                    source
+                    for source in value.sources
+                    if source.object_name == sheet["worksheet"]
+                    and any(
+                        str(profile_source.artifact_id) in reference
+                        or profile_source.display_name in reference
+                        for reference in source.source_references
+                    )
+                ]
+                expected = {column["name"] for column in sheet["columns"]}
+                present = {field.name for source in matching for field in source.fields}
+                extra_verified = {
+                    field.name
+                    for source in matching
+                    for field in source.fields
+                    if field.availability == "verified"
+                } - expected
+                if expected - present or extra_verified:
+                    DataDesignRenderer._invalid(
+                        f"Exact columns for {profile_source.display_name} / "
+                        f"{sheet['worksheet']}: missing={sorted(expected - present)}, "
+                        f"unobserved verified={sorted(extra_verified)}. "
+                        "Keep each worksheet in its own source "
+                        "with the exact object_name "
+                        "and its supplied file reference; "
+                        "never promote row values to fields."
+                    )
+
+    @staticmethod
+    def reference_ids(output: BaseModel, sources: tuple[AISource, ...]) -> None:
+        """Reject invented immutable IDs and filename/ID mismatches in citations."""
+        by_id = {str(source.artifact_id): source.display_name for source in sources}
+
+        def visit(value: object) -> None:
+            """Walk serialized output and validate every source reference."""
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    if key == "source_references" and isinstance(child, list):
+                        for reference in child:
+                            for source_id in re.findall(
+                                r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+                                reference,
+                            ):
+                                source_id = source_id.lower()
+                                if source_id not in by_id:
+                                    DataDesignRenderer._invalid(
+                                        f"Unknown evidence artifact {source_id}; "
+                                        "cite a supplied source."
+                                    )
+                                if "|" in reference:
+                                    declared = reference.split("|", 1)[0].strip(" []")
+                                    if (
+                                        declared in by_id.values()
+                                        and declared != by_id[source_id]
+                                    ):
+                                        DataDesignRenderer._invalid(
+                                            f"Citation pairs {declared} "
+                                            "with another source's ID. "
+                                            "Copy the exact filename | artifact_id "
+                                            "from the source label."
+                                        )
+                    else:
+                        visit(child)
+            elif isinstance(value, list):
+                for child in value:
+                    visit(child)
+
+        visit(output.model_dump(mode="json"))
+
+    @staticmethod
+    def sources(output: BaseModel) -> RenderedDataDesign:
+        """Render a source catalog after checking stable source identities."""
+        value = DataSourceCatalog.model_validate(output)
+        DataDesignRenderer._unique([item.source_id for item in value.sources], "source")
+        lines = ["# Data Sources", ""]
+        for source in value.sources:
+            lines.extend(
+                [
+                    f"## {source.source_id}: {source.name}",
+                    "",
+                    f"- System: {source.system_name}",
+                    f"- Type: {source.source_type}",
+                    f"- Direction: {source.direction}",
+                    f"- Exists: {source.existence}",
+                    f"- Access: {source.access}",
+                    f"- Sample data: {source.sample_data}",
+                    "",
+                    "| Field | Meaning | Type | Availability |",
+                    "|---|---|---|---|",
+                    *[
+                        f"| {field.name} | {field.business_meaning} | "
+                        f"{field.data_type} | {field.availability} |"
+                        for field in source.fields
+                    ],
+                    "",
+                ]
+            )
+            DataDesignRenderer._list(lines, "Gaps", source.gaps)
+        DataDesignRenderer._list(
+            lines, "Questions to Resolve", value.unresolved_questions
+        )
+        return DataDesignRenderer._finish(value, lines)
+
+    @staticmethod
+    def mapping(
+        output: BaseModel,
+        source_fields: dict[str, set[str]],
+        requirement_ids: set[str],
+        ready_sources: set[str] | None = None,
+    ) -> RenderedDataDesign:
+        """Render mappings and require one feasibility result per requirement."""
+        value = MappingFeasibilityDesign.model_validate(output)
+        entity_ids = {item.entity_id for item in value.target_entities}
+        mapping_ids = {item.mapping_id for item in value.mappings}
+        DataDesignRenderer._unique(
+            [item.entity_id for item in value.target_entities], "entity"
+        )
+        DataDesignRenderer._unique(
+            [item.mapping_id for item in value.mappings], "mapping"
+        )
+        for item in value.mappings:
+            DataDesignRenderer._subset({item.source_id}, set(source_fields), "source")
+            DataDesignRenderer._subset(
+                {item.source_field}, source_fields[item.source_id], "source field"
+            )
+            DataDesignRenderer._subset(
+                {item.target_entity_id}, entity_ids, "target entity"
+            )
+            target_fields = next(
+                entity.fields
+                for entity in value.target_entities
+                if entity.entity_id == item.target_entity_id
+            )
+            DataDesignRenderer._subset(
+                {item.target_field},
+                {field.name for field in target_fields},
+                "target field",
+            )
+            DataDesignRenderer._subset(
+                set(item.requirement_ids), requirement_ids, "requirement"
+            )
+        for item in value.unmapped_fields:
+            DataDesignRenderer._subset(
+                {item.source_id}, set(source_fields), "unmapped source"
+            )
+            DataDesignRenderer._subset(
+                {item.source_field}, source_fields[item.source_id], "unmapped field"
+            )
+        mapped = {(item.source_id, item.source_field) for item in value.mappings}
+        omitted = {
+            (item.source_id, item.source_field) for item in value.unmapped_fields
+        }
+        expected = {
+            (source, field)
+            for source, fields in source_fields.items()
+            for field in fields
+        }
+        if mapped & omitted:
+            DataDesignRenderer._invalid("A field cannot be both mapped and excluded.")
+        if expected - mapped - omitted:
+            DataDesignRenderer._invalid(
+                "Map or explicitly explain these source fields in unmapped_fields: "
+                + str(sorted(expected - mapped - omitted))
+            )
+        covered = {item.requirement_id for item in value.feature_feasibility}
+        if covered != requirement_ids:
+            DataDesignRenderer._invalid(
+                "Feasibility must include every approved requirement exactly once."
+            )
+        DataDesignRenderer._unique(
+            [item.requirement_id for item in value.feature_feasibility], "feasibility"
+        )
+        issues = []
+        for item in value.feature_feasibility:
+            DataDesignRenderer._subset(set(item.mapping_ids), mapping_ids, "mapping")
+            selected_mappings = [
+                mapping
+                for mapping in value.mappings
+                if mapping.mapping_id in item.mapping_ids
+            ]
+            if any(
+                item.requirement_id not in mapping.requirement_ids
+                for mapping in selected_mappings
+            ):
+                issues.append(
+                    f"{item.requirement_id} references mappings that do not support it."
+                )
+            if item.status == "partially_feasible" and not selected_mappings:
+                issues.append(
+                    f"{item.requirement_id} needs an evidenced field mapping "
+                    "for its implementable subset; otherwise use needs_information."
+                )
+            if item.status == "fully_feasible" and (
+                not selected_mappings
+                or any(mapping.status != "confirmed" for mapping in selected_mappings)
+                or (
+                    ready_sources is not None
+                    and any(
+                        mapping.source_id not in ready_sources
+                        for mapping in selected_mappings
+                    )
+                )
+            ):
+                issues.append(
+                    f"{item.requirement_id} needs confirmed mappings from "
+                    "verified, accessible sources with samples to be fully feasible."
+                )
+            if item.status != "fully_feasible" and not item.additional_data_needed:
+                issues.append(
+                    f"{item.requirement_id} must name the additional data needed."
+                )
+        if issues:
+            DataDesignRenderer._invalid("\n".join(issues))
+        lines = ["# Field Mapping and Feasibility", "", "## Field Mapping", ""]
+        lines.extend(
+            [
+                "| Mapping | Source | Target | Status | Transformation |",
+                "|---|---|---|---|---|",
+                *[
+                    f"| {item.mapping_id} | {item.source_id}.{item.source_field} | "
+                    f"{item.target_entity_id}.{item.target_field} | {item.status} | "
+                    f"{item.transformation} |"
+                    for item in value.mappings
+                ],
+                "",
+                "## Feature Feasibility",
+                "",
+            ]
+        )
+        if value.unmapped_fields:
+            DataDesignRenderer._list(
+                lines,
+                "Fields Not Mapped",
+                [
+                    f"{item.source_id}.{item.source_field}: {item.reason}"
+                    for item in value.unmapped_fields
+                ],
+            )
+        for item in value.feature_feasibility:
+            lines.extend(
+                [
+                    f"### {item.requirement_id}: {item.feature}",
+                    "",
+                    f"**Status:** {item.status.replace('_', ' ').title()}",
+                    "",
+                    item.feasible_scope,
+                    "",
+                ]
+            )
+            DataDesignRenderer._list(lines, "Limitations", item.limitations)
+            DataDesignRenderer._list(
+                lines, "Additional Data Needed", item.additional_data_needed
+            )
+        DataDesignRenderer._list(
+            lines, "Questions to Resolve", value.unresolved_questions
+        )
+        return DataDesignRenderer._finish(value, lines)
+
+    @staticmethod
+    def flow(
+        output: BaseModel,
+        requirement_ids: set[str],
+    ) -> RenderedDataDesign:
+        """Render a connected flow and reject dangling or unreachable steps."""
+        value = DataFlowDesign.model_validate(output)
+        step_ids = {item.step_id for item in value.steps}
+        DataDesignRenderer._unique([item.step_id for item in value.steps], "flow step")
+        DataDesignRenderer._subset({value.start_step_id}, step_ids, "start step")
+        for item in value.steps:
+            DataDesignRenderer._subset(
+                {edge.to_step_id for edge in item.transitions}, step_ids, "next step"
+            )
+            DataDesignRenderer._subset(
+                set(item.requirement_ids), requirement_ids, "requirement"
+            )
+        non_data_ids = {item.requirement_id for item in value.non_data_requirements}
+        DataDesignRenderer._unique(
+            [item.requirement_id for item in value.non_data_requirements],
+            "non-data requirement",
+        )
+        DataDesignRenderer._subset(non_data_ids, requirement_ids, "requirement")
+        if DataDesignRenderer._reachable(value) != step_ids:
+            DataDesignRenderer._invalid(
+                "Every data flow step must be reachable from the start."
+            )
+        covered = {req for item in value.steps for req in item.requirement_ids}
+        if covered & non_data_ids:
+            DataDesignRenderer._invalid(
+                "A requirement cannot be both data-relevant and non-data."
+            )
+        if covered | non_data_ids != requirement_ids:
+            DataDesignRenderer._invalid(
+                "Classify every approved requirement as flow-covered or non-data."
+            )
+        lines = ["# End-to-End Data Flow", "", "```mermaid", "flowchart TD"]
+        for item in value.steps:
+            lines.append(
+                f'    {item.step_id}["{DataDesignRenderer._escape(item.name)}"]'
+            )
+            for edge in item.transitions:
+                condition = DataDesignRenderer._escape(edge.condition)
+                lines.append(f"    {item.step_id} -->|{condition}| {edge.to_step_id}")
+        lines.extend(["```", ""])
+        for item in value.steps:
+            lines.extend([f"## {item.step_id}: {item.name}", "", item.description, ""])
+            DataDesignRenderer._list(lines, "Rules", item.rules)
+            DataDesignRenderer._list(lines, "Failure Handling", item.failure_handling)
+        if value.non_data_requirements:
+            DataDesignRenderer._list(
+                lines,
+                "Requirements Without Data Flow",
+                [
+                    f"{item.requirement_id}: {item.reason}"
+                    for item in value.non_data_requirements
+                ],
+            )
+        DataDesignRenderer._list(
+            lines, "Questions to Resolve", value.unresolved_questions
+        )
+        return DataDesignRenderer._finish(value, lines)
+
+    @staticmethod
+    def model(
+        output: BaseModel,
+        approved_entity_ids: set[str],
+        mapping_ids: set[str],
+        approved_fields: dict[str, set[str]] | None = None,
+    ) -> RenderedDataDesign:
+        """Render a logical ER diagram and reject invalid relationship references."""
+        value = EntityRelationshipDesign.model_validate(output)
+        entity_ids = {item.entity_id for item in value.entities}
+        DataDesignRenderer._unique(
+            [item.entity_id for item in value.entities], "entity"
+        )
+        if entity_ids != approved_entity_ids:
+            DataDesignRenderer._invalid(
+                "The final model must preserve every approved canonical entity."
+            )
+        fields = {
+            item.entity_id: {field.name for field in item.fields}
+            for item in value.entities
+        }
+        field_details = {
+            item.entity_id: {field.name: field for field in item.fields}
+            for item in value.entities
+        }
+        if approved_fields is not None:
+            for entity_id, expected_fields in approved_fields.items():
+                if expected_fields - fields[entity_id]:
+                    DataDesignRenderer._invalid(
+                        f"Preserve approved fields for {entity_id}: "
+                        f"{sorted(expected_fields - fields[entity_id])}"
+                    )
+        retained_mappings = {
+            mid
+            for entity in value.entities
+            for field in entity.fields
+            for mid in field.mapping_ids
+        }
+        if mapping_ids - retained_mappings:
+            DataDesignRenderer._invalid(
+                "Preserve approved mapping IDs: "
+                f"{sorted(mapping_ids - retained_mappings)}"
+            )
+        for entity in value.entities:
+            for field in entity.fields:
+                if field.evidence_status in {"observed", "approved"} and not (
+                    field.source_references or field.mapping_ids
+                ):
+                    DataDesignRenderer._invalid(
+                        f"{entity.entity_id}.{field.name} is {field.evidence_status} "
+                        "but has no evidence reference or approved mapping."
+                    )
+                if field.evidence_status == "unresolved" and (
+                    field.primary_key or field.unique
+                ):
+                    DataDesignRenderer._invalid(
+                        f"{entity.entity_id}.{field.name} cannot assert a key or "
+                        "uniqueness while its evidence status is unresolved."
+                    )
+            DataDesignRenderer._unique(
+                [field.name for field in entity.fields], "entity field"
+            )
+            for field in entity.fields:
+                DataDesignRenderer._subset(
+                    set(field.mapping_ids), mapping_ids, "mapping"
+                )
+        DataDesignRenderer._unique(
+            [item.relationship_id for item in value.relationships], "relationship"
+        )
+        for relation in value.relationships:
+            DataDesignRenderer._subset(
+                {relation.from_entity_id, relation.to_entity_id}, entity_ids, "entity"
+            )
+            if (
+                relation.from_field not in fields[relation.from_entity_id]
+                or relation.to_field not in fields[relation.to_entity_id]
+            ):
+                DataDesignRenderer._invalid(
+                    "Every relationship field must exist in its entity."
+                )
+            from_field = field_details[relation.from_entity_id][relation.from_field]
+            to_field = field_details[relation.to_entity_id][relation.to_field]
+            if from_field.data_type.casefold() != to_field.data_type.casefold():
+                DataDesignRenderer._invalid(
+                    "Relationship fields must use the same logical data type."
+                )
+            if relation.status == "proposed" and not relation.rationale:
+                DataDesignRenderer._invalid(
+                    "Proposed relationships need their unresolved decision in "
+                    "rationale."
+                )
+            if (
+                relation.status == "supported"
+                and relation.cardinality == "one_to_many"
+                and not (from_field.primary_key or from_field.unique)
+            ):
+                DataDesignRenderer._invalid(
+                    "A one-to-many relationship must start from a unique parent field."
+                )
+            if (
+                relation.status == "supported"
+                and relation.cardinality == "one_to_one"
+                and not (
+                    (from_field.primary_key or from_field.unique)
+                    and (to_field.primary_key or to_field.unique)
+                )
+            ):
+                DataDesignRenderer._invalid(
+                    "A one-to-one relationship requires unique fields on both sides."
+                )
+        lines = ["# Entity Relationship Diagram", "", "```mermaid", "erDiagram"]
+        by_id = {
+            item.entity_id: DataDesignRenderer._name(item.name)
+            for item in value.entities
+        }
+        symbols = {
+            "one_to_one": "||--||",
+            "one_to_many": "||--o{",
+            "many_to_many": "}o--o{",
+        }
+        for item in value.relationships:
+            lines.append(
+                f"    {by_id[item.from_entity_id]} {symbols[item.cardinality]} "
+                f'{by_id[item.to_entity_id]} : "{item.relationship_id} ({item.status})"'
+            )
+        for entity in value.entities:
+            lines.append(f"    {by_id[entity.entity_id]} {{")
+            for field in entity.fields:
+                suffix = " PK" if field.primary_key else ""
+                lines.append(
+                    "        "
+                    f"{DataDesignRenderer._name(field.data_type)} "
+                    f"{DataDesignRenderer._name(field.name)}{suffix}"
+                )
+            lines.append("    }")
+        lines.extend(["```", ""])
+        for entity in value.entities:
+            lines.extend(
+                [
+                    f"## {entity.entity_id}: {entity.name}",
+                    "",
+                    "| Field | Evidence status | Rationale |",
+                    "|---|---|---|",
+                    *[
+                        f"| {field.name} | {field.evidence_status} | "
+                        f"{field.rationale} |"
+                        for field in entity.fields
+                    ],
+                    "",
+                ]
+            )
+        for relationship in value.relationships:
+            if relationship.rationale:
+                lines.extend(
+                    [
+                        f"### {relationship.relationship_id} ({relationship.status})",
+                        "",
+                        relationship.rationale,
+                        "",
+                    ]
+                )
+        DataDesignRenderer._list(lines, "Data Controls", value.data_controls)
+        DataDesignRenderer._list(
+            lines, "Questions to Resolve", value.unresolved_questions
+        )
+        return DataDesignRenderer._finish(value, lines)
+
+    @staticmethod
+    def _reachable(value: DataFlowDesign) -> set[str]:
+        """Return all flow steps reachable from the declared starting step."""
+        next_by_id = {
+            item.step_id: [edge.to_step_id for edge in item.transitions]
+            for item in value.steps
+        }
+        pending = [value.start_step_id]
+        visited: set[str] = set()
+        while pending:
+            current = pending.pop()
+            if current not in visited:
+                visited.add(current)
+                pending.extend(next_by_id[current])
+        return visited
+
+    @staticmethod
+    def _finish(value: BaseModel, lines: list[str]) -> RenderedDataDesign:
+        """Normalize the review Markdown and serialize canonical JSON."""
+        return RenderedDataDesign(
+            structured_json=value.model_dump_json(indent=2),
+            markdown="\n".join(lines).rstrip() + "\n",
+        )
+
+    @staticmethod
+    def _list(lines: list[str], heading: str, values: list[str]) -> None:
+        """Append a Markdown list only when the section has values."""
+        if values:
+            lines.extend(
+                [f"### {heading}", "", *[f"- {value}" for value in values], ""]
+            )
+
+    @staticmethod
+    def _unique(values: list[str], label: str) -> None:
+        """Reject duplicated stable identifiers."""
+        if len(values) != len(set(values)):
+            DataDesignRenderer._invalid(f"Every {label} identifier must be unique.")
+
+    @staticmethod
+    def _subset(values: set[str], allowed: set[str], label: str) -> None:
+        """Reject references to identifiers outside the approved inputs."""
+        if not values.issubset(allowed):
+            DataDesignRenderer._invalid(
+                f"The output contains an unknown {label} reference."
+            )
+
+    @staticmethod
+    def _invalid(message: str) -> None:
+        """Convert integrity failures into the provider retry contract."""
+        raise DataDesignValidationError(message)
+
+    @staticmethod
+    def _escape(value: str) -> str:
+        """Escape text used inside a Mermaid quoted node label."""
+        return value.replace('"', "'").replace("\n", " ")
+
+    @staticmethod
+    def _name(value: str) -> str:
+        """Convert a logical name into a safe Mermaid identifier."""
+        return re.sub(r"[^A-Za-z0-9_]", "_", value).strip("_") or "field"
+
+
+__all__ = ["DataDesignRenderer", "DataDesignValidationError", "RenderedDataDesign"]

@@ -99,7 +99,7 @@ class _CodeChangeEdit:
         prompt_name = (
             AgentPromptName.CODE_REPAIR if is_repair else AgentPromptName.CODE_CODING
         )
-        prompt_version = "code-repair-v1" if is_repair else "code-coding-v1"
+        prompt_version = "code-repair-v2" if is_repair else "code-coding-v2"
         instruction = load_agent_prompt(prompt_name)
         result = await provider.generate(
             AIRequest(

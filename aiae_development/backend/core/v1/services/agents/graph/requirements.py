@@ -1,8 +1,7 @@
-"""Attach Requirements lead agents and human gates to the generic graph.
+"""Attach Requirements and final test assurance to the generic graph.
 
-This module adds requirement generation, requirement approval, test-case generation and
-test-case approval to the main graph. It records only durable identifiers in graph state
-and leaves document generation to domain services.
+Requirements approval advances into Data Design. After the approved ER model, detailed
+test generation and its final approval complete the governed lifecycle.
 """
 
 from uuid import UUID
@@ -55,7 +54,7 @@ async def requirements_decision_gate(
     return _decision_update(
         response,
         "requirements_revision",
-        "test_cases_started",
+        "data_sources_check",
         "waiting_for_requirements_approval",
     )
 
@@ -116,8 +115,8 @@ def _after_requirements_decision(state: ContextAgentState) -> str:
     """Choose the next workflow route after requirements decision."""
     if state["phase"] == "waiting_for_requirements_approval":
         return "requirements_decision_gate"
-    if state["phase"] == "test_cases_started":
-        return "test_cases_agent"
+    if state["phase"] == "data_sources_check":
+        return "data_source_readiness"
     return "end"
 
 
@@ -140,7 +139,7 @@ def attach_requirements_workflow(builder: StateGraph) -> None:
         _after_requirements_decision,
         {
             "requirements_decision_gate": "requirements_decision_gate",
-            "test_cases_agent": "test_cases_agent",
+            "data_source_readiness": "data_source_readiness",
             "end": END,
         },
     )
@@ -148,5 +147,8 @@ def attach_requirements_workflow(builder: StateGraph) -> None:
     builder.add_conditional_edges(
         "test_case_decision_gate",
         _after_test_case_decision,
-        {"test_case_decision_gate": "test_case_decision_gate", "end": END},
+        {
+            "test_case_decision_gate": "test_case_decision_gate",
+            "end": END,
+        },
     )

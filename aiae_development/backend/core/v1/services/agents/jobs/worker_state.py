@@ -20,6 +20,10 @@ from utils.v1.errors import ProviderUnavailableError
 logger = logging.getLogger(__name__)
 
 
+class AgentRunCancellationRequested(Exception):
+    """Signal that the run owner requested cooperative worker cancellation."""
+
+
 class AgentRunWorkerState:
     """Own durable worker state operations outside workflow transactions."""
 
@@ -79,7 +83,7 @@ class AgentRunWorkerState:
 
     async def _heartbeat(self, run_id: UUID) -> None:
         """Renew the lease until execution finishes or ownership is lost."""
-        interval = max(1.0, self._lease_seconds / 3)
+        interval = min(5.0, max(1.0, self._lease_seconds / 3))
         while True:
             await asyncio.sleep(interval)
             async with self._database.session() as session:
@@ -87,7 +91,38 @@ class AgentRunWorkerState:
                     session, run_id, self._worker_id, self._lease_seconds
                 )
             if not renewed:
+                async with self._database.session() as session:
+                    if await AgentRunQueue.cancellation_requested(
+                        session, run_id, self._worker_id
+                    ):
+                        raise AgentRunCancellationRequested
+                raise RuntimeError("Agent run ownership was lost during execution.")
+
+    async def _cancel(self, run_id: UUID) -> None:
+        """Confirm cancellation only after active workflow work has stopped."""
+        async with self._database.session() as session:
+            run = await session.scalar(
+                select(AgentRun).where(AgentRun.id == run_id).with_for_update()
+            )
+            if (
+                run is None
+                or run.status != "running"
+                or run.lease_owner != self._worker_id
+                or run.cancel_requested_at is None
+            ):
                 return
+            await AgentRunStore.append(
+                session,
+                run,
+                "agent_run_cancelled",
+                {
+                    "system_id": str(run.system_id),
+                    "run_id": str(run.id),
+                    "status": "cancelled",
+                    "message": "Your request was cancelled",
+                },
+            )
+            await AgentRunStore.finish(session, run, "cancelled")
 
     async def _fail(self, run_id: UUID, error: BaseException) -> None:
         """Record a safe terminal failure without exposing exception details."""
@@ -116,6 +151,4 @@ class AgentRunWorkerState:
                     "error_code": error_code,
                 },
             )
-            await AgentRunStore.finish(
-                session, run, "failed", error_code=error_code
-            )
+            await AgentRunStore.finish(session, run, "failed", error_code=error_code)

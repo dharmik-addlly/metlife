@@ -17,17 +17,24 @@ from model.api.v1.context import (
     StartRequirementsAction,
     SubmitAnswersAction,
 )
+from model.api.v1.data_design import (
+    DecideDataDesignAction,
+    ReviseDataDesignAction,
+    StartDataDesignAction,
+)
 
 
 class AgentActionContractTests(unittest.TestCase):
     def setUp(self) -> None:
         self.adapter = TypeAdapter(AgentStreamRequest)
+
     def test_action_discriminator_builds_each_command(self) -> None:
         question_id = uuid4()
         package_id = uuid4()
         cases = (
             ({"action": "start_context"}, StartContextAction),
             ({"action": "start_requirements"}, StartRequirementsAction),
+            ({"action": "start_data_design"}, StartDataDesignAction),
             ({"action": "build_code", "run_id": str(uuid4())}, BuildCodeAction),
             (
                 {
@@ -93,6 +100,24 @@ class AgentActionContractTests(unittest.TestCase):
             ),
             (
                 {
+                    "action": "decide_data_design",
+                    "conversation_id": str(uuid4()),
+                    "step": "sources",
+                    "artifact_id": str(uuid4()),
+                    "decision": "approve",
+                },
+                DecideDataDesignAction,
+            ),
+            (
+                {
+                    "action": "revise_data_design",
+                    "conversation_id": str(uuid4()),
+                    "step": "mapping",
+                },
+                ReviseDataDesignAction,
+            ),
+            (
+                {
                     "action": "retry_current_step",
                     "conversation_id": str(uuid4()),
                 },
@@ -105,6 +130,7 @@ class AgentActionContractTests(unittest.TestCase):
                     self.adapter.validate_python(payload),
                     expected_type,
                 )
+
     def test_unknown_and_cross_action_fields_are_rejected(self) -> None:
         invalid_payloads = (
             {"action": "unknown"},
@@ -126,11 +152,13 @@ class AgentActionContractTests(unittest.TestCase):
         for payload in invalid_payloads:
             with self.subTest(payload=payload), self.assertRaises(ValidationError):
                 self.adapter.validate_python(payload)
+
     def test_request_changes_requires_a_comment(self) -> None:
         for action, artifact_field in (
             ("decide_context_package", "package_artifact_id"),
             ("decide_requirements", "artifact_id"),
             ("decide_test_cases", "artifact_id"),
+            ("decide_data_design", "artifact_id"),
         ):
             with self.subTest(action=action), self.assertRaises(ValidationError):
                 self.adapter.validate_python(
@@ -139,8 +167,14 @@ class AgentActionContractTests(unittest.TestCase):
                         "conversation_id": str(uuid4()),
                         artifact_field: str(uuid4()),
                         "decision": "request_changes",
+                        **(
+                            {"step": "sources"}
+                            if action == "decide_data_design"
+                            else {}
+                        ),
                     }
                 )
+
     def test_chat_action_can_start_or_continue_one_conversation(self) -> None:
         started = self.adapter.validate_python(
             {

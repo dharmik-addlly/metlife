@@ -90,7 +90,12 @@ class RequirementsDecisionService:
             )
             if system is None or conversation is None:
                 raise NotFoundError("Requirements approval not found.")
-            require_current(system, conversation)
+            expected_stage = (
+                LifecycleStage.REQUIREMENTS
+                if artifact_kind == "requirement_baseline"
+                else LifecycleStage.DATA_DESIGN
+            )
+            require_current(system, conversation, expected_stage)
             artifact = await latest_artifact(
                 session, system_id, version_id, artifact_kind
             )
@@ -157,11 +162,18 @@ class RequirementsDecisionService:
                     artifact.artifact_revision,
                     "approved",
                 )
-                if artifact_kind == "test_case_baseline":
+                if artifact_kind == "requirement_baseline":
                     system.current_stage = LifecycleStage.DATA_DESIGN
+                    conversation.stage_key = LifecycleStage.DATA_DESIGN
+                    conversation.status = ConversationStatus.OPEN
+                    conversation.resolution_summary = None
+                    conversation.resolved_at = None
+                else:
+                    system.current_stage = LifecycleStage.SOLUTION_DESIGN
+                    conversation.stage_key = LifecycleStage.SOLUTION_DESIGN
                     conversation.status = ConversationStatus.RESOLVED
                     conversation.resolution_summary = (
-                        "Requirements and test-case baselines approved."
+                        "Data Design and detailed test cases approved."
                     )
                     conversation.resolved_at = now
                     session.add(

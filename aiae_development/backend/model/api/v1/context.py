@@ -30,6 +30,11 @@ from model.api.v1.context_source import (
     SourceUseResponse,
 )
 from model.api.v1.conversation import MessageResponse, StrictRequest, StrictResponse
+from model.api.v1.data_design import (
+    DecideDataDesignAction,
+    ReviseDataDesignAction,
+    StartDataDesignAction,
+)
 from model.api.v1.requirements import (
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -232,6 +237,9 @@ AgentStreamRequest = Annotated[
     | DecideTestCasesAction
     | ReviseRequirementsAction
     | ReviseTestCasesAction
+    | StartDataDesignAction
+    | DecideDataDesignAction
+    | ReviseDataDesignAction
     | StartCodeAction
     | BuildCodeAction
     | DecideCodePlanAction

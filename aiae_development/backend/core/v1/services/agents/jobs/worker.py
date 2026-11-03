@@ -16,7 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.graph import AgentGraphManager
 from core.v1.services.agents.jobs.queue import AgentRunQueue
-from core.v1.services.agents.jobs.worker_state import AgentRunWorkerState
+from core.v1.services.agents.jobs.worker_state import (
+    AgentRunCancellationRequested,
+    AgentRunWorkerState,
+)
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.auth.auth_service import AuthService
@@ -33,6 +36,9 @@ _WAITING_EVENTS = {
     "waiting_for_approval",
     "waiting_for_requirements_approval",
     "waiting_for_test_case_approval",
+    "waiting_for_data_mapping_approval",
+    "waiting_for_data_flow_approval",
+    "waiting_for_data_model_approval",
     "revision_discussion",
 }
 
@@ -81,30 +87,50 @@ class AgentRunWorker(AgentRunWorkerState):
             )
         if run is None:
             return False
-        heartbeat = asyncio.create_task(self._heartbeat(run.id))
         try:
-            async with (
-                self._provider_factory() as provider,
-                self._database.session() as session,
-            ):
-                claimed = await session.scalar(
-                    select(AgentRun).where(AgentRun.id == run.id)
-                )
-                if claimed is None:
-                    raise RuntimeError("Claimed agent run disappeared.")
-                principal = await AuthService.resolve_worker_principal(
-                    session, claimed.created_by_id, claimed.system_id
-                )
-                await self.execute_claimed(session, claimed, principal, provider)
+            await self._run_owned(run)
         except asyncio.CancelledError:
             raise
+        except AgentRunCancellationRequested:
+            await self._cancel(run.id)
         except BaseException as error:
             await self._fail(run.id, error)
-        finally:
-            heartbeat.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await heartbeat
         return True
+
+    async def _run_owned(self, run: AgentRun) -> None:
+        """Stop execution immediately when its renewable ownership is lost."""
+        execution = asyncio.create_task(self._execute_owned(run))
+        heartbeat = asyncio.create_task(self._heartbeat(run.id))
+        try:
+            done, _ = await asyncio.wait(
+                {execution, heartbeat}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if execution in done:
+                await execution
+                return
+            await heartbeat
+        finally:
+            for task in (execution, heartbeat):
+                task.cancel()
+            for task in (execution, heartbeat):
+                with suppress(asyncio.CancelledError, Exception):
+                    await task
+
+    async def _execute_owned(self, run: AgentRun) -> None:
+        """Resolve the claimed identity and execute its workflow."""
+        async with (
+            self._provider_factory() as provider,
+            self._database.session() as session,
+        ):
+            claimed = await session.scalar(
+                select(AgentRun).where(AgentRun.id == run.id)
+            )
+            if claimed is None:
+                raise RuntimeError("Claimed agent run disappeared.")
+            principal = await AuthService.resolve_worker_principal(
+                session, claimed.created_by_id, claimed.system_id
+            )
+            await self.execute_claimed(session, claimed, principal, provider)
 
     async def execute_claimed(
         self,

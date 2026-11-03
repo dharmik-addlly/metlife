@@ -19,6 +19,11 @@ from model.api.v1.context import (
     SubmitAnswersAction,
 )
 from model.api.v1.conversation import StrictResponse
+from model.api.v1.data_design import (
+    DecideDataDesignAction,
+    ReviseDataDesignAction,
+    StartDataDesignAction,
+)
 from model.api.v1.requirements import (
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -38,7 +43,10 @@ DurableAgentRequest = Annotated[
     | DecideRequirementsAction
     | DecideTestCasesAction
     | ReviseRequirementsAction
-    | ReviseTestCasesAction,
+    | ReviseTestCasesAction
+    | StartDataDesignAction
+    | DecideDataDesignAction
+    | ReviseDataDesignAction,
     Field(discriminator="action"),
 ]
 
@@ -58,6 +66,7 @@ class AgentRunResponse(StrictResponse):
     event_sequence: int
     attempt_count: int
     error_code: str | None
+    cancel_requested_at: datetime | None
     created_at: datetime
     updated_at: datetime
     started_at: datetime | None

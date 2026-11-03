@@ -83,7 +83,7 @@ class _CodeChangePlan:
                 sources=(),
                 response_schema=CodePlan,
                 model=gemini_config.GEMINI_MODEL,
-                prompt_version="code-plan-v1",
+                prompt_version="code-plan-v2",
                 max_output_tokens=2500,
                 thinking_level="low",
             )
@@ -147,7 +147,7 @@ class _CodeChangePlan:
                 "context_package_sha256": obj.checksum_sha256,
                 "selected_file_hashes": file_hashes,
                 "model": result.model,
-                "prompt_version": "code-plan-v1",
+                "prompt_version": "code-plan-v2",
                 "prompt_sha256": hashlib.sha256(plan_prompt.encode()).hexdigest(),
             },
             principal.user_id,

@@ -357,9 +357,10 @@ def _xlsx(data: bytes, max_characters: int) -> str:
             if sheet.sheet_state != "visible":
                 continue
             sheet_output = _BoundedTextBuilder(max_characters)
-            for row in sheet.iter_rows():
+            for row_number, row in enumerate(sheet.iter_rows(), start=1):
                 value = "\t".join(_display_value(cell.value) for cell in row).rstrip()
-                sheet_output.append(value)
+                if value:
+                    sheet_output.append(f"Row {row_number}\t{value}")
             try:
                 body = sheet_output.build()
             except SourceExtractionError:

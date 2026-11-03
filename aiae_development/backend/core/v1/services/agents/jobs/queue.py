@@ -25,6 +25,34 @@ class AgentRunQueue:
     ) -> AgentRun | None:
         """Claim the oldest ready run or one whose worker lease expired."""
         now = datetime.now(UTC)
+        abandoned_cancellation = await session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.status == "running",
+                AgentRun.cancel_requested_at.is_not(None),
+                AgentRun.lease_expires_at.is_not(None),
+                AgentRun.lease_expires_at < now,
+            )
+            .order_by(AgentRun.created_at, AgentRun.id)
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if abandoned_cancellation is not None:
+            await AgentRunStore.append(
+                session,
+                abandoned_cancellation,
+                "agent_run_cancelled",
+                {
+                    "system_id": str(abandoned_cancellation.system_id),
+                    "run_id": str(abandoned_cancellation.id),
+                    "status": "cancelled",
+                    "message": "Your request was cancelled",
+                },
+            )
+            await AgentRunStore.finish(
+                session, abandoned_cancellation, "cancelled"
+            )
+            return None
         run = await session.scalar(
             select(AgentRun)
             .where(
@@ -32,6 +60,7 @@ class AgentRunQueue:
                     AgentRun.status == "queued",
                     (
                         (AgentRun.status == "running")
+                        & (AgentRun.cancel_requested_at.is_(None))
                         & (AgentRun.lease_expires_at.is_not(None))
                         & (AgentRun.lease_expires_at < now)
                     ),
@@ -80,8 +109,26 @@ class AgentRunQueue:
                 AgentRun.id == run_id,
                 AgentRun.status == "running",
                 AgentRun.lease_owner == worker_id,
+                AgentRun.cancel_requested_at.is_(None),
             )
             .values(lease_expires_at=now + timedelta(seconds=lease_seconds))
         )
         await session.commit()
         return bool(result.rowcount)
+
+    @staticmethod
+    async def cancellation_requested(
+        session: AsyncSession,
+        run_id: UUID,
+        worker_id: str,
+    ) -> bool:
+        """Report whether this worker still owns a requested cancellation."""
+        value = await session.scalar(
+            select(AgentRun.cancel_requested_at).where(
+                AgentRun.id == run_id,
+                AgentRun.status == "running",
+                AgentRun.lease_owner == worker_id,
+            )
+        )
+        await session.rollback()
+        return value is not None

@@ -29,6 +29,7 @@ class GenerationSpec:
 
     kind: Literal["requirement_baseline", "test_case_baseline"]
     input_kind: Literal["context_package", "requirement_baseline"]
+    supplemental_input_kinds: tuple[str, ...]
     filename: str
     gate_key: str
     roles: tuple[RoleKey, ...]
@@ -41,6 +42,7 @@ class GenerationSpec:
 REQUIREMENTS_SPEC = GenerationSpec(
     kind="requirement_baseline",
     input_kind="context_package",
+    supplemental_input_kinds=(),
     filename="requirement-baseline.md",
     gate_key="requirements",
     roles=(RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER),
@@ -53,6 +55,11 @@ REQUIREMENTS_SPEC = GenerationSpec(
 TEST_CASES_SPEC = GenerationSpec(
     kind="test_case_baseline",
     input_kind="requirement_baseline",
+    supplemental_input_kinds=(
+        "data_mapping_feasibility",
+        "data_flow_design",
+        "entity_relationship_design",
+    ),
     filename="test-case-baseline.md",
     gate_key="test_cases",
     roles=(RoleKey.QA_LEAD, RoleKey.BUSINESS_OWNER),

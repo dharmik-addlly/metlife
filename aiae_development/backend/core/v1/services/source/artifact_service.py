@@ -180,7 +180,7 @@ class ArtifactService:
             artifact_object = ArtifactObject(
                 id=object_id,
                 artifact_id=artifact_id,
-                container_name="local-artifacts",
+                container_name=stored_object.container_name,
                 object_key=stored_object.object_key,
                 blob_version_id=stored_object.blob_version_id,
                 checksum_sha256=stored_object.checksum_sha256,

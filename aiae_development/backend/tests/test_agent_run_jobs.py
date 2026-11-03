@@ -1,8 +1,10 @@
 """Durable asynchronous agent submission, claiming, execution, and replay tests."""
 
+import asyncio
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -11,6 +13,7 @@ from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
+from core.v1.services.agents.workflow import AgentWorkflowService
 from model.api.v1.context import StartContextAction
 from model.database.v1 import AgentRun, AgentRunEvent
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
@@ -161,6 +164,143 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertEqual(response.json()["status"], "queued")
         self.assertEqual(len(self.provider.requests), 0)
 
+    async def test_cancel_queued_run_is_replayable_and_never_claimed(self) -> None:
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-runs",
+            json={"action": "start_context"},
+        )
+        self.assertEqual(response.status_code, 202, response.text)
+        run_id = response.json()["id"]
+        cancelled = await self.client.post(
+            f"/systems/{self.system.id}/agent-runs/{run_id}/cancel"
+        )
+        self.assertEqual(cancelled.status_code, 200, cancelled.text)
+        self.assertEqual(cancelled.json()["status"], "cancelled")
+        repeated = await self.client.post(
+            f"/systems/{self.system.id}/agent-runs/{run_id}/cancel"
+        )
+        self.assertEqual(repeated.status_code, 200, repeated.text)
+        events = await self.client.get(
+            f"/systems/{self.system.id}/agent-runs/{run_id}/events"
+        )
+        self.assertEqual(
+            [event["event_type"] for event in events.json()],
+            ["agent_run_queued", "agent_run_cancelled"],
+        )
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "worker-1", 120))
+
+    async def test_cancel_completed_run_conflicts(self) -> None:
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        assert run is not None
+        await AgentRunStore.finish(self.session, run, "completed")
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-runs/{submitted.id}/cancel"
+        )
+        self.assertEqual(response.status_code, 409, response.text)
+
+    async def test_cancel_running_run_requests_cooperative_stop(self) -> None:
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        claimed = await AgentRunQueue.claim(self.session, "worker-1", 120)
+        assert claimed is not None
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-runs/{submitted.id}/cancel"
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "running")
+        self.assertIsNotNone(response.json()["cancel_requested_at"])
+        self.assertEqual(claimed.lease_owner, "worker-1")
+        self.assertFalse(
+            await AgentRunQueue.renew(self.session, submitted.id, "worker-1", 120)
+        )
+        self.assertTrue(
+            await AgentRunQueue.cancellation_requested(
+                self.session, submitted.id, "worker-1"
+            )
+        )
+
+        class FixtureDatabase:
+            @asynccontextmanager
+            async def session(_self):
+                yield self.session
+
+        worker = AgentRunWorker(
+            FixtureDatabase(),
+            self.graph,
+            lambda: None,
+            self.storage,
+            worker_id="worker-1",
+            lease_seconds=120,
+            poll_seconds=1,
+        )
+        await worker._cancel(submitted.id)
+        run = await self.session.get(AgentRun, submitted.id)
+        assert run is not None
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "cancelled")
+        self.assertIsNone(run.lease_owner)
+
+    async def test_expired_requested_cancellation_is_finalized_without_rerun(
+        self,
+    ) -> None:
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        claimed = await AgentRunQueue.claim(self.session, "worker-1", 120)
+        assert claimed is not None
+        await AgentRunService.cancel(
+            self.session, self.principal, self.system.id, submitted.id
+        )
+        claimed.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "worker-2", 120))
+        await self.session.refresh(claimed)
+        self.assertEqual(claimed.status, "cancelled")
+        self.assertEqual(claimed.attempt_count, 1)
+
+    async def test_same_conversation_rejects_concurrent_graph_run(self) -> None:
+        """Keep checkpoint state single-writer across separate database connections."""
+
+        async def prepare():
+            return await AgentWorkflowService.prepare_stream(
+                session=self.session,
+                principal=self.principal,
+                system_id=self.system.id,
+                payload=StartContextAction(
+                    action="start_context", conversation_id=self.conversation.id
+                ),
+                provider=self.provider,
+                storage=self.storage,
+                graph=self.graph,
+                correlation_id=uuid4(),
+            )
+
+        first = await prepare()
+        try:
+            with self.assertRaisesRegex(ConflictError, "already being processed"):
+                await prepare()
+        finally:
+            await first.aclose()
+        second = await prepare()
+        await second.aclose()
+
     async def test_expired_lease_is_recovered_without_duplicate_run(self) -> None:
         """Reclaim one abandoned run and preserve its ordered event history."""
         submitted = await AgentRunService.submit(
@@ -195,6 +335,42 @@ class DurableAgentRunTests(AgentLifecycleCase):
             event_types,
             ["agent_run_queued", "agent_run_started", "agent_run_recovered"],
         )
+
+    async def test_lost_lease_cancels_active_execution(self) -> None:
+        """Prevent an old worker from continuing after another worker can recover."""
+        execution_started = asyncio.Event()
+        execution_cancelled = asyncio.Event()
+
+        class OwnershipWorker(AgentRunWorker):
+            async def _execute_owned(self, _run) -> None:
+                execution_started.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    execution_cancelled.set()
+                    raise
+
+            async def _heartbeat(self, _run_id) -> None:
+                await execution_started.wait()
+                raise RuntimeError("Agent run ownership was lost during execution.")
+
+        @asynccontextmanager
+        async def unused_provider():
+            yield self.provider
+
+        worker = OwnershipWorker(
+            database,
+            self.graph,
+            unused_provider,
+            self.storage,
+            worker_id="worker-1",
+            lease_seconds=120,
+            poll_seconds=1,
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "ownership was lost"):
+            await worker._run_owned(SimpleNamespace(id=uuid4()))
+        self.assertTrue(execution_cancelled.is_set())
 
     async def test_idempotency_key_rejects_a_different_command(self) -> None:
         """Reject key reuse when the serialized command changed."""

@@ -74,6 +74,7 @@ class MemoryStorage:
         value = bytes(data)
         self.values[object_key] = value
         return StoredArtifactObject(
+            container_name="memory",
             object_key=object_key,
             blob_version_id=uuid4().hex,
             checksum_sha256=hashlib.sha256(value).hexdigest(),
@@ -253,6 +254,7 @@ class UnderstandingServiceTests(
 
         grounding = "\n".join(message.text for message in provider.requests[0].messages)
         self.assertEqual(len(provider.requests), 2)
+        self.assertTrue(all(r.max_output_tokens is None for r in provider.requests))
         self.assertIn(
             "CANDIDATE UNDERSTANDING FOR COVERAGE REVIEW",
             provider.requests[1].messages[-1].text,
@@ -313,81 +315,6 @@ class UnderstandingServiceTests(
 
         self.assertIn("Dormant revival", response.message.body)
         self.assertEqual(len(provider.requests), 3)
-
-    def test_coverage_review_merge_cannot_remove_initial_statements(self) -> None:
-        initial = UnderstandingOutput(
-            sections=[
-                UnderstandingSectionOutput(
-                    heading="Rules",
-                    statements=[
-                        UnderstandingStatementOutput(
-                            text="Permission is required.",
-                            classification="supported",
-                            source_references=["rules.txt"],
-                        )
-                    ],
-                )
-            ]
-        )
-        reviewed = UnderstandingOutput(
-            sections=[
-                UnderstandingSectionOutput(
-                    heading="Rules",
-                    statements=[
-                        UnderstandingStatementOutput(
-                            text="Suppression stops contact.",
-                            classification="supported",
-                            source_references=["rules.txt"],
-                        )
-                    ],
-                )
-            ]
-        )
-
-        merged = UnderstandingService._merge_outputs(initial, reviewed)
-
-        self.assertEqual(len(merged.sections[0].statements), 2)
-        self.assertEqual(
-            merged.sections[0].statements[0].text, "Permission is required."
-        )
-
-    def test_coverage_review_deduplicates_embedded_uuid_citations(self) -> None:
-        source_id = uuid4()
-        initial = UnderstandingOutput(
-            sections=[
-                UnderstandingSectionOutput(
-                    heading="Rules",
-                    statements=[
-                        UnderstandingStatementOutput(
-                            text=f"Permission is required [{source_id}].",
-                            classification="supported",
-                            source_references=[str(source_id)],
-                        )
-                    ],
-                )
-            ]
-        )
-        reviewed = UnderstandingOutput(
-            sections=[
-                UnderstandingSectionOutput(
-                    heading="Rules",
-                    statements=[
-                        UnderstandingStatementOutput(
-                            text="Permission is required.",
-                            classification="supported",
-                            source_references=[str(source_id)],
-                        )
-                    ],
-                )
-            ]
-        )
-
-        merged = UnderstandingService._merge_outputs(initial, reviewed)
-
-        self.assertEqual(len(merged.sections[0].statements), 1)
-        self.assertEqual(
-            merged.sections[0].statements[0].text, "Permission is required."
-        )
 
     async def test_understanding_uses_corrected_answer_from_earlier_batch(self) -> None:
         question, old_answer = await self._add_current_batch(
@@ -509,7 +436,7 @@ class UnderstandingServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.UNDERSTANDING),
         )
-        self.assertEqual(request.prompt_version, "understanding-v6")
+        self.assertEqual(request.prompt_version, "understanding-v10")
         self.assertIn(
             conversation_reference,
             "\n".join(message.text for message in request.messages),
@@ -604,7 +531,7 @@ class UnderstandingServiceTests(
         self.assertEqual(execution.run_type, "context_understanding")
         self.assertEqual(execution.agent_key, "understanding_agent")
         self.assertEqual(execution.step_key, "context.understanding")
-        self.assertEqual(execution.prompt_version, "understanding-v6")
+        self.assertEqual(execution.prompt_version, "understanding-v10")
         self.assertIsNotNone(audit)
         assert audit is not None
         self.assertEqual(audit.correlation_id, correlation_id)
@@ -816,9 +743,9 @@ class UnderstandingServiceTests(
         self.assertIsNotNone(execution.completed_at)
         self.assertEqual(await self._understanding_count(), 0)
 
-    async def test_understanding_rejects_invalid_conflict_evidence(self) -> None:
+    async def test_understanding_accepts_conflict_within_one_document(self) -> None:
         source, _ = await self._add_source(
-            b"Email is approved.",
+            b"Email is approved. Email is prohibited.",
             filename="rules.txt",
         )
         await self._add_current_batch(answer="Email")
@@ -829,7 +756,7 @@ class UnderstandingServiceTests(
                     heading="Channels",
                     statements=[
                         UnderstandingStatementOutput(
-                            text="The sources conflict.",
+                            text="The document both approves and prohibits email.",
                             classification="conflict",
                             source_references=[f"rules.txt | {source.id}"],
                         )
@@ -838,13 +765,9 @@ class UnderstandingServiceTests(
             ),
         )
 
-        with self.assertRaises(ProviderUnavailableError):
-            await self._generate(provider)
-
-        execution = await self._latest_understanding_execution()
-        self.assertEqual(execution.status, "failed")
-        self.assertEqual(execution.error_code, "provider_invalid_response")
-        self.assertEqual(await self._understanding_count(), 0)
+        response = await self._generate(provider)
+        self.assertIn("Conflict", response.message.body)
+        self.assertIn("both approves and prohibits email", response.message.body)
 
     async def test_understanding_rejects_ambiguous_bare_filename_reference(
         self,

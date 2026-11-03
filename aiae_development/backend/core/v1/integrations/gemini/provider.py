@@ -14,18 +14,22 @@ from time import perf_counter
 from typing import Protocol, cast
 
 from google import genai
+from google.auth import load_credentials_from_file
+from google.auth.credentials import Credentials
 from google.auth.exceptions import DefaultCredentialsError, RefreshError
 from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, ValidationError
 
 from config.v1.metiq_config import GeminiConfig
+from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult, AISource
 from utils.v1.errors import ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
 
 _PROVIDER_KEY = "google-vertex-ai"
+_CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 
 
 class GeminiResponse(Protocol):
@@ -97,6 +101,7 @@ class GeminiClientFactory(Protocol):
         vertexai: bool,
         project: str | None,
         location: str,
+        credentials: Credentials | None,
         http_options: types.HttpOptions,
     ) -> GeminiClient:
         """Run the gemini client factory as a callable and return its result."""
@@ -108,6 +113,7 @@ def _create_gemini_client(
     vertexai: bool,
     project: str | None,
     location: str,
+    credentials: Credentials | None,
     http_options: types.HttpOptions,
 ) -> GeminiClient:
     """Create gemini client and return the resulting value."""
@@ -117,6 +123,7 @@ def _create_gemini_client(
             vertexai=vertexai,
             project=project,
             location=location,
+            credentials=credentials,
             http_options=http_options,
         ),
     )
@@ -135,14 +142,22 @@ class GeminiAIProvider:
         self._config = config
         self._client_factory = client_factory
         self._client: GeminiClient | None = None
+        self._prompt_cache = GeminiPromptCache()
 
     def _get_client(self) -> GeminiClient:
         """Create the regional Gemini client once and return the cached instance."""
         if self._client is None:
+            credentials = None
+            if self._config.GOOGLE_APPLICATION_CREDENTIALS is not None:
+                credentials, _ = load_credentials_from_file(
+                    str(self._config.GOOGLE_APPLICATION_CREDENTIALS),
+                    scopes=[_CLOUD_PLATFORM_SCOPE],
+                )
             self._client = self._client_factory(
                 vertexai=True,
                 project=self._config.GOOGLE_CLOUD_PROJECT,
                 location=self._config.GOOGLE_CLOUD_LOCATION,
+                credentials=credentials,
                 http_options=types.HttpOptions(api_version="v1"),
             )
         return self._client
@@ -151,19 +166,38 @@ class GeminiAIProvider:
         """Generate, validate, and measure one governed Gemini request."""
         started_at = perf_counter()
         try:
-            response = await self._get_client().aio.models.generate_content(
-                model=request.model,
-                contents=self._build_contents(request),
-                config=types.GenerateContentConfig(
-                    system_instruction=request.system_instruction,
-                    max_output_tokens=request.max_output_tokens,
-                    response_mime_type="application/json",
-                    response_schema=request.response_schema,
-                    thinking_config=types.ThinkingConfig(
-                        thinking_level=self._thinking_level(request.thinking_level)
-                    ),
-                ),
+            client = self._get_client()
+            contents = self._build_contents(request)
+            cache_name, prefix_count = await self._prompt_cache.get(
+                client, request, contents
             )
+
+            async def send(cached_content: str | None) -> GeminiResponse:
+                """Send one request with an optional explicit evidence cache."""
+                return await client.aio.models.generate_content(
+                    model=request.model,
+                    contents=contents[prefix_count:] if cached_content else contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=None
+                        if cached_content
+                        else request.system_instruction,
+                        cached_content=cached_content,
+                        max_output_tokens=request.max_output_tokens,
+                        response_mime_type="application/json",
+                        response_schema=request.response_schema,
+                        thinking_config=types.ThinkingConfig(
+                            thinking_level=self._thinking_level(request.thinking_level)
+                        ),
+                    ),
+                )
+
+            try:
+                response = await send(cache_name)
+            except genai_errors.APIError as exc:
+                if not cache_name or exc.code not in {400, 403, 404}:
+                    raise
+                self._prompt_cache.invalidate(cache_name)
+                response = await send(None)
             output = self._validate_output(response, request.response_schema)
         except (DefaultCredentialsError, RefreshError) as exc:
             self._raise_unavailable("provider_authentication", exc)
@@ -184,12 +218,23 @@ class GeminiAIProvider:
             separators=(",", ":"),
             sort_keys=True,
         ).encode()
+        logger.info(
+            "Gemini usage model=%s prompt_version=%s input_tokens=%s "
+            "cached_input_tokens=%s output_tokens=%s latency_ms=%s",
+            request.model,
+            request.prompt_version,
+            getattr(usage, "prompt_token_count", None),
+            getattr(usage, "cached_content_token_count", None),
+            getattr(usage, "candidates_token_count", None),
+            round((perf_counter() - started_at) * 1000),
+        )
         return AIResult(
             output=output,
             provider=_PROVIDER_KEY,
             model=request.model,
             input_token_count=getattr(usage, "prompt_token_count", None),
             output_token_count=getattr(usage, "candidates_token_count", None),
+            cached_input_token_count=getattr(usage, "cached_content_token_count", None),
             latency_ms=max(0, round((perf_counter() - started_at) * 1000)),
             response_hash=hashlib.sha256(serialized).hexdigest(),
         )
@@ -197,28 +242,36 @@ class GeminiAIProvider:
     async def aclose(self) -> None:
         """Close gemini ai provider and release its resources."""
         if self._client is not None:
+            await self._prompt_cache.close(self._client)
             await self._client.aio.aclose()
             self._client = None
 
     @staticmethod
     def _thinking_level(level: str) -> types.ThinkingLevel:
         """Convert level to the Gemini thinking-level value."""
-        if level == "low":
-            return types.ThinkingLevel.LOW
-        raise ValueError("Unsupported Gemini thinking level.")
+        levels = {
+            "low": types.ThinkingLevel.LOW,
+            "medium": types.ThinkingLevel.MEDIUM,
+            "high": types.ThinkingLevel.HIGH,
+        }
+        if level not in levels:
+            raise ValueError("Unsupported Gemini thinking level.")
+        return levels[level]
 
     @staticmethod
     def _build_contents(request: AIRequest) -> list[types.Content]:
         """Build contents from validated inputs."""
+        # Stable evidence precedes changing questions and repair feedback so provider
+        # implicit caching can reuse the identical prefix across related requests.
         contents = [
+            GeminiAIProvider._source_content(source) for source in request.sources
+        ]
+        contents.extend(
             types.Content(
                 role="model" if message.role == "assistant" else "user",
                 parts=[types.Part.from_text(text=message.text)],
             )
             for message in request.messages
-        ]
-        contents.extend(
-            GeminiAIProvider._source_content(source) for source in request.sources
         )
         return contents
 
@@ -252,6 +305,18 @@ class GeminiAIProvider:
         if parsed is None:
             if GeminiAIProvider._is_safety_blocked(response):
                 raise ProviderUnavailableError("provider_safety")
+            # Some SDK responses expose JSON text without a populated parsed field.
+            # Apply the identical strict schema; never repair or truncate the JSON.
+            raw_text = getattr(response, "text", None)
+            if isinstance(raw_text, str) and raw_text.strip():
+                try:
+                    return schema.model_validate_json(raw_text)
+                except ValidationError as exc:
+                    logger.warning(
+                        "Gemini structured response rejected schema=%s issues=%s",
+                        schema.__name__,
+                        [(error["loc"], error["type"]) for error in exc.errors()],
+                    )
             raise ProviderUnavailableError("provider_invalid_response")
         if isinstance(parsed, schema):
             return parsed

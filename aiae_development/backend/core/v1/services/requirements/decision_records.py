@@ -118,6 +118,15 @@ async def require_fresh(
         artifact.introduced_in_version_id,
         conversation_id,
         input_kind,
+        (
+            (
+                "data_mapping_feasibility",
+                "data_flow_design",
+                "entity_relationship_design",
+            )
+            if artifact.kind == "test_case_baseline"
+            else ()
+        ),
     )
     if current != approval.input_fingerprint:
         raise ConflictError("The baseline inputs have changed.")
@@ -172,12 +181,16 @@ async def add_feedback(
     )
 
 
-def require_current(system: System, conversation: Conversation) -> None:
+def require_current(
+    system: System,
+    conversation: Conversation,
+    stage: LifecycleStage = LifecycleStage.REQUIREMENTS,
+) -> None:
     """Require current before allowing the operation to continue."""
     if (
         system.working_version_id != conversation.system_version_id
-        or LifecycleStage(system.current_stage) is not LifecycleStage.REQUIREMENTS
-        or LifecycleStage(conversation.stage_key) is not LifecycleStage.REQUIREMENTS
+        or LifecycleStage(system.current_stage) is not stage
+        or LifecycleStage(conversation.stage_key) is not stage
         or ConversationStatus(conversation.status) is not ConversationStatus.OPEN
     ):
         raise ConflictError("Requirements work is no longer current.")

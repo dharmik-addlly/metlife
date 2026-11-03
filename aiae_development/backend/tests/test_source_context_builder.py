@@ -227,6 +227,34 @@ class SourceContextBuilderTests(
         )
         self.assertIn(content.decode().strip(), context.sources[0].content)
 
+    async def test_deferred_large_mode_catalogs_sources_without_reading_objects(
+        self,
+    ) -> None:
+        content = b"Customer consent is mandatory.\n" * 11_000
+        artifact = await self._add_source("large.txt", content)
+        await self.session.commit()
+
+        context = await self.builder.build(
+            self.session,
+            self.principal,
+            self.system.id,
+            self.system.working_version_id,
+            self.storage,
+            [artifact.id],
+            large_corpus=True,
+            defer_content=True,
+        )
+
+        self.assertEqual(context.sources[0].content, "")
+        self.assertEqual(self.storage.stream_calls, [])
+        self.assertIsNotNone(context.object_identities[0].object_key)
+        self.assertEqual(context.object_identities[0].size_bytes, len(content))
+        await self.session.refresh(artifact)
+        self.assertEqual(
+            artifact.extraction_status,
+            ArtifactExtractionStatus.PENDING,
+        )
+
     async def test_builder_reports_each_document_read(self) -> None:
         first = await self._add_source("first.txt", b"First requirement")
         second = await self._add_source("second.md", b"# Second requirement")
