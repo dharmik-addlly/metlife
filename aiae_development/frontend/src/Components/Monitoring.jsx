@@ -88,7 +88,7 @@ function SystemCard({ system }) {
           <span className="font-medium text-ink-3">{workspace.regionName}</span>
         </span>
         <span className="tag" data-tone="info">
-          Pilot
+          POC
         </span>
         <span className="tag">Version 1</span>
       </div>
@@ -202,7 +202,7 @@ function Stat({ label, value, tone = false }) {
 
 export default function Monitoring() {
   /** Systems with monitoring switched on — in use means released and running. */
-  const inUse = systems.filter((s) => s.stage === "Pilot" || s.stage === "Live");
+  const inUse = systems.filter((s) => s.stage === "POC" || s.stage === "Live");
 
   return (
     <div className="flex flex-col gap-5">

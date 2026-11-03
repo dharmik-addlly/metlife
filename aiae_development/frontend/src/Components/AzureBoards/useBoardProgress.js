@@ -9,7 +9,6 @@ import { codeReviewProgress } from "../System/Build/ReviewAndApprove";
 import { sandboxRunProgress } from "../System/Build/BuildSandbox";
 import { sampleDataProgress } from "../System/Build/SampleDataGenerator";
 import { testStagePercent } from "../System/Test/Testing";
-import { uatStagePercent } from "../System/UT/UserTesting";
 import { handoverStagePercent } from "../System/Handover/Handover";
 
 /** The Context stage's three views, each worth a third of the stage. */
@@ -56,7 +55,6 @@ export default function useBoardProgress(systemId) {
               ? 25
               : 0,
       test: testStagePercent(systemId),
-      uat: uatStagePercent(systemId),
       handover: handoverStagePercent(systemId),
     }),
     [

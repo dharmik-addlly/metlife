@@ -27,15 +27,29 @@ import Drawer from "../../../util/Drawer";
 import Loader, { Spinner } from "../../../util/Loader";
 import ProgressRing from "../../../util/ProgressRing";
 import { createSessionStore } from "../../../util/sessionStore";
+import { CASE_TONE, casesFor } from "../Requirement/testCasesProgress";
 import {
   requirements,
   testScenarios,
   testingRun,
+  CASES_PER_SCENARIO,
+  candidate,
+  testCasesScreen,
 } from "../../../data/mockData";
 
 const ICON = { strokeWidth: 1.75 };
 const RUN_TICK = 760;
 const FIX_TICK = 820;
+
+/**
+ * Stage 08 · the demonstration: the feedback recorded and who has said the
+ * candidate is ready to package. Kept with the test run the rail reads.
+ */
+export const demoProgress = createSessionStore(() => ({
+  feedback: [],
+  signoffs: [],
+  ready: false,
+}));
 
 /**
  * The sandbox test run, kept where the stage rail can read it.
@@ -64,7 +78,7 @@ export const testStagePercent = (systemId) => {
 };
 
 const TOTAL_SCENARIOS = testScenarios.scenarios.length;
-const TOTAL_CASES = TOTAL_SCENARIOS * 4;
+const TOTAL_CASES = TOTAL_SCENARIOS * CASES_PER_SCENARIO;
 const PREPARE_COUNT = testingRun.prepareSteps.length;
 
 const scenariosFor = (code) =>
@@ -83,72 +97,14 @@ const runSteps = [
     return {
       id: requirement.code,
       label: `Checking ${requirement.code} · ${count} scenarios · ${
-        count * 4
+        count * CASES_PER_SCENARIO
       } test cases`,
     };
   }),
   testingRun.recordStep,
 ];
 
-/**
- * Four cases for every scenario: what should happen, what must be blocked, the
- * exact rule limit, and an unusual but valid variation.
- */
-const casesFor = (scenario) => [
-  {
-    id: `TC-${scenario.id}-P`,
-    type: "positive",
-    label: "Positive",
-    title: "Expected path",
-    steps: [scenario.given, scenario.when],
-    expected: scenario.then,
-  },
-  {
-    id: `TC-${scenario.id}-N`,
-    type: "negative",
-    label: "Negative",
-    title: "Invalid input",
-    steps: [
-      "Change a required scenario input so it is missing or invalid.",
-      scenario.when,
-    ],
-    expected:
-      "The invalid action is blocked safely and the reason is recorded.",
-  },
-  {
-    id: `TC-${scenario.id}-B`,
-    type: "boundary",
-    label: "Boundary",
-    title: "Exact rule limit",
-    steps: [
-      "Set the relevant time, score, count, or field value exactly at its approved limit.",
-      scenario.when,
-    ],
-    expected:
-      "The exact limit is handled correctly without an off-by-one error.",
-  },
-  {
-    id: `TC-${scenario.id}-E`,
-    type: "edge",
-    label: "Edge",
-    title: "Unusual valid input",
-    steps: [
-      "Use an unusual but valid variation of the scenario input.",
-      scenario.when,
-    ],
-    expected:
-      "The variation is handled safely without losing data or bypassing the approved rule.",
-  },
-];
-
-const CASE_TONE = {
-  positive: "success",
-  negative: "danger",
-  boundary: "info",
-  edge: "warning",
-};
-
-/** What the sandbox saw for a scenario, in the state it is in now. */
+/** What the development environment saw for a scenario, in the state it is in now. */
 const observedOf = (scenario, failed) => {
   const result = testingRun.results[scenario.id] ?? {};
   if (failed && result.failObserved) return result.failObserved;
@@ -181,7 +137,7 @@ const statusFor = (scenario, step, done, fixed) => {
   return "queued";
 };
 
-/** How one of the four cases ended, given how its scenario ended. */
+/** How one of the cases ended, given how its scenario ended. */
 const caseStatusFor = (testCase, scenarioStatus) => {
   if (scenarioStatus === "passed") return "passed";
   if (scenarioStatus === "failed") {
@@ -192,11 +148,11 @@ const caseStatusFor = (testCase, scenarioStatus) => {
 };
 
 const caseSummary = (scenarioStatus) => {
-  if (scenarioStatus === "running") return "Running 4 cases…";
-  if (scenarioStatus === "queued") return "4 cases ready";
-  if (scenarioStatus === "failed") return "3 passed · 1 failed";
+  if (scenarioStatus === "running") return `Running ${CASES_PER_SCENARIO} cases…`;
+  if (scenarioStatus === "queued") return `${CASES_PER_SCENARIO} cases ready`;
+  if (scenarioStatus === "failed") return `${CASES_PER_SCENARIO - 1} passed · 1 failed`;
 
-  return "4 of 4 passed";
+  return `${CASES_PER_SCENARIO} of ${CASES_PER_SCENARIO} passed`;
 };
 
 function Stat({ label, value, tone = false }) {
@@ -264,7 +220,7 @@ export function StatusChip({ status }) {
   );
 }
 
-/** One scenario: its status, its four cases, and what the sandbox saw. */
+/** One scenario: its status, its cases, and what the development environment saw. */
 function ScenarioRow({ scenario, status, onOpenEvidence }) {
   const failed = status === "failed";
   const cases = casesFor(scenario);
@@ -405,7 +361,7 @@ function ScenarioRow({ scenario, status, onOpenEvidence }) {
                         ? observedOf(scenario, true)
                         : testCase.type === "positive"
                           ? observedOf(scenario, false)
-                          : `${testCase.expected} Verified in the sandbox.`}
+                          : `${testCase.expected} Verified in the development environment.`}
                     </p>
                   </div>
                 )}
@@ -476,7 +432,7 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
               {isResolved
                 ? `Fixed and verified across all ${TOTAL_SCENARIOS} scenarios. Added to the audit trail for ${testingRun.versionLabel}.`
                 : isAccepted
-                  ? "Accepted without code changes. Your reason is logged for the evidence report."
+                  ? "Accepted without code changes. Your reason is logged for the test report."
                   : "AIAE detected one behavioural mismatch during automated test execution. Review the diagnosis and the proposed patch."}
             </p>
           </div>
@@ -700,7 +656,7 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
   );
 }
 
-/** One scenario's evidence: the plan, the cases, and what the sandbox saw. */
+/** One scenario's evidence: the plan, the cases, and what the development environment saw. */
 export function EvidenceDrawer({ scenario, failed, onClose }) {
   const cases = casesFor(scenario);
 
@@ -800,7 +756,7 @@ export function EvidenceDrawer({ scenario, failed, onClose }) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <h3 className="eyebrow">Sandbox verification</h3>
+          <h3 className="eyebrow">Development verification</h3>
           <dl className="m-0 flex flex-col gap-1.5">
             {[
               { label: "Expected", value: scenario.then },
@@ -826,7 +782,7 @@ export function EvidenceDrawer({ scenario, failed, onClose }) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <h3 className="eyebrow">Sample leads verified</h3>
+          <h3 className="eyebrow">Synthetic leads verified</h3>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {testingRun.sampleLeads.map((lead) => (
               <li
@@ -849,13 +805,13 @@ export function EvidenceDrawer({ scenario, failed, onClose }) {
         </section>
 
         <section className="flex flex-col gap-2">
-          <h3 className="eyebrow">Sandbox execution log</h3>
+          <h3 className="eyebrow">Development execution log</h3>
           <div className="overflow-x-auto rounded-ctl bg-[#0d1526] px-3 py-2.5">
             <code className="block font-mono text-[12px] leading-5 whitespace-pre text-[#d7e0ee]">
               {[
-                `09:12:04  run 1  ${scenario.id}  start  leads=${testingRun.leads}`,
+                `09:12:04  run 1  ${scenario.id}  start  leads=${testingRun.leads}  candidate=${candidate.version}  commit=${candidate.commit}`,
                 `09:12:05  ${scenario.id}  plan_scenario=${scenario.title}`,
-                `09:12:06  ${scenario.id}  test_cases=4 (Positive, Negative, Boundary, Edge)`,
+                `09:12:06  ${scenario.id}  test_cases=${CASES_PER_SCENARIO} (${testCasesScreen.caseTypes.map((type) => type.label).join(", ")})`,
                 `09:12:09  ${scenario.id}  rule=${scenario.req}  version=1  ${counterOf(
                   scenario,
                   failed,
@@ -1017,7 +973,7 @@ export default function Testing({
   const passRate = Math.round((passedCount / TOTAL_SCENARIOS) * 100);
 
   /* The run is over and the decision on the failed case is made: this is the
-     way into the evidence report. */
+     way into the test report. */
   const evidenceReady = state.done && fixed;
 
   const scenarioStatus = (scenario) =>
@@ -1032,7 +988,7 @@ export default function Testing({
               aria-hidden="true"
               className="h-1.5 w-1.5 rounded-full bg-ai-500"
             />
-            AIAE Test · Sandbox run
+            AIAE Test · Development validation — not SIT, QA or UAT
           </p>
           <p className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
             Testing was cancelled
@@ -1082,7 +1038,7 @@ export default function Testing({
     return (
       <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
         <Loader
-          title="Testing in the sandbox"
+          title="Testing in the development environment"
           subtitle={`${state.step} of ${TOTAL_SCENARIOS} scenarios verified · ${
             current?.label ?? "Running tests"
           }`}
@@ -1092,7 +1048,7 @@ export default function Testing({
           agent={{
             title: "Testing & verification agent",
             icon: BeakerIcon,
-            desc: `Running ${TOTAL_SCENARIOS} test scenarios (${TOTAL_CASES} cases) on ${testingRun.leads} ${testingRun.datasetLabel} in the sandbox · nothing is sent`,
+            desc: `Running ${TOTAL_SCENARIOS} test scenarios (${TOTAL_CASES} cases) on ${testingRun.leads} ${testingRun.datasetLabel} in the development environment · nothing is sent`,
           }}
         />
       </div>
@@ -1110,7 +1066,7 @@ export default function Testing({
                   aria-hidden="true"
                   className="h-1.5 w-1.5 rounded-full bg-ai-500"
                 />
-                AIAE Test · Sandbox run
+                AIAE Test · Development validation — not SIT, QA or UAT
               </p>
 
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -1130,9 +1086,9 @@ export default function Testing({
               </h2>
               <p className="mt-1.5 max-w-[640px] text-[13px] leading-5 text-ink-2">
                 AIAE runs all {TOTAL_SCENARIOS} test scenarios ({TOTAL_CASES}{" "}
-                test cases: Positive, Negative, Boundary and Edge) from the
+                test cases from the locked POC Test Specification) from the
                 approved plan on {testingRun.leads}{" "}
-                {testingRun.datasetLabel} in the isolated test sandbox. Each
+                {testingRun.datasetLabel} in the development environment. Each
                 scenario records the evidence behind its result.
               </p>
             </div>
@@ -1156,7 +1112,7 @@ export default function Testing({
 
           <ul className="m-0 flex list-none flex-col px-5 py-4 sm:px-6">
             {[
-              `${testingRun.leads} ${testingRun.datasetLabel} loaded in the sandbox`,
+              `${testingRun.leads} ${testingRun.datasetLabel} loaded in the development environment`,
               "Email, SMS and WhatsApp simulated — nothing is sent",
               "Per-channel consent, contact window and follow-up caps checked",
             ].map((line) => (
@@ -1223,7 +1179,7 @@ export default function Testing({
                 : state.issue?.status === "resolved"
                   ? `${testingRun.issue.id} was fixed and re-tested. `
                   : ""}
-              All scenarios from the approved plan are verified in the sandbox.
+              All scenarios from the approved plan are verified in the development environment.
             </p>
           </div>
         </div>
@@ -1241,7 +1197,7 @@ export default function Testing({
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
               Run 1 · {testingRun.leads} {testingRun.datasetLabel} · one
-              scenario needs your decision before the evidence report is
+              scenario needs your decision before the test report is
               created.
             </p>
           </div>
@@ -1264,7 +1220,7 @@ export default function Testing({
                 aria-hidden="true"
                 className="h-1.5 w-1.5 rounded-full bg-ai-500"
               />
-              AIAE Test · Sandbox run
+              AIAE Test · Development validation — not SIT, QA or UAT
             </p>
 
             <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
@@ -1313,7 +1269,7 @@ export default function Testing({
               </h3>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
                 {passedCount} of {TOTAL_SCENARIOS} scenarios passed ·{" "}
-                {testingRun.leads} sample leads tested · nothing sent · no
+                {testingRun.leads} synthetic leads tested · nothing sent · no
                 customer data.
               </p>
             </div>
@@ -1400,8 +1356,8 @@ export default function Testing({
               </p>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
                 {evidenceReady
-                  ? `Approving generates the evidence report for ${testingRun.versionLabel}.`
-                  : `You're approving as Design Reviewer · ${testingRun.approver}`}
+                  ? `Approving moves on to the test report for ${testingRun.versionLabel}.`
+                  : `You're approving as AIAE Technical Reviewer · ${testingRun.approver}`}
               </p>
             </div>
           </div>
@@ -1439,7 +1395,7 @@ export default function Testing({
               className="btn btn--approve"
             >
               <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Approve &amp; View Evidence Report
+              Approve test results
             </button>
           </div>
         </div>
@@ -1448,7 +1404,7 @@ export default function Testing({
       {acceptOpen && (
         <Dialog
           title="Accept without a fix?"
-          description="The failed scenario stays failed and the evidence report shows your reason. Approvers see it before user testing."
+          description="The failed scenario stays failed and the test report shows your reason. Reviewers see it before the demonstration."
           onClose={() => {
             setAcceptOpen(false);
             setAcceptReason("");

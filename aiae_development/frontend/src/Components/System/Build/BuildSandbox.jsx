@@ -10,6 +10,7 @@ import {
   PlayIcon,
 } from "@heroicons/react/24/outline";
 import { sandboxBuild } from "../../../data/mockData";
+import { BuildManifest, CandidateCard } from "../CandidateCard";
 import { createSessionStore } from "../../../util/sessionStore";
 import { Spinner } from "../../../util/Loader";
 import { TechLog } from "./Coding";
@@ -32,7 +33,7 @@ const sandboxLog = (step, done) =>
     .slice(0, done ? total : Math.min(step, total))
     .map(
       (task, index) =>
-        `00:${String((index * 19) % 60).padStart(2, "0")}  [sandbox] done   ${task.label.toLowerCase()} · ${task.detail}`,
+        `00:${String((index * 19) % 60).padStart(2, "0")}  [dev-env] done   ${task.label.toLowerCase()} · ${task.detail}`,
     );
 
 function Stat({ label, value, tone = false }) {
@@ -214,7 +215,7 @@ export default function BuildSandbox({ system, onContinue }) {
   const run = sandboxRunProgress.use(system.id);
   const percent = Math.round((Math.min(run.step, total) / total) * 100);
 
-  /* Two steps, so the run is two ticks: the sandbox is created, then the
+  /* Two steps, so the run is two ticks: the development environment is created, then the
      schema is applied on it. */
   useEffect(() => {
     if (run.done || run.startedAt === null) return undefined;
@@ -269,11 +270,11 @@ export default function BuildSandbox({ system, onContinue }) {
                 aria-hidden="true"
                 className="h-1.5 w-1.5 rounded-full bg-ai-500"
               />
-              AIAE Build · Sandbox
+              AIAE Build · Development environment
             </p>
 
             <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              Create sandbox and apply schema
+              Create the development environment and apply schema
             </h2>
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
               An isolated environment is built from the approved blueprint and
@@ -296,7 +297,7 @@ export default function BuildSandbox({ system, onContinue }) {
           <section className="px-5 pt-5 pb-5 sm:px-6">
             <div
               role="progressbar"
-              aria-label="Sandbox build progress"
+              aria-label="Development environment build progress"
               aria-valuenow={percent}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -337,18 +338,25 @@ export default function BuildSandbox({ system, onContinue }) {
               onClick={onContinue}
               className="btn btn--primary btn--sm shrink-0"
             >
-              Go to sample data generator
+              Load the synthetic dataset
             </button>
           </div>
         ) : run.step === 0 ? (
           <div className="mt-4 flex justify-end px-5 pb-5 sm:px-6">
             <button type="button" onClick={start} className="btn btn--primary">
               <PlayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Create sandbox
+              Create the development environment
             </button>
           </div>
         ) : null}
       </article>
+
+      {run.done && (
+        <>
+          <CandidateCard note="This is the exact development-branch candidate. Test, Demonstration and Handoff all refer to this commit." />
+          <BuildManifest />
+        </>
+      )}
 
       <TechLog lines={sandboxLog(run.step, run.done)} />
     </div>

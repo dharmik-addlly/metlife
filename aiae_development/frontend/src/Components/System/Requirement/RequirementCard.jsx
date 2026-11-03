@@ -15,6 +15,7 @@ import {
 } from "@heroicons/react/24/outline";
 import Dropdown from "../../../util/Dropdown";
 import Dialog from "../../../util/Dialog";
+import { requirementDetails } from "../../../data/mockData";
 import { isReviewed } from "./useRequirementState";
 import wordDiff, { changedFields } from "./wordDiff";
 
@@ -440,6 +441,7 @@ export default function RequirementCard({
   const [compareOpen, setCompareOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const reviewed = isReviewed(item);
+  const extras = requirementDetails.itemExtras?.[item.id];
 
   const menuItems = [
     {
@@ -519,6 +521,17 @@ export default function RequirementCard({
             <Detail label="Why it matters">
               <p>{item.businessReason}</p>
             </Detail>
+
+            {extras && (
+              <>
+                <Detail label="Priority">
+                  <p>{extras.priority}</p>
+                </Detail>
+                <Detail label="Leaves out">
+                  <p>{extras.exclusions}</p>
+                </Detail>
+              </>
+            )}
 
             <div className="mt-3 flex items-start gap-2.5 rounded-ctl border border-line bg-n-25 px-3.5 py-3">
               <ClipboardDocumentCheckIcon

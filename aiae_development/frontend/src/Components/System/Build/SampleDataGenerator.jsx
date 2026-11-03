@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components --
-   The sample data run is one stage, one screen: the store and the percentage the
+   The synthetic data run is one stage, one screen: the store and the percentage the
    lifecycle rail reads live here beside the view that writes them. */
 import { useEffect } from "react";
 import {
@@ -31,7 +31,7 @@ const sampleDataLog = (step, done) =>
     .slice(0, done ? total : Math.min(step, total))
     .map(
       (task, index) =>
-        `00:${String(index * 19) % 60 < 10 ? "0" : ""}${String((index * 19) % 60)}  [sample-data] done   ${task.label.toLowerCase()} · ${task.detail}`,
+        `00:${String(index * 19) % 60 < 10 ? "0" : ""}${String((index * 19) % 60)}  [load-data] done   ${task.label.toLowerCase()} · ${task.detail}`,
     );
 
 function Stat({ label, value, tone = false }) {
@@ -120,15 +120,15 @@ export default function SampleDataGenerator({ system, onContinue }) {
                 aria-hidden="true"
                 className="h-1.5 w-1.5 rounded-full bg-ai-500"
               />
-              AIAE Build · Sample data
+              AIAE Build · Load synthetic data
             </p>
 
             <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              Seed and validate the sample data
+              Load and validate the synthetic dataset
             </h2>
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
-              Realistic sample records are generated and validated against the
-              approved schema before testing begins.
+              The synthetic dataset accepted in the Data stage is loaded and
+              validated against the approved schema before testing begins.
             </p>
           </div>
 
@@ -147,7 +147,7 @@ export default function SampleDataGenerator({ system, onContinue }) {
           <section className="px-5 pt-5 pb-5 sm:px-6">
             <div
               role="progressbar"
-              aria-label="Sample data progress"
+              aria-label="Synthetic data load progress"
               aria-valuenow={percent}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -200,7 +200,7 @@ export default function SampleDataGenerator({ system, onContinue }) {
           <div className="mt-4 flex justify-end px-5 pb-5 sm:px-6">
             <button type="button" onClick={start} className="btn btn--primary">
               <PlayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Generate sample data
+              Load synthetic data
             </button>
           </div>
         ) : null}

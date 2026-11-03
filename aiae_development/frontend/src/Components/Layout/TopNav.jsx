@@ -28,7 +28,6 @@ import {
   gettingStarted,
   glossarySections,
   keyboardShortcuts,
-  lifecycleModules,
   shortcutsNote,
   systems,
   workspace,
@@ -43,6 +42,7 @@ import {
   previewColors,
   useTheme as useWorkspaceTheme,
 } from "../settings/ThemeEngine";
+import { lifecycleModules } from "../../util/Common";
 
 const ICON = { strokeWidth: 1.75 };
 

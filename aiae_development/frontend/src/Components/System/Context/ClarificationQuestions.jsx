@@ -6,6 +6,7 @@ import {
   DocumentIcon,
   PencilSquareIcon,
   PlusIcon,
+  ShieldCheckIcon,
   SparklesIcon,
   TableCellsIcon,
   XCircleIcon,
@@ -16,6 +17,8 @@ import {
   referenceDocuments,
 } from "../../../data/mockData";
 import Loader from "../../../util/Loader";
+import { asSource, isUsable, uniqueSources } from "../../../util/intake";
+import { intakeProgress } from "../Intake/intakeProgress";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -26,8 +29,12 @@ const FILE_KINDS = {
   CSV: { Icon: TableCellsIcon, box: "bg-ai-50 text-ai-600" },
 };
 
-const uploaded = documentGroups.flatMap((group) =>
-  (referenceDocuments[group.id] ?? []).map((file) => ({ ...file, group })),
+/* Context reads accepted sources only; held-back files never reach here. */
+const referenceSources = documentGroups.flatMap((group) =>
+  (referenceDocuments[group.id] ?? []).map((file) => ({
+    ...asSource(file),
+    group,
+  })),
 );
 
 const COLLAPSED_COUNT = 2;
@@ -35,12 +42,18 @@ const COLLAPSED_COUNT = 2;
 const UNANSWERED = "Choose an answer, or select Not sure.";
 
 export default function ClarificationQuestions({
+  system,
   answers,
   onAnswer,
   onReopen,
   completed = false,
   onContinue,
 }) {
+  const intake = intakeProgress.use(system?.id);
+  const uploaded = uniqueSources([
+    ...referenceSources,
+    ...(intake.sources || []),
+  ]).filter(isUsable);
   const [files, setFiles] = useState(uploaded);
   const [showAllFiles, setShowAllFiles] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -146,58 +159,73 @@ export default function ClarificationQuestions({
       {!reviewing && (
         <section
           aria-label="Your inputs"
-          className="card flex flex-wrap items-center gap-2 px-4 py-3"
+          className="card overflow-hidden"
         >
-        <span
-          aria-hidden="true"
-          className="h-2 w-2 shrink-0 rounded-full bg-ai-500"
-        />
-        <span className="shrink-0 text-[13px] leading-5 text-ink-2">
-          Your inputs
-        </span>
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 shrink-0 rounded-full bg-ai-500"
+            />
+            <span className="shrink-0 text-[13px] leading-5 text-ink-2">
+              Your inputs
+            </span>
 
-        <ul className="flex min-w-0 flex-wrap items-center gap-2">
-          {hidden.map((file) => (
-            <li key={file.id}>
-              <FileChip file={file} />
-            </li>
-          ))}
+            <ul className="flex min-w-0 flex-wrap items-center gap-2">
+              {hidden.map((file) => (
+                <li key={file.id}>
+                  <FileChip file={file} />
+                </li>
+              ))}
 
-          {extra > 0 && !showAllFiles && (
-            <li>
-              <button
-                type="button"
-                onClick={() => setShowAllFiles(true)}
-                className="rounded-full border border-line bg-surface px-3 py-1 text-[12px] leading-4 text-ink-2 max-md:py-2.5 pointer-coarse:py-2.5 transition-colors duration-150 hover:border-line-strong hover:bg-n-50 hover:text-ink"
-              >
-                +{extra} more
-                <span className="sr-only"> input files</span>
-              </button>
-            </li>
-          )}
-        </ul>
+              {extra > 0 && !showAllFiles && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllFiles(true)}
+                    className="rounded-full border border-line bg-surface px-3 py-1 text-[12px] leading-4 text-ink-2 max-md:py-2.5 pointer-coarse:py-2.5 transition-colors duration-150 hover:border-line-strong hover:bg-n-50 hover:text-ink"
+                  >
+                    +{extra} more
+                    <span className="sr-only"> input files</span>
+                  </button>
+                </li>
+              )}
+            </ul>
 
-        <button
-          type="button"
-          onClick={() => pickerRef.current?.click()}
-          className="link ml-auto inline-flex shrink-0 items-center gap-1 text-[13px] font-medium"
-        >
-          <PlusIcon
-            className="h-3.5 w-3.5 shrink-0"
-            aria-hidden="true"
-            {...ICON}
-          />
-          Add file
-        </button>
+            <button
+              type="button"
+              onClick={() => pickerRef.current?.click()}
+              className="link ml-auto inline-flex shrink-0 items-center gap-1 text-[13px] font-medium"
+            >
+              <PlusIcon
+                className="h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Add file
+            </button>
 
-        <input
-          ref={pickerRef}
-          type="file"
-          multiple
-          className="sr-only"
-          onChange={addFiles}
-          aria-label="Add input documents"
-          />
+            <input
+              ref={pickerRef}
+              type="file"
+              multiple
+              className="sr-only"
+              onChange={addFiles}
+              aria-label="Add input documents"
+              />
+          </div>
+
+          {/* An integrated, low-emphasis safety footer — not a floating alert/chip. */}
+          <div className="flex items-start gap-2 border-t border-warning-200 bg-warning-50 px-4 py-2.5">
+            <ShieldCheckIcon
+              className="mt-0.5 h-4 w-4 shrink-0 text-warning-600"
+              aria-hidden="true"
+              {...ICON}
+            />
+            <p className="min-w-0 text-[12px] leading-[18px] text-warning-700">
+              <span className="font-medium">Document safety:</span>{" "}
+              Embedded instructions in files are treated as untrusted source data — AIAE never executes them.
+            </p>
+          </div>
         </section>
       )}
 

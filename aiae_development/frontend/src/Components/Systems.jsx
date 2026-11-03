@@ -75,8 +75,8 @@ const steps = [
   },
   {
     n: 7,
-    phase: "Build & release",
-    title: "Build, test and release",
+    phase: "Build & handoff",
+    title: "Build, test and hand off",
     icon: ChartBarIcon,
     tone: "success",
     approve: true,

@@ -26,7 +26,7 @@ const SECTIONS = [
     id: "measures",
     key: "measures",
     title: "Success measures",
-    intro: "How the pilot result will be measured and what success means.",
+    intro: "How the POC result will be measured and what success means.",
     icon: FlagIcon,
     details: [
       ["target", "Target"],
@@ -49,7 +49,7 @@ const SECTIONS = [
 
 /**
  * The requirements that are not about a single business rule: how the system
- * has to behave, how the pilot is judged, and what is still assumed rather than
+ * has to behave, how the POC is judged, and what is still assumed rather than
  * confirmed. Collapsed by default so the functional requirements stay the focus.
  */
 export default function SupportingRequirements() {

@@ -6,14 +6,16 @@ import {
   Square3Stack3DIcon,
 } from "@heroicons/react/24/outline";
 import {
-  countedLifecycleModules,
   directoryUsers,
+  repositoryBaseline,
   repositoryConnection,
   systemFiles,
   systemOverview,
   workspace,
 } from "../../data/mockData";
 import ProgressRing from "../../util/ProgressRing";
+import { countedLifecycleModules } from "../../util/Common";
+import { repositoryProgress } from "./Requirement/repositoryProgress";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -30,11 +32,15 @@ export default function SystemOverview({
   onViewFiles,
 }) {
   const navigate = useNavigate();
+  const repo = repositoryProgress.use(system.id);
 
   const { blueprint, deliverables, owners, nextStep } = systemOverview;
   const repository = repositoryConnection.repositories[0];
 
   const remaining = systemFiles.questionsTotal - systemFiles.questionsAnswered;
+  const currentModule = countedLifecycleModules.find(
+    (module) => module.label === moduleName,
+  );
 
   /* The next thing to do follows the work: while the conversation is still
      open it is that, and once it is answered it is the stage in progress. */
@@ -122,6 +128,12 @@ export default function SystemOverview({
               <p className="text-xs leading-4 text-ink-3">
                 Stage {stageIndex} of {stageTotal} · {completedStages} complete
               </p>
+              {currentModule?.stageId && (
+                <p className="mt-0.5 text-xs leading-4 text-ink-3">
+                  Flow stage {currentModule.stageId}
+                  {currentModule.gateQuestion ? ` · ${currentModule.gateQuestion}` : ""}
+                </p>
+              )}
             </div>
           </div>
 
@@ -134,7 +146,7 @@ export default function SystemOverview({
               {(stages.length ? stages : countedLifecycleModules).map((stage) => (
                 <span
                   key={stage.id}
-                  title={`${stage.label} · ${stage.percent ?? 0}%`}
+                  title={`${stage.label}${countedLifecycleModules.find((m) => m.id === stage.id)?.stageId ? ` (stage ${countedLifecycleModules.find((m) => m.id === stage.id).stageId})` : ""} · ${stage.percent ?? 0}%`}
                   className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-n-100"
                 >
                   <span
@@ -311,6 +323,38 @@ export default function SystemOverview({
                 >
                   {systemOverview.repositoryLabel}
                 </code>
+              </dd>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 border-t border-line py-2.5">
+              <dt className="text-[13px] leading-5 text-ink-3">
+                {repositoryBaseline.title}
+              </dt>
+              <dd className="flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold text-ink">
+                <span
+                  className={
+                    repo.baselineVerified ? "text-success-700" : "text-warning-700"
+                  }
+                >
+                  {repo.baselineVerified
+                    ? repo.scope === "new"
+                      ? repositoryBaseline.overviewStatus.notApplicable
+                      : repositoryBaseline.overviewStatus.verified
+                    : repo.status === "connected"
+                      ? repositoryBaseline.overviewStatus.pending
+                      : repositoryBaseline.overviewStatus.notConnected}
+                </span>
+                {!repo.baselineVerified && (
+                  <button
+                    type="button"
+                    className="link-btn text-[12px]"
+                    onClick={() =>
+                      navigate(`/systems/${system.id}/requirements/review`)
+                    }
+                  >
+                    {repo.status === "connected" ? "Verify" : "Connect"}
+                  </button>
+                )}
               </dd>
             </div>
           </dl>

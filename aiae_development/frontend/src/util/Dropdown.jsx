@@ -108,6 +108,7 @@ function DropdownSubmenu({ item, open, onToggle, selected }) {
 }
 
 export default function Dropdown({
+  id,
   label,
   icon,
   ariaLabel,
@@ -255,6 +256,7 @@ export default function Dropdown({
       }
     >
       <button
+        id={id}
         type="button"
         disabled={disabled}
         onClick={toggle}

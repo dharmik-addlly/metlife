@@ -3,6 +3,7 @@ import {
   ArrowLeftIcon,
   ArrowPathRoundedSquareIcon,
   BeakerIcon,
+  KeyIcon,
   CheckIcon,
   CircleStackIcon,
   ClipboardDocumentCheckIcon,
@@ -11,14 +12,13 @@ import {
   LockClosedIcon,
   MapIcon,
   RocketLaunchIcon,
-  SignalIcon,
   SwatchIcon,
   UserGroupIcon,
   ViewColumnsIcon,
   WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
-import { countedLifecycleModules, lifecycleModules } from "../../data/mockData";
 import ProgressRing from "../../util/ProgressRing";
+import { countedLifecycleModules, lifecycleModules } from "../../util/Common";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -32,10 +32,9 @@ const MODULE_ICONS = {
   plan: MapIcon,
   build: WrenchScrewdriverIcon,
   test: BeakerIcon,
-  uat: UserGroupIcon,
   handover: RocketLaunchIcon,
-  monitor: SignalIcon,
-  change: ArrowPathRoundedSquareIcon,
+  metlife: UserGroupIcon,
+  corrections: ArrowPathRoundedSquareIcon,
 };
 
 const moduleReason = (module, openModuleIds = {}) => {
@@ -64,6 +63,8 @@ export default function SystemSidebar({
   collapsed = false,
   devMode = false,
   azureViewId = null,
+  enablerView = false,
+  enablerBadge = { open: 0, expiring: 0 },
 }) {
   const module = lifecycleModules.find((item) => item.id === moduleId);
   const counted = countedLifecycleModules.length;
@@ -191,7 +192,7 @@ export default function SystemSidebar({
               ? `${item.label}: ${reason}`
               : isCounted
                 ? `${item.label} · ${percent}%`
-                : `${item.label} · in use`;
+                : `${item.label} · ${item.note ?? "in use"}`;
 
             return (
               <li key={item.id} className={collapsed ? "contents" : undefined}>
@@ -232,6 +233,7 @@ export default function SystemSidebar({
                       counted={isCounted}
                       percent={percent}
                       done={isDone}
+                      note={item.note}
                     />
                   </NavLink>
                 ) : (
@@ -250,6 +252,7 @@ export default function SystemSidebar({
                       locked={locked}
                       counted={isCounted}
                       percent={percent}
+                      note={item.note}
                     />
                   </button>
                 )}
@@ -271,6 +274,51 @@ export default function SystemSidebar({
             );
           })}
         </ol>
+      </nav>
+
+      <nav
+        aria-label="Cross-stage"
+        className={`flex shrink-0 flex-col ${collapsed
+            ? "mt-3 items-center gap-1 border-t border-line pt-2"
+            : "mt-1.5 border-t border-line pt-2.5"
+          }`}
+      >
+        {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5">Cross-stage</h2>}
+        <NavLink
+          to={`/systems/${system.id}/enablers`}
+          title={`Enabler readiness · ${enablerBadge.open} not verified${enablerBadge.expiring ? ` · ${enablerBadge.expiring} expiring or expired` : ""}`}
+          aria-current={enablerView ? "page" : undefined}
+          className={
+            collapsed
+              ? "relative mx-auto grid h-12 w-full place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
+              : rowClass(enablerView, false, false)
+          }
+        >
+          <ModuleIcon
+            Icon={KeyIcon}
+            state={enablerView ? "progress" : "idle"}
+            active={enablerView}
+            size={collapsed ? 36 : 30}
+          />
+          {collapsed ? (
+            <span className="sr-only">Enabler readiness</span>
+          ) : (
+            <>
+              <span className="min-w-0 flex-1 truncate text-left">
+                Enabler readiness
+              </span>
+              {enablerBadge.open > 0 && (
+                <span
+                  className="tag shrink-0"
+                  data-tone={enablerBadge.expiring ? "danger" : "warning"}
+                >
+                  {enablerBadge.open} open
+                  {enablerBadge.expiring ? ` · ${enablerBadge.expiring} expiring` : ""}
+                </span>
+              )}
+            </>
+          )}
+        </NavLink>
       </nav>
 
       <nav
@@ -380,7 +428,7 @@ const rowClass = (isCurrent, collapsed, locked, done = false) => {
   return `${base} items-center gap-3 rounded-ctl py-1.5 pr-2 pl-2 text-sm ${tone}`;
 };
 
-function ModuleMeta({ locked, counted, percent, done = false }) {
+function ModuleMeta({ locked, counted, percent, done = false, note = "In use" }) {
   if (locked) {
     return (
       <LockClosedIcon
@@ -412,7 +460,7 @@ function ModuleMeta({ locked, counted, percent, done = false }) {
       {percent}%
     </span>
   ) : (
-    <span className="shrink-0 text-xs font-medium text-ink-3">In use</span>
+    <span className="shrink-0 text-xs font-medium text-ink-3">{note}</span>
   );
 }
 

@@ -8,21 +8,70 @@ import {
   SparklesIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { contextPackage } from "../../../data/mockData";
+import {
+  clarificationQuestions,
+  contextGate,
+  contextPackage,
+  currentUser,
+  directoryUsers,
+  outOfScope,
+} from "../../../data/mockData";
+import Dialog from "../../../util/Dialog";
+import Dropdown from "../../../util/Dropdown";
 import Loader from "../../../util/Loader";
+import { istStamp } from "../Requirement/repositoryProgress";
+import { contextProgress } from "./contextProgress";
 
 const ICON = { strokeWidth: 1.75 };
 const TICK = 620;
 const JUMP_SETTLE_MS = 900;
 
+const SKIPPED = "Not sure";
+
+const nameOf = (personId) =>
+  directoryUsers.find((user) => user.id === personId)?.name ?? "Not named";
+
+/** Every question AIAE asked, one row each (a question can carry a second set). */
+const registerRows = (answers) =>
+  clarificationQuestions.flatMap((item) =>
+    [
+      { id: item.id, label: item.question, item },
+      ...(item.groups ?? []).map((group) => ({
+        id: `${item.id}:${group.id}`,
+        label: `${item.question} — ${group.label}`,
+        item,
+      })),
+    ].map((row) => {
+      const answer = answers[row.id];
+      const state = !answer ? "open" : answer === SKIPPED ? "skipped" : "answered";
+
+      return {
+        ...row,
+        answer,
+        state,
+        decision:
+          state === "answered"
+            ? `Recorded as: ${answer}`
+            : state === "skipped"
+              ? "Skipped. AIAE carries an assumption and lists it as an open question."
+              : "Not answered yet.",
+        impact: state === "skipped" ? row.item.ifSkipped : row.item.why,
+      };
+    }),
+  );
+
 export default function ContextPackage({
   system,
+  answers = {},
   approved = false,
   onApprove,
   onContinueToRequirements,
   onRequestChanges,
 }) {
   const location = useLocation();
+  const { version, signoffs, changes } = contextProgress.use(system.id);
+  const register = registerRows(answers);
+  const [changeOpen, setChangeOpen] = useState(false);
   const steps = contextPackage.draftSteps;
   const total = steps.length;
 
@@ -112,6 +161,32 @@ export default function ContextPackage({
     };
   }, []);
 
+  /* A material change to a source makes a new version: the package is drafted
+     again and the gate has to be signed again. */
+  const recordSourceChange = (change) => {
+    contextProgress.write(system.id, (current) => ({
+      ...current,
+      version: current.version + 1,
+      approved: false,
+      signoffs: [],
+      changes: [
+        ...current.changes,
+        { version: current.version + 1, ...change, at: istStamp() },
+      ],
+    }));
+    setChangeOpen(false);
+    setStep(0);
+    setNoticeOpen(true);
+    setDrafting(true);
+  };
+
+  const sign = (signerId) => {
+    const next = signoffs.includes(signerId) ? signoffs : [...signoffs, signerId];
+
+    contextProgress.write(system.id, (current) => ({ ...current, signoffs: next }));
+    if (contextGate.signers.every((signer) => next.includes(signer.id))) onApprove?.();
+  };
+
   if (drafting) {
     return (
       <div className="flex flex-col items-center gap-4">
@@ -145,7 +220,7 @@ export default function ContextPackage({
 
           <div className="min-w-0 flex-1 basis-48">
             <p className="text-[14px] leading-6 font-semibold text-ink">
-              Context Package approved · {contextPackage.version} locked
+              Context Package approved · Version {version} locked
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
               Requirements are unlocked for the Business Owner. Proceed to
@@ -168,6 +243,8 @@ export default function ContextPackage({
         </section>
       )}
 
+      {changes.length > 0 && <VersionBanner version={version} changes={changes} />}
+
       <section className="card">
         <header className="flex flex-col gap-5 border-b border-line px-6 py-5 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -176,7 +253,7 @@ export default function ContextPackage({
                 aria-hidden="true"
                 className="h-1.5 w-1.5 rounded-full bg-ai-500"
               />
-              AIAE generated document · {contextPackage.version}
+              AIAE generated document · Version {version}
             </p>
 
             <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
@@ -184,22 +261,32 @@ export default function ContextPackage({
             </h2>
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
               Complete Context Package · Synthesised from{" "}
-              {systemFilesCount(contextPackage)} files &amp; 9 answers
+              {systemFilesCount(contextPackage)} files &amp;{" "}
+              {Object.keys(answers).length} answers
             </p>
           </div>
 
+          <div className="flex shrink-0 flex-col gap-2">
           <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
             <Stat
               label="Sources"
-              value={contextPackage.sections[1].inputs.length}
+              value={sourceInputs(contextPackage).length}
             />
-            <Stat label="Answers" value={9} />
+            <Stat label="Answers" value={Object.keys(answers).length} />
             <Stat
               label="Status"
               value={approved ? "Approved" : contextPackage.status}
               tone={approved ? "approved" : true}
             />
           </dl>
+          <button
+            type="button"
+            onClick={() => setChangeOpen(true)}
+            className="btn btn--secondary btn--sm self-end"
+          >
+            A source changed
+          </button>
+          </div>
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)]">
@@ -251,6 +338,7 @@ export default function ContextPackage({
                 index={index}
                 section={section}
                 approved={approved}
+                register={register}
               />
             ))}
           </div>
@@ -263,7 +351,7 @@ export default function ContextPackage({
             </p>
             <p className="mt-0.5 max-w-[420px] text-[13px] leading-5 text-ink-3">
               {approved
-                ? `${contextPackage.version} is locked with its sources and decisions.`
+                ? `Version ${version} is locked with its sources and decisions.`
                 : "Approval locks this Context Package and automatically starts the Requirements phase."}
             </p>
           </div>
@@ -284,7 +372,7 @@ export default function ContextPackage({
               </button>
             )}
 
-            {approved ? (
+            {approved && (
               <button
                 type="button"
                 onClick={onContinueToRequirements}
@@ -297,36 +385,280 @@ export default function ContextPackage({
                   {...ICON}
                 />
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onApprove}
-                className="btn btn--approve"
-              >
-                <CheckIcon
-                  className="h-4 w-4 shrink-0"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                Approve Context Package
-                <ArrowRightIcon
-                  className="h-4 w-4 shrink-0"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </button>
             )}
           </div>
         </footer>
+
+        {!approved && <GateSignoff signoffs={signoffs} onSign={sign} />}
       </section>
+
+      {changeOpen && (
+        <SourceChangeDialog
+          onClose={() => setChangeOpen(false)}
+          onConfirm={recordSourceChange}
+        />
+      )}
     </div>
   );
 }
 
 /** How many documents went into the package, read from the source register. */
+function sourceInputs(pkg) {
+  return pkg.sections.find((section) => section.id === "sources")?.inputs ?? [];
+}
+
 function systemFilesCount(pkg) {
+  return sourceInputs(pkg).length;
+}
+
+/** The gate question and the named people who answer it. */
+function GateSignoff({ signoffs, onSign }) {
   return (
-    pkg.sections.find((section) => section.id === "sources")?.inputs.length ?? 0
+    <div className="border-t border-line px-6 py-4">
+      <p className="text-[13px] leading-5 font-semibold text-ink">
+        {contextGate.question}
+      </p>
+      <p className="mt-0.5 text-[12px] leading-4 text-ink-3">
+        Both named owners record their approval. Approving locks this package and
+        starts Requirements.
+      </p>
+
+      <ul className="m-0 mt-3 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+        {contextGate.signers.map((signer) => {
+          const signed = signoffs.includes(signer.id);
+
+          return (
+            <li
+              key={signer.id}
+              className="flex items-center justify-between gap-3 rounded-ctl border border-line px-3 py-2.5"
+            >
+              <span className="min-w-0">
+                <span className="block text-[13px] leading-5 font-semibold text-ink">
+                  {signer.role}
+                </span>
+                <span className="block truncate text-[12px] leading-4 text-ink-3">
+                  {nameOf(signer.personId)} · {signer.note}
+                </span>
+              </span>
+
+              {signed ? (
+                <span className="tag shrink-0" data-tone="success">
+                  Approved
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSign(signer.id)}
+                  className="btn btn--approve btn--sm shrink-0"
+                >
+                  <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                  Approve
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** Version 2 and later: what changed, so the owners know what to re-read. */
+function VersionBanner({ version, changes }) {
+  const latest = changes[changes.length - 1];
+
+  return (
+    <section
+      role="status"
+      className="rounded-card border border-warning-200 bg-warning-50 px-4 py-3.5"
+    >
+      <p className="text-[14px] leading-6 font-semibold text-ink">
+        Version {version} — source changed
+      </p>
+      <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+        {latest.source}: {latest.from} → {latest.to}
+        {latest.reason ? ` · ${latest.reason}` : ""} · {latest.at}. The package
+        was drafted again and needs approval again.
+      </p>
+
+      <table className="mt-3 w-full border-collapse text-left text-[13px] leading-5">
+        <thead>
+          <tr className="border-b border-warning-200">
+            <th className="eyebrow py-1.5 pr-3 font-medium">Section</th>
+            <th className="eyebrow py-1.5 font-medium">What to check</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[
+            ["Source register", `${latest.source} is now ${latest.to}`],
+            ["Context summary", "Re-read against the new version"],
+            ["Objective and scope basis", "Confirm scope and exclusions still hold"],
+            ["Assumptions and open questions", "Re-check anything sourced from it"],
+          ].map(([section, check]) => (
+            <tr key={section} className="border-b border-warning-200 last:border-b-0">
+              <td className="py-1.5 pr-3 font-medium text-ink">{section}</td>
+              <td className="py-1.5 text-ink-2">{check}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {changes.length > 1 && (
+        <p className="mt-3 text-[12px] leading-4 text-ink-3">
+          History:{" "}
+          {changes.map((change) => `Version ${change.version} (${change.source} ${change.to})`).join(" · ")}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** Tell AIAE a source changed in a way that matters. */
+function SourceChangeDialog({ onClose, onConfirm }) {
+  const inputs = sourceInputs(contextPackage);
+  const [source, setSource] = useState(inputs[0].name);
+  const [to, setTo] = useState("");
+  const [reason, setReason] = useState("");
+  const from = inputs.find((input) => input.name === source)?.version;
+
+  return (
+    <Dialog
+      title="A source changed"
+      description="A material change makes a new Context Package version. AIAE drafts it again and both owners approve it again."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn--secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="source-change-form"
+            className="btn btn--primary"
+          >
+            Create new version
+          </button>
+        </>
+      }
+    >
+      <form
+        id="source-change-form"
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (to.trim()) onConfirm({ source, from, to: to.trim(), reason: reason.trim() });
+        }}
+      >
+        <div>
+          <label htmlFor="change-source" className="label">Source</label>
+          <Dropdown
+            id="change-source"
+            field
+            full
+            ariaLabel="Source"
+            selected={source}
+            label={source ? `${source} (${from})` : "Choose a source"}
+            items={inputs.map((input) => ({
+              id: input.name,
+              label: `${input.name} (${input.version})`,
+              onSelect: () => setSource(input.name),
+            }))}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="change-to" className="label">New version</label>
+          <input
+            id="change-to"
+            required
+            className="field mt-1.5"
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+            placeholder={`For example ${from}.1`}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="change-reason" className="label">
+            What changed <span className="font-normal text-ink-3">(optional)</span>
+          </label>
+          <input
+            id="change-reason"
+            className="field mt-1.5"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function ClarificationRegister({ register }) {
+  const TONE = { answered: "success", skipped: "warning", open: "danger" };
+  const LABEL = { answered: "Answered", skipped: "Skipped", open: "Open" };
+
+  return (
+    <ul className="m-0 flex list-none flex-col p-0">
+      {register.map((row) => (
+        <li
+          key={row.id}
+          className="border-b border-line py-3 first:pt-0 last:border-b-0 last:pb-0"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="min-w-0 flex-1 basis-64 text-[13px] leading-5 font-medium text-ink">
+              {row.label}
+            </p>
+            <span className="tag shrink-0" data-tone={TONE[row.state]}>
+              {LABEL[row.state]}
+            </span>
+          </div>
+          <dl className="mt-1.5 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[110px_minmax(0,1fr)]">
+            <dt className="eyebrow">Decision</dt>
+            <dd className="m-0 text-[13px] leading-5 text-ink-2">{row.decision}</dd>
+            <dt className="eyebrow">Impact</dt>
+            <dd className="m-0 text-[13px] leading-5 text-ink-2">{row.impact}</dd>
+            <dt className="eyebrow">Recorded by</dt>
+            <dd className="m-0 text-[13px] leading-5 text-ink-2">
+              {row.state === "open" ? "—" : currentUser.name}
+            </dd>
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The scope basis AIAE wrote down, so the BRD has a baseline to cite. */
+function ScopeBasis({ section }) {
+  const list = (title, items) => (
+    <>
+      <h4 className="mt-5 text-[13px] leading-5 font-semibold text-ink">{title}</h4>
+      <ul className="mt-1.5 flex list-none flex-col gap-1.5 p-0">
+        {items.map((item) => (
+          <li
+            key={item}
+            className="flex gap-2 text-[14px] leading-6 text-ink-2 before:mt-2.5 before:h-1 before:w-1 before:shrink-0 before:rounded-full before:bg-n-400 before:content-['']"
+          >
+            {item}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+
+  return (
+    <>
+      <h4 className="text-[13px] leading-5 font-semibold text-ink">Objective</h4>
+      <p className="mt-1.5 text-[14px] leading-6 text-ink-2">{section.objective}</p>
+
+      <h4 className="mt-5 text-[13px] leading-5 font-semibold text-ink">Scope basis</h4>
+      <p className="mt-1.5 text-[14px] leading-6 text-ink-2">{section.scopeBasis}</p>
+
+      {list("Exclusions", outOfScope)}
+      {list("Constraints", section.constraints)}
+      {list("Success measures", section.successMeasures)}
+    </>
   );
 }
 
@@ -359,7 +691,7 @@ function Stat({ label, value, tone = false }) {
   );
 }
 
-function Section({ index, section, approved }) {
+function Section({ index, section, approved, register }) {
   return (
     <section
       id={`cp-${section.id}`}
@@ -422,6 +754,8 @@ function Section({ index, section, approved }) {
           </>
         )}
 
+        {section.id === "scope" && <ScopeBasis section={section} />}
+        {section.id === "register" && <ClarificationRegister register={register} />}
         {section.id === "sources" && <SourceTable section={section} />}
         {section.id === "journeys" && <LeadFlow section={section} />}
 
@@ -440,6 +774,26 @@ function Section({ index, section, approved }) {
                 </li>
               ))}
             </ul>
+
+            {register.some((row) => row.state === "skipped") && (
+              <>
+                <h4 className="mt-5 text-[13px] leading-5 font-semibold text-ink">
+                  Open questions
+                </h4>
+                <ul className="mt-1.5 flex list-none flex-col gap-1.5 p-0">
+                  {register
+                    .filter((row) => row.state === "skipped")
+                    .map((row) => (
+                      <li
+                        key={row.id}
+                        className="flex gap-2 text-[14px] leading-6 text-ink-2 before:mt-2.5 before:h-1 before:w-1 before:shrink-0 before:rounded-full before:bg-warning-500 before:content-['']"
+                      >
+                        {row.label} — skipped. {row.impact}
+                      </li>
+                    ))}
+                </ul>
+              </>
+            )}
           </>
         )}
       </div>

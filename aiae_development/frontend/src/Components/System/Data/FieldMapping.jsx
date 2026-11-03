@@ -891,7 +891,7 @@ function MappingInspector({ mapping, onClose, onResolve }) {
         )}
         {details.samples && (
           <ValueTable
-            title="Sample records"
+            title="Example records"
             rows={details.samples}
             first="Source"
             second="Lands as"

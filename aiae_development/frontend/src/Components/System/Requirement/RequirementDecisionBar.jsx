@@ -25,7 +25,7 @@ export default function RequirementDecisionBar({
   approved,
   onApprove,
   onRequestChanges,
-  onContinueToData,
+  onContinue,
 }) {
   const [blockingOpen, setBlockingOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -75,10 +75,10 @@ export default function RequirementDecisionBar({
 
           <button
             type="button"
-            onClick={onContinueToData}
+            onClick={onContinue}
             className="btn btn--primary btn--sm shrink-0"
           >
-            Continue to data design
+            Continue to test cases
           </button>
         </div>
       </section>
@@ -106,7 +106,7 @@ export default function RequirementDecisionBar({
                 {summary}
               </p>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-                You&apos;re approving as Business Owner
+                Approved by the Business Owner and the Technical Lead
               </p>
 
               <button
@@ -157,7 +157,7 @@ export default function RequirementDecisionBar({
                   {...ICON}
                 />
               )}
-              Approve &amp; continue to Data
+              Approve &amp; continue to test cases
             </button>
           </div>
         </div>

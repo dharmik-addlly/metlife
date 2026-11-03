@@ -7,6 +7,7 @@ import {
   DocumentTextIcon,
   EyeIcon,
   FolderIcon,
+  PencilSquareIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import {
@@ -15,7 +16,20 @@ import {
   referenceDocuments,
 } from "../../data/mockData";
 import Drawer from "../../util/Drawer";
+import Dropdown from "../../util/Dropdown";
 import PersonPicker from "../../util/PersonPicker";
+import {
+  INTAKE_STATUS,
+  PERMISSIONS,
+  PROVENANCE,
+  REGIONS,
+  asSource,
+  intakeReasons,
+  intakeRecord,
+  newSource,
+  reasonOf,
+  statusOf,
+} from "../../util/intake";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -156,7 +170,245 @@ function DocumentDrawer({ file, onClose }) {
   );
 }
 
-function FileRow({ file, onRemove, onPreview }) {
+export function IntakeStatus({ source }) {
+  const status = statusOf(source);
+  const { label, tone } = INTAKE_STATUS[status];
+
+  return (
+    <span className="tag shrink-0" data-tone={tone}>
+      {label}
+    </span>
+  );
+}
+
+/** The Intake Record: what is usable, and what is held back and why. */
+export function IntakeRecord({ sources }) {
+  const { total, usable, byStatus } = intakeRecord(sources);
+  const reasons = intakeReasons(sources);
+  const held = total - usable;
+
+  const counts = [
+    ["Accepted", byStatus.accepted],
+    ["Needs permission", byStatus["needs-permission"]],
+    ["Rejected", byStatus.rejected],
+    ["Unreadable", byStatus.unreadable],
+    ["Returned", byStatus.returned],
+  ];
+
+  return (
+    <div className="mt-3.5 rounded-ctl border border-line bg-n-25 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <p className="text-[13px] leading-5 font-semibold text-ink">
+          Intake record
+        </p>
+        <dl className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          {counts.map(([label, count]) => (
+            <div key={label} className="flex items-center gap-1.5">
+              <dt className="text-[12px] leading-4 text-ink-3">{label}</dt>
+              <dd className="text-[13px] leading-5 font-semibold text-ink tabular-nums">
+                {count}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <p className="mt-1.5 text-[12px] leading-4 text-ink-3">
+        No approval happens at intake. AIAE reads accepted sources only
+        {held > 0
+          ? ` — ${held} ${held === 1 ? "source is" : "sources are"} held back.`
+          : "."}
+      </p>
+
+      {reasons.length > 0 && (
+        <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
+          {reasons.map((item) => (
+            <li
+              key={`${item.status}:${item.reason}`}
+              className="flex items-start gap-1.5 text-[12px] leading-4 text-ink-2"
+            >
+              <span className="shrink-0 font-semibold text-ink-3">
+                {INTAKE_STATUS[item.status].label}
+                {item.count > 1 ? ` ×${item.count}` : ""}
+              </span>
+              <span>{item.reason}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function SourceDrawer({ file, onChange, onClose }) {
+  const set = (key) => (e) => onChange(file.id, { [key]: e.target.value });
+  const reason = reasonOf(file);
+
+  const select = (id, label, key, options) => {
+    const choices = options.map((option) => ({
+      id: option.id ?? option,
+      label: option.label ?? option,
+    }));
+    const current = choices.find((option) => option.id === file[key]);
+
+    return (
+      <div>
+        <label htmlFor={id} className="label">
+          {label}
+        </label>
+        <div className="mt-1.5">
+          <Dropdown
+            id={id}
+            field
+            full
+            ariaLabel={label}
+            selected={file[key]}
+            label={current?.label ?? "Choose"}
+            items={choices.map((choice) => ({
+              ...choice,
+              onSelect: () => onChange(file.id, { [key]: choice.id }),
+            }))}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <Drawer
+      title="Source details"
+      description={file.name}
+      onClose={onClose}
+      header={
+        <div className="flex flex-wrap items-center gap-2">
+          <IntakeStatus source={file} />
+          {reason && <p className="text-[13px] text-ink-2">{reason}</p>}
+        </div>
+      }
+      footer={
+        <button type="button" className="btn btn--primary" onClick={onClose}>
+          Done
+        </button>
+      }
+    >
+      <div className="space-y-5">
+        <div>
+          <span className="label">Source owner</span>
+          <div className="mt-1.5">
+            <PersonPicker
+              personId={file.ownerId}
+              onChange={(id) => onChange(file.id, { ownerId: id })}
+              placeholder="Choose the source owner"
+              labelledBy="Source owner"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          {select("source-region", "Region", "region", REGIONS)}
+          <div>
+            <label htmlFor="source-version" className="label">
+              Version
+            </label>
+            <input
+              id="source-version"
+              className="field mt-1.5"
+              value={file.version}
+              onChange={set("version")}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="source-date" className="label">
+            Document date
+          </label>
+          <input
+            id="source-date"
+            type="date"
+            className="field mt-1.5"
+            value={file.date}
+            onChange={set("date")}
+          />
+        </div>
+
+        {select("source-provenance", "Where it came from", "provenance", PROVENANCE)}
+        {select(
+          "source-permission",
+          "Permission to process",
+          "permission",
+          PERMISSIONS,
+        )}
+        <p className="hint">
+          A source needs a confirmed permission before AIAE reads it. This is a
+          record, not an approval.
+        </p>
+      </div>
+    </Drawer>
+  );
+}
+
+function ReturnDrawer({ file, onConfirm, onClose }) {
+  const [reason, setReason] = useState(
+    file.returnReason || (file.guardrail !== "passed" ? reasonOf(file) : ""),
+  );
+
+  return (
+    <Drawer
+      title="Return to submitter"
+      description={file.name}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn--secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={!reason.trim()}
+            onClick={() => onConfirm(reason.trim())}
+          >
+            Return file
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <p className="text-[13px] leading-5 text-ink-2">
+          The submitter gets the file back with this reason. The source stays
+          held back from context until a corrected file is added.
+        </p>
+        <div>
+          <label htmlFor="return-reason" className="label">
+            Reason for the submitter
+          </label>
+          <textarea
+            id="return-reason"
+            className="field mt-1.5"
+            rows={4}
+            autoFocus
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Explain what needs fixing before this can be used."
+          />
+        </div>
+      </div>
+    </Drawer>
+  );
+}
+
+function FileRow({
+  file,
+  onRemove,
+  onPreview,
+  onDetails,
+  onConfirm,
+  onReturn,
+  onRestore,
+}) {
+  const status = statusOf(file);
+  const reason = reasonOf(file);
+
   return (
     <li className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-0 hover:bg-blue-25">
       <DocumentIcon
@@ -177,11 +429,54 @@ function FileRow({ file, onRemove, onPreview }) {
         <span className="block text-xs leading-4 text-ink-3">
           {file.type} · {file.size}
         </span>
+        {status !== "accepted" && reason && (
+          <span className="mt-0.5 block text-xs leading-4 text-ink-2">
+            {reason}
+          </span>
+        )}
       </button>
 
       {file.reference && <span className="tag shrink-0">Reference</span>}
+      <IntakeStatus source={file} />
 
       <span className="flex shrink-0 items-center gap-0.5">
+        {status === "needs-permission" && (
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => onConfirm(file.id)}
+          >
+            Confirm permission
+          </button>
+        )}
+        {status === "returned" ? (
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => onRestore(file.id)}
+          >
+            Restore
+          </button>
+        ) : (
+          status !== "accepted" && (
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={() => onReturn(file)}
+            >
+              Return
+            </button>
+          )
+        )}
+        <button
+          type="button"
+          aria-label={`Source details for ${file.name}`}
+          title="Source details"
+          className="icon-btn"
+          onClick={() => onDetails(file)}
+        >
+          <PencilSquareIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+        </button>
         <button
           type="button"
           aria-label={`Preview ${file.name}`}
@@ -203,8 +498,17 @@ function FileRow({ file, onRemove, onPreview }) {
   );
 }
 
-function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
+function DocumentGroups({
+  files,
+  onAdd,
+  onRemove,
+  onUpdate,
+  onAddReferences,
+  footer,
+}) {
   const [preview, setPreview] = useState(null);
+  const [details, setDetails] = useState(null);
+  const [returning, setReturning] = useState(null);
   const [target, setTarget] = useState(null);
   const pickerRef = useRef(null);
 
@@ -212,7 +516,8 @@ function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
     group,
     docs: files[group.id] ?? [],
   }));
-  const total = groups.reduce((n, { docs }) => n + docs.length, 0);
+  const all = groups.flatMap(({ docs }) => docs);
+  const total = all.length;
 
   const choose = (groupId) => {
     setTarget(groupId);
@@ -255,6 +560,8 @@ function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
           Add reference documents
         </button>
       </div>
+
+      {total > 0 && <IntakeRecord sources={all} />}
 
       <input
         ref={pickerRef}
@@ -316,6 +623,15 @@ function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
                       file={file}
                       onRemove={onRemove}
                       onPreview={setPreview}
+                      onDetails={(f) => setDetails(f.id)}
+                      onConfirm={(id) => onUpdate(id, { permission: "permitted" })}
+                      onReturn={(f) => setReturning(f)}
+                      onRestore={(id) =>
+                        onUpdate(id, {
+                          returned: false,
+                          permission: "pending",
+                        })
+                      }
                     />
                   ))}
                 </ul>
@@ -332,6 +648,25 @@ function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
 
       {preview && (
         <DocumentDrawer file={preview} onClose={() => setPreview(null)} />
+      )}
+
+      {details && all.some((f) => f.id === details) && (
+        <SourceDrawer
+          file={all.find((f) => f.id === details)}
+          onChange={onUpdate}
+          onClose={() => setDetails(null)}
+        />
+      )}
+
+      {returning && (
+        <ReturnDrawer
+          file={returning}
+          onConfirm={(reason) => {
+            onUpdate(returning.id, { returned: true, returnReason: reason });
+            setReturning(null);
+          }}
+          onClose={() => setReturning(null)}
+        />
       )}
     </section>
   );
@@ -355,9 +690,9 @@ export default function Inputs({
           group,
           [
             ...list,
-            ...referenceDocuments[group].filter(
-              (s) => !list.some((f) => f.id === s.id),
-            ),
+            ...referenceDocuments[group]
+              .filter((s) => !list.some((f) => f.id === s.id))
+              .map(asSource),
           ],
         ]),
       ),
@@ -373,6 +708,7 @@ export default function Inputs({
           name: f.name,
           type: typeOf(f.name),
           size: sizeOf(f.size),
+          ...newSource(f, owner),
         })),
       ],
     }));
@@ -383,6 +719,16 @@ export default function Inputs({
         Object.entries(prev).map(([key, list]) => [
           key,
           list.filter((f) => f.id !== id),
+        ]),
+      ),
+    );
+
+  const updateFile = (id, patch) =>
+    onFilesChange((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([key, list]) => [
+          key,
+          list.map((f) => (f.id === id ? { ...f, ...patch } : f)),
         ]),
       ),
     );
@@ -438,6 +784,7 @@ export default function Inputs({
         files={files}
         onAdd={addFiles}
         onRemove={removeFile}
+        onUpdate={updateFile}
         onAddReferences={addReferences}
         footer={footer}
       />

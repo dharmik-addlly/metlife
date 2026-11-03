@@ -9,7 +9,17 @@ import {
 import Approvers, { defaultApprovers } from "./Approvers";
 import Inputs, { EMPTY_FILES } from "./Inputs";
 import Repository from "./Repository";
-import { currentUser, newSystemRepository } from "../../data/mockData";
+import { isUsable } from "../../util/intake";
+import {
+  currentUser,
+  newSystemRepository,
+  systems,
+} from "../../data/mockData";
+import {
+  connectRepository,
+  skipRepository,
+} from "../System/Requirement/repositoryProgress";
+import { saveIntake } from "../System/Intake/intakeProgress";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -123,6 +133,18 @@ export default function NewSystem() {
 
   const last = step === steps.length - 1;
 
+  /* The prototype creates the system here. This one has a single mock system,
+     so the repository choice is recorded against it: "Connect later" leaves it
+     not connected, and Requirements stays locked until it is. */
+  const finish = (later) => {
+    const systemId = systems[0].id;
+
+    if (later) skipRepository(systemId);
+    else connectRepository(systemId);
+    saveIntake(systemId, Object.values(files).flat());
+    navigate("/systems");
+  };
+
   const canContinue = last
     ? connected
     : step === 0
@@ -135,7 +157,7 @@ export default function NewSystem() {
         <button
           type="button"
           className="btn btn--secondary"
-          onClick={() => navigate("/systems")}
+          onClick={() => finish(true)}
         >
           Connect later
         </button>
@@ -160,7 +182,7 @@ export default function NewSystem() {
         type="button"
         className="btn btn--primary"
         disabled={!canContinue}
-        onClick={() => (last ? navigate("/systems") : setStep((s) => s + 1))}
+        onClick={() => (last ? finish(false) : setStep((s) => s + 1))}
       >
         {last ? (
           <CheckCircleIcon
@@ -264,10 +286,9 @@ export default function NewSystem() {
           summary={{
             name,
             owner,
-            docCount: Object.values(files).reduce(
-              (n, list) => n + list.length,
-              0,
-            ),
+            docCount: Object.values(files)
+              .flat()
+              .filter(isUsable).length,
           }}
           footer={
             <div className="flex flex-wrap items-center justify-end gap-3">

@@ -40,5 +40,5 @@ export default function BoardsHub() {
     return <Navigate to={`/boards/${activeSystem.id}`} replace />;
   }
 
-  return <Boards project={boardProjectFor(activeSystem)} moduleProgress={progress} />;
+  return <Boards project={boardProjectFor(activeSystem)} moduleProgress={progress} systemId={activeSystem.id} />;
 }

@@ -14,4 +14,10 @@ export const contextProgress = createSessionStore(() => ({
   visited: [],
   approved: false,
   answers: {},
+  /** Package version; a material source change makes the next one. */
+  version: 1,
+  /** Who has signed the gate: "data", "business". */
+  signoffs: [],
+  /** One entry per version after the first: what changed, and why. */
+  changes: [],
 }));

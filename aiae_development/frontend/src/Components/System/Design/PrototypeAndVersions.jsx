@@ -246,7 +246,7 @@ function ScreenCard({ screen, onRequestChange, onPreview }) {
 export default function PrototypeAndVersions({
   onRequestChanges,
   onApprove,
-  onContinueToPlan,
+  onContinueToPreview,
   approved = false,
 }) {
   const [filter, setFilter] = useState("all");
@@ -360,10 +360,10 @@ export default function PrototypeAndVersions({
           {approved ? (
             <button
               type="button"
-              onClick={onContinueToPlan}
+              onClick={onContinueToPreview}
               className="btn btn--primary shrink-0 max-sm:w-full"
             >
-              Continue to Build Plan
+              Continue to Deployed Preview
               <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
             </button>
           ) : (

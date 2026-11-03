@@ -3,6 +3,7 @@ import {
   ChatBubbleLeftRightIcon,
   EllipsisHorizontalIcon,
   PaperClipIcon,
+  LockClosedIcon,
   SparklesIcon,
   UserIcon,
   FlagIcon,
@@ -59,6 +60,14 @@ export function CreatedBadge({ task, members }) {
       <span className="tag inline-flex shrink-0 items-center gap-1" data-tone="ai" title="Created by AIAE">
         <SparklesIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
         AIAE
+      </span>
+    );
+  }
+  if (task.source === "metlife") {
+    return (
+      <span className="tag inline-flex shrink-0 items-center gap-1" data-tone="warning" title="Raised and owned by MetLife. Read-only here.">
+        <LockClosedIcon className="h-3 w-3 shrink-0" aria-hidden="true" {...ICON} />
+        MetLife
       </span>
     );
   }
@@ -123,7 +132,7 @@ export default function BoardCard({
 
   const menu = [
     { id: "open", label: "Open work item", onSelect: () => onOpen(task) },
-    ...(onMove
+    ...(onMove && task.source !== "metlife"
       ? [
           { id: "gap", divider: true },
           ...boardColumns
@@ -137,7 +146,7 @@ export default function BoardCard({
         ]
       : []),
   ];
-  const dragProps = dragHandlers
+  const dragProps = dragHandlers && task.source !== "metlife"
     ? {
         draggable: true,
         onDragStart: (event) => dragHandlers.onDragStart(event, task.id),
@@ -223,7 +232,11 @@ export default function BoardCard({
             {task.effort}
           </span>
         )}
-        <Avatar member={assignee} />
+        {task.source === "metlife" && task.owner ? (
+          <span className="truncate text-[10px] leading-4 text-ink-3" title="MetLife owner">{task.owner}</span>
+        ) : (
+          <Avatar member={assignee} />
+        )}
       </div>
     </article>
   );

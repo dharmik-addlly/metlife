@@ -5,7 +5,8 @@ import {
   SparklesIcon,
 } from "@heroicons/react/24/outline";
 import Loader from "../../../util/Loader";
-import { requirementDetails } from "../../../data/mockData";
+import { buildPlan, outOfScope, requirementDetails } from "../../../data/mockData";
+import { contextProgress } from "../Context/contextProgress";
 import { currentDecisions } from "./useRequirementState";
 import RequirementCard from "./RequirementCard";
 import SupportingRequirements from "./SupportingRequirements";
@@ -14,11 +15,86 @@ import RequirementDecisionBar from "./RequirementDecisionBar";
 const ICON = { strokeWidth: 1.75 };
 const TICK = 620;
 
-const preparedSystems = new Set();
+/** Which Context Package version each system's requirements were drafted from. */
+const preparedSystems = new Map();
 
 const SOURCE_CHIP =
   "inline-flex items-center gap-1.5 rounded-xs bg-blue-50 px-2 py-1 text-[12px] leading-4 text-blue-800";
 
+
+/** One list in the BRD summary. */
+function BrdList({ title, items }) {
+  return (
+    <div>
+      <h3 className="text-[13px] leading-5 font-semibold text-ink">{title}</h3>
+      <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+        {items.map((item) => (
+          <li
+            key={item}
+            className="flex gap-2 text-[13px] leading-5 text-ink-2 before:mt-2 before:h-1 before:w-1 before:shrink-0 before:rounded-full before:bg-n-400 before:content-['']"
+          >
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Requirement → scenarios → tasks → evidence. The first three are known from
+ * the plan; evidence is filled in as Test completes, so it reads as pending.
+ */
+function TraceabilityRegister({ items }) {
+  const rows = items.map((item) => {
+    const tasks = buildPlan.tasks.filter((task) => task.reqs.includes(item.id));
+    const scenarios = [...new Set(tasks.flatMap((task) => task.scenarios))];
+
+    return { item, tasks: tasks.map((task) => task.id), scenarios };
+  });
+
+  return (
+    <section
+      aria-labelledby="trace-heading"
+      className="border-t border-line px-5 py-6 sm:px-8"
+    >
+      <h2 id="trace-heading" className="text-[18px] leading-6 font-semibold text-ink">
+        Traceability register
+      </h2>
+      <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+        Every requirement, the test cases that check it, the tasks that build it
+        and the evidence that proves it. The last column fills in as Test completes.
+      </p>
+
+      <div className="mt-3 overflow-x-auto rounded-ctl border border-line">
+        <table className="w-full min-w-[640px] border-collapse text-left text-[13px] leading-5">
+          <thead className="bg-n-25">
+            <tr>
+              {["Requirement", "Test cases", "Tasks", "Evidence"].map((head) => (
+                <th key={head} scope="col" className="eyebrow px-4 py-2.5 font-medium">
+                  {head}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ item, tasks, scenarios }) => (
+              <tr key={item.id} className="border-t border-line align-top">
+                <td className="px-4 py-2.5">
+                  <span className="font-mono text-[11px] text-ink-3">{item.id}</span>
+                  <span className="block text-ink">{item.title}</span>
+                </td>
+                <td className="px-4 py-2.5 text-ink-2">{scenarios.join(", ") || "None yet"}</td>
+                <td className="px-4 py-2.5 text-ink-2">{tasks.join(", ") || "None yet"}</td>
+                <td className="px-4 py-2.5 text-ink-3">Added in Test</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
 
 function ScopeFact({ label, value }) {
   return (
@@ -87,7 +163,7 @@ export default function RequirementReview({
   onOpenContextPackage,
   onMakeDecision,
   onRequestChanges,
-  onContinueToData,
+  onContinue,
 }) {
   const {
     items,
@@ -105,6 +181,7 @@ export default function RequirementReview({
   const [preparing, setPreparing] = useState(
     () => !preparedSystems.has(system.id),
   );
+  const contextVersion = contextProgress.use(system.id).version;
   const [step, setStep] = useState(0);
   const steps = requirementDetails.prepareSteps;
   const total = steps.length;
@@ -118,7 +195,7 @@ export default function RequirementReview({
     );
     const done = setTimeout(
       () => {
-        preparedSystems.add(system.id);
+        preparedSystems.set(system.id, contextVersion);
         setPreparing(false);
       },
       TICK * (total + 1),
@@ -128,16 +205,34 @@ export default function RequirementReview({
       clearInterval(timer);
       clearTimeout(done);
     };
-  }, [preparing, total, system.id]);
+  }, [preparing, total, system.id, contextVersion]);
 
   if (preparing) return <PreparingRequirements step={step} total={total} />;
 
   const locked = Boolean(approved);
 
   const decisions = currentDecisions(questions);
+  const contextChanged = contextVersion > (preparedSystems.get(system.id) ?? 1);
 
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
+      {contextChanged && (
+        <section role="status" className="flex flex-wrap items-center gap-3 rounded-card border border-warning-200 bg-warning-50 px-4 py-3.5">
+          <div className="min-w-0 flex-1 basis-64">
+            <p className="text-[14px] leading-6 font-semibold text-ink">
+              Context changed — Version {contextVersion} of the Context Package
+            </p>
+            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+              These requirements were drafted from an earlier version. Return to
+              Context, approve the new version, then re-check the requirements.
+            </p>
+          </div>
+          <button type="button" className="btn btn--secondary btn--sm shrink-0" onClick={onOpenContextPackage}>
+            Return to Context
+          </button>
+        </section>
+      )}
+
       <article className="card overflow-hidden px-0 py-0">
         <header className="flex flex-col gap-5 border-b border-line px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -224,6 +319,21 @@ export default function RequirementReview({
                 />
               ))}
             </dl>
+
+            <p className="mt-5 text-[13px] leading-5 text-ink-2">
+              <span className="font-semibold text-ink">Objective. </span>
+              {requirementDetails.brd.objective}
+            </p>
+            <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-3">
+              <BrdList title="In scope" items={requirementDetails.brd.inScope} />
+              <BrdList title="Out of scope" items={outOfScope} />
+              <BrdList title="Dependencies" items={requirementDetails.brd.dependencies} />
+            </div>
+            <p className="mt-4 text-[12px] leading-5 text-ink-3">
+              {requirementDetails.brd.gate} Approval records this as the scope
+              baseline and requirement baseline. IDs and history stay the same if
+              a requirement is corrected later.
+            </p>
 
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <span className="text-[12px] leading-4 font-semibold tracking-[0.04em] text-ink-3 uppercase">
@@ -317,12 +427,14 @@ export default function RequirementReview({
 
         <SupportingRequirements />
 
+        <TraceabilityRegister items={items} />
+
         <RequirementDecisionBar
           counts={counts}
           approved={approved}
           onApprove={approve}
           onRequestChanges={onRequestChanges}
-          onContinueToData={onContinueToData}
+          onContinue={onContinue}
         />
       </article>
     </div>

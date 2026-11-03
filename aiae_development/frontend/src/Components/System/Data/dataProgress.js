@@ -33,6 +33,12 @@ export const modelProgress = createSessionStore(() => ({
   protection: [],
 }));
 
+/** The synthetic dataset and mock contracts, accepted by two named owners. */
+export const syntheticProgress = createSessionStore(() => ({
+  signoffs: [],
+  accepted: false,
+}));
+
 /** How much of the Data stage is done, as a share of the whole stage. */
 export const dataStagePercent = (systemId) => {
   const sources = sourcesProgress.read(systemId);
@@ -45,12 +51,14 @@ export const dataStagePercent = (systemId) => {
   const mapping = mappingProgress.read(systemId);
   const flow = flowProgress.read(systemId);
   const model = modelProgress.read(systemId);
+  const synthetic = syntheticProgress.read(systemId);
 
   return Math.round(
     (sourcePercent +
       (mapping.approved ? 100 : 0) +
       (flow.approved ? 100 : 0) +
-      (model.approved ? 100 : 0)) /
-      4,
+      (model.approved ? 100 : 0) +
+      (synthetic.accepted ? 100 : 0)) /
+      5,
   );
 };

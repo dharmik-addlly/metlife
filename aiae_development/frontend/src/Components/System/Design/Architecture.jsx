@@ -44,7 +44,12 @@ import {
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
 import Loader from "../../../util/Loader";
-import { architecture, componentDetail } from "../../../data/mockData";
+import {
+  architecture,
+  componentDetail,
+  enablerStage04Needs,
+  governancePack,
+} from "../../../data/mockData";
 
 const ICON = { strokeWidth: 1.75 };
 const PRO = { hideAttribution: true };
@@ -886,7 +891,7 @@ export default function Architecture({
 
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             <span className="tag" data-tone="ai">
-              India pilot · {architecture.region}
+              India POC · {architecture.region}
             </span>
             <button
               type="button"
@@ -928,6 +933,54 @@ export default function Architecture({
             className="h-[420px] sm:h-[560px] lg:h-[640px]"
           />
         </div>
+
+        <section className="grid grid-cols-1 gap-x-8 gap-y-5 border-t border-line px-5 py-5 sm:px-6 lg:grid-cols-2">
+          <div>
+            <h3 className="text-[14px] leading-5 font-semibold text-ink">
+              Enabler specification
+            </h3>
+            <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
+              The exact access this architecture needs.{" "}
+              {approved
+                ? "Written to Enabler readiness for MetLife to raise."
+                : "Approving writes these rows to Enabler readiness."}
+            </p>
+            <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+              {enablerStage04Needs.map((need) => (
+                <li key={need.id} className="flex items-start justify-between gap-3 rounded-ctl border border-line px-3 py-2">
+                  <span className="min-w-0">
+                    <span className="block text-[13px] leading-5 font-medium text-ink">{need.title}</span>
+                    <span className="block text-[12px] leading-4 text-ink-3">{need.summary}</span>
+                  </span>
+                  <span className="tag shrink-0" data-tone={approved ? "success" : undefined}>
+                    {approved ? "In 00a" : "Pending"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div>
+            <h3 className="text-[14px] leading-5 font-semibold text-ink">
+              Governance support pack
+            </h3>
+            <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
+              Material for MetLife's registration and AI ARB. AIAE prepares it;
+              MetLife submits and decides.
+            </p>
+            <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+              {governancePack.map((item) => (
+                <li key={item.id} className="flex items-start justify-between gap-3 rounded-ctl border border-line px-3 py-2">
+                  <span className="min-w-0">
+                    <span className="block text-[13px] leading-5 font-medium text-ink">{item.title}</span>
+                    <span className="block text-[12px] leading-4 text-ink-3">{item.detail}</span>
+                  </span>
+                  <span className="tag shrink-0">Prepared · not approved</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
 
         <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
@@ -997,7 +1050,7 @@ export default function Architecture({
               <p className="truncate text-[12px] leading-4 text-ink-3">{view.blurb}</p>
             </div>
             <span className="tag hidden md:inline-flex" data-tone="ai">
-              India pilot · {architecture.region}
+              India POC · {architecture.region}
             </span>
             <DownloadMenu view={view} />
           </header>

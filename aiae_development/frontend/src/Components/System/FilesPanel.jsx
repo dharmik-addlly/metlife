@@ -14,6 +14,9 @@ import {
 import { systemFiles } from "../../data/mockData";
 import Drawer from "../../util/Drawer";
 import Collapse from "../../util/Collapse";
+import { ownerName, reasonOf, statusOf, uniqueSources } from "../../util/intake";
+import { intakeProgress } from "./Intake/intakeProgress";
+import { IntakeRecord, IntakeStatus } from "../NewSystem/Inputs";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -35,7 +38,7 @@ const OUTCOME_ICONS = {
   "HTML prototype": EyeIcon,
   "Build plan": PencilIcon,
   "Test scenarios": ViewColumnsIcon,
-  "Evidence report": DocumentIcon,
+  "Test report": DocumentIcon,
 };
 
 export default function FilesPanel({ system, files, onClose, onPreview }) {
@@ -44,6 +47,13 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
     created: false,
     decisions: false,
   });
+  const intake = intakeProgress.use(system.id);
+  const returned = intake.returned || [];
+  const allFiles = uniqueSources([
+    ...files,
+    ...(intake.sources || []),
+    ...returned,
+  ]);
   const toggle = (key) =>
     setOpen((current) => ({ ...current, [key]: !current[key] }));
 
@@ -60,7 +70,7 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
           open={open.inputs}
           onToggle={() => toggle("inputs")}
           label="Your inputs"
-          count={files.length}
+          count={allFiles.length}
         />
 
         <Collapse open={open.inputs}>
@@ -70,10 +80,41 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
             </p>
 
             <ul className="mt-2 flex list-none flex-col gap-1 p-0">
-              {files.map((file) => (
+              {allFiles.map((file) => (
                 <FileRow key={file.id} file={file} onPreview={onPreview} />
               ))}
             </ul>
+
+            <IntakeRecord sources={allFiles} />
+
+            {returned.length > 0 && (
+              <div className="mt-4">
+                <p className="text-[12px] leading-4 text-ink-3">
+                  Returned to submitter
+                </p>
+                <ul className="mt-2 flex list-none flex-col gap-2 p-0">
+                  {returned.map((file) => (
+                    <li
+                      key={file.id}
+                      className="rounded-ctl border border-line px-3 py-2"
+                    >
+                      <span
+                        className="block truncate text-[13px] leading-5 font-semibold text-ink"
+                        title={file.name}
+                      >
+                        {file.name}
+                      </span>
+                      <span className="block text-[12px] leading-4 text-ink-2">
+                        {reasonOf(file)}
+                      </span>
+                      <span className="block text-[12px] leading-4 text-ink-3">
+                        Held back from context. Send a corrected file to include it.
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <div className="mt-4 border-t border-line pt-4">
               <p className="text-[12px] leading-4 text-ink-3">Your answers</p>
@@ -225,8 +266,17 @@ function FileRow({ file, onPreview }) {
         >
           {file.name}
         </span>
-        <span className="block text-[12px] leading-4 text-ink-3">Reading…</span>
+        <span className="block truncate text-[12px] leading-4 text-ink-3">
+          {ownerName(file.ownerId)} · {file.version} · {file.region}
+        </span>
+        {statusOf(file) !== "accepted" && (
+          <span className="mt-0.5 block text-[11px] leading-4 text-ink-2">
+            {reasonOf(file)}
+          </span>
+        )}
       </span>
+
+      <IntakeStatus source={file} />
 
       <button
         type="button"

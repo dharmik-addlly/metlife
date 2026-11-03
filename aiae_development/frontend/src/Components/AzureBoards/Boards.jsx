@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   PlusIcon,
   ClockIcon,
@@ -35,6 +36,8 @@ import Sprints from "./Sprints";
 import Reports from "./Reports";
 import BoardCard, { Avatar, Priority, TypeChip } from "./BoardCard";
 import { STATUS_TONE } from "./boardTones";
+import { enablerStore, enablerTasks } from "../System/enablerProgress";
+import { enablerNeeded } from "../../data/mockData";
 
 const fmtDate = (iso) =>
   new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(
@@ -84,7 +87,7 @@ const filterFields = [
     key: "type",
     type: "select",
     label: "Type",
-    options: ["All types", ...workItemTypes],
+    options: ["All types", ...workItemTypes, "Enabler"],
   },
   {
     key: "label",
@@ -265,6 +268,59 @@ function TaskDrawer({ task, members, onClose, onSave, onDelete }) {
   );
 }
 
+/** A MetLife access ticket, read-only: MetLife raises and owns it, and
+    Enabler readiness is where it is recorded and updated. */
+function EnablerItemDrawer({ task, onClose, systemId }) {
+  const navigate = useNavigate();
+  const { record } = task;
+  const rows = [
+    ["Status", task.enablerStatus.replace("-", " ")],
+    ["Needed before", enablerNeeded[record.needed]],
+    ["MetLife ticket", record.ticket],
+    ["Checklist action", record.action],
+    ["Named MetLife owner", record.owner],
+    ["Support team", record.team],
+    ["Scope", record.scope],
+    ["Target date", record.targetDate],
+    ["Escalation path", record.escalation],
+    ["Grant evidence", record.evidence],
+    ["Verification result", record.verification],
+    ["Expiry", record.expiry],
+  ];
+
+  return (
+    <Drawer
+      title="MetLife work item"
+      description={`${task.key} · ${task.title}`}
+      width={520}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn--secondary" onClick={onClose}>Close</button>
+          <button type="button" className="btn btn--primary" onClick={() => navigate(`/systems/${systemId}/enablers`)}>
+            Open in Enabler readiness
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-5">
+        <div className="banner" data-tone="info">
+          <p className="text-[12px] leading-5 text-ink-2">{task.activity}</p>
+        </div>
+        <p className="text-[13px] leading-5 text-ink-2">{record.summary}</p>
+        <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+          {rows.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="eyebrow">{label}</dt>
+              <dd className="mt-1 break-words text-[13px] leading-5 text-ink first-letter:uppercase">{value || "Not recorded yet"}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </Drawer>
+  );
+}
+
 function NewTaskDialog({ onClose, onCreate, members }) {
   const sprints = boardSprints.filter((sprint) => sprint.state !== "closed");
   const [title, setTitle] = useState("");
@@ -381,7 +437,7 @@ function ConnectionStrip({ project, syncedAt, syncing, onRefresh }) {
 /** The board of one project. Opened from a system, the project is that
     system's and the progress is live; the workspace hub passes the project it
     switched to and the progress read for that system. */
-function Boards({ project: projectProp, moduleProgress = {} }) {
+function Boards({ project: projectProp, moduleProgress = {}, systemId }) {
   const project = projectProp ?? boardProject;
   const [filters, setFilters] = useState(defaultFilters);
   const [tab, setTab] = useState("board");
@@ -427,16 +483,23 @@ function Boards({ project: projectProp, moduleProgress = {} }) {
     [aiTasks, userTasks, overrides],
   );
 
+  /** MetLife's access tickets, read from Enabler readiness. They sit on the
+      board and list only: they are not sprint work, so the backlog, sprints
+      and reports leave them out. */
+  const { records: enablerRecords } = enablerStore.use(systemId);
+  const enablerItems = useMemo(() => enablerTasks(enablerRecords), [enablerRecords]);
+  const boardItems = useMemo(() => [...combinedTasks, ...enablerItems], [combinedTasks, enablerItems]);
+
   /** Free drag-and-drop: the board keeps the order the reader arranged,
       whatever the columns are, and newly generated items join at the end. */
   const tasks = useMemo(() => {
-    if (!order) return combinedTasks;
-    const byId = new Map(combinedTasks.map((task) => [task.id, task]));
+    if (!order) return boardItems;
+    const byId = new Map(boardItems.map((task) => [task.id, task]));
     const ordered = order.map((id) => byId.get(id)).filter(Boolean);
     const seen = new Set(ordered.map((task) => task.id));
-    for (const task of combinedTasks) if (!seen.has(task.id)) ordered.push(task);
+    for (const task of boardItems) if (!seen.has(task.id)) ordered.push(task);
     return ordered;
-  }, [order, combinedTasks]);
+  }, [order, boardItems]);
 
   const assigneeId = boardMembers.find((member) => member.name === filters.assignee)?.id;
 
@@ -457,6 +520,11 @@ function Boards({ project: projectProp, moduleProgress = {} }) {
   const moveTask = (taskId, status, beforeId = null) => {
     const task = tasks.find((item) => item.id === taskId);
     if (!task) return;
+    if (task.source === "metlife") {
+      setDraggedTask(null);
+      say("MetLife owns this item. Update it in Enabler readiness.");
+      return;
+    }
     const idList = order ?? tasks.map((item) => item.id);
     const rest = idList.filter((id) => id !== taskId);
     let nextOrder;
@@ -678,7 +746,7 @@ function Boards({ project: projectProp, moduleProgress = {} }) {
         {tab === "board" && view === "list" && (
           <div className="px-5 pb-5 sm:px-6">
             <section className="overflow-hidden rounded-card border border-line">
-              <div className="overflow-x-auto"><table className="w-full min-w-[900px] border-collapse text-left"><thead className="bg-n-25"><tr>{["Work item", "Type", "Status", "Priority", "Assignee", "Sprint", "Due date", "Activity"].map((heading) => <th key={heading} className="border-b border-line px-4 py-3 text-[10px] font-semibold tracking-wide text-ink-3 uppercase">{heading}</th>)}</tr></thead><tbody>{filteredTasks.map((task) => { const member = boardMembers.find((item) => item.id === task.assigneeId); return <tr key={task.key} onClick={() => setSelectedTask(task)} className="cursor-pointer border-b border-line last:border-0 hover:bg-n-25"><td className="px-4 py-3"><span className="block font-mono text-[10px] text-ink-3">{task.key}</span><span className="mt-0.5 block text-[12px] font-semibold text-ink">{task.title}</span></td><td className="px-4 py-3"><TypeChip type={task.type} /></td><td className="px-4 py-3"><span className={`rounded-sm px-2 py-1 text-[10px] font-semibold ${STATUS_TONE[task.status]}`}>{task.status}</span></td><td className="px-4 py-3"><Priority value={task.priority} /></td><td className="px-4 py-3"><span className="flex items-center gap-2 text-[12px] text-ink-2"><Avatar member={member} />{member?.name || "Unassigned"}</span></td><td className="px-4 py-3 text-[11px] text-ink-2">{sprintLabel(task.sprintId)}</td><td className={`px-4 py-3 text-[11px] ${task.dueSoon ? "font-semibold text-danger-700" : "text-ink-2"}`}>{task.due}</td><td className="px-4 py-3 text-[11px] text-ink-3">{(task.comments?.length ?? 0) > 0 ? `${task.comments.length} comments · ` : ""}{task.attachments} files</td></tr>; })}</tbody></table></div>
+              <div className="overflow-x-auto"><table className="w-full min-w-[900px] border-collapse text-left"><thead className="bg-n-25"><tr>{["Work item", "Type", "Status", "Priority", "Assignee", "Sprint", "Due date", "Activity"].map((heading) => <th key={heading} className="border-b border-line px-4 py-3 text-[10px] font-semibold tracking-wide text-ink-3 uppercase">{heading}</th>)}</tr></thead><tbody>{filteredTasks.map((task) => { const member = boardMembers.find((item) => item.id === task.assigneeId); return <tr key={task.key} onClick={() => setSelectedTask(task)} className="cursor-pointer border-b border-line last:border-0 hover:bg-n-25"><td className="px-4 py-3"><span className="block font-mono text-[10px] text-ink-3">{task.key}</span><span className="mt-0.5 block text-[12px] font-semibold text-ink">{task.title}</span></td><td className="px-4 py-3"><TypeChip type={task.type} /></td><td className="px-4 py-3"><span className={`rounded-sm px-2 py-1 text-[10px] font-semibold ${STATUS_TONE[task.status]}`}>{task.status}</span></td><td className="px-4 py-3"><Priority value={task.priority} /></td><td className="px-4 py-3"><span className="flex items-center gap-2 text-[12px] text-ink-2"><Avatar member={member} />{member?.name || task.owner || "Unassigned"}</span></td><td className="px-4 py-3 text-[11px] text-ink-2">{sprintLabel(task.sprintId)}</td><td className={`px-4 py-3 text-[11px] ${task.dueSoon ? "font-semibold text-danger-700" : "text-ink-2"}`}>{task.due}</td><td className="px-4 py-3 text-[11px] text-ink-3">{(task.comments?.length ?? 0) > 0 ? `${task.comments.length} comments · ` : ""}{task.attachments} files</td></tr>; })}</tbody></table></div>
               {!filteredTasks.length && <p className="py-10 text-center text-[13px] text-ink-3">No tasks match these filters.</p>}
             </section>
           </div>
@@ -702,12 +770,13 @@ function Boards({ project: projectProp, moduleProgress = {} }) {
         )}
 
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3 text-[11px] text-ink-3">
-          <span className="inline-flex items-center gap-1.5"><SparklesIcon className="h-4 w-4 text-ai-500" {...ICON} />AIAE generates items from lifecycle progress · your changes stay in this session</span>
+          <span className="inline-flex items-center gap-1.5"><SparklesIcon className="h-4 w-4 text-ai-500" {...ICON} />AIAE generates items from lifecycle progress · items marked MetLife are read from Enabler readiness · your changes stay in this session</span>
           <span className="inline-flex items-center gap-1.5"><ClockIcon className="h-3.5 w-3.5" {...ICON} />{currentSprint ? `${currentSprint.name} ends ${fmtDate(currentSprint.endISO)}` : "No sprint running"}</span>
         </footer>
       </section>
 
-      {selectedTask && <TaskDrawer task={selectedTask} members={boardMembers} onClose={() => setSelectedTask(null)} onSave={saveTask} onDelete={deleteTask} />}
+      {selectedTask?.source === "metlife" && <EnablerItemDrawer task={selectedTask} onClose={() => setSelectedTask(null)} systemId={systemId} />}
+      {selectedTask && selectedTask.source !== "metlife" && <TaskDrawer task={selectedTask} members={boardMembers} onClose={() => setSelectedTask(null)} onSave={saveTask} onDelete={deleteTask} />}
       {newTaskOpen && <NewTaskDialog members={boardMembers} onClose={() => setNewTaskOpen(false)} onCreate={createTask} />}
       {toast && <Toast tone="success" title={toast} onClose={() => setToast("")} />}
     </div>

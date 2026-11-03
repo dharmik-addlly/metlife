@@ -28,7 +28,10 @@ import {
   buildPlan,
   requirements,
   testScenarios,
+  CASES_PER_SCENARIO,
+  enablerNeeded,
 } from "../../../data/mockData";
+import { enablerStore, statusOf } from "../enablerProgress";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -49,12 +52,14 @@ export const planProgress = createSessionStore(() => ({
   casesRun: false,
   approved: false,
   approvedAt: null,
+  /** The time and budget estimate is signed off separately, after the plan. */
+  budgetApproved: false,
 }));
 
 /** How much of the Plan stage is done, as a share of the whole stage. */
 export const planStagePercent = (systemId) => {
   const state = planProgress.read(systemId);
-  if (state.approved) return 100;
+  if (state.approved) return state.budgetApproved ? 100 : 75;
 
   return state.created && state.testsCreated ? 50 : 0;
 };
@@ -77,7 +82,7 @@ const caseSteps = requirements.map((requirement) => {
   );
 
   return `Running ${requirement.code} · ${scenarios.length} scenarios · ${
-    scenarios.length * 4
+    scenarios.length * CASES_PER_SCENARIO
   } cases`;
 });
 
@@ -182,8 +187,8 @@ export function CaseRun({ step, onStop }) {
     <div className="mx-auto max-w-[720px] px-4 py-6">
       <Loader
         title="Running all test cases"
-        subtitle={`Every scenario is walked through with its positive, negative, boundary and edge cases — ${testScenarios.scenarios.length} scenarios · ${
-          testScenarios.scenarios.length * 4
+        subtitle={`Every scenario is walked through with the ${CASES_PER_SCENARIO} cases of the locked POC Test Specification — ${testScenarios.scenarios.length} scenarios · ${
+          testScenarios.scenarios.length * CASES_PER_SCENARIO
         } cases in total.`}
         lines={caseSteps.map((label) => ({ label }))}
         current={step}
@@ -321,7 +326,7 @@ export function PlanGateBar({
                 </span>
               </p>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-                By {approved.by} (you) · Design Reviewer
+                By {approved.by}
                 {approved.at ? ` · ${approvedWhen(approved.at)}` : ""}
               </p>
             </div>
@@ -367,7 +372,7 @@ export function PlanGateBar({
                 {
                   status: "done",
                   label: "Approved",
-                  detail: `${approved.by} (you) \u00b7 Design Reviewer \u00b7 Version ${approved.version}`,
+                  detail: `${approved.by} \u00b7 Version ${approved.version}`,
                   time: approvedWhen(approved.at) || "Just now",
                 },
                 {
@@ -464,7 +469,7 @@ export function PlanGateBar({
                 All {readiness.length} checks passed
               </p>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-                You&apos;re approving as Design Reviewer
+                Approved by the Technical Lead and the Business Owner
               </p>
 
               <button
@@ -597,8 +602,12 @@ export function PlanGateBar({
 }
 
 /** One task: what it is for, how it is done, and what it has to satisfy. */
-function TaskCard({ task }) {
+function TaskCard({ task, enablers }) {
   const phase = buildPlan.phases.find((entry) => entry.n === task.phase);
+  const extras = buildPlan.taskExtras[task.id];
+  const needs = (extras?.needs ?? [])
+    .map((id) => enablers.find((record) => record.id === id))
+    .filter(Boolean);
 
   return (
     <article className="card card--flush flex min-w-0 flex-1 flex-col gap-3 px-4 py-4">
@@ -629,6 +638,32 @@ function TaskCard({ task }) {
           <dd className="m-0">{task.estimate}</dd>
         </div>
       </dl>
+
+      {extras && (
+        <p className="m-0 text-[12px] leading-5 text-ink-3">
+          {extras.lead} · {extras.sub} · up to {extras.retries}{" "}
+          {extras.retries === 1 ? "retry" : "retries"}
+        </p>
+      )}
+
+      {needs.length > 0 && (
+        <div className="flex flex-col gap-1 rounded-ctl border border-line px-3 py-2.5">
+          <h4 className="eyebrow">Depends on</h4>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {needs.map((record) => (
+              <li key={record.id} className="flex flex-wrap items-center gap-x-2 text-[12px] leading-5 text-ink-2">
+                <code className="rounded-xs border border-line bg-n-50 px-1.5 text-[11px]">{record.id}</code>
+                <span className="min-w-0 flex-1">
+                  {record.title} · {record.owner || "no MetLife owner yet"} · before {enablerNeeded[record.needed]}
+                </span>
+                <span className="tag" data-tone={statusOf(record) === "verified" ? "success" : "warning"}>
+                  {statusOf(record) === "verified" ? "Verified" : "Waiting"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="flex flex-col gap-1">
         <h4 className="eyebrow">Description</h4>
@@ -676,6 +711,7 @@ export default function BuildPlan({
   onStartBuild,
 }) {
   const { running, steps, stop } = usePlanRun(system.id);
+  const { records: enablers } = enablerStore.use(system.id);
 
   if (running) return <PlanRun steps={steps} onStop={stop} />;
 
@@ -749,10 +785,42 @@ export default function BuildPlan({
         <ol className="m-0 grid list-none gap-3 px-5 py-5 sm:px-6 lg:grid-cols-2">
           {buildPlan.tasks.map((task) => (
             <li key={task.id} className="flex">
-              <TaskCard task={task} />
+              <TaskCard task={task} enablers={enablers} />
             </li>
           ))}
         </ol>
+
+        <section className="grid grid-cols-1 gap-x-8 gap-y-5 border-t border-line px-5 py-5 sm:px-6 lg:grid-cols-2">
+          <div>
+            <h3 className="text-[14px] leading-5 font-semibold text-ink">Risks</h3>
+            <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
+              {buildPlan.risks.map((risk) => (
+                <li key={risk.id} className="rounded-ctl border border-line px-3 py-2.5">
+                  <span className="block text-[13px] leading-5 font-semibold text-ink">
+                    <span className="mr-1.5 font-mono text-[11px] text-ink-3">{risk.id}</span>
+                    {risk.title}
+                  </span>
+                  <span className="block text-[12px] leading-5 text-ink-2">{risk.detail}</span>
+                  <span className="block text-[12px] leading-5 text-ink-3">Mitigation: {risk.mitigation}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div>
+            <h3 className="text-[14px] leading-5 font-semibold text-ink">Led by MetLife, not estimated here</h3>
+            <p className="mt-0.5 text-[12px] leading-5 text-ink-3">
+              The estimate is AIAE's work only.
+            </p>
+            <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+              {buildPlan.external.map((line) => (
+                <li key={line} className="rounded-ctl border border-line px-3 py-2 text-[13px] leading-5 text-ink-2">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
 
         <section className="border-t border-line px-5 py-4 sm:px-6">
           <h3 className="flex items-center gap-1.5 text-[14px] leading-5 font-semibold text-ink">

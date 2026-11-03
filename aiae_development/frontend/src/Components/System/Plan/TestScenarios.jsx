@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import Drawer from "../../../util/Drawer";
+import { CASE_TONE, casesFor } from "../Requirement/testCasesProgress";
 import {
   CaseRun,
   PlanApprovedBanner,
@@ -9,67 +10,28 @@ import {
   useCaseRun,
   usePlanRun,
 } from "./BuildPlan";
-import { requirements, testScenarios } from "../../../data/mockData";
+import {
+  CASES_PER_SCENARIO,
+  requirements,
+  testCasesScreen,
+  testScenarios,
+} from "../../../data/mockData";
 
 const ICON = { strokeWidth: 1.75 };
 
-const CASE_TONE = {
-  positive: "success",
-  negative: "danger",
-  boundary: "info",
-  edge: "warning",
-};
+const { caseTypes } = testCasesScreen;
 
 const forRequirement = (code) =>
   testScenarios.scenarios.filter((scenario) => scenario.req === code);
 
-/**
- * Four cases for every scenario: what should happen, what must be blocked, the
- * exact rule limit, and an unusual but valid variation. The first three come
- * straight from the scenario; each case says how it differs from it.
- */
-const casesFor = (scenario) => [
-  {
-    id: `TC-${scenario.id}-P`,
-    type: "positive",
-    title: "Expected path",
-    steps: [scenario.given, scenario.when],
-    expected: scenario.then,
-  },
-  {
-    id: `TC-${scenario.id}-N`,
-    type: "negative",
-    title: "Invalid input",
-    steps: [
-      "Change a required scenario input so it is missing or invalid.",
-      scenario.when,
-    ],
-    expected:
-      "The invalid action is blocked safely and the reason is recorded.",
-  },
-  {
-    id: `TC-${scenario.id}-B`,
-    type: "boundary",
-    title: "Exact rule limit",
-    steps: [
-      "Set the relevant time, score, count, or field value exactly at its approved limit.",
-      scenario.when,
-    ],
-    expected:
-      "The exact limit is handled correctly without an off-by-one error.",
-  },
-  {
-    id: `TC-${scenario.id}-E`,
-    type: "edge",
-    title: "Unusual valid input",
-    steps: ["Use an unusual but valid variation of the scenario input.", scenario.when],
-    expected:
-      "The variation is handled safely without losing data or bypassing the approved rule.",
-  },
-];
-
-/** One scenario, with its four cases under it. */
-function ScenarioGroup({ scenario, open }) {
+/** One scenario, with its cases under it. The Requirements stage's test cases
+    reuse this with their own case types. */
+export function ScenarioGroup({
+  scenario,
+  open,
+  cases = casesFor(scenario),
+  tones = CASE_TONE,
+}) {
   return (
     <details
       className="group/scenario overflow-hidden rounded-ctl border border-line bg-surface"
@@ -83,7 +45,7 @@ function ScenarioGroup({ scenario, open }) {
           {scenario.title}
         </strong>
         <span className="flex shrink-0 items-center gap-1 text-[12px] text-ink-2">
-          4 cases
+          {cases.length} cases
           <ChevronDownIcon
             className="h-3.5 w-3.5 transition-transform duration-150 group-open/scenario:rotate-180"
             aria-hidden="true"
@@ -93,7 +55,7 @@ function ScenarioGroup({ scenario, open }) {
       </summary>
 
       <ul className="m-0 flex list-none flex-col px-4">
-        {casesFor(scenario).map((testCase, index) => (
+        {cases.map((testCase, index) => (
           <li
             key={testCase.id}
             className="border-t border-line"
@@ -103,7 +65,7 @@ function ScenarioGroup({ scenario, open }) {
               open={open && index === 0}
             >
               <summary className="flex cursor-pointer list-none items-center gap-2 py-3 [&::-webkit-details-marker]:hidden">
-                <span className="tag shrink-0" data-tone={CASE_TONE[testCase.type]}>
+                <span className="tag shrink-0" data-tone={tones[testCase.type]}>
                   {testCase.type[0].toUpperCase() + testCase.type.slice(1)}
                 </span>
                 <code className="shrink-0 rounded-xs border border-line bg-n-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 whitespace-nowrap text-ink-2">
@@ -140,6 +102,15 @@ function ScenarioGroup({ scenario, open }) {
                     {testCase.expected}
                   </p>
                 </div>
+
+                {testCase.evidence && (
+                  <div className="flex flex-col gap-1 rounded-ctl border border-line bg-n-25 px-3 py-2.5">
+                    <h5 className="eyebrow">Expected evidence</h5>
+                    <p className="text-[13px] leading-5 text-ink">
+                      {testCase.evidence}
+                    </p>
+                  </div>
+                )}
               </div>
             </details>
           </li>
@@ -187,8 +158,9 @@ export default function TestScenarios({
               </span>
             </h2>
             <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
-              Multiple scenarios for each approved requirement, with Positive,
-              Negative, Boundary, and Edge cases in every scenario.
+              Multiple scenarios for each approved requirement. Every scenario
+              has the {CASES_PER_SCENARIO} cases of the locked POC Test
+              Specification.
             </p>
           </div>
 
@@ -196,7 +168,7 @@ export default function TestScenarios({
             {[
               { label: "Requirements", value: requirements.length },
               { label: "Scenarios", value: testScenarios.scenarios.length },
-              { label: "Cases", value: testScenarios.scenarios.length * 4 },
+              { label: "Cases", value: testScenarios.scenarios.length * CASES_PER_SCENARIO },
             ].map((stat) => (
               <div
                 key={stat.label}
@@ -247,11 +219,11 @@ export default function TestScenarios({
                   </strong>
 
                   <span className="text-[13px] leading-5 text-ink-2">
-                    {scenarios.length} scenarios · {scenarios.length * 4} cases
+                    {scenarios.length} scenarios · {scenarios.length * CASES_PER_SCENARIO} cases
                   </span>
 
                   <span className="flex flex-wrap gap-1 pt-1">
-                    {testScenarios.caseTypes.map((type) => (
+                    {caseTypes.map((type) => (
                       <span
                         key={type.id}
                         className="tag"
@@ -278,7 +250,7 @@ export default function TestScenarios({
       {open && (
         <Drawer
           title={`${open.code} · ${open.title}`}
-          description={`${openScenarios.length} test scenarios. Each scenario has Positive, Negative, Boundary, and Edge cases.`}
+          description={`${openScenarios.length} test scenarios. Each scenario has the ${CASES_PER_SCENARIO} cases of the POC Test Specification.`}
           width={680}
           onClose={() => setOpenReq(null)}
           footer={

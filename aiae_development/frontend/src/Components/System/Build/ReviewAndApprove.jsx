@@ -884,8 +884,8 @@ export default function ReviewAndApprove({
               Code changes approved
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-              Approved by {approved.by} · {approved.when}. Next, create the test
-              sandbox and seed the sample data testing runs on.
+              Approved by {approved.by} · {approved.when}. Next, check the task
+              pipeline, then create the development environment.
             </p>
           </div>
           <button
@@ -893,7 +893,7 @@ export default function ReviewAndApprove({
             onClick={onContinue}
             className="btn btn--primary btn--sm shrink-0"
           >
-            Open Build Sandbox
+            Open Task Pipeline
             <ArrowRightIcon
               className="h-4 w-4 shrink-0"
               aria-hidden="true"
@@ -925,8 +925,8 @@ export default function ReviewAndApprove({
             </h2>
             <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
               {approved
-                ? "Approved by Priya Sharma. Next, create the test sandbox and seed the sample data testing runs on."
-                : `${files.length} files changed. Review code diffs and sign off to build the test sandbox.`}
+                ? "Approved by the AIAE Technical Reviewer. Next, check the task pipeline, then create the development environment."
+                : `${files.length} files changed. Review code diffs and sign off to move on to the task pipeline.`}
             </p>
           </div>
 
@@ -1232,7 +1232,7 @@ export default function ReviewAndApprove({
                 onClick={onContinue}
                 className="btn btn--primary"
               >
-                Build Sandbox
+                Task Pipeline
                 <ArrowRightIcon
                   className="h-4 w-4 shrink-0"
                   aria-hidden="true"

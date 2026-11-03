@@ -428,7 +428,7 @@ function FieldsDrawer({ source, onClose, onUploadSheet }) {
                 Type
               </th>
               <th scope="col" className="eyebrow py-2">
-                Sample values
+                Example values
               </th>
             </tr>
           </thead>
@@ -470,7 +470,7 @@ function FieldsDrawer({ source, onClose, onUploadSheet }) {
         <p className="rounded-ctl border border-line bg-n-25 px-3.5 py-3 text-[13px] leading-5 text-ink-2">
           This system was identified in your documents, but its detailed field
           list has not been uploaded yet. Upload a field sheet (.xlsx or .csv)
-          to supply its column definitions and sample payloads.
+          to supply its column definitions and example payloads.
         </p>
       )}
     </Drawer>
@@ -633,11 +633,13 @@ export default function Sources({ onRequestChanges, onContinueToMapping }) {
             </p>
 
             <h2 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-              Data Sources &amp; Systems
+              Source schemas
+              <span className="tag ml-2 align-middle" data-tone="info">Reference only</span>
             </h2>
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
               Discovered from your documents · {sources.length} business data
-              systems identified
+              systems identified. AIAE reads these schemas only; the data it
+              designs and tests with is synthetic, in Synthetic data.
             </p>
           </div>
 
