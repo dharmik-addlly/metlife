@@ -20,16 +20,18 @@ import Dialog from "../../../util/Dialog";
 import Dropdown from "../../../util/Dropdown";
 import Loader from "../../../util/Loader";
 import { istStamp } from "../Requirement/repositoryProgress";
-import { contextProgress } from "./contextProgress";
+import {
+  contextProgress,
+  answerChoice,
+  answerLabel,
+  isAnswerComplete,
+  NOT_SURE,
+  SKIP_ANSWER,
+} from "./contextProgress";
 
 const ICON = { strokeWidth: 1.75 };
 const TICK = 620;
 const JUMP_SETTLE_MS = 900;
-
-const SKIPPED = "Not sure";
-
-const nameOf = (personId) =>
-  directoryUsers.find((user) => user.id === personId)?.name ?? "Not named";
 
 /** Every question AIAE asked, one row each (a question can carry a second set). */
 const registerRows = (answers) =>
@@ -43,7 +45,12 @@ const registerRows = (answers) =>
       })),
     ].map((row) => {
       const answer = answers[row.id];
-      const state = !answer ? "open" : answer === SKIPPED ? "skipped" : "answered";
+      const choice = answerChoice(answer);
+      const state = !isAnswerComplete(answer)
+        ? "open"
+        : choice === NOT_SURE || choice === SKIP_ANSWER
+          ? "skipped"
+          : "answered";
 
       return {
         ...row,
@@ -51,14 +58,17 @@ const registerRows = (answers) =>
         state,
         decision:
           state === "answered"
-            ? `Recorded as: ${answer}`
+            ? `Recorded as: ${answerLabel(answer)}`
             : state === "skipped"
-              ? "Skipped. AIAE carries an assumption and lists it as an open question."
+              ? `Recorded as: ${answerLabel(answer)}. AIAE carries an assumption and lists it as an open question.`
               : "Not answered yet.",
         impact: state === "skipped" ? row.item.ifSkipped : row.item.why,
       };
     }),
   );
+
+const nameOf = (personId) =>
+  directoryUsers.find((user) => user.id === personId)?.name ?? "Not named";
 
 export default function ContextPackage({
   system,
@@ -71,6 +81,7 @@ export default function ContextPackage({
   const location = useLocation();
   const { version, signoffs, changes } = contextProgress.use(system.id);
   const register = registerRows(answers);
+  const recordedAnswers = Object.values(answers).filter(isAnswerComplete).length;
   const [changeOpen, setChangeOpen] = useState(false);
   const steps = contextPackage.draftSteps;
   const total = steps.length;
@@ -192,7 +203,7 @@ export default function ContextPackage({
       <div className="flex flex-col items-center gap-4">
         <Loader
           title="Drafting Context Package"
-          subtitle="Synthesising approved documents, data sources, lead journeys, and assumptions into the consolidated Context Package."
+          subtitle="Consolidating source-linked facts, recorded decisions and lead journeys into the Context Package."
           lines={steps}
           current={step}
           agent={{
@@ -262,22 +273,17 @@ export default function ContextPackage({
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
               Complete Context Package · Synthesised from{" "}
               {systemFilesCount(contextPackage)} files &amp;{" "}
-              {Object.keys(answers).length} answers
+              {recordedAnswers} answers
             </p>
           </div>
 
           <div className="flex shrink-0 flex-col gap-2">
-          <dl className="grid shrink-0 grid-cols-3 gap-2 lg:flex">
+          <dl className="grid shrink-0 grid-cols-2 gap-2 lg:flex">
             <Stat
               label="Sources"
               value={sourceInputs(contextPackage).length}
             />
-            <Stat label="Answers" value={Object.keys(answers).length} />
-            <Stat
-              label="Status"
-              value={approved ? "Approved" : contextPackage.status}
-              tone={approved ? "approved" : true}
-            />
+            <Stat label="Answers" value={recordedAnswers} />
           </dl>
           <button
             type="button"
@@ -491,9 +497,8 @@ function VersionBanner({ version, changes }) {
         <tbody>
           {[
             ["Source register", `${latest.source} is now ${latest.to}`],
-            ["Context summary", "Re-read against the new version"],
             ["Objective and scope basis", "Confirm scope and exclusions still hold"],
-            ["Assumptions and open questions", "Re-check anything sourced from it"],
+            ["Documented rules and decisions", "Re-check affected decisions and safeguards"],
           ].map(([section, check]) => (
             <tr key={section} className="border-b border-warning-200 last:border-b-0">
               <td className="py-1.5 pr-3 font-medium text-ink">{section}</td>
@@ -716,44 +721,10 @@ function Section({ index, section, approved, register }) {
           </div>
         </div>
 
-        <span
-          className="tag shrink-0"
-          data-tone={approved ? "success" : "warning"}
-        >
-          <span
-            aria-hidden="true"
-            className={`h-1.5 w-1.5 rounded-full ${approved ? "bg-success-600" : "bg-warning-500"}`}
-          />
-          {approved ? "Approved" : contextPackage.status}
-        </span>
+
       </div>
 
       <div className="mt-5 pl-0 sm:pl-9">
-        {section.id === "summary" && (
-          <>
-            <h4 className="text-[13px] leading-5 font-semibold text-ink">
-              Summary
-            </h4>
-            <p className="mt-1.5 text-[14px] leading-6 text-ink-2">
-              {section.summary}
-            </p>
-
-            <h3 className="mt-5 text-[13px] leading-5 font-semibold text-ink">
-              Key facts
-            </h3>
-            <ul className="mt-1.5 flex list-none flex-col gap-1.5 p-0">
-              {section.keyFacts.map((fact) => (
-                <li
-                  key={fact}
-                  className="flex gap-2 text-[14px] leading-6 text-ink-2 before:mt-2.5 before:h-1 before:w-1 before:shrink-0 before:rounded-full before:bg-n-400 before:content-['']"
-                >
-                  {fact}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-
         {section.id === "scope" && <ScopeBasis section={section} />}
         {section.id === "register" && <ClarificationRegister register={register} />}
         {section.id === "sources" && <SourceTable section={section} />}
@@ -762,7 +733,7 @@ function Section({ index, section, approved, register }) {
         {section.id === "assumptions" && (
           <>
             <h4 className="text-[13px] leading-5 font-semibold text-ink">
-              Assumptions
+              Documented rules and decisions
             </h4>
             <ul className="mt-1.5 flex list-none flex-col gap-1.5 p-0">
               {section.assumptions.map((item) => (
@@ -774,26 +745,6 @@ function Section({ index, section, approved, register }) {
                 </li>
               ))}
             </ul>
-
-            {register.some((row) => row.state === "skipped") && (
-              <>
-                <h4 className="mt-5 text-[13px] leading-5 font-semibold text-ink">
-                  Open questions
-                </h4>
-                <ul className="mt-1.5 flex list-none flex-col gap-1.5 p-0">
-                  {register
-                    .filter((row) => row.state === "skipped")
-                    .map((row) => (
-                      <li
-                        key={row.id}
-                        className="flex gap-2 text-[14px] leading-6 text-ink-2 before:mt-2.5 before:h-1 before:w-1 before:shrink-0 before:rounded-full before:bg-warning-500 before:content-['']"
-                      >
-                        {row.label} — skipped. {row.impact}
-                      </li>
-                    ))}
-                </ul>
-              </>
-            )}
           </>
         )}
       </div>

@@ -51,7 +51,7 @@ export default function RequirementDecisionBar({
 
   const summary =
     counts.pending === 0 && counts.open === 0
-      ? "Ready for approval · approving unlocks data design"
+      ? "Ready for approval · approving unlocks Data"
       : `${counts.reviewed} of ${counts.total} requirements reviewed` +
         (counts.open ? ` · ${plural(counts.open, "open question")}` : "");
 
@@ -78,7 +78,7 @@ export default function RequirementDecisionBar({
             onClick={onContinue}
             className="btn btn--primary btn--sm shrink-0"
           >
-            Continue to test cases
+            Continue to data
           </button>
         </div>
       </section>
@@ -157,7 +157,7 @@ export default function RequirementDecisionBar({
                   {...ICON}
                 />
               )}
-              Approve &amp; continue to test cases
+              Approve requirements
             </button>
           </div>
         </div>

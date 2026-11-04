@@ -1,10 +1,11 @@
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   ArrowLeftIcon,
   ArrowPathRoundedSquareIcon,
   BeakerIcon,
-  KeyIcon,
   CheckIcon,
+  ChevronRightIcon,
   CircleStackIcon,
   ClipboardDocumentCheckIcon,
   Cog6ToothIcon,
@@ -53,7 +54,6 @@ export default function SystemSidebar({
   viewId,
   completedViews = [],
   doneViewsByModule = {},
-  visitedViews = [],
   moduleProgress = {},
   openModuleIds = {},
   hiddenModuleIds = [],
@@ -63,8 +63,6 @@ export default function SystemSidebar({
   collapsed = false,
   devMode = false,
   azureViewId = null,
-  enablerView = false,
-  enablerBadge = { open: 0, expiring: 0 },
 }) {
   const module = lifecycleModules.find((item) => item.id === moduleId);
   const counted = countedLifecycleModules.length;
@@ -74,13 +72,37 @@ export default function SystemSidebar({
 
   const openModule = lifecycleModules.find((item) => item.views.length);
 
+  // Track which modules have their views expanded
+  const [expandedModules, setExpandedModules] = useState(() => {
+    // By default, expand the current module if it has views
+    const initial = new Set();
+    if (moduleId && module?.views.length) {
+      initial.add(moduleId);
+    }
+    return initial;
+  });
+
+  const toggleModuleExpanded = (moduleIdToToggle) => {
+    setExpandedModules((prev) => {
+      const next = new Set(prev);
+      if (next.has(moduleIdToToggle)) {
+        next.delete(moduleIdToToggle);
+      } else {
+        next.add(moduleIdToToggle);
+      }
+      return next;
+    });
+  };
+
+  const isModuleExpanded = (moduleIdToCheck) => expandedModules.has(moduleIdToCheck);
+
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
       {collapsed ? (
         <NavLink
           to="/systems"
           title="All systems"
-          className="mx-auto grid h-9 w-9 shrink-0 place-items-center rounded-ctl text-n-600 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+          className="mx-auto grid h-10 w-10 shrink-0 place-items-center rounded-ctl text-n-600 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
         >
           <ArrowLeftIcon
             className="h-[18px] w-[18px]"
@@ -92,7 +114,7 @@ export default function SystemSidebar({
       ) : (
         <NavLink
           to="/systems"
-          className="flex items-center gap-2 rounded-ctl px-2.5 py-2 max-lg:py-2.5 text-[13px] font-medium text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
+          className="flex shrink-0 items-center gap-2 rounded-ctl px-2.5 py-2 max-lg:py-2.5 text-[13px] font-medium text-n-700 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
         >
           <ArrowLeftIcon
             className="h-4 w-4 shrink-0"
@@ -109,8 +131,8 @@ export default function SystemSidebar({
           }`}
         className={
           collapsed
-            ? "mx-auto mt-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
-            : "mt-1.5 rounded-card border border-line bg-surface px-3 py-2.5 transition-colors duration-150 hover:border-line-strong hover:bg-n-25"
+            ? "mx-auto mt-1 grid h-9 w-9 shrink-0 place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
+            : "mt-1.5 shrink-0 rounded-card border border-line bg-surface px-3 py-2.5 transition-colors duration-150 hover:border-line-strong hover:bg-n-25"
         }
       >
         {collapsed ? (
@@ -158,18 +180,13 @@ export default function SystemSidebar({
 
       <nav
         aria-label="Lifecycle"
-        className={`flex flex-col ${collapsed ? "mt-3 items-center gap-1" : "mt-5"
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${collapsed ? "mt-2 items-center gap-1" : "mt-5"
           }`}
       >
-        {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5">Lifecycle</h2>}
+        {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5 sticky top-0 bg-sidebar z-10 py-1.5">Lifecycle</h2>}
 
-        <ol
-          className={
-            collapsed
-              ? "flex list-none flex-col items-center p-0"
-              : "m-0 flex list-none flex-col gap-0.5 p-0"
-          }
-        >
+        <div className={collapsed ? "flex min-h-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain" : "min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1"}>
+          <ol className={collapsed ? "m-0 flex list-none flex-col items-center p-0" : "m-0 flex list-none flex-col gap-0.5 p-0"}>
           {visibleModules.map((item, index) => {
             const Icon = MODULE_ICONS[item.id];
             const isCurrent = Boolean(moduleId) && item.id === moduleId;
@@ -213,29 +230,46 @@ export default function SystemSidebar({
                     last={index === visibleModules.length - 1}
                   />
                 ) : navigable ? (
-                  <NavLink
-                    to={`/systems/${system.id}/${item.id}/${item.views[0]?.id ?? ""}`}
-                    title={title}
-                    aria-current="step"
-                    className={rowClass(isCurrent, collapsed, false, isDone)}
-                  >
-                    <ModuleIcon
-                      Icon={Icon}
-                      state={state}
-                      percent={ringPercent}
-                      active={isCurrent}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-left">
-                      {item.label}
-                    </span>
-                    <ModuleMeta
-                      locked={false}
-                      counted={isCounted}
-                      percent={percent}
-                      done={isDone}
-                      note={item.note}
-                    />
-                  </NavLink>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => toggleModuleExpanded(item.id)}
+                      className={rowClass(isCurrent, collapsed, false, isDone)}
+                      title={title}
+                      style={{ textAlign: "left", width: "100%" }}
+                    >
+                      <ModuleIcon
+                        Icon={Icon}
+                        state={state}
+                        percent={ringPercent}
+                        active={isCurrent}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-left">
+                        {item.label}
+                      </span>
+                      <ModuleMeta
+                        locked={false}
+                        counted={isCounted}
+                        percent={percent}
+                        done={isDone}
+                        note={item.note}
+                      />
+                      <ChevronRightIcon
+                        className={`h-4 w-4 shrink-0 text-ink-3 transition-transform duration-150 ${isModuleExpanded(item.id) ? "rotate-90" : ""}`}
+                        aria-hidden="true"
+                        {...ICON}
+                      />
+                    </button>
+                    <NavLink
+                      to={`/systems/${system.id}/${item.id}/${item.views[0]?.id ?? ""}`}
+                      title={title}
+                      aria-current="step"
+                      className={rowClass(isCurrent, collapsed, false, isDone)}
+                      style={{ pointerEvents: "none" }}
+                    >
+                      <span className="sr-only">{item.label}</span>
+                    </NavLink>
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -257,14 +291,13 @@ export default function SystemSidebar({
                   </button>
                 )}
 
-                {isCurrent && !collapsed && (
+                {isModuleExpanded(item.id) && !collapsed && (
                   <ModuleViews
                     system={system}
                     module={item}
                     viewId={viewId}
                     completedViews={completedViews}
                     doneViews={doneViewsByModule[item.id] ?? []}
-                    visitedViews={visitedViews}
                     openModuleIds={openModuleIds}
                     devMode={devMode}
                     allViewsOpen={unlockedModuleIds.includes(item.id)}
@@ -274,61 +307,17 @@ export default function SystemSidebar({
             );
           })}
         </ol>
+        </div>
       </nav>
 
       <nav
-        aria-label="Cross-stage"
+        aria-label="Azure Boards"
         className={`flex shrink-0 flex-col ${collapsed
-            ? "mt-3 items-center gap-1 border-t border-line pt-2"
-            : "mt-1.5 border-t border-line pt-2.5"
+            ? "mt-2 items-center gap-1 border-t border-line pt-1.5 bg-sidebar"
+            : "mt-1.5 border-t border-line pt-2.5 pb-3 bg-sidebar"
           }`}
       >
-        {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5">Cross-stage</h2>}
-        <NavLink
-          to={`/systems/${system.id}/enablers`}
-          title={`Enabler readiness · ${enablerBadge.open} not verified${enablerBadge.expiring ? ` · ${enablerBadge.expiring} expiring or expired` : ""}`}
-          aria-current={enablerView ? "page" : undefined}
-          className={
-            collapsed
-              ? "relative mx-auto grid h-12 w-full place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
-              : rowClass(enablerView, false, false)
-          }
-        >
-          <ModuleIcon
-            Icon={KeyIcon}
-            state={enablerView ? "progress" : "idle"}
-            active={enablerView}
-            size={collapsed ? 36 : 30}
-          />
-          {collapsed ? (
-            <span className="sr-only">Enabler readiness</span>
-          ) : (
-            <>
-              <span className="min-w-0 flex-1 truncate text-left">
-                Enabler readiness
-              </span>
-              {enablerBadge.open > 0 && (
-                <span
-                  className="tag shrink-0"
-                  data-tone={enablerBadge.expiring ? "danger" : "warning"}
-                >
-                  {enablerBadge.open} open
-                  {enablerBadge.expiring ? ` · ${enablerBadge.expiring} expiring` : ""}
-                </span>
-              )}
-            </>
-          )}
-        </NavLink>
-      </nav>
-
-      <nav
-        aria-label="AIAE Boards"
-        className={`flex shrink-0 flex-col ${collapsed
-            ? "mt-3 items-center gap-1 border-t border-line pt-2"
-            : "mt-1.5 border-t border-line pt-2.5 pb-3"
-          }`}
-      >
-        {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5">AIAE Boards</h2>}
+        {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5 sticky top-0 bg-sidebar z-10 py-1.5">Azure Boards</h2>}
         <ul
           className={
             collapsed
@@ -347,7 +336,7 @@ export default function SystemSidebar({
                   aria-current={isCurrent ? "page" : undefined}
                   className={
                     collapsed
-                      ? "relative mx-auto grid h-12 w-full place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
+                      ? "relative mx-auto grid h-10 w-full place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
                       : rowClass(isCurrent, false, false)
                   }
                 >
@@ -355,7 +344,7 @@ export default function SystemSidebar({
                     Icon={Icon}
                     state={isCurrent ? "progress" : "idle"}
                     active={isCurrent}
-                    size={collapsed ? 36 : 30}
+                    size={32}
                   />
                   {collapsed ? (
                     <span className="sr-only">{view.label}</span>
@@ -371,8 +360,7 @@ export default function SystemSidebar({
         </ul>
       </nav>
       <div
-        className={`border-t border-line mt-auto ${collapsed ? "pt-2" : "pt-2"
-          }`}
+        className="shrink-0 border-t border-line bg-sidebar pt-2 pb-2"
       >
         <NavLink
           to={`/systems/${system.id}/settings`}
@@ -471,7 +459,6 @@ function ModuleViews({
   viewId,
   completedViews,
   doneViews = [],
-  visitedViews,
   openModuleIds,
   devMode = false,
   allViewsOpen = false,
@@ -480,7 +467,6 @@ function ModuleViews({
 
   const currentIndex = module.views.findIndex((view) => view.id === viewId);
   const isFinished = (candidateId) => completedViews.includes(candidateId);
-  const isVisited = (candidateId) => visitedViews.includes(candidateId);
   const followsAFinishedStep = (index) =>
     index > 0 && isFinished(module.views[index - 1].id);
   return (
@@ -496,7 +482,6 @@ function ModuleViews({
           currentIndex > -1 &&
           index > currentIndex &&
           !isFinished(view.id) &&
-          !isVisited(view.id) &&
           !followsAFinishedStep(index);
 
         return (
@@ -603,7 +588,7 @@ function RailItem({
           state={state}
           percent={percent}
           active={active}
-          size={36}
+          size={32}
         />
       </span>
 
@@ -621,7 +606,7 @@ function RailItem({
   );
 
   const className =
-    "relative mx-auto grid h-12 w-full place-items-center rounded-ctl transition-colors duration-150";
+    "relative mx-auto grid h-10 w-full place-items-center rounded-ctl transition-colors duration-150";
 
   if (to) {
     return (
@@ -655,8 +640,8 @@ function ModuleIcon({ Icon, state = "idle", percent = 0, active = false, size = 
   }[state];
   const halo = active
     ? done
-      ? "ring-[3px] ring-success-200/60"
-      : "ring-[3px] ring-blue-100"
+      ? "ring-2 ring-success-200/60"
+      : "ring-2 ring-blue-100"
     : "";
 
   return (

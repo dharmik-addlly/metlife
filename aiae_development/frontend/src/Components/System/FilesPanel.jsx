@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
+  ArrowUpTrayIcon,
   ChevronDownIcon,
   ChatBubbleLeftEllipsisIcon,
   DocumentIcon,
@@ -14,9 +16,19 @@ import {
 import { systemFiles } from "../../data/mockData";
 import Drawer from "../../util/Drawer";
 import Collapse from "../../util/Collapse";
-import { ownerName, reasonOf, statusOf, uniqueSources } from "../../util/intake";
-import { intakeProgress } from "./Intake/intakeProgress";
-import { IntakeRecord, IntakeStatus } from "../NewSystem/Inputs";
+import {
+  ACCEPT_ATTR,
+  ownerName,
+  reasonOf,
+  statusOf,
+  uniqueSources,
+} from "../../util/intake";
+import {
+  addIntakeSources,
+  intakeProgress,
+  updateIntakeSource,
+} from "./Intake/intakeProgress";
+import { IntakeStatus, SourceIntakeDrawer } from "./Intake/SourceIntake";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -28,7 +40,7 @@ const FILE_KINDS = {
 };
 
 const OUTCOME_ICONS = {
-  "Context summary": MapIcon,
+  "Objective and scope basis": MapIcon,
   "Source register": RectangleGroupIcon,
   "Lead journey map": MapIcon,
   Requirements: PencilIcon,
@@ -48,18 +60,49 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
     decisions: false,
   });
   const intake = intakeProgress.use(system.id);
+  const [detailsId, setDetailsId] = useState(null);
+  const pickerRef = useRef(null);
   const returned = intake.returned || [];
   const allFiles = uniqueSources([
     ...files,
     ...(intake.sources || []),
     ...returned,
   ]);
+  const acceptedCount = allFiles.filter((file) => statusOf(file) === "accepted").length;
+  const returnedCount = returned.length;
+  const otherCount = Math.max(0, allFiles.length - acceptedCount - returnedCount);
+  const detailsFile = detailsId
+    ? allFiles.find((file) => file.id === detailsId) ?? null
+    : null;
+
   const toggle = (key) =>
     setOpen((current) => ({ ...current, [key]: !current[key] }));
 
+  /* Guardrails run before a file enters the project: screen it, record the
+     intake source, then open the Source details drawer with its status. */
+  const addDocuments = (event) => {
+    const picked = [...event.target.files];
+    if (!picked.length) {
+      event.target.value = "";
+      return;
+    }
+
+    const added = addIntakeSources(system.id, picked, "dir-001");
+    setDetailsId(added[0]?.id ?? null);
+    event.target.value = "";
+  };
+
+  const updateFile = (id, patch) =>
+    updateIntakeSource(
+      system.id,
+      id,
+      patch,
+      allFiles.find((file) => file.id === id),
+    );
+
   return (
     <Drawer
-      width={360}
+      width={400}
       title="Files"
       description={system.name}
       onClose={onClose}
@@ -81,40 +124,57 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
 
             <ul className="mt-2 flex list-none flex-col gap-1 p-0">
               {allFiles.map((file) => (
-                <FileRow key={file.id} file={file} onPreview={onPreview} />
+                <FileRow key={file.id} file={file} onPreview={onPreview} onDetails={setDetailsId} />
               ))}
             </ul>
 
-            <IntakeRecord sources={allFiles} />
+            <input
+              ref={pickerRef}
+              type="file"
+              multiple
+              accept={ACCEPT_ATTR}
+              className="sr-only"
+              onChange={addDocuments}
+              aria-label="Add documents"
+              tabIndex={-1}
+            />
 
-            {returned.length > 0 && (
-              <div className="mt-4">
-                <p className="text-[12px] leading-4 text-ink-3">
-                  Returned to submitter
-                </p>
-                <ul className="mt-2 flex list-none flex-col gap-2 p-0">
-                  {returned.map((file) => (
-                    <li
-                      key={file.id}
-                      className="rounded-ctl border border-line px-3 py-2"
-                    >
-                      <span
-                        className="block truncate text-[13px] leading-5 font-semibold text-ink"
-                        title={file.name}
-                      >
-                        {file.name}
-                      </span>
-                      <span className="block text-[12px] leading-4 text-ink-2">
-                        {reasonOf(file)}
-                      </span>
-                      <span className="block text-[12px] leading-4 text-ink-3">
-                        Held back from context. Send a corrected file to include it.
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+            <button
+              type="button"
+              onClick={() => pickerRef.current?.click()}
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-ctl border border-dashed border-line-strong bg-n-25 px-3 py-2.5 text-[13px] leading-5 font-medium text-ink-2 transition-colors duration-150 hover:border-ai-300 hover:bg-ai-25 hover:text-ai-800"
+            >
+              <ArrowUpTrayIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+                {...ICON}
+              />
+              Add documents
+            </button>
+            <p className="mt-1 text-[11px] leading-4 text-ink-3">
+              AIAE checks file type and size at intake. Held-back files are recorded, not read.
+            </p>
+
+            <div className="mt-4 min-w-0 rounded-ctl border border-line bg-n-25 p-3">
+              <p className="text-[12px] font-semibold text-ink">Intake summary</p>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-[12px] text-ink-2">
+                <span><strong className="font-semibold text-success-700">{acceptedCount}</strong> Accepted</span>
+                {returnedCount > 0 && (
+                  <span><strong className="font-semibold text-ink">{returnedCount}</strong> Returned</span>
+                )}
+                {otherCount > 0 && (
+                  <span><strong className="font-semibold text-ink">{otherCount}</strong> Other statuses</span>
+                )}
               </div>
-            )}
+              {returnedCount > 0 && (
+                <p className="mt-2 text-[12px] leading-5 text-ink-2 break-words">
+                  Returned files are held back from context until a corrected version is provided.
+                </p>
+              )}
+              <p className="mt-1 text-[11px] leading-4 text-ink-3">
+                AIAE uses accepted sources for context.
+              </p>
+            </div>
 
             <div className="mt-4 border-t border-line pt-4">
               <p className="text-[12px] leading-4 text-ink-3">Your answers</p>
@@ -192,6 +252,16 @@ export default function FilesPanel({ system, files, onClose, onPreview }) {
         </Collapse>
       </section>
 
+      {detailsFile &&
+        createPortal(
+          <SourceIntakeDrawer
+            file={detailsFile}
+            onChange={updateFile}
+            onClose={() => setDetailsId(null)}
+          />,
+          document.body,
+        )}
+
       <section className="py-4">
         <SectionHead
           open={open.decisions}
@@ -247,51 +317,59 @@ function SectionHead({ open, onToggle, label, count }) {
   );
 }
 
-function FileRow({ file, onPreview }) {
+function FileRow({ file, onPreview, onDetails }) {
   const { Icon, box } = FILE_KINDS[file.type] ?? FILE_KINDS.DOCX;
 
   return (
-    <li className="flex items-center gap-2.5 rounded-ctl px-1 py-1.5 transition-colors duration-150 hover:bg-n-50">
-      <span
-        aria-hidden="true"
-        className={`grid h-8 w-8 shrink-0 place-items-center rounded-ctl ${box}`}
-      >
-        <Icon className="h-4 w-4" {...ICON} />
-      </span>
-
-      <span className="min-w-0 flex-1">
+    <li className="min-w-0 rounded-ctl border border-transparent px-2 py-2 transition-colors duration-150 hover:border-line hover:bg-n-50">
+      <div className="flex min-w-0 items-start gap-2.5">
         <span
-          className="block truncate text-[13px] leading-5 font-semibold text-ink"
-          title={file.name}
-        >
-          {file.name}
-        </span>
-        <span className="block truncate text-[12px] leading-4 text-ink-3">
-          {ownerName(file.ownerId)} · {file.version} · {file.region}
-        </span>
-        {statusOf(file) !== "accepted" && (
-          <span className="mt-0.5 block text-[11px] leading-4 text-ink-2">
-            {reasonOf(file)}
-          </span>
-        )}
-      </span>
-
-      <IntakeStatus source={file} />
-
-      <button
-        type="button"
-        onClick={() => onPreview(file)}
-        title="Preview uploaded document"
-        aria-label={`Preview ${file.name}`}
-        className="btn btn--preview shrink-0 px-2.5 text-[12px] max-sm:w-10 max-sm:px-0 pointer-fine:sm:h-8"
-      >
-        <EyeIcon
-          className="h-3.5 w-3.5 shrink-0"
           aria-hidden="true"
-          {...ICON}
-        />
-        <span className="max-sm:sr-only">Preview</span>
-      </button>
+          className={`grid h-8 w-8 shrink-0 place-items-center rounded-ctl ${box}`}
+        >
+          <Icon className="h-4 w-4" {...ICON} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] leading-5 font-semibold text-ink" title={file.name}>
+            {file.name}
+          </p>
+          <p className="truncate text-[11px] leading-4 text-ink-3">
+            {ownerName(file.ownerId)} · {file.version} · {file.region}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-2 flex min-w-0 items-center justify-between gap-2 pl-[42px]">
+        <div className="min-w-0 shrink overflow-hidden">
+          <IntakeStatus source={file} />
+        </div>
+        <span className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onDetails(file.id)}
+            title="Source details"
+            aria-label={`Source details for ${file.name}`}
+            className="icon-btn h-8 w-8"
+          >
+            <PencilIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onPreview(file)}
+            title="Preview uploaded document"
+            aria-label={`Preview ${file.name}`}
+            className="btn btn--preview inline-flex h-8 shrink-0 items-center gap-1 px-2.5 text-[12px]"
+          >
+            <EyeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
+            Preview
+          </button>
+        </span>
+      </div>
+      {statusOf(file) !== "accepted" && reasonOf(file) && (
+        <p className="mt-1.5 pl-[42px] text-[11px] leading-4 text-ink-2 break-words">
+          {reasonOf(file)}
+        </p>
+      )}
     </li>
   );
 }

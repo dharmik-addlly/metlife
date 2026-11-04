@@ -38,9 +38,6 @@ import BuildPlan, {
 } from "../System/Plan/BuildPlan";
 import Coding, { codingRunProgress } from "../System/Build/Coding";
 import BuildSandbox, { sandboxRunProgress } from "../System/Build/BuildSandbox";
-import SampleDataGenerator, {
-  sampleDataProgress,
-} from "../System/Build/SampleDataGenerator";
 import ReviewAndApprove, {
   approvedWhen,
   codeReviewProgress,
@@ -48,14 +45,8 @@ import ReviewAndApprove, {
 import Testing, { demoProgress, testStagePercent } from "../System/Test/Testing";
 import EvidenceReport from "../System/Test/EvidenceReport";
 import Handover, {
-  handoverProgress,
   handoverStagePercent,
 } from "../System/Handover/Handover";
-import {
-  metlifeProgress,
-  openCorrections,
-} from "../System/MetLife/metlifeProgress";
-
 import {
   ClockIcon,
   Cog6ToothIcon,
@@ -82,14 +73,12 @@ import {
   repositoryProgress,
   verifyBaseline,
 } from "../System/Requirement/repositoryProgress";
-import { testCasesProgress } from "../System/Requirement/testCasesProgress";
 import TaskPipeline from "../System/Build/TaskPipeline";
 import EnablerReadiness from "../System/EnablerReadiness";
 import {
   addStage04Needs,
   blockersFor,
   enablerStore,
-  enablerSummary,
 } from "../System/enablerProgress";
 
 const Sources = lazy(() => import("../System/Data/Sources"));
@@ -107,8 +96,6 @@ const PrototypeAndVersions = lazy(
 // MetLife validation and Corrections only exist after handoff, so neither is
 // needed to open a system.
 const TestScenarios = lazy(() => import("../System/Plan/TestScenarios"));
-const MetLifeValidation = lazy(() => import("../System/MetLife/MetLifeValidation"));
-const Corrections = lazy(() => import("../System/MetLife/Corrections"));
 
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
 const ICON = { strokeWidth: 1.75 };
@@ -147,7 +134,6 @@ export default function SystemLayout() {
   const { on: devMode } = useDevMode();
   const requirements = useRequirementState(systemId);
   const repository = repositoryProgress.use(systemId);
-  const testCases = testCasesProgress.use(systemId);
   const flowApproved = flowProgress.use(systemId).approved;
   const mapping = mappingProgress.use(systemId);
   const model = modelProgress.use(systemId);
@@ -159,9 +145,6 @@ export default function SystemLayout() {
   const coding = codingRunProgress.use(systemId);
   const codeReview = codeReviewProgress.use(systemId);
   const sandbox = sandboxRunProgress.use(systemId);
-  const sampleData = sampleDataProgress.use(systemId);
-  const metlife = metlifeProgress.use(systemId);
-  const handoff = handoverProgress.use(systemId);
   const enablerState = enablerStore.use(systemId);
   const { records: enablerRecords, baseline } = enablerState;
   const intakeState = intakeProgress.use(systemId);
@@ -169,7 +152,6 @@ export default function SystemLayout() {
     ...referenceInputFiles,
     ...(intakeState.sources || []),
   ]);
-  const enablerInfo = enablerSummary(enablerRecords);
   const linkedNeed =
     moduleId === "build"
       ? "build"
@@ -191,7 +173,6 @@ export default function SystemLayout() {
 
   const {
     finished: finishedViews,
-    visited: visitedViews,
     approved: contextApproved,
     answers: clarificationAnswers,
   } = contextProgress.use(systemId);
@@ -249,16 +230,6 @@ export default function SystemLayout() {
   }, []);
 
   useEffect(() => {
-    if (moduleId !== "context" || !CONTEXT_VIEWS.includes(viewId)) return;
-
-    contextProgress.write(systemId, (current) =>
-      current.visited.includes(viewId)
-        ? current
-        : { ...current, visited: [...current.visited, viewId] },
-    );
-  }, [moduleId, viewId, systemId]);
-
-  useEffect(() => {
     if (!drawerOpen) return;
     const onKey = (e) => e.key === "Escape" && closeNav();
     // The drawer only exists below a desktop. Widening the window while it is
@@ -289,33 +260,25 @@ export default function SystemLayout() {
       ...current,
       approved: true,
     }));
+    finishView("package");
     setToast({
       tone: "success",
       title: "Context Package approved!",
       text: "Preparing requirements from the approved package…",
     });
     setTimeout(() => setToast(null), 6000);
-  }, [systemId]);
+  }, [systemId, finishView]);
 
   const system = systems.find((item) => item.id === systemId);
   if (!system) return <Navigate to="/systems" replace />;
   const onSettings = moduleId === "settings";
-  const onEnablers = moduleId === "enablers";
-  const module = onSettings || onEnablers
+  const module = onSettings
     ? null
     : lifecycleModules.find((item) => item.id === moduleId);
 
   const hasView = module?.views.some((view) => view.id === viewId);
 
-  const viewIndex = module
-    ? module.views.findIndex((view) => view.id === viewId)
-    : -1;
-
   const isFinished = (candidateId) => finishedViews.includes(candidateId);
-  const isVisited = (candidateId) => visitedViews.includes(candidateId);
-
-  const followsAFinishedStep = (index) =>
-    index > 0 && isFinished(module?.views[index - 1]?.id);
 
   /* Which views have had their work actually completed, per stage.
      A tick says "this was done", so it comes from each stage's own record of
@@ -328,15 +291,13 @@ export default function SystemLayout() {
   ].filter(Boolean);
   const doneViewsByModule = {
     context: CONTEXT_VIEWS.filter(isFinished),
-    requirements: [
-      requirements.approved && "review",
-      testCases.locked && "cases",
-    ].filter(Boolean),
+    requirements: [requirements.approved && "review"].filter(Boolean),
     data: [
       isFinished("sources") && "sources",
       mapping.approved && "mapping",
       flowApproved && "flow",
       model.approved && "model",
+      isFinished("cases") && "cases",
       synthetic.accepted && "synthetic",
     ].filter(Boolean),
     design: designDoneViews,
@@ -350,7 +311,6 @@ export default function SystemLayout() {
       codeReview.approved && "review",
       isFinished("pipeline") && "pipeline",
       sandbox.done && "sandbox",
-      sampleData.done && "test-data",
     ].filter(Boolean),
     test: ["running", "evidence", "demo"].filter(isFinished),
     handover: ["readiness"].filter(isFinished),
@@ -368,12 +328,12 @@ export default function SystemLayout() {
 
   const moduleProgressById = {
     context: contextPercent,
-    /* Approving the requirements is not the end of the stage: the QA Lead
-       still has to lock the test cases before Data design opens. */
-    requirements:
-      requirements.approved && !testCases.locked
-        ? Math.min(requirements.percent, 90)
-        : requirements.percent,
+    /* Requirements has a single view, so approval completes the stage and
+       unlocks Data. Reviewing every card is not approval, so it stays under
+       100 until the baseline is approved. */
+    requirements: requirements.approved
+      ? 100
+      : Math.min(requirements.percent, 99),
     data: dataStagePercent(systemId),
     /* Design is only done once every step has been signed off. */
     design: Math.round(
@@ -383,15 +343,13 @@ export default function SystemLayout() {
         100,
     ),
     plan: planStagePercent(systemId),
-    build: sampleData.done
+    build: sandbox.done
       ? 100
-      : sandbox.done
-        ? 75
-        : codeReview.approved
-          ? 50
-          : coding.done
-            ? 25
-            : 0,
+      : codeReview.approved
+        ? 50
+        : coding.done
+          ? 25
+          : 0,
     /* Approving Testing alone is not the end of the stage: the test report and
        the demonstration still follow. */
     test: isFinished("running")
@@ -479,12 +437,6 @@ export default function SystemLayout() {
     (stage) => stage.percent >= 100,
   ).length;
 
-  /** Corrections only appear once MetLife has recorded an applicable POC
-      correction. Once it is closed the module hides again, unless you are
-      still inside it. */
-  const hasChange =
-    openCorrections(metlife).length > 0 || module?.id === "corrections";
-
   const openModuleIds = (
     devMode ? lifecycleModules : countedLifecycleModules
   ).reduce((open, item, index) => {
@@ -496,12 +448,6 @@ export default function SystemLayout() {
 
     return { ...open, [item.id]: moduleProgressById[item.id] ?? 0 };
   }, {});
-
-  /** MetLife validation opens once the candidate has been handed to MetLife;
-      it runs alongside AIAE's work, not after it. */
-  if (handoff.released) openModuleIds.metlife = 0;
-  if (!devMode && !hasChange) delete openModuleIds.corrections;
-  if (!hasChange) delete openModuleIds.corrections;
 
   const firstOpenModule =
     countedLifecycleModules.find(
@@ -515,7 +461,6 @@ export default function SystemLayout() {
   if (
     moduleId &&
     !onSettings &&
-    !onEnablers &&
     moduleId !== "azure" &&
     (openModuleIds[module?.id] === undefined || !hasView)
   ) {
@@ -538,98 +483,7 @@ export default function SystemLayout() {
       (item) => item.id === system.currentModule,
     );
 
-  const systemTabs = [
-    {
-      id: "overview",
-      label: "Overview",
-      onSelect: () => navigate(`/systems/${system.id}`),
-    },
-    {
-      id: "enablers",
-      label: "Enabler readiness",
-      onSelect: () => navigate(`/systems/${system.id}/enablers`),
-    },
-    {
-      id: "settings",
-      label: "Settings",
-      onSelect: () => navigate(`/systems/${system.id}/settings`),
-    },
-  ];
-
   const onAzure = moduleId === "azure" && AZURE_VIEWS.includes(viewId);
-
-  const tabs =
-    moduleId === "azure"
-      ? AZURE_VIEWS.map((tab) => ({
-        id: tab,
-        label: "Boards",
-        done: false,
-        locked: false,
-        onSelect: () => navigate(`/systems/${system.id}/azure/${tab}`),
-      }))
-      : module
-        ? module.views.map((view, index) => ({
-      id: view.id,
-      label: view.label,
-      done: (doneViewsByModule[module.id] ?? []).includes(view.id),
-      // Monitor's views are not steps in a sequence: once Connections is set up
-      // every one of them is open, whichever you are on. Until then only
-      // Connections is.
-      locked:
-        module.id === "metlife" || module.id === "corrections"
-          ? false
-          : module.id === "requirements"
-            ? /* "review" is also a Build view id, so its finished flag cannot
-                 say whether the requirements are signed off. */
-              !devMode &&
-              index > viewIndex &&
-              (!repository.baselineVerified || !requirements.approved)
-            : !devMode &&
-            index > viewIndex &&
-            !isFinished(view.id) &&
-            !isVisited(view.id) &&
-            !followsAFinishedStep(index),
-        onSelect: () =>
-          navigate(`/systems/${system.id}/${module.id}/${view.id}`),
-      }))
-    : systemTabs;
-
-  const activeTab = module
-    ? viewId
-    : moduleId
-      ? moduleId === "azure"
-        ? viewId
-        : onEnablers
-          ? "enablers"
-          : "settings"
-      : "overview";
-
-  const stage =
-    onEnablers
-      ? {
-        index: 0,
-        total: 0,
-        name: "Enabler readiness",
-        description:
-          "Access, registration and environments MetLife provides. Open from every stage; only the work an item is needed before pauses.",
-      }
-      : moduleId === "azure"
-      ? {
-        index: 0,
-        total: 0,
-        name: "AIAE Boards",
-        description:
-          "Backlog and sprint boards synced from the Azure DevOps project behind this system.",
-      }
-      : module
-        ? {
-          index: moduleIndex + 1,
-          total: countedLifecycleModules.length,
-          name: module.label,
-          description:
-            module.viewDescriptions?.[viewId] ?? module.description,
-        }
-        : null;
 
   // MetLife validation and Corrections sit outside the counted stages, so they
   // are not found in that list. Falling back to the first open stage made them say "Context".
@@ -704,7 +558,7 @@ export default function SystemLayout() {
       understanding: Understanding,
       package: ContextPackage,
     },
-    requirements: { review: RequirementReview, cases: TestCases },
+    requirements: { review: RequirementReview },
     design: {
       architecture: Architecture,
       prototype: PrototypeAndVersions,
@@ -714,10 +568,12 @@ export default function SystemLayout() {
       mapping: FieldMapping,
       flow: DataFlow,
       model: ERDiagram,
+      cases: TestCases,
       synthetic: SyntheticData,
     },
     plan: {
       plan: BuildPlan,
+      enablers: EnablerReadiness,
       budget: TimeAndBudget,
       tests: TestScenarios
     },
@@ -726,7 +582,6 @@ export default function SystemLayout() {
       review: ReviewAndApprove,
       pipeline: TaskPipeline,
       sandbox: BuildSandbox,
-      "test-data": SampleDataGenerator,
     },
     test: {
       running: Testing,
@@ -735,20 +590,6 @@ export default function SystemLayout() {
     },
     handover: {
       readiness: Handover
-    },
-    metlife: {
-      registration: MetLifeValidation,
-      onboard: MetLifeValidation,
-      pr: MetLifeValidation,
-      sitqa: MetLifeValidation,
-      uat: MetLifeValidation,
-    },
-    corrections: {
-      scope: Corrections,
-      fix: Corrections,
-      recheck: Corrections,
-      candidate: Corrections,
-      retest: Corrections,
     },
   };
 
@@ -762,8 +603,8 @@ export default function SystemLayout() {
     ) ?? null)
     : null;
 
-  /* Requirements are drafted from the repository, so until its baseline is
-     verified the stage shows that step instead of the requirements. */
+  /* Every system is created new, so the baseline step records Not applicable
+     before requirements review opens. */
   const baselineLocked =
     module?.id === "requirements" && !devMode && !repository.baselineVerified;
 
@@ -776,16 +617,11 @@ export default function SystemLayout() {
     baselineLocked ? (
       <RepositoryBaseline
         system={system}
-        onConnected={() =>
-          showToast({ tone: "success", ...repositoryBaseline.connectedToast })
-        }
         onVerify={() => {
           verifyBaseline(system.id);
           showToast({
             tone: "success",
-            ...(repository.scope === "new"
-              ? repositoryBaseline.scope.naToast
-              : repositoryBaseline.verifiedToast),
+            ...repositoryBaseline.scope.naToast,
           });
         }}
       />
@@ -802,14 +638,7 @@ export default function SystemLayout() {
             setPanel({ kind: "chat", decisionId: decision.id })
           }
           onRequestChanges={() => setPanel({ kind: "chat" })}
-          onContinue={() => {
-            /* Review hands on to the test cases; the test cases hand on to Data. */
-            navigate(
-              viewId === "review"
-                ? `/systems/${system.id}/requirements/cases`
-                : `/systems/${system.id}/data/sources`,
-            );
-          }}
+          onContinue={() => navigate(`/systems/${system.id}/data/sources`)}
           onApprove={() => {
             showToast({ tone: "success", ...testCasesScreen.gate.approvedToast });
             navigate(`/systems/${system.id}/data/sources`);
@@ -845,7 +674,19 @@ export default function SystemLayout() {
             }))
           }
 
+          requirements={requirements}
+          onContinue={() => {
+            finishView("cases");
+            navigate(`/systems/${system.id}/data/synthetic`);
+          }}
           onApprove={() => {
+            if (viewId === "cases") {
+              finishView("cases");
+              showToast({ tone: "success", ...testCasesScreen.gate.approvedToast });
+              navigate(`/systems/${system.id}/data/synthetic`);
+              return;
+            }
+
             if (viewId === "mapping") {
               finishView("mapping");
               navigate(`/systems/${system.id}/data/flow`, {
@@ -1164,23 +1005,7 @@ export default function SystemLayout() {
         />
       ) : null
     )
-      : module?.id === "metlife" ? (
-        moduleViews.metlife[viewId] ? (
-          <ModuleView
-            view={moduleViews.metlife[viewId]}
-            system={system}
-            viewId={viewId}
-          />
-        ) : null
-      ) : module?.id === "corrections" ? (
-        moduleViews.corrections[viewId] ? (
-          <ModuleView
-            view={moduleViews.corrections[viewId]}
-            system={system}
-            viewId={viewId}
-          />
-        ) : null
-      ) : module?.id === "context" ? (
+      : module?.id === "context" ? (
         <ContextView
           view={moduleViews.context[viewId] ?? ClarificationQuestions}
           system={system}
@@ -1190,7 +1015,6 @@ export default function SystemLayout() {
           onReopen={() => reopenView("clarification")}
           onContinue={() => {
             finishView(viewId);
-            finishView(nextViewId);
             navigate(`/systems/${system.id}/${module.id}/${nextViewId}`);
           }}
           onEditAnswers={() =>
@@ -1204,7 +1028,6 @@ export default function SystemLayout() {
           }
           onCreatePackage={() => {
             finishView("understanding");
-            finishView("package");
             navigate(
               `/systems/${system.id}/${module.id}/${module.views[2]?.id ?? "package"}`,
               { state: { redraftContextPackage: true } },
@@ -1217,8 +1040,6 @@ export default function SystemLayout() {
         <Suspense fallback={<PageLoader />}>
           <Boards moduleProgress={effectiveProgressById} systemId={system.id} />
         </Suspense>
-      ) : onEnablers ? (
-        <EnablerReadiness system={system} />
       ) : onSettings ? (
         <SystemSettings system={system} />
       ) : (
@@ -1259,7 +1080,7 @@ export default function SystemLayout() {
         <aside
           id="app-system-sidebar"
           aria-label="System"
-          className={`fixed top-14 bottom-0 left-0 z-50 shrink-0 overflow-y-auto overflow-x-hidden border-r border-line bg-sidebar pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${rail ? "w-14" : "w-[264px] max-w-[85vw] lg:max-w-none"
+          className={`fixed top-14 bottom-0 left-0 z-50 flex min-h-0 flex-col shrink-0 overflow-hidden border-r border-line bg-sidebar pt-2 pr-2 pb-2 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${rail ? "w-16" : "w-[264px] max-w-[85vw] lg:max-w-none"
             } ${drawerOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
           {drawerOpen && (
@@ -1282,20 +1103,14 @@ export default function SystemLayout() {
             viewId={viewId}
             completedViews={finishedViews}
             doneViewsByModule={doneViewsByModule}
-            visitedViews={visitedViews}
             moduleProgress={effectiveProgressById}
             openModuleIds={openModuleIds}
-            hiddenModuleIds={hasChange ? [] : ["corrections"]}
+            hiddenModuleIds={[]}
             overallPercent={overallPercent}
             inUse={system.stage === "Live"}
             collapsed={collapsed && !drawerOpen}
             devMode={devMode}
             azureViewId={moduleId === "azure" && AZURE_VIEWS.includes(viewId) ? viewId : null}
-            enablerView={onEnablers}
-            enablerBadge={{
-              open: enablerInfo.open,
-              expiring: enablerInfo.expiring + enablerInfo.expired,
-            }}
           />
         </aside>
 
@@ -1320,9 +1135,6 @@ export default function SystemLayout() {
               tone: moduleIndex < 0 ? "success" : "blue",
               title: statusLabel,
             }}
-            tabs={tabs}
-            activeTab={activeTab}
-            stage={stage}
           />
 
           <div

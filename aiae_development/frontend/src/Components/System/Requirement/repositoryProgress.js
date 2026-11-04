@@ -15,11 +15,10 @@ export const repositoryProgress = createSessionStore(() => ({
   connectedAt: systemSettings.repository.connectedAt,
   baselineVerified: false,
   verifiedAt: null,
-  /** "existing" code is baselined; "new" generated code records Not applicable. */
-  scope: null,
-  naReason: "",
-  branch: "development",
-  commit: "",
+  /** Every system is created new, so the baseline is always Not applicable. */
+  scope: "new",
+  naReason:
+    "New system: all code is generated from the approved BRD; there is no existing code to baseline.",
 }));
 
 /** A moment as the market reads it, in India time. */
@@ -47,10 +46,9 @@ export const skipRepository = (systemId) =>
     connectedAt: null,
     baselineVerified: false,
     verifiedAt: null,
-    scope: null,
-    naReason: "",
-    branch: "development",
-    commit: "",
+    scope: "new",
+    naReason:
+      "New system: all code is generated from the approved BRD; there is no existing code to baseline.",
   });
 
 export const verifyBaseline = (systemId) =>
@@ -60,10 +58,6 @@ export const verifyBaseline = (systemId) =>
     verifiedAt: istStamp(),
   }));
 
-/** The first choice: is there existing code to baseline at all? */
-export const chooseBaselineScope = (systemId, scope) =>
-  repositoryProgress.write(systemId, (current) => ({ ...current, scope }));
-
-/** What the baseline was read from, or why it does not apply. */
+/** Why the baseline does not apply, recorded with the requirements baseline. */
 export const recordBaselineDetails = (systemId, details) =>
   repositoryProgress.write(systemId, (current) => ({ ...current, ...details }));

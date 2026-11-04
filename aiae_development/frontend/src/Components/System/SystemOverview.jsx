@@ -352,7 +352,7 @@ export default function SystemOverview({
                       navigate(`/systems/${system.id}/requirements/review`)
                     }
                   >
-                    {repo.status === "connected" ? "Verify" : "Connect"}
+                    {repo.status === "connected" ? "Record" : "Connect"}
                   </button>
                 )}
               </dd>

@@ -13,6 +13,18 @@ export const MAX_BYTES = 20 * 1024 * 1024;
 const SUPPORTED = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "txt"];
 const UNSAFE = ["exe", "bat", "cmd", "com", "msi", "js", "jar", "ps1", "sh", "vbs", "scr"];
 
+export const ACCEPT_ATTR = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt";
+
+export const typeOf = (name) => {
+  const ext = name.split(".").pop();
+  return (ext && ext !== name ? ext : "file").toUpperCase();
+};
+
+export const sizeOf = (bytes) =>
+  bytes >= 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
 export const INTAKE_STATUS = {
   accepted: { label: "Accepted", tone: "success" },
   "needs-permission": { label: "Needs permission", tone: "warning" },
@@ -86,6 +98,19 @@ export const asSource = (doc) => ({
   ...referenceIntake[doc.id],
   ...doc,
 });
+
+/** A file the person picked anywhere in the app, screened by the guardrails. */
+export const uploadIdOf = (file) => `up-${file.name}-${file.size}`;
+
+export function sourceFromUpload(file, ownerId = "") {
+  return {
+    id: uploadIdOf(file),
+    name: file.name,
+    type: typeOf(file.name),
+    size: sizeOf(file.size),
+    ...newSource(file, ownerId),
+  };
+}
 
 /** One status per source. A failed guardrail outranks a missing permission. */
 export function statusOf(source) {

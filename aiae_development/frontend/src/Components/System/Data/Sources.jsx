@@ -21,6 +21,11 @@ import Drawer from "../../../util/Drawer";
 import { sourcesProgress } from "./dataProgress";
 import { dataSources } from "../../../data/mockData";
 import Dropdown from "../../../util/Dropdown";
+import {
+  addIntakeSources,
+  updateIntakeSource,
+} from "../Intake/intakeProgress";
+import { SourceIntakeDrawer } from "../Intake/SourceIntake";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -595,7 +600,8 @@ function AddSourceDrawer({ onClose, onAdd }) {
   );
 }
 
-export default function Sources({ onRequestChanges, onContinueToMapping }) {
+export default function Sources({ system, onRequestChanges, onContinueToMapping }) {
+  const systemId = system?.id ?? "sys-001";
   const {
     sources,
     confirmed,
@@ -607,16 +613,36 @@ export default function Sources({ onRequestChanges, onContinueToMapping }) {
     addSource,
     approveSources,
     beginMapping,
-  } = useDataSourceState("sys-001");
+  } = useDataSourceState(systemId);
 
   const [openFields, setOpenFields] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [sheetSource, setSheetSource] = useState(null);
   const sheetRef = useRef(null);
 
   const locked = approved || allConfirmed;
 
   const openUpload = () => {
     sheetRef.current?.click();
+  };
+
+  const screenSheet = (event) => {
+    const picked = [...event.target.files];
+    if (!picked.length) {
+      event.target.value = "";
+      return;
+    }
+
+    const added = addIntakeSources(systemId, picked, "dir-001");
+    setSheetSource(added[0] ?? null);
+    event.target.value = "";
+  };
+
+  const updateSheet = (id, patch) => {
+    updateIntakeSource(systemId, id, patch);
+    setSheetSource((current) =>
+      current && current.id === id ? { ...current, ...patch } : current,
+    );
   };
 
   return (
@@ -773,10 +799,19 @@ export default function Sources({ onRequestChanges, onContinueToMapping }) {
       <input
         ref={sheetRef}
         type="file"
-        accept=".xlsx,.xls,.csv,.json"
+        accept=".xlsx,.xls,.csv"
         className="sr-only"
         aria-label="Upload field sheet"
+        onChange={screenSheet}
       />
+
+      {sheetSource && (
+        <SourceIntakeDrawer
+          file={sheetSource}
+          onChange={updateSheet}
+          onClose={() => setSheetSource(null)}
+        />
+      )}
 
       {openFields && (
         <FieldsDrawer

@@ -7,7 +7,8 @@ import {
   CheckIcon,
 } from "@heroicons/react/24/outline";
 import Approvers, { defaultApprovers } from "./Approvers";
-import Inputs, { EMPTY_FILES } from "./Inputs";
+import Inputs from "./Inputs";
+import { EMPTY_FILES } from "./emptyFiles";
 import Repository from "./Repository";
 import { isUsable } from "../../util/intake";
 import {
@@ -135,14 +136,15 @@ export default function NewSystem() {
 
   /* The prototype creates the system here. This one has a single mock system,
      so the repository choice is recorded against it: "Connect later" leaves it
-     not connected, and Requirements stays locked until it is. */
+     not connected until the build starts. The code baseline is always Not
+     applicable because every system is generated new. */
   const finish = (later) => {
     const systemId = systems[0].id;
 
     if (later) skipRepository(systemId);
     else connectRepository(systemId);
     saveIntake(systemId, Object.values(files).flat());
-    navigate("/systems");
+    navigate(`/systems/${systemId}/context/clarification?creating=1`);
   };
 
   const canContinue = last

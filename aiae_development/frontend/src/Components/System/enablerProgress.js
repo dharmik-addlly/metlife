@@ -68,7 +68,7 @@ const shortDate = (iso) =>
     : "No date";
 
 /**
- * The record as AIAE Boards shows it: read-only work items owned by MetLife.
+ * The record as Azure Boards shows it: read-only work items owned by MetLife.
  * Status comes from the record, never the other way round, so the board cannot
  * move an item and the two can never disagree.
  */

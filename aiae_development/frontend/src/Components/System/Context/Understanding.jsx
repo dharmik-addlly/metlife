@@ -76,6 +76,7 @@ export default function Understanding({
             <Topic
               key={topic.id}
               topic={topic}
+              onResolveConflict={onRequestChanges}
               open={Boolean(open[topic.id])}
               onToggle={() =>
                 setOpen((current) => ({
@@ -93,8 +94,8 @@ export default function Understanding({
               Review this understanding.
             </p>
             <p className="mt-0.5 max-w-[420px] text-[13px] leading-5 text-ink-3">
-              Create the Context Package to consolidate executive documents,
-              source register, and assumptions.
+              This is AIAE's evidence review. Create the Context Package to
+              freeze the accepted scope, sources, journey and assumptions.
             </p>
             
             {onEditAnswers && (
@@ -147,7 +148,7 @@ export default function Understanding({
 }
 
 /** One statement, with its sources and the evidence behind them. */
-function Topic({ topic, open, onToggle }) {
+function Topic({ topic, open, onToggle, onResolveConflict }) {
   const needsReview = topic.confidence === "review";
 
   return (
@@ -198,21 +199,35 @@ function Topic({ topic, open, onToggle }) {
           )}
 
           {topic.conflict && (
-            <p className="mt-3 flex items-start gap-2.5 rounded-ctl border border-warning-200 bg-warning-50 px-3.5 py-3">
+            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-ctl border border-warning-200 bg-warning-50 px-3.5 py-3 sm:flex-nowrap">
               <ExclamationTriangleIcon
-                className="mt-0.5 h-4 w-4 shrink-0 text-warning-600"
+                className="h-4 w-4 shrink-0 text-warning-600"
                 aria-hidden="true"
                 {...ICON}
               />
-              <span className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="block text-[13px] leading-5 font-semibold text-warning-700">
                   {topic.conflict.title}
                 </span>
                 <span className="mt-0.5 block text-[13px] leading-5 text-ink-2">
                   {topic.conflict.detail}
                 </span>
-              </span>
-            </p>
+              </div>
+              {onResolveConflict && (
+                <button
+                  type="button"
+                  onClick={onResolveConflict}
+                  className="btn btn--secondary shrink-0"
+                >
+                  <ChatBubbleLeftEllipsisIcon
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  Resolve Conflict
+                </button>
+              )}
+            </div>
           )}
 
           <button

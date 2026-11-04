@@ -78,6 +78,12 @@ const filterFields = [
     placeholder: "Search by title, ID or label",
   },
   {
+    key: "ticketOwner",
+    type: "select",
+    label: "Ticket owner",
+    options: ["All tickets", "MetLife", "AIAE", "Team-created"],
+  },
+  {
     key: "status",
     type: "select",
     label: "Status",
@@ -111,6 +117,7 @@ const filterFields = [
 
 const defaultFilters = {
   q: "",
+  ticketOwner: "All tickets",
   status: "All statuses",
   type: "All types",
   label: "All labels",
@@ -506,6 +513,10 @@ function Boards({ project: projectProp, moduleProgress = {}, systemId }) {
   const filteredTasks = useMemo(() => tasks.filter((task) => {
     const q = filters.q.trim().toLowerCase();
     return (!q || `${task.title} ${task.key} ${task.description} ${task.labels.join(" ")}`.toLowerCase().includes(q))
+      && (filters.ticketOwner === "All tickets"
+        || (filters.ticketOwner === "MetLife" && task.source === "metlife")
+        || (filters.ticketOwner === "Team-created" && task.source === "person")
+        || (filters.ticketOwner === "AIAE" && task.source !== "metlife" && task.source !== "person"))
       && (filters.status === "All statuses" || task.status === filters.status)
       && (filters.type === "All types" || task.type === filters.type)
       && (filters.label === "All labels" || task.labels.includes(filters.label))

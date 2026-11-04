@@ -15,13 +15,13 @@ export const lifecycleModules = [
   },
   {
     id: "requirements",
-    stageId: "01c · 02 · 02a",
-    gateQuestion: "BRD, requirement baseline and POC test specification approved?",
+    stageId: "01c · 02",
+    gateQuestion: "BRD and requirement baseline approved?",
     label: "Requirements",
     /** What has to be approved before this module opens. */
     gate: "Context package",
     description: null,
-    views: [{ id: "review", label: "Review & approve" }, {id: "cases", label: "Test Cases"}],
+    views: [{ id: "review", label: "Review & approve" }],
   },
   {
     id: "data",
@@ -36,6 +36,7 @@ export const lifecycleModules = [
       { id: "mapping", label: "Field mapping" },
       { id: "flow", label: "Data flow" },
       { id: "model", label: "ER Diagram" },
+      { id: "cases", label: "Test Cases" },
       { id: "synthetic", label: "Synthetic data" },
     ],
   },
@@ -62,6 +63,7 @@ export const lifecycleModules = [
     description: null,
     views: [
       { id: "plan", label: "Build plan" },
+      { id: "enablers", label: "Enabler readiness" },
       { id: "budget", label: "Time & Budget"},
       { id: "tests", label: "Test scenarios" },
     ],
@@ -79,7 +81,6 @@ export const lifecycleModules = [
       { id: "review", label: "What Changed" },
       { id: "pipeline", label: "Task Pipeline" },
       { id: "sandbox", label: "Dev Environment" },
-      { id: "test-data", label: "Load synthetic data" },
     ],
   },
   {
@@ -106,41 +107,6 @@ export const lifecycleModules = [
     description: null,
     views: [{ id: "readiness", label: "Candidate handoff" }],
   },
-  {
-    id: "metlife",
-    stageId: "M1–M5",
-    label: "MetLife validation",
-    note: "MetLife-led",
-    /** MetLife's own work after handoff. AIAE records it and approves none of it. */
-    gate: "Candidate handoff",
-    description:
-      "MetLife-owned. AIAE records what MetLife reports and never approves it.",
-    views: [
-      { id: "registration", label: "Registration & approvals" },
-      { id: "onboard", label: "Onboard & provision" },
-      { id: "pr", label: "PR & security" },
-      { id: "sitqa", label: "SIT & QA" },
-      { id: "uat", label: "UAT & acceptance" },
-    ],
-  },
-  {
-    id: "corrections",
-    label: "Corrections",
-    note: "On demand",
-    /** Reached only from an applicable POC correction recorded by MetLife. */
-    gate: "SIT and QA",
-    description:
-      "A small, fast correction on the unmerged candidate. AIAE fixes it on a feature branch and updates the pull request.",
-    views: [
-      { id: "scope", label: "Correction scope" },
-      { id: "fix", label: "Fix on feature branch" },
-      { id: "recheck", label: "Development re-check" },
-      { id: "candidate", label: "Updated candidate & PR" },
-      { id: "retest", label: "MetLife retest" },
-    ],
-  },
 ];
 
-export const countedLifecycleModules = lifecycleModules.filter(
-  (module) => !["metlife", "corrections"].includes(module.id),
-);
+export const countedLifecycleModules = lifecycleModules;

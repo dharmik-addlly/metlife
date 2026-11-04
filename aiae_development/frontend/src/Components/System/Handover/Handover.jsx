@@ -19,7 +19,6 @@ import {
 } from "../../../data/mockData";
 import { BuildManifest, CandidateCard } from "../CandidateCard";
 import { demoProgress } from "../Test/Testing";
-import { metlifeProgress } from "../MetLife/metlifeProgress";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -75,7 +74,6 @@ export default function Handover({ system, onApproveHandover }) {
   const devMode = useDevMode();
   const state = handoverProgress.use(system.id);
   const demo = demoProgress.use(system.id);
-  const { corrections } = metlifeProgress.use(system.id);
   const [choice, setChoice] = useState(state.decision ?? "ready");
   const [notice, setNotice] = useState("");
 
@@ -185,9 +183,7 @@ export default function Handover({ system, onApproveHandover }) {
                   <span className="block text-[13px] leading-5 font-semibold text-ink">{item.title}</span>
                   <span className="block text-[12px] leading-4 text-ink-3">
                     {item.id === "history"
-                      ? corrections.length
-                        ? corrections.map((c) => `${c.id}${c.commit ? ` → ${c.version} (${c.commit})` : " in progress"}`).join(" · ")
-                        : "None yet. This is the first candidate."
+                      ? "None yet. This is the first candidate."
                       : item.id === "limits"
                         ? `${testingRun.limitations.length} limitations recorded`
                         : item.detail}

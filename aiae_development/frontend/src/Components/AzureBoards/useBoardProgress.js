@@ -7,7 +7,6 @@ import { planStagePercent } from "../System/Plan/BuildPlan";
 import { codingRunProgress } from "../System/Build/Coding";
 import { codeReviewProgress } from "../System/Build/ReviewAndApprove";
 import { sandboxRunProgress } from "../System/Build/BuildSandbox";
-import { sampleDataProgress } from "../System/Build/SampleDataGenerator";
 import { testStagePercent } from "../System/Test/Testing";
 import { handoverStagePercent } from "../System/Handover/Handover";
 
@@ -30,7 +29,6 @@ export default function useBoardProgress(systemId) {
   const coding = codingRunProgress.use(systemId);
   const codeReview = codeReviewProgress.use(systemId);
   const sandbox = sandboxRunProgress.use(systemId);
-  const sampleData = sampleDataProgress.use(systemId);
 
   return useMemo(
     () => ({
@@ -45,15 +43,13 @@ export default function useBoardProgress(systemId) {
       design:
         design.approved && prototype.approved ? 100 : design.approved ? 50 : 0,
       plan: planStagePercent(systemId),
-      build: sampleData.done
+      build: sandbox.done
         ? 100
-        : sandbox.done
-          ? 75
-          : codeReview.approved
-            ? 50
-            : coding.done
-              ? 25
-              : 0,
+        : codeReview.approved
+          ? 50
+          : coding.done
+            ? 25
+            : 0,
       test: testStagePercent(systemId),
       handover: handoverStagePercent(systemId),
     }),
@@ -65,7 +61,6 @@ export default function useBoardProgress(systemId) {
       coding,
       codeReview,
       sandbox,
-      sampleData,
       requirements.percent,
     ],
   );

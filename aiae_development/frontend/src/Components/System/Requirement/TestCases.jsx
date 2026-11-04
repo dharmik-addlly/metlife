@@ -208,8 +208,8 @@ function UatSheet({ onClose }) {
 }
 
 /**
- * Requirements stage 02a. The cases AIAE drafted for every requirement, which
- * the QA Lead approves and locks. Approval is what opens Data design.
+ * The cases AIAE drafted for every requirement, which the QA Lead approves and
+ * locks. Lives in Data now, after the requirement baseline is approved.
  */
 export default function TestCases({
   system,
@@ -411,11 +411,11 @@ export default function TestCases({
                   Approved by {approver.name} · Version {testCasesScreen.version}
                 </p>
                 <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-                  These cases and their expected results are locked. Data design is unlocked.
+                  These cases and their expected results are locked. Synthetic data is next.
                 </p>
               </div>
               <button type="button" onClick={onContinue} className="btn btn--primary btn--sm shrink-0">
-                Continue to data design
+                Continue to synthetic data
                 <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               </button>
             </div>

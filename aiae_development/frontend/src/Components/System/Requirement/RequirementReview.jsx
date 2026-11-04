@@ -5,7 +5,7 @@ import {
   SparklesIcon,
 } from "@heroicons/react/24/outline";
 import Loader from "../../../util/Loader";
-import { buildPlan, outOfScope, requirementDetails } from "../../../data/mockData";
+import { outOfScope, requirementDetails } from "../../../data/mockData";
 import { contextProgress } from "../Context/contextProgress";
 import { currentDecisions } from "./useRequirementState";
 import RequirementCard from "./RequirementCard";
@@ -38,61 +38,6 @@ function BrdList({ title, items }) {
         ))}
       </ul>
     </div>
-  );
-}
-
-/**
- * Requirement → scenarios → tasks → evidence. The first three are known from
- * the plan; evidence is filled in as Test completes, so it reads as pending.
- */
-function TraceabilityRegister({ items }) {
-  const rows = items.map((item) => {
-    const tasks = buildPlan.tasks.filter((task) => task.reqs.includes(item.id));
-    const scenarios = [...new Set(tasks.flatMap((task) => task.scenarios))];
-
-    return { item, tasks: tasks.map((task) => task.id), scenarios };
-  });
-
-  return (
-    <section
-      aria-labelledby="trace-heading"
-      className="border-t border-line px-5 py-6 sm:px-8"
-    >
-      <h2 id="trace-heading" className="text-[18px] leading-6 font-semibold text-ink">
-        Traceability register
-      </h2>
-      <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-        Every requirement, the test cases that check it, the tasks that build it
-        and the evidence that proves it. The last column fills in as Test completes.
-      </p>
-
-      <div className="mt-3 overflow-x-auto rounded-ctl border border-line">
-        <table className="w-full min-w-[640px] border-collapse text-left text-[13px] leading-5">
-          <thead className="bg-n-25">
-            <tr>
-              {["Requirement", "Test cases", "Tasks", "Evidence"].map((head) => (
-                <th key={head} scope="col" className="eyebrow px-4 py-2.5 font-medium">
-                  {head}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ item, tasks, scenarios }) => (
-              <tr key={item.id} className="border-t border-line align-top">
-                <td className="px-4 py-2.5">
-                  <span className="font-mono text-[11px] text-ink-3">{item.id}</span>
-                  <span className="block text-ink">{item.title}</span>
-                </td>
-                <td className="px-4 py-2.5 text-ink-2">{scenarios.join(", ") || "None yet"}</td>
-                <td className="px-4 py-2.5 text-ink-2">{tasks.join(", ") || "None yet"}</td>
-                <td className="px-4 py-2.5 text-ink-3">Added in Test</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
   );
 }
 
@@ -155,7 +100,7 @@ function PreparingRequirements({ step }) {
 
 /**
  * The Requirements stage: what AIAE drafted from the approved Context Package,
- * which you review, settle the open rules in, and approve to unlock Data design.
+ * which you review, settle the open rules in, and approve to unlock Data.
  */
 export default function RequirementReview({
   system,
@@ -249,7 +194,7 @@ export default function RequirementReview({
             </h1>
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
               {approved
-                ? `These ${counts.total} requirements are approved and locked. Data design is unlocked.`
+                ? `These ${counts.total} requirements are approved and locked. Data is unlocked.`
                 : `${counts.total} draft requirements. Approval unlocks Data.`}
             </p>
 
@@ -426,8 +371,6 @@ export default function RequirementReview({
         </section>
 
         <SupportingRequirements />
-
-        <TraceabilityRegister items={items} />
 
         <RequirementDecisionBar
           counts={counts}

@@ -1495,8 +1495,8 @@ export const systemFiles = {
   ],
   upcoming: [
     {
-      id: "context-summary",
-      title: "Context summary",
+      id: "context-scope",
+      title: "Objective and scope basis",
       module: "Context",
       next: true,
     },
@@ -1554,7 +1554,6 @@ export const clarificationQuestions = [
       "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
     why: "AIAE records this choice and still shows every conflict it finds.",
     sources: ["doc-001", "doc-003", "doc-005"],
-    options: ["Ask me whenever sources conflict", "Other", "Not sure"],
   },
   {
     id: "q02",
@@ -1562,15 +1561,6 @@ export const clarificationQuestions = [
       "The data mapping starts from the sources found in the documents only; missing sources are added later at extra cost.",
     question: "Where do your leads and their data come from?",
     why: "Each confirmed source becomes a node in the data mapping.",
-    options: [
-      "Web / campaign lead forms",
-      "Consent & contact preferences",
-      "Adobe Campaign",
-      "SMS / WhatsApp provider",
-      "Salesforce",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q03",
@@ -1578,13 +1568,6 @@ export const clarificationQuestions = [
       "Channels are taken from the BRD (Email, SMS, WhatsApp) until confirmed, and each is marked as an assumption.",
     question: "Which channels will contact your leads?",
     why: "Every channel needs consent, contact rules and approved wording.",
-    options: [
-      "Email",
-      "SMS",
-      "WhatsApp template messages",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q04",
@@ -1592,17 +1575,6 @@ export const clarificationQuestions = [
       "All workflows named in the documents are drafted; scope may be wider than the first version needs.",
     question: "Which workflows or lead segments should this system cover?",
     why: "This defines the journeys included in the first version.",
-    options: [
-      "Young professional",
-      "Life event",
-      "Senior customer",
-      "Dormant revival",
-      "Active buyer",
-      "Face-to-face consultation",
-      "Web-to-call",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q05",
@@ -1610,14 +1582,6 @@ export const clarificationQuestions = [
       "Product wording is limited to what the approved templates already cover.",
     question: "Which products are in scope?",
     why: "Messages may use only approved information for the selected products.",
-    options: [
-      "Term life",
-      "Medical / health insurance",
-      "Retirement",
-      "Savings",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q06",
@@ -1625,12 +1589,6 @@ export const clarificationQuestions = [
       "Handoff is drafted to the sales destination in the BRD and marked as an assumption.",
     question: "Where should qualified leads go?",
     why: "The destination receives the lead and the advisor summary.",
-    options: [
-      "Sales / consultation destination",
-      "Salesforce",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q07",
@@ -1638,27 +1596,11 @@ export const clarificationQuestions = [
       "Success measures are not fixed, so requirements and monitoring cannot be traced to an outcome yet.",
     question: "What is the main goal and how will success be measured?",
     why: "AIAE traces requirements and monitoring back to this outcome.",
-    options: [
-      "Higher survey completion",
-      "Faster handoff to advisors / sales",
-      "Re-engage dormant leads",
-      "More completed consultations within the same budget",
-      "Other",
-      "Not sure",
-    ],
     /** A question can carry a second, narrower set under the first. */
     groups: [
       {
         id: "measures",
         label: "Success measures",
-        options: [
-          "Survey completion",
-          "Time to sales",
-          "Reply rate",
-          "Unsubscribe rate",
-          "Other",
-          "Not sure",
-        ],
       },
     ],
   },
@@ -1669,13 +1611,6 @@ export const clarificationQuestions = [
     question:
       "Are the 6 uploaded items approved references, working drafts, or a mix?",
     why: "Working drafts are never presented as approved policy or approved message wording.",
-    options: [
-      "Approved references",
-      "Working drafts",
-      "A mix of both",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q09",
@@ -1684,12 +1619,6 @@ export const clarificationQuestions = [
     question:
       "I found 3 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
     why: "This controls the first data-mapping draft; every mapped field is still reviewed later.",
-    options: [
-      "Use every column as a candidate",
-      "Use only fields confirmed later",
-      "Other",
-      "Not sure",
-    ],
   },
 ];
 
@@ -1702,7 +1631,7 @@ export const clarificationQuestions = [
  */
 export const understanding = {
   headline:
-    "Combined from 6 files and 9 clarification answers. Every statement remains linked to its source.",
+    "Built from your accepted sources and clarification answers. Every statement remains linked to its source.",
   /** Left as a count so it can only ever describe the topics actually listed. */
   topics: [
     {
@@ -1848,27 +1777,15 @@ export const contextPackage = {
   status: "Draft",
   /** The agent's own account of the work, shown while it is happening. */
   draftSteps: [
-    "Drafting the context summary…",
+    "Drafting the objective and scope basis…",
     "Drafting the source register…",
     "Drafting the lead journey map…",
     "Drafting the assumptions and open questions…",
+    "Drafting the clarification register…",
   ],
   agentNote:
     "Synthesises verified sources, understanding facts, and journey rules into the executive Context Package",
   sections: [
-    {
-      id: "summary",
-      title: "Context summary",
-      blurb:
-        "What AIAE understood, with a source for every fact and how conflicts were settled.",
-      summary:
-        "Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Proof of concept on synthetic records, times in IST.",
-      keyFacts: [
-        "Consent per channel; do-not-contact checked before every message.",
-        "Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
-        "Handoff to sales at a priority score of 80 (rule-based).",
-      ],
-    },
     {
       id: "scope",
       title: "Objective and scope basis",
@@ -2301,7 +2218,7 @@ export const requirementDetails = {
 
   /** What approval hands on to the next stage. */
   approvesUnlock:
-    "The POC test specification goes to the MetLife QA Lead and Business Owner next. Data design unlocks once it is approved and locked.",
+    "Approving locks the requirement baseline and unlocks Data, where the POC test specification is defined.",
 
   /** Shown while AIAE prepares the draft the first time the stage is opened. */
   prepareSteps: [
@@ -5031,11 +4948,10 @@ def test_fourth_follow_up_never_sent(lead_with_three):
 };
 
 /**
- * The development environment the approved code is deployed into.
- *
- * It is created isolated from production, which is the whole point of it, and
- * the two steps below are what the environment agent does before any sample
- * data is seeded.
+ * Stage 06: the development environment is created, the schema is applied
+ * and the synthetic data is loaded and validated.
+ * It is created isolated from production, which is the whole point of it.
+ * The steps below are what the environment agent does to set up the complete dev environment.
  */
 export const sandboxBuild = {
   banner: {
@@ -5057,12 +4973,33 @@ export const sandboxBuild = {
       label: "Apply database schema",
       detail: "Apply DDL/migrations to isolated schema",
     },
+    {
+      id: "seed",
+      label: "Load the accepted synthetic dataset",
+      detail: "Loads dataset v1 from the Data stage; nothing is designed here",
+    },
+    {
+      id: "validate",
+      label: "Validate records",
+      detail: "Referential integrity, constraints, counts",
+    },
+    {
+      id: "coverage",
+      label: "Confirm test coverage",
+      detail: "Smoke checks and required scenario coverage",
+    },
+    {
+      id: "ready",
+      label: "Ready",
+      detail: "Development environment ready with synthetic data",
+    },
   ],
   ready: {
-    title: "Development environment created and schema applied",
-    body: "The schema is applied on approved existing capacity. No production systems are touched. Next, load the synthetic data.",
+    title: "Development environment ready with synthetic data",
+    body: "Records passed validation and every approved test scenario has the data it needs. Only synthetic data is used and production access is blocked.",
   },
 };
+;
 
 /**
  * Stage 03 output: the synthetic dataset and the mock contracts. Nothing here
@@ -6540,7 +6477,7 @@ export const monitoringHealth = {
   rangeLabels: dayLabels,
 };
 
-// AIAE Boards mock data for the India lead nurturing system. The board is
+// Azure Boards mock data for the India lead nurturing system. The board is
 // one project per system: AIAE generates work items automatically as the
 // lifecycle stages progress (aiTasksFor), and anything the team adds by hand
 // is stamped as person-created, so readers can tell the two apart. Keep
@@ -7110,57 +7047,35 @@ export const demonstration = {
 export const repositoryBaseline = {
   title: "Repository baseline",
   banner: {
-    title: "Verify the repository baseline",
-    body: "Only needed when existing code is in scope. The Technical Lead and Repository Owner confirm read access, the branch and commit, main-branch protection and component owners. Nothing in the repository changes. For newly generated code, record Not applicable with a reason.",
+    title: "Record the baseline as not applicable",
+    body: "Every system in this workspace is created new: AIAE generates the code from the approved BRD, so there is no existing code to baseline. Record the reason and continue. Nothing is read from or written to a repository.",
   },
   connectBanner: {
-    title: "Connect the repository to verify the baseline",
-    body: "You chose connect later. Existing code can be baselined once read access is confirmed. If this system generates new code only, you can record Not applicable instead.",
+    title: "Connect the repository AIAE will build in",
+    body: "You chose connect later. AIAE creates the development branch when the build starts; this connection is not a code baseline.",
     action: "Connect the repository",
   },
   gate: {
-    summary: "Verifying the baseline unlocks requirements",
-    approvingAs: "Approved by the Technical Lead and Repository Owner",
-    action: "Verify the repository baseline",
-    confirmTitle: "Verify the repository baseline?",
+    summary: "Recording the baseline as not applicable unlocks requirements",
+    approvingAs: "Recorded by the Technical Lead and Repository Owner",
+    action: "Record not applicable",
+    confirmTitle: "Record the baseline as not applicable?",
     confirmBody:
-      "Confirm that the development branch, main-branch protection and component owners are correct. This unlocks requirements review.",
+      "This system generates new code from the approved BRD. The reason is kept with the requirements baseline and requirements review unlocks.",
     startsNext: ["Requirements review unlocks so AIAE can draft requirements."],
   },
-  checks: [
-    { id: "reachable", label: "Repository reachable with read access", needsConnection: true, pending: "Not connected yet. Connect it first." },
-    { id: "branch", label: "Branch and commit recorded", detail: "The branch and commit the baseline was read from" },
-    { id: "protected", label: "Main branch protected (read-only claim)", detail: "main · AIAE never pushes to main" },
-    { id: "owners", label: "Component owners listed", detail: "Technical Lead and Repository Owner named" },
-  ],
   notes: {
     connected: "Sample connection. No Azure request was made — this records the decision only.",
     pending:
-      "Connect later is allowed. Existing-code baselines need the repository reachable; new-code systems record Not applicable and carry on.",
+      "Connect later is allowed. The baseline is not applicable for a new system; AIAE creates the development branch at build time.",
   },
   scope: {
-    title: "Is existing code in scope?",
-    options: [
-      { id: "existing", label: "Existing code in scope", hint: "AIAE reads the repository, read-only, to understand what is already there." },
-      { id: "new", label: "Generated new code", hint: "There is no existing code to baseline. This is recorded as Not applicable, with a reason." },
-    ],
     naLabel: "Why is a baseline not applicable?",
     naPlaceholder: "For example: new code generated from the BRD; no existing repository.",
     naAction: "Record not applicable",
     naConfirmTitle: "Record the baseline as not applicable?",
     naConfirmBody: "The reason is kept with the requirements baseline. Requirements review unlocks.",
     naToast: { title: "Baseline recorded as not applicable", text: "Requirements can begin." },
-    branchLabel: "Branch read",
-    commitLabel: "Commit read",
-    commitHint: "The commit the baseline was taken from.",
-  },
-  verifiedToast: {
-    title: "Repository baseline verified",
-    text: "Requirements can begin from this baseline.",
-  },
-  connectedToast: {
-    title: "Repository connected",
-    text: "Read access recorded. Verify the baseline next.",
   },
   /** Overview row, by state. */
   overviewStatus: {
@@ -7245,7 +7160,7 @@ export const testCasesScreen = {
     drafting: "AIAE is drafting seven case types for every requirement, including consent, permission, failure and recovery.",
     waiting: "Cases drafted from the requirements. The MetLife QA Lead approves them after the requirements are approved.",
     ready: "The MetLife QA Lead approves the cases and expected results; the Business Owner confirms the outcomes. Approval locks the POC Test Specification.",
-    locked: "The POC Test Specification is approved and locked. Data design is unlocked.",
+    locked: "The POC Test Specification is approved and locked. Synthetic data is next.",
   },
   lock: {
     lockedTitle: "Expected results are locked.",
@@ -7261,10 +7176,10 @@ export const testCasesScreen = {
     lockedReason: "Approve the requirements first. The MetLife QA Lead then approves and locks the cases.",
     action: "Approve and lock the POC Test Specification",
     confirmTitle: "Lock the POC Test Specification?",
-    startsNext: ["Draft SIT, QA and UAT sheets are created in Files (not executed).", "Data design unlocks."],
+    startsNext: ["Draft SIT, QA and UAT sheets are created in Files (not executed).", "Synthetic data is next."],
     approvedToast: {
       title: "POC Test Specification approved and locked!",
-      text: "Draft SIT, QA and UAT sheets were created. Moving on to data design.",
+      text: "Draft SIT, QA and UAT sheets were created. Moving on to synthetic data.",
     },
   },
   uat: {

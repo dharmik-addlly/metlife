@@ -4,7 +4,6 @@ import {
   ChevronDownIcon,
   ClipboardDocumentIcon,
   ExclamationTriangleIcon,
-  ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
 
 import Dropdown from "../../util/Dropdown";
@@ -26,32 +25,6 @@ const STATUS = {
   verified: { label: "Verified", tone: "success" },
   expired: { label: "Expired", tone: "danger" },
 };
-
-/** What each status needs recorded before a record may move to it. */
-const REQUIRED = {
-  requested: [
-    ["ticket", "ticket ID"],
-    ["owner", "MetLife owner"],
-    ["scope", "scope"],
-    ["targetDate", "target date"],
-    ["escalation", "escalation path"],
-  ],
-  granted: [
-    ["evidence", "grant evidence"],
-    ["expiry", "expiry date"],
-  ],
-  verified: [["verification", "verification result"]],
-};
-const RANK = ["not-raised", "requested", "granted", "verified"];
-
-function missingFor(draft) {
-  const target = draft.status;
-  const upTo = RANK.slice(1, RANK.indexOf(target) + 1);
-
-  return upTo.flatMap((step) =>
-    REQUIRED[step].filter(([key]) => !String(draft[key] ?? "").trim()),
-  );
-}
 
 function csvCell(value) {
   return `"${String(value ?? "").replaceAll('"', '""')}"`;
@@ -82,30 +55,10 @@ function Metric({ label, value }) {
   );
 }
 
-function Field({ id, label, children, wide }) {
-  return (
-    <div className={`min-w-0 ${wide ? "sm:col-span-2" : ""}`}>
-      <label htmlFor={id} className="label">{label}</label>
-      <div className="mt-1.5">{children}</div>
-    </div>
-  );
-}
-
-function RecordCard({ record, expanded, onToggle, onSave }) {
-  const [draft, setDraft] = useState(record);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+function RecordCard({ record, expanded, onToggle }) {
   const [copied, setCopied] = useState(false);
   const status = statusOf(record);
   const blocksBuild = record.needed === "build" && status !== "verified";
-
-  const set = (key) => (e) => {
-    setSaved(false);
-    setDraft((d) => ({ ...d, [key]: e.target.value }));
-  };
-  const input = (key, type = "text", props = {}) => (
-    <input id={`${record.id}-${key}`} type={type} className="field" value={draft[key] ?? ""} onChange={set(key)} {...props} />
-  );
 
   const copy = async () => {
     try {
@@ -114,19 +67,6 @@ function RecordCard({ record, expanded, onToggle, onSave }) {
     } catch {
       setCopied(false);
     }
-  };
-
-  const save = (event) => {
-    event.preventDefault();
-    const missing = missingFor(draft);
-
-    if (missing.length) {
-      setError(`To mark this ${STATUS[draft.status].label.toLowerCase()}, add: ${missing.map(([, label]) => label).join(", ")}.`);
-      return;
-    }
-    setError("");
-    setSaved(true);
-    onSave(record.id, draft);
   };
 
   return (
@@ -159,68 +99,6 @@ function RecordCard({ record, expanded, onToggle, onSave }) {
               <ClipboardDocumentIcon className="h-4 w-4" {...ICON} />{copied ? "Copied" : "Copy request text"}
             </button>
           </div>
-
-          <form onSubmit={save} className="mt-4 max-w-[760px] rounded-ctl border border-line p-4">
-            <div className="flex items-start gap-2">
-              <ShieldCheckIcon className="h-4 w-4 shrink-0 text-primary-ink" {...ICON} />
-              <div>
-                <h4 className="text-[13px] font-semibold text-ink">Record the MetLife ticket</h4>
-                <p className="mt-1 text-[12px] leading-5 text-ink-3">MetLife raises and owns this ticket. This records what MetLife reports; it does not grant or verify access. Requested or Granted is not enough for the linked activity; only Verified unblocks it.</p>
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Field id={`${record.id}-status`} label="Status">
-                <Dropdown
-                  id={`${record.id}-status`}
-                  field
-                  full
-                  ariaLabel="Status"
-                  selected={draft.status === "expired" ? "verified" : draft.status}
-                  label={STATUS[draft.status === "expired" ? "verified" : draft.status].label}
-                  items={RANK.map((key) => ({
-                    id: key,
-                    label: STATUS[key].label,
-                    onSelect: () => {
-                      setSaved(false);
-                      setDraft((current) => ({ ...current, status: key }));
-                    },
-                  }))}
-                />
-              </Field>
-              <Field id={`${record.id}-ticket`} label="MetLife ticket ID">{input("ticket", "text", { placeholder: "For example SNOW-1234" })}</Field>
-              <Field id={`${record.id}-owner`} label="Named MetLife owner">{input("owner")}</Field>
-              <Field id={`${record.id}-action`} label="Checklist action">{input("action", "text", { placeholder: "Action number, if any" })}</Field>
-              <Field id={`${record.id}-scope`} label="Scope" wide>{input("scope")}</Field>
-              <Field id={`${record.id}-targetDate`} label="Target date">{input("targetDate", "date")}</Field>
-              <Field id={`${record.id}-escalation`} label="Escalation path">{input("escalation")}</Field>
-              <Field id={`${record.id}-evidence`} label="Grant evidence" wide>{input("evidence", "text", { placeholder: "Where the grant is recorded, for example a ticket comment or email" })}</Field>
-              <Field id={`${record.id}-verification`} label="Verification result" wide>{input("verification", "text", { placeholder: "What was checked, by whom, and what it showed" })}</Field>
-              <Field id={`${record.id}-expiry`} label="Access expiry date">{input("expiry", "date")}</Field>
-              <Field id={`${record.id}-needed`} label="Needed before">
-                <Dropdown
-                  id={`${record.id}-needed`}
-                  field
-                  full
-                  ariaLabel="Needed before"
-                  selected={draft.needed}
-                  label={enablerNeeded[draft.needed]}
-                  items={Object.entries(enablerNeeded).map(([key, label]) => ({
-                    id: key,
-                    label,
-                    onSelect: () => {
-                      setSaved(false);
-                      setDraft((current) => ({ ...current, needed: key }));
-                    },
-                  }))}
-                />
-              </Field>
-            </div>
-
-            {error && <p role="alert" className="mt-3 text-[12px] text-danger-600">{error}</p>}
-            {saved && !error && <p role="status" className="mt-3 text-[12px] text-success-700">Saved.</p>}
-            <button type="submit" className="btn btn--primary mt-4">Save record</button>
-          </form>
         </div>
       )}
     </li>

@@ -11,7 +11,6 @@ import { createSessionStore } from "../../../util/sessionStore";
  */
 export const contextProgress = createSessionStore(() => ({
   finished: [],
-  visited: [],
   approved: false,
   answers: {},
   /** Package version; a material source change makes the next one. */
@@ -21,3 +20,35 @@ export const contextProgress = createSessionStore(() => ({
   /** One entry per version after the first: what changed, and why. */
   changes: [],
 }));
+
+/** Stored answer when the owner wants to describe their own point of view. */
+export const OTHER_PREFIX = "Other: ";
+export const SKIP_ANSWER = "Skip";
+export const NOT_SURE = "Not sure";
+
+/** The chip an answer belongs to ("Other: …" → "Other"). */
+export const answerChoice = (answer) => {
+  if (typeof answer !== "string" || answer.length === 0) return null;
+  return answer.startsWith(OTHER_PREFIX) || answer === "Other" ? "Other" : answer;
+};
+
+/** The description typed for "Other", or "" when there is none. */
+export const otherNote = (answer) =>
+  typeof answer === "string" && answer.startsWith(OTHER_PREFIX)
+    ? answer.slice(OTHER_PREFIX.length)
+    : "";
+
+/** Skip is a decision, not a blank: only Other needs a description. */
+export const isAnswerComplete = (answer) => {
+  const choice = answerChoice(answer);
+  if (!choice) return false;
+  if (choice === "Other") return otherNote(answer).trim().length > 0;
+  return true;
+};
+
+/** How the answer reads in the register and the review screen. */
+export const answerLabel = (answer) => {
+  const choice = answerChoice(answer);
+  if (choice === "Other") return `Other — ${otherNote(answer).trim()}`;
+  return choice ?? String(answer ?? "");
+};
