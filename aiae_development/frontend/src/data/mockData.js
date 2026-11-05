@@ -5018,19 +5018,48 @@ export const syntheticData = {
     { id: "contacts", label: "Contact attempts", count: 1200, note: "Email, SMS and WhatsApp template messages" },
     { id: "handoffs", label: "Sales handoffs", count: 60, note: "Leads at or above the priority score of 80" },
   ],
-  distributions: [
-    { field: "Preferred language", shape: "English 70% · Hindi 30%" },
-    { field: "Channel consent", shape: "Email 85% · SMS 60% · WhatsApp 45%; 8% with no consent" },
-    { field: "Priority score", shape: "Roughly bell-shaped around 55; 15% at or above 80" },
-    { field: "Lead segment", shape: "Young professional 30% · Life event 25% · Senior 20% · Dormant 25%" },
-    { field: "Duplicates", shape: "5% share a phone number or email with another lead" },
-  ],
+  charts: {
+    language: [
+      { label: "English", value: 70 },
+      { label: "Hindi", value: 30 },
+    ],
+    channelConsent: [
+      { label: "Email", value: 85 },
+      { label: "SMS", value: 60 },
+      { label: "WhatsApp", value: 45 },
+      { label: "No consent", value: 8 },
+    ],
+    segment: [
+      { label: "Young professional", value: 30 },
+      { label: "Life event", value: 25 },
+      { label: "Senior", value: 20 },
+      { label: "Dormant revival", value: 25 },
+    ],
+    scoreBand: [
+      { label: "0–20", value: 10 },
+      { label: "20–40", value: 25 },
+      { label: "40–60", value: 30 },
+      { label: "60–80", value: 20 },
+      { label: "80+", value: 15 },
+    ],
+  },
   fixtures: [
-    { id: "fx-1", title: "Lead with SMS opt-out", detail: "Consent withdrawn on one channel only" },
-    { id: "fx-2", title: "Score exactly 80", detail: "At the handoff threshold" },
-    { id: "fx-3", title: "Contact at 21:00 IST", detail: "On the contact-window boundary" },
-    { id: "fx-4", title: "Same phone, two forms", detail: "Duplicate matched on phone_e164" },
-    { id: "fx-5", title: "Lead with no language", detail: "Falls back to English" },
+    { id: "fx-1", title: "Lead with SMS opt-out", detail: "Consent withdrawn on one channel only", refs: ["REQ-02 · SC-05"] },
+    { id: "fx-2", title: "Score exactly 80", detail: "At the handoff threshold", refs: ["REQ-05 · SC-13"] },
+    { id: "fx-3", title: "Contact at 21:00 IST", detail: "On the contact-window boundary", refs: ["REQ-04 · SC-12"] },
+    { id: "fx-4", title: "Same phone, two forms", detail: "Duplicate matched on phone_e164", refs: ["REQ-01 · SC-02"] },
+    { id: "fx-5", title: "Lead with no language", detail: "Falls back to English", refs: ["REQ-06 · SC-17"] },
+  ],
+  /** Rows the preview table shows; the full file is generated, never stored. */
+  preview: [
+    { id: "LD-1001", age: 27, language: "English", consent: "email · sms", dnd: false, score: 82, segment: "Young professional", created: "2026-09-12" },
+    { id: "LD-1002", age: 41, language: "Hindi", consent: "email", dnd: false, score: 64, segment: "Life event", created: "2026-09-14" },
+    { id: "LD-1003", age: 58, language: "Hindi", consent: "none", dnd: true, score: 41, segment: "Senior", created: "2026-09-15" },
+    { id: "LD-1004", age: 34, language: "English", consent: "whatsapp · email", dnd: false, score: 91, segment: "Young professional", created: "2026-09-18" },
+    { id: "LD-1005", age: 46, language: "Hindi", consent: "sms", dnd: false, score: 53, segment: "Dormant revival", created: "2026-09-21" },
+    { id: "LD-1006", age: 29, language: "", consent: "email", dnd: false, score: 74, segment: "Life event", created: "2026-09-24" },
+    { id: "LD-1007", age: 63, language: "Hindi", consent: "whatsapp", dnd: false, score: 12, segment: "Dormant revival", created: "2026-09-27" },
+    { id: "LD-1008", age: 38, language: "English", consent: "email · sms · whatsapp", dnd: false, score: 80, segment: "Young professional", created: "2026-09-30" },
   ],
   contracts: [
     { id: "mc-consent", title: "Consent service", kind: "Consent", detail: "Returns the consent decision per lead and channel, with source and time." },
@@ -7179,7 +7208,7 @@ export const testCasesScreen = {
     startsNext: ["Draft SIT, QA and UAT sheets are created in Files (not executed).", "Synthetic data is next."],
     approvedToast: {
       title: "POC Test Specification approved and locked!",
-      text: "Draft SIT, QA and UAT sheets were created. Moving on to synthetic data.",
+      text: "Draft SIT, QA and UAT sheets were created. Continue to synthetic data when you are ready.",
     },
   },
   uat: {

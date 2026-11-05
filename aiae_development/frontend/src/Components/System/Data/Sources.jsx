@@ -6,7 +6,6 @@ import {
   Bars3BottomLeftIcon,
   ChatBubbleLeftRightIcon,
   CheckIcon,
-  ChevronRightIcon,
   DocumentIcon,
   EnvelopeIcon,
   ExclamationTriangleIcon,
@@ -26,6 +25,7 @@ import {
   updateIntakeSource,
 } from "../Intake/intakeProgress";
 import { SourceIntakeDrawer } from "../Intake/SourceIntake";
+import { statusOf } from "../../../util/intake";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -83,10 +83,28 @@ function SchemaRow({ source, onViewFields, onUploadSheet, locked }) {
             {...ICON}
           />
         )}
-        <strong className="font-semibold text-ink">
-          {fieldCount} {fieldLabel}
-        </strong>{" "}
-        extracted
+        {source.sheetPending ? (
+          <span>
+            <strong className="font-semibold text-ink">Sheet attached</strong> ·
+            AIAE extracts fields next
+          </span>
+        ) : source.fields?.length ? (
+          <span>
+            <strong className="font-semibold text-ink">
+              {fieldCount} {fieldLabel}
+            </strong>{" "}
+            extracted
+          </span>
+        ) : fieldCount ? (
+          <span>
+            <strong className="font-semibold text-ink">
+              {fieldCount} {fieldLabel}
+            </strong>{" "}
+            expected · sheet not uploaded
+          </span>
+        ) : (
+          <span>No fields yet</span>
+        )}
       </span>
 
       <div className="flex flex-wrap items-center gap-1">
@@ -260,9 +278,11 @@ function SourceCard({
 function SchemaHeading({ source }) {
   return (
     <p className="mb-3 text-[13px] leading-5 text-ink-2">
-      {source.fields?.length
-        ? `Fields extracted by AIAE from ${source.cite ?? "uploaded documents"}.`
-        : "This system was identified in your documents, but its detailed field list has not been uploaded yet."}
+      {source.sheetPending
+        ? `Sheet attached from ${source.cite ?? "your upload"}. AIAE will extract its columns next; confirm the source to continue.`
+        : source.fields?.length
+          ? `Fields extracted by AIAE from ${source.cite ?? "uploaded documents"}.`
+          : "This system was identified in your documents, but its detailed field list has not been uploaded yet."}
     </p>
   );
 }
@@ -274,6 +294,28 @@ const DIRECTION_OPTIONS = [
   { id: "out", label: "Destination (Leads handed off / sent out)" },
   { id: "ref", label: "Reference Data (Lookup / Master codes)" },
 ];
+
+/** Read the header row and one example row from a CSV field sheet. */
+function fieldsFromCsv(text) {
+  const rows = text.split(/\r?\n/).filter((row) => row.trim());
+  if (rows.length < 2) return [];
+
+  const cells = (row) =>
+    row.split(",").map((cell) => cell.trim().replace(/^"|"$/g, ""));
+  const headers = cells(rows[0]);
+  const first = cells(rows[1]);
+
+  return headers.filter(Boolean).map((header, index) => ({
+    id:
+      header
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "") || `field_${index + 1}`,
+    label: header,
+    type: "text",
+    samples: first[index] ? [first[index]] : [],
+  }));
+}
 
 
 function useDataSourceState(systemId) {
@@ -289,8 +331,23 @@ function useDataSourceState(systemId) {
   );
 
   const sources = useMemo(
-    () => [...dataSources.sources, ...state.added],
-    [state.added],
+    () => {
+      const sheets = state.sheets ?? {};
+      return [...dataSources.sources, ...state.added].map((source) => {
+        const sheet = sheets[source.id];
+        if (!sheet) return source;
+
+        return {
+          ...source,
+          cite: sheet.name,
+          fromFile: true,
+          fields: sheet.fields?.length ? sheet.fields : source.fields,
+          fieldCount: sheet.fields?.length || source.fieldCount,
+          sheetPending: sheet.pending,
+        };
+      });
+    },
+    [state.added, state.sheets],
   );
   const confirmed = sources.filter(
     (source) => source.added || state.confirmed.includes(source.id),
@@ -325,12 +382,22 @@ function useDataSourceState(systemId) {
     [update],
   );
 
-  const approveSources = useCallback(
+  const recordSheet = useCallback(
+    (sourceId, sheet) =>
+      update((current) => ({
+        ...current,
+        sheets: { ...(current.sheets || {}), [sourceId]: sheet },
+      })),
+    [update],
+  );
+
+  const approveAndStartMapping = useCallback(
     () =>
       update((current) => ({
         ...current,
         confirmed: sources.map((source) => source.id),
         approved: true,
+        mapping: true,
       })),
     [update, sources],
   );
@@ -357,7 +424,8 @@ function useDataSourceState(systemId) {
     confirmSource,
     unconfirmSource,
     addSource,
-    approveSources,
+    recordSheet,
+    approveAndStartMapping,
   };
 }
 
@@ -390,13 +458,22 @@ function Stat({ label, value, tone = false }) {
   );
 }
 
-function FieldsDrawer({ source, onClose, onUploadSheet }) {
+function FieldsDrawer({ source, locked, onClose, onUploadSheet }) {
   const fields = source.fields ?? [];
+  const fieldCount = fields.length || source.fieldCount || 0;
 
   return (
     <Drawer
       title={`${source.name} — Extracted Schema`}
-      description={`${source.system}${source.table ? ` · ${source.table}` : ""} · ${fields.length || source.fieldCount || 0} ${source.fieldLabel ?? "fields"}`}
+      description={`${source.system}${source.table ? ` · ${source.table}` : ""} · ${
+        source.sheetPending
+          ? "extraction pending"
+          : fields.length
+            ? `${fieldCount} ${source.fieldLabel ?? "fields"}`
+            : fieldCount
+              ? `${fieldCount} ${source.fieldLabel ?? "fields"} expected`
+              : "no fields yet"
+      }`}
       onClose={onClose}
       footer={
         <>
@@ -407,13 +484,15 @@ function FieldsDrawer({ source, onClose, onUploadSheet }) {
           >
             Close
           </button>
-          <button
-            type="button"
-            onClick={onUploadSheet}
-            className="btn btn--primary"
-          >
-            {source.fromFile ? "Replace field sheet" : "Upload field sheet"}
-          </button>
+          {!locked && (
+            <button
+              type="button"
+              onClick={onUploadSheet}
+              className="btn btn--primary"
+            >
+              {source.fromFile ? "Replace field sheet" : "Upload field sheet"}
+            </button>
+          )}
         </>
       }
     >
@@ -471,11 +550,17 @@ function FieldsDrawer({ source, onClose, onUploadSheet }) {
             ))}
           </tbody>
         </table>
+      ) : source.sheetPending ? (
+        <p className="rounded-ctl border border-line bg-n-25 px-3.5 py-3 text-[13px] leading-5 text-ink-2">
+          {source.cite ?? "A sheet"} is attached to this source. AIAE reads its
+          columns in the next extraction step; confirm the source to continue.
+        </p>
       ) : (
         <p className="rounded-ctl border border-line bg-n-25 px-3.5 py-3 text-[13px] leading-5 text-ink-2">
           This system was identified in your documents, but its detailed field
-          list has not been uploaded yet. Upload a field sheet (.xlsx or .csv)
-          to supply its column definitions and example payloads.
+          list has not been uploaded yet. Upload a field sheet (.csv, or .xlsx
+          with extraction next) to supply its column definitions and example
+          payloads.
         </p>
       )}
     </Drawer>
@@ -611,18 +696,23 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
     confirmSource,
     unconfirmSource,
     addSource,
-    approveSources,
+    recordSheet,
+    approveAndStartMapping,
     beginMapping,
   } = useDataSourceState(systemId);
 
   const [openFields, setOpenFields] = useState(null);
   const [adding, setAdding] = useState(false);
   const [sheetSource, setSheetSource] = useState(null);
+  const [uploadTarget, setUploadTarget] = useState(null);
+  const [uploadFile, setUploadFile] = useState(null);
+  const parsedFields = useRef(null);
   const sheetRef = useRef(null);
 
-  const locked = approved || allConfirmed;
+  const locked = approved;
 
-  const openUpload = () => {
+  const openUpload = (source) => {
+    setUploadTarget(source);
     sheetRef.current?.click();
   };
 
@@ -633,8 +723,18 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
       return;
     }
 
+    const file = picked[0];
     const added = addIntakeSources(systemId, picked, "dir-001");
     setSheetSource(added[0] ?? null);
+    setUploadFile(file);
+    parsedFields.current = null;
+
+    if (/\.csv$/i.test(file.name)) {
+      file.text().then((text) => {
+        parsedFields.current = fieldsFromCsv(text);
+      });
+    }
+
     event.target.value = "";
   };
 
@@ -643,6 +743,28 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
     setSheetSource((current) =>
       current && current.id === id ? { ...current, ...patch } : current,
     );
+  };
+
+  /** Keep the accepted sheet with the source it was uploaded for. */
+  const closeSheet = async () => {
+    if (sheetSource && uploadTarget && uploadFile && statusOf(sheetSource) === "accepted") {
+      let fields = parsedFields.current;
+      if (fields == null && /\.csv$/i.test(uploadFile.name)) {
+        fields = fieldsFromCsv(await uploadFile.text());
+      }
+
+      recordSheet(uploadTarget.id, {
+        name: uploadFile.name,
+        fields: fields ?? [],
+        pending: !(fields && fields.length),
+        at: Date.now(),
+      });
+    }
+
+    setSheetSource(null);
+    setUploadTarget(null);
+    setUploadFile(null);
+    parsedFields.current = null;
   };
 
   return (
@@ -674,8 +796,8 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
             <Stat label="Confirmed" value={`${confirmed}/${sources.length}`} />
             <Stat
               label="Status"
-              value={allConfirmed ? "Confirmed" : "Draft"}
-              tone={allConfirmed ? "approved" : true}
+              value={approved ? "Approved" : allConfirmed ? "Confirmed" : "Draft"}
+              tone={approved || allConfirmed ? "approved" : true}
             />
           </dl>
         </header>
@@ -732,17 +854,23 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
         <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <p className="text-[13px] leading-5 font-semibold text-ink">
-              {allConfirmed ? "Data Sources confirmed" : "Review & sign off"}
+              {approved
+                ? "Data sources approved"
+                : allConfirmed
+                  ? "All sources confirmed"
+                  : "Review & sign off"}
             </p>
             <p className="mt-0.5 max-w-[420px] text-[13px] leading-5 text-ink-3">
-              {allConfirmed
+              {approved
                 ? `All ${confirmed} data systems verified and locked. Ready for Field Mapping.`
-                : "Approval locks these data sources and automatically starts the Field Mapping phase."}
+                : allConfirmed
+                  ? "Approve to lock these data sources and start Field Mapping."
+                  : "Confirm each source, or approve all to lock them and start Field Mapping."}
             </p>
           </div>
 
           <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            {!allConfirmed && (
+            {!approved && (
               <button
                 type="button"
                 onClick={onRequestChanges}
@@ -757,7 +885,7 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
               </button>
             )}
 
-            {allConfirmed ? (
+            {approved ? (
               <button
                 type="button"
                 onClick={() => {
@@ -776,7 +904,10 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
             ) : (
               <button
                 type="button"
-                onClick={approveSources}
+                onClick={() => {
+                  approveAndStartMapping();
+                  onContinueToMapping();
+                }}
                 className="btn btn--approve"
               >
                 <CheckIcon
@@ -784,8 +915,8 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
                   aria-hidden="true"
                   {...ICON}
                 />
-                Approve Data Sources
-                <ChevronRightIcon
+                Approve sources &amp; continue
+                <ArrowRightIcon
                   className="h-4 w-4 shrink-0"
                   aria-hidden="true"
                   {...ICON}
@@ -809,17 +940,18 @@ export default function Sources({ system, onRequestChanges, onContinueToMapping 
         <SourceIntakeDrawer
           file={sheetSource}
           onChange={updateSheet}
-          onClose={() => setSheetSource(null)}
+          onClose={closeSheet}
         />
       )}
 
       {openFields && (
         <FieldsDrawer
           source={openFields}
+          locked={locked}
           onClose={() => setOpenFields(null)}
           onUploadSheet={() => {
             setOpenFields(null);
-            openUpload();
+            openUpload(openFields);
           }}
         />
       )}

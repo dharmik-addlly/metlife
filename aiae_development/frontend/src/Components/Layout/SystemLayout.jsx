@@ -663,6 +663,11 @@ export default function SystemLayout() {
               state: { startMapping: true },
             });
           }}
+          onContinueToModel={() =>
+            navigate(`/systems/${system.id}/data/flow`, {
+              state: { startFlow: true },
+            })
+          }
           approved={viewId === "flow" ? flowApproved : model.approved}
           protectionChecked={model.protection}
           onToggleProtection={(itemId) =>
@@ -683,7 +688,6 @@ export default function SystemLayout() {
             if (viewId === "cases") {
               finishView("cases");
               showToast({ tone: "success", ...testCasesScreen.gate.approvedToast });
-              navigate(`/systems/${system.id}/data/synthetic`);
               return;
             }
 
@@ -727,10 +731,10 @@ export default function SystemLayout() {
             setToast({
               tone: "success",
               title: "Data Model approved!",
-              text: "Next, AIAE shows the synthetic dataset and mock contracts for acceptance.",
+              text: "Next, AIAE shows the POC test cases.",
             });
             setTimeout(() => setToast(null), 6000);
-            navigate(`/systems/${system.id}/data/synthetic`);
+            navigate(`/systems/${system.id}/data/cases`);
           }}
           onContinueToModel={() => {
             finishView("flow");
@@ -741,7 +745,7 @@ export default function SystemLayout() {
           onContinueToDesign={() => {
             if (viewId === "model") {
               finishView("model");
-              navigate(`/systems/${system.id}/data/synthetic`);
+              navigate(`/systems/${system.id}/data/cases`);
               return;
             }
 
@@ -785,7 +789,13 @@ export default function SystemLayout() {
               state: { startPlan: true },
             });
           }}
-          /* Architecture -> Prototype. */
+          /* Architecture -> Prototype, Prototype -> Plan. */
+          onContinueToPlan={() => {
+            finishView(viewId);
+            navigate(`/systems/${system.id}/plan/plan`, {
+              state: { startPlan: true },
+            });
+          }}
           onContinue={() => {
             const next = DESIGN_NEXT[viewId];
 

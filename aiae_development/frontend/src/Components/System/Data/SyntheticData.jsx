@@ -1,11 +1,14 @@
 import {
+  ArrowDownTrayIcon,
   ArrowRightIcon,
   CheckCircleIcon,
   CheckIcon,
   ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
+import { Link } from "react-router-dom";
 import { directoryUsers, syntheticData } from "../../../data/mockData";
 import { syntheticProgress } from "./dataProgress";
+import { BarChart } from "../../../util/charts";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -29,9 +32,37 @@ function Block({ title, intro, children }) {
  */
 export default function SyntheticData({ system, onApprove, onContinueToDesign }) {
   const { signoffs, accepted } = syntheticProgress.use(system.id);
-  const { banner, entities, distributions, fixtures, contracts, gate, version } =
+  const { banner, entities, fixtures, preview, contracts, gate, charts, version } =
     syntheticData;
   const total = entities.reduce((sum, entity) => sum + entity.count, 0);
+
+  const downloadPreview = () => {
+    const columns = [
+      ["Lead ID", "id"],
+      ["Age", "age"],
+      ["Language", "language"],
+      ["Consent", "consent"],
+      ["DND", "dnd"],
+      ["Score", "score"],
+      ["Segment", "segment"],
+      ["Created", "created"],
+    ];
+    const escape = (value) => `"${String(value).replaceAll('"', '""')}"`;
+    const csv = [
+      columns.map(([label]) => label).join(","),
+      ...preview.map((row) =>
+        columns.map(([, key]) => escape(row[key] ?? "")).join(","),
+      ),
+    ].join("\n");
+
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `synthetic-leads-${version}-preview.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const sign = (signerId) => {
     const next = signoffs.includes(signerId) ? signoffs : [...signoffs, signerId];
@@ -115,14 +146,95 @@ export default function SyntheticData({ system, onApprove, onContinueToDesign })
         </Block>
 
         <Block title="Distributions" intro="The shape the generated values follow, so the data represents real behaviour without being real.">
-          <dl className="m-0 rounded-ctl border border-line">
-            {distributions.map((item, index) => (
-              <div key={item.field} className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-2.5 ${index ? "border-t border-line" : ""}`}>
-                <dt className="text-[13px] leading-5 text-ink-3">{item.field}</dt>
-                <dd className="m-0 text-[13px] leading-5 font-medium text-ink">{item.shape}</dd>
-              </div>
-            ))}
-          </dl>
+          <div className="grid gap-4 xl:grid-cols-2">
+            <div className="rounded-ctl border border-line p-4">
+              <BarChart
+                title="Preferred language"
+                orientation="horizontal"
+                items={charts.language}
+                unit="%"
+                height={72}
+                showShare
+              />
+            </div>
+            <div className="rounded-ctl border border-line p-4">
+              <BarChart
+                title="Channel consent (per lead)"
+                orientation="horizontal"
+                items={charts.channelConsent}
+                unit="%"
+                height={160}
+                showShare
+              />
+            </div>
+            <div className="rounded-ctl border border-line p-4">
+              <BarChart
+                title="Lead segment"
+                orientation="horizontal"
+                items={charts.segment}
+                unit="%"
+                height={160}
+                showShare
+              />
+            </div>
+            <div className="rounded-ctl border border-line p-4">
+              <BarChart
+                title="Priority score band"
+                orientation="vertical"
+                items={charts.scoreBand}
+                unit="%"
+                height={160}
+                yMax={30}
+              />
+            </div>
+          </div>
+        </Block>
+
+        <Block title="Dataset preview" intro="Generated sample rows, to show the shape without exposing real customer data.">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] leading-4 text-ink-3">
+              8 of {entities.find(e => e.id === "leads")?.count ?? 400} lead rows shown
+            </p>
+            <button
+              type="button"
+              onClick={downloadPreview}
+              className="btn btn--secondary btn--sm"
+            >
+              <ArrowDownTrayIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+              Download preview (CSV)
+            </button>
+          </div>
+          <div className="mt-3 overflow-x-auto rounded-ctl border border-line">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-line bg-n-25">
+                  {["Lead", "Age", "Language", "Consent", "DND", "Score", "Segment", "Created"].map((label) => (
+                    <th key={label} scope="col" className="eyebrow px-3 py-2">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {preview.map((row) => (
+                  <tr key={row.id} className="border-b border-line last:border-b-0">
+                    <td className="px-3 py-2.5 font-mono text-[12px] text-ink-2">{row.id}</td>
+                    <td className="px-3 py-2.5 text-[13px] text-ink">{row.age}</td>
+                    <td className="px-3 py-2.5 text-[13px] text-ink">
+                      {row.language ? row.language : (
+                        <span className="tag" data-tone="warning">Not set</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 font-mono text-[12px] text-ink-2">{row.consent}</td>
+                    <td className="px-3 py-2.5 text-[13px] text-ink">{row.dnd ? "Yes" : "No"}</td>
+                    <td className="px-3 py-2.5 text-[13px] font-semibold text-ink tabular-nums">{row.score}</td>
+                    <td className="px-3 py-2.5 text-[13px] text-ink-2">{row.segment}</td>
+                    <td className="px-3 py-2.5 font-mono text-[12px] text-ink-2">{row.created}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Block>
 
         <Block title="Edge-case fixtures" intro="Records placed on purpose at the limits the test cases check.">
@@ -131,6 +243,20 @@ export default function SyntheticData({ system, onApprove, onContinueToDesign })
               <li key={fixture.id} className="rounded-ctl border border-line px-4 py-3">
                 <span className="block text-[13px] leading-5 font-semibold text-ink">{fixture.title}</span>
                 <span className="block text-[12px] leading-4 text-ink-3">{fixture.detail}</span>
+                {fixture.refs?.length ? (
+                  <span className="mt-1.5 flex flex-wrap gap-1">
+                    {fixture.refs.map((ref) => (
+                      <Link
+                        key={ref}
+                        to={`/systems/${system.id}/data/cases`}
+                        className="rounded-xs border border-ai-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 font-medium text-blue-700 no-underline transition-colors hover:bg-blue-100"
+                        title="Open the test cases these records exercise"
+                      >
+                        {ref}
+                      </Link>
+                    ))}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

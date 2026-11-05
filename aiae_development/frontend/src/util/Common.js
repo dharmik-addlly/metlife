@@ -32,7 +32,7 @@ export const lifecycleModules = [
     gate: "Requirements",
     description: null,
     views: [
-      { id: "sources", label: "Sources" },
+      { id: "sources", label: "Source systems" },
       { id: "mapping", label: "Field mapping" },
       { id: "flow", label: "Data flow" },
       { id: "model", label: "ER Diagram" },

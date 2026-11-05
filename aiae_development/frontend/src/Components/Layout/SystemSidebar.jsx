@@ -298,7 +298,6 @@ export default function SystemSidebar({
                     viewId={viewId}
                     completedViews={completedViews}
                     doneViews={doneViewsByModule[item.id] ?? []}
-                    openModuleIds={openModuleIds}
                     devMode={devMode}
                     allViewsOpen={unlockedModuleIds.includes(item.id)}
                   />
@@ -459,7 +458,6 @@ function ModuleViews({
   viewId,
   completedViews,
   doneViews = [],
-  openModuleIds,
   devMode = false,
   allViewsOpen = false,
 }) {
@@ -476,11 +474,15 @@ function ModuleViews({
         // past it — so it comes only from the stage's own record of completion.
         const done = doneViews.includes(view.id);
         const current = view.id === viewId;
+        // An inactive module has no current index to anchor against, so lock
+        // every view after the first unfinished one instead of by the viewer's
+        // position. The first view stays open once the module itself opens.
+        const pastPrevious =
+          currentIndex === -1 ? index > 0 : index > currentIndex;
         const locked =
           !devMode &&
           !allViewsOpen &&
-          currentIndex > -1 &&
-          index > currentIndex &&
+          pastPrevious &&
           !isFinished(view.id) &&
           !followsAFinishedStep(index);
 
@@ -492,7 +494,7 @@ function ModuleViews({
                 onClick={() => { }}
                 aria-disabled="true"
                 className="flex w-full items-center gap-2 rounded-ctl py-1.5 max-lg:py-2.5 pl-2 pr-2 text-left text-[13px] text-ink-disabled"
-                title={`${view.label}: ${moduleReason(module, openModuleIds)}`}
+                title={`${view.label}: Complete "${module.views[index - 1]?.label ?? "the previous step"}" first.`}
               >
                 <span className="min-w-0 flex-1 truncate text-left">
                   {view.label}

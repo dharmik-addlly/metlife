@@ -20,10 +20,20 @@ const confirmedUpFront = dataSources.sources
 export const sourcesProgress = createSessionStore(() => ({
   confirmed: [...confirmedUpFront],
   added: [],
+  /** Field sheets accepted for a source, by source id. */
+  sheets: {},
   approved: false,
 }));
 
-export const mappingProgress = createSessionStore(() => ({ approved: false }));
+
+
+export const mappingProgress = createSessionStore(() => ({
+  approved: false,
+  /** Conflict mappings the user settled. */
+  resolved: [],
+  /** The precedence chosen for the consent conflict, if any. */
+  resolution: null,
+}));
 
 export const flowProgress = createSessionStore(() => ({ approved: false }));
 
