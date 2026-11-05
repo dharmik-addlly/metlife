@@ -42,6 +42,10 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_EVIDENCE_CHUNK_BYTES: int = Field(default=45_000, ge=4_096)
     GEMINI_EVIDENCE_SOURCE_BYTES: int = Field(default=12_000, ge=1_000)
     GEMINI_EVIDENCE_MAX_CONCURRENCY: int = Field(default=6, gt=0, le=32)
+    GEMINI_MAX_GROUNDING_BYTES: int = Field(default=150_000, gt=0)
+    GEMINI_OCR_MAX_PAGES: int = Field(default=200, gt=0)
+    GEMINI_OCR_MAX_OUTPUT_BYTES: int = Field(default=5_000_000, gt=0)
+    GEMINI_OCR_TIMEOUT_SECONDS: float = Field(default=300, gt=0, le=3_600)
     GEMINI_ALLOW_UNSCANNED_SOURCES_IN_DEVELOPMENT: bool = False
 
     @model_validator(mode="after")

@@ -26,7 +26,7 @@ async def cleanup_failed_persistence(
 ) -> None:
     """Remove failed persistence and clean up related state."""
     await session.rollback()
-    await asyncio.shield(GeneratedArtifactService.discard(storage, staged))
+    await asyncio.shield(GeneratedArtifactService.discard(session, storage, staged))
     await asyncio.shield(
         ExecutionService.fail(
             session,

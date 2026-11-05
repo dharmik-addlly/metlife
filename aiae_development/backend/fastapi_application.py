@@ -5,10 +5,10 @@ and installs shared middleware.
 """
 
 import logging
-import logging.config
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from logging.config import fileConfig
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,20 +20,16 @@ from config.v1.api_config import api_config
 from core.fastapi_blueprint import connect_router as connect_router_v1
 from core.v1.services.agents.graph import agent_graph
 from utils.v1.connections import database
-from utils.v1.errors import DomainError, InternalServerException
+from utils.v1.errors import DomainError
 
 _LOG_CONF = Path(__file__).parent / "config" / "v1" / "logging.conf"
-logging.config.fileConfig(_LOG_CONF, disable_existing_loggers=False)
+fileConfig(_LOG_CONF, disable_existing_loggers=False)
 
 logger = logging.getLogger(__name__)
-SERVICE_NAME = "MetLife Agentic AI Backend V1"
 
 
 def _get_cors_origins() -> list[str]:
     """Return configured CORS origins without blank comma-separated entries."""
-    if not api_config.BACKEND_CORS_ORIGINS:
-        return []
-
     return [
         origin
         for origin in (
@@ -44,7 +40,7 @@ def _get_cors_origins() -> list[str]:
 
 
 @asynccontextmanager
-async def lifespan(application_instance: FastAPI) -> AsyncIterator[None]:
+async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     """Manage startup and shutdown resources for the application."""
     logger.info("Starting application...")
 
@@ -56,18 +52,18 @@ async def lifespan(application_instance: FastAPI) -> AsyncIterator[None]:
         graph_start_attempted = True
         await agent_graph.connect()
         logger.info("Agent graph checkpointing initialized successfully.")
-    except Exception:
+    except BaseException:
         logger.exception("Application startup failed.")
         if graph_start_attempted:
             try:
                 await agent_graph.disconnect()
-            except Exception:
+            except BaseException:
                 logger.exception(
                     "Agent graph cleanup after failed startup also failed."
                 )
         try:
             await database.disconnect()
-        except Exception:
+        except BaseException:
             logger.exception("Database cleanup after failed startup also failed.")
         raise
 
@@ -99,25 +95,15 @@ async def lifespan(application_instance: FastAPI) -> AsyncIterator[None]:
 
 application = FastAPI(
     title=api_config.PROJECT_NAME,
-    openapi_url="/openapi.json",
     lifespan=lifespan,
 )
-
-
-@application.exception_handler(InternalServerException)
-async def internal_server_exception_handler(
-    _request: Request, exception: InternalServerException
-) -> JSONResponse:
-    """Run the internal server exception handler step for this module."""
-    message = exception.message or "Internal Server Error"
-    return JSONResponse(status_code=500, content={"message": message})
 
 
 @application.exception_handler(DomainError)
 async def domain_error_handler(
     _request: Request, exception: DomainError
 ) -> JSONResponse:
-    """Run the domain error handler step for this module."""
+    """Convert a domain error into the standard API error response."""
     return JSONResponse(
         status_code=exception.status_code,
         content={
@@ -134,13 +120,22 @@ async def request_logging_middleware(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
-    """Run the request logging middleware step for this module."""
+    """Log request timing and expose one request ID to handlers and clients."""
     request_id = str(uuid4())
     request.state.request_id = request_id
     logger.info("rid=%s start request path=%s", request_id, request.url.path)
     start_time = time.perf_counter()
 
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except BaseException:
+        process_time_ms = (time.perf_counter() - start_time) * 1000
+        logger.exception(
+            "rid=%s failed_in=%.2fms",
+            request_id,
+            process_time_ms,
+        )
+        raise
     response.headers["X-Request-ID"] = request_id
     process_time_ms = (time.perf_counter() - start_time) * 1000
     logger.info(
@@ -169,5 +164,5 @@ application.include_router(connect_router_v1, prefix=api_config.API_VER_STR_V1)
 
 @application.get("/health-check")
 def health_check() -> dict[str, str]:
-    """Run the health check step for this module."""
-    return {"status": "ok", "service": SERVICE_NAME}
+    """Report that the application process is running."""
+    return {"status": "ok", "service": "MetLife Agentic AI Backend V1"}

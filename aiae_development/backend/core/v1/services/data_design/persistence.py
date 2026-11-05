@@ -184,7 +184,7 @@ class DataDesignPersistence:
             return response
         except BaseException:
             await session.rollback()
-            await GeneratedArtifactService.discard(storage, staged)
+            await GeneratedArtifactService.discard(session, storage, staged)
             raise
 
     @staticmethod

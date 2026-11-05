@@ -24,7 +24,10 @@ _SAFE_ERROR_CODES = frozenset(
         "provider_safety",
         "provider_timeout",
         "provider_unavailable",
+        "large_pdf_requires_text_extraction",
         "persistence_failed",
+        "source_evidence_incomplete",
+        "source_evidence_too_dense",
         "stale_input",
     }
 )
@@ -32,14 +35,15 @@ _SAFE_ERROR_CODES = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class ExecutionHandle:
-    """Define the data and behavior for execution handle."""
+    """Identify a started execution and its input fingerprint."""
 
     id: UUID
+    system_id: UUID
     input_hash: str
 
 
 class ExecutionService:
-    """Coordinate execution business operations."""
+    """Manage the lifecycle and durable evidence of model executions."""
 
     @staticmethod
     async def start(
@@ -57,7 +61,7 @@ class ExecutionService:
         prompt_version: str,
         correlation_id: UUID,
     ) -> ExecutionHandle:
-        """Start execution and record its initial state."""
+        """Create and commit a running execution before provider work begins."""
         execution = Execution(
             id=uuid4(),
             system_id=system_id,
@@ -79,7 +83,11 @@ class ExecutionService:
         except BaseException:
             await session.rollback()
             raise
-        return ExecutionHandle(id=execution.id, input_hash=input_hash)
+        return ExecutionHandle(
+            id=execution.id,
+            system_id=system_id,
+            input_hash=input_hash,
+        )
 
     @staticmethod
     async def complete(
@@ -90,7 +98,7 @@ class ExecutionService:
         checkpoint_id: UUID,
         result_summary: str,
     ) -> None:
-        """Mark execution as complete and save its evidence."""
+        """Mark an execution successful and save its provider evidence."""
         execution = await session.get(Execution, handle.id)
         if execution is None:
             raise RuntimeError("Execution record is missing.")
@@ -115,7 +123,7 @@ class ExecutionService:
         error_code: str,
         result_summary: str,
     ) -> None:
-        """Record the failure of execution."""
+        """Roll back pending work and persist a terminal execution failure."""
         await session.rollback()
         try:
             await session.execute(
@@ -136,7 +144,21 @@ class ExecutionService:
 
     @staticmethod
     def safe_error_code(error_code: str) -> str:
-        """Return a safe value for error code."""
+        """Return an allow-listed public error code or a safe fallback."""
         if error_code in _SAFE_ERROR_CODES:
             return error_code
         return "provider_unavailable"
+
+    @staticmethod
+    def encode_source_selection(artifact_ids: list[UUID] | None) -> str | None:
+        """Serialize an exact source selection for durable execution evidence."""
+        if artifact_ids is None:
+            return None
+        return "\n".join(str(artifact_id) for artifact_id in artifact_ids)
+
+    @staticmethod
+    def decode_source_selection(value: str | None) -> list[UUID] | None:
+        """Restore an exact source selection from durable execution evidence."""
+        if value is None:
+            return None
+        return [UUID(item) for item in value.splitlines()] if value else []

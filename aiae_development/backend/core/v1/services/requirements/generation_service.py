@@ -331,7 +331,10 @@ class RequirementsGenerationService:
                 ),
             )
             staged = await GeneratedArtifactService.stage_markdown(
-                storage, rendered.markdown
+                storage,
+                rendered.markdown,
+                session=session,
+                handle=handle,
             )
         except BaseException as exc:
             await fail_staging(session, handle)

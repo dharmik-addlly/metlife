@@ -39,7 +39,7 @@ from utils.v1.errors import BadRequestError, NotFoundError
 
 @dataclass(frozen=True, slots=True)
 class SourceUse:
-    """Define the data and behavior for source use."""
+    """Describe whether and why a source was used or skipped."""
 
     artifact_id: UUID
     filename: str
@@ -48,7 +48,7 @@ class SourceUse:
 
 @dataclass(frozen=True, slots=True)
 class SourceObjectIdentity:
-    """Define the data and behavior for source object identity."""
+    """Identify the immutable stored object behind a source artifact."""
 
     artifact_id: UUID
     object_id: UUID
@@ -60,7 +60,7 @@ class SourceObjectIdentity:
 
 @dataclass(frozen=True, slots=True)
 class SourceContext:
-    """Define the data and behavior for source context."""
+    """Bundle selected source evidence and its deterministic state."""
 
     system_version_id: UUID
     state_hash: str
@@ -74,7 +74,7 @@ class SourceContext:
 
 @dataclass(frozen=True, slots=True)
 class SourceFingerprintState:
-    """Store the values that define source fingerprint state."""
+    """Store source state needed to rebuild an input fingerprint."""
 
     state_hash: str
     selected_artifact_ids: tuple[UUID, ...]
@@ -82,7 +82,7 @@ class SourceFingerprintState:
 
 @dataclass(frozen=True, slots=True)
 class _SourceMetadata:
-    """Define the data and behavior for source metadata."""
+    """Hold database metadata used to validate and prepare one source."""
 
     artifact_id: UUID
     filename: str
@@ -100,10 +100,10 @@ class _SourceMetadata:
 
 
 class SourceContextBuilder:
-    """Create validated source context values for callers."""
+    """Select, validate, and prepare exact-version source evidence."""
 
     def __init__(self, config: GeminiConfig = gemini_config) -> None:
-        """Initialize the source context builder with its required dependencies."""
+        """Create a builder with source and prompt-size limits."""
         self._config = config
 
     async def build(
@@ -120,7 +120,7 @@ class SourceContextBuilder:
         progress: ProgressReporter | None = None,
         progress_stage: str = "context",
     ) -> SourceContext:
-        """Build source context builder from validated inputs."""
+        """Build validated provider sources for an exact system version."""
         if artifact_ids is not None and len(artifact_ids) != len(set(artifact_ids)):
             raise BadRequestError("Each selected source artifact may appear once.")
         if session.new or session.dirty or session.deleted:
@@ -168,9 +168,7 @@ class SourceContextBuilder:
             progress_stage=progress_stage,
         )
         used_ids = (
-            []
-            if defer_content
-            else [item.artifact_id for item in context.sources_used]
+            [] if defer_content else [item.artifact_id for item in context.sources_used]
         )
         if used_ids:
             try:
@@ -188,25 +186,6 @@ class SourceContextBuilder:
                 raise
         return context
 
-    async def load_state_hash(
-        self,
-        session: AsyncSession,
-        system_id: UUID,
-        version_id: UUID,
-        artifact_ids: list[UUID] | None = None,
-        *,
-        ignored_origin_message_ids: frozenset[UUID] = frozenset(),
-    ) -> str:
-        """Rebuild the exact source identity while the caller holds its lock."""
-        state = await self.load_fingerprint_state(
-            session,
-            system_id,
-            version_id,
-            artifact_ids,
-            ignored_origin_message_ids=ignored_origin_message_ids,
-        )
-        return state.state_hash
-
     async def load_fingerprint_state(
         self,
         session: AsyncSession,
@@ -216,7 +195,7 @@ class SourceContextBuilder:
         *,
         ignored_origin_message_ids: frozenset[UUID] = frozenset(),
     ) -> SourceFingerprintState:
-        """Load reconstructible source state while the version row is locked."""
+        """Rebuild source state for stale-input checks without reading content."""
         metadata = await self._load_metadata(session, system_id, version_id)
         if ignored_origin_message_ids:
             metadata = [
@@ -244,7 +223,7 @@ class SourceContextBuilder:
         system_id: UUID,
         version_id: UUID,
     ) -> list[_SourceMetadata]:
-        """Load metadata from its authoritative source."""
+        """Load source artifacts and their latest stored-object metadata."""
         latest_object_id = (
             select(ArtifactObject.id)
             .where(ArtifactObject.artifact_id == Artifact.id)
@@ -314,7 +293,7 @@ class SourceContextBuilder:
         progress: ProgressReporter | None = None,
         progress_stage: str = "context",
     ) -> SourceContext:
-        """Prepare source context builder from validated inputs."""
+        """Validate selected metadata and optionally extract source content."""
         sources: list[AISource] = []
         used: list[SourceUse] = []
         skipped: list[SourceUse] = []
@@ -515,7 +494,7 @@ class SourceContextBuilder:
         *,
         reject_missing: bool,
     ) -> list[_SourceMetadata]:
-        """Select metadata from validated inputs."""
+        """Select requested sources while retaining message-origin artifacts."""
         if artifact_ids is None:
             return metadata
         selected_ids = set(artifact_ids)
@@ -534,11 +513,11 @@ class SourceContextBuilder:
 
     @staticmethod
     def _metadata_fingerprint(metadata: tuple[_SourceMetadata, ...]) -> str:
-        """Calculate metadata for fingerprint."""
+        """Hash source metadata in stable order for stale-input detection."""
         digest = hashlib.sha256()
 
         def add(value: object) -> None:
-            """Add source context builder to the current operation."""
+            """Add one length-delimited value to the source-state digest."""
             encoded = str(value).encode("utf-8")
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)
@@ -561,7 +540,7 @@ class SourceContextBuilder:
         return digest.hexdigest()
 
     def _eligibility_reason(self, item: _SourceMetadata) -> str | None:
-        """Determine the eligibility reason for reason."""
+        """Return why a source is unsafe or unavailable, if applicable."""
         if item.object_id is None or item.object_key is None:
             return "The source has no stored content."
         if item.size_bytes is None or item.size_bytes <= 0:
@@ -587,7 +566,7 @@ class SourceContextBuilder:
         object_key: str,
         expected_size_bytes: int,
     ) -> bytes:
-        """Load source bytes from its authoritative source."""
+        """Read an exact-size source object without exceeding the byte limit."""
         data = bytearray()
         async for chunk in storage.stream(object_key):
             next_size = len(data) + len(chunk)
@@ -657,7 +636,7 @@ class SourceContextBuilder:
         is_explicit: bool,
         skipped: list[SourceUse],
     ) -> None:
-        """Mark or skip as failed and preserve safe failure evidence."""
+        """Reject an invalid explicit source or record an automatic skip."""
         if is_explicit:
             raise BadRequestError(reason)
         skipped.append(SourceUse(item.artifact_id, item.filename, reason))
@@ -667,7 +646,7 @@ class SourceContextBuilder:
         first: ArtifactClassification,
         second: ArtifactClassification,
     ) -> ArtifactClassification:
-        """Select the most restrictive value for restrictive."""
+        """Return the more restrictive of two artifact classifications."""
         rank = {
             ArtifactClassification.INTERNAL: 0,
             ArtifactClassification.CONFIDENTIAL: 1,

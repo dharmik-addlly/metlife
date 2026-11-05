@@ -22,10 +22,10 @@ from core.v1.services.context.large_source_evidence import (
 from core.v1.services.context.pdf_evidence import OcrPageOutput, _page_batch
 from core.v1.services.context.source_context_builder import (
     SourceContext,
+    SourceContextBuilder,
     SourceObjectIdentity,
     SourceUse,
 )
-from core.v1.services.context.source_extractors import SourceExtractionError
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ProviderUnavailableError
@@ -291,6 +291,77 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
             self.config.GEMINI_MAX_PREPARED_SOURCE_BYTES,
         )
 
+    async def test_digests_underreported_source_before_expanding_next(self) -> None:
+        second_id = uuid4()
+        context = replace(
+            self.context,
+            selected_artifact_ids=(self.artifact_id, second_id),
+            sources=(
+                replace(self.context.sources[0], content=""),
+                AISource(
+                    artifact_id=second_id,
+                    display_name="second.txt",
+                    category="general_document",
+                    media_type="text/plain",
+                    content="",
+                ),
+            ),
+            object_identities=(
+                replace(
+                    self.context.object_identities[0],
+                    object_key="first.txt",
+                    size_bytes=1,
+                    extension=".txt",
+                ),
+                SourceObjectIdentity(
+                    artifact_id=second_id,
+                    object_id=uuid4(),
+                    checksum_sha256="b" * 64,
+                    object_key="second.txt",
+                    size_bytes=1,
+                    extension=".txt",
+                ),
+            ),
+        )
+        events: list[str] = []
+
+        async def materialize(source, identity, storage, config):
+            del identity, storage, config
+            events.append(f"materialize:{source.display_name}")
+            content = "A" * 2_000 if source.artifact_id == self.artifact_id else "small"
+            return replace(source, content=content)
+
+        async def digest(source, *args):
+            del args
+            events.append(f"digest:{source.display_name}")
+            return "bounded digest"
+
+        with (
+            patch.object(
+                SourceContextBuilder,
+                "materialize_deferred_source",
+                new=materialize,
+            ),
+            patch.object(LargeSourceEvidence, "_cached_digest", new=digest),
+        ):
+            prepared = await LargeSourceEvidence.prepare(
+                context,
+                EvidenceProvider(),
+                self.storage,
+                self.config,
+            )
+
+        self.assertEqual(
+            events,
+            [
+                "materialize:rules.txt",
+                "digest:rules.txt",
+                "materialize:second.txt",
+            ],
+        )
+        self.assertEqual(prepared.sources[0].content, "bounded digest")
+        self.assertEqual(prepared.sources[1].content, "small")
+
     async def test_keeps_deferred_corpus_lossless_when_total_fits(self) -> None:
         content = ("Material requirement.\n" * 60 + "FINAL-MATERIAL-FACT").encode()
         object_key = "sources/material.txt"
@@ -356,9 +427,7 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         chunk_events = [
-            item
-            for item in progress
-            if item["step"] == "reviewing_document_sections"
+            item for item in progress if item["step"] == "reviewing_document_sections"
         ]
         self.assertTrue(chunk_events)
         self.assertEqual(chunk_events[0]["chunks_completed"], 0)
@@ -494,8 +563,8 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
         context = replace(self.context, sources=(pdf_source,))
         with patch(
-            "core.v1.services.context.pdf_evidence.extract_source",
-            return_value="Consent required.\n" * 500,
+            "core.v1.services.context.pdf_evidence.extract_pdf_pages",
+            return_value=("Consent required.\n" * 500,),
         ) as extractor:
             prepared = await LargeSourceEvidence.prepare(
                 context, EvidenceProvider(), self.storage, self.config
@@ -527,8 +596,8 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         provider = EvidenceProvider()
 
         with patch(
-            "core.v1.services.context.pdf_evidence.extract_source",
-            side_effect=SourceExtractionError("no text"),
+            "core.v1.services.context.pdf_evidence.extract_pdf_pages",
+            return_value=("",),
         ):
             prepared = await LargeSourceEvidence.prepare(
                 context, provider, self.storage, self.config
@@ -547,6 +616,71 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 for request in provider.requests
             )
         )
+
+    async def test_hybrid_pdf_ocrs_only_missing_pages(self) -> None:
+        output = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_blank_page(width=100, height=100)
+        writer.write(output)
+        content = output.getvalue()
+        source = replace(
+            self.context.sources[0],
+            display_name="hybrid.pdf",
+            media_type="application/pdf",
+            content=content,
+        )
+        provider = EvidenceProvider()
+
+        with patch(
+            "core.v1.services.context.pdf_evidence.extract_pdf_pages",
+            return_value=("Searchable first page.", ""),
+        ):
+            prepared = await LargeSourceEvidence.as_text(
+                source,
+                hashlib.sha256(content).hexdigest(),
+                provider,
+                self.storage,
+                self.config,
+            )
+
+        self.assertIn("Page 1\nSearchable first page.", prepared.content)
+        self.assertIn("Page 2\nConsent required.", prepared.content)
+        self.assertEqual(len(provider.requests), 1)
+
+    async def test_pdf_ocr_rejects_excess_scanned_pages_before_provider(self) -> None:
+        output = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_blank_page(width=100, height=100)
+        writer.write(output)
+        content = output.getvalue()
+        source = replace(
+            self.context.sources[0],
+            display_name="scan.pdf",
+            media_type="application/pdf",
+            content=content,
+        )
+        provider = EvidenceProvider()
+        config = self.config.model_copy(update={"GEMINI_OCR_MAX_PAGES": 1})
+
+        with (
+            patch(
+                "core.v1.services.context.pdf_evidence.extract_pdf_pages",
+                return_value=("", ""),
+            ),
+            self.assertRaises(ProviderUnavailableError) as raised,
+        ):
+            await LargeSourceEvidence.as_text(
+                source,
+                hashlib.sha256(content).hexdigest(),
+                provider,
+                self.storage,
+                config,
+            )
+
+        self.assertEqual(raised.exception.error_code, "source_evidence_too_dense")
+        self.assertEqual(provider.requests, [])
 
     def test_scanned_pdf_materializes_only_the_requested_page_batch(self) -> None:
         """Keep page-level PDF buffers bounded by OCR concurrency."""

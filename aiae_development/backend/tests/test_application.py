@@ -85,6 +85,36 @@ class RequestMiddlewareTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(handler_request_id, response_request_id)
         self.assertEqual(str(UUID(response_request_id)), response_request_id)
 
+    async def test_failed_request_is_logged_and_reraised(self) -> None:
+        from fastapi_application import request_logging_middleware
+
+        request = Request(
+            {
+                "type": "http",
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": "/test",
+                "raw_path": b"/test",
+                "query_string": b"",
+                "headers": [],
+                "client": ("127.0.0.1", 12345),
+                "server": ("127.0.0.1", 8000),
+                "root_path": "",
+            }
+        )
+
+        async def call_next(_request: Request) -> Response:
+            raise RuntimeError("request failed")
+
+        with (
+            self.assertLogs("fastapi_application", level="ERROR") as logs,
+            self.assertRaisesRegex(RuntimeError, "request failed"),
+        ):
+            await request_logging_middleware(request, call_next)
+
+        self.assertTrue(any("failed_in=" in message for message in logs.output))
+
 
 class CorsTests(unittest.TestCase):
     def test_cors_origins_are_trimmed_and_empty_values_removed(self) -> None:

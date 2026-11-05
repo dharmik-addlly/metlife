@@ -14,7 +14,7 @@ from core.v1.services.context.source_context_builder import SourceContext
 
 
 class FingerprintMessage(Protocol):
-    """Define the data and behavior for fingerprint message."""
+    """Describe the stable message fields included in an input fingerprint."""
 
     id: UUID
     sequence_no: int
@@ -22,14 +22,14 @@ class FingerprintMessage(Protocol):
 
 
 class InputFingerprint:
-    """Define the data and behavior for input fingerprint."""
+    """Build stable hashes used to detect changed model inputs."""
 
     @staticmethod
     def build(
         source_context: SourceContext,
         messages: Iterable[FingerprintMessage],
     ) -> str:
-        """Build input fingerprint from validated inputs."""
+        """Hash selected sources and ordered messages from a SourceContext."""
         return InputFingerprint.build_from_state(
             source_context.system_version_id,
             source_context.state_hash,
@@ -44,11 +44,11 @@ class InputFingerprint:
         selected_artifact_ids: Iterable[UUID],
         messages: Iterable[FingerprintMessage],
     ) -> str:
-        """Build from state from validated inputs."""
+        """Hash a version, source state, selection, and ordered messages."""
         digest = hashlib.sha256()
 
         def add(value: object) -> None:
-            """Add input fingerprint to the current operation."""
+            """Add one length-delimited value to the fingerprint digest."""
             encoded = str(value).encode("utf-8")
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)

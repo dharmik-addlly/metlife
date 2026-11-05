@@ -42,10 +42,12 @@ from core.v1.services.context.input_fingerprint import (
     InputFingerprint,
 )
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
+from core.v1.services.context.prompt_budget import require_message_budget
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
 )
+from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.context.understanding_service import UnderstandingService
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
@@ -106,8 +108,8 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
-class _UnderstandingState:
-    """Store the values that define understanding state."""
+class UnderstandingState:
+    """Pair the latest Understanding message with its successful execution."""
 
     message: Message
     execution: Execution
@@ -115,7 +117,7 @@ class _UnderstandingState:
 
 
 class ContextPackageService:
-    """Coordinate context package business operations."""
+    """Generate governed Context Packages from approved evidence."""
 
     @staticmethod
     async def generate(
@@ -130,14 +132,14 @@ class ContextPackageService:
         *,
         progress: ProgressReporter | None = None,
     ) -> ContextPackageResponse:
-        """Generate context package from approved evidence."""
+        """Generate, store, and submit a fresh Context Package for approval."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )
         conversation = scope.conversation
         assert conversation is not None
         ContextPackageService._require_context(scope.system, conversation)
-        understanding = await ContextPackageService._latest_understanding(
+        understanding = await ContextPackageService.load_latest_understanding(
             session, conversation
         )
         await ContextPackageService._require_no_pending(session, conversation)
@@ -150,7 +152,7 @@ class ContextPackageService:
             message="Preparing the approved information",
         )
         builder = SourceContextBuilder()
-        understanding_selection = UnderstandingService._selection_ids(
+        understanding_selection = ExecutionService.decode_source_selection(
             understanding.execution.source_selection_text
         )
         understanding_sources = await builder.build(
@@ -165,7 +167,7 @@ class ContextPackageService:
             progress=progress,
             progress_stage="context_package",
         )
-        grounding = await UnderstandingService._load_grounding(session, conversation_id)
+        grounding = await UnderstandingService.load_grounding(session, conversation_id)
         await session.commit()
         ContextPackageService._require_understanding_fresh(
             understanding, understanding_sources, grounding.records
@@ -198,7 +200,7 @@ class ContextPackageService:
             agent_key=_AGENT_KEY,
             step_key=_STEP_KEY,
             input_hash=input_hash,
-            source_selection_text=UnderstandingService._selection_text(
+            source_selection_text=ExecutionService.encode_source_selection(
                 request.artifact_ids
             ),
             thread_id=str(conversation_id),
@@ -247,7 +249,12 @@ class ContextPackageService:
                 step="saving",
                 message="Saving the completed context package",
             )
-            staged = await GeneratedArtifactService.stage_markdown(storage, markdown)
+            staged = await GeneratedArtifactService.stage_markdown(
+                storage,
+                markdown,
+                session=session,
+                handle=handle,
+            )
         except BaseException:
             await ContextPackageService._fail_execution(
                 session,
@@ -285,12 +292,12 @@ class ContextPackageService:
             await ContextPackageService._require_no_pending(
                 session, locked_conversation
             )
-            latest = await ContextPackageService._latest_understanding(
+            latest = await ContextPackageService.load_latest_understanding(
                 session, locked_conversation
             )
             if latest.message.id != understanding.message.id:
                 raise ConflictError("A newer Understanding is available.")
-            current_grounding = await UnderstandingService._load_grounding(
+            current_grounding = await UnderstandingService.load_grounding(
                 session, conversation_id
             )
             current_understanding_sources = await builder.load_fingerprint_state(
@@ -452,10 +459,10 @@ class ContextPackageService:
             raise
 
     @staticmethod
-    async def _latest_understanding(
+    async def load_latest_understanding(
         session: AsyncSession, conversation: Conversation
-    ) -> _UnderstandingState:
-        """Load and return the latest understanding."""
+    ) -> UnderstandingState:
+        """Load the latest immutable Understanding and its successful execution."""
         row = (
             await session.execute(
                 select(Message, Execution, Artifact)
@@ -479,7 +486,7 @@ class ContextPackageService:
         ).one_or_none()
         if row is None:
             raise ConflictError("Create and review the current Understanding first.")
-        state = _UnderstandingState(*row)
+        state = UnderstandingState(*row)
         if state.execution.checkpoint_id != str(state.message.id):
             raise ConflictError("The current Understanding evidence is incomplete.")
         return state
@@ -488,7 +495,7 @@ class ContextPackageService:
     async def _require_no_pending(
         session: AsyncSession, conversation: Conversation
     ) -> None:
-        """Require no pending before allowing the operation to continue."""
+        """Reject generation while a Context Package approval is pending."""
         pending = await session.scalar(
             select(Approval.id).where(
                 Approval.system_id == conversation.system_id,
@@ -503,11 +510,11 @@ class ContextPackageService:
 
     @staticmethod
     def _require_understanding_fresh(
-        understanding: _UnderstandingState,
+        understanding: UnderstandingState,
         sources: SourceContext,
         grounding: Iterable[FingerprintMessage],
     ) -> None:
-        """Require understanding fresh before allowing the operation to continue."""
+        """Reject an Understanding whose evidence no longer matches its execution."""
         current_hash = InputFingerprint.build(sources, grounding)
         if current_hash != understanding.execution.input_hash:
             raise ConflictError("The Understanding is stale. Generate it again.")
@@ -515,10 +522,10 @@ class ContextPackageService:
     @staticmethod
     def _provider_request(
         sources: SourceContext,
-        understanding: _UnderstandingState,
+        understanding: UnderstandingState,
         answers: tuple[Message, ...],
     ) -> AIRequest:
-        """Build the model-provider input for request."""
+        """Build a bounded provider request from sources and the Understanding."""
         formal_answers = tuple(
             AIMessage(
                 role="user",
@@ -539,6 +546,7 @@ class ContextPackageService:
                 ),
             ),
         ]
+        require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
         return AIRequest(
             system_instruction=load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
             messages=tuple(messages),
@@ -555,11 +563,11 @@ class ContextPackageService:
         provider: AIProvider,
         prepared_sources: SourceContext,
         authoritative_sources: SourceContext,
-        understanding: _UnderstandingState,
+        understanding: UnderstandingState,
         answers: tuple[Message, ...],
         progress: ProgressReporter | None = None,
     ) -> tuple[AIResult, str]:
-        """Retry only malformed model output before rendering Context Package."""
+        """Retry malformed provider output, then render a valid Context Package."""
         report_progress(
             progress,
             stage="context_package",
@@ -639,10 +647,10 @@ class ContextPackageService:
         provider: AIProvider,
         request: AIRequest,
         authoritative_sources: SourceContext,
-        understanding: _UnderstandingState,
+        understanding: UnderstandingState,
         answers: tuple[Message, ...],
     ) -> tuple[AIResult, str]:
-        """Generate and validate one Context Package response."""
+        """Request and validate one structured Context Package response."""
         for attempt in range(_INVALID_RESPONSE_ATTEMPTS):
             try:
                 result = await provider.generate(request)
@@ -681,7 +689,7 @@ class ContextPackageService:
 
     @staticmethod
     def _context_output(result: AIResult) -> ContextPackageOutput:
-        """Require a structured Context Package output."""
+        """Return structured Context Package output or reject the response."""
         if not isinstance(result.output, ContextPackageOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         return result.output
@@ -690,10 +698,10 @@ class ContextPackageService:
     def _render_markdown(
         result: AIResult,
         sources: SourceContext,
-        understanding: _UnderstandingState,
+        understanding: UnderstandingState,
         answers: tuple[Message, ...],
     ) -> str:
-        """Convert markdown into its required output format."""
+        """Render structured Context Package sections as Markdown."""
         output = ContextPackageService._context_output(result)
         sections: dict[str, tuple[str, list[ContextPackageStatementOutput]]] = {}
         canonical_headings = {
@@ -743,7 +751,8 @@ class ContextPackageService:
             ),
         ]
         register.extend(
-            f"- Source: [{source.display_name} | {source.artifact_id}]"
+            "- Source: "
+            + markdown_reference(f"{source.display_name} | {source.artifact_id}")
             for source in sources.sources
         )
         register.extend(
@@ -757,10 +766,10 @@ class ContextPackageService:
     def _render_statement(
         statement: ContextPackageStatementOutput,
         sources: SourceContext,
-        understanding: _UnderstandingState,
+        understanding: UnderstandingState,
         answers: tuple[Message, ...],
     ) -> str:
-        """Convert statement into its required output format."""
+        """Render one package statement with canonical source references."""
         citations = ContextPackageService._canonical_references(
             statement.source_references,
             sources,
@@ -777,10 +786,10 @@ class ContextPackageService:
     def _canonical_references(
         references: list[str],
         sources: SourceContext,
-        understanding: _UnderstandingState,
+        understanding: UnderstandingState,
         answers: tuple[Message, ...],
     ) -> list[str]:
-        """Normalize references into its canonical form."""
+        """Normalize and deduplicate references to selected source artifacts."""
         candidates: dict[str, str] = {}
         filenames: dict[str, list[str]] = {}
         for source in sources.sources:
@@ -811,13 +820,13 @@ class ContextPackageService:
                     match = filename_matches[0]
             if match is None or match in seen:
                 raise ProviderUnavailableError("provider_invalid_response")
-            canonicalized.append(f"[{match}]")
+            canonicalized.append(markdown_reference(match))
             seen.add(match)
         return canonicalized
 
     @staticmethod
     def _normalize_reference(reference: str) -> str:
-        """Normalize reference into its accepted form."""
+        """Match one provider reference to its canonical source label."""
         normalized = reference.strip()
         starts_bracket = normalized.startswith("[")
         ends_bracket = normalized.endswith("]")
@@ -831,7 +840,7 @@ class ContextPackageService:
 
     @staticmethod
     def _require_context(system: System, conversation: Conversation) -> None:
-        """Require context before allowing the operation to continue."""
+        """Require an open conversation on the working version in Context."""
         if system.working_version_id != conversation.system_version_id:
             raise ConflictError("The conversation is not on the working version.")
         if (
@@ -846,7 +855,7 @@ class ContextPackageService:
     def _most_restrictive(
         first: ArtifactClassification, second: ArtifactClassification
     ) -> ArtifactClassification:
-        """Select the most restrictive value for restrictive."""
+        """Return the more restrictive of two artifact classifications."""
         order = {
             ArtifactClassification.INTERNAL: 0,
             ArtifactClassification.CONFIDENTIAL: 1,
@@ -858,7 +867,7 @@ class ContextPackageService:
     async def _fail_provider(
         session: AsyncSession, handle: ExecutionHandle, exc: BaseException
     ) -> None:
-        """Mark provider as failed and preserve safe failure evidence."""
+        """Record provider failure and expose only the safe public error."""
         code = (
             exc.error_code
             if isinstance(exc, ProviderUnavailableError)
@@ -884,13 +893,15 @@ class ContextPackageService:
         error_code: str,
         summary: str,
     ) -> None:
-        """Remove failure and clean up related state."""
+        """Discard staged output and persist a terminal execution failure."""
         try:
             await session.rollback()
         except BaseException:
             logger.exception("Context Package rollback failed.")
         try:
-            await asyncio.shield(GeneratedArtifactService.discard(storage, staged))
+            await asyncio.shield(
+                GeneratedArtifactService.discard(session, storage, staged)
+            )
         except BaseException:
             logger.exception("Context Package staged-object cleanup failed.")
         try:
@@ -907,7 +918,7 @@ class ContextPackageService:
         error_code: str,
         summary: str,
     ) -> None:
-        """Mark execution as failed and preserve safe failure evidence."""
+        """Persist execution failure even when the request is cancelled."""
         await asyncio.shield(
             ExecutionService.fail(
                 session,

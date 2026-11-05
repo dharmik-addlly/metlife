@@ -45,6 +45,7 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Execution,
+    ExecutionOperation,
     Message,
     SourceCategory,
     System,
@@ -483,6 +484,35 @@ class ClarificationServiceTests(
         self.assertEqual(execution.status, "failed")
         self.assertEqual(execution.error_code, "provider_unavailable")
         self.assertNotIn("SDK detail", execution.result_summary or "")
+
+    async def test_provider_cancellation_terminalizes_execution(self) -> None:
+        with self.assertRaises(asyncio.CancelledError):
+            await self._generate(
+                InspectingProvider(self.session, error=asyncio.CancelledError())
+            )
+
+        execution = await self._latest_execution()
+        self.assertEqual(execution.status, "failed")
+        self.assertEqual(execution.error_code, "provider_unavailable")
+        self.assertIsNotNone(execution.completed_at)
+
+    async def test_persistence_failure_terminalizes_execution(self) -> None:
+        provider = InspectingProvider(self.session, self._result())
+
+        with (
+            patch.object(
+                self.session,
+                "flush",
+                side_effect=RuntimeError("forced persistence failure"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "forced persistence failure"),
+        ):
+            await self._generate(provider)
+
+        execution = await self._latest_execution()
+        self.assertEqual(execution.status, "failed")
+        self.assertEqual(execution.error_code, "persistence_failed")
+        self.assertIsNotNone(execution.completed_at)
 
     async def test_unsafe_provider_error_codes_are_not_persisted(self) -> None:
         unsafe_codes = (
@@ -1322,6 +1352,11 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             )
             await session.execute(
                 delete(Artifact).where(Artifact.system_id == self.system.id)
+            )
+            await session.execute(
+                delete(ExecutionOperation).where(
+                    ExecutionOperation.system_id == self.system.id
+                )
             )
             await session.execute(
                 delete(Execution).where(Execution.system_id == self.system.id)

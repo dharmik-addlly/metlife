@@ -395,7 +395,10 @@ class DataDesignGenerationService:
                 message=f"Saving {spec.progress_name}",
             )
             staged = await GeneratedArtifactService.stage_json(
-                storage, rendered.structured_json
+                storage,
+                rendered.structured_json,
+                session=session,
+                handle=handle,
             )
         except BaseException:
             await fail_staging(session, handle)

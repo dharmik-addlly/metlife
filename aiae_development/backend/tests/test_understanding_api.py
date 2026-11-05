@@ -15,6 +15,7 @@ from core.v1.services.agents.runtime.schemas import (
     UnderstandingSectionOutput,
     UnderstandingStatementOutput,
 )
+from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.context.understanding_service import UnderstandingService
@@ -33,6 +34,7 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Execution,
+    ExecutionOperation,
     Message,
     SourceCategory,
     System,
@@ -498,6 +500,18 @@ class UnderstandingServiceTests(
             ).all()
         )
         execution = await self._latest_understanding_execution()
+        operations = list(
+            (
+                await self.session.scalars(
+                    select(ExecutionOperation)
+                    .where(
+                        ExecutionOperation.system_id == self.system_id,
+                        ExecutionOperation.operation_type == "artifact_storage_write",
+                    )
+                    .order_by(ExecutionOperation.created_at, ExecutionOperation.id)
+                )
+            ).all()
+        )
         audit = await self.session.scalar(
             select(AuditEvent).where(
                 AuditEvent.event_type == EVENT_UNDERSTANDING_CREATED,
@@ -532,6 +546,19 @@ class UnderstandingServiceTests(
         self.assertEqual(execution.agent_key, "understanding_agent")
         self.assertEqual(execution.step_key, "context.understanding")
         self.assertEqual(execution.prompt_version, "understanding-v10")
+        self.assertEqual(len(operations), 2)
+        self.assertEqual(
+            [operation.status for operation in operations],
+            ["succeeded", "succeeded"],
+        )
+        self.assertTrue(
+            all(
+                operation.reconciliation_state == "verified"
+                and operation.last_verified_at is not None
+                and operation.evidence_artifact_id is not None
+                for operation in operations
+            )
+        )
         self.assertIsNotNone(audit)
         assert audit is not None
         self.assertEqual(audit.correlation_id, correlation_id)
@@ -545,6 +572,33 @@ class UnderstandingServiceTests(
             sender_type=MessageSenderType.AGENT,
             kind=MessageKind.UNDERSTANDING,
         )
+        await self._add_current_batch(answer="Dormant revival")
+
+        response = await self._generate(
+            InspectingProvider(self.session, self._result())
+        )
+
+        self.assertEqual(response.message.message_kind, MessageKind.UNDERSTANDING)
+        self.assertEqual(await self._understanding_count(), 2)
+
+    async def test_prior_understanding_remains_current_beyond_recent_history(
+        self,
+    ) -> None:
+        await self._add_message(
+            sequence_no=2,
+            body="Previous reviewed understanding.",
+            sender_type=MessageSenderType.AGENT,
+            kind=MessageKind.UNDERSTANDING,
+        )
+        for sequence_no in range(3, 48):
+            await self._add_message(
+                sequence_no=sequence_no,
+                body=f"Refinement turn {sequence_no}",
+                sender_type=MessageSenderType.USER,
+                kind=MessageKind.COMMENT,
+                commit=False,
+            )
+        await self.session.commit()
         await self._add_current_batch(answer="Dormant revival")
 
         response = await self._generate(
@@ -592,7 +646,7 @@ class UnderstandingServiceTests(
         async def fail_final_commit() -> None:
             nonlocal commit_count
             commit_count += 1
-            if commit_count == 5:
+            if commit_count == 7:
                 raise RuntimeError("forced database failure")
             await original_commit()
 
@@ -627,7 +681,7 @@ class UnderstandingServiceTests(
         async def fail_final_commit() -> None:
             nonlocal commit_count
             commit_count += 1
-            if commit_count == 5:
+            if commit_count == 7:
                 raise RuntimeError("original commit failure")
             await original_commit()
 
@@ -887,7 +941,9 @@ class UnderstandingServiceTests(
             self.version_id,
             self.storage,
         )
-        messages = await self._messages()
+        messages = await ClarificationService.load_condensed_history(
+            self.session, self.conversation_id
+        )
         batch_id = uuid4()
         execution = Execution(
             id=uuid4(),
@@ -913,7 +969,7 @@ class UnderstandingServiceTests(
             sender_id=None,
             generated_by_execution_id=execution.id,
             sender_type=MessageSenderType.AGENT,
-            sequence_no=len(messages) + 1,
+            sequence_no=messages[-1].sequence_no + 1 if messages else 1,
             body=question_body,
             message_kind=MessageKind.CLARIFICATION_QUESTION,
             question_batch_id=batch_id,
@@ -956,7 +1012,12 @@ class UnderstandingServiceTests(
             agent_key="clarification_agent",
             step_key="context.clarification",
             status="succeeded",
-            input_hash=InputFingerprint.build(source_context, await self._messages()),
+            input_hash=InputFingerprint.build(
+                source_context,
+                await ClarificationService.load_condensed_history(
+                    self.session, self.conversation_id
+                ),
+            ),
             source_selection_text=None,
             thread_id=str(self.conversation_id),
             checkpoint_id=str(uuid4()),
@@ -990,13 +1051,12 @@ class UnderstandingServiceTests(
                 )
             ).all()
         )
-        messages = [
-            message
-            for message in await self._messages()
-            if message.id not in questions
-            and message.reply_to_message_id not in questions
-            and message.message_kind != MessageKind.UNDERSTANDING
-        ][-40:]
+        messages = await UnderstandingService._load_batch_producing_history(
+            self.session,
+            self.conversation_id,
+            execution,
+            tuple(questions),
+        )
         source_context = await SourceContextBuilder().build(
             self.session,
             self.principal,

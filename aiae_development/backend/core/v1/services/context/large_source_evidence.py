@@ -182,6 +182,7 @@ class LargeSourceEvidence:
 
         identities = {item.artifact_id: item for item in context.object_identities}
         materialized_ids: list[UUID] = []
+        source_candidates = list(context.sources)
         deferred = any(
             source.content == ""
             and identities.get(source.artifact_id) is not None
@@ -199,8 +200,10 @@ class LargeSourceEvidence:
             for source in context.sources
         )
         if deferred and recorded_size <= config.GEMINI_MAX_PREPARED_SOURCE_BYTES:
-            materialized = []
-            for source in context.sources:
+            materialized: list[AISource] = []
+            fully_materialized = True
+            actual_size = 0
+            for index, source in enumerate(context.sources):
                 identity = identities.get(source.artifact_id)
                 if source.content == "" and identity is not None:
                     source = await SourceContextBuilder.materialize_deferred_source(
@@ -208,28 +211,29 @@ class LargeSourceEvidence:
                     )
                     materialized_ids.append(source.artifact_id)
                 materialized.append(source)
-            context = replace(context, sources=tuple(materialized))
-            text_sources = all(
-                isinstance(source.content, str) for source in context.sources
-            )
-            actual_size = sum(
-                LargeSourceEvidence._bytes(source.content)
-                for source in context.sources
-            )
+                actual_size += LargeSourceEvidence._bytes(source.content)
+                if (
+                    not isinstance(source.content, str)
+                    or actual_size > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                ):
+                    fully_materialized = False
+                    materialized.extend(context.sources[index + 1 :])
+                    break
+            source_candidates = materialized
             if (
-                text_sources
+                fully_materialized
+                and all(isinstance(source.content, str) for source in source_candidates)
                 and actual_size <= config.GEMINI_MAX_PREPARED_SOURCE_BYTES
             ):
+                prepared_context = replace(context, sources=tuple(source_candidates))
                 LargeSourceEvidence._report_ready_sources(
-                    context, progress, progress_stage
+                    prepared_context, progress, progress_stage
                 )
                 if session is not None:
-                    await LargeSourceEvidence._mark_extracted(
-                        session, materialized_ids
-                    )
-                return context
+                    await LargeSourceEvidence._mark_extracted(session, materialized_ids)
+                return prepared_context
         source_size = sum(
-            LargeSourceEvidence._bytes(source.content) for source in context.sources
+            LargeSourceEvidence._bytes(source.content) for source in source_candidates
         )
         if not deferred and source_size <= config.GEMINI_MAX_PREPARED_SOURCE_BYTES:
             LargeSourceEvidence._report_ready_sources(context, progress, progress_stage)
@@ -242,13 +246,12 @@ class LargeSourceEvidence:
             config.GEMINI_EVIDENCE_SOURCE_BYTES,
             max(
                 250,
-                int(config.GEMINI_MAX_PREPARED_SOURCE_BYTES * 0.9)
-                // documents_total,
+                int(config.GEMINI_MAX_PREPARED_SOURCE_BYTES * 0.9) // documents_total,
             ),
         )
         prepared: list[AISource] = []
         prepared_bytes = 0
-        for index, source in enumerate(context.sources, start=1):
+        for index, source in enumerate(source_candidates, start=1):
             source_progress = _EvidenceProgress(
                 progress,
                 progress_stage,
@@ -286,6 +289,7 @@ class LargeSourceEvidence:
             ):
                 prepared.append(source)
                 prepared_bytes += source_bytes
+                source_candidates[index - 1] = replace(source, content="")
                 source_progress.emit(
                     step="reviewing_documents",
                     message=f"Reviewed document {index} of {documents_total}",
@@ -306,6 +310,7 @@ class LargeSourceEvidence:
             )
             prepared.append(replace(source, content=digest))
             prepared_bytes += LargeSourceEvidence._bytes(digest)
+            source_candidates[index - 1] = replace(source, content="")
             source_progress.emit(
                 step="reviewing_documents",
                 message=f"Reviewed document {index} of {documents_total}",
@@ -421,9 +426,7 @@ class LargeSourceEvidence:
             chunk_hashes = [
                 hashlib.sha256(chunk.encode()).hexdigest() for chunk in chunks
             ]
-            manifest = await read_json(
-                storage, manifest_key, 2_000_000
-            )
+            manifest = await read_json(storage, manifest_key, 2_000_000)
             completed = LargeSourceEvidence._manifest_completed(
                 manifest, checksum, chunk_hashes
             )

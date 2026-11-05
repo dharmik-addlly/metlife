@@ -5,15 +5,6 @@ owning business workflow decisions.
 """
 
 
-class InternalServerException(Exception):
-    """Raise when an internal server error should be returned."""
-
-    def __init__(self, message: str | None = None) -> None:
-        """Initialize the internal server exception with its required dependencies."""
-        self.message = message
-        super().__init__(message)
-
-
 class DomainError(Exception):
     """Expected application error safe to expose through the API."""
 

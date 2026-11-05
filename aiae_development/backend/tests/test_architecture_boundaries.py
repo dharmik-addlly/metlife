@@ -157,6 +157,32 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 self.assertGreaterEqual(len(docstring), 100)
                 self.assertIn("\n\n", docstring)
 
+    def test_context_services_do_not_call_other_services_private_methods(self) -> None:
+        violations: list[str] = []
+        for path in _python_files("core/v1/services/context"):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            local_services = {
+                node.name
+                for node in tree.body
+                if isinstance(node, ast.ClassDef) and node.name.endswith("Service")
+            }
+            for node in ast.walk(tree):
+                if not (
+                    isinstance(node, ast.Attribute)
+                    and node.attr.startswith("_")
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id.endswith("Service")
+                    and node.value.id not in local_services
+                ):
+                    continue
+                violations.append(
+                    f"{path.relative_to(BACKEND)}:{node.lineno} -> "
+                    f"{node.value.id}.{node.attr}"
+                )
+        self.assertEqual(
+            [], violations, "Private cross-service calls:\n" + "\n".join(violations)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from unittest.mock import patch
 
@@ -76,6 +77,22 @@ class ApplicationLifespanTests(unittest.IsolatedAsyncioTestCase):
             patch("fastapi_application.agent_graph", graph, create=True),
             self.assertLogs("fastapi_application", level="ERROR"),
             self.assertRaisesRegex(StartupFailure, "database unavailable"),
+        ):
+            async with lifespan(application):
+                pass
+
+        self.assertEqual(database.events, ["connect", "check", "disconnect"])
+
+    async def test_startup_cancellation_cleans_database(self) -> None:
+        from fastapi_application import application, lifespan
+
+        database = FakeDatabase(check_error=asyncio.CancelledError())
+        graph = FakeAgentGraph(database.events)
+        with (
+            patch("fastapi_application.database", database),
+            patch("fastapi_application.agent_graph", graph, create=True),
+            self.assertLogs("fastapi_application", level="ERROR"),
+            self.assertRaises(asyncio.CancelledError),
         ):
             async with lifespan(application):
                 pass

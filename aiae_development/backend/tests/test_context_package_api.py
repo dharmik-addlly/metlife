@@ -45,6 +45,7 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Execution,
+    ExecutionOperation,
     Message,
     SourceCategory,
     System,
@@ -713,7 +714,7 @@ class ContextPackageTests(
             self.version_id,
             self.storage,
         )
-        grounding = await UnderstandingService._load_grounding(
+        grounding = await UnderstandingService.load_grounding(
             self.session, self.conversation.id
         )
         self.understanding_execution.input_hash = InputFingerprint.build(
@@ -845,7 +846,7 @@ class ContextPackageTests(
         )
         self.session.add_all([clarification, question, answer])
         await self.session.commit()
-        grounding = await UnderstandingService._load_grounding(
+        grounding = await UnderstandingService.load_grounding(
             self.session, self.conversation.id
         )
         understanding_execution = Execution(
@@ -987,6 +988,11 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             )
             await session.execute(
                 delete(Message).where(Message.conversation_id == self.conversation_id)
+            )
+            await session.execute(
+                delete(ExecutionOperation).where(
+                    ExecutionOperation.system_id == self.system_id
+                )
             )
             await session.execute(
                 delete(Execution).where(Execution.system_id == self.system_id)

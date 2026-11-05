@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.context.context_package_service import ContextPackageService
+from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.context.understanding_service import UnderstandingService
@@ -50,7 +51,7 @@ from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
 
 
 class ContextApprovalService:
-    """Coordinate context approval business operations."""
+    """Validate and record Data Owner decisions on Context Packages."""
 
     @staticmethod
     async def decide(
@@ -61,7 +62,7 @@ class ContextApprovalService:
         request: ContextPackageDecisionRequest,
         correlation_id: UUID,
     ) -> ContextDecisionResponse:
-        """Record and apply the decision for context approval."""
+        """Approve the latest Context Package or return it for changes."""
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, conversation_id=conversation_id
         )
@@ -226,7 +227,7 @@ class ContextApprovalService:
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> None:
-        """Require data owner before allowing the operation to continue."""
+        """Require an active Data Owner assignment for the current user."""
         assignment = await session.scalar(
             select(AccessAssignment.id).where(
                 AccessAssignment.user_id == principal.user_id,
@@ -248,7 +249,7 @@ class ContextApprovalService:
         conversation: Conversation,
         package: Artifact,
     ) -> None:
-        """Require fresh evidence before allowing the operation to continue."""
+        """Reject a package when its Understanding or source evidence changed."""
         package_execution = await session.scalar(
             select(Execution).where(
                 Execution.system_id == system_id,
@@ -261,12 +262,12 @@ class ContextApprovalService:
         )
         if package_execution is None or package_execution.input_hash is None:
             raise ConflictError("Context Package evidence is incomplete.")
-        understanding = await ContextPackageService._latest_understanding(
+        understanding = await ContextPackageService.load_latest_understanding(
             session, conversation
         )
-        grounding = await UnderstandingService._load_grounding(session, conversation.id)
+        grounding = await UnderstandingService.load_grounding(session, conversation.id)
         builder = SourceContextBuilder()
-        understanding_selection = UnderstandingService._selection_ids(
+        understanding_selection = ExecutionService.decode_source_selection(
             understanding.execution.source_selection_text
         )
         understanding_sources = await builder.load_fingerprint_state(
@@ -283,7 +284,7 @@ class ContextApprovalService:
         )
         if understanding_hash != understanding.execution.input_hash:
             raise ConflictError("The Context Package evidence has changed.")
-        package_selection = UnderstandingService._selection_ids(
+        package_selection = ExecutionService.decode_source_selection(
             package_execution.source_selection_text
         )
         package_sources = await builder.load_fingerprint_state(
@@ -303,7 +304,7 @@ class ContextApprovalService:
 
     @staticmethod
     def _require_current_context(system: System, conversation: Conversation) -> None:
-        """Require current context before allowing the operation to continue."""
+        """Require the conversation to be on the working version in Context."""
         if system.working_version_id != conversation.system_version_id:
             raise ConflictError("The Context Package is not on the working version.")
         if (

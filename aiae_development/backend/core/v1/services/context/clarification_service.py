@@ -5,6 +5,7 @@ a complete answer submission. It validates artifact ownership, skipped answers a
 exact-version history before committing changes.
 """
 
+import asyncio
 from collections import Counter, defaultdict
 from uuid import UUID, uuid4
 
@@ -26,9 +27,10 @@ from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
 )
-from core.v1.services.context.execution_service import ExecutionService
+from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
+from core.v1.services.context.prompt_budget import require_message_budget
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
@@ -79,7 +81,7 @@ _STEP_KEY = "context.clarification"
 
 
 class ClarificationService:
-    """Coordinate clarification business operations."""
+    """Generate clarification questions and save their governed answers."""
 
     @staticmethod
     async def generate(
@@ -94,7 +96,7 @@ class ClarificationService:
         *,
         progress: ProgressReporter | None = None,
     ) -> ClarificationBatchResponse:
-        """Generate clarification from approved evidence."""
+        """Generate and persist a fresh question batch from Context evidence."""
         scope = await ConversationScopeService.load_visible(
             session,
             principal,
@@ -126,7 +128,9 @@ class ClarificationService:
             progress=progress,
             progress_stage="clarification",
         )
-        messages = await ClarificationService._load_history(session, conversation_id)
+        messages = await ClarificationService.load_condensed_history(
+            session, conversation_id
+        )
         input_hash = InputFingerprint.build(source_context, messages)
         handle = await ExecutionService.start(
             session,
@@ -136,7 +140,7 @@ class ClarificationService:
             agent_key=_AGENT_KEY,
             step_key=_STEP_KEY,
             input_hash=input_hash,
-            source_selection_text=ClarificationService._selection_text(
+            source_selection_text=ExecutionService.encode_source_selection(
                 request.artifact_ids
             ),
             thread_id=str(conversation_id),
@@ -170,22 +174,8 @@ class ClarificationService:
                 ClarificationService._provider_request(prepared_sources, messages)
             )
             output = ClarificationService._clarification_output(result)
-        except ProviderUnavailableError as exc:
-            await ExecutionService.fail(
-                session,
-                handle,
-                error_code=exc.error_code,
-                result_summary="Clarification generation failed.",
-            )
-            raise
-        except Exception:
-            await ExecutionService.fail(
-                session,
-                handle,
-                error_code="provider_unavailable",
-                result_summary="Clarification generation failed.",
-            )
-            raise ProviderUnavailableError("provider_unavailable") from None
+        except BaseException as exc:
+            await ClarificationService._fail_provider(session, handle, exc)
 
         try:
             report_progress(
@@ -212,18 +202,18 @@ class ClarificationService:
                 locked_scope.system.current_stage,
                 locked_conversation,
             )
-            current_source_hash = await source_builder.load_state_hash(
+            current_source_state = await source_builder.load_fingerprint_state(
                 session,
                 system_id,
                 conversation.system_version_id,
                 request.artifact_ids,
             )
-            current_messages = await ClarificationService._load_history(
+            current_messages = await ClarificationService.load_condensed_history(
                 session,
                 conversation_id,
             )
             if (
-                current_source_hash != source_context.state_hash
+                current_source_state.state_hash != source_context.state_hash
                 or InputFingerprint.build(source_context, current_messages)
                 != input_hash
             ):
@@ -312,7 +302,12 @@ class ClarificationService:
             )
             raise
         except BaseException:
-            await session.rollback()
+            await ClarificationService._fail_execution(
+                session,
+                handle,
+                error_code="persistence_failed",
+                result_summary="Clarification questions could not be saved.",
+            )
             raise
 
     @staticmethod
@@ -324,7 +319,7 @@ class ClarificationService:
         request: ClarificationAnswersRequest,
         correlation_id: UUID,
     ) -> ClarificationAnswerBatchResponse:
-        """Record answers in the authoritative store."""
+        """Validate and atomically save one answer for every current question."""
         try:
             visible_scope = await ConversationScopeService.load_visible(
                 session,
@@ -388,7 +383,9 @@ class ClarificationService:
                 session,
                 system_id,
                 conversation.system_version_id,
-                ClarificationService._selection_ids(execution.source_selection_text),
+                ExecutionService.decode_source_selection(
+                    execution.source_selection_text
+                ),
                 ignored_origin_message_ids=frozenset(answer_message_ids),
             )
             current_input_hash = InputFingerprint.build_from_state(
@@ -478,28 +475,18 @@ class ClarificationService:
             raise
 
     @staticmethod
-    async def _load_history(
-        session: AsyncSession,
-        conversation_id: UUID,
-    ) -> list[Message]:
-        """Load recent turns plus the durable Understanding summary."""
-        return await ClarificationService._load_condensed_history(
-            session, conversation_id
-        )
-
-    @staticmethod
     async def _load_producing_history(
         session: AsyncSession,
         conversation_id: UUID,
         execution_id: UUID,
     ) -> list[Message]:
-        """Load producing history from its authoritative source."""
+        """Rebuild the history that existed before a batch was generated."""
         produced_question_ids = select(Message.id).where(
             Message.conversation_id == conversation_id,
             Message.generated_by_execution_id == execution_id,
             Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
         )
-        return await ClarificationService._load_condensed_history(
+        return await ClarificationService.load_condensed_history(
             session,
             conversation_id,
             or_(
@@ -513,12 +500,12 @@ class ClarificationService:
         )
 
     @staticmethod
-    async def _load_condensed_history(
+    async def load_condensed_history(
         session: AsyncSession,
         conversation_id: UUID,
         *conditions: ColumnElement[bool],
     ) -> list[Message]:
-        """Preserve one semantic summary beside bounded recent conversation turns."""
+        """Return recent conversation turns plus the latest Understanding summary."""
         base_conditions = (Message.conversation_id == conversation_id, *conditions)
         recent = list(
             (
@@ -552,7 +539,7 @@ class ClarificationService:
         conversation_id: UUID,
         execution_id: UUID,
     ) -> list[UUID]:
-        """Collect and validate the batch values for answer ids."""
+        """Return answer IDs linked to questions created by one execution."""
         produced_question_ids = select(Message.id).where(
             Message.conversation_id == conversation_id,
             Message.generated_by_execution_id == execution_id,
@@ -575,7 +562,7 @@ class ClarificationService:
         session: AsyncSession,
         conversation_id: UUID,
     ) -> set[str]:
-        """Load answered topics from its authoritative source."""
+        """Return normalized topics that already have an answer."""
         answer = aliased(Message)
         topics = (
             await session.scalars(
@@ -596,24 +583,29 @@ class ClarificationService:
         source_context: SourceContext,
         messages: list[Message],
     ) -> AIRequest:
-        """Build the model-provider input for request."""
+        """Build a bounded provider request from conversation history and sources."""
+        request_messages = tuple(
+            AIMessage(
+                role=(
+                    "assistant"
+                    if message.sender_type == MessageSenderType.AGENT
+                    else "user"
+                ),
+                text=(
+                    f"Current Understanding\n{message.body}"
+                    if message.message_kind == MessageKind.UNDERSTANDING
+                    else message.body
+                ),
+            )
+            for message in messages
+        )
+        require_message_budget(
+            request_messages,
+            gemini_config.GEMINI_MAX_GROUNDING_BYTES,
+        )
         return AIRequest(
             system_instruction=load_agent_prompt(AgentPromptName.CLARIFICATION),
-            messages=tuple(
-                AIMessage(
-                    role=(
-                        "assistant"
-                        if message.sender_type == MessageSenderType.AGENT
-                        else "user"
-                    ),
-                    text=(
-                        f"Current Understanding\n{message.body}"
-                        if message.message_kind == MessageKind.UNDERSTANDING
-                        else message.body
-                    ),
-                )
-                for message in messages
-            ),
+            messages=request_messages,
             sources=source_context.sources,
             response_schema=ClarificationBatchOutput,
             model=gemini_config.GEMINI_MODEL,
@@ -624,7 +616,7 @@ class ClarificationService:
 
     @staticmethod
     def _clarification_output(result: AIResult) -> ClarificationBatchOutput:
-        """Validate and return clarification output for output."""
+        """Return structured provider output or reject an invalid response."""
         if not isinstance(result.output, ClarificationBatchOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         return result.output
@@ -634,7 +626,7 @@ class ClarificationService:
         questions: list[ClarificationQuestionOutput],
         answered_topics: set[str],
     ) -> list[ClarificationQuestionOutput]:
-        """Create questions and return the resulting value."""
+        """Remove questions for answered or duplicate topics."""
         included: list[ClarificationQuestionOutput] = []
         seen = set(answered_topics)
         for question in questions:
@@ -653,7 +645,7 @@ class ClarificationService:
         sequence_no: int,
         question: ClarificationQuestionOutput,
     ) -> Message:
-        """Build the clarification question data for message."""
+        """Convert one generated question into a message ready for persistence."""
         return Message(
             id=uuid4(),
             conversation_id=conversation_id,
@@ -675,7 +667,7 @@ class ClarificationService:
 
     @staticmethod
     def _question_response(message: Message) -> ClarificationQuestionResponse:
-        """Build the clarification question data for response."""
+        """Convert a stored question message into its API response."""
         return ClarificationQuestionResponse(
             id=message.id,
             question=message.body,
@@ -696,7 +688,7 @@ class ClarificationService:
         session: AsyncSession,
         conversation: Conversation,
     ) -> Execution | None:
-        """Load and return the latest batch execution."""
+        """Return the newest successful question batch for this conversation."""
         return await session.scalar(
             select(Execution)
             .where(
@@ -715,27 +707,11 @@ class ClarificationService:
         )
 
     @staticmethod
-    def _selection_text(artifact_ids: list[UUID] | None) -> str | None:
-        """Convert text between persisted and runtime forms."""
-        if artifact_ids is None:
-            return None
-        return "\n".join(str(artifact_id) for artifact_id in artifact_ids)
-
-    @staticmethod
-    def _selection_ids(value: str | None) -> list[UUID] | None:
-        """Convert ids between persisted and runtime forms."""
-        if value is None:
-            return None
-        if not value:
-            return []
-        return [UUID(item) for item in value.splitlines()]
-
-    @staticmethod
     def _validate_answer_set(
         questions: list[Message],
         answers: list[ClarificationAnswerItem],
     ) -> dict[UUID, ClarificationAnswerItem]:
-        """Validate answer set and raise a clear error when it is invalid."""
+        """Require exactly one valid answer for every current question."""
         question_ids = {question.id for question in questions}
         supplied_ids = [answer.question_id for answer in answers]
         if any(count > 1 for count in Counter(supplied_ids).values()):
@@ -757,7 +733,7 @@ class ClarificationService:
         question: Message,
         answer: ClarificationAnswerItem,
     ) -> None:
-        """Validate answer and raise a clear error when it is invalid."""
+        """Check that one answer follows its question's allowed answer mode."""
         mode = QuestionAnswerMode(question.question_answer_mode)
         if len(answer.selected_answers) != len(set(answer.selected_answers)):
             raise BadRequestError("Selected answers may not be repeated.")
@@ -782,7 +758,7 @@ class ClarificationService:
         version_id: UUID,
         answers: list[ClarificationAnswerItem],
     ) -> list[Artifact]:
-        """Load answer artifacts from its authoritative source."""
+        """Lock and return valid, unlinked source documents attached to answers."""
         artifact_ids = [
             artifact_id for answer in answers for artifact_id in answer.artifact_ids
         ]
@@ -812,7 +788,7 @@ class ClarificationService:
 
     @staticmethod
     def _answer_body(answer: ClarificationAnswerItem) -> str:
-        """Build the normalized answer data for body."""
+        """Convert the selected answer mechanism into stored message text."""
         if answer.not_sure:
             return "Not sure"
         if answer.selected_answers:
@@ -822,11 +798,55 @@ class ClarificationService:
         return "Answer provided in attached document."
 
     @staticmethod
+    async def _fail_provider(
+        session: AsyncSession,
+        handle: ExecutionHandle,
+        exc: BaseException,
+    ) -> None:
+        """Record provider failure and re-raise it through the safe public contract."""
+        error_code = (
+            exc.error_code
+            if isinstance(exc, ProviderUnavailableError)
+            else "provider_unavailable"
+        )
+        await ClarificationService._fail_execution(
+            session,
+            handle,
+            error_code=error_code,
+            result_summary="Clarification generation failed.",
+        )
+        if isinstance(exc, asyncio.CancelledError):
+            raise exc
+        if isinstance(exc, ProviderUnavailableError):
+            raise exc
+        if isinstance(exc, Exception):
+            raise ProviderUnavailableError("provider_unavailable") from None
+        raise exc
+
+    @staticmethod
+    async def _fail_execution(
+        session: AsyncSession,
+        handle: ExecutionHandle,
+        *,
+        error_code: str,
+        result_summary: str,
+    ) -> None:
+        """Shield failure persistence so cancellation cannot leave execution running."""
+        await asyncio.shield(
+            ExecutionService.fail(
+                session,
+                handle,
+                error_code=error_code,
+                result_summary=result_summary,
+            )
+        )
+
+    @staticmethod
     def _require_open_context(
         current_stage: str,
         conversation: Conversation,
     ) -> None:
-        """Require open context before allowing the operation to continue."""
+        """Reject clarification outside an open Context-stage conversation."""
         if (
             LifecycleStage(current_stage) is not LifecycleStage.CONTEXT
             or LifecycleStage(conversation.stage_key) is not LifecycleStage.CONTEXT
@@ -843,7 +863,7 @@ class ClarificationService:
         event_type: str,
         correlation_id: UUID,
     ) -> AuditEvent:
-        """Record an audit event for clarification."""
+        """Build one clarification audit event."""
         return AuditEvent(
             workspace_id=principal.workspace_id,
             system_id=system_id,
@@ -856,7 +876,7 @@ class ClarificationService:
 
     @staticmethod
     def _source_responses(items: tuple[SourceUse, ...]) -> list[SourceUseResponse]:
-        """Build responses from approved source evidence."""
+        """Convert source-use records into API responses."""
         return [
             SourceUseResponse(
                 artifact_id=item.artifact_id,
@@ -871,12 +891,12 @@ class ClarificationService:
         message: Message,
         artifact_ids: list[UUID],
     ) -> MessageResponse:
-        """Build the API message response for response."""
+        """Convert a stored message into a response with its attached artifacts."""
         return MessageResponse.model_validate(message).model_copy(
             update={"artifact_ids": artifact_ids},
         )
 
     @staticmethod
     def _lines(value: str | None) -> list[str]:
-        """Convert clarification into normalized output lines."""
+        """Split newline text into a list, returning empty for missing text."""
         return value.splitlines() if value else []
