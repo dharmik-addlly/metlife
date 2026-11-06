@@ -1,27 +1,46 @@
-"""Build the page-preserving V0.1 HTML edition of the AIAE blueprint.
-
-The original fixed-layout design is retained as selectable SVG on each page.
-V0.1 business-context material is authored as HTML in unused page space, so
-the established scope tables, section numbers, contents and footer numbers stay
-on their original pages.
-"""
+"""Build the editable, page-aligned V0.1 HTML edition of the AIAE blueprint."""
 
 from __future__ import annotations
 
-import json
-import re
-from html import escape
+import base64
 from pathlib import Path
-
-import pymupdf
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "docs/aiae/blueprint/V0/AIAE_Lead_Nurturing_Pilot_POC_Generation_Blueprint_V0_Deduplicated.pdf"
 OUTPUT = ROOT / "docs/aiae/blueprint/V0.1/AIAE_Lead_Nurturing_Pilot_POC_Generation_Blueprint_V0.1.html"
 SUMMARY_SOURCE = ROOT / "docs/aiae/blueprint/V0/AIAE_Blueprint_V0_Executive_Summary.html"
 SUMMARY_OUTPUT = ROOT / "docs/aiae/blueprint/V0.1/AIAE_Blueprint_V0.1_Executive_Summary.html"
-PAGE_HEIGHT = 841.92
+
+
+def cover_markup() -> str:
+    def logo(name: str) -> str:
+        data = (ROOT / "docs/aiae/BRD" / name).read_bytes()
+        return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+
+    return f'''<section class="sheet cover-sheet" id="page-1" aria-labelledby="cover-title">
+  <div class="cover-content">
+    <header class="cover-brands">
+      <img class="cover-addlly" src="{logo('addlly-logo.png')}" alt="Addlly AI">
+      <img class="cover-metlife" src="{logo('metlife-logo.png')}" alt="MetLife">
+    </header>
+    <div class="cover-hero">
+      <p class="cover-subtitle">Blueprint · Version 0.1</p>
+      <h1 id="cover-title"><span>AIAE</span> Lead Management Platform</h1>
+      <p class="cover-intro">Turns approved MetLife business requirements into a working POC through design, code generation, review and testing, with human oversight.</p>
+    </div>
+    <section class="cover-validation" aria-labelledby="cover-validation-title">
+      <h2 id="cover-validation-title">Validation using the Japan POC</h2>
+      <p>AIAE will recreate the agreed Japan lead-nurturing POC and test it against the approved reference using synthetic or approved sample data.</p>
+      <p>MetLife will review the application and test evidence, lead formal validation and decide acceptance.</p>
+    </section>
+    <footer class="cover-meta">
+      <div><span>Version</span><strong>0.1</strong></div>
+      <div><span>Date</span><time datetime="2026-11-05">5 November<br>2026</time></div>
+      <div><span>Prepared by</span><strong>Addlly AI</strong></div>
+      <div><span>Prepared for</span><strong>MetLife Asia</strong></div>
+    </footer>
+  </div>
+</section>'''
 
 
 def panel(title: str, body: str, *, kind: str = "") -> str:
@@ -29,19 +48,6 @@ def panel(title: str, body: str, *, kind: str = "") -> str:
 
 
 UPDATES: dict[int, tuple[float, str]] = {
-    2: (455, panel("Version 0.1 · business-context alignment", """
-      <p>The draft Asia Digital Hybrid business-process view describes the wider lead-management journey. V0.1 connects that context to AIAE's existing discovery, generation, test and handoff work. It does not extend the current POC scope, authorize live integration or claim an implemented capability.</p>
-      <p class="fine">Market practice, data access, channel rules and local variations remain assumptions until the relevant MetLife owners validate and approve them.</p>
-    """)),
-    4: (550, panel("V0.1 reading path", """
-      <div class="link-grid">
-        <a href="#page-5">Business purpose · 5</a><a href="#page-20">Eleven-stage reference · 20</a>
-        <a href="#page-16">Scope interpretation · 16</a><a href="#page-45">Context Package · 45</a>
-        <a href="#page-48">Input roles · 48</a><a href="#page-60">What the POC proves · 60</a>
-        <a href="#page-87">Agents and capabilities · 87</a><a href="#page-127">Worked example · 127</a>
-      </div>
-      <p class="fine">The original section, appendix and page numbering remains valid. These additions explain business context inside the established delivery boundary.</p>
-    """)),
     5: (570, panel("The business purpose behind this engineering pilot", """
       <div class="two-col">
         <div><strong>Draft Asia business journey</strong><p>Digital interest becomes an identified lead, progresses through engagement and advice to policy sale, and continues through nurture for non-converted prospects and existing customers.</p></div>
@@ -176,6 +182,14 @@ CSS = r"""
 .toolbar strong{white-space:nowrap}.toolbar a,.toolbar button{color:#fff;text-decoration:none}.toolbar a:hover{text-decoration:underline}.toolbar input{width:56px;border:1px solid #a9cbdc;border-radius:3px;padding:4px}.toolbar button{border:1px solid #83bcd8;background:#087abd;border-radius:3px;padding:5px 9px;cursor:pointer}.toolbar .spacer{flex:1}.toolbar .status{font-size:11px;color:#d6eaf4;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sheet{position:relative;width:210mm;height:297mm;margin:12mm auto;background:#fff;box-shadow:0 6px 24px #1235;overflow:hidden;content-visibility:auto;contain-intrinsic-size:210mm 297mm;scroll-margin-top:60px}
 .sheet>svg{display:block;width:100%;height:100%}.contents-jump,.page-link{position:absolute;z-index:2;display:block}.contents-jump{left:74.1%;top:95.2%;width:9%;height:2.9%}
+.cover-sheet{background:linear-gradient(155deg,#fff 55%,#eff6f8);font-family:Arial,Helvetica,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}.cover-sheet::after{content:"";position:absolute;bottom:0;left:0;right:0;height:9px;background:linear-gradient(90deg,#087abd 0 65%,#24b5aa 65% 88%,#a4c85b 88%)}
+.cover-content{height:100%;display:flex;flex-direction:column}
+.cover-brands{display:flex;align-items:center;justify-content:space-between;min-height:120px;padding:34px 64px;background:#fff}.cover-brands img{display:block;object-fit:contain}.cover-addlly{width:120px;height:auto}.cover-metlife{width:159px;height:auto}
+.cover-hero{position:relative;isolation:isolate;overflow:hidden;flex:1.45;display:flex;flex-direction:column;justify-content:center;padding:48px 64px;background:linear-gradient(118deg,#082c45 8%,#104b64 75%,#166d7b);color:#fff}.cover-hero::before{content:"";position:absolute;z-index:-1;width:560px;height:560px;right:-325px;top:-125px;border:80px solid #67d6cc1c;border-radius:50%}.cover-hero::after{content:"";position:absolute;z-index:-1;width:420px;height:420px;right:-185px;bottom:-240px;border:42px solid #81dfd21a;border-radius:50%}
+.cover-subtitle{margin:0 0 32px;color:#a6e5df;font-size:10pt;line-height:1.4;font-weight:700;letter-spacing:2px;text-transform:uppercase}.cover-hero h1{max-width:560px;margin:0;color:#fff;font-size:38pt;line-height:1.12;font-weight:700;letter-spacing:-1.2px}.cover-hero h1 span{display:block;margin-bottom:16px;color:#7cddd2;font-size:66pt;line-height:1;letter-spacing:-3px}
+.cover-intro{max-width:515px;margin:25px 0 0;font-size:11.5pt;line-height:1.7;color:#dcecf1}
+.cover-validation{flex:1;display:flex;flex-direction:column;justify-content:center;margin:0;padding:32px 64px;background:#edf5f8;border:0;border-left:9px solid #24aa9f}.cover-validation h2{font-size:15pt;line-height:1.3;margin:0 0 16px;font-weight:700;color:#103f59}.cover-validation p{font-size:11.5pt;line-height:1.7;color:#36576b;margin:0;max-width:620px}.cover-validation p+p{margin-top:14px}
+.cover-meta{display:grid;grid-template-columns:.7fr 1fr 1fr 1.05fr;gap:0;margin:0;padding:28px 64px 32px;background:#fff}.cover-meta div{padding:0 16px;border-right:1px solid #d7e3e9}.cover-meta div:first-child{padding-left:0}.cover-meta div:last-child{padding-right:0;border-right:0}.cover-meta span{display:block;color:#5b7787;font-size:7.5pt;text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px}.cover-meta strong,.cover-meta time{display:block;color:#103f59;font-size:10pt;font-weight:600;line-height:1.5}
 .update-panel{position:relative;width:100%;padding:8px 11px;background:#f3f8fb;border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:4px;box-shadow:0 2px 8px #1232;color:var(--navy);font-size:8.15pt;line-height:1.27;z-index:1}
 .update-panel h3{font-size:10pt;line-height:1.18;margin:0 0 6px;font-weight:750;color:var(--navy)}.update-panel p{margin:0 0 5px}.update-panel p:last-child{margin-bottom:0}.update-panel .fine{font-size:7.3pt;color:var(--muted)}.update-panel strong{font-weight:750}
 .two-col,.three-col{display:grid;gap:10px}.two-col{grid-template-columns:1fr 1fr}.three-col{grid-template-columns:repeat(3,1fr)}.two-col>div,.three-col>div{border-top:2px solid var(--blue);padding-top:4px}.three-col p{margin-top:3px}
@@ -191,119 +205,10 @@ body.single{padding-top:0}body.single .toolbar{display:none}body.single .sheet{d
 """
 
 
-def update_version(svg: str, number: int) -> str:
-    if number == 1:
-        before = '<tspan y="1011" x="105.8125">0</tspan>'
-        if svg.count(before) != 1:
-            raise ValueError("Cover version text was not found")
-        svg = svg.replace(before, '<tspan y="1011" x="105.8125">0.1</tspan>')
-        svg = svg.replace('>4 November</tspan>', '>5 November</tspan>', 1)
-    elif number == 2:
-        if svg.count('Blueprint v0') != 1:
-            raise ValueError("Document-control subtitle was not found")
-        svg = svg.replace('Blueprint v0', 'Blueprint v0.1', 1)
-        pattern = r'<tspan y="1350" x="([^"]+)">Version 0 definition</tspan>'
-        match = re.search(pattern, svg)
-        if not match:
-            raise ValueError("Document-control table header was not found")
-        xs = [float(value) for value in match.group(1).split()]
-        if len(xs) != len("Version 0 definition"):
-            raise ValueError("Unexpected positioned-text format")
-        new_xs = xs[:9] + [xs[9], xs[9] + 3.2] + [value + 10 for value in xs[9:]]
-        replacement = '<tspan y="1350" x="' + ' '.join(f'{value:.5f}' for value in new_xs) + '">Version 0.1 definition</tspan>'
-        svg = svg[:match.start()] + replacement + svg[match.end():]
-    return svg
-
-
-def isolate_svg_ids(svg: str, number: int) -> str:
-    for old in set(re.findall(r'\bid="([^"]+)"', svg)):
-        new = f"p{number}_{old}"
-        svg = svg.replace(f'id="{old}"', f'id="{new}"')
-        svg = svg.replace(f'url(#{old})', f'url(#{new})')
-        svg = svg.replace(f'href="#{old}"', f'href="#{new}"')
-    return svg
-
-
-def page_links(page: pymupdf.Page) -> str:
-    """Recreate PDF page/web links; omit legacy links to local source files."""
-    anchors = []
-    for link in page.get_links():
-        if link['kind'] == pymupdf.LINK_NAMED and 0 <= link.get('page', -1) < 192:
-            target = link['page'] + 1
-            href = f'#page-{target}'
-            label = f'Go to page {target}'
-            extra = ''
-        elif link['kind'] == pymupdf.LINK_URI and link.get('uri', '').startswith(('https://', 'http://')):
-            href = link['uri']
-            label = 'Open referenced web documentation'
-            extra = ' target="_blank" rel="noopener noreferrer"'
-        else:
-            continue
-        rect = link['from']
-        left = rect.x0 / page.rect.width * 100
-        top = rect.y0 / page.rect.height * 100
-        width = rect.width / page.rect.width * 100
-        height = rect.height / page.rect.height * 100
-        anchors.append(
-            f'<a class="page-link" href="{escape(href, quote=True)}" aria-label="{label}"{extra} '
-            f'style="left:{left:.4f}%;top:{top:.4f}%;width:{width:.4f}%;height:{height:.4f}%"></a>'
-        )
-    return ''.join(anchors)
-
-
 def build() -> None:
-    if not SOURCE.is_file():
-        raise FileNotFoundError(SOURCE)
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    document = pymupdf.open(SOURCE)
-    if len(document) != 192:
-        raise ValueError("Expected the 192-page styled deduplicated PDF")
-    parts = [f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIAE Lead Nurturing Pilot · POC Generation Blueprint V0.1</title><style>{CSS}</style></head><body>
-<nav class="toolbar" aria-label="Blueprint navigation"><strong>Blueprint V0.1</strong><a href="#page-1">Cover</a><a href="#page-3">Contents</a><a href="#page-5">Executive</a><a href="#page-13">Scope</a><a href="#page-41">Workflow</a><a href="#page-87">Agents</a><a href="#page-124">Cases</a><a href="#page-155">Evaluators</a><span class="spacer"></span><label for="page-number">Page</label><input id="page-number" type="number" min="1" max="192" value="1"><button id="go-page">Go</button><button onclick="window.print()">Print</button><span class="status" id="search-status">192 pages · original pagination retained</span></nav>''']
-    page_texts: list[str] = []
-    for index, page in enumerate(document):
-        number = index + 1
-        svg = isolate_svg_ids(update_version(page.get_svg_image(text_as_path=False), number), number)
-        title = ' '.join(line.strip() for line in page.get_text().splitlines()[:3])[:140]
-        parts.append(f'<section class="sheet" id="page-{number}" aria-label="Page {number}: {escape(title, quote=True)}">{svg}')
-        if number in UPDATES:
-            top, markup = UPDATES[number]
-            parts.append(f'<div class="revision" style="position:absolute;top:{top / PAGE_HEIGHT * 100:.4f}%;left:8.6%;width:82.8%" data-page="{number}">{markup}</div>')
-        parts.append(page_links(page))
-        if number > 1:
-            parts.append('<a class="contents-jump" href="#page-3" aria-label="Go to contents"></a>')
-        parts.append('</section>')
-        page_texts.append(page.get_text())
-    document.close()
-    script = r'''
-const pages = document.querySelectorAll('.sheet');
-const requested = Number(new URLSearchParams(location.search).get('page'));
-if (requested >= 1 && requested <= pages.length) {
-  document.body.classList.add('single');
-  document.getElementById('page-' + requested).classList.add('is-selected');
-}
-document.getElementById('go-page').addEventListener('click', () => {
-  const n = Number(document.getElementById('page-number').value);
-  if (n >= 1 && n <= pages.length) document.getElementById('page-' + n).scrollIntoView();
-});
-document.getElementById('page-number').addEventListener('keydown', event => {
-  if (event.key === 'Enter') document.getElementById('go-page').click();
-});
-const params = new URLSearchParams(location.search);
-if (params.has('qa')) {
-  const findings = [...document.querySelectorAll('.revision')].map(box => {
-    const page = box.closest('.sheet');
-    const bottom = box.getBoundingClientRect().bottom - page.getBoundingClientRect().top;
-    const limit = page.getBoundingClientRect().height * .94;
-    return bottom > limit ? `${box.dataset.page}:${Math.round(bottom)}>${Math.round(limit)}` : null;
-  }).filter(Boolean);
-  document.getElementById('search-status').textContent = findings.length ? 'OVERFLOW ' + findings.join(',') : 'All revision panels clear the footer';
-  document.body.dataset.qa = findings.join(',') || 'pass';
-}
-'''
-    parts.append(f'<script>{script}</script></body></html>')
-    OUTPUT.write_text(''.join(parts), encoding='utf-8')
-    print(f"Created {OUTPUT} ({OUTPUT.stat().st_size:,} bytes, {len(page_texts)} pages, {len(UPDATES)} updated pages)")
+    from blueprint_layout import build_document
+
+    build_document(ROOT, OUTPUT, CSS, cover_markup(), UPDATES)
 
 
 def build_summary() -> None:
