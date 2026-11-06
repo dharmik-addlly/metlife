@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
-  ArrowRightIcon,
   BeakerIcon,
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
@@ -259,7 +258,7 @@ export const approvedWhen = (at) =>
     : "";
 
 /** The green strip that sits above both views once the stage is signed off. */
-export function PlanApprovedBanner({ approved, onStartBuild }) {
+export function PlanApprovedBanner({ approved }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-card border border-success-200 bg-success-50 px-5 py-3.5">
       <CheckCircleIcon
@@ -268,23 +267,15 @@ export function PlanApprovedBanner({ approved, onStartBuild }) {
         {...ICON}
       />
 
-      <div className="min-w-0 flex-[1_1_14rem]">
+      <div className="min-w-0 flex-1">
         <p className="text-[14px] leading-6 font-semibold text-ink">
           Plan approved
         </p>
         <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-          Approved by {approved.by} · Version {approved.version}.
+          Approved by {approved.by} · Version {approved.version}. Build unlocks
+          once the time and budget estimate is approved.
         </p>
       </div>
-
-      <button
-        type="button"
-        onClick={onStartBuild}
-        className="btn btn--primary btn--sm shrink-0"
-      >
-        Start build
-        <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-      </button>
     </div>
   );
 }
@@ -469,7 +460,7 @@ export function PlanGateBar({
                 All {readiness.length} checks passed
               </p>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-                Approved by the Technical Lead and the Business Owner
+                To be approved by the Technical Lead and the Business Owner
               </p>
 
               <button
@@ -511,7 +502,7 @@ export function PlanGateBar({
                 aria-hidden="true"
                 {...ICON}
               />
-              Approve Build plan and Test scenarios
+              Approve Build plan
             </button>
           </div>
         </div>
@@ -646,6 +637,20 @@ function TaskCard({ task, enablers }) {
         </p>
       )}
 
+      {task.deps?.length > 0 && (
+        <p className="m-0 flex flex-wrap items-center gap-1 text-[12px] leading-5 text-ink-3">
+          <span className="font-medium text-ink-2">Waits on</span>
+          {task.deps.map((dep) => (
+            <code
+              key={dep}
+              className="rounded-xs border border-line bg-n-50 px-1.5 text-[11px] text-ink-2"
+            >
+              {dep}
+            </code>
+          ))}
+        </p>
+      )}
+
       {needs.length > 0 && (
         <div className="flex flex-col gap-1 rounded-ctl border border-line px-3 py-2.5">
           <h4 className="eyebrow">Depends on</h4>
@@ -708,7 +713,6 @@ export default function BuildPlan({
   onRequestChanges,
   onApprove,
   onReopen,
-  onStartBuild,
 }) {
   const { running, steps, stop } = usePlanRun(system.id);
   const { records: enablers } = enablerStore.use(system.id);
@@ -718,7 +722,7 @@ export default function BuildPlan({
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       {approved && (
-        <PlanApprovedBanner approved={approved} onStartBuild={onStartBuild} />
+        <PlanApprovedBanner approved={approved} />
       )}
 
       <article className="card overflow-hidden px-0 py-0">
@@ -727,7 +731,7 @@ export default function BuildPlan({
             <h2 className="flex flex-wrap items-center gap-2 text-[22px] leading-8 font-semibold tracking-[-0.02em] text-ink">
               Build plan
               <span className="tag" data-tone="ai">
-                AI Draft
+                AI draft · for review
               </span>
             </h2>
             <p className="mt-1.5 max-w-[560px] text-[13px] leading-5 text-ink-2">
@@ -754,6 +758,11 @@ export default function BuildPlan({
               </div>
             ))}
           </dl>
+          <p className="mt-2 text-[11px] leading-4 text-ink-3 sm:text-right">
+            Task estimates add up to about 45 h of AIAE work, which fits the
+            6-day estimate. Tasks with no scenario are infrastructure, review or
+            packaging work, not untested code.
+          </p>
         </header>
 
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-6">
@@ -769,6 +778,28 @@ export default function BuildPlan({
           ))}
         </div>
 
+        <section className="border-b border-line px-5 py-3 sm:px-6">
+          <h3 className="eyebrow">Critical path</h3>
+          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] leading-5 text-ink-2">
+            {["T-01", "T-02", "T-03", "T-04", "T-05 / T-06", "T-07", "T-08 / T-09", "T-10", "T-11", "T-12", "T-13", "T-14"].map((step, index, list) => (
+              <span key={step} className="flex items-center gap-1.5">
+                <code className="rounded-xs border border-line bg-n-50 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+                  {step}
+                </code>
+                {index < list.length - 1 && (
+                  <span aria-hidden="true" className="text-ink-3">
+                    →
+                  </span>
+                )}
+              </span>
+            ))}
+          </p>
+          <p className="mt-1 text-[11px] leading-4 text-ink-3">
+            Tasks on the same step run in parallel; everything else waits on the
+            step before it.
+          </p>
+        </section>
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3 sm:px-6">
           <h3 className="flex items-center gap-2 text-[14px] leading-5 font-semibold text-ink">
             Build tasks
@@ -778,7 +809,7 @@ export default function BuildPlan({
           </h3>
           <p className="text-[13px] leading-5 text-ink-3">
             Work is grouped into {buildPlan.phases.length} phases and ordered by
-            the lead flow.
+            the lead flow. Arrows on each card show what it waits on.
           </p>
         </div>
 

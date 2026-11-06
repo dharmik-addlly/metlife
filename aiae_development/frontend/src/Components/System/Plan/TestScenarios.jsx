@@ -145,7 +145,24 @@ export default function TestScenarios({
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       {approved && (
-        <PlanApprovedBanner approved={approved} onStartBuild={onStartBuild} />
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-success-200 bg-success-50 px-5 py-3.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-[14px] leading-6 font-semibold text-ink">
+              Plan approved
+            </p>
+            <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+              Approved by {approved.by} · Version {approved.version}. The build is
+              ready to start.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onStartBuild}
+            className="btn btn--primary btn--sm shrink-0"
+          >
+            Start build
+          </button>
+        </div>
       )}
 
       <article className="card overflow-hidden px-0 py-0">

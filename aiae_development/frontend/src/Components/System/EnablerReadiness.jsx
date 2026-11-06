@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowDownTrayIcon,
+  ArrowRightIcon,
   ChevronDownIcon,
   ClipboardDocumentIcon,
   ExclamationTriangleIcon,
@@ -111,6 +113,7 @@ function RecordCard({ record, expanded, onToggle }) {
  * before pauses while the row is open.
  */
 export default function EnablerReadiness({ system }) {
+  const navigate = useNavigate();
   const { baseline, records } = enablerStore.use(system.id);
   const [openId, setOpenId] = useState(records[0]?.id ?? null);
   const [filter, setFilter] = useState("all");
@@ -202,6 +205,17 @@ export default function EnablerReadiness({ system }) {
                 </p>
               </div>
             </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => navigate(`/systems/${system.id}/plan/budget`)}
+              className="btn btn--secondary btn--sm shrink-0"
+            >
+              Continue to Time &amp; Budget
+              <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+            </button>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">

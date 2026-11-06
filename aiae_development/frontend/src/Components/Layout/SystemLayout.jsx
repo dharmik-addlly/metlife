@@ -861,14 +861,11 @@ export default function SystemLayout() {
             setToast({
               tone: "success",
               title: "Build plan approved!",
-              text: plan.budgetApproved
-                ? "Running every test case before you review the scenarios."
-                : "Next, review the time and budget estimate.",
+              text: "Next, review enabler readiness.",
             });
             setTimeout(() => setToast(null), 6000);
 
-            if (plan.budgetApproved) goToScenarios();
-            else navigate(`/systems/${system.id}/plan/budget`);
+            navigate(`/systems/${system.id}/plan/enablers`);
           }}
           onContinue={() =>
             navigate(`/systems/${system.id}/plan/tests`, {
@@ -1173,6 +1170,17 @@ export default function SystemLayout() {
                   onClick={() => navigate(`/systems/${system.id}/enablers`)}
                 >
                   Open Enabler readiness
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm mt-3"
+                  onClick={() => {
+                    try { localStorage.setItem("aiae-dev-mode", "on"); } catch (e) {}
+                    navigate(`/systems/${system.id}/build/coding`, { state: { startCoding: true } });
+                    window.location.reload();
+                  }}
+                >
+                  Move into build section (temp)
                 </button>
               </div>
             ) : (
