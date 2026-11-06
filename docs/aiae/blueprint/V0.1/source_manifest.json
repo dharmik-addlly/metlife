@@ -82,6 +82,19 @@
     }
   ],
   "revision": "6 November 2026 stakeholder and layout revision: connected business problem, approved BRD-derived development context and reviewed improvement; numbered scope cards; measured A4 typography and spacing; technical sections integrated into chapter order; sources, abbreviations and glossary placed last. Two packages, Japan J0/J1, controls and technical contracts retained.",
+  "enterprise_access_constraints": {
+    "source": "references/MetLife_Identity_API_Privileged_Access_Boundary.txt",
+    "sha256": "d5ab7dbf5b713ddf3dc9105e2697613bd41d5a224b44262c2b547f01faa2b0cb",
+    "status": "Confirmed supplied MetLife constraints; integration and implementation evidence not implied.",
+    "open_decisions": [
+      "IAM-01",
+      "IAM-02",
+      "API-01",
+      "AUD-01",
+      "PAM-01",
+      "OPS-01"
+    ]
+  },
   "executive_summary": "Six-page summary with the business problem, AIAE delivery and reviewed improvement, then ownership and acceptance, business journey, approved context, example and validation. Detailed material follows its relevant chapter in the main blueprint; future-only sections remain explicitly labelled.",
   "approval_status": "Review draft; named approvals, Japan baseline, staffing, approved estimate and execution evidence remain open until supplied by their owners.",
   "business_source_files": [
@@ -187,6 +200,11 @@
     "sha256": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3"
   },
   "bundled_references": [
+    {
+      "source": "/Users/sahilsingh/.codex/attachments/02f13fa9-4c4a-4ba0-9caa-52d7b8384a6b/Pasted text.txt",
+      "copy": "references/MetLife_Identity_API_Privileged_Access_Boundary.txt",
+      "sha256": "d5ab7dbf5b713ddf3dc9105e2697613bd41d5a224b44262c2b547f01faa2b0cb"
+    },
     {
       "source": "docs/aiae/AIAE_OpenHands_Aider_REA_Engineering_Approach.md",
       "copy": "references/AIAE_OpenHands_Aider_REA_Engineering_Approach.md",

@@ -726,16 +726,116 @@ def polish_stakeholder(document):
     retire(document, 'baseline-14', 'baseline-13')
 
 
+def enterprise_access(document):
+    """Apply supplied MetLife constraints without inventing approved integrations."""
+    replace(document, 'workflow-boundaries-page', heading('Enterprise integration · approved routes only', '4.14 Integration dependencies', 'Platform access enables engineering. Mock market interfaces remain the Japan POC boundary.') + table(['Connection', 'Permitted route and evidence'], [
+        ('Platform services', 'MetLife approves identities and routes for MetIQ, GitHub/Boards, JFrog, pipelines/scanners, hosting, secrets and audit. Prove allowed and denied actions before dependent work.'),
+        ('Japan market interfaces', 'Use approved mock contracts and synthetic fixtures. No live CRM, messaging, sales or customer-outcome connection is required for this handoff.'),
+        ('Later real-market integration', 'Separate scope, estimate, access decision and schedule. MetLife supplies service owners and approved connections, and leads real-interface SIT and operational acceptance.'),
+    ]) + '<h2>4.14.1 Enterprise access flow</h2>' + '''
+<div class="enterprise-flow dev-route" aria-label="Conceptual development enterprise access">
+<small>DEV · authenticated developer initiates and supervises</small>
+<div class="enterprise-route"><b>AIAE</b><i>→</i><b>Approved enterprise access route</b></div>
+<ul><li><b>APIM → approved MetLife APIs</b><span>API Management mediates authentication and access tokens.</span></li><li><b>GitHub · JFrog · ticketing</b><span>Each route must be confirmed; these services are not assumed to sit behind APIM.</span></li></ul>
+</div>
+<div class="enterprise-flow privileged-route" aria-label="Conceptual controlled QA and production access">
+<small>QA / PROD · MetLife retains approval and privileged execution</small>
+<div class="enterprise-route"><b>Approved change + evidence</b><i>→</i><b>MetLife approval</b><i>→</i><b>CyberArk PAM</b><i>→</i><b>Controlled execution</b></div>
+<p>No direct AIAE execution or programmatic CyberArk call is assumed. An automated workflow needs explicit MetLife approval. Production remains separately authorized scope.</p>
+</div>''' + band('Work tracking ≠ access provisioning', 'Azure Boards tracks requirements, tasks and defects. ITSM provisions enterprise access through MetLife’s service process; a Boards update is not an access approval. See Section 4.12.2.') + '<p class="source-caption">Conceptual flows express required boundaries, not working connections. Open decisions and closure evidence are in Section 9.2.</p>', '4.14 · Enterprise integration dependencies')
+
+    add_page(document, 'metlife-identity-boundary', heading('MetLife constraints · confirmed controls', '4.15 Identity, API and privileged access', 'These constraints are confirmed in the supplied MetLife input. Integration choices remain open where explicitly identified.') + table(['Control', 'Required boundary'], [
+        ('Enterprise identity', 'Microsoft Entra ID is authoritative for users and managed workloads. The dedicated, delegated or combined AIAE identity model remains open under IAM-01.'),
+        ('Functional access', 'Provision enterprise access through approved consumer and provider identities. Use functional IDs where required for integration; ownership and lifecycle remain open under IAM-02.'),
+        ('Enterprise APIs', 'Use the approved API Management (APIM) route for MetLife enterprise APIs. APIM manages API authentication and access tokens. Do not make a direct system-to-system API call where APIM mediation is required.'),
+        ('Development access', 'Authenticated developers may initiate and supervise permitted AIAE work in DEV. Verify the identity, destination, scope and approved route before execution.'),
+        ('Higher environments', 'Permanent developer access must not be used in QA or PROD. Access and changes require MetLife-controlled approval and privileged access.'),
+        ('Privileged execution', 'CyberArk Privileged Access Management (PAM) is the QA/PROD boundary, operating as controlled remote execution or a jump environment. Do not assume AIAE can call CyberArk programmatically; PAM-01 requires an approved API/workflow or documented manual process.'),
+    ]) + band('Credential handling', 'AIAE must not store developer passwords, privileged credentials, APIM access tokens or CyberArk session credentials in prompts, generated artifacts, repositories or logs. Use approved identity/secret mechanisms; retain safe references and audit identifiers only.') + '<h2>Separate identities and permissions</h2><p>The pipeline worker and POC runtime remain separate. Existing federated plan/apply/test identities do not settle the AIAE enterprise identity decision. A route approval never authorizes a broader environment, privilege or market integration.</p><p class="source-caption">Source: <a href="references/MetLife_Identity_API_Privileged_Access_Boundary.txt">Supplied MetLife Identity, API and Privileged Access Boundary</a>. Confirmed constraints do not establish that connections, accounts or tests already exist.</p>', '4.15 · MetLife identity and privileged access')
+
+    add_page(document, 'enterprise-environment-readiness', heading('Environment access · evidence before execution', '4.15.1 Access model and readiness', 'Apply each environment’s boundary before its first dependent action. An approval or ticket alone is not working access.') + table(['Environment', 'AIAE activity', 'Identity route and authority'], [
+        ('DEV', 'Generate code; create branches, commits and PRs; retrieve approved dependencies; call approved development APIs.', 'Entra-managed identity and approved functional access through APIM or another explicitly approved enterprise route. Developer supervision is permitted; IAM-01 remains open.'),
+        ('QA', 'Submit the approved build/change and evidence for controlled validation.', 'MetLife approval followed by CyberArk-controlled access or execution. No permanent developer credentials or direct AIAE access unless an automated workflow is approved.'),
+        ('PROD', 'Supply an approved release package and supporting evidence only, if separately authorized.', 'MetLife release process and CyberArk PAM. AIAE does not independently access or operate production.'),
+    ]) + '<h2>Enterprise integration readiness conditions</h2>' + '''<ol class="enterprise-checks">
+<li>Approved AIAE identity model and environment mapping.</li>
+<li>Documented functional-ID owner and lifecycle.</li>
+<li>Confirmed API routes, endpoints and scopes.</li>
+<li>Successful DEV connection through each approved route.</li>
+<li>Tested token expiry, revocation and failure behavior.</li>
+<li>Developer-to-system-action audit attribution demonstrated.</li>
+<li>Assigned QA/PROD approval and execution responsibilities.</li>
+<li>Documented and tested CyberArk operating process.</li>
+<li>Evidence that AIAE holds no persistent developer or privileged credentials.</li>
+</ol>''' + '<p><b>All environments:</b> record task, integration and execution evidence; correlate AIAE, Entra, APIM and PAM events where applicable. AUD-01 remains open; see E.14.1a. Retain environment, identity/route version, expected/actual results and owner. DEV readiness does not establish QA/PROD readiness. Failed or unresolved conditions hold the affected path; independent permitted work may continue.</p><h2>4.16 Platform guardrails</h2><p>G01–G19 govern AIAE engineering; R01–R08 govern the generated application. Missing permission, a failed mandatory check or missing required evidence blocks the dependent action.</p>', '4.15–4.16 · Environment access and readiness')
+
+    add_page(document, 'enterprise-integration-decisions', heading('Open integration decisions · MetLife confirmation required', '9.2 Identity, API, audit and PAM decisions', 'All six decisions remain OPEN. Do not silently convert an unresolved choice into a design assumption.') + table(['ID / decision', 'Accountable MetLife role to confirm', 'Required closure evidence'], [
+        ('IAM-01 · AIAE identity<br>Dedicated managed identity, delegated developer identity or both?', 'Identity / Enterprise Architecture', 'Approved identity architecture and environment-specific identity mapping.'),
+        ('IAM-02 · Functional-ID lifecycle<br>Who requests, provisions, owns, reviews and revokes IDs?', 'Identity + consuming/provider service owners', 'Functional-ID lifecycle, named owner and review/revocation responsibilities.'),
+        ('API-01 · DEV service routes<br>Are GitHub, JFrog and required internal APIs available through APIM?', 'APIM + repository, artifact and API service owners', 'Approved API inventory, endpoints, scopes, route decisions and connectivity tests. Record any explicitly approved alternative route.'),
+        ('AUD-01 · Developer attribution<br>How is the initiating developer retained when a functional ID acts?', 'Security / Audit + Identity + service owners', 'Approved audit-event schema and correlation mechanism, with linked sample events.'),
+        ('PAM-01 · CyberArk initiation<br>Can AIAE request execution through an approved API/workflow?', 'CyberArk PAM owner + Security', 'Approved CyberArk integration contract or documented manual operating process; no automation presumed.'),
+        ('OPS-01 · QA / PROD execution<br>Who approves and executes AIAE-generated changes?', 'Environment / Release owners + QA / Operations', 'Environment responsibility matrix, approval flow and execution-evidence requirements.'),
+    ]) + band('Record and close', 'Role assignments above are proposed routing, not named appointments. MetLife confirms the accountable person, decision, date, environment, scope and evidence. Close each item before its dependent activity; no new calendar commitment is invented.') + '<h2>How these decisions control delivery</h2><p>IAM-01/02 and API-01 gate DEV connections; AUD-01 gates auditable actions; PAM-01 and OPS-01 gate QA/PROD access or execution. Link them to D03 and the Section 4.15.1 evidence conditions. Production closure is needed only before a separately authorized production action.</p>', '9.2 · Open enterprise integration decisions')
+
+    add_page(document, 'enterprise-audit-chain', heading('Audit attribution · required correlation design', 'E.14.1a Enterprise action audit chain', 'Trace every enterprise action to the initiating person, executing identity, approval and resulting system action.') + '''
+<div class="enterprise-audit-path" aria-label="Required enterprise action correlation chain">
+<span>AIAE run ID</span><i>↓</i><span>Task / change ID</span><i>↓</i><span>Initiating developer</span><i>↓</i><span>AIAE or functional identity</span><i>↓</i><span>APIM request ID · when mediated</span><i>↓</i><span>GitHub / JFrog / system action</span><i>↓</i><span>Approval ID</span><i>↓</i><span>CyberArk session ID · when applicable</span>
+</div>''' + '<p>The chain describes record linkage, not the timing of approval. Obtain required approval before execution. Correlation across AIAE, Entra, APIM and PAM is required; the schema and mechanism remain open under AUD-01.</p>' + table(['Audit rule', 'Evidence required'], [
+        ('Capture safe identifiers', 'Record the initiating person and executing workload/functional identity separately, environment, action, destination, timestamp, result and approved scope. Never substitute a shared functional ID for developer attribution.'),
+        ('Link applicable events', 'Carry correlation through permitted calls, task/change records, system actions and approval records. Include APIM request and CyberArk session IDs where used. Record approved N/A with a reason for an unused boundary; never invent identifiers.'),
+        ('Prove attribution and failure', 'Demonstrate a permitted action and denied/expired/revoked access. Reconcile retries and show the resulting system action without duplicates. A missing mandatory audit link holds the affected action or acceptance until resolved.'),
+    ]) + band('Retain evidence, not credentials', 'Keep safe IDs, event references and permission-controlled evidence. Do not record access tokens, passwords, privileged credentials or CyberArk session credentials. Regional storage, access and retention follow E.14.1–E.14.3.'), 'E.14.1a · Enterprise audit attribution')
+
+    # Bind existing lifecycle and acceptance records to the new boundaries.
+    flow = body(document, 'agent-handoffs-detail')
+    for strong in flow.xpath('.//strong'):
+        if strong.text == 'Approve and enable':
+            strong.getparent().xpath('./p')[0].text = 'Verify Entra/functional access, approved API routes and audit links. Resolve the applicable Section 9.2 decisions before dependent work.'
+        elif strong.text == 'Test and accept':
+            strong.getparent().xpath('./p')[0].text = 'MetLife approves QA access/execution through CyberArk, runs formal QA/UAT with mock market interfaces and decides acceptance. No direct AIAE QA access is assumed.'
+    flow.xpath('.//div[@class="lifecycle-boundary"]/span')[0].text = 'AIAE builds and proves the POC in approved DEV arrangements. MetLife retains QA/PROD approval and privileged execution; CyberArk automation needs explicit approval. Real-market integration and production require separate scope. Approved corrections return to DEV.'
+    formal = body(document, 'lifecycle-metlife-validation')
+    row = next(r for r in formal.xpath('.//tbody/tr') if r[0].text_content().startswith('M4'))
+    row[1].text = 'MetLife approves QA access/execution through CyberArk and runs platform/component, mock-contract, security and recovery cases. No permanent developer access or direct AIAE execution is assumed. Failures create owned defects; automation needs explicit approval.'
+    body(document, 'baseline-23').xpath('.//tbody/tr')[0][1].text = 'Approve formal cases, candidate, fixtures, reviewers, schedule and QA access/execution through CyberArk. No permanent developer access or direct AIAE execution; an automated workflow needs explicit approval.'
+    stage = body(document, 'lifecycle-define-design').xpath('.//tbody/tr')[1]
+    stage[1].clear()
+    stage[1].append(html.fromstring('<b>Parallel enabler readiness</b>'))
+    stage[1][0].tail = ' Start registration actions 01–05 and access requests. Verify existing model access before AI work. Resolve applicable IAM-01/02, API-01 and AUD-01 decisions; verify routes and audited permitted/denied actions before use. Record owner, scope, ticket, date, expiry, evidence and architecture needs. A ticket is not working access.'
+    infra = body(document, 'controlled-execution-environments')
+    infra.xpath('./p[@class="review-lead"]')[0].text = 'The Azure DevOps agent runs engineering commands; the separate DEV runtime runs the candidate. The enterprise access route must be approved under Sections 4.14–4.15; DEV federation does not authorize QA/PROD.'
+    prepare = body(document, 'baseline-24').xpath('.//tbody/tr')[2]
+    prepare[1].text = 'Platform/service owners: approved regional host, identities and verified service routes. Close applicable IAM-01/02, API-01, AUD-01, PAM-01 and OPS-01 decisions in Section 9.2; retain connection and denied-action results.'
+    accept = body(document, 'handoff-acceptance').xpath('.//tbody/tr')[1]
+    accept[1].text = 'All applicable mandatory controls pass; no unresolved critical/high finding or access, isolation or audit bypass. Approved enterprise routes and applicable Section 4.15.1 readiness evidence are required.'
+    tracking = body(document, 'azure-boards')
+    tracking.append(html.fromstring('<p class="source-caption">Azure Boards automation is separate from ITSM access provisioning. Ticketing routes and CyberArk initiation remain open under API-01 and PAM-01; manual requests continue until MetLife approves another process.</p>'))
+
+    overview = body(document, 'baseline-9')
+    policy = overview.xpath('.//div[contains(@class,"policy-band")]')[0]
+    policy.xpath('./b')[0].text = 'Policy + Tool Broker → enterprise access boundary'
+    policy.xpath('./span')[0].text = 'Check scope, identity, approval and budget. APIM mediates required enterprise API calls; GitHub/JFrog/ticketing routes remain open. No direct-call bypass.'
+    overview.xpath('.//div[contains(@class,"metlife-band")]/span')[-1].text = 'Candidate + evidence + open PR → MetLife approval → CyberArk-controlled QA execution. AIAE automation requires approval. Production and market integration remain separate scope.'
+    overview.xpath('.//div[contains(@class,"evidence-band")]/span')[0].text = 'Versioned context, checkpoints, artifacts, tests and audit remain in-region. Link developer, executing identity, request/action and approval; schema remains open.'
+    overview.xpath('.//div[@class="architecture-pair"]/article/h3[contains(.,"Protected pipeline")]/following-sibling::p')[0].text = 'Protected build, scans and development-only Terraform. Separate application/infrastructure repositories and plan, apply and test identities.'
+    overview.xpath('.//figcaption')[0].text = 'Figure 3. Blue: engineering. Navy: enforced access. Amber: human authority. APIM and CyberArk are distinct trust boundaries; Sections 4.14–4.15 define applicability.'
+    key = body(document, 'baseline-10').xpath('.//tbody')[0]
+    key.append(html.fromstring('<tr><td>Enterprise access</td><td>APIM mediates required MetLife API calls. CyberArk PAM controls privileged QA/PROD execution after MetLife approval. Do not assume either route is connected or automated.</td></tr>'))
+    source = body(document, 'regional-source-register').xpath('.//tbody')[0]
+    source.append(html.fromstring('<tr><td><a href="references/MetLife_Identity_API_Privileged_Access_Boundary.txt">Identity, API and privileged-access input</a></td><td>Supplied confirmed MetLife constraints; six integration decisions remain open. Incorporated in Sections 4.14–4.15, 9.2 and E.14.1a; no implementation proof implied.</td></tr>'))
+
+
 CHAPTERS = [
     ('01 / Business context and executive summary', ['baseline-3', 'regional-business-process', 'regional-context-package', 'regional-worked-example', 'regional-worked-proof', 'v22-readiness', 'human-gates-early', 'human-gates-delivery', 'baseline-70']),
     ('02 / Scope and capabilities', ['scope-catalogue', 'scope-aiae-limited-page', 'scope-aiae-out-page', 'target-app-capabilities', 'baseline-4', 'baseline-5', 'baseline-6', 'baseline-8', 'japan-acceptance-evidence']),
     ('03 / Architecture and regional deployment', ['baseline-9', 'baseline-10', 'baseline-11', 'regional-rollout-page', 'regional-isolation-proof', 'v22-market-handover', 'solution-extension', 'v22-reuse1']),
-    ('04 / Development workflow and controls', ['baseline-12', 'baseline-13', 'agent-handoffs-detail', 'lifecycle-define-design', 'lifecycle-build-handoff', 'lifecycle-execution-handoff', 'lifecycle-metlife-validation', 'code-engine', 'code-evidence-proof', 'controlled-execution-environments', 'regional-coding-approach', 'baseline-15', 'saved-progress-memory', 'aiae-development-environment-lifecycle', 'baseline-16', 'v22-monitoring', 'v22-agentops', 'platform-success-detail', 'regional-metric-catalogue', 'baseline-17', 'azure-boards', 'v22-developer', 'delivery-readiness', 'workflow-boundaries-page', 'runtime-controls', 'regional-evaluation', 'regional-evaluation-stages']),
+    ('04 / Development workflow and controls', ['baseline-12', 'baseline-13', 'agent-handoffs-detail', 'lifecycle-define-design', 'lifecycle-build-handoff', 'lifecycle-execution-handoff', 'lifecycle-metlife-validation', 'code-engine', 'code-evidence-proof', 'controlled-execution-environments', 'regional-coding-approach', 'baseline-15', 'saved-progress-memory', 'aiae-development-environment-lifecycle', 'baseline-16', 'v22-monitoring', 'v22-agentops', 'platform-success-detail', 'regional-metric-catalogue', 'baseline-17', 'azure-boards', 'v22-developer', 'delivery-readiness', 'workflow-boundaries-page', 'metlife-identity-boundary', 'enterprise-environment-readiness', 'runtime-controls', 'regional-evaluation', 'regional-evaluation-stages']),
     ('05 / Technology and agent lifecycle', ['generated-stack', 'v22-metiq', 'agent-lifecycle-detail']),
     ('06 / Deliverables and acceptance', ['metlife-uat-kt-page', 'baseline-28', 'handoff-acceptance']),
     ('07 / Roles, permissions and approvals', ['baseline-22', 'approval-operations', 'role-permission-page', 'role-permission-matrix-detail']),
     ('08 / Validation, support and code ownership', ['baseline-23', 'operational-activation', 'ownership-policy', 'blended-applications', 'human-code-resume-detail']),
-    ('09 / Decisions and readiness', ['baseline-24', 'platform-readiness-register']),
+    ('09 / Decisions and readiness', ['baseline-24', 'platform-readiness-register', 'enterprise-integration-decisions']),
     ('10 / Milestones and planning assumptions', ['baseline-25', 'v22-schedule', 'baseline-26', 'baseline-27']),
 ]
 FRONT = ['baseline-1', 'document-version-record', 'baseline-2', 'appendix-navigation']
@@ -755,6 +855,8 @@ def arrange_and_navigate(document):
         appendices.insert(appendices.index(original) + 1, continuation)
     appendices.remove('readiness-outcomes')
     appendices.insert(appendices.index('readiness-agentops'), 'readiness-outcomes')
+    appendices.remove('enterprise-audit-chain')
+    appendices.insert(appendices.index('audit-log-governance') + 1, 'enterprise-audit-chain')
     def title(sid):
         hs = body(document, sid).xpath('.//h1|.//h2|.//h3')
         return ' '.join(' '.join(hs[0].itertext()).split()) if hs else by_id[sid].xpath('./footer/span')[0].text_content()
@@ -819,6 +921,7 @@ def arrange_and_navigate(document):
         ('baseline-67', 'E · Governance and evidence'), ('regional-source-register', 'F · Sources and supporting files'),
         ('v22-terms', 'G · Abbreviations'), ('baseline-71', 'H · Glossary'),
     ]
+    appendix_links.insert(5, ('enterprise-audit-chain', 'E.14.1a · Enterprise action audit chain'))
     main_targets = {sid for sid, _ in main_links}
     details = [(sid, title(sid) + (' · future scope' if sid in FUTURE else '')) for sid in chapters if sid not in main_targets] + appendix_links
     task_index = next(i for i, (sid, _) in enumerate(details) if sid == 'baseline-13')
@@ -883,6 +986,7 @@ def arrange_and_navigate(document):
 def update_stakeholder(document, is_blueprint):
     shared_opening(document)
     if not is_blueprint:
+        body(document, 'v22-readiness').append(html.fromstring('<p class="enterprise-summary"><b>Enterprise access:</b> DEV uses approved identities and API routes. MetLife controls QA/PROD privileged execution through CyberArk PAM; AIAE automation is not assumed. <a href="AIAE_Regional_Platform_Blueprint_V0.1.html#metlife-identity-boundary">Sections 4.14–4.15 and 9.2</a> define the APIM boundary and open integration decisions.</p>'))
         for n, page in enumerate(document.get_element_by_id('document'), 1):
             page.xpath('./footer/span[last()]')[0].text = f'Page {n} of 6'
         return
@@ -895,6 +999,7 @@ def update_stakeholder(document, is_blueprint):
     reconcile_references(document)
     finish_integrity(document)
     polish_stakeholder(document)
+    enterprise_access(document)
     # Keep the naming clear: AIAE is the engineering platform, Japan is its POC.
     for node in document.xpath('//main//text()'):
         if 'AIAE Lead Nurturing' in str(node):
@@ -909,6 +1014,23 @@ def update_stakeholder(document, is_blueprint):
 
 
 CSS = '''
+/* Enterprise boundaries reuse the publication palette and A4 reading scale. */
+html body #document .enterprise-flow{border:1px solid #cbdde7;border-top:2px solid #087abd;background:#f6fafc;padding:3mm;margin:3mm 0}
+html body #document .enterprise-flow.privileged-route{border-top-color:#d99722;background:#fffaf0}
+html body #document .enterprise-flow>small{display:block;font-size:8pt;line-height:1.4;font-weight:700;color:#103f59;margin-bottom:2mm}
+html body #document .enterprise-route{display:flex;align-items:center;gap:2mm;color:#103f59;font-size:9pt;line-height:1.4}
+html body #document .enterprise-route b{flex:1}
+html body #document .enterprise-route i{font-style:normal;color:#087abd}
+html body #document .enterprise-flow ul{margin:2mm 0 0;padding-left:4mm}
+html body #document .enterprise-flow li{font-size:9pt;line-height:1.4;margin:1.5mm 0}
+html body #document .enterprise-flow li span{display:block}
+html body #document .enterprise-flow p{font-size:9pt!important;line-height:1.4!important;margin:2mm 0 0!important}
+html body #document .enterprise-checks{display:grid;grid-template-columns:1fr 1fr;gap:2mm 7mm;padding-left:5mm;margin:3mm 0;font-size:9pt;line-height:1.4}
+html body #document .enterprise-checks li{padding:1mm 0;border-bottom:1px solid #dfebf1}
+html body #document .enterprise-audit-path{display:grid;text-align:center;margin:3mm 0}
+html body #document .enterprise-audit-path span{font-size:9pt;line-height:1.3;font-weight:600;color:#103f59;background:#edf6fa;border-left:2px solid #087abd;padding:1mm}
+html body #document .enterprise-audit-path i{font-size:8pt;font-style:normal;line-height:1;color:#087abd}
+html body #document .enterprise-summary{border-left:1mm solid #d99722;padding:2mm 3mm;background:#fffaf0}
 /* Shared page-10 hierarchy; readable tables rather than compressed register pages. */
 html body #document .stakeholder-revision>h1{font-size:22pt!important;line-height:1.16!important;margin-bottom:4mm!important}
 html body #document .stakeholder-revision>p.executive-lead{font-size:11.5pt!important;line-height:1.4!important;color:#103f59!important;font-weight:600;margin-bottom:4mm!important}

@@ -4,7 +4,7 @@
   "scope": "Publication content, retained contracts, navigation, images and print layout only; no implementation or acceptance claim.",
   "reports": [
     {
-      "pages": 145,
+      "pages": 149,
       "duplicateIds": [],
       "brokenAnchors": [],
       "badToc": [],
@@ -49,7 +49,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 88.09375
+          "clearance": 25.3125
         },
         {
           "page": 5,
@@ -249,7 +249,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 81.625
+          "clearance": 77.34375
         },
         {
           "page": 25,
@@ -349,7 +349,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 117.296875
+          "clearance": 70.421875
         },
         {
           "page": 35,
@@ -379,7 +379,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 70.15625
+          "clearance": 83.546875
         },
         {
           "page": 38,
@@ -519,7 +519,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 157.125
+          "clearance": 114.03125
         },
         {
           "page": 52,
@@ -549,10 +549,30 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 37.265625
+          "clearance": 45.796875
         },
         {
           "page": 55,
+          "id": "metlife-identity-boundary",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 95.75
+        },
+        {
+          "page": 56,
+          "id": "enterprise-environment-readiness",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 35.21875
+        },
+        {
+          "page": 57,
           "id": "runtime-controls",
           "width": 793.6875,
           "height": 1122.515625,
@@ -562,7 +582,7 @@
           "clearance": 120.125
         },
         {
-          "page": 56,
+          "page": 58,
           "id": "regional-evaluation",
           "width": 793.6875,
           "height": 1122.515625,
@@ -572,7 +592,7 @@
           "clearance": 66.640625
         },
         {
-          "page": 57,
+          "page": 59,
           "id": "regional-evaluation-stages",
           "width": 793.6875,
           "height": 1122.515625,
@@ -582,7 +602,7 @@
           "clearance": 33.796875
         },
         {
-          "page": 58,
+          "page": 60,
           "id": "generated-stack",
           "width": 793.6875,
           "height": 1122.515625,
@@ -592,7 +612,7 @@
           "clearance": 55.671875
         },
         {
-          "page": 59,
+          "page": 61,
           "id": "v22-metiq",
           "width": 793.6875,
           "height": 1122.515625,
@@ -602,7 +622,7 @@
           "clearance": 57.484375
         },
         {
-          "page": 60,
+          "page": 62,
           "id": "agent-lifecycle-detail",
           "width": 793.6875,
           "height": 1122.515625,
@@ -612,7 +632,7 @@
           "clearance": 24.78125
         },
         {
-          "page": 61,
+          "page": 63,
           "id": "metlife-uat-kt-page",
           "width": 793.6875,
           "height": 1122.515625,
@@ -622,7 +642,7 @@
           "clearance": 41.546875
         },
         {
-          "page": 62,
+          "page": 64,
           "id": "baseline-28",
           "width": 793.6875,
           "height": 1122.515625,
@@ -632,17 +652,17 @@
           "clearance": 66.65625
         },
         {
-          "page": 63,
+          "page": 65,
           "id": "handoff-acceptance",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 68.421875
+          "clearance": 37.171875
         },
         {
-          "page": 64,
+          "page": 66,
           "id": "baseline-22",
           "width": 793.6875,
           "height": 1122.515625,
@@ -652,7 +672,7 @@
           "clearance": 165.03125
         },
         {
-          "page": 65,
+          "page": 67,
           "id": "approval-operations",
           "width": 793.6875,
           "height": 1122.515625,
@@ -662,7 +682,7 @@
           "clearance": 16.546875
         },
         {
-          "page": 66,
+          "page": 68,
           "id": "role-permission-page",
           "width": 793.6875,
           "height": 1122.515625,
@@ -672,7 +692,7 @@
           "clearance": 162.953125
         },
         {
-          "page": 67,
+          "page": 69,
           "id": "role-permission-matrix-detail",
           "width": 793.6875,
           "height": 1122.515625,
@@ -682,17 +702,17 @@
           "clearance": 127.5
         },
         {
-          "page": 68,
+          "page": 70,
           "id": "baseline-23",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 96.453125
+          "clearance": 59.734375
         },
         {
-          "page": 69,
+          "page": 71,
           "id": "operational-activation",
           "width": 793.6875,
           "height": 1122.515625,
@@ -702,7 +722,7 @@
           "clearance": 41.25
         },
         {
-          "page": 70,
+          "page": 72,
           "id": "ownership-policy",
           "width": 793.6875,
           "height": 1122.515625,
@@ -712,7 +732,7 @@
           "clearance": 12.796875
         },
         {
-          "page": 71,
+          "page": 73,
           "id": "blended-applications",
           "width": 793.6875,
           "height": 1122.515625,
@@ -722,7 +742,7 @@
           "clearance": 41.375
         },
         {
-          "page": 72,
+          "page": 74,
           "id": "human-code-resume-detail",
           "width": 793.6875,
           "height": 1122.515625,
@@ -732,7 +752,7 @@
           "clearance": 40.21875
         },
         {
-          "page": 73,
+          "page": 75,
           "id": "baseline-24",
           "width": 793.6875,
           "height": 1122.515625,
@@ -742,7 +762,7 @@
           "clearance": 34.5
         },
         {
-          "page": 74,
+          "page": 76,
           "id": "platform-readiness-register",
           "width": 793.6875,
           "height": 1122.515625,
@@ -752,7 +772,17 @@
           "clearance": 151.90625
         },
         {
-          "page": 75,
+          "page": 77,
+          "id": "enterprise-integration-decisions",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 102.65625
+        },
+        {
+          "page": 78,
           "id": "baseline-25",
           "width": 793.6875,
           "height": 1122.515625,
@@ -762,7 +792,7 @@
           "clearance": 21.984375
         },
         {
-          "page": 76,
+          "page": 79,
           "id": "v22-schedule",
           "width": 793.6875,
           "height": 1122.515625,
@@ -772,7 +802,7 @@
           "clearance": 53.078125
         },
         {
-          "page": 77,
+          "page": 80,
           "id": "baseline-26",
           "width": 793.6875,
           "height": 1122.515625,
@@ -782,7 +812,7 @@
           "clearance": 36.625
         },
         {
-          "page": 78,
+          "page": 81,
           "id": "baseline-27",
           "width": 793.6875,
           "height": 1122.515625,
@@ -792,7 +822,7 @@
           "clearance": 194.703125
         },
         {
-          "page": 79,
+          "page": 82,
           "id": "baseline-29",
           "width": 793.6875,
           "height": 1122.515625,
@@ -802,7 +832,7 @@
           "clearance": 99.90625
         },
         {
-          "page": 80,
+          "page": 83,
           "id": "baseline-30",
           "width": 793.6875,
           "height": 1122.515625,
@@ -812,7 +842,7 @@
           "clearance": 24.625
         },
         {
-          "page": 81,
+          "page": 84,
           "id": "baseline-31",
           "width": 793.6875,
           "height": 1122.515625,
@@ -822,7 +852,7 @@
           "clearance": 67.203125
         },
         {
-          "page": 82,
+          "page": 85,
           "id": "baseline-32",
           "width": 793.6875,
           "height": 1122.515625,
@@ -832,7 +862,7 @@
           "clearance": 86.78125
         },
         {
-          "page": 83,
+          "page": 86,
           "id": "baseline-33",
           "width": 793.6875,
           "height": 1122.515625,
@@ -842,7 +872,7 @@
           "clearance": 40.625
         },
         {
-          "page": 84,
+          "page": 87,
           "id": "baseline-34",
           "width": 793.6875,
           "height": 1122.515625,
@@ -852,7 +882,7 @@
           "clearance": 28.359375
         },
         {
-          "page": 85,
+          "page": 88,
           "id": "baseline-35",
           "width": 793.6875,
           "height": 1122.515625,
@@ -862,7 +892,7 @@
           "clearance": 49.078125
         },
         {
-          "page": 86,
+          "page": 89,
           "id": "baseline-36",
           "width": 793.6875,
           "height": 1122.515625,
@@ -872,7 +902,7 @@
           "clearance": 46.34375
         },
         {
-          "page": 87,
+          "page": 90,
           "id": "baseline-37",
           "width": 793.6875,
           "height": 1122.515625,
@@ -882,7 +912,7 @@
           "clearance": 67.0625
         },
         {
-          "page": 88,
+          "page": 91,
           "id": "baseline-38",
           "width": 793.6875,
           "height": 1122.515625,
@@ -892,7 +922,7 @@
           "clearance": 65
         },
         {
-          "page": 89,
+          "page": 92,
           "id": "baseline-39",
           "width": 793.6875,
           "height": 1122.515625,
@@ -902,7 +932,7 @@
           "clearance": 79.140625
         },
         {
-          "page": 90,
+          "page": 93,
           "id": "baseline-40",
           "width": 793.6875,
           "height": 1122.515625,
@@ -912,7 +942,7 @@
           "clearance": 23.59375
         },
         {
-          "page": 91,
+          "page": 94,
           "id": "baseline-41",
           "width": 793.6875,
           "height": 1122.515625,
@@ -922,7 +952,7 @@
           "clearance": 27.015625
         },
         {
-          "page": 92,
+          "page": 95,
           "id": "baseline-42",
           "width": 793.6875,
           "height": 1122.515625,
@@ -932,7 +962,7 @@
           "clearance": 67.0625
         },
         {
-          "page": 93,
+          "page": 96,
           "id": "baseline-43",
           "width": 793.6875,
           "height": 1122.515625,
@@ -942,7 +972,7 @@
           "clearance": 49.078125
         },
         {
-          "page": 94,
+          "page": 97,
           "id": "baseline-44",
           "width": 793.6875,
           "height": 1122.515625,
@@ -952,7 +982,7 @@
           "clearance": 26.015625
         },
         {
-          "page": 95,
+          "page": 98,
           "id": "baseline-45",
           "width": 793.6875,
           "height": 1122.515625,
@@ -962,7 +992,7 @@
           "clearance": 48.015625
         },
         {
-          "page": 96,
+          "page": 99,
           "id": "baseline-46",
           "width": 793.6875,
           "height": 1122.515625,
@@ -972,7 +1002,7 @@
           "clearance": 21.6875
         },
         {
-          "page": 97,
+          "page": 100,
           "id": "baseline-47",
           "width": 793.6875,
           "height": 1122.515625,
@@ -982,7 +1012,7 @@
           "clearance": 47.078125
         },
         {
-          "page": 98,
+          "page": 101,
           "id": "baseline-48",
           "width": 793.6875,
           "height": 1122.515625,
@@ -992,7 +1022,7 @@
           "clearance": 26.015625
         },
         {
-          "page": 99,
+          "page": 102,
           "id": "baseline-49",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1002,7 +1032,7 @@
           "clearance": 26.015625
         },
         {
-          "page": 100,
+          "page": 103,
           "id": "baseline-50",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1012,7 +1042,7 @@
           "clearance": 68.796875
         },
         {
-          "page": 101,
+          "page": 104,
           "id": "baseline-51",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1022,7 +1052,7 @@
           "clearance": 68.796875
         },
         {
-          "page": 102,
+          "page": 105,
           "id": "baseline-52",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1032,7 +1062,7 @@
           "clearance": 103.546875
         },
         {
-          "page": 103,
+          "page": 106,
           "id": "baseline-53",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1042,7 +1072,7 @@
           "clearance": 77.59375
         },
         {
-          "page": 104,
+          "page": 107,
           "id": "baseline-54",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1052,7 +1082,7 @@
           "clearance": 42.234375
         },
         {
-          "page": 105,
+          "page": 108,
           "id": "baseline-55",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1062,7 +1092,7 @@
           "clearance": 119.625
         },
         {
-          "page": 106,
+          "page": 109,
           "id": "baseline-56",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1072,7 +1102,7 @@
           "clearance": 76.640625
         },
         {
-          "page": 107,
+          "page": 110,
           "id": "baseline-57",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1082,7 +1112,7 @@
           "clearance": 89.03125
         },
         {
-          "page": 108,
+          "page": 111,
           "id": "baseline-58",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1092,7 +1122,7 @@
           "clearance": 110.109375
         },
         {
-          "page": 109,
+          "page": 112,
           "id": "baseline-59",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1102,7 +1132,7 @@
           "clearance": 13.59375
         },
         {
-          "page": 110,
+          "page": 113,
           "id": "guardrail-profile",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1112,7 +1142,7 @@
           "clearance": 24.53125
         },
         {
-          "page": 111,
+          "page": 114,
           "id": "guardrail-profile-execution",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1122,7 +1152,7 @@
           "clearance": 95.140625
         },
         {
-          "page": 112,
+          "page": 115,
           "id": "baseline-60",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1132,7 +1162,7 @@
           "clearance": 103.515625
         },
         {
-          "page": 113,
+          "page": 116,
           "id": "baseline-61",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1142,7 +1172,7 @@
           "clearance": 135.25
         },
         {
-          "page": 114,
+          "page": 117,
           "id": "baseline-62",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1152,7 +1182,7 @@
           "clearance": 60.046875
         },
         {
-          "page": 115,
+          "page": 118,
           "id": "edge-scenarios",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1162,7 +1192,7 @@
           "clearance": 150.171875
         },
         {
-          "page": 116,
+          "page": 119,
           "id": "edge-recovery-scenarios",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1172,7 +1202,7 @@
           "clearance": 116.71875
         },
         {
-          "page": 117,
+          "page": 120,
           "id": "baseline-63",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1182,7 +1212,7 @@
           "clearance": 88.90625
         },
         {
-          "page": 118,
+          "page": 121,
           "id": "baseline-64",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1192,7 +1222,7 @@
           "clearance": 84.0625
         },
         {
-          "page": 119,
+          "page": 122,
           "id": "baseline-65",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1202,7 +1232,7 @@
           "clearance": 68.03125
         },
         {
-          "page": 120,
+          "page": 123,
           "id": "baseline-67",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1212,7 +1242,7 @@
           "clearance": 58.484375
         },
         {
-          "page": 121,
+          "page": 124,
           "id": "baseline-68",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1222,7 +1252,7 @@
           "clearance": 58.9375
         },
         {
-          "page": 122,
+          "page": 125,
           "id": "baseline-69",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1232,7 +1262,7 @@
           "clearance": 42.28125
         },
         {
-          "page": 123,
+          "page": 126,
           "id": "readiness-outcomes",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1242,7 +1272,7 @@
           "clearance": 78.5
         },
         {
-          "page": 124,
+          "page": 127,
           "id": "readiness-agentops",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1252,7 +1282,7 @@
           "clearance": 121.65625
         },
         {
-          "page": 125,
+          "page": 128,
           "id": "reference-toolchain-detail",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1262,7 +1292,7 @@
           "clearance": 170.6875
         },
         {
-          "page": 126,
+          "page": 129,
           "id": "reference-toolchain-operations",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1272,7 +1302,7 @@
           "clearance": 112.359375
         },
         {
-          "page": 127,
+          "page": 130,
           "id": "gap-language",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1282,7 +1312,7 @@
           "clearance": 57.3125
         },
         {
-          "page": 128,
+          "page": 131,
           "id": "gap-data",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1292,7 +1322,7 @@
           "clearance": 112.390625
         },
         {
-          "page": 129,
+          "page": 132,
           "id": "audit-log-governance",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1302,7 +1332,17 @@
           "clearance": 35.640625
         },
         {
-          "page": 130,
+          "page": 133,
+          "id": "enterprise-audit-chain",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 82.125
+        },
+        {
+          "page": 134,
           "id": "audit-storage-retention",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1312,7 +1352,7 @@
           "clearance": 155.078125
         },
         {
-          "page": 131,
+          "page": 135,
           "id": "artifact-retention-schedule",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1322,7 +1362,7 @@
           "clearance": 24.265625
         },
         {
-          "page": 132,
+          "page": 136,
           "id": "gap-engineering",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1332,7 +1372,7 @@
           "clearance": 39.515625
         },
         {
-          "page": 133,
+          "page": 137,
           "id": "gap-success",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1342,7 +1382,7 @@
           "clearance": 45.5
         },
         {
-          "page": 134,
+          "page": 138,
           "id": "gap-people",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1352,7 +1392,7 @@
           "clearance": 73.875
         },
         {
-          "page": 135,
+          "page": 139,
           "id": "gap-raid",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1362,7 +1402,7 @@
           "clearance": 51.9375
         },
         {
-          "page": 136,
+          "page": 140,
           "id": "gap-agent-register1",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1372,7 +1412,7 @@
           "clearance": 33.71875
         },
         {
-          "page": 137,
+          "page": 141,
           "id": "gap-agent-register2",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1382,7 +1422,7 @@
           "clearance": 74.828125
         },
         {
-          "page": 138,
+          "page": 142,
           "id": "agent-task-budgets",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1392,7 +1432,7 @@
           "clearance": 26.796875
         },
         {
-          "page": 139,
+          "page": 143,
           "id": "agent-task-budgets-operations",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1402,7 +1442,7 @@
           "clearance": 88.625
         },
         {
-          "page": 140,
+          "page": 144,
           "id": "v23-checklist1",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1412,7 +1452,7 @@
           "clearance": 184.453125
         },
         {
-          "page": 141,
+          "page": 145,
           "id": "v23-checklist-summary-2",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1422,17 +1462,17 @@
           "clearance": 102.875
         },
         {
-          "page": 142,
+          "page": 146,
           "id": "regional-source-register",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 60.875
+          "clearance": 32.296875
         },
         {
-          "page": 143,
+          "page": 147,
           "id": "v22-terms",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1442,7 +1482,7 @@
           "clearance": 16.03125
         },
         {
-          "page": 144,
+          "page": 148,
           "id": "v22-terms-8",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1452,7 +1492,7 @@
           "clearance": 46.078125
         },
         {
-          "page": 145,
+          "page": 149,
           "id": "baseline-71",
           "width": 793.6875,
           "height": 1122.515625,
@@ -1474,7 +1514,7 @@
         "boundedReference": true
       },
       "roles": 28,
-      "lastFooter": "Page 145 of 145",
+      "lastFooter": "Page 149 of 149",
       "name": "AIAE_Regional_Platform_Blueprint_V0.1.html",
       "errors": [],
       "actualFontErrors": [],
@@ -1495,6 +1535,8 @@
         "japanInputAndResult": true,
         "currentPlatformControls": true,
         "platformControlRecords": true,
+        "enterpriseAccessBoundaries": true,
+        "enterpriseArchitecture": true,
         "allGuardrails": true,
         "syntheticSafeguard": true,
         "qualifiedModelRoutes": true,
@@ -1506,13 +1548,13 @@
         "consolidatedAnchorNavigation": true
       },
       "renderedPdf": {
-        "pages": 145,
-        "portable_links": 12,
+        "pages": 149,
+        "portable_links": 15,
         "issues": [],
         "text_extractable": true,
         "scope": "Rendered PDF geometry, text boundaries, footer numbering and link destinations; no implementation validation."
       },
-      "pdfPages": 145,
+      "pdfPages": 149,
       "pdfSizes": [
         "/MediaBox[0 0 594.95999 841.92]"
       ]
@@ -1543,7 +1585,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 138.125
+          "clearance": 109.078125
         },
         {
           "page": 3,
@@ -1611,7 +1653,7 @@
       },
       "renderedPdf": {
         "pages": 6,
-        "portable_links": 6,
+        "portable_links": 8,
         "issues": [],
         "text_extractable": true,
         "scope": "Rendered PDF geometry, text boundaries, footer numbering and link destinations; no implementation validation."

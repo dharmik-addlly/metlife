@@ -19,8 +19,8 @@
         {
           "id": "appendix-navigation",
           "profile": "original",
-          "before": 88,
-          "after": 88
+          "before": 25,
+          "after": 25
         },
         {
           "id": "baseline-3",
@@ -138,9 +138,9 @@
         },
         {
           "id": "baseline-10",
-          "profile": "expanded",
-          "before": 339,
-          "after": 82
+          "profile": "readable",
+          "before": 278,
+          "after": 77
         },
         {
           "id": "baseline-11",
@@ -199,8 +199,8 @@
         {
           "id": "lifecycle-define-design",
           "profile": "original",
-          "before": 117,
-          "after": 117
+          "before": 70,
+          "after": 70
         },
         {
           "id": "lifecycle-build-handoff",
@@ -216,9 +216,9 @@
         },
         {
           "id": "lifecycle-metlife-validation",
-          "profile": "readable",
-          "before": 249,
-          "after": 70
+          "profile": "balanced",
+          "before": 202,
+          "after": 84
         },
         {
           "id": "code-engine",
@@ -301,8 +301,8 @@
         {
           "id": "azure-boards",
           "profile": "expanded",
-          "before": 304,
-          "after": 157
+          "before": 261,
+          "after": 114
         },
         {
           "id": "v22-developer",
@@ -318,9 +318,21 @@
         },
         {
           "id": "workflow-boundaries-page",
-          "profile": "expanded",
-          "before": 290,
-          "after": 37
+          "profile": "readable",
+          "before": 167,
+          "after": 46
+        },
+        {
+          "id": "metlife-identity-boundary",
+          "profile": "balanced",
+          "before": 220,
+          "after": 96
+        },
+        {
+          "id": "enterprise-environment-readiness",
+          "profile": "original",
+          "before": 35,
+          "after": 35
         },
         {
           "id": "runtime-controls",
@@ -373,8 +385,8 @@
         {
           "id": "handoff-acceptance",
           "profile": "original",
-          "before": 68,
-          "after": 68
+          "before": 37,
+          "after": 37
         },
         {
           "id": "baseline-22",
@@ -403,8 +415,8 @@
         {
           "id": "baseline-23",
           "profile": "balanced",
-          "before": 188,
-          "after": 96
+          "before": 156,
+          "after": 60
         },
         {
           "id": "operational-activation",
@@ -433,7 +445,7 @@
         {
           "id": "baseline-24",
           "profile": "light",
-          "before": 202,
+          "before": 186,
           "after": 35
         },
         {
@@ -441,6 +453,12 @@
           "profile": "original",
           "before": 152,
           "after": 152
+        },
+        {
+          "id": "enterprise-integration-decisions",
+          "profile": "original",
+          "before": 103,
+          "after": 103
         },
         {
           "id": "baseline-25",
@@ -773,6 +791,12 @@
           "after": 36
         },
         {
+          "id": "enterprise-audit-chain",
+          "profile": "balanced",
+          "before": 191,
+          "after": 82
+        },
+        {
           "id": "audit-storage-retention",
           "profile": "original",
           "before": 155,
@@ -846,9 +870,9 @@
         },
         {
           "id": "regional-source-register",
-          "profile": "readable",
-          "before": 294,
-          "after": 61
+          "profile": "balanced",
+          "before": 233,
+          "after": 32
         },
         {
           "id": "v22-terms",
@@ -881,9 +905,9 @@
         },
         {
           "id": "v22-readiness",
-          "profile": "expanded",
-          "before": 182,
-          "after": 138
+          "profile": "original",
+          "before": 109,
+          "after": 109
         },
         {
           "id": "regional-business-process",

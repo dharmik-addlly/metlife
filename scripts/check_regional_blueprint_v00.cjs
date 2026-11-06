@@ -86,6 +86,23 @@ fs.mkdirSync(preview, { recursive: true });
           report.contracts.japanInputAndResult = ['Decision J0 · input baseline','Decision J1','9.1 Capability and evidence status'].every(t=>report.text.includes(t));
           report.contracts.currentPlatformControls = !(await page.locator('#v22-agentops').innerText()).includes('FUTURE SCOPE');
           report.contracts.platformControlRecords = ['Version and ownership','Permissions and limits','Evaluation before change','Run evidence','Alert and recovery'].every(label=>report.text.includes(label));
+          report.contracts.enterpriseAccessBoundaries = await page.evaluate(() => {
+            const txt = id => document.getElementById(id).innerText;
+            const controls = txt('metlife-identity-boundary');
+            const decisions = txt('enterprise-integration-decisions');
+            const audit = txt('enterprise-audit-chain');
+            return document.querySelectorAll('#metlife-identity-boundary tbody tr').length === 6
+              && document.querySelectorAll('#enterprise-environment-readiness .enterprise-checks li').length === 9
+              && ['DEV','QA','PROD','All environments'].every(t=>txt('enterprise-environment-readiness').includes(t))
+              && ['IAM-01','IAM-02','API-01','AUD-01','PAM-01','OPS-01','All six decisions remain OPEN'].every(t=>decisions.includes(t))
+              && ['Microsoft Entra ID','APIM manages API authentication and access tokens','Permanent developer access must not be used','CyberArk','must not store developer passwords'].every(t=>controls.includes(t))
+              && ['not assumed to sit behind APIM','Azure Boards','ITSM'].every(t=>txt('workflow-boundaries-page').includes(t))
+              && ['AIAE run ID','Task / change ID','Initiating developer','AIAE or functional identity','APIM request ID','GitHub / JFrog / system action','Approval ID','CyberArk session ID'].every(t=>audit.includes(t))
+              && ['APIM','CyberArk'].every(t=>txt('baseline-9').includes(t))
+              && txt('agent-handoffs-detail').includes('No direct AIAE QA access is assumed');
+          });
+          const enterpriseDiagram = fs.readFileSync(path.join(folder, 'assets/AIAE_Regional_Architecture_Detail.svg'), 'utf8');
+          report.contracts.enterpriseArchitecture = ['data-enterprise-boundary="APIM"','data-enterprise-boundary="CyberArk"','not assumed behind APIM','automation requires approval'].every(t=>enterpriseDiagram.includes(t));
           report.contracts.allGuardrails = Array.from({length:19},(_,i)=>`G${String(i+1).padStart(2,'0')}`).every(id=>report.text.includes(id)) && Array.from({length:8},(_,i)=>`R${String(i+1).padStart(2,'0')}`).every(id=>report.text.includes(id));
           report.contracts.syntheticSafeguard = report.text.includes('Never copy actual customer records to create synthetic datasets');
           report.contracts.qualifiedModelRoutes = !/GPT-\d/.test(await page.locator('#generated-stack, #gap-agent-register1, #gap-agent-register2, #agent-task-budgets, #agent-task-budgets-operations').allTextContents().then(texts=>texts.join(' ')));

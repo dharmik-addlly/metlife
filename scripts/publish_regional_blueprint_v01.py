@@ -17,6 +17,14 @@ SOURCE = ROOT / 'docs/aiae/blueprint/V0.0'
 OUT = ROOT / 'docs/aiae/blueprint/V0.1'
 OUT.mkdir(parents=True, exist_ok=True)
 reference_files = {}
+constraint_name = 'MetLife_Identity_API_Privileged_Access_Boundary.txt'
+constraint_copy = OUT / 'references' / constraint_name
+constraint_attachment = Path('/Users/sahilsingh/.codex/attachments/02f13fa9-4c4a-4ba0-9caa-52d7b8384a6b/Pasted text.txt')
+constraint_copy.parent.mkdir(exist_ok=True)
+if constraint_attachment.exists():
+    shutil.copy2(constraint_attachment, constraint_copy)
+assert constraint_copy.is_file(), 'The supplied MetLife identity/API/PAM constraints must remain bundled.'
+reference_files[constraint_name] = {'source': str(constraint_attachment), 'copy': 'references/' + constraint_name, 'sha256': hashlib.sha256(constraint_copy.read_bytes()).hexdigest()}
 
 # Only blueprint progress and the approximate handoff target are confirmed by
 # the user. Intermediate windows are proposed planning dates, not actuals.
@@ -181,11 +189,38 @@ labels = {
     'SIT + security': 'Technical QA + security',
     'Interfaces + enterprise controls': 'Platform services + mock interfaces',
     'MetLife owns test systems, credentials and acceptance.': 'MetLife owns formal testing and acceptance; live market integration requires separate scope.',
+    'Context first; approved basis': 'Accept context first;',
+    'then BRD + requirements.': 'then BRD + rules.',
 }
 for element in diagram.xpath('//*[local-name()="text"]'):
     if element.text in labels:
         element.text = labels[element.text]
     element.set('font-family', 'Inter,Arial,sans-serif')
+# Explicit enterprise trust boundaries supplement the existing engineering lanes.
+svg = diagram.getroot()
+svg.set('height', '1860')
+svg.set('viewBox', '0 0 3000 1860')
+svg.set('aria-label', 'Regional AIAE engineering and MetLife validation with explicit APIM enterprise API and CyberArk privileged QA/PROD trust boundaries')
+ns = '{http://www.w3.org/2000/svg}'
+for y, color, fill, lines in [
+    (1610, '#087abd', '#edf6fa', [
+        'DEV ENTERPRISE API TRUST BOUNDARY · Entra ID and approved functional access',
+        'Authenticated developer → AIAE → approved route → APIM → approved MetLife APIs. No direct-call bypass where APIM is required.',
+        'GitHub / JFrog / ticketing routes and dedicated/delegated AIAE identity remain open; these services are not assumed behind APIM.',
+    ]),
+    (1720, '#d99722', '#fffaf0', [
+        'QA / PROD PRIVILEGED ACCESS TRUST BOUNDARY · MetLife approval and CyberArk PAM',
+        'Approved change + evidence → MetLife approval → CyberArk → controlled remote execution / jump environment.',
+        'No permanent developer access or assumed CyberArk API. AIAE automation requires approval; production remains separate scope.',
+    ]),
+]:
+    group = etree.SubElement(svg, ns + 'g', {'data-enterprise-boundary': 'APIM' if y == 1610 else 'CyberArk'})
+    etree.SubElement(group, ns + 'rect', x='42', y=str(y), width='2916', height='94', rx='8', fill=fill, stroke=color, **{'stroke-width': '2'})
+    for i, line in enumerate(lines):
+        text = etree.SubElement(group, ns + 'text', x='68', y=str(y + 26 + i * 28), fill='#103f59', **{'font-family': 'Inter,Arial,sans-serif', 'font-size': '22', 'font-weight': '700' if i == 0 else '400'})
+        text.text = line
+audit_note = etree.SubElement(svg, ns + 'text', x='68', y='1844', fill='#103f59', **{'font-family': 'Inter,Arial,sans-serif', 'font-size': '21'})
+audit_note.text = 'Required audit linkage: run / task → developer → executing identity → API / system action → approval → PAM session where applicable. Correlation design remains open.'
 font_data = base64.b64encode((OUT / 'assets/InterVariable.woff2').read_bytes()).decode()
 font_style = etree.SubElement(diagram.getroot().find('{http://www.w3.org/2000/svg}defs'), '{http://www.w3.org/2000/svg}style')
 font_style.text = "@font-face{font-family:Inter;src:url('data:font/woff2;base64," + font_data + "') format('woff2');font-weight:100 900;}"
@@ -194,6 +229,7 @@ shutil.copy2(SOURCE / 'AIAE_Agent_Guardrails_and_Evaluation_Guide.html', OUT)
 manifest = json.loads((SOURCE / 'source_manifest.json').read_text())
 manifest['edition'] = '0.1'
 manifest['revision'] = '6 November 2026 stakeholder and layout revision: connected business problem, approved BRD-derived development context and reviewed improvement; numbered scope cards; measured A4 typography and spacing; technical sections integrated into chapter order; sources, abbreviations and glossary placed last. Two packages, Japan J0/J1, controls and technical contracts retained.'
+manifest['enterprise_access_constraints'] = {'source': 'references/' + constraint_name, 'sha256': reference_files[constraint_name]['sha256'], 'status': 'Confirmed supplied MetLife constraints; integration and implementation evidence not implied.', 'open_decisions': ['IAM-01', 'IAM-02', 'API-01', 'AUD-01', 'PAM-01', 'OPS-01']}
 manifest['executive_summary'] = 'Six-page summary with the business problem, AIAE delivery and reviewed improvement, then ownership and acceptance, business journey, approved context, example and validation. Detailed material follows its relevant chapter in the main blueprint; future-only sections remain explicitly labelled.'
 manifest['approval_status'] = 'Review draft; named approvals, Japan baseline, staffing, approved estimate and execution evidence remain open until supplied by their owners.'
 manifest['business_source_files'] = [{ 'file': p.name, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest(), 'approval': 'Source owner must confirm authoritative version before baseline use' } for p in ROOT.glob('*v0.6*AG.docx')]

@@ -1,6 +1,6 @@
 {
-  "pages": 145,
-  "portable_links": 12,
+  "pages": 149,
+  "portable_links": 15,
   "issues": [],
   "text_extractable": true,
   "scope": "Rendered PDF geometry, text boundaries, footer numbering and link destinations; no implementation validation."
