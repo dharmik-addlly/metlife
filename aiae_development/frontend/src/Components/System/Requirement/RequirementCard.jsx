@@ -462,20 +462,20 @@ export default function RequirementCard({
     <article
       id={`requirement-${item.id}`}
       aria-labelledby={`requirement-${item.id}-title`}
-      className="relative flex scroll-mt-20 flex-col rounded-card border border-line bg-surface transition-colors duration-150 hover:border-line-strong md:scroll-mt-48"
+      className="relative flex scroll-mt-20 flex-col rounded-card border border-line bg-surface transition-all duration-150 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-md md:scroll-mt-48"
     >
       {/* A short rule down the leading edge says where the requirement stands. */}
       <span
         aria-hidden="true"
-        className={`absolute top-5 bottom-5 left-0 w-0.5 ${ruleForStatus(item)}`}
+        className={`absolute inset-y-0 left-0 w-1 rounded-l-card ${ruleForStatus(item)}`}
       />
-      <header className="flex flex-wrap items-start gap-x-3 gap-y-2 px-5 pt-5 pb-3 sm:px-6">
-        <span className="mt-0.5 rounded-xs bg-n-100 px-2 py-1 text-[12px] leading-4 font-semibold text-ink-2 tabular-nums">
+      <header className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-t-card border-b border-line bg-n-25/70 px-5 py-4 sm:px-6">
+        <span className="mt-0.5 rounded-sm border border-line bg-surface px-2 py-1 font-mono text-[11px] leading-4 font-semibold text-ink-2 tabular-nums">
           {item.id}
         </span>
         <h3
           id={`requirement-${item.id}-title`}
-          className="order-last min-w-0 basis-full text-[16px] leading-6 font-semibold text-ink sm:order-none sm:basis-0 sm:flex-1"
+          className="order-last min-w-0 basis-full text-[17px] leading-6 font-semibold text-ink sm:order-none sm:basis-0 sm:flex-1"
         >
           {item.title}
         </h3>
@@ -523,17 +523,27 @@ export default function RequirementCard({
             </Detail>
 
             {extras && (
-              <>
-                <Detail label="Priority">
-                  <p>{extras.priority}</p>
-                </Detail>
-                <Detail label="Leaves out">
-                  <p>{extras.exclusions}</p>
-                </Detail>
-              </>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <div className="rounded-ctl border border-line bg-n-25 px-3 py-2">
+                  <span className="text-[11px] leading-4 font-semibold tracking-[0.04em] text-ink-3 uppercase">
+                    Priority
+                  </span>
+                  <p className="mt-0.5 text-[14px] leading-6 font-medium text-ink">
+                    {extras.priority}
+                  </p>
+                </div>
+                <div className="rounded-ctl border border-line bg-n-25 px-3 py-2">
+                  <span className="text-[11px] leading-4 font-semibold tracking-[0.04em] text-ink-3 uppercase">
+                    Leaves out
+                  </span>
+                  <p className="mt-0.5 text-[14px] leading-6 text-ink-2">
+                    {extras.exclusions}
+                  </p>
+                </div>
+              </div>
             )}
 
-            <div className="mt-3 flex items-start gap-2.5 rounded-ctl border border-line bg-n-25 px-3.5 py-3">
+            <div className="mt-3 flex items-start gap-2.5 rounded-ctl border border-blue-100 bg-blue-25 px-3.5 py-3">
               <ClipboardDocumentCheckIcon
                 className="mt-0.5 h-4 w-4 shrink-0 text-primary"
                 aria-hidden="true"

@@ -40,53 +40,70 @@ export function IntakeRecord({ sources }) {
   const held = total - usable;
 
   const counts = [
-    ["Accepted", byStatus.accepted],
-    ["Needs permission", byStatus["needs-permission"]],
-    ["Rejected", byStatus.rejected],
-    ["Unreadable", byStatus.unreadable],
-    ["Returned", byStatus.returned],
+    ["Accepted", byStatus.accepted, "bg-success-600"],
+    ["Needs permission", byStatus["needs-permission"], "bg-warning-500"],
+    ["Rejected", byStatus.rejected, "bg-danger-600"],
+    ["Unreadable", byStatus.unreadable, "bg-danger-600"],
+    ["Returned", byStatus.returned, "bg-n-400"],
   ];
 
   return (
-    <div className="mt-3.5 rounded-ctl border border-line bg-n-25 px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <p className="text-[13px] leading-5 font-semibold text-ink">
-          Intake record
+    <div className="@container mt-4 overflow-hidden rounded-ctl border border-line">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line bg-n-25 px-4 py-2">
+        <p className="eyebrow">Intake record</p>
+        <p className="text-[11px] leading-4 text-ink-3 tabular-nums">
+          {total} {total === 1 ? "source" : "sources"}
+          {held > 0 ? ` · ${held} held back` : ""}
         </p>
-        <dl className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          {counts.map(([label, count]) => (
-            <div key={label} className="flex items-center gap-1.5">
-              <dt className="text-[12px] leading-4 text-ink-3">{label}</dt>
-              <dd className="text-[13px] leading-5 font-semibold text-ink tabular-nums">
-                {count}
-              </dd>
-            </div>
-          ))}
-        </dl>
       </div>
-      <p className="mt-1.5 text-[12px] leading-4 text-ink-3">
-        No approval happens at intake. AIAE reads accepted sources only
-        {held > 0
-          ? ` — ${held} ${held === 1 ? "source is" : "sources are"} held back.`
-          : "."}
-      </p>
 
-      {reasons.length > 0 && (
-        <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
-          {reasons.map((item) => (
-            <li
-              key={`${item.status}:${item.reason}`}
-              className="flex items-start gap-1.5 text-[12px] leading-4 text-ink-2"
-            >
-              <span className="shrink-0 font-semibold text-ink-3">
-                {INTAKE_STATUS[item.status].label}
-                {item.count > 1 ? ` ×${item.count}` : ""}
-              </span>
-              <span>{item.reason}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <dl className="grid grid-cols-2 gap-px bg-line @sm:grid-cols-5">
+        {counts.map(([label, count, dot], index) => (
+          <div
+            key={label}
+            className={`bg-surface px-3.5 py-3 ${
+              index === counts.length - 1 ? "col-span-2 @sm:col-span-1" : ""
+            }`}
+          >
+            <dt className="flex items-center gap-1.5 text-[10px] leading-4 font-semibold uppercase tracking-[0.07em] text-ink-3">
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`}
+              />
+              {label}
+            </dt>
+            <dd className="mt-1 text-[20px] leading-6 font-semibold text-ink tabular-nums">
+              {count}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="border-t border-line px-4 py-2.5">
+        <p className="text-[12px] leading-4 text-ink-3">
+          No approval happens at intake. AIAE reads accepted sources only
+          {held > 0
+            ? ` — ${held} ${held === 1 ? "source is" : "sources are"} held back.`
+            : "."}
+        </p>
+
+        {reasons.length > 0 && (
+          <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+            {reasons.map((item) => (
+              <li
+                key={`${item.status}:${item.reason}`}
+                className="flex items-start gap-1.5 text-[12px] leading-4 text-ink-2"
+              >
+                <span className="shrink-0 font-semibold text-ink-3 tabular-nums">
+                  {INTAKE_STATUS[item.status].label}
+                  {item.count > 1 ? ` ×${item.count}` : ""}
+                </span>
+                <span>{item.reason}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

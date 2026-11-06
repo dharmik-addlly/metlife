@@ -55,7 +55,7 @@ const SECTIONS = [
 export default function SupportingRequirements() {
   return (
     <details className="group border-t border-line">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4 sm:px-8">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4 sm:px-6">
         <span className="text-[15px] leading-6 font-semibold text-ink">
           Supporting requirements
         </span>

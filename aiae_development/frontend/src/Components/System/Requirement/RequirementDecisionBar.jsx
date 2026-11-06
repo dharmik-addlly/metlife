@@ -57,7 +57,7 @@ export default function RequirementDecisionBar({
 
   if (approved) {
     return (
-      <section className="border-t border-line bg-success-50 px-5 py-4 sm:px-8">
+      <section className="mx-5 mb-5 rounded-card border border-success-200 bg-success-50 px-5 py-4 sm:mx-6 sm:mb-6 sm:px-6">
         <div className="flex flex-wrap items-center gap-3">
           <CheckIcon
             className="h-5 w-5 shrink-0 text-success-600"
@@ -87,8 +87,8 @@ export default function RequirementDecisionBar({
 
   return (
     <>
-      <section className="border-t border-line">
-        <div className="flex flex-col gap-3 px-5 py-4 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
+      <section className="mx-5 mb-5 overflow-hidden rounded-card border border-line bg-surface shadow-sm sm:mx-6 sm:mb-6">
+        <div className="flex flex-col gap-3 px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 items-start gap-3">
             <span
               aria-hidden="true"

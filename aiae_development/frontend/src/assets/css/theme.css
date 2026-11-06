@@ -1726,6 +1726,102 @@ input:checked ~ .pickable .accent-ink {
   font-variant-numeric: tabular-nums;
 }
 
+/* ------------------------------------------------------------------
+   Segmented answer control — the shared Sure / Skip / Not sure / Other
+   set. A quiet well of radio options; the chosen one takes the accent
+   with a check and a strong azure edge, the rest stay quiet until
+   pointed at. Focus rings ride on the hidden input via the sibling
+   selector, as with .pickable. Below 640px the well becomes a 2×2 grid
+   so the pills never overflow a phone. */
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--n-50);
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.seg[data-invalid="true"] {
+  border-color: var(--danger-200);
+}
+
+.seg__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 88px;
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.seg input:not(:disabled):not(:checked) ~ .seg__btn:hover {
+  background: var(--n-100);
+  color: var(--text);
+}
+
+.seg input:focus-visible ~ .seg__btn {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.seg input:checked ~ .seg__btn {
+  border-color: var(--blue-600);
+  background: var(--blue-50);
+  color: var(--blue-800);
+  font-weight: 600;
+  box-shadow: var(--sh-xs);
+}
+
+.seg input:disabled ~ .seg__btn {
+  cursor: default;
+}
+
+.seg input:disabled:not(:checked) ~ .seg__btn {
+  color: var(--text-disabled);
+}
+
+/* A fingertip needs about 40px; the pointer-precise sizes above are for a mouse. */
+@media (pointer: coarse), (max-width: 767px) {
+  .seg__btn {
+    min-width: 76px;
+    height: 40px;
+    font-size: 0.875rem;
+  }
+}
+
+/* Phones get a strict 2×2 grid — full-width cells, never an overflow. */
+@media (max-width: 639px) {
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .seg__btn {
+    width: 100%;
+    min-width: 0;
+    padding: 0 8px;
+  }
+}
+
 /* The zoom controls on the diagrams are 26px, which is a fingertip miss on a
    touch screen. Unlayered so it beats the library's own stylesheet. */
 @media (pointer: coarse), (max-width: 767px) {
