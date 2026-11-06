@@ -3,9 +3,9 @@
 ## AIAE Lead-Nurturing POC Generation Pilot
 
 **Version:** 1.0  
-**Status:** Draft for business approval  
+**Status:** Verified draft for business approval  
 **Date:** 30 October 2026  
-**Business owners:** MetLife Asia and MetLife India (PMLI)  
+**Business owners:** MetLife Asia and PMLI (MetLife India)  
 
 ---
 
@@ -15,7 +15,7 @@
 
 MetLife requires a governed way to turn approved business context into a reviewable proof-of-concept (POC) application, with clear human decisions, regional data separation and evidence linked to the exact solution version. The pilot will validate the **AI-First Adaptive Engineering (AIAE)** platform against the approved Japan Lead Management POC baseline and, after that validation gate, use AIAE to generate an India lead-nurturing POC.
 
-The India POC will help PMLI nurture permitted PSF existing-customer and BRV bank-referral leads through approved email journeys, identify approved expressions of interest and prepare a controlled handoff to one human advisor. It will not make insurance, underwriting, pricing, eligibility or product-recommendation decisions.
+In plain language, AIAE prepares and proves a candidate application; MetLife decides whether it is acceptable. The India POC will help PMLI nurture permitted PSF existing-customer and BRV bank-referral leads through approved email journeys, identify approved expressions of interest and prepare a controlled handoff to one human advisor. It will not make insurance, underwriting, pricing, eligibility or product-recommendation decisions.
 
 ### 2. Business objectives
 
@@ -35,6 +35,16 @@ The India POC will help PMLI nurture permitted PSF existing-customer and BRV ban
 | MetLife continuation | Access, governance, infrastructure, repository control, real integrations, SIT, QA, UAT and final POC acceptance. | Production integration, release, monitoring and operations require separate MetLife decisions outside this pilot. |
 
 **Primary stakeholders:** MetLife Business/Product Owners, Japan Business/Data/QA, PMLI Business/Data/Compliance/Sales/IT, MetLife Engineering/Security/Architecture/QA, Release and Operations owners, and the AIAE delivery team.
+
+### Key terms
+
+| Term | Plain-language meaning |
+|---|---|
+| POC | Proof of concept: a candidate used to demonstrate and test the agreed behavior; it is not a production system. |
+| PSF / BRV | The two approved India lead sources: existing-customer leads and bank-referral leads, respectively. |
+| P1 / P2 / Rest | India-supplied priority bands. AIAE reads them but does not create or change them. |
+| PR | Pull request: a controlled request for MetLife to review a code change before it reaches the protected `main` branch. |
+| SIT / QA / UAT | System integration testing, quality-assurance testing and user acceptance testing. MetLife performs these formal tests. |
 
 ---
 
@@ -61,7 +71,7 @@ The India POC will help PMLI nurture permitted PSF existing-customer and BRV ban
 | IN-03 | The POC shall recheck current permission, suppression, contact eligibility and exclusions before every proposed send or revival. | Unknown permission, opt-out, complaint, identity conflict or disqualifying state stops or holds contact and creates an attributable record. |
 | IN-04 | The POC shall use the approved supplied P1/P2/Rest band and shall not train, recalibrate or rescore a lead. | Missing/stale band or an email open alone cannot qualify a lead. Only an approved band rule plus an approved strong signal may qualify. |
 | IN-05 | The POC shall prepare only approved English/Hindi email content and apply approved cadence, touch limits, quiet hours, retry, hold and stop rules. | Unsupported claims, inferred advice, unapproved language or unresolved timing/content policy are blocked for human review. |
-| IN-06 | The POC shall record approved clicks/replies and distinguish engagement from qualification. Ambiguous intent shall be routed for review. | A qualifying reply/callback/appointment signal is evaluated under the current approved rule version; an open remains engagement only. |
+| IN-06 | The POC shall record approved clicks/replies and distinguish engagement from qualification. Ambiguous intent shall be routed for review. | Only a click or reply that meets the current approved qualification rule can trigger advisor review; an open remains engagement only. |
 | IN-07 | The POC shall prepare a versioned lead brief, assign one advisor owner, record receipt/status and pause automated outreach while handoff is pending or accepted. | No duplicate ownership, conflicting contact or silent restart occurs; reassignment and return-to-nurture follow approved rules. |
 | IN-08 | The POC shall maintain an immutable, time-stamped record of holds, approvals, messages, signals, handoffs, corrections and matched outcomes. | Every material action is attributable to a person or system version and can be reconciled without counting retries twice. |
 
@@ -81,7 +91,7 @@ The India POC will help PMLI nurture permitted PSF existing-customer and BRV ban
 
 ### 7. Integration requirements
 
-The POC shall represent approved contracts for lead intake, consent/suppression, supplied priority bands, email events, advisor operations and downstream outcomes. For each interface, India IT and Data owners shall confirm the system owner, schema, identifiers, purpose, security method, frequency/freshness, receipt, retry, reconciliation, failure handling and test approach. AIAE development uses synthetic fixtures and mocks; MetLife proves real interfaces in SIT/UAT. Where an approved API is unavailable, an approved batch or manual exchange may be used without implying live integration.
+The POC shall represent approved contracts for lead intake, consent/suppression, supplied priority bands, email events and advisor operations. A future live outcome feed requires separate approval. For each interface, India IT and Data owners shall confirm the system owner, schema, identifiers, purpose, security method, frequency/freshness, receipt, retry, reconciliation, failure handling and test approach. AIAE development uses synthetic fixtures and mocks; MetLife proves real interfaces in SIT/UAT. Where an approved API is unavailable, an approved batch or manual exchange may be used without implying live integration.
 
 ### 8. Non-functional and measurement requirements
 
@@ -106,11 +116,13 @@ New WhatsApp, SMS, khUshi, voice, LINE, chatbot or open-ended assistant channels
 
 ### 10. Delivery and acceptance flow
 
+MetLife enablement—governance, access, repositories, tools and environments—starts as early as the required information is available and runs in parallel. A missing enabler pauses only the activity that needs it; a submitted ticket is not proof of working access.
+
 1. **Define:** Register permitted sources; accept context; approve the POC BRD, traceable requirements and locked draft test specification.
 2. **Design:** Approve the synthetic data package, mock contracts, architecture, guardrails, build plan, dependencies, cost and limits.
 3. **Generate and prove:** Build on feature branches, merge passing task PRs into `development`, validate the exact candidate and demonstrate scenarios and limitations.
 4. **Hand off:** Deliver the exact package and one open, unmerged `development`-to-`main` PR with knowledge transfer.
-5. **MetLife validate:** MetLife completes governance and provisioning, reviews/integrates the candidate, and leads SIT, QA and business UAT.
+5. **MetLife validate:** MetLife completes governance and provisioning, reviews/integrates the candidate, and leads SIT, QA and business UAT. Authoritative results remain in MetLife systems; AIAE may hold status/evidence references and receives a structured record when an applicable POC correction is required.
 6. **Accept or correct:** Final POC acceptance occurs only after all applicable mandatory UAT cases pass. A MetLife-recorded POC defect returns to AIAE for a versioned repair, updated PR and MetLife retest.
 
 ### 11. Required deliverables
@@ -140,5 +152,5 @@ PMLI shall approve: PSF/BRV and dormant eligibility; identity/deduplication keys
 
 The readiness-based planning targets are: Japan POC build from **7 December 2026**, AIAE pilot-validation decision by **21 December 2026**, India build-readiness review on **4 January 2027**, and India candidate-handoff decision on **11–12 February 2027**. Elapsed or dependency-blocked dates must be formally marked complete, delayed or replanned with evidence.
 
-The pilot is complete when the Japan gate is recorded; the India candidate satisfies all approved mandatory synthetic cases; controls and negative cases pass; the complete versioned package and unmerged PR are received; MetLife completes applicable SIT/QA/UAT; and the authorized MetLife owners record final POC acceptance or a documented close decision. Production use is not implied.
+The pilot is complete when the Japan gate is recorded; the India candidate satisfies all approved mandatory synthetic cases; controls and negative cases pass; the complete versioned package and unmerged PR are received; MetLife completes applicable SIT/QA/UAT; and the authorized MetLife owners record final POC acceptance or a documented close decision. Any accepted limitation must be non-blocking, documented and linked to the exact candidate. Production use is not implied.
 
