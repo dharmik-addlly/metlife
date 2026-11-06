@@ -20,7 +20,20 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Conversation(Base):
-    """Store one conversation record in the regional database."""
+    """Hold one lifecycle discussion scoped to an exact system version.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        system_version_id: Identifier of the related system version.
+        created_by_id: User who created the record.
+        stage_key: Lifecycle stage owning the conversation.
+        view_key: User-interface view associated with the conversation.
+        status: Current lifecycle state of the record.
+        resolution_summary: Summary recorded when the conversation was resolved.
+        resolved_at: Timestamp when the conversation was resolved.
+        created_at: Timestamp when the record was created.
+    """
 
     __tablename__ = "conversations"
 

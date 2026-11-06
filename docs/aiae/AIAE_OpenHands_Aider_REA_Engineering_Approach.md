@@ -14,7 +14,7 @@ Use AIAE's existing FastAPI and LangGraph system to own approvals, task scope, c
 
 The [12 October AIAE code change blueprint](AIAE_Code_Change_Agent_Blueprint.md) chose an AIAE owned runtime and excluded OpenHands dependencies. The [official OpenHands SDK README](https://github.com/OpenHands/software-agent-sdk/blob/d0d9d81324210414462fb676b377e0563a08a0cb/README.md) confirms that OpenHands can edit code and run terminal commands; the exclusion is a **dependency decision**, not a capability judgment. AIAE will implement its own coding/build agents and tools using the observed logic. This document distinguishes OpenHands behavior, AIAE translation, and evidence limits.
 
-**Build has two meanings:** AIAE's coding agent can run a repository's local formatter, compiler, unit tests, or preview build inside its isolated worktree. MetLife's approved PR pipeline, scans, image build, registry, SIT, UAT, and promotion remain separate delivery gates. A local build pass cannot mark those gates complete.
+**Build has two meanings:** AIAE's coding agent can run a repository's local formatter, compiler, unit tests, or preview build inside its isolated worktree. MetLife's approved PR pipeline, scans, image build,            registry, SIT, UAT, and promotion remain separate delivery gates. A local build pass cannot mark those gates complete.
 
 ### Implementation update, 27 October 2026
 

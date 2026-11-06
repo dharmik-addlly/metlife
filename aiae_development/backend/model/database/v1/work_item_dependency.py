@@ -18,7 +18,15 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class WorkItemDependency(Base):
-    """Store one work item dependency record in the regional database."""
+    """Represent a directed dependency between work items in one version.
+
+    Attributes:
+        system_version_id: Identifier of the related system version.
+        work_item_id: Identifier of the related work item.
+        depends_on_work_item_id: Work item that must be satisfied first.
+        dependency_type: Meaning of the dependency edge.
+        created_at: Timestamp when the record was created.
+    """
 
     __tablename__ = "work_item_dependencies"
 

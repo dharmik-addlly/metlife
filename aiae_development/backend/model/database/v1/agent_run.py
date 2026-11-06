@@ -25,7 +25,34 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class AgentRun(Base):
-    """Store one durable command submitted to an agent workflow worker."""
+    """Track a durable agent command from submission through completion.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        system_version_id: Identifier of the related system version.
+        conversation_id: Identifier of the related conversation.
+        created_by_id: User who created the record.
+        action: Agent workflow action requested by the caller.
+        request_payload: Validated command payload stored for worker execution.
+        request_hash: Hash of the canonical request input.
+        idempotency_key: Caller key used to prevent duplicate submissions.
+        status: Current lifecycle state of the record.
+        current_stage: Current governed lifecycle stage.
+        current_step: Current step within the active workflow stage.
+        current_message: Latest safe progress message shown to the caller.
+        event_sequence: Last allocated event sequence number.
+        attempt_count: Number of processing attempts made.
+        lease_owner: Worker currently holding the processing lease.
+        lease_expires_at: Time when another worker may reclaim the run.
+        correlation_id: Identifier joining records from one request or workflow.
+        error_code: Safe terminal error code, when the operation failed.
+        cancel_requested_at: Timestamp when cancellation was requested.
+        created_at: Timestamp when the record was created.
+        updated_at: Timestamp when the record was last updated.
+        started_at: Timestamp when processing started.
+        completed_at: Timestamp when processing completed.
+    """
 
     __tablename__ = "agent_runs"
 
@@ -91,7 +118,17 @@ class AgentRun(Base):
 
 
 class AgentRunEvent(Base):
-    """Store one immutable, ordered event emitted by a durable agent run."""
+    """Record one sequenced agent-run event for durable progress replay.
+
+    Attributes:
+        id: Unique identifier for this record.
+        run_id: Run to which this record belongs.
+        sequence: Monotonic ordering number within the parent run.
+        event_type: Stable type of the emitted event.
+        payload: Structured event data safe for durable replay.
+        correlation_id: Identifier joining records from one request or workflow.
+        created_at: Timestamp when the record was created.
+    """
 
     __tablename__ = "agent_run_events"
 

@@ -22,7 +22,22 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeCheckResult(Base):
-    """Store one code check result record in the regional database."""
+    """Capture one ordered validation command and its code-run result.
+
+    Attributes:
+        id: Unique identifier for this record.
+        run_id: Run to which this record belongs.
+        test_run_id: Identifier of the related test run.
+        sequence: Monotonic ordering number within the parent run.
+        check_profile: Named validation profile used for the check.
+        command_text: Exact validation command executed.
+        tool_version: Version of the validation tool.
+        exit_code: Process exit code returned by the command.
+        status: Current lifecycle state of the record.
+        log_artifact_id: Identifier of the related log artifact.
+        started_at: Timestamp when processing started.
+        completed_at: Timestamp when processing completed.
+    """
 
     __tablename__ = "code_check_results"
 
@@ -56,7 +71,12 @@ class CodeCheckResult(Base):
 
 
 class CodeCheckRequirement(Base):
-    """Store one code check requirement record in the regional database."""
+    """Link a code-check result to a requirement it verifies.
+
+    Attributes:
+        check_result_id: Identifier of the related check result.
+        work_item_id: Identifier of the related work item.
+    """
 
     __tablename__ = "code_check_requirements"
 

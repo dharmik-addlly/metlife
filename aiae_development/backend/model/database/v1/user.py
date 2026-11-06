@@ -13,7 +13,16 @@ from model.database.v1.base import GUID, Base
 
 
 class User(Base):
-    """Store one user record in the regional database."""
+    """Represent an enterprise identity authorized to use AIAE.
+
+    Attributes:
+        id: Unique identifier for this record.
+        tenant_id: Enterprise identity-provider tenant identifier.
+        object_id: Enterprise identity-provider object identifier.
+        email: User's enterprise email address.
+        status: Current lifecycle state of the record.
+        last_login_at: Timestamp of the most recent successful login.
+    """
 
     __tablename__ = "users"
 

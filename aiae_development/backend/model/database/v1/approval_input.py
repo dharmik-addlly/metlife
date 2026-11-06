@@ -22,7 +22,18 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ApprovalInput(Base):
-    """Store one approval input record in the regional database."""
+    """Pin an approval to an exact artifact object and content hash.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        approval_id: Identifier of the related approval.
+        artifact_id: Identifier of the related artifact.
+        artifact_object_id: Identifier of the related artifact object.
+        input_role: Role the artifact played in the approved input set.
+        input_hash: Hash of the exact approved input content.
+        created_at: Timestamp when the record was created.
+    """
 
     __tablename__ = "approval_inputs"
 

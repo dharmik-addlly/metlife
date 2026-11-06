@@ -22,7 +22,22 @@ from model.database.v1.base import GUID, Base
 
 
 class Release(Base):
-    """Store one release record in the regional database."""
+    """Record a controlled deployment and its operational handover evidence.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        system_version_id: Identifier of the related system version.
+        deployment_execution_id: Identifier of the related deployment execution.
+        candidate_id: Identifier of the related candidate.
+        package_ref: Reference to the deployed package.
+        package_digest: Immutable digest of the deployed package.
+        status: Current lifecycle state of the record.
+        health_status: Latest health state of the release.
+        runbook_artifact_id: Identifier of the related runbook artifact.
+        operations_owner_id: Identifier of the related operations owner.
+        released_at: Timestamp when the release became live.
+    """
 
     __tablename__ = "releases"
 

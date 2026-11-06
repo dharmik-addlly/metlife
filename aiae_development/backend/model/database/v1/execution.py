@@ -27,7 +27,40 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Execution(Base):
-    """Store one execution record in the regional database."""
+    """Record one auditable model or workflow execution and its evidence.
+
+    Attributes:
+        id: Unique identifier for this record.
+        parent_execution_id: Identifier of the related parent execution.
+        system_id: Identifier of the related system.
+        system_version_id: Identifier of the related system version.
+        run_type: Type of model or workflow execution.
+        agent_key: Agent responsible for the execution.
+        step_key: Workflow step represented by the execution.
+        status: Current lifecycle state of the record.
+        input_artifact_id: Identifier of the related input artifact.
+        output_artifact_id: Identifier of the related output artifact.
+        result_summary: Safe human-readable outcome summary.
+        input_hash: Hash of the exact approved input content.
+        source_selection_text: Serialized exact source-artifact selection.
+        output_hash: Hash of the provider or workflow output.
+        thread_id: Conversation or workflow thread identifier.
+        checkpoint_id: Durable resume checkpoint identifier.
+        provider_key: External provider used for the execution.
+        model_name: Provider model used for generation.
+        prompt_version: Version of the prompt contract used.
+        input_token_count: Provider-reported input token usage.
+        output_token_count: Provider-reported output token usage.
+        latency_ms: Observed provider latency in milliseconds.
+        error_code: Safe terminal error code, when the operation failed.
+        state_version: Optimistic lifecycle revision of the record.
+        retry_count: Number of retries already consumed.
+        last_verified_step: Most recent workflow step verified as durable.
+        last_verified_at: Timestamp of the most recent verification.
+        correlation_id: Identifier joining records from one request or workflow.
+        started_at: Timestamp when processing started.
+        completed_at: Timestamp when processing completed.
+    """
 
     __tablename__ = "executions"
 

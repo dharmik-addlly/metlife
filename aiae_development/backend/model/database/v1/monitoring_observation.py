@@ -23,7 +23,24 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class MonitoringObservation(Base):
-    """Store one monitoring observation record in the regional database."""
+    """Capture one normalized metric or business outcome with evidence.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        integration_id: Identifier of the related integration.
+        release_id: Identifier of the related release.
+        observation_type: Category of monitoring observation.
+        metric_key: Stable identifier for the measured metric.
+        numeric_value: Numeric observation value, when applicable.
+        text_value: Text observation value, when applicable.
+        source_record_ref: Reference to the originating monitoring record.
+        window_start: Start of the observation window.
+        window_end: End of the observation window.
+        observed_at: Timestamp represented by the observation.
+        freshness_status: Whether the observation meets freshness requirements.
+        evidence_hash: Hash proving the observation evidence.
+    """
 
     __tablename__ = "monitoring_observations"
 

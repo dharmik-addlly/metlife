@@ -25,7 +25,25 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ArtifactObject(Base):
-    """Store one artifact object record in the regional database."""
+    """Track one immutable stored object and its retention lifecycle.
+
+    Attributes:
+        id: Unique identifier for this record.
+        artifact_id: Identifier of the related artifact.
+        container_name: Storage container holding the object.
+        object_key: Provider-specific key locating the stored object.
+        blob_version_id: Immutable storage-provider version identifier.
+        checksum_sha256: SHA-256 checksum of the stored bytes.
+        content_type: Media type recorded by artifact storage.
+        size_bytes: Stored object size in bytes.
+        storage_status: Current availability state of the stored object.
+        promoted_from_id: Earlier object from which this object was promoted.
+        retention_until: Earliest time at which retention permits deletion.
+        legal_hold: Whether legal hold prevents deletion.
+        deletion_approval_id: Identifier of the related deletion approval.
+        deleted_at: Timestamp when the resource was deleted.
+        created_at: Timestamp when the record was created.
+    """
 
     __tablename__ = "artifact_objects"
 

@@ -21,7 +21,21 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class TestRun(Base):
-    """Store one test run record in the regional database."""
+    """Track a validation run for an exact candidate, version, and environment.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_version_id: Identifier of the related system version.
+        execution_id: Identifier of the related execution.
+        candidate_id: Identifier of the related candidate.
+        run_kind: Kind of validation performed.
+        environment_key: Environment in which validation ran.
+        dataset_artifact_id: Identifier of the related dataset artifact.
+        evidence_artifact_id: Identifier of the related evidence artifact.
+        status: Current lifecycle state of the record.
+        started_at: Timestamp when processing started.
+        completed_at: Timestamp when processing completed.
+    """
 
     __tablename__ = "test_runs"
 

@@ -25,7 +25,27 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ExecutionOperation(Base):
-    """Store one execution operation record in the regional database."""
+    """Track an idempotent external operation and its reconciliation evidence.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        execution_id: Identifier of the related execution.
+        integration_id: Identifier of the related integration.
+        operation_key: Idempotency key for the external operation.
+        operation_type: Kind of external side effect performed.
+        request_hash: Hash of the canonical request input.
+        response_hash: Hash of the external response, when available.
+        expected_revision: External revision expected before mutation.
+        external_reference: Provider reference for the affected resource.
+        status: Current lifecycle state of the record.
+        reconciliation_state: Whether the external effect has been verified.
+        attempt_count: Number of processing attempts made.
+        last_verified_at: Timestamp of the most recent verification.
+        evidence_artifact_id: Identifier of the related evidence artifact.
+        created_at: Timestamp when the record was created.
+        updated_at: Timestamp when the record was last updated.
+    """
 
     __tablename__ = "execution_operations"
 

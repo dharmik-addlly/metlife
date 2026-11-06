@@ -12,7 +12,15 @@ from model.database.v1.base import GUID, Base
 
 
 class Workspace(Base):
-    """Store one workspace record in the regional database."""
+    """Define the regional and environment boundary that owns AIAE systems.
+
+    Attributes:
+        id: Unique identifier for this record.
+        workspace_key: Stable business key for the workspace.
+        region_code: Region in which the workspace operates.
+        environment: Deployment environment for the workspace.
+        status: Current lifecycle state of the record.
+    """
 
     __tablename__ = "workspaces"
 

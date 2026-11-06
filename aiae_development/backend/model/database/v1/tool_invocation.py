@@ -12,7 +12,20 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ToolInvocation(Base):
-    """Store one tool invocation record in the regional database."""
+    """Record an auditable external tool call using request and response hashes.
+
+    Attributes:
+        id: Unique identifier for this record.
+        execution_id: Identifier of the related execution.
+        integration_id: Identifier of the related integration.
+        tool_key: Stable key identifying the invoked tool.
+        operation: Operation requested from the tool or repository.
+        request_hash: Hash of the canonical request input.
+        response_hash: Hash of the external response, when available.
+        status: Current lifecycle state of the record.
+        started_at: Timestamp when processing started.
+        completed_at: Timestamp when processing completed.
+    """
 
     __tablename__ = "tool_invocations"
 

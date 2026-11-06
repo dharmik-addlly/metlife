@@ -22,7 +22,29 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class DeliveryCandidate(Base):
-    """Store one delivery candidate record in the regional database."""
+    """Freeze the exact code, configuration, model, and policy for delivery.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        system_version_id: Identifier of the related system version.
+        code_run_id: Identifier of the related code run.
+        commit_sha: Exact source commit included in the candidate.
+        image_digest: Immutable container image digest.
+        config_artifact_id: Identifier of the related config artifact.
+        dependency_lock_artifact_id: Identifier of the related dependency lock artifact.
+        fixture_artifact_id: Identifier of the related fixture artifact.
+        evaluation_set_artifact_id: Identifier of the related evaluation set artifact.
+        model_version: Model version frozen into the candidate.
+        prompt_version: Version of the prompt contract used.
+        toolchain_version: Toolchain version used to build the candidate.
+        policy_version: Governance policy version applied to the candidate.
+        identity_hash: Hash of all identity-defining candidate inputs.
+        status: Current lifecycle state of the record.
+        created_at: Timestamp when the record was created.
+        frozen_at: Timestamp when candidate identity became immutable.
+        superseded_at: Timestamp when a newer candidate replaced this one.
+    """
 
     __tablename__ = "delivery_candidates"
 

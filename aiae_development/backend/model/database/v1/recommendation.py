@@ -21,7 +21,19 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Recommendation(Base):
-    """Store one recommendation record in the regional database."""
+    """Propose an evidence-backed technical or business change.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        release_id: Identifier of the related release.
+        recommendation_type: Category of proposed change.
+        title: Short human-readable title.
+        proposed_change: Change recommended from the evidence.
+        expected_result: Expected outcome if the recommendation is accepted.
+        status: Current lifecycle state of the record.
+        created_at: Timestamp when the record was created.
+    """
 
     __tablename__ = "recommendations"
 

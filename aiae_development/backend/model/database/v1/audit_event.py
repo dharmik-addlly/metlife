@@ -12,7 +12,19 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class AuditEvent(Base):
-    """Store one audit event record in the regional database."""
+    """Record who performed a governed action and what it affected.
+
+    Attributes:
+        id: Unique identifier for this record.
+        workspace_id: Identifier of the related workspace.
+        system_id: Identifier of the related system.
+        user_id: Identifier of the related user.
+        event_type: Stable type of the emitted event.
+        subject_type: Type of record governed by the decision.
+        subject_id: Identifier of the record governed by the decision.
+        correlation_id: Identifier joining records from one request or workflow.
+        occurred_at: Timestamp when the audited action occurred.
+    """
 
     __tablename__ = "audit_events"
 

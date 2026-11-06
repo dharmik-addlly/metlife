@@ -25,7 +25,35 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeRun(Base):
-    """Store one code run record in the regional database."""
+    """Track a governed code-change workflow bound to a version and repository.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        system_version_id: Identifier of the related system version.
+        context_package_id: Identifier of the related context package.
+        created_by_id: User who created the record.
+        execution_id: Identifier of the related execution.
+        repository_integration_id: Identifier of the related repository integration.
+        operation: Operation requested from the tool or repository.
+        repo_path: Configured path to the source repository.
+        base_sha: Repository commit on which the run is based.
+        context_fingerprint: Hash of governed context inputs for the code run.
+        worktree_path: Local isolated worktree path.
+        state: Current state of the code-change workflow.
+        intent: Requested code-change objective.
+        plan: Approved implementation plan.
+        plan_hash: Hash of the exact implementation plan.
+        plan_version: Revision number of the implementation plan.
+        allowed_paths: Repository paths authorized for modification.
+        check_commands: Approved local validation commands.
+        event_sequence: Last allocated event sequence number.
+        retry_budget: Remaining repair attempts allowed.
+        state_version: Optimistic lifecycle revision of the record.
+        idempotency_key: Caller key used to prevent duplicate submissions.
+        created_at: Timestamp when the record was created.
+        updated_at: Timestamp when the record was last updated.
+    """
 
     __tablename__ = "code_runs"
 
@@ -109,7 +137,20 @@ class CodeRun(Base):
 
 
 class CodeRunEvent(Base):
-    """Store one code run event record in the regional database."""
+    """Record one immutable, ordered lifecycle event for a code run.
+
+    Attributes:
+        id: Unique identifier for this record.
+        run_id: Run to which this record belongs.
+        sequence: Monotonic ordering number within the parent run.
+        event_type: Stable type of the emitted event.
+        payload: Structured event data safe for durable replay.
+        payload_artifact_id: Identifier of the related payload artifact.
+        causation_event_id: Identifier of the related causation event.
+        actor_id: Identifier of the related actor.
+        correlation_id: Identifier joining records from one request or workflow.
+        created_at: Timestamp when the record was created.
+    """
 
     __tablename__ = "code_run_events"
 

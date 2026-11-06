@@ -21,7 +21,19 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class AccessAssignment(Base):
-    """Store one access assignment record in the regional database."""
+    """Grant a user one role at workspace or system scope.
+
+    Attributes:
+        id: Unique identifier for this record.
+        user_id: Identifier of the related user.
+        workspace_id: Identifier of the related workspace.
+        system_id: Identifier of the related system.
+        role_key: Role granted by the assignment.
+        is_primary: Whether this is the primary assignment for its scope.
+        status: Current lifecycle state of the record.
+        assigned_by_id: User who granted the assignment.
+        assigned_at: Timestamp when the role was assigned.
+    """
 
     __tablename__ = "access_assignments"
 

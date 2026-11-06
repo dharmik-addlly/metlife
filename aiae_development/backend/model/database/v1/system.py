@@ -19,7 +19,20 @@ from model.database.v1.base import GUID, Base
 
 
 class System(Base):
-    """Store one system record in the regional database."""
+    """Represent a governed AIAE system and its lifecycle version pointers.
+
+    Attributes:
+        id: Unique identifier for this record.
+        workspace_id: Identifier of the related workspace.
+        created_by_id: User who created the record.
+        system_key: Stable business key for the system.
+        market_code: Market or business region served by the system.
+        status: Current governed system lifecycle status.
+        current_stage: Current governed lifecycle stage.
+        lifecycle_template_key: Lifecycle template governing the system.
+        working_version_id: System version currently being edited.
+        live_version_id: System version currently released to production.
+    """
 
     __tablename__ = "systems"
 

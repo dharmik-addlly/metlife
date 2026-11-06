@@ -21,7 +21,21 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeRunWorkspace(Base):
-    """Store one code run workspace record in the regional database."""
+    """Track the isolated repository worktree and cleanup state for a code run.
+
+    Attributes:
+        id: Unique identifier for this record.
+        run_id: Run to which this record belongs.
+        integration_id: Identifier of the related integration.
+        repository_ref: Stable reference to the source repository.
+        worktree_path: Local isolated worktree path.
+        branch_name: Temporary branch used by the code run.
+        base_sha: Repository commit on which the run is based.
+        candidate_sha: Repository commit produced by the code run.
+        cleanup_state: Current worktree cleanup state.
+        created_at: Timestamp when the record was created.
+        cleaned_at: Timestamp when workspace cleanup completed.
+    """
 
     __tablename__ = "code_run_workspaces"
 

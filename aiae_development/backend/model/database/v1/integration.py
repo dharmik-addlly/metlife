@@ -23,7 +23,26 @@ from model.database.v1.base import GUID, Base
 
 
 class Integration(Base):
-    """Store one integration record in the regional database."""
+    """Describe an approved external connection without storing credentials.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        integration_type: Kind of external system connected.
+        provider_key: External provider used for the execution.
+        endpoint_ref: Non-secret reference to the external endpoint.
+        scope_text: Human-readable permissions granted to the integration.
+        config_artifact_id: Identifier of the related config artifact.
+        secret_ref: Reference to credentials stored outside this database.
+        monitor_type: Monitoring mechanism used for the integration.
+        source_kind: Type of external source exposed by the integration.
+        source_name: Human-readable external source name.
+        read_only: Whether the integration is restricted to reads.
+        freshness_limit_minutes: Maximum acceptable age of integration data.
+        last_checked_at: Timestamp of the latest integration health check.
+        check_status: Result of the latest integration health check.
+        status: Current lifecycle state of the record.
+    """
 
     __tablename__ = "integrations"
 

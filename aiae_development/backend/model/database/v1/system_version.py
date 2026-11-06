@@ -21,7 +21,17 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class SystemVersion(Base):
-    """Store one system version record in the regional database."""
+    """Represent one immutable, numbered snapshot of a governed system.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        version_no: Monotonic version number within the system.
+        based_on_id: Earlier system version from which this version was derived.
+        status: Current lifecycle state of this system version.
+        created_by_id: User who created the record.
+        created_at: Timestamp when the record was created.
+    """
 
     __tablename__ = "system_versions"
 

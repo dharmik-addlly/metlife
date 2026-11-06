@@ -18,7 +18,21 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class ExecutionBudget(Base):
-    """Store one execution budget record in the regional database."""
+    """Define approved limits, reservations, and usage for one execution.
+
+    Attributes:
+        execution_id: Identifier of the related execution.
+        max_attempts: Maximum execution attempts allowed.
+        timeout_seconds: Approved execution timeout in seconds.
+        token_limit: Maximum combined token usage allowed.
+        spend_limit: Maximum approved provider spend.
+        currency: Currency used for execution cost limits.
+        reserved_amount: Budget reserved before execution.
+        actual_amount: Measured execution cost.
+        input_tokens: Measured input token usage.
+        output_tokens: Measured output token usage.
+        updated_at: Timestamp when the record was last updated.
+    """
 
     __tablename__ = "execution_budgets"
 

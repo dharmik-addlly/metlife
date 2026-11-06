@@ -13,7 +13,19 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class SourceCategory(Base):
-    """Store one source category record in the regional database."""
+    """Define a controlled upload category and its extraction policy.
+
+    Attributes:
+        id: Unique identifier for this record.
+        category_key: Stable business key for the source category.
+        label: Human-readable category label.
+        description: Human-readable explanation of the record.
+        allowed_extensions: File extensions accepted for this source category.
+        extraction_strategy: Configured method for extracting source content.
+        requires_human_review: Whether extracted content requires human review.
+        active: Whether the record is available for new use.
+        created_at: Timestamp when the record was created.
+    """
 
     __tablename__ = "source_categories"
 
