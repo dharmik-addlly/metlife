@@ -1,0 +1,915 @@
+{
+  "scope": "Bounded typography and spacing; no filler, stretched panels or reduced text sizes.",
+  "reports": [
+    {
+      "name": "AIAE_Regional_Platform_Blueprint_V0.1.html",
+      "pages": [
+        {
+          "id": "document-version-record",
+          "profile": "expanded",
+          "before": 166,
+          "after": 138
+        },
+        {
+          "id": "baseline-2",
+          "profile": "expanded",
+          "before": 274,
+          "after": 174
+        },
+        {
+          "id": "appendix-navigation",
+          "profile": "original",
+          "before": 88,
+          "after": 88
+        },
+        {
+          "id": "baseline-3",
+          "profile": "original",
+          "before": 46,
+          "after": 46
+        },
+        {
+          "id": "regional-business-process",
+          "profile": "original",
+          "before": 75,
+          "after": 75
+        },
+        {
+          "id": "regional-context-package",
+          "profile": "original",
+          "before": 66,
+          "after": 66
+        },
+        {
+          "id": "regional-worked-example",
+          "profile": "original",
+          "before": 98,
+          "after": 98
+        },
+        {
+          "id": "regional-worked-proof",
+          "profile": "original",
+          "before": 112,
+          "after": 112
+        },
+        {
+          "id": "v22-readiness",
+          "profile": "expanded",
+          "before": 182,
+          "after": 138
+        },
+        {
+          "id": "human-gates-early",
+          "profile": "balanced",
+          "before": 159,
+          "after": 53
+        },
+        {
+          "id": "human-gates-delivery",
+          "profile": "expanded",
+          "before": 198,
+          "after": 37
+        },
+        {
+          "id": "baseline-70",
+          "profile": "expanded",
+          "before": 316,
+          "after": 52
+        },
+        {
+          "id": "scope-catalogue",
+          "profile": "expanded",
+          "before": 136,
+          "after": 76
+        },
+        {
+          "id": "scope-aiae-limited-page",
+          "profile": "expanded",
+          "before": 128,
+          "after": 64
+        },
+        {
+          "id": "scope-aiae-out-page",
+          "profile": "original",
+          "before": 62,
+          "after": 62
+        },
+        {
+          "id": "target-app-capabilities",
+          "profile": "original",
+          "before": 46,
+          "after": 46
+        },
+        {
+          "id": "baseline-4",
+          "profile": "original",
+          "before": 29,
+          "after": 29
+        },
+        {
+          "id": "baseline-5",
+          "profile": "original",
+          "before": 98,
+          "after": 98
+        },
+        {
+          "id": "baseline-6",
+          "profile": "original",
+          "before": 55,
+          "after": 55
+        },
+        {
+          "id": "baseline-8",
+          "profile": "original",
+          "before": 39,
+          "after": 39
+        },
+        {
+          "id": "japan-acceptance-evidence",
+          "profile": "original",
+          "before": 160,
+          "after": 160
+        },
+        {
+          "id": "baseline-9",
+          "profile": "original",
+          "before": 29,
+          "after": 29
+        },
+        {
+          "id": "baseline-10",
+          "profile": "expanded",
+          "before": 339,
+          "after": 82
+        },
+        {
+          "id": "baseline-11",
+          "profile": "expanded",
+          "before": 205,
+          "after": 95
+        },
+        {
+          "id": "regional-rollout-page",
+          "profile": "balanced",
+          "before": 212,
+          "after": 93
+        },
+        {
+          "id": "regional-isolation-proof",
+          "profile": "expanded",
+          "before": 168,
+          "after": 98
+        },
+        {
+          "id": "v22-market-handover",
+          "profile": "readable",
+          "before": 254,
+          "after": 29
+        },
+        {
+          "id": "solution-extension",
+          "profile": "readable",
+          "before": 290,
+          "after": 81
+        },
+        {
+          "id": "v22-reuse1",
+          "profile": "expanded",
+          "before": 349,
+          "after": 118
+        },
+        {
+          "id": "baseline-12",
+          "profile": "original",
+          "before": 79,
+          "after": 79
+        },
+        {
+          "id": "baseline-13",
+          "profile": "original",
+          "before": 56,
+          "after": 56
+        },
+        {
+          "id": "agent-handoffs-detail",
+          "profile": "original",
+          "before": 76,
+          "after": 76
+        },
+        {
+          "id": "lifecycle-define-design",
+          "profile": "original",
+          "before": 117,
+          "after": 117
+        },
+        {
+          "id": "lifecycle-build-handoff",
+          "profile": "original",
+          "before": 54,
+          "after": 54
+        },
+        {
+          "id": "lifecycle-execution-handoff",
+          "profile": "original",
+          "before": 168,
+          "after": 168
+        },
+        {
+          "id": "lifecycle-metlife-validation",
+          "profile": "readable",
+          "before": 249,
+          "after": 70
+        },
+        {
+          "id": "code-engine",
+          "profile": "original",
+          "before": 61,
+          "after": 61
+        },
+        {
+          "id": "code-evidence-proof",
+          "profile": "original",
+          "before": 107,
+          "after": 107
+        },
+        {
+          "id": "controlled-execution-environments",
+          "profile": "original",
+          "before": 95,
+          "after": 95
+        },
+        {
+          "id": "regional-coding-approach",
+          "profile": "readable",
+          "before": 295,
+          "after": 93
+        },
+        {
+          "id": "baseline-15",
+          "profile": "original",
+          "before": 58,
+          "after": 58
+        },
+        {
+          "id": "saved-progress-memory",
+          "profile": "balanced",
+          "before": 132,
+          "after": 64
+        },
+        {
+          "id": "aiae-development-environment-lifecycle",
+          "profile": "original",
+          "before": 85,
+          "after": 85
+        },
+        {
+          "id": "baseline-16",
+          "profile": "original",
+          "before": 95,
+          "after": 95
+        },
+        {
+          "id": "v22-monitoring",
+          "profile": "balanced",
+          "before": 224,
+          "after": 68
+        },
+        {
+          "id": "v22-agentops",
+          "profile": "balanced",
+          "before": 222,
+          "after": 27
+        },
+        {
+          "id": "platform-success-detail",
+          "profile": "balanced",
+          "before": 198,
+          "after": 36
+        },
+        {
+          "id": "regional-metric-catalogue",
+          "profile": "balanced",
+          "before": 202,
+          "after": 30
+        },
+        {
+          "id": "baseline-17",
+          "profile": "original",
+          "before": 70,
+          "after": 70
+        },
+        {
+          "id": "azure-boards",
+          "profile": "expanded",
+          "before": 304,
+          "after": 157
+        },
+        {
+          "id": "v22-developer",
+          "profile": "expanded",
+          "before": 280,
+          "after": 188
+        },
+        {
+          "id": "delivery-readiness",
+          "profile": "expanded",
+          "before": 354,
+          "after": 88
+        },
+        {
+          "id": "workflow-boundaries-page",
+          "profile": "expanded",
+          "before": 290,
+          "after": 37
+        },
+        {
+          "id": "runtime-controls",
+          "profile": "original",
+          "before": 120,
+          "after": 120
+        },
+        {
+          "id": "regional-evaluation",
+          "profile": "readable",
+          "before": 267,
+          "after": 67
+        },
+        {
+          "id": "regional-evaluation-stages",
+          "profile": "expanded",
+          "before": 278,
+          "after": 34
+        },
+        {
+          "id": "generated-stack",
+          "profile": "balanced",
+          "before": 205,
+          "after": 56
+        },
+        {
+          "id": "v22-metiq",
+          "profile": "balanced",
+          "before": 144,
+          "after": 57
+        },
+        {
+          "id": "agent-lifecycle-detail",
+          "profile": "light",
+          "before": 122,
+          "after": 25
+        },
+        {
+          "id": "metlife-uat-kt-page",
+          "profile": "balanced",
+          "before": 193,
+          "after": 42
+        },
+        {
+          "id": "baseline-28",
+          "profile": "readable",
+          "before": 256,
+          "after": 67
+        },
+        {
+          "id": "handoff-acceptance",
+          "profile": "original",
+          "before": 68,
+          "after": 68
+        },
+        {
+          "id": "baseline-22",
+          "profile": "original",
+          "before": 165,
+          "after": 165
+        },
+        {
+          "id": "approval-operations",
+          "profile": "original",
+          "before": 17,
+          "after": 17
+        },
+        {
+          "id": "role-permission-page",
+          "profile": "original",
+          "before": 163,
+          "after": 163
+        },
+        {
+          "id": "role-permission-matrix-detail",
+          "profile": "original",
+          "before": 128,
+          "after": 128
+        },
+        {
+          "id": "baseline-23",
+          "profile": "balanced",
+          "before": 188,
+          "after": 96
+        },
+        {
+          "id": "operational-activation",
+          "profile": "original",
+          "before": 41,
+          "after": 41
+        },
+        {
+          "id": "ownership-policy",
+          "profile": "original",
+          "before": 13,
+          "after": 13
+        },
+        {
+          "id": "blended-applications",
+          "profile": "expanded",
+          "before": 238,
+          "after": 41
+        },
+        {
+          "id": "human-code-resume-detail",
+          "profile": "original",
+          "before": 40,
+          "after": 40
+        },
+        {
+          "id": "baseline-24",
+          "profile": "light",
+          "before": 202,
+          "after": 35
+        },
+        {
+          "id": "platform-readiness-register",
+          "profile": "original",
+          "before": 152,
+          "after": 152
+        },
+        {
+          "id": "baseline-25",
+          "profile": "original",
+          "before": 22,
+          "after": 22
+        },
+        {
+          "id": "v22-schedule",
+          "profile": "readable",
+          "before": 223,
+          "after": 53
+        },
+        {
+          "id": "baseline-26",
+          "profile": "light",
+          "before": 179,
+          "after": 37
+        },
+        {
+          "id": "baseline-27",
+          "profile": "original",
+          "before": 195,
+          "after": 195
+        },
+        {
+          "id": "baseline-29",
+          "profile": "original",
+          "before": 100,
+          "after": 100
+        },
+        {
+          "id": "baseline-30",
+          "profile": "readable",
+          "before": 189,
+          "after": 25
+        },
+        {
+          "id": "baseline-31",
+          "profile": "original",
+          "before": 67,
+          "after": 67
+        },
+        {
+          "id": "baseline-32",
+          "profile": "readable",
+          "before": 209,
+          "after": 87
+        },
+        {
+          "id": "baseline-33",
+          "profile": "original",
+          "before": 41,
+          "after": 41
+        },
+        {
+          "id": "baseline-34",
+          "profile": "readable",
+          "before": 155,
+          "after": 28
+        },
+        {
+          "id": "baseline-35",
+          "profile": "readable",
+          "before": 155,
+          "after": 49
+        },
+        {
+          "id": "baseline-36",
+          "profile": "readable",
+          "before": 173,
+          "after": 46
+        },
+        {
+          "id": "baseline-37",
+          "profile": "readable",
+          "before": 173,
+          "after": 67
+        },
+        {
+          "id": "baseline-38",
+          "profile": "expanded",
+          "before": 209,
+          "after": 65
+        },
+        {
+          "id": "baseline-39",
+          "profile": "readable",
+          "before": 202,
+          "after": 79
+        },
+        {
+          "id": "baseline-40",
+          "profile": "original",
+          "before": 24,
+          "after": 24
+        },
+        {
+          "id": "baseline-41",
+          "profile": "expanded",
+          "before": 155,
+          "after": 27
+        },
+        {
+          "id": "baseline-42",
+          "profile": "readable",
+          "before": 191,
+          "after": 67
+        },
+        {
+          "id": "baseline-43",
+          "profile": "readable",
+          "before": 135,
+          "after": 49
+        },
+        {
+          "id": "baseline-44",
+          "profile": "expanded",
+          "before": 173,
+          "after": 26
+        },
+        {
+          "id": "baseline-45",
+          "profile": "expanded",
+          "before": 173,
+          "after": 48
+        },
+        {
+          "id": "baseline-46",
+          "profile": "original",
+          "before": 22,
+          "after": 22
+        },
+        {
+          "id": "baseline-47",
+          "profile": "readable",
+          "before": 191,
+          "after": 47
+        },
+        {
+          "id": "baseline-48",
+          "profile": "expanded",
+          "before": 173,
+          "after": 26
+        },
+        {
+          "id": "baseline-49",
+          "profile": "expanded",
+          "before": 173,
+          "after": 26
+        },
+        {
+          "id": "baseline-50",
+          "profile": "readable",
+          "before": 173,
+          "after": 69
+        },
+        {
+          "id": "baseline-51",
+          "profile": "readable",
+          "before": 173,
+          "after": 69
+        },
+        {
+          "id": "baseline-52",
+          "profile": "original",
+          "before": 104,
+          "after": 104
+        },
+        {
+          "id": "baseline-53",
+          "profile": "original",
+          "before": 78,
+          "after": 78
+        },
+        {
+          "id": "baseline-54",
+          "profile": "original",
+          "before": 42,
+          "after": 42
+        },
+        {
+          "id": "baseline-55",
+          "profile": "original",
+          "before": 120,
+          "after": 120
+        },
+        {
+          "id": "baseline-56",
+          "profile": "original",
+          "before": 77,
+          "after": 77
+        },
+        {
+          "id": "baseline-57",
+          "profile": "balanced",
+          "before": 153,
+          "after": 89
+        },
+        {
+          "id": "baseline-58",
+          "profile": "readable",
+          "before": 335,
+          "after": 110
+        },
+        {
+          "id": "baseline-59",
+          "profile": "original",
+          "before": 14,
+          "after": 14
+        },
+        {
+          "id": "guardrail-profile",
+          "profile": "expanded",
+          "before": 152,
+          "after": 25
+        },
+        {
+          "id": "guardrail-profile-execution",
+          "profile": "original",
+          "before": 95,
+          "after": 95
+        },
+        {
+          "id": "baseline-60",
+          "profile": "original",
+          "before": 104,
+          "after": 104
+        },
+        {
+          "id": "baseline-61",
+          "profile": "original",
+          "before": 135,
+          "after": 135
+        },
+        {
+          "id": "baseline-62",
+          "profile": "original",
+          "before": 60,
+          "after": 60
+        },
+        {
+          "id": "edge-scenarios",
+          "profile": "original",
+          "before": 150,
+          "after": 150
+        },
+        {
+          "id": "edge-recovery-scenarios",
+          "profile": "readable",
+          "before": 327,
+          "after": 117
+        },
+        {
+          "id": "baseline-63",
+          "profile": "readable",
+          "before": 317,
+          "after": 89
+        },
+        {
+          "id": "baseline-64",
+          "profile": "readable",
+          "before": 356,
+          "after": 84
+        },
+        {
+          "id": "baseline-65",
+          "profile": "original",
+          "before": 68,
+          "after": 68
+        },
+        {
+          "id": "baseline-67",
+          "profile": "expanded",
+          "before": 255,
+          "after": 58
+        },
+        {
+          "id": "baseline-68",
+          "profile": "original",
+          "before": 59,
+          "after": 59
+        },
+        {
+          "id": "baseline-69",
+          "profile": "original",
+          "before": 42,
+          "after": 42
+        },
+        {
+          "id": "readiness-outcomes",
+          "profile": "original",
+          "before": 79,
+          "after": 79
+        },
+        {
+          "id": "readiness-agentops",
+          "profile": "expanded",
+          "before": 241,
+          "after": 122
+        },
+        {
+          "id": "reference-toolchain-detail",
+          "profile": "expanded",
+          "before": 230,
+          "after": 171
+        },
+        {
+          "id": "reference-toolchain-operations",
+          "profile": "expanded",
+          "before": 320,
+          "after": 112
+        },
+        {
+          "id": "gap-language",
+          "profile": "readable",
+          "before": 264,
+          "after": 57
+        },
+        {
+          "id": "gap-data",
+          "profile": "original",
+          "before": 112,
+          "after": 112
+        },
+        {
+          "id": "audit-log-governance",
+          "profile": "original",
+          "before": 36,
+          "after": 36
+        },
+        {
+          "id": "audit-storage-retention",
+          "profile": "original",
+          "before": 155,
+          "after": 155
+        },
+        {
+          "id": "artifact-retention-schedule",
+          "profile": "readable",
+          "before": 330,
+          "after": 24
+        },
+        {
+          "id": "gap-engineering",
+          "profile": "balanced",
+          "before": 169,
+          "after": 40
+        },
+        {
+          "id": "gap-success",
+          "profile": "light",
+          "before": 204,
+          "after": 46
+        },
+        {
+          "id": "gap-people",
+          "profile": "expanded",
+          "before": 320,
+          "after": 74
+        },
+        {
+          "id": "gap-raid",
+          "profile": "balanced",
+          "before": 130,
+          "after": 52
+        },
+        {
+          "id": "gap-agent-register1",
+          "profile": "original",
+          "before": 34,
+          "after": 34
+        },
+        {
+          "id": "gap-agent-register2",
+          "profile": "original",
+          "before": 75,
+          "after": 75
+        },
+        {
+          "id": "agent-task-budgets",
+          "profile": "expanded",
+          "before": 231,
+          "after": 27
+        },
+        {
+          "id": "agent-task-budgets-operations",
+          "profile": "original",
+          "before": 89,
+          "after": 89
+        },
+        {
+          "id": "v23-checklist1",
+          "profile": "expanded",
+          "before": 318,
+          "after": 184
+        },
+        {
+          "id": "v23-checklist-summary-2",
+          "profile": "expanded",
+          "before": 189,
+          "after": 103
+        },
+        {
+          "id": "regional-source-register",
+          "profile": "readable",
+          "before": 294,
+          "after": 61
+        },
+        {
+          "id": "v22-terms",
+          "profile": "original",
+          "before": 16,
+          "after": 16
+        },
+        {
+          "id": "v22-terms-8",
+          "profile": "original",
+          "before": 46,
+          "after": 46
+        },
+        {
+          "id": "baseline-71",
+          "profile": "original",
+          "before": 13,
+          "after": 13
+        }
+      ]
+    },
+    {
+      "name": "AIAE_Blueprint_V0.1_Executive_Summary.html",
+      "pages": [
+        {
+          "id": "baseline-3",
+          "profile": "original",
+          "before": 46,
+          "after": 46
+        },
+        {
+          "id": "v22-readiness",
+          "profile": "expanded",
+          "before": 182,
+          "after": 138
+        },
+        {
+          "id": "regional-business-process",
+          "profile": "original",
+          "before": 75,
+          "after": 75
+        },
+        {
+          "id": "regional-context-package",
+          "profile": "original",
+          "before": 66,
+          "after": 66
+        },
+        {
+          "id": "regional-worked-example",
+          "profile": "original",
+          "before": 98,
+          "after": 98
+        },
+        {
+          "id": "regional-worked-proof",
+          "profile": "original",
+          "before": 112,
+          "after": 112
+        }
+      ]
+    }
+  ]
+}

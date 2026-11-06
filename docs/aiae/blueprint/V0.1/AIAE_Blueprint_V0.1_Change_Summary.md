@@ -1,0 +1,27 @@
+# AIAE Blueprint V0.1 — change summary
+
+The current edition separates the reusable regional platform from the generated Japan POC and gives each package its own handoff criteria. The delivery plan targets around 15 February 2027, with intermediate windows explicitly proposed.
+
+- Replaced page 2 with a version record following the v2.4 two-column layout. It shows V0.0 as the previous version, V0.1 as the current version, and the material changes introduced in each.
+- Rewrote page 5 around the lead-management problem, the engineering work AIAE supports, Japan validation and controlled self-improvement. Removed the quoted status/date block and source note. Ownership and acceptance are now on page 10, following the business context and worked example. The six-page summary retains its shorter reading order.
+- Integrated the former technical-reference and future-design sections into Chapters 1–10 in section order. Future-only material remains explicitly labelled. Removed the detached reference-index page, retained its bookmark anchor and recalculated contents, figure numbers and page links.
+- Clarified on pages 5 and 7 that each development task uses the approved BRD and Context Package: objective, journey, actors, rules, exceptions, permitted data, scope boundaries and acceptance cases. Missing rules require clarification; approved changes update the version and affected tests.
+- Placed sources on page 142, abbreviations on pages 143–144 and the glossary last on page 145. Removed the quoted contents-page reading instruction. The unchanged Guardrails and Evaluation Guide remains bundled and linked on pages 56 and 142.
+- Rebalanced 76 main-document pages using measured A4 typography and spacing, with larger text and more comfortable table rows where they fit. Median space above the footer is 17.7 mm; no page exceeds 53 mm. Folded Project Inputs into task handling on page 32, preserving its bookmark and contents entry. Short sections are not filled with extra copy.
+- Changed sparse reference grids into vertical reading layouts. The detailed contents now covers integrated sections and appendices in two columns. Consolidated the abbreviation reference from three pages to two, preserving all 50 terms and meanings and the retired page anchor.
+- Reconciled current-scope wording in the executive narrative, lifecycle, validation tables and architecture diagram. Platform services are required; live market connections and production work remain separate scope.
+- Made the data safeguard explicit: synthetic or approved non-production samples only; actual customer records cannot be copied to construct synthetic data.
+- Redesigned scope pages 14–16 using the v2.4 numbered-card layout: six included capabilities, six conditions of use and eight distinct exclusions. Each card separates the activity from its boundary; repeated scope explanations were removed.
+- Removed the “Decisions needed to commit the plan” table and its four-date note from both publications, plus the “Two packages” callout from the in-scope page. Rebalanced the retained ownership content for readability.
+- Consolidated two repeated evidence pages and preserved their navigation targets. Following reference and input consolidation and chapter integration, the blueprint has 145 A4 pages; the separate executive summary has six.
+- Removed 24 diagrams that repeated the adjacent agent steps. Kept four agent diagrams that explain collaboration or branching, plus the architecture, lifecycle, business and schedule visuals. All 28 role contracts and their four steps remain.
+- Bundled the Inter font and its license; aligned diagram typography, spacing and restrained navy, blue and teal styling. Corrected figure order and shortened duplicated explanations.
+- Added the cover’s blue, teal and green bottom strip to every page in both publications, preserving its 65% / 23% / 12% proportions and 2.5 mm height.
+- Replaced unverified named model selections with routes requiring qualification. Preserved proposed ceilings, approval requirements and independent tests; none is presented as measured capacity or approved pricing.
+- Retained G01–G19, R01–R08 and the companion specification containing 317 evaluator IDs. Defined documented, required, evidenced and recommended control status distinctly.
+- Clarified generated application capabilities, task-relevant approved context and three separate improvement routes. Preserved all five platform operating controls. Corrected ambiguous POC data and identity/network scope, a stale figure reference, illustrative staffing wording and the approval status of a future replay threshold.
+- Applied navy table headings consistently, with blue engineering, teal evidence and amber human-decision accents. Detailed contents now read down each column. Simplified both request-ceiling tables to four columns without changing any of the 28 role/token/time/spend records.
+- Preserved all 70 source gap records and fields in a new workbook: 54 AIAE and 16 Regional Dependency. Classified the 30 available platform questions without changing wording or order; all 30 concern reusable platform scope.
+- Bundled cited reference files byte-for-byte and made PDF companion links relative. Original v2.4 and other source documents remain unchanged.
+
+Open the HTML for interactive reading or the PDF for the A4 publication. Keep the extracted review-pack folders together so companion references remain available.
