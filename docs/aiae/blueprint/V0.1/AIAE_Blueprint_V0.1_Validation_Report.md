@@ -1,88 +1,87 @@
-# AIAE Blueprint V0.1 — validation report
+# AIAE Blueprint V0.1 — review and publication validation
 
-Publication checks passed on 6 November 2026. This validates the documents and their supporting registers; it does not certify implementation, business acceptance or production readiness.
+Reviewed on 10 November 2026. The blueprint is prepared for stakeholder review, with a clear distinction between proposed design, required controls and evidence still needed from delivery owners. Publication checks validate the documents; they do not certify implementation or business acceptance.
 
-## Strict stakeholder assessment
+## Section review
 
-**Overall rating: 8/10 as a stakeholder decision document.** The business narrative, scope boundaries, responsibilities and handoff sequence are now coherent, and the publication is visually consistent. It remains a review draft: confirmed delivery commitments and executed evidence are still needed before it supports an acceptance decision.
+The review used four criteria: a clear purpose, a connected explanation, an explicit decision/output, and a readable A4 layout. Flows are used for sequences; tables are retained for comparisons, permissions and control records. The accepted executive-page design is the common visual reference, now on page 3.
 
-The review corrected these material ambiguities:
+| Section | Pages | Result of the review |
+| --- | --- | --- |
+| Cover, version and contents | 1–6 | Cover connects MetLife context to AIAE engineering and Japan validation. Page 2 compares V0.0 with current V0.1. Executive summary precedes the three grouped contents pages; all 154 contents labels and destinations match the document. |
+| 1 · Business context and executive summary | 3, 7–14 | Connects the business problem to stakeholder uploads, clarification, the Context Package and development. Worked examples separate expected behavior, generated output and MetLife’s decision. AIAE is the engineering solution; the Japan POC validates it. |
+| 2 · Scope and capabilities | 15–23 | Included, conditional and excluded scope are separate. Generated application capabilities are identified clearly. Evidence-led proposals join the common change route instead of repeating it. Japan input approval J0 and result review J1 are distinct. |
+| 3 · Architecture and regional deployment | 24–31 | Platform, engineering workers, generated runtime and MetLife continuation have explicit boundaries. Regional activation gates and runtime lifecycle are separate flows. Later regions and reuse remain separately authorized. |
+| 4 · Development workflow and controls | 32–60 | Lifecycle records separate work, authority and output. Parallel coding/environment paths join before runtime testing. Development testing, candidate transfer and formal acceptance have distinct purposes. Context, access, audit, recovery and evaluation remain explicit. |
+| 5 · Technology and agent lifecycle | 61–63 | Regional platform and generated stack remain separate. Model routes require qualification. MetIQ access and changes to agents follow visible approval/evaluation steps. |
+| 6 · Deliverables and acceptance | 64–66 | Platform and generated POC packages have separate manifests and readiness criteria. Required evidence is tied to the exact candidate; handoff does not establish final acceptance. |
+| 7 · Roles, permissions and approvals | 67–70 | Accountable roles, authority and permissions remain explicit. Page 68 retains response windows, deputies and escalation; effort estimates appear once in the budget reference. |
+| 8 · Validation, support and code ownership | 71–75 | MetLife leads formal validation and final decisions. Addlly supplies evidence and approved corrections. Later integration/production, support terms and boundaries around human-owned code remain separate. |
+| 9 · Decisions and readiness | 76–78 | Proposed decisions are separated from actual evidence status. Six enterprise-access decisions remain open, with closure evidence and accountable roles. |
+| 10 · Milestones | 79–82 | Gantt and milestone windows are aligned to the current planning date and approximate 15 February 2027 handoff. Overlapping work is shown as dated windows; prerequisites and contingency remain visible. |
+| A · Agent specifications | 83–111 | All 28 roles retain purpose, four steps, input/output/access/controls and an example. Connected rails replace repeated linear diagrams; four collaboration diagrams remain. |
+| B · Guardrails | 112–115 | Two-column reading tables pair each control with its enforcement point. All G01–G19 behaviors remain intact. Detailed requirements retain their status as proposed controls requiring approval and tests. |
+| C · Change and recovery scenarios | 116–120 | Trigger, expected response and evidence are distinguishable. Recovery, cancellation, identity, stale approval and failure cases remain covered. |
+| D · Validation cases | 121–123 | Expected results and ownership remain explicit. Japan cases contribute to validating AIAE’s engineering output; planned cases are not described as executed results. |
+| E · Evidence and decisions | 124–146 | Renumbered continuously from E.1 to E.16. Privacy, audit, retention, resources, budgets, risks and activation records have distinct purposes. The acceptance index links to authoritative criteria instead of redefining them. |
+| F · Sources | 147 | Distinguishes architecture baseline, business inputs, design references and missing owner confirmation. Bundled copies retain source integrity. |
+| G · Abbreviations | 148–149 | Two readable groups retain all 50 term/meaning pairs. Internal names retain supplied meanings. |
+| H · Glossary | 150 | Last in the publication, with two alphabetical columns and all 26 definitions preserved. |
 
-- **Platform versus application:** page 17 now identifies the capability catalogue as generated application behavior. AIAE is the engineering platform that produces and tests the candidate.
-- **Meaning of self-improvement:** page 47 distinguishes platform prompts/tools/workflow, generated application changes and a future live-business outcome study. Each route identifies its evidence and approval path. All five platform operating controls remain intact.
-- **Context during development:** page 43 explicitly carries the task-relevant approved business context, not merely conversation history.
-- **Data and integration scope:** page 50 specifies synthetic or approved non-production samples in the generated POC. Pages 144–145 distinguish required platform identity/network controls from excluded new market-application connections.
-- **Unverified commitments:** the small-market staffing example is illustrative, the future replay threshold requires owner approval and manual IT-request submission is described within this delivery scope.
-- **Redundancy and navigation:** the short Project Inputs section is now part of page 32, retaining its bookmark and contents entry. The change-flow figure reference is corrected. Both request-ceiling tables use four columns and a shared qualification note while retaining every numeric limit.
-- **Design:** tables use navy headings consistently; blue identifies engineering, teal evidence and amber human decisions. Detailed contents read down each column. The same typeface, A4 page frame and bottom brand strip apply throughout.
+## Verified publication results
 
-Three gaps limit the rating: (1) the authoritative Japan baseline, protected expected results and native-review assignment require owner confirmation; (2) named owners, staffed capacity, approved estimates and dependency commitments remain unconfirmed; (3) service qualification, baseline measurements and actual execution results have not been supplied as acceptance evidence. These require delivery evidence rather than additional design or copy.
-
-| Check performed | Result |
+| Check | Result |
 | --- | --- |
-| Main HTML and rendered PDF | 149 matching A4 pages |
-| Separate executive summary | 6 matching A4 pages |
-| Version history | Page 2 shows V0.0 as previous and V0.1 as current using the v2.4 version/change layout; HTML and PDF reviewed |
-| Scope redesign and requested removals | Pages 14–16 use numbered cards with separate delivery, condition and exclusion boundaries; the decision table, its date note and the scope package callout are absent |
-| Executive opening | Page 5 connects the business problem, AIAE engineering workflow, Japan proof and reviewed self-improvement. The quoted status/date block and source note are absent. Ownership and acceptance follow the business examples on page 10; summary pages 1–2 retain the concise narrative |
-| Chapter integration | Technical detail is in Chapters 1–10 in section order, with future-only scope labelled. The redundant index page is removed and its anchor preserved. Sources are on page 146, abbreviations on pages 147–148 and the glossary last on page 149 |
-| Business context during development | Pages 5 and 7 explicitly bind tasks to the approved BRD and Context Package version, including rules, exceptions, data permissions, boundaries and acceptance cases; the same wording is present in the executive summary |
-| Companion guide | Byte-for-byte match to the supplied Guardrails and Evaluation Guide; linked from pages 58 and 146, with all 317 evaluator IDs retained in the companion |
-| Page balance | 78 main pages rebalanced using bounded typography and table spacing. Main-document median footer clearance is 17.6 mm; no pages exceed 200 px (about 53 mm). Maximum clearance is 51.6 mm. Short inputs content is consolidated into page 32 without filler |
-| Abbreviations | All 50 original term/meaning pairs compared exactly after consolidation from three pages to two; the retired page anchor remains available |
-| Layout across both publications | No detected overflow, clipped elements, footer collisions or non-A4 pages |
-| Page branding | Blue, teal and green bottom strip verified by rendered PDF pixel samples on all 155 pages, including both covers |
-| Typography | Bundled Inter verified through Chrome’s actual rendered-font API on every page heading; no dependence on a local Inter installation |
-| Navigation and assets | No duplicate IDs, broken anchors, incorrect contents/page references, missing images or missing linked files |
-| Live reader behavior | Last-page jump and navigation to the consolidated Japan-validation anchor passed |
-| PDF structure | Every page contains extractable text; footer numbering, text boundaries and internal destinations passed |
-| Portable PDF references | 15 main-document and 8 summary links rewritten to relative companions; all 23 targets verified after archive extraction |
-| Relocated offline HTML | Both publications extracted to a separate folder with HTTP requests blocked: 149 main and 6 summary pages, bundled font loaded, no missing images or page errors |
-| Scope checks | No prohibited India-specific terms in either publication; explicit synthetic-data safeguard; current formal-validation and future-integration boundaries checked |
-| Retained technical contracts | 28 roles, each with four steps and Input/Output/Access/Controls; G01–G19 and R01–R08 retained |
-| Request ceilings | All 28 role/token/time/spend records compared exactly with the previous review pack; deterministic-tool categories preserved inline after removing the repeated route column |
-| Evaluation reference | 317 unique evaluator IDs in the companion guide; specified checks are not claimed executed |
-| Business feedback coverage | Eleven journey stages, nine context fields, five build-example steps and seven example cases retained |
-| Redundancy | Two repeated evidence pages consolidated; 24 repeated linear agent diagrams removed; four collaboration diagrams retained |
-| Source integrity | Eight original source-manifest hashes unchanged; eight bundled reference copies match their originals, including the new supplied identity/API/PAM constraints; source workbook hashes unchanged |
-| Gap preservation | All 70 gap records and 1,001 original workbook cells compared, including formulas and historical statuses |
-| Question preservation | All 30 located platform questions compared exactly, in source order; no source IDs invented |
-| Excel validation | Both workbooks reopened successfully; native two-value list validation, stop-on-invalid-entry configuration and rows 2–1001 verified |
-| Visual review | Current full-document contact sheets cover all 149 main pages. New access, environment-readiness, decision and audit sections and the changed lifecycle/architecture/source pages inspected; detailed new tables and summary access note also inspected at full page size. Automated PDF checks cover every page in both publications |
+| Main publication | 150 matching HTML/PDF A4 pages |
+| Companion summary | Six matching HTML/PDF A4 pages |
+| Main contracts | All 29 pass, including executive-before-contents and continuous evidence-section numbering |
+| Contents and references | 154 exact labels and page destinations; no broken anchors, duplicate IDs, missing assets or incorrect page references |
+| Layout | No detected page overflow, clipping, footer collision or non-A4 page |
+| Page balance | 100 main pages rebalanced: 70 typography/spacing expansions and 30 spacing-only compressions. Median footer clearance approximately 15 mm; minimum approximately 6 mm and maximum approximately 48 mm |
+| Typography | Bundled Inter verified using Chrome’s actual rendered-font API on every page heading |
+| PDF structure | Extractable text on every page; text bounds, footer numbering and internal destinations pass |
+| Brand strip | Blue/teal/green footer strip checked on all 156 rendered PDF pages |
+| Live reader | Last-page jump and navigation to the consolidated Japan-evidence anchor pass |
+| Portable references | 14 main and eight summary PDF companion links resolve after extraction |
+| Offline HTML | Both publications open from the extracted pack with network requests blocked; bundled font and publication images load |
+| Scope | No prohibited India-specific terms in either publication; synthetic-data safeguard and current/future scope boundaries retained |
+| Business feedback | Eleven business stages, nine context fields, five build-example steps and seven example cases retained |
+| Agent and reference preservation | 28 names, 112 steps, 50 abbreviation pairs and 26 glossary definitions compared with the preceding review pack |
+| Lifecycle preservation | All 17 stage codes retained, including parallel access/environment paths and human MetLife gates |
+| Detailed registers | Seven key registers compared, allowing only the deliberate Appendix E reference renumbering; request limits, access decisions and handoff criteria retained |
+| Guardrails and evaluators | G01–G19 behaviors compared exactly; R01–R08 retained; unchanged companion guide contains 317 unique evaluator IDs |
+| Source integrity | Eight source-manifest records and eight bundled reference copies unchanged; both workbooks unchanged byte-for-byte |
+| Review pack | 26 current files, with archive contents compared to the publication folder |
+| Visual review | All 13 contact sheets inspected, covering pages 1–150. Lifecycle, guardrails, approvals, candidate transfer, formal validation, budget and contents pages checked at full size; six-page companion reviewed |
 
-The checks are recorded in `publication_validation.json`, the two `.pdf-validation.json` files and `register_validation.json`. `layout_balance.json` records the chosen typography profile and before/after footer clearance for each page. Source checksums and reference-copy provenance are in `source_manifest.json`.
+`publication_validation.json` records automated contracts and preservation comparisons. The two `.pdf-validation.json` files record PDF checks. `layout_balance.json` records each page’s selected profile and clearance. `source_manifest.json` records provenance, scope status and source checksums. Register checks remain in `register_validation.json`; the workbooks are unchanged from that verified version.
 
-## Identity, API and privileged-access completeness
+## Identity, API and privileged-access coverage
 
-The supplied attachment is bundled byte-for-byte as `references/MetLife_Identity_API_Privileged_Access_Boundary.txt`. Its confirmed controls are recorded as supplied MetLife constraints; this does not imply implemented connections or completed tests.
+The supplied input is bundled unchanged as `references/MetLife_Identity_API_Privileged_Access_Boundary.txt`. Confirmed supplied constraints do not imply that connections or tests have been completed.
 
-| Supplied requirement | Publication coverage |
+| Requirement | Coverage |
 | --- | --- |
-| Entra authority, functional access and credential handling | Section 4.15, page 55: all six control categories and explicit password/token/session-credential restrictions |
-| Mandatory APIM route; no unauthorized direct-call bypass | Sections 3.1 and 4.14–4.15, pages 23 and 54–55; APIM appears in both architecture views |
-| CyberArk QA/PROD boundary; automation not assumed | Pages 33, 37 and 54–56; production remains separately authorized |
-| DEV / QA / PROD access matrix | Section 4.15.1, page 56; environment-specific permissions and authority |
-| Conceptual integration flows | Section 4.14.1, page 54; GitHub/JFrog/ticketing routes explicitly unconfirmed and not assumed behind APIM |
-| Six unresolved decisions | Section 9.2, page 77: IAM-01, IAM-02, API-01, AUD-01, PAM-01 and OPS-01; all OPEN, with closure evidence and proposed accountable roles |
-| End-to-end audit attribution | E.14.1a, page 133: eight linked identifiers, applicability rules, developer/workload attribution and failure evidence |
-| Nine readiness conditions | Section 4.15.1, page 56; DEV proof does not establish QA/PROD readiness |
-| POC delivery linkage | Early enabler checks, formal QA execution, D03 dependencies and package A safety criteria refer to the access/readiness requirements |
-| Azure Boards versus ITSM | Sections 4.12.2 and 4.14 distinguish work tracking from access provisioning; manual requests remain until an alternative process is approved |
+| Entra authority, functional access and credential restrictions | Section 4.14, page 56: six control categories, including password/token/session-credential restrictions |
+| Required APIM route and prohibited direct bypass | Sections 3.1 and 4.13–4.14, pages 24 and 55–56; both architecture views show APIM |
+| CyberArk QA/PROD boundary | Pages 34, 38 and 55–57; automation is not assumed and production is separately authorized |
+| Environment-specific access and readiness | Section 4.14.1, page 57: DEV/QA/PROD matrix and nine readiness conditions |
+| Unconfirmed integration routes | Page 55 distinguishes approved API routes from GitHub/JFrog/ticketing routes still requiring confirmation |
+| Six open decisions | Section 9.2, page 78: IAM-01, IAM-02, API-01, AUD-01, PAM-01 and OPS-01, each with closure evidence |
+| Audit attribution | E.10.1a, page 134: eight linked identifiers, applicability, developer/workload attribution and failure evidence |
+| Delivery linkage | Enabler checks, formal validation, D03 and package A safety criteria refer to these conditions |
+| Boards versus ITSM | Sections 4.11.2 and 4.13 distinguish work tracking from access provisioning; manual requests remain until an alternative is approved |
 
-Publication contracts verify the six control rows, nine readiness conditions, six open IDs, environment matrix, eight audit links and explicit architecture boundaries. No actual MetLife identity, APIM or CyberArk connection was tested in this document-editing task.
+## Source and register limitations
 
-## Sources and classification reconciliation
+Blueprint v2.4 remains the primary architecture baseline. The three supplied business documents inform context subject to their recorded version and approval limitations. The engineering notes and evaluation guide are design references, not implementation evidence.
 
-The primary architecture source is Blueprint v2.4. The three supplied business documents inform business context, subject to their recorded version and approval limitations. The guardrail/evaluation guide and engineering notes are design references, not enterprise implementation evidence.
+The available question source is `AIAE Lead Nurturing Questions Techstack v2.xlsx`, sheet `Questions and Data`, A4:A33. It contains 30 questions without source IDs. All 30 are classified as Regional / applicable / in-scope, preserving wording and order. The separate review-question document described as approximately 70 questions was not located; gap requests have not been substituted for it.
 
-The available question source is `AIAE Lead Nurturing Questions Techstack v2.xlsx`, sheet `Questions and Data`, cells A4:A33. Its 30 questions have no source IDs. Counts reconcile to 30 Regional / applicable / in-scope and 0 Market-dependent / deferred to a later phase.
+The gap source is `AIAE_Blueprint_v2_Gap_Tracker_v4.xlsx`. Its 70 records and original fields remain intact: 54 AIAE and 16 Regional Dependency. The preceding register validation compared 1,001 original cells, formulas and historical statuses, and checked native two-value list validation with stop-on-invalid-entry settings for rows 2–1001. Historical CLOSED / IMPLEMENTED values remain source history; they do not establish V0.1 readiness. Both output workbooks are unchanged byte-for-byte in this review.
 
-The separate original review-question document described as approximately 70 questions was not located. The 70 gap requests have not been renamed or manufactured into that missing question source. The review-question workbook states this limitation explicitly.
+## Evidence still needed
 
-The gap source is `AIAE_Blueprint_v2_Gap_Tracker_v4.xlsx`. All original worksheets and records, including market-specific history, remain intact. Classification totals are 54 AIAE and 16 Regional Dependency. Historical CLOSED / IMPLEMENTED fields are preserved as source history; they do not establish V0.1 readiness.
+Delivery owners must confirm the authoritative Japan baseline and protected cases, native-review assignment, named approvers, staffed capacity, approved estimates, service-access evidence and execution results. The approximate February handoff remains a planning target; formal validation and acceptance dates are not committed here.
 
-## Evidence still required from delivery owners
-
-The signed Japan J0 baseline and protected cases, native-review criteria, named approvers, service-access evidence, staffing, approved estimate and actual execution results remain unverified or unavailable in the reviewed material. These are owner decisions and delivery evidence, not editorial blanks that can be filled safely. The approximate February handoff is a planning target, not a committed acceptance date.
-
-No enterprise code, agent, security, business-UAT or production test was executed as part of this publication check. Excel dropdown behavior was verified in workbook configuration/XML after reopening, not by interactive testing in the Excel application.
+No enterprise code, agent, security, business-UAT or production test was executed as part of this document task. The review removes editorial and layout defects; it cannot turn proposed controls or pending decisions into verified delivery evidence.

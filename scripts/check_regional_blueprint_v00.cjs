@@ -29,6 +29,13 @@ fs.mkdirSync(preview, { recursive: true });
           duplicateIds: ids.filter((id, n) => ids.indexOf(id) !== n),
           brokenAnchors: [...document.querySelectorAll('a[href^="#"]')].map(e => e.getAttribute('href')).filter(h => !document.getElementById(h.slice(1))),
           badToc: [...document.querySelectorAll('.toc-entry[href^="#"]')].filter(a => a.querySelector('.toc-num')?.textContent !== String(pages.indexOf(document.getElementById(a.hash.slice(1)).closest('section.page')) + 1)).map(a => a.textContent),
+          badTocTitles: [...document.querySelectorAll('.toc-entry[href^="#"]')].filter(a => {
+            const target=document.getElementById(a.hash.slice(1));
+            const section=target.closest('section.page');
+            const heading=target.matches('h1,h2,h3,h4') ? target : target.id==='baseline-14' ? [...section.querySelectorAll('h2')].find(h=>h.textContent.startsWith('4.3.1 ')) : section.querySelector('.content h1,.content h2,.content h3');
+            const normalize=s=>s.replace(/\s+/g,' ').trim();
+            return normalize(a.querySelector('span').textContent)!==normalize(heading?.textContent||'');
+          }).map(a=>a.textContent),
           badPageReferences: [...document.querySelectorAll('[data-page-ref]')].filter(e => e.textContent !== String(pages.indexOf(document.getElementById(e.dataset.pageRef)?.closest('section.page'))+1)).map(e=>e.dataset.pageRef),
           badImages: [...document.querySelectorAll('section.page img')].filter(e => !e.complete || !e.naturalWidth).map(e => e.id),
           links: [...document.querySelectorAll('a[href]')].map(e => e.getAttribute('href')),
@@ -45,11 +52,11 @@ fs.mkdirSync(preview, { recursive: true });
           feedback: {
             elevenStages: document.querySelectorAll('#regional-business-process tbody tr, #regional-business-process [data-business-stage]').length === 11,
             contextFields: document.querySelectorAll('#regional-context-package tbody tr, #regional-context-package [data-context-field]').length === 9,
-            businessProblem: document.body.innerText.includes('digital interest to policy sale'),
+            businessProblem: ['AIAE will turn MetLife’s requirements into a working POC.', 'MetLife’s approved business context, processes, rules and scope boundaries', 'Fragmented lead capture', 'Inconsistent qualification and follow-up', 'more consistent lead management across Asia', 'timely follow-up and clearer visibility from lead to policy', 'AI-first Adaptive Engineering', 'Clarify gaps', 'Context Package', 'Designs, code and test cases', 'Human review and approval', 'Validate AIAE through the Japan POC', 'AIAE recreates', 'The agreed Japan email-led lead-nurturing application', 'MetLife evaluates', 'Leads formal validation of the application and test evidence against the approved reference', 'MetLife decides', 'Records acceptance or required changes', 'Synthetic or approved sample data', 'Handover for MetLife review', 'Generated code · test evidence · engineering artefacts', 'production systems and data pipeline integration', 'production infrastructure provisioning', 'production deployment'].every(t => document.getElementById('baseline-3').innerText.replace(/\s+/g,' ').includes(t)) && document.querySelectorAll('#baseline-3 .exec-flow>li').length === 4 && document.querySelectorAll('#baseline-3 .exec-validation-flow>li').length === 3,
             distinctStates: ['Dormant prospect', 'Lapsed policyholder', 'Agent-led lead'].every(t=>document.body.innerText.includes(t)),
             workedExample: document.querySelectorAll('#regional-worked-example .business-steps li, #regional-worked-example [data-build-step]').length === 5 && document.querySelectorAll('#regional-worked-proof tbody tr').length === 7,
-            humanReview: document.body.innerText.includes('7 · Present the exact result for review'),
-            boundedReference: document.body.innerText.includes('behavior belongs to the approved Japan baseline'),
+            humanReview: (document.body.innerText.includes('What MetLife receives') && document.body.innerText.includes('MetLife leads formal validation and decides acceptance.')) || document.body.innerText.includes('7 · Present the exact result for review'),
+            boundedReference: document.body.innerText.includes('Only behavior in the approved Japan scope becomes part of this POC') || document.body.innerText.includes('behavior belongs to the approved Japan baseline'),
           },
           roles: document.querySelectorAll('.agent-name').length,
           text: document.body.innerText,
@@ -78,10 +85,41 @@ fs.mkdirSync(preview, { recursive: true });
       report.nonA4 = report.layout.filter(x => Math.abs(x.width-793.7)>1 || Math.abs(x.height-1122.52)>1);
       if (name.startsWith('AIAE_Regional')) {
         const controlIds = ['G01', 'G19', 'R01', 'R08', 'J-01', 'J-05'];
-        report.contracts = { roles: report.roles === 28, controls: controlIds.every(id => report.text.includes(id)), regionalIsolation: report.text.includes('No cross-region data path'), formalAcceptance: report.text.includes('final POC acceptance'), evaluation: report.text.includes('4.18 How agent quality is evaluated'), coding: report.text.includes('4.4.3 Coding execution and recovery') };
+        report.contracts = { roles: report.roles === 28, controls: controlIds.every(id => report.text.includes(id)), regionalIsolation: report.text.includes('No cross-region data path'), formalAcceptance: report.text.includes('final POC acceptance'), evaluation: report.text.includes((edition==='0.1'?'4.17':'4.18')+' How agent quality is evaluated'), coding: report.text.includes('4.4.3 Coding execution and recovery') };
         report.contracts.gantt = await page.locator('.regional-gantt').count() === 1;
         report.contracts.businessControls = report.text.includes('No bank-partner purpose or proposed contact-hour value is a universal MetLife rule');
         if (edition === '0.1') {
+          report.contracts.executiveBeforeContents = await page.evaluate(() => {
+            const ids=[...document.querySelectorAll('main#document>section.page')].map(p=>p.id);
+            return ids.indexOf('baseline-3')<ids.indexOf('baseline-2') && ids[1]==='document-version-record';
+          });
+          report.contracts.evidenceSectionOrder = await page.evaluate(() => {
+            const numbers = [...document.querySelectorAll('main#document .content h1, main#document .content h2, main#document .content h3')]
+              .map(h => h.textContent.trim().match(/^E\.(\d+)\s/)).filter(Boolean).map(m => Number(m[1]));
+            const unique = [...new Set(numbers)];
+            return unique.length === 16 && unique.every((n, i) => n === i + 1)
+              && numbers.every((n, i) => !i || n >= numbers[i - 1]);
+          });
+          report.contracts.contentsCoverageAndOrder = await page.evaluate(() => {
+            const pages=[...document.querySelectorAll('main#document>section.page')];
+            const targets=[...document.querySelectorAll('.toc-entry')].map(a=>document.getElementById(a.hash.slice(1)).closest('section.page'));
+            return pages.filter(p=>!['baseline-1','document-version-record','baseline-2','appendix-navigation','appendix-contents'].includes(p.id)&&!p.querySelector('.agent-name')).every(p=>targets.includes(p))
+              && targets.every((p,i)=>!i||pages.indexOf(p)>=pages.indexOf(targets[i-1]));
+          });
+          report.contracts.contentsHeadingCoverage = await page.evaluate(()=>{
+            const front=new Set(['baseline-1','document-version-record','baseline-2','appendix-navigation','appendix-contents']);
+            const normalize=s=>s.replace(/\s+/g,' ').trim();
+            const labels=new Set([...document.querySelectorAll('.toc-entry>span:first-child')].map(e=>normalize(e.textContent)));
+            return [...document.querySelectorAll('main#document>section.page')].filter(p=>!front.has(p.id)&&!p.querySelector('.agent-name')).every(p=>[...p.querySelectorAll('.content h1,.content h2,.content h3,.content h4')].filter(h=>/^(?:\d+|[B-H])\.\d+(?:\.\d+)*[a-z]? /.test(normalize(h.textContent))).every(h=>labels.has(normalize(h.textContent))))
+              && [...document.querySelectorAll('.toc-entry>span:first-child')].every(e=>parseFloat(getComputedStyle(e).fontSize)>=12.6);
+          });
+          report.contracts.coverBusinessContext = await page.locator('#baseline-1 .cover-explain').innerText().then(t=>t==='AIAE uses MetLife’s approved lead management business context, end-to-end processes, business rules and scope boundaries to guide development. It turns approved requirements into a working POC through design, code generation, review and testing, with human oversight.');
+          report.contracts.coverTextFits = await page.evaluate(()=>{
+            const box=selector=>document.querySelector('#baseline-1 '+selector).getBoundingClientRect();
+            const text=box('.cover-explain'),flow=box('.cover-path'),validation=box('.cover-validation'),meta=box('.cover-meta');
+            const lastParagraph=box('.cover-validation p:last-child');
+            return text.bottom+16<=flow.top && flow.bottom+16<=validation.top && lastParagraph.bottom+16<=meta.top;
+          });
           report.contracts.twoPackages = ['A · AIAE platform release and operating pack','B · The application generated through the approved AIAE platform','6.3 What must pass at handoff'].every(t=>report.text.includes(t));
           report.contracts.japanInputAndResult = ['Decision J0 · input baseline','Decision J1','9.1 Capability and evidence status'].every(t=>report.text.includes(t));
           report.contracts.currentPlatformControls = !(await page.locator('#v22-agentops').innerText()).includes('FUTURE SCOPE');
@@ -158,7 +196,7 @@ fs.mkdirSync(preview, { recursive: true });
     }
     const guide = fs.readFileSync(path.join(folder, 'AIAE_Agent_Guardrails_and_Evaluation_Guide.html'), 'utf8');
     const evaluatorIds = new Set(guide.match(/\b(?:D[1-6]|\d{2})-[REJ]\d{2}\b/g) || []);
-    const passed = reports.every(r => !r.errors.length && !r.actualFontErrors.length && !r.banned.length && !r.duplicateIds.length && !r.brokenAnchors.length && !r.badToc.length && !r.badPageReferences.length && !r.badImages.length && !r.localLinkErrors.length && !r.overflows.length && !r.nonA4.length && !r.clipped.length && !r.inconsistentFonts.length && r.pdfPages===r.pages && Object.values(r.feedback).every(Boolean) && Object.values(r.contracts).every(Boolean)) && evaluatorIds.size === 317;
+    const passed = reports.every(r => !r.errors.length && !r.actualFontErrors.length && !r.banned.length && !r.duplicateIds.length && !r.brokenAnchors.length && !r.badToc.length && (edition!=='0.1'||!r.badTocTitles.length) && !r.badPageReferences.length && !r.badImages.length && !r.localLinkErrors.length && !r.overflows.length && !r.nonA4.length && !r.clipped.length && !r.inconsistentFonts.length && r.pdfPages===r.pages && Object.values(r.feedback).every(Boolean) && Object.values(r.contracts).every(Boolean)) && evaluatorIds.size === 317;
     const result = { status: passed ? 'passed' : 'failed', uniqueEvaluatorIds: evaluatorIds.size, scope: 'Publication content, retained contracts, navigation, images and print layout only; no implementation or acceptance claim.', reports };
     fs.writeFileSync(path.join(folder, 'publication_validation.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify({ status: result.status, uniqueEvaluatorIds: evaluatorIds.size, reports: reports.map(({ layout, ...r }) => r) }, null, 2));

@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlsplit
 from lxml import html, etree
 from blueprint_executive_v01 import update_executive, CSS as EXECUTIVE_CSS
 from blueprint_stakeholder_v01 import update_stakeholder, CSS as STAKEHOLDER_CSS
+from blueprint_editorial_v01 import CSS as EDITORIAL_CSS
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'docs/aiae/blueprint/V0.0'
@@ -93,11 +94,15 @@ def update_schedule(document):
 
 COVER = '''<div class="regional-cover cover-v01">
 <div class="cover-hero">
-<svg class="cover-rings" viewBox="0 0 794 578" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="774" cy="230" r="335" fill="none" stroke="#68c6cb" stroke-opacity=".11" stroke-width="76"/><circle cx="731" cy="560" r="230" fill="none" stroke="#7cd3d2" stroke-opacity=".12" stroke-width="43"/></svg>
+<p class="cover-kicker">AI-first Adaptive Engineering</p>
 <h1>AIAE<span>Lead Management<br>Platform</span></h1>
-<p class="cover-explain">Turns approved MetLife business requirements into a working POC through design, code generation, review and testing, with human oversight.</p>
+<p class="cover-explain">AIAE uses MetLife’s approved lead management business context, end-to-end processes, business rules and scope boundaries to guide development. It turns approved requirements into a working POC through design, code generation, review and testing, with human oversight.</p>
 </div>
-<section class="cover-validation"><h2>Validation using the Japan POC</h2>
+<div class="cover-path" aria-label="MetLife requirements pass through AIAE engineering to generate the Japan POC">
+<p>From business requirements to a testable application</p>
+<ol><li><span>01</span><b>MetLife<br>requirements</b></li><li><span>02</span><b>AIAE<br>engineering</b></li><li><span>03</span><b>Japan<br>POC</b></li></ol>
+</div>
+<section class="cover-validation"><h2>Validating AIAE with the Japan POC</h2>
 <p>AIAE will recreate the agreed Japan lead-nurturing POC and test it against the approved reference using synthetic or approved sample data.</p>
 <p>MetLife will review the application and test evidence, lead formal validation and decide acceptance.</p></section>
 <div class="cover-meta"><div><span>Version</span><b>0.1</b></div><div><span>Date</span><b><time datetime="2026-11-05">5 November<br>2026</time></b></div><div><span>Prepared by</span><b>Addlly AI</b></div><div><span>Prepared for</span><b>MetLife Asia</b></div></div>
@@ -108,22 +113,27 @@ CSS = '''
 html body #document #baseline-1{padding:0!important}
 html body #document #baseline-1>.ph{display:flex!important;top:6mm!important;height:12mm!important;z-index:2;background:#fff}
 html body #document #baseline-1>.content{height:297mm!important;padding-top:23mm!important;box-sizing:border-box!important}
-html body #document #baseline-1 .cover-v01{padding:0!important;height:274mm;display:grid;grid-template-rows:140mm 85mm 46.5mm 2.5mm}
-html body #document #baseline-1 .cover-hero{position:relative;padding:17mm!important;background:linear-gradient(125deg,#082d43 0%,#104b61 70%,#176c76 100%)!important}
-html body #document #baseline-1 .cover-rings{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-html body #document #baseline-1 .cover-hero>:not(svg){position:relative;z-index:1}
-html body #document #baseline-1 .cover-v01 .edition-label{color:#a3e3df!important;font-size:14pt!important;letter-spacing:.1em!important;margin:0 0 8mm!important}
-html body #document #baseline-1 .cover-v01 h1{color:#79d9d1!important;font-size:64pt!important;line-height:1.05!important;letter-spacing:-.035em!important;margin:0 0 7mm!important}
-html body #document #baseline-1 .cover-v01 h1 span{display:block;color:#fff!important;font-size:36pt!important;line-height:1.16!important;letter-spacing:-.025em!important;margin-top:5mm}
-html body #document #baseline-1 .cover-v01 .cover-explain{color:#e4eff5!important;font-size:14pt!important;line-height:1.6!important;margin:0!important;max-width:150mm}
-html body #document #baseline-1 .cover-validation{background:#ebf5f8;border-left:2.5mm solid #25b4ac;padding:17mm 17mm 10mm!important;margin:0!important}
-html body #document #baseline-1 .cover-validation h2{color:#103f59!important;font-size:16pt!important;margin:0 0 4mm!important}
-html body #document #baseline-1 .cover-validation p{color:#345a70!important;font-size:14pt!important;line-height:1.6!important;margin:0 0 4mm!important}
-html body #document #baseline-1 .cover-meta{display:grid;grid-template-columns:.8fr 1.15fr 1.15fr 1.25fr;padding:13mm 17mm 7mm!important;background:#fff}
+html body #document #baseline-1 .cover-v01{padding:0!important;height:274mm;display:grid;grid-template-rows:115mm 45mm 71mm 40.5mm 2.5mm;background:#fff!important}
+html body #document #baseline-1 .cover-hero{padding:9mm 17mm 0!important;background:#fff!important}
+html body #document #baseline-1 .cover-kicker{font-size:9pt!important;line-height:1.3!important;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#087abd!important;margin:0 0 5mm!important}
+html body #document #baseline-1 .cover-v01 h1{color:#087abd!important;font-size:54pt!important;line-height:1.05!important;letter-spacing:-.04em!important;margin:0 0 6mm!important}
+html body #document #baseline-1 .cover-v01 h1 span{display:block;color:#103f59!important;font-size:32pt!important;line-height:1.14!important;letter-spacing:-.025em!important;margin-top:3mm}
+html body #document #baseline-1 .cover-v01 .cover-explain{color:#345a70!important;font-size:12pt!important;line-height:1.5!important;margin:0!important;max-width:none}
+html body #document #baseline-1 .cover-path{margin:0 17mm;padding:5mm 6mm;background:#103f59;color:#fff;align-self:start}
+html body #document #baseline-1 .cover-path>p{font-size:9pt!important;line-height:1.3!important;color:#a3e3df!important;margin:0 0 5mm!important}
+html body #document #baseline-1 .cover-path ol{display:grid;grid-template-columns:1fr 1.1fr .8fr;gap:7mm;list-style:none;margin:0!important;padding:0!important}
+html body #document #baseline-1 .cover-path li{display:flex;align-items:center;gap:3mm;position:relative;margin:0!important;padding:0!important}
+html body #document #baseline-1 .cover-path li:not(:last-child):after{content:'→';position:absolute;right:-5mm;top:2mm;color:#79d9d1;font-size:16pt}
+html body #document #baseline-1 .cover-path li>span{display:flex;align-items:center;justify-content:center;width:8mm;height:8mm;flex-shrink:0;border:1px solid #79d9d1;border-radius:50%;color:#79d9d1;font-size:9pt}
+html body #document #baseline-1 .cover-path b{font-size:12pt!important;line-height:1.25!important;font-weight:650;color:#fff}
+html body #document #baseline-1 .cover-validation{background:#fff;border:0;border-top:1mm solid #168a87;padding:6mm 0 0!important;margin:0 17mm!important}
+html body #document #baseline-1 .cover-validation h2{color:#103f59!important;font-size:16pt!important;line-height:1.25!important;margin:0 0 4mm!important}
+html body #document #baseline-1 .cover-validation p{color:#345a70!important;font-size:12pt!important;line-height:1.5!important;margin:0 0 4mm!important}
+html body #document #baseline-1 .cover-meta{display:grid;grid-template-columns:.8fr 1.15fr 1.15fr 1.25fr;padding:7mm 17mm!important;background:#fff}
 html body #document #baseline-1 .cover-meta>div{padding:0 4mm;border-left:1px solid #cbdde7}
 html body #document #baseline-1 .cover-meta>div:first-child{padding-left:0;border-left:0}
-html body #document #baseline-1 .cover-meta span{display:block;color:#57778b;font-size:13pt!important;text-transform:uppercase;line-height:1.4!important;margin-bottom:2mm}
-html body #document #baseline-1 .cover-meta b{display:block;color:#103f59;font-size:13pt!important;line-height:1.45!important}
+html body #document #baseline-1 .cover-meta span{display:block;color:#57778b;font-size:9pt!important;text-transform:uppercase;line-height:1.4!important;margin-bottom:2mm}
+html body #document #baseline-1 .cover-meta b{display:block;color:#103f59;font-size:11pt!important;line-height:1.45!important}
 html body #document #baseline-1 .cover-stripe{display:grid;grid-template-columns:65% 23% 12%}
 .cover-stripe i:nth-child(1){background:#087abd}.cover-stripe i:nth-child(2){background:#25b4ac}.cover-stripe i:nth-child(3){background:#a0c854}
 html body #document>.page:not(#baseline-1)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2.5mm;background:linear-gradient(90deg,#087abd 0% 65%,#25b4ac 65% 88%,#a0c854 88% 100%);pointer-events:none;z-index:2;print-color-adjust:exact;-webkit-print-color-adjust:exact}
@@ -147,9 +157,9 @@ for source_name in ['AIAE_Regional_Platform_Blueprint_V0.0.html', 'AIAE_Blueprin
     update_executive(document)
     update_stakeholder(document, is_blueprint)
     if not is_blueprint:
-        document.get_element_by_id('baseline-3').xpath('.//p[@class="story-kicker"]')[0].text = 'Executive summary · Version 0.1 · 6 November 2026'
+        document.get_element_by_id('baseline-3').xpath('.//p[@class="story-kicker"]')[0].text = 'Executive summary · Version 0.1 · 10 November 2026'
     style = html.Element('style')
-    style.text = "@font-face{font-family:Inter;src:url('assets/InterVariable.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:block;}\n" + CSS + EXECUTIVE_CSS + STAKEHOLDER_CSS
+    style.text = "@font-face{font-family:Inter;src:url('assets/InterVariable.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:block;}\n" + CSS + EXECUTIVE_CSS + STAKEHOLDER_CSS + EDITORIAL_CSS
     document.xpath('//body')[0].append(style)
     for script in document.xpath('//script'):
         if script.text and 'const target = targetFor(id);' in script.text:
@@ -226,12 +236,15 @@ architecture.write_bytes(etree.tostring(diagram, encoding='utf-8', xml_declarati
 shutil.copy2(SOURCE / 'AIAE_Agent_Guardrails_and_Evaluation_Guide.html', OUT)
 manifest = json.loads((SOURCE / 'source_manifest.json').read_text())
 manifest['edition'] = '0.1'
-manifest['revision'] = '6 November 2026 stakeholder and layout revision: connected business problem, approved BRD-derived development context and reviewed improvement; numbered scope cards; measured A4 typography and spacing; technical sections integrated into chapter order; sources, abbreviations and glossary placed last. Two packages, Japan J0/J1, controls and technical contracts retained.'
+manifest['publication_review_date'] = '2026-11-10'
+manifest['navigation'] = 'Executive summary on page 3, before three grouped contents pages generated from actual section headings: business/development, controls/delivery and appendices. All primary sections and parent headings are indexed, with the 28 roles covered by Appendix A’s role index. Stable anchors retained after renumbering.'
+manifest['revision'] = '10 November 2026 content and navigation review: approved business-context cover wording; executive summary connects MetLife’s regional business objective to the planned AIAE engineering workflow; Japan validation shown as AIAE recreates, MetLife evaluates and MetLife decides, with handover explicitly for review; human oversight, formal validation and production exclusions retained; clarified MetLife process, stakeholder uploads and Context Package, Japan test examples and coding-tool responsibilities across pages 7–14; aligned the companion summary; three grouped contents pages generated from exact headings; sequential section numbering and stable anchors retained. Whole-document editorial finish applies the accepted executive design typography and palette across 150 pages, including a white cover with a requirements-to-engineering-to-Japan-POC flow; repeated continuation introductions removed; clearer purpose headings, readable tables, agent purpose panels, spacing-only compression for dense pages, corrected development/main merge wording and an alphabetical glossary. Two packages, Japan J0/J1, source integrity, controls and technical contracts retained.'
 manifest['enterprise_access_constraints'] = {'source': 'references/' + constraint_name, 'sha256': reference_files[constraint_name]['sha256'], 'status': 'Confirmed supplied MetLife constraints; integration and implementation evidence not implied.', 'open_decisions': ['IAM-01', 'IAM-02', 'API-01', 'AUD-01', 'PAM-01', 'OPS-01']}
 manifest['executive_summary'] = 'Six-page summary with the business problem, AIAE delivery and reviewed improvement, then ownership and acceptance, business journey, approved context, example and validation. Detailed material follows its relevant chapter in the main blueprint; future-only sections remain explicitly labelled.'
 manifest['approval_status'] = 'Review draft; named approvals, Japan baseline, staffing, approved estimate and execution evidence remain open until supplied by their owners.'
+manifest['section_review'] = 'Executive summary moved to page 3 ahead of contents. Lifecycle stages separate required work from decision owners and outputs. Evidence-led proposals reuse the controlled-change route. Development testing, candidate transfer and formal validation have distinct purposes. Appendix E now runs continuously from E.1 to E.16 with updated cross-references. Review effort appears once in E.11; Section 7.1 retains approval windows and escalation. Guardrail reading tables pair each control with its enforcement point. Required controls, stages and evidence status are retained.'
 manifest['business_source_files'] = [{ 'file': p.name, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest(), 'approval': 'Source owner must confirm authoritative version before baseline use' } for p in ROOT.glob('*v0.6*AG.docx')]
-manifest['schedule'] = {'status_date': '2026-11-06', 'blueprint_status': 'in progress', 'approximate_aiae_handoff': '2027-02-15', 'intermediate_windows': 'proposed; owner confirmation required', 'milestones': [{'name': r[0], 'start': r[1], 'finish': r[2], 'evidence': r[5]} for r in SCHEDULE]}
+manifest['schedule'] = {'status_date': '2026-11-10', 'blueprint_status': 'in progress', 'approximate_aiae_handoff': '2027-02-15', 'intermediate_windows': 'proposed; owner confirmation required', 'milestones': [{'name': r[0], 'start': r[1], 'finish': r[2], 'evidence': r[5]} for r in SCHEDULE]}
 manifest['previous_edition'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in SOURCE.glob('*.html')}
 manifest['publication_assets'] = {'font': 'InterVariable.woff2', 'source': 'https://github.com/rsms/inter', 'license': 'assets/Inter-LICENSE.txt', 'sha256': hashlib.sha256((OUT / 'assets/InterVariable.woff2').read_bytes()).hexdigest()}
 manifest['bundled_references'] = list(reference_files.values())

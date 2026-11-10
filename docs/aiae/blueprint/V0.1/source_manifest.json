@@ -81,7 +81,9 @@
       "heading": "D.4 India lead-nurturing system cases and draft downstream material"
     }
   ],
-  "revision": "6 November 2026 stakeholder and layout revision: connected business problem, approved BRD-derived development context and reviewed improvement; numbered scope cards; measured A4 typography and spacing; technical sections integrated into chapter order; sources, abbreviations and glossary placed last. Two packages, Japan J0/J1, controls and technical contracts retained.",
+  "publication_review_date": "2026-11-10",
+  "navigation": "Executive summary on page 3, before three grouped contents pages generated from actual section headings: business/development, controls/delivery and appendices. All primary sections and parent headings are indexed, with the 28 roles covered by Appendix A\u2019s role index. Stable anchors retained after renumbering.",
+  "revision": "10 November 2026 content and navigation review: approved business-context cover wording; executive summary connects MetLife\u2019s regional business objective to the planned AIAE engineering workflow; Japan validation shown as AIAE recreates, MetLife evaluates and MetLife decides, with handover explicitly for review; human oversight, formal validation and production exclusions retained; clarified MetLife process, stakeholder uploads and Context Package, Japan test examples and coding-tool responsibilities across pages 7\u201314; aligned the companion summary; three grouped contents pages generated from exact headings; sequential section numbering and stable anchors retained. Whole-document editorial finish applies the accepted executive design typography and palette across 150 pages, including a white cover with a requirements-to-engineering-to-Japan-POC flow; repeated continuation introductions removed; clearer purpose headings, readable tables, agent purpose panels, spacing-only compression for dense pages, corrected development/main merge wording and an alphabetical glossary. Two packages, Japan J0/J1, source integrity, controls and technical contracts retained.",
   "enterprise_access_constraints": {
     "source": "references/MetLife_Identity_API_Privileged_Access_Boundary.txt",
     "sha256": "d5ab7dbf5b713ddf3dc9105e2697613bd41d5a224b44262c2b547f01faa2b0cb",
@@ -97,6 +99,7 @@
   },
   "executive_summary": "Six-page summary with the business problem, AIAE delivery and reviewed improvement, then ownership and acceptance, business journey, approved context, example and validation. Detailed material follows its relevant chapter in the main blueprint; future-only sections remain explicitly labelled.",
   "approval_status": "Review draft; named approvals, Japan baseline, staffing, approved estimate and execution evidence remain open until supplied by their owners.",
+  "section_review": "Executive summary moved to page 3 ahead of contents. Lifecycle stages separate required work from decision owners and outputs. Evidence-led proposals reuse the controlled-change route. Development testing, candidate transfer and formal validation have distinct purposes. Appendix E now runs continuously from E.1 to E.16 with updated cross-references. Review effort appears once in E.11; Section 7.1 retains approval windows and escalation. Guardrail reading tables pair each control with its enforcement point. Required controls, stages and evidence status are retained.",
   "business_source_files": [
     {
       "file": "Asia_Lead_Management_BRD_v0.6_5th Nov_AG.docx",
@@ -115,7 +118,7 @@
     }
   ],
   "schedule": {
-    "status_date": "2026-11-06",
+    "status_date": "2026-11-10",
     "blueprint_status": "in progress",
     "approximate_aiae_handoff": "2027-02-15",
     "intermediate_windows": "proposed; owner confirmation required",

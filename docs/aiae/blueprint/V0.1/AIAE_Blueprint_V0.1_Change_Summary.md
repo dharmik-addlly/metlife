@@ -1,30 +1,31 @@
 # AIAE Blueprint V0.1 — change summary
 
-The current edition separates the reusable regional platform from the generated Japan POC and gives each package its own handoff criteria. The delivery plan targets around 15 February 2027, with intermediate windows explicitly proposed.
+Reviewed and republished on 10 November 2026. The blueprint has 150 A4 pages; the companion executive summary has six. The Japan email-led POC validates AIAE’s engineering output. MetLife leads formal validation and decides acceptance.
 
-- Replaced page 2 with a version record following the v2.4 two-column layout. It shows V0.0 as the previous version, V0.1 as the current version, and the material changes introduced in each.
-- Rewrote page 5 around the lead-management problem, the engineering work AIAE supports, Japan validation and controlled self-improvement. Removed the quoted status/date block and source note. Ownership and acceptance are now on page 10, following the business context and worked example. The six-page summary retains its shorter reading order.
-- Integrated the former technical-reference and future-design sections into Chapters 1–10 in section order. Future-only material remains explicitly labelled. Removed the detached reference-index page, retained its bookmark anchor and recalculated contents, figure numbers and page links.
-- Clarified on pages 5 and 7 that each development task uses the approved BRD and Context Package: objective, journey, actors, rules, exceptions, permitted data, scope boundaries and acceptance cases. Missing rules require clarification; approved changes update the version and affected tests.
-- Placed sources on page 146, abbreviations on pages 147–148 and the glossary last on page 149. Removed the quoted contents-page reading instruction. The unchanged Guardrails and Evaluation Guide remains bundled and linked on pages 58 and 146.
-- Rebalanced 78 main-document pages using measured A4 typography and spacing, with larger text and more comfortable table rows where they fit. Median space above the footer is 17.6 mm; no page exceeds 53 mm. Folded Project Inputs into task handling on page 32, preserving its bookmark and contents entry. Short sections are not filled with extra copy.
-- Changed sparse reference grids into vertical reading layouts. The detailed contents now covers integrated sections and appendices in two columns. Consolidated the abbreviation reference from three pages to two, preserving all 50 terms and meanings and the retired page anchor.
-- Reconciled current-scope wording in the executive narrative, lifecycle, validation tables and architecture diagram. Platform services are required; live market connections and production work remain separate scope.
-- Made the data safeguard explicit: synthetic or approved non-production samples only; actual customer records cannot be copied to construct synthetic data.
-- Redesigned scope pages 14–16 using the v2.4 numbered-card layout: six included capabilities, six conditions of use and eight distinct exclusions. Each card separates the activity from its boundary; repeated scope explanations were removed.
-- Removed the “Decisions needed to commit the plan” table and its four-date note from both publications, plus the “Two packages” callout from the in-scope page. Rebalanced the retained ownership content for readability.
-- Consolidated two repeated evidence pages and preserved their navigation targets. Following consolidation, chapter integration and the four new enterprise-access reference pages, the blueprint has 149 A4 pages; the separate executive summary has six.
-- Removed 24 diagrams that repeated the adjacent agent steps. Kept four agent diagrams that explain collaboration or branching, plus the architecture, lifecycle, business and schedule visuals. All 28 role contracts and their four steps remain.
-- Bundled the Inter font and its license; aligned diagram typography, spacing and restrained navy, blue and teal styling. Corrected figure order and shortened duplicated explanations.
-- Added the cover’s blue, teal and green bottom strip to every page in both publications, preserving its 65% / 23% / 12% proportions and 2.5 mm height.
-- Replaced unverified named model selections with routes requiring qualification. Preserved proposed ceilings, approval requirements and independent tests; none is presented as measured capacity or approved pricing.
-- Retained G01–G19, R01–R08 and the companion specification containing 317 evaluator IDs. Defined documented, required, evidenced and recommended control status distinctly.
-- Clarified generated application capabilities, task-relevant approved context and three separate improvement routes. Preserved all five platform operating controls. Corrected ambiguous POC data and identity/network scope, a stale figure reference, illustrative staffing wording and the approval status of a future replay threshold.
-- Applied navy table headings consistently, with blue engineering, teal evidence and amber human-decision accents. Detailed contents now read down each column. Simplified both request-ceiling tables to four columns without changing any of the 28 role/token/time/spend records.
-- Completed the supplied MetLife identity/API/PAM requirements: approved APIM routing, CyberArk QA/PROD authority, DEV/QA/PROD access rules, functional-ID lifecycle, credential restrictions, nine readiness conditions and the enterprise audit chain. Added four focused pages within the relevant chapters/appendix rather than a detached block.
-- Recorded IAM-01, IAM-02, API-01, AUD-01, PAM-01 and OPS-01 as six open integration decisions with closure evidence. Linked them to enabler checks, D03, formal QA and platform handoff safety. Neither named owners nor automated routes are assumed approved.
-- Updated both architecture views and the POC delivery flow with APIM and CyberArk boundaries. Clarified that GitHub/JFrog/ticketing routes remain unconfirmed, Azure Boards is separate from ITSM provisioning and production remains separately authorized. Added a concise access note to the executive summary and bundled the supplied constraint text unchanged.
-- Preserved all 70 source gap records and fields in a new workbook: 54 AIAE and 16 Regional Dependency. Classified the 30 available platform questions without changing wording or order; all 30 concern reusable platform scope.
-- Bundled cited reference files byte-for-byte and made PDF companion links relative. Original v2.4 and other source documents remain unchanged.
+## Reading order and content
 
-Open the HTML for interactive reading or the PDF for the A4 publication. Keep the extracted review-pack folders together so companion references remain available.
+- Moved the executive summary to page 3, immediately after the cover and version record. The three grouped contents pages now occupy pages 4–6. Their 154 entries use the actual headings and page numbers.
+- Kept V0.0 as the previous version and V0.1 as current on page 2. The cover includes the approved wording about MetLife’s business context, processes, rules and scope boundaries.
+- Connected the business problem, uploaded requirements, Context Package, generation, testing and Japan validation. Pages 7–14 explain the journey, worked example, decisions and coding-tool responsibilities in plain language.
+- Distinguished included scope, conditions and exclusions on pages 15–17. Page 18 describes generated application capabilities; it does not present AIAE as the lead-management application itself.
+- Removed the repeated build-and-test route from the evidence-led change section on page 20. An approved proposal now points to the common controlled-change route on page 19.
+- Rebuilt lifecycle pages 35–37 around three reading elements: the stage, required work, and the human decision/output. Retained all 17 stage codes, parallel paths, approvals, exact-version evidence and protected-main rules.
+- Gave development testing/resources (page 45), candidate handoff (page 54) and MetLife formal validation (page 71) distinct purposes. Removed repeated process descriptions while preserving stop conditions and correction routes.
+- Separated approval response windows and escalation (page 68) from proposed human review effort and budget evidence (page 137). The effort ranges now appear once.
+- Simplified the guardrail register on pages 112–113 into two columns: control/enforcement point and required behavior. All 19 behaviors are preserved.
+- Numbered the retained evidence sections continuously from E.1 to E.16, updating references and contents. Former consolidated sections now point directly to their authoritative requirements.
+- Retained the Gantt and milestones, reviewed as of 10 November 2026, with handoff targeted around 15 February 2027. Dates remain planning targets pending owner commitments.
+
+## Design and preservation
+
+The accepted executive design supplies the shared Inter typography, navy headings, blue engineering steps, teal evidence and amber human decisions. Short processes use connected flows; comparisons and control registers retain tables. All 28 agent profiles use a common purpose, work, contract and example structure. The blue/teal/green strip appears on every page, including both covers.
+
+Rebalanced 100 main-document pages: 70 received larger type or improved spacing; 30 use spacing-only compression. No text was reduced to force a fit. Median footer clearance is about 15 mm, with a range of about 6–48 mm. Sources remain on page 147, abbreviations on pages 148–149 and the alphabetical glossary on page 150.
+
+Preserved all 28 agent names, 112 steps, 50 abbreviation pairs, 26 glossary definitions, request ceilings, identity/access records and handoff criteria. Eight source hashes, eight bundled references, both workbooks and the companion guide are unchanged. The guide retains 317 evaluator IDs. Source editions remain untouched.
+
+## Publication checks
+
+All 29 main-document contracts and the six-page summary check pass. HTML and PDF agree on page count; contents, anchors, references, Inter loading, A4 dimensions, text bounds and footer numbering pass. No overflow or clipping was detected. The review pack contains 26 files, including portable companion links and the supporting registers.
+
+Open the HTML for interactive reading or the PDF for the A4 publication. Keep the extracted review-pack folders together so local references remain available.

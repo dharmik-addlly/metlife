@@ -38,6 +38,28 @@ const { chromium } = require('../docs/aiae/india_prototype/node_modules/playwrig
           };
           const before = measure();
           let choice = null;
+          // Dense pages keep their type size; reclaim only surplus spacing.
+          const compact = factor => {
+            for (const e of elements) {
+              const style = getComputedStyle(e);
+              const cell = e.matches('td,th');
+              const block = e.matches('p,h1,h2,h3,h4,table,figure,section,div,ul,ol');
+              if (cell || block) {
+                for (const side of ['top','bottom']) {
+                  for (const kind of ['margin','padding']) {
+                    const key = kind+side[0].toUpperCase()+side.slice(1);
+                    const value = parseFloat(style[key]);
+                    const minimum = kind==='padding' && cell ? mm : 0;
+                    if (value>minimum) e.style.setProperty(kind+'-'+side,Math.max(minimum,value*factor)+'px','important');
+                  }
+                }
+              }
+              if (/grid|flex/.test(style.display)) {
+                const gap = parseFloat(style.rowGap);
+                if (gap>mm) e.style.setProperty('row-gap',Math.max(mm,gap*factor)+'px','important');
+              }
+            }
+          };
           const apply = profile => {
             for (const e of elements) {
               if (e.matches('.story-kicker,.source-caption,.reference-anchor,figcaption') || e.closest('.source-caption,figcaption')) continue;
@@ -66,6 +88,18 @@ const { chromium } = require('../docs/aiae/india_prototype/node_modules/playwrig
           }
           reset();
           if (choice) {apply(choice);section.dataset.layout=choice.name;}
+          if (!choice && (before.clearance<24 || before.overflow)) {
+            for (const factor of [.85,.7,.55]) {
+              reset(); compact(factor);
+              const candidate=measure();
+              if (!candidate.clipped && !candidate.overflow && candidate.clearance>=24) {
+                choice={name:'compact-spacing',factor,...candidate};
+                section.dataset.layout=choice.name;
+                break;
+              }
+            }
+            if (!choice) reset();
+          }
           const after = measure();
           results.push({id:section.id,profile:choice?.name || 'original',before:Math.round(before.clearance),after:Math.round(after.clearance)});
         }
@@ -75,7 +109,7 @@ const { chromium } = require('../docs/aiae/india_prototype/node_modules/playwrig
       reports.push({name,pages});
       await page.close();
     }
-    fs.writeFileSync(path.join(folder,'layout_balance.json'),JSON.stringify({scope:'Bounded typography and spacing; no filler, stretched panels or reduced text sizes.',reports},null,2));
+    fs.writeFileSync(path.join(folder,'layout_balance.json'),JSON.stringify({scope:'Bounded typography and spacing, including spacing-only compression for dense pages; no filler, stretched panels or reduced text sizes.',reports},null,2));
     console.log(JSON.stringify(reports.map(r=>({name:r.name,rebalanced:r.pages.filter(p=>p.profile!=='original').length,remainingLargeGaps:r.pages.filter(p=>p.after>200).length}))));
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

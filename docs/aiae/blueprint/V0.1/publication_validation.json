@@ -4,10 +4,11 @@
   "scope": "Publication content, retained contracts, navigation, images and print layout only; no implementation or acceptance claim.",
   "reports": [
     {
-      "pages": 149,
+      "pages": 150,
       "duplicateIds": [],
       "brokenAnchors": [],
       "badToc": [],
+      "badTocTitles": [],
       "badPageReferences": [],
       "badImages": [],
       "layout": [
@@ -29,1411 +30,121 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 137.6875
+          "clearance": 141.109375
         },
         {
           "page": 3,
-          "id": "baseline-2",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 173.75
-        },
-        {
-          "page": 4,
-          "id": "appendix-navigation",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 25.3125
-        },
-        {
-          "page": 5,
           "id": "baseline-3",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 46.4375
+          "clearance": 44.9375
+        },
+        {
+          "page": 4,
+          "id": "baseline-2",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 30.328125
+        },
+        {
+          "page": 5,
+          "id": "appendix-navigation",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 58.25
         },
         {
           "page": 6,
+          "id": "appendix-contents",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 28.421875
+        },
+        {
+          "page": 7,
           "id": "regional-business-process",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 75.21875
+          "clearance": 178
         },
         {
-          "page": 7,
+          "page": 8,
           "id": "regional-context-package",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 65.84375
+          "clearance": 85.25
         },
         {
-          "page": 8,
+          "page": 9,
           "id": "regional-worked-example",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 97.890625
+          "clearance": 55.46875
         },
         {
-          "page": 9,
+          "page": 10,
           "id": "regional-worked-proof",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 112.1875
+          "clearance": 67.90625
         },
         {
-          "page": 10,
+          "page": 11,
           "id": "v22-readiness",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 138.125
+          "clearance": 114
         },
         {
-          "page": 11,
+          "page": 12,
           "id": "human-gates-early",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 53.140625
+          "clearance": 42.671875
         },
         {
-          "page": 12,
+          "page": 13,
           "id": "human-gates-delivery",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 36.578125
-        },
-        {
-          "page": 13,
-          "id": "baseline-70",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 51.6875
+          "clearance": 141.859375
         },
         {
           "page": 14,
-          "id": "scope-catalogue",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 76.15625
-        },
-        {
-          "page": 15,
-          "id": "scope-aiae-limited-page",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 63.515625
-        },
-        {
-          "page": 16,
-          "id": "scope-aiae-out-page",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 61.6875
-        },
-        {
-          "page": 17,
-          "id": "target-app-capabilities",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 45.5
-        },
-        {
-          "page": 18,
-          "id": "baseline-4",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 28.59375
-        },
-        {
-          "page": 19,
-          "id": "baseline-5",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 97.703125
-        },
-        {
-          "page": 20,
-          "id": "baseline-6",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 54.59375
-        },
-        {
-          "page": 21,
-          "id": "baseline-8",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 38.59375
-        },
-        {
-          "page": 22,
-          "id": "japan-acceptance-evidence",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 160.453125
-        },
-        {
-          "page": 23,
-          "id": "baseline-9",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 28.890625
-        },
-        {
-          "page": 24,
-          "id": "baseline-10",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 77.34375
-        },
-        {
-          "page": 25,
-          "id": "baseline-11",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 94.546875
-        },
-        {
-          "page": 26,
-          "id": "regional-rollout-page",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 92.71875
-        },
-        {
-          "page": 27,
-          "id": "regional-isolation-proof",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 97.796875
-        },
-        {
-          "page": 28,
-          "id": "v22-market-handover",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 28.921875
-        },
-        {
-          "page": 29,
-          "id": "solution-extension",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 80.71875
-        },
-        {
-          "page": 30,
-          "id": "v22-reuse1",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 117.609375
-        },
-        {
-          "page": 31,
-          "id": "baseline-12",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 79.296875
-        },
-        {
-          "page": 32,
-          "id": "baseline-13",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 56.359375
-        },
-        {
-          "page": 33,
-          "id": "agent-handoffs-detail",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 76.46875
-        },
-        {
-          "page": 34,
-          "id": "lifecycle-define-design",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 70.421875
-        },
-        {
-          "page": 35,
-          "id": "lifecycle-build-handoff",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 53.546875
-        },
-        {
-          "page": 36,
-          "id": "lifecycle-execution-handoff",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 167.859375
-        },
-        {
-          "page": 37,
-          "id": "lifecycle-metlife-validation",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 83.546875
-        },
-        {
-          "page": 38,
-          "id": "code-engine",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 61.109375
-        },
-        {
-          "page": 39,
-          "id": "code-evidence-proof",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 106.796875
-        },
-        {
-          "page": 40,
-          "id": "controlled-execution-environments",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 95.03125
-        },
-        {
-          "page": 41,
-          "id": "regional-coding-approach",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 93.234375
-        },
-        {
-          "page": 42,
-          "id": "baseline-15",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 58.078125
-        },
-        {
-          "page": 43,
-          "id": "saved-progress-memory",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 64.234375
-        },
-        {
-          "page": 44,
-          "id": "aiae-development-environment-lifecycle",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 85.265625
-        },
-        {
-          "page": 45,
-          "id": "baseline-16",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 94.53125
-        },
-        {
-          "page": 46,
-          "id": "v22-monitoring",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 68.28125
-        },
-        {
-          "page": 47,
-          "id": "v22-agentops",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 26.875
-        },
-        {
-          "page": 48,
-          "id": "platform-success-detail",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 35.609375
-        },
-        {
-          "page": 49,
-          "id": "regional-metric-catalogue",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 29.53125
-        },
-        {
-          "page": 50,
-          "id": "baseline-17",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 70.015625
-        },
-        {
-          "page": 51,
-          "id": "azure-boards",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 114.03125
-        },
-        {
-          "page": 52,
-          "id": "v22-developer",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 188.25
-        },
-        {
-          "page": 53,
-          "id": "delivery-readiness",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 87.734375
-        },
-        {
-          "page": 54,
-          "id": "workflow-boundaries-page",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 45.796875
-        },
-        {
-          "page": 55,
-          "id": "metlife-identity-boundary",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 95.75
-        },
-        {
-          "page": 56,
-          "id": "enterprise-environment-readiness",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 35.21875
-        },
-        {
-          "page": 57,
-          "id": "runtime-controls",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 120.125
-        },
-        {
-          "page": 58,
-          "id": "regional-evaluation",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 66.640625
-        },
-        {
-          "page": 59,
-          "id": "regional-evaluation-stages",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 33.796875
-        },
-        {
-          "page": 60,
-          "id": "generated-stack",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 55.671875
-        },
-        {
-          "page": 61,
-          "id": "v22-metiq",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 57.484375
-        },
-        {
-          "page": 62,
-          "id": "agent-lifecycle-detail",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 24.78125
-        },
-        {
-          "page": 63,
-          "id": "metlife-uat-kt-page",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 41.546875
-        },
-        {
-          "page": 64,
-          "id": "baseline-28",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 66.65625
-        },
-        {
-          "page": 65,
-          "id": "handoff-acceptance",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 37.171875
-        },
-        {
-          "page": 66,
-          "id": "baseline-22",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 165.03125
-        },
-        {
-          "page": 67,
-          "id": "approval-operations",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 16.546875
-        },
-        {
-          "page": 68,
-          "id": "role-permission-page",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 162.953125
-        },
-        {
-          "page": 69,
-          "id": "role-permission-matrix-detail",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 127.5
-        },
-        {
-          "page": 70,
-          "id": "baseline-23",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 59.734375
-        },
-        {
-          "page": 71,
-          "id": "operational-activation",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 41.25
-        },
-        {
-          "page": 72,
-          "id": "ownership-policy",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 12.796875
-        },
-        {
-          "page": 73,
-          "id": "blended-applications",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 41.375
-        },
-        {
-          "page": 74,
-          "id": "human-code-resume-detail",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 40.21875
-        },
-        {
-          "page": 75,
-          "id": "baseline-24",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 34.5
-        },
-        {
-          "page": 76,
-          "id": "platform-readiness-register",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 151.90625
-        },
-        {
-          "page": 77,
-          "id": "enterprise-integration-decisions",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 102.65625
-        },
-        {
-          "page": 78,
-          "id": "baseline-25",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 21.984375
-        },
-        {
-          "page": 79,
-          "id": "v22-schedule",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 53.078125
-        },
-        {
-          "page": 80,
-          "id": "baseline-26",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 36.625
-        },
-        {
-          "page": 81,
-          "id": "baseline-27",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 194.703125
-        },
-        {
-          "page": 82,
-          "id": "baseline-29",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 99.90625
-        },
-        {
-          "page": 83,
-          "id": "baseline-30",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 24.625
-        },
-        {
-          "page": 84,
-          "id": "baseline-31",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 67.203125
-        },
-        {
-          "page": 85,
-          "id": "baseline-32",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 86.78125
-        },
-        {
-          "page": 86,
-          "id": "baseline-33",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 40.625
-        },
-        {
-          "page": 87,
-          "id": "baseline-34",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 28.359375
-        },
-        {
-          "page": 88,
-          "id": "baseline-35",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 49.078125
-        },
-        {
-          "page": 89,
-          "id": "baseline-36",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 46.34375
-        },
-        {
-          "page": 90,
-          "id": "baseline-37",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 67.0625
-        },
-        {
-          "page": 91,
-          "id": "baseline-38",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 65
-        },
-        {
-          "page": 92,
-          "id": "baseline-39",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 79.140625
-        },
-        {
-          "page": 93,
-          "id": "baseline-40",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 23.59375
-        },
-        {
-          "page": 94,
-          "id": "baseline-41",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 27.015625
-        },
-        {
-          "page": 95,
-          "id": "baseline-42",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 67.0625
-        },
-        {
-          "page": 96,
-          "id": "baseline-43",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 49.078125
-        },
-        {
-          "page": 97,
-          "id": "baseline-44",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 26.015625
-        },
-        {
-          "page": 98,
-          "id": "baseline-45",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 48.015625
-        },
-        {
-          "page": 99,
-          "id": "baseline-46",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 21.6875
-        },
-        {
-          "page": 100,
-          "id": "baseline-47",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 47.078125
-        },
-        {
-          "page": 101,
-          "id": "baseline-48",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 26.015625
-        },
-        {
-          "page": 102,
-          "id": "baseline-49",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 26.015625
-        },
-        {
-          "page": 103,
-          "id": "baseline-50",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 68.796875
-        },
-        {
-          "page": 104,
-          "id": "baseline-51",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 68.796875
-        },
-        {
-          "page": 105,
-          "id": "baseline-52",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 103.546875
-        },
-        {
-          "page": 106,
-          "id": "baseline-53",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 77.59375
-        },
-        {
-          "page": 107,
-          "id": "baseline-54",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 42.234375
-        },
-        {
-          "page": 108,
-          "id": "baseline-55",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 119.625
-        },
-        {
-          "page": 109,
-          "id": "baseline-56",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 76.640625
-        },
-        {
-          "page": 110,
-          "id": "baseline-57",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 89.03125
-        },
-        {
-          "page": 111,
-          "id": "baseline-58",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 110.109375
-        },
-        {
-          "page": 112,
-          "id": "baseline-59",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 13.59375
-        },
-        {
-          "page": 113,
-          "id": "guardrail-profile",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 24.53125
-        },
-        {
-          "page": 114,
-          "id": "guardrail-profile-execution",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 95.140625
-        },
-        {
-          "page": 115,
-          "id": "baseline-60",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 103.515625
-        },
-        {
-          "page": 116,
-          "id": "baseline-61",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 135.25
-        },
-        {
-          "page": 117,
-          "id": "baseline-62",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 60.046875
-        },
-        {
-          "page": 118,
-          "id": "edge-scenarios",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 150.171875
-        },
-        {
-          "page": 119,
-          "id": "edge-recovery-scenarios",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 116.71875
-        },
-        {
-          "page": 120,
-          "id": "baseline-63",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 88.90625
-        },
-        {
-          "page": 121,
-          "id": "baseline-64",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 84.0625
-        },
-        {
-          "page": 122,
-          "id": "baseline-65",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 68.03125
-        },
-        {
-          "page": 123,
-          "id": "baseline-67",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 58.484375
-        },
-        {
-          "page": 124,
-          "id": "baseline-68",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 58.9375
-        },
-        {
-          "page": 125,
-          "id": "baseline-69",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 42.28125
-        },
-        {
-          "page": 126,
-          "id": "readiness-outcomes",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 78.5
-        },
-        {
-          "page": 127,
-          "id": "readiness-agentops",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 121.65625
-        },
-        {
-          "page": 128,
-          "id": "reference-toolchain-detail",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 170.6875
-        },
-        {
-          "page": 129,
-          "id": "reference-toolchain-operations",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 112.359375
-        },
-        {
-          "page": 130,
-          "id": "gap-language",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 57.3125
-        },
-        {
-          "page": 131,
-          "id": "gap-data",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 112.390625
-        },
-        {
-          "page": 132,
-          "id": "audit-log-governance",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 35.640625
-        },
-        {
-          "page": 133,
-          "id": "enterprise-audit-chain",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 82.125
-        },
-        {
-          "page": 134,
-          "id": "audit-storage-retention",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 155.078125
-        },
-        {
-          "page": 135,
-          "id": "artifact-retention-schedule",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 24.265625
-        },
-        {
-          "page": 136,
-          "id": "gap-engineering",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 39.515625
-        },
-        {
-          "page": 137,
-          "id": "gap-success",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 45.5
-        },
-        {
-          "page": 138,
-          "id": "gap-people",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 73.875
-        },
-        {
-          "page": 139,
-          "id": "gap-raid",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 51.9375
-        },
-        {
-          "page": 140,
-          "id": "gap-agent-register1",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 33.71875
-        },
-        {
-          "page": 141,
-          "id": "gap-agent-register2",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 74.828125
-        },
-        {
-          "page": 142,
-          "id": "agent-task-budgets",
-          "width": 793.6875,
-          "height": 1122.515625,
-          "vertical": 0,
-          "horizontal": 0,
-          "footerOverlap": 0,
-          "clearance": 26.796875
-        },
-        {
-          "page": 143,
-          "id": "agent-task-budgets-operations",
+          "id": "baseline-70",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
@@ -1442,64 +153,1364 @@
           "clearance": 88.625
         },
         {
+          "page": 15,
+          "id": "scope-catalogue",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 76.796875
+        },
+        {
+          "page": 16,
+          "id": "scope-aiae-limited-page",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 119.46875
+        },
+        {
+          "page": 17,
+          "id": "scope-aiae-out-page",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 53.453125
+        },
+        {
+          "page": 18,
+          "id": "target-app-capabilities",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 34.3125
+        },
+        {
+          "page": 19,
+          "id": "baseline-4",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 31.078125
+        },
+        {
+          "page": 20,
+          "id": "baseline-5",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 119.375
+        },
+        {
+          "page": 21,
+          "id": "baseline-6",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 25.578125
+        },
+        {
+          "page": 22,
+          "id": "baseline-8",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 25.375
+        },
+        {
+          "page": 23,
+          "id": "japan-acceptance-evidence",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 67.390625
+        },
+        {
+          "page": 24,
+          "id": "baseline-9",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 67.921875
+        },
+        {
+          "page": 25,
+          "id": "baseline-10",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 101.625
+        },
+        {
+          "page": 26,
+          "id": "baseline-11",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 94.015625
+        },
+        {
+          "page": 27,
+          "id": "regional-rollout-page",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 49.28125
+        },
+        {
+          "page": 28,
+          "id": "regional-isolation-proof",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 95.421875
+        },
+        {
+          "page": 29,
+          "id": "v22-market-handover",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 24.140625
+        },
+        {
+          "page": 30,
+          "id": "solution-extension",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 84.28125
+        },
+        {
+          "page": 31,
+          "id": "v22-reuse1",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 121.21875
+        },
+        {
+          "page": 32,
+          "id": "baseline-12",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 43.5
+        },
+        {
+          "page": 33,
+          "id": "baseline-13",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 42.375
+        },
+        {
+          "page": 34,
+          "id": "agent-handoffs-detail",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 50.453125
+        },
+        {
+          "page": 35,
+          "id": "lifecycle-define-design",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 88.46875
+        },
+        {
+          "page": 36,
+          "id": "lifecycle-build-handoff",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 24.296875
+        },
+        {
+          "page": 37,
+          "id": "lifecycle-execution-handoff",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 82.921875
+        },
+        {
+          "page": 38,
+          "id": "lifecycle-metlife-validation",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 84.46875
+        },
+        {
+          "page": 39,
+          "id": "code-engine",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 44.4375
+        },
+        {
+          "page": 40,
+          "id": "code-evidence-proof",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 58.703125
+        },
+        {
+          "page": 41,
+          "id": "controlled-execution-environments",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 45.421875
+        },
+        {
+          "page": 42,
+          "id": "regional-coding-approach",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 47.953125
+        },
+        {
+          "page": 43,
+          "id": "baseline-15",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 29.40625
+        },
+        {
+          "page": 44,
+          "id": "saved-progress-memory",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 87.328125
+        },
+        {
+          "page": 45,
+          "id": "aiae-development-environment-lifecycle",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 87.984375
+        },
+        {
+          "page": 46,
+          "id": "baseline-16",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 31.875
+        },
+        {
+          "page": 47,
+          "id": "v22-monitoring",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 89.21875
+        },
+        {
+          "page": 48,
+          "id": "v22-agentops",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 109.59375
+        },
+        {
+          "page": 49,
+          "id": "platform-success-detail",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 32.71875
+        },
+        {
+          "page": 50,
+          "id": "regional-metric-catalogue",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 99.65625
+        },
+        {
+          "page": 51,
+          "id": "baseline-17",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 24.109375
+        },
+        {
+          "page": 52,
+          "id": "azure-boards",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 25.640625
+        },
+        {
+          "page": 53,
+          "id": "v22-developer",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 31.03125
+        },
+        {
+          "page": 54,
+          "id": "delivery-readiness",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 116.640625
+        },
+        {
+          "page": 55,
+          "id": "workflow-boundaries-page",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 53.671875
+        },
+        {
+          "page": 56,
+          "id": "metlife-identity-boundary",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 91.4375
+        },
+        {
+          "page": 57,
+          "id": "enterprise-environment-readiness",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 28.5625
+        },
+        {
+          "page": 58,
+          "id": "runtime-controls",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 41.625
+        },
+        {
+          "page": 59,
+          "id": "regional-evaluation",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 63.84375
+        },
+        {
+          "page": 60,
+          "id": "regional-evaluation-stages",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 33.40625
+        },
+        {
+          "page": 61,
+          "id": "generated-stack",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 72
+        },
+        {
+          "page": 62,
+          "id": "v22-metiq",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 28.59375
+        },
+        {
+          "page": 63,
+          "id": "agent-lifecycle-detail",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 42.28125
+        },
+        {
+          "page": 64,
+          "id": "metlife-uat-kt-page",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 104.515625
+        },
+        {
+          "page": 65,
+          "id": "baseline-28",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 66.375
+        },
+        {
+          "page": 66,
+          "id": "handoff-acceptance",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 35.65625
+        },
+        {
+          "page": 67,
+          "id": "baseline-22",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 64.90625
+        },
+        {
+          "page": 68,
+          "id": "approval-operations",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 57.90625
+        },
+        {
+          "page": 69,
+          "id": "role-permission-page",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 35.5625
+        },
+        {
+          "page": 70,
+          "id": "role-permission-matrix-detail",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 39.03125
+        },
+        {
+          "page": 71,
+          "id": "baseline-23",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 70.625
+        },
+        {
+          "page": 72,
+          "id": "operational-activation",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 31.875
+        },
+        {
+          "page": 73,
+          "id": "ownership-policy",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 28.3125
+        },
+        {
+          "page": 74,
+          "id": "blended-applications",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 88.09375
+        },
+        {
+          "page": 75,
+          "id": "human-code-resume-detail",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 50.546875
+        },
+        {
+          "page": 76,
+          "id": "baseline-24",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 28.390625
+        },
+        {
+          "page": 77,
+          "id": "platform-readiness-register",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 116.09375
+        },
+        {
+          "page": 78,
+          "id": "enterprise-integration-decisions",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 44.765625
+        },
+        {
+          "page": 79,
+          "id": "baseline-25",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 35.484375
+        },
+        {
+          "page": 80,
+          "id": "v22-schedule",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 73.484375
+        },
+        {
+          "page": 81,
+          "id": "baseline-26",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 38.796875
+        },
+        {
+          "page": 82,
+          "id": "baseline-27",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 37.109375
+        },
+        {
+          "page": 83,
+          "id": "baseline-29",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 40.328125
+        },
+        {
+          "page": 84,
+          "id": "baseline-30",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 30.3125
+        },
+        {
+          "page": 85,
+          "id": "baseline-31",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 92.078125
+        },
+        {
+          "page": 86,
+          "id": "baseline-32",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 36.125
+        },
+        {
+          "page": 87,
+          "id": "baseline-33",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 38.90625
+        },
+        {
+          "page": 88,
+          "id": "baseline-34",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 53.828125
+        },
+        {
+          "page": 89,
+          "id": "baseline-35",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 74.546875
+        },
+        {
+          "page": 90,
+          "id": "baseline-36",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 37.125
+        },
+        {
+          "page": 91,
+          "id": "baseline-37",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 37.125
+        },
+        {
+          "page": 92,
+          "id": "baseline-38",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 101.125
+        },
+        {
+          "page": 93,
+          "id": "baseline-39",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 93.265625
+        },
+        {
+          "page": 94,
+          "id": "baseline-40",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 58.84375
+        },
+        {
+          "page": 95,
+          "id": "baseline-41",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 62.203125
+        },
+        {
+          "page": 96,
+          "id": "baseline-42",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 40.203125
+        },
+        {
+          "page": 97,
+          "id": "baseline-43",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 55.625
+        },
+        {
+          "page": 98,
+          "id": "baseline-44",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 61.203125
+        },
+        {
+          "page": 99,
+          "id": "baseline-45",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 83.203125
+        },
+        {
+          "page": 100,
+          "id": "baseline-46",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 56.25
+        },
+        {
+          "page": 101,
+          "id": "baseline-47",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 51.828125
+        },
+        {
+          "page": 102,
+          "id": "baseline-48",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 61.203125
+        },
+        {
+          "page": 103,
+          "id": "baseline-49",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 61.203125
+        },
+        {
+          "page": 104,
+          "id": "baseline-50",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 40.203125
+        },
+        {
+          "page": 105,
+          "id": "baseline-51",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 39.203125
+        },
+        {
+          "page": 106,
+          "id": "baseline-52",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 49.546875
+        },
+        {
+          "page": 107,
+          "id": "baseline-53",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 90.1875
+        },
+        {
+          "page": 108,
+          "id": "baseline-54",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 40.765625
+        },
+        {
+          "page": 109,
+          "id": "baseline-55",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 65.78125
+        },
+        {
+          "page": 110,
+          "id": "baseline-56",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 90.671875
+        },
+        {
+          "page": 111,
+          "id": "baseline-57",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 25.875
+        },
+        {
+          "page": 112,
+          "id": "baseline-58",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 87.40625
+        },
+        {
+          "page": 113,
+          "id": "baseline-59",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 29.734375
+        },
+        {
+          "page": 114,
+          "id": "guardrail-profile",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 27.21875
+        },
+        {
+          "page": 115,
+          "id": "guardrail-profile-execution",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 65.0625
+        },
+        {
+          "page": 116,
+          "id": "baseline-60",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 66.078125
+        },
+        {
+          "page": 117,
+          "id": "baseline-61",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 135.84375
+        },
+        {
+          "page": 118,
+          "id": "baseline-62",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 32.21875
+        },
+        {
+          "page": 119,
+          "id": "edge-scenarios",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 90.265625
+        },
+        {
+          "page": 120,
+          "id": "edge-recovery-scenarios",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 110.046875
+        },
+        {
+          "page": 121,
+          "id": "baseline-63",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 82.515625
+        },
+        {
+          "page": 122,
+          "id": "baseline-64",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 78.375
+        },
+        {
+          "page": 123,
+          "id": "baseline-65",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 49.046875
+        },
+        {
+          "page": 124,
+          "id": "baseline-67",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 35.21875
+        },
+        {
+          "page": 125,
+          "id": "baseline-68",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 56.296875
+        },
+        {
+          "page": 126,
+          "id": "baseline-69",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 39.640625
+        },
+        {
+          "page": 127,
+          "id": "readiness-outcomes",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 63.75
+        },
+        {
+          "page": 128,
+          "id": "readiness-agentops",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 122.25
+        },
+        {
+          "page": 129,
+          "id": "reference-toolchain-detail",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 173.375
+        },
+        {
+          "page": 130,
+          "id": "reference-toolchain-operations",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 173.1875
+        },
+        {
+          "page": 131,
+          "id": "gap-language",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 53.765625
+        },
+        {
+          "page": 132,
+          "id": "gap-data",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 69.421875
+        },
+        {
+          "page": 133,
+          "id": "audit-log-governance",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 25.46875
+        },
+        {
+          "page": 134,
+          "id": "enterprise-audit-chain",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 82.765625
+        },
+        {
+          "page": 135,
+          "id": "audit-storage-retention",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 153.703125
+        },
+        {
+          "page": 136,
+          "id": "artifact-retention-schedule",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 43.6875
+        },
+        {
+          "page": 137,
+          "id": "gap-engineering",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 61.15625
+        },
+        {
+          "page": 138,
+          "id": "gap-success",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 131
+        },
+        {
+          "page": 139,
+          "id": "gap-people",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 29.84375
+        },
+        {
+          "page": 140,
+          "id": "gap-raid",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 92.6875
+        },
+        {
+          "page": 141,
+          "id": "gap-agent-register1",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 45.875
+        },
+        {
+          "page": 142,
+          "id": "gap-agent-register2",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 31.765625
+        },
+        {
+          "page": 143,
+          "id": "agent-task-budgets",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 30.46875
+        },
+        {
           "page": 144,
+          "id": "agent-task-budgets-operations",
+          "width": 793.6875,
+          "height": 1122.515625,
+          "vertical": 0,
+          "horizontal": 0,
+          "footerOverlap": 0,
+          "clearance": 114.03125
+        },
+        {
+          "page": 145,
           "id": "v23-checklist1",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 184.453125
+          "clearance": 182.375
         },
         {
-          "page": 145,
+          "page": 146,
           "id": "v23-checklist-summary-2",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 102.875
+          "clearance": 100.796875
         },
         {
-          "page": 146,
+          "page": 147,
           "id": "regional-source-register",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 32.296875
+          "clearance": 113.078125
         },
         {
-          "page": 147,
+          "page": 148,
           "id": "v22-terms",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 16.03125
+          "clearance": 66.640625
         },
         {
-          "page": 148,
+          "page": 149,
           "id": "v22-terms-8",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 46.078125
+          "clearance": 47.953125
         },
         {
-          "page": 149,
+          "page": 150,
           "id": "baseline-71",
           "width": 793.6875,
           "height": 1122.515625,
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 12.578125
+          "clearance": 111.09375
         }
       ],
       "clipped": [],
@@ -1514,7 +1525,7 @@
         "boundedReference": true
       },
       "roles": 28,
-      "lastFooter": "Page 149 of 149",
+      "lastFooter": "Page 150 of 150",
       "name": "AIAE_Regional_Platform_Blueprint_V0.1.html",
       "errors": [],
       "actualFontErrors": [],
@@ -1531,6 +1542,12 @@
         "coding": true,
         "gantt": true,
         "businessControls": true,
+        "executiveBeforeContents": true,
+        "evidenceSectionOrder": true,
+        "contentsCoverageAndOrder": true,
+        "contentsHeadingCoverage": true,
+        "coverBusinessContext": true,
+        "coverTextFits": true,
         "twoPackages": true,
         "japanInputAndResult": true,
         "currentPlatformControls": true,
@@ -1548,13 +1565,13 @@
         "consolidatedAnchorNavigation": true
       },
       "renderedPdf": {
-        "pages": 149,
-        "portable_links": 15,
+        "pages": 150,
+        "portable_links": 14,
         "issues": [],
         "text_extractable": true,
         "scope": "Rendered PDF geometry, text boundaries, footer numbering and link destinations; no implementation validation."
       },
-      "pdfPages": 149,
+      "pdfPages": 150,
       "pdfSizes": [
         "/MediaBox[0 0 594.95999 841.92]"
       ]
@@ -1564,6 +1581,7 @@
       "duplicateIds": [],
       "brokenAnchors": [],
       "badToc": [],
+      "badTocTitles": [],
       "badPageReferences": [],
       "badImages": [],
       "layout": [
@@ -1575,7 +1593,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 46.4375
+          "clearance": 44.9375
         },
         {
           "page": 2,
@@ -1585,7 +1603,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 109.078125
+          "clearance": 70.265625
         },
         {
           "page": 3,
@@ -1595,7 +1613,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 75.21875
+          "clearance": 178
         },
         {
           "page": 4,
@@ -1605,7 +1623,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 65.84375
+          "clearance": 85.25
         },
         {
           "page": 5,
@@ -1615,7 +1633,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 97.890625
+          "clearance": 55.46875
         },
         {
           "page": 6,
@@ -1625,7 +1643,7 @@
           "vertical": 0,
           "horizontal": 0,
           "footerOverlap": 0,
-          "clearance": 112.1875
+          "clearance": 67.90625
         }
       ],
       "clipped": [],
@@ -1663,5 +1681,36 @@
         "/MediaBox[0 0 594.95999 841.92]"
       ]
     }
-  ]
+  ],
+  "sectionReviewPreservation": {
+    "agent_names": 28,
+    "agent_steps": 112,
+    "abbreviations": 50,
+    "glossary": 26,
+    "retained_registers": 7,
+    "guardrail_behaviors_unchanged": 19,
+    "retained_stage_codes": [
+      "00",
+      "00a",
+      "01",
+      "01c",
+      "02",
+      "02a",
+      "03",
+      "04",
+      "M1",
+      "M2",
+      "05",
+      "06",
+      "06a",
+      "06b",
+      "07",
+      "08",
+      "09"
+    ],
+    "unchanged_source_hashes": 8,
+    "unchanged_reference_copies": 8,
+    "unchanged_workbooks": 2,
+    "unique_evaluators": 317
+  }
 }

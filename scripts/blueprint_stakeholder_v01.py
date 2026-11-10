@@ -1,8 +1,10 @@
 """Stakeholder revision: one delivery contract, shorter main narrative, retained references."""
 from copy import deepcopy
 from html import escape
+import re
 from lxml import html
 from blueprint_executive_v01 import heading, lane, gate, rules, band
+from blueprint_editorial_v01 import refine_document
 
 
 def table(headers, rows):
@@ -68,25 +70,39 @@ def retire(document, sid, destination):
 
 
 def shared_opening(document):
-    replace(document, 'baseline-3', heading('Executive summary', '1 Executive Summary', 'Connect business needs, working software and reviewed improvements.', 's1') + '''
+    replace(document, 'baseline-3', heading('MetLife ambition · AIAE approach · Japan validation', '1 Executive Summary', '<strong>AIAE will turn MetLife’s requirements into a working POC.</strong><span>MetLife’s approved business context, processes, rules and scope boundaries will guide design, code generation and testing, with human oversight.</span>', 's1') + '''
 <h2 id="s1-1">The business problem</h2>
-<p>Lead management connects digital interest to policy sale through qualification, follow-up and sales handoff. When information, rules and responsibilities sit across documents and teams, it is difficult to agree what should happen next and verify that the application follows those rules.</p>
-<p>Turning that business intent into software also takes repeated clarification, design, coding and testing. Changes must stay consistent across the requirements, application and tests.</p>
-<div class="brief-purpose"><h2>What AIAE does</h2><p>AIAE is a regional engineering platform that turns approved MetLife requirements into a working POC. Agents support the delivery process; people approve the business meaning, material changes and acceptance.</p></div>
-<p>During development, each task uses the approved BRD and Context Package: the journey, business rules, roles, permitted data, scope boundaries and acceptance cases.</p>
-<ol class="brief-cycle" aria-label="AIAE delivery and improvement cycle"><li>Understand</li><li>Design</li><li>Build</li><li>Test</li><li>Improve</li></ol>
-<h2 id="s1-2">Prove the approach with Japan</h2>
-<p>Recreate the agreed Japan lead-nurturing POC and compare it with the approved reference, using synthetic or approved non-production samples and mock interfaces.</p>
-<div class="brief-packages">
-<article class="brief-package"><small>PACKAGE A</small><h3>AIAE platform</h3><p>Reusable workflow, controlled agent access, saved evidence, setup guidance and operator training.</p></article>
-<article class="brief-package"><small>PACKAGE B</small><h3>Generated Japan POC</h3><p>Working candidate, comparison results, known limitations and the material MetLife needs for validation.</p></article>
-</div>
-<div class="brief-improvement"><h2>Controlled self-improvement</h2><p>AIAE uses test results, review feedback and permitted monitoring evidence to propose better prompts, workflows, tests or managed code. People approve the change; affected checks run again before the improvement is used.</p></div>
-<p class="brief-value"><b>Value to measure:</b> clearer requirements, reliable behavior and less avoidable rework. Compare quality, human effort, delivery time and cost with a conventional build.</p>
+<ul class="exec-challenges">
+<li><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 7h8v8H7zM25 7h8v8h-8zM16 28h8v8h-8zM11 15v6h18v-6M20 21v7"/></svg><b>Fragmented<br>lead capture</b></li>
+<li><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 9h26M7 20h16M7 31h10M28 24v12m-4-4 4 4 4-4"/></svg><b>Inconsistent qualification<br>and follow-up</b></li>
+<li><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 7v26h27M12 26l7-9 6 4 8-12M26 9h7v7"/><circle cx="19" cy="17" r="2"/></svg><b>Missed opportunities<br>and limited visibility</b></li>
+</ul>
+<p class="exec-business-goal"><b>MetLife’s goal:</b> more consistent lead management across Asia, timely follow-up and clearer visibility from lead to policy.</p>
+<section class="exec-engineering" aria-label="AIAE engineering flow">
+<div class="exec-engineering-heading"><small>THE ENGINEERING SOLUTION</small><h2>AIAE <span>AI-first Adaptive Engineering</span></h2></div>
+<ol class="exec-flow">
+<li><span class="exec-flow-node">01</span><h3>Read MetLife<br>requirements</h3><p>BRDs and supporting<br>documents</p></li>
+<li><span class="exec-flow-node">02</span><h3>Confirm the<br>Context Package</h3><p>Clarify gaps; confirm<br>process, rules,<br>data and scope limits</p></li>
+<li><span class="exec-flow-node">03</span><h3>Generate<br>application</h3><p>Designs, code<br>and test cases</p></li>
+<li><span class="exec-flow-node">04</span><h3>Test &amp;<br>package</h3><p>Run tests; prepare<br>code and evidence</p></li>
+</ol>
+<p class="exec-human-review"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 7 3v5c0 4-7 8-7 8S3 14 3 10V5zM6 10l3 3 5-6"/></svg>Human review and approval throughout</p>
+</section>
+<div class="exec-delivery-link"><span><b>Handover for MetLife review</b>Generated code · test evidence · engineering artefacts</span></div>
+<section class="exec-japan" id="s1-2">
+<h2>Validate AIAE through the Japan POC</h2>
+<ol class="exec-validation-flow" aria-label="Japan POC validation responsibilities">
+<li><h3>AIAE recreates</h3><p>The agreed Japan email-led lead-nurturing application.</p></li>
+<li><h3>MetLife evaluates</h3><p>Leads formal validation of the application and test evidence against the approved reference.</p></li>
+<li><h3>MetLife decides</h3><p>Records acceptance or required changes.</p></li>
+</ol>
+<p class="exec-sample-data">Synthetic or approved sample data.</p>
+</section>
+<section class="exec-boundary"><h2>Scope: POC generation and validation</h2><p><b>Outside current scope:</b> production systems and data pipeline integration, production infrastructure provisioning and production deployment.</p></section>
 ''', '1 · Executive summary')
-    replace(document, 'v22-readiness', heading('Delivery ownership · review and acceptance', '1.3 Who delivers, who accepts', 'Addlly builds and hands over. MetLife reviews, validates and decides acceptance.', 's1-3') + '''
+    replace(document, 'v22-readiness', heading('Delivery ownership · review and acceptance', '1.3 Who delivers, who accepts', 'Addlly hands over the regional AIAE platform and a separate Japan POC candidate. MetLife reviews each package, leads formal testing and decides acceptance.', 's1-3') + '''
 <div class="responsibility-pair">
-<article><small>ADDLLY AI</small><h2>Build and demonstrate</h2><ul><li>Prepare the platform and generate the agreed Japan POC.</li><li>Run checks, record results and correct blocking defects.</li><li>Transfer releases, evidence, guides and training.</li></ul></article>
+<article><small>ADDLLY AI</small><h2>Build and demonstrate</h2><ul><li>Prepare platform release A and generate Japan POC candidate B.</li><li>Run checks, record results and correct blocking defects.</li><li>Transfer both releases, evidence, guides and training.</li></ul></article>
 <article><small>METLIFE</small><h2>Enable and accept</h2><ul><li>Approve business inputs and provide platform access.</li><li>Review both packages and lead formal QA/UAT.</li><li>Decide acceptance and name receiving owners.</li></ul></article>
 </div>
 <h2 class="acceptance-heading">From handoff to acceptance</h2>
@@ -102,6 +118,108 @@ def shared_opening(document):
     main = document.get_element_by_id('document')
     first = document.get_element_by_id('baseline-3')
     first.addnext(document.get_element_by_id('v22-readiness'))
+
+
+def opening_story(document):
+    """Make the business journey and proof sequence legible at A4 size."""
+    def journey_group(range_label, title, items):
+        cards = ''.join(f'<li data-business-stage><small>{number}</small><b>{name}</b><span>{detail}</span></li>' for number, name, detail in items)
+        return f'<section class="story-journey-group"><header><small>{range_label}</small><h2>{title}</h2></header><ol style="--story-count:{len(items)}">{cards}</ol></section>'
+
+    replace(document, 'regional-business-process', heading('MetLife business context · regional lead journey', '1.2a MetLife’s lead management process', 'This is the regional business process from attracting a lead to qualification, advisor assignment, customer engagement, nurturing and policy conversion. AIAE uses it to understand where each business requirement fits.') + '<div class="story-journey">' + journey_group('01–04', 'Attract and qualify', [
+        ('01', 'Attract interest', 'Campaigns and content bring visitors.'),
+        ('02', 'Capture enquiry', 'Record the lead, source and permission.'),
+        ('03', 'Check identity', 'Resolve duplicates and customer status.'),
+        ('04', 'Qualify', 'Classify and prioritise under approved rules.'),
+    ]) + journey_group('05–08', 'Engage and convert', [
+        ('05', 'Route', 'Choose nurture, digital or advisor ownership.'),
+        ('06', 'Contact', 'Use permitted timing, channel and content.'),
+        ('07', 'Advise', 'Support needs discovery; advisors decide.'),
+        ('08', 'Progress', 'Record sale, stall or loss and its reason.'),
+    ]) + journey_group('09–11', 'Nurture and learn', [
+        ('09', 'Nurture', 'Re-engage or retire eligible prospects.'),
+        ('10', 'Serve customers', 'Use approved retention and growth purposes.'),
+        ('11', 'Learn', 'Measure outcomes and approve changes.'),
+    ]) + '</div><div class="story-takeaway"><b>What AIAE will build</b><p>Only behavior in the approved Japan scope becomes part of this POC. Chapter 2 defines the included capabilities. MetLife confirms the market-specific rules, contact permissions and lead owners.</p></div>', '1.2 · MetLife lead management process')
+
+    def context_group(label, title, fields):
+        items = ''.join(f'<li data-context-field><small>{number}</small><div><b>{name}</b><span>{detail}</span></div></li>' for number, name, detail in fields)
+        return f'<section class="story-context-group"><header><small>{label}</small><h2>{title}</h2></header><ol>{items}</ol></section>'
+
+    replace(document, 'regional-context-package', heading('MetLife inputs · upload, clarify and confirm', '1.2b Business requirements uploaded to AIAE', 'MetLife’s business team or stakeholders upload the BRD and supporting documents. AIAE reads them, asks for missing information and prepares a Context Package: a structured record of the agreed business requirements.') + '<div class="story-context-path upload-path"><span><b>Upload documents</b><small>Business team</small></span><i>→</i><span><b>Clarify gaps</b><small>AIAE + stakeholders</small></span><i>→</i><span><b>Approve context</b><small>Business owner</small></span><i>→</i><span><b>Use in development</b><small>AIAE</small></span></div><h2>What AIAE extracts from the documents</h2><div class="story-context-grid">' + context_group('01', 'Business need', [
+        ('01', 'Goal and process', 'The outcome and lead-management steps.'),
+        ('02', 'People and owners', 'Users, reviewers and decision owners.'),
+        ('03', 'Triggers and outputs', 'What starts a task; what it must produce.'),
+    ]) + context_group('02', 'Business rules', [
+        ('04', 'Lead states', 'Allowed status changes and holds.'),
+        ('05', 'Rules and exceptions', 'Business rules, limits and stop conditions.'),
+        ('06', 'Data and gaps', 'Permitted data, missing fields and questions.'),
+    ]) + context_group('03', 'Approval and proof', [
+        ('07', 'Human approvals', 'Who approves decisions and customer contact.'),
+        ('08', 'Expected results', 'What the application must do in each test.'),
+        ('09', 'Source references', 'Where each requirement came from.'),
+    ]) + '</div><div class="story-two-notes"><article><b>How the context is used</b><p>Design, code and tests use the approved context version. Each task receives the relevant rules, permitted data and scope boundaries.</p></article><article><b>How gaps are resolved</b><p>Stakeholders answer open questions. AIAE pauses affected work until critical answers are approved. Changed rules require updated context and tests.</p></article></div><div class="story-relationship-note"><b>Example distinction</b><p>A Dormant prospect, a Lapsed policyholder and an Agent-led lead have different rules and owners. AIAE keeps these meanings separate; Chapter 2 defines which are in scope.</p></div>', '1.2.1 · Business requirements uploaded to AIAE')
+
+    steps = [
+        ('01', 'Read the approved rule', 'Find the Japan reference behavior, eligibility trigger and exclusions.'),
+        ('02', 'Describe the decision', 'Record state, identity, owner, permission, timing and expected result.'),
+        ('03', 'Resolve and approve gaps', 'Business and QA confirm the rule and protected expected cases.'),
+        ('04', 'Design the state flow', 'Specify eligible, hold and stop outcomes, plus duplicate and retry handling.'),
+        ('05', 'Build and review', 'Generate code with permitted fixtures; review it and run quality, security and behavior checks.'),
+    ]
+    step_markup = ''.join(f'<li data-build-step><small>{n}</small><div><b>{title}</b><p>{detail}</p></div></li>' for n, title, detail in steps)
+    replace(document, 'regional-worked-example', heading('Worked example · an approved dormant-lead rule', '1.2c Re-engage an eligible prospect', 'Example: a non-converted prospect may return to nurture only when the agreed Japan rule, current permission and ownership allow it.') + '<div class="story-example-rule"><b>The decision the application must make</b><p>Is this prospect eligible for one simulated contact now? An uncertain identity, missing required information or withdrawn permission must produce a hold or stop result.</p></div><ol class="story-build-steps">' + step_markup + '</ol><div class="story-example-flow"><span>Dormant</span><i>→</i><span>Check rule and permission</span><i>→</i><span>Eligible, hold or stop</span><i>→</i><span>One simulated action</span></div><div class="story-takeaway"><b>Human approval</b><p>Business confirms the intended behavior and expected results; QA approves test coverage. Unresolved critical rules hold the affected work. The example uses synthetic or approved sample data and mock interfaces.</p></div>', '1.2.2 · Worked example')
+
+    cases = [
+        ('Lead is eligible', 'Prepare one simulated email only when the agreed rule, identity, owner and contact permission allow it.'),
+        ('Permission is withdrawn', 'Block the simulated send, even if the email was already queued.'),
+        ('Required information is missing', 'Hold the lead for review when identity or required data is unclear.'),
+        ('The same event arrives twice', 'Create no second email, lead-status change or advisor handoff.'),
+        ('An interrupted task restarts', 'Check the first result before retrying. Never repeat a completed action.'),
+        ('The lead already has an owner', 'Keep the existing owner and prevent a second advisor assignment.'),
+        ('Content or data use is not approved', 'Block unapproved wording or data use. Regulated advice stays with its authorised owner.'),
+    ]
+    replace(document, 'regional-worked-proof', heading('Japan POC · planned checks before handover', '1.2d Testing the Japan POC before MetLife review', 'MetLife approves what should happen, using the agreed Japan reference. AIAE will test the application and record what actually happens. The checks below continue the re-engagement example in Section 1.2c.') + '<div class="story-context-path"><span>Agree expected result</span><i>→</i><span>Run the test</span><i>→</i><span>Record actual result</span></div><h2>What we check in this example</h2><table class="story-proof-table"><thead><tr><th>What happens in the test</th><th>What the application should do</th></tr></thead><tbody>' + ''.join(f'<tr><td>{a}</td><td>{b}</td></tr>' for a,b in cases) + '</tbody></table><h2>What MetLife receives</h2><div class="story-proof-evidence"><article><b>Application version</b><span>The code, settings, sample data and test cases used.</span></article><article><b>Test report</b><span>Expected and actual results for each case, with pass/fail evidence.</span></article><article><b>Fixes and open items</b><span>Corrections, repeated test results, remaining issues and limitations.</span></article></div><div class="story-takeaway"><b>Before acceptance</b><p>Required checks must pass. Addlly fixes failures and reruns affected tests. MetLife leads formal validation and decides acceptance.</p></div>', '1.2.3 · Testing the Japan POC')
+
+
+def opening_governance(document):
+    replace(document, 'human-gates-early', heading('MetLife access · request, grant and verify', '1.4 Human decisions and governance', 'MetLife owns enterprise access and approval. AIAE records what it needs and waits only where a missing enabler blocks the work.') + '''
+<div class="story-gate-grid">
+<article><small>01 · REQUEST</small><h2>Define the need</h2><p>Start known requests early. After MetLife approves the design, specify the exact identity, model, tool, repository or environment needed.</p><b>MetLife action</b><span>Submit and track the request in its IT system.</span></article>
+<article><small>02 · GRANT</small><h2>Provide the access</h2><p>The authorized MetLife owner grants the approved route and scope. A submitted or approved ticket alone does not make a service usable.</p><b>MetLife action</b><span>Record owner, permission, limits and expiry.</span></article>
+<article><small>03 · VERIFY</small><h2>Test it end to end</h2><p>MetLife and the AIAE delivery team check that the approved task works and prohibited actions are denied.</p><b>Joint evidence</b><span>Save the result before the dependent task starts.</span></article>
+</div>
+<div class="story-two-notes"><article><b>Work that can continue</b><p>Clarification, approved context, requirements, protected test cases and design can proceed when their own inputs are available.</p></article><article><b>Work that waits</b><p>Code, pipeline or environment tasks wait for their specific verified access. Resume from the saved checkpoint after the grant passes.</p></article></div>
+<div class="story-takeaway"><b>Architecture authority</b><p>AIAE may draft architecture and design. The MetLife Solution Architect validates or adapts them and owns the authoritative diagram and architecture-review submission.</p></div>
+<div class="story-access-example"><b>Example</b><p>If a development API route is still pending, AIAE can prepare mock contracts and protected test cases. The real connection step starts only after the approved route works and its denied-action check is recorded.</p></div>
+''', '1.4 · Access and human decisions')
+
+    gates = [
+        ('01', 'Agree the business basis', 'Business/Product Owner, Japan owner and QA', 'Accept the Context Package, selected Japan scope, requirements and expected test results.', 'Unresolved critical rules or expected behavior.'),
+        ('02', 'Approve the build plan', 'Architecture, Data, Security, Technical and budget owners', 'Approve design, permitted data, exact enablers, protected cases, tasks, limits and estimate.', 'Missing design, permissions, reviewer capacity or approved limits.'),
+        ('03', 'Review the candidate', 'MetLife Business/Product Owner and Technical Reviewer', 'Review platform and Japan POC evidence separately; mark ready, return for correction or close.', 'Failed mandatory checks, missing evidence or critical defects.'),
+    ]
+    gate_markup = ''.join(f'<article><small>{n}</small><div><h2>{title}</h2><p><b>Who:</b> {owners}</p></div><div><b>Decision</b><p>{decision}</p></div><div><b>Hold when</b><p>{hold}</p></div></article>' for n,title,owners,decision,hold in gates)
+    replace(document, 'human-gates-delivery', heading('Human decisions · three clear gates', '1.4.1 The approvals that move work forward', 'AIAE prepares artifacts and evidence. Named people approve the business meaning, build plan and candidate before dependent work continues.') + '<div class="story-decision-gates">' + gate_markup + '</div><div class="story-approval-record"><b>Record each decision</b><span>Approver and authority · exact artifact version · evidence reviewed · decision and conditions · date</span></div><div class="story-takeaway"><b>After handoff</b><p>MetLife leads formal QA/UAT and decides final POC acceptance. Its existing architecture, security, IT and release processes remain authoritative. Live market integration needs a separate approval.</p></div>', '1.4.1 · Human approval gates')
+
+    replace(document, 'baseline-70', heading('Engineering responsibilities · platform, tools and people', '1.5 How AIAE works with coding tools', 'AIAE coordinates requirements, design, coding, testing and handover. Approved coding tools help with code changes. MetLife reviewers keep control of the required approvals.') + '''
+<h2>1.5.1 Where coding tools fit</h2>
+<div class="story-tool-workflow">
+<header><b>AIAE manages the full engineering workflow</b><span>Approved business context · permitted actions · test results · review history</span></header>
+<ol>
+<li><small>01</small><b>Understand<br>requirements</b></li>
+<li><small>02</small><b>Design<br>and plan</b></li>
+<li class="tool-assisted"><small>03</small><b>Build<br>the code</b><span>Approved coding tool</span><p>Helps generate or edit permitted files.</p></li>
+<li><small>04</small><b>Test<br>and review</b></li>
+<li><small>05</small><b>Prepare<br>handover</b></li>
+</ol>
+<div class="story-tool-approval"><b>MetLife approval</b><span>Business requirements, design, service access, code changes and final acceptance.</span></div>
+</div>
+<div class="story-tool-example"><small>EXAMPLE · EMAIL PERMISSION RULE</small><h2>From an approved rule to a reviewed code change</h2><ol><li><b>AIAE</b><span>Provides the approved contact rule, task and permitted files.</span></li><li><b>Coding tool</b><span>Proposes the code change.</span></li><li><b>AIAE + reviewers</b><span>Run checks, compare results and prepare review evidence.</span></li><li><b>MetLife reviewer</b><span>Approves or rejects the change; authorises any repository merge.</span></li></ol></div>
+<h2>1.5.2 Choosing and approving a coding tool</h2>
+<div class="story-two-notes"><article><b>Confirm before use</b><p>Approve the product and version, owner, allowed data and actions, permission limits and audit records.</p></article><article><b>Measure before comparing</b><p>Use the same protected test tasks to compare code quality, human corrections, elapsed time and cost. Base claims on recorded results.</p></article></div>
+''', '1.5 · AIAE and coding tools')
+
 
 
 def delivery_contract(document):
@@ -838,13 +956,68 @@ CHAPTERS = [
     ('09 / Decisions and readiness', ['baseline-24', 'platform-readiness-register', 'enterprise-integration-decisions']),
     ('10 / Milestones and planning assumptions', ['baseline-25', 'v22-schedule', 'baseline-26', 'baseline-27']),
 ]
-FRONT = ['baseline-1', 'document-version-record', 'baseline-2', 'appendix-navigation']
+FRONT = ['baseline-1', 'document-version-record', 'baseline-2', 'appendix-navigation', 'appendix-contents']
 TAIL = ['regional-source-register', 'v22-terms', 'v22-terms-8', 'baseline-71']
 
 FUTURE = ['solution-extension', 'v22-reuse1', 'v22-market-handover', 'baseline-16', 'v22-monitoring', 'readiness-outcomes', 'operational-activation']
 
 
+def align_section_headings(document):
+    """Keep titles readable and section numbers in their physical reading order."""
+    numbers = {'1.2a': '1.2', '1.2b': '1.2.1', '1.2c': '1.2.2', '1.2d': '1.2.3',
+               '4.10': '4.8.3.1', '8.3.1': '8.3', '10.4': '10.3', '10.5': '10.4'}
+    numbers.update({f'4.{n}': f'4.{n-1}' for n in range(11, 20)})
+    pattern = re.compile(r'(?<![\w.])(?:' + '|'.join(re.escape(k) for k in sorted(numbers, key=len, reverse=True)) + r')(?![\da-z])')
+    for node in document.xpath('//main//text()'):
+        value = pattern.sub(lambda match: numbers[match.group()], str(node))
+        if value != str(node):
+            setattr(node.getparent(), 'tail' if node.is_tail else 'text', value)
+    for element in document.xpath('//main//*[@aria-label or @title]'):
+        for attr in ['aria-label', 'title']:
+            if element.get(attr):
+                element.set(attr, pattern.sub(lambda match: numbers[match.group()], element.get(attr)))
+    for h in document.xpath('//main//*[self::h1 or self::h2 or self::h3 or self::h4]'):
+        for number in h.xpath('./span[contains(concat(" ",normalize-space(@class)," ")," num ")]'):
+            number.tail = ' ' + (number.tail or '').lstrip()
+    body(document, 'baseline-3').xpath('./h2')[0].text = '1.1 The business problem'
+    # Stable fragment IDs keep existing links working after renumbering.
+    for sid, expression, anchor in [
+        ('v22-monitoring', './h2', 'outcome-data-heading'),
+        ('enterprise-environment-readiness', './h2[last()]', 'platform-guardrails-heading'),
+    ]:
+        if document.xpath(f'//*[@id="{sid}"]'):
+            body(document, sid).xpath(expression)[0].set('id', anchor)
+
+
+def align_evidence_references(document):
+    """Number the retained evidence sections once, in their reading order."""
+    main = document.get_element_by_id('document')
+    replacements = {
+        'E.7 Japan validation requirement:': 'Japan validation requirement:',
+        'E.10–E.12 Related evidence requirements': 'Related requirements',
+        'E.10 · Handoff': 'Handoff',
+        'E.11 · Change ownership': 'Change ownership',
+        'E.12 · Gate evidence': 'Gate evidence',
+        'Appendix E.10 the handoff': 'Section 6 the handoff',
+    }
+    numbers = {'E.8': 'E.7', 'E.9': 'E.8', 'E.13': 'E.9', 'E.14': 'E.10',
+               'E.15': 'E.11', 'E.16': 'E.12', 'E.17': 'E.13', 'E.18': 'E.14',
+               'E.19': 'E.15', 'E.21': 'E.16'}
+    pattern = re.compile(r'(?<![\w.])(?:' + '|'.join(re.escape(k) for k in numbers) + r')(?!\d)')
+    for node in main.xpath('.//text()'):
+        value = str(node)
+        for old, new in replacements.items():
+            value = value.replace(old, new)
+        value = pattern.sub(lambda match: numbers[match.group()], value)
+        if value != str(node):
+            setattr(node.getparent(), 'tail' if node.is_tail else 'text', value)
+    trace = document.get_element_by_id('evidence-traceability').xpath('./b')[0]
+    trace.tag = 'h2'
+    trace.text = 'E.1 Evidence traceability index'
+
+
 def arrange_and_navigate(document):
+    add_page(document, 'appendix-contents', '<h1>Contents · Appendices</h1>', 'Blueprint · Contents')
     main = document.get_element_by_id('document')
     all_pages = list(main)
     by_id = {p.get('id'): p for p in all_pages}
@@ -860,7 +1033,9 @@ def arrange_and_navigate(document):
     def title(sid):
         hs = body(document, sid).xpath('.//h1|.//h2|.//h3')
         return ' '.join(' '.join(hs[0].itertext()).split()) if hs else by_id[sid].xpath('./footer/span')[0].text_content()
-    order = FRONT + chapters + appendices + TAIL
+    # Put the executive message before the detailed contents; chapter membership
+    # still controls its heading and contents entry.
+    order = FRONT[:2] + ['baseline-3'] + FRONT[2:] + [sid for sid in chapters if sid != 'baseline-3'] + appendices + TAIL
     assert len(order) == len(set(order)) == len(main), 'Every page must appear exactly once in the publication order'
     for sid in order:
         main.append(by_id[sid])
@@ -882,6 +1057,7 @@ def arrange_and_navigate(document):
         value = str(node)
         for old, new in replacements.items(): value = value.replace(old, new)
         if value != str(node): setattr(node.getparent(), 'tail' if node.is_tail else 'text', value)
+    align_evidence_references(document)
     body(document, 'regional-source-register').xpath('./h1')[0].text = 'F Sources and review status'
     for sid, chapter in [('regional-source-register', 'F / Sources and supporting files'), ('v22-terms', 'G / Abbreviations'), ('v22-terms-8', 'G / Abbreviations'), ('baseline-71', 'H / Glossary')]:
         by_id[sid].xpath('./header/span')[0].text = chapter
@@ -892,46 +1068,55 @@ def arrange_and_navigate(document):
         for caption in body(document, sid).xpath('.//figcaption'):
             if caption.text and caption.text.startswith('Figure '):
                 caption.text = caption.text.replace(caption.text.split('.')[0], f'Figure {number}', 1)
-    # A concise decision-first contents page; the appendix index covers detail.
-    main_links = [
-        ('baseline-3', '1 Executive summary'), ('regional-context-package', '1.2 Business context used during development'), ('v22-readiness', '1.3 Delivery ownership and acceptance'),
-        ('scope-catalogue', '2.1 Current platform scope'), ('scope-aiae-limited-page', '2.2 Conditions and limits'),
-        ('scope-aiae-out-page', '2.3 Excluded work'), ('target-app-capabilities', '2.4 Application capability model'),
-        ('baseline-4', '2.5 Controlled changes'), ('baseline-6', '2.6 Platform components'),
-        ('baseline-8', '2.7 Japan reference manifest · J0'), ('japan-acceptance-evidence', '2.8 Japan comparison · J1'),
-        ('baseline-9', '3 Regional architecture'), ('baseline-11', '3.2 Independent regional deployment'),
-        ('agent-handoffs-detail', '4.3 Generation and handoff lifecycle'), ('baseline-15', '4.5 Human gates and automatic checks'),
-        ('aiae-development-environment-lifecycle', '4.7 Development proof and handoff'), ('v22-agentops', '4.8.4 Current platform operating controls'),
-        ('platform-success-detail', '4.9 Business case and value'), ('regional-metric-catalogue', '4.9.1 Measurement and budget basis'),
-        ('regional-evaluation', '4.18 Agent evaluation'), ('generated-stack', '5 Proposed technology stack'),
-        ('metlife-uat-kt-page', '6.1 Package A · AIAE platform'), ('baseline-28', '6.2 Package B · generated Japan POC'),
-        ('handoff-acceptance', '6.3 Handoff pass conditions'), ('baseline-22', '7 Accountable roles and roster'),
-        ('baseline-23', '8 Formal validation and support'), ('baseline-24', '9 Decisions and deadlines'),
-        ('platform-readiness-register', '9.1 Capability and evidence status'), ('baseline-25', '10 Proposed milestone Gantt'),
-        ('v22-schedule', '10.1.1 Dependencies and capacity'), ('baseline-26', '10.2 Preparation and build milestones'),
-        ('baseline-27', '10.4 Validation and handoff milestones'),
-    ]
-    def toc(rows):
-        return '<div class="regional-toc">' + ''.join(f'<a class="toc-entry" href="#{sid}"><span>{escape(label)}</span><span class="toc-num"></span></a>' for sid, label in rows) + '</div>'
-    main_links.sort(key=lambda item: order.index(item[0]))
-    replace(document, 'baseline-2', '<h1>Contents</h1>' + toc(main_links), 'Contents · Chapters')
-    appendix_links = [
-        ('baseline-29', 'A · 28 logical engineering roles'), ('baseline-58', 'B · Platform guardrails G01–G19'),
-        ('baseline-60', 'C · Change and recovery scenarios'), ('baseline-63', 'D · POC and Japan test definitions'),
-        ('baseline-67', 'E · Governance and evidence'), ('regional-source-register', 'F · Sources and supporting files'),
-        ('v22-terms', 'G · Abbreviations'), ('baseline-71', 'H · Glossary'),
-    ]
-    appendix_links.insert(5, ('enterprise-audit-chain', 'E.14.1a · Enterprise action audit chain'))
-    main_targets = {sid for sid, _ in main_links}
-    details = [(sid, title(sid) + (' · future scope' if sid in FUTURE else '')) for sid in chapters if sid not in main_targets] + appendix_links
-    task_index = next(i for i, (sid, _) in enumerate(details) if sid == 'baseline-13')
-    details.insert(task_index + 1, ('baseline-14', '4.3.1 Project inputs'))
-    replace(document, 'appendix-navigation', '<h1>Contents · Detail and appendices</h1>' + toc(details), 'Contents · Detail and appendices')
-    body(document, 'appendix-navigation').append(html.Element('span', id='technical-reference-index', **{'class':'reference-anchor'}))
-    for sid in ['baseline-2', 'appendix-navigation']:
+    # Use actual section headings once, in document order. Appendix A's own
+    # role index covers its 28 profiles without repeating them in this contents.
+    role_pages = {p.get('id') for p in main.xpath('./section[.//*[contains(concat(" ",normalize-space(@class)," ")," agent-name ")]]')}
+    split = chapters.index('baseline-16')
+    first_half, second_half = chapters[:split], chapters[split:]
+    appendix_ids = [sid for sid in order if sid not in FRONT + chapters and sid not in role_pages]
+    def entries(ids):
+        rows = []
+        for sid in ids:
+            rows.append((sid, title(sid)))
+            headings = body(document, sid).xpath('.//h1|.//h2|.//h3|.//h4')
+            for n, h in enumerate(headings[1:], 1):
+                label = ' '.join(h.text_content().split())
+                if not re.match(r'^(?:\d+|[B-H])\.\d+(?:\.\d+)*[a-z]? ', label):
+                    continue
+                anchor = 'baseline-14' if label.startswith('4.3.1 ') else h.get('id') or f'toc-{sid}-{n}'
+                if anchor != 'baseline-14':
+                    h.set('id', anchor)
+                rows.append((anchor, label))
+        return rows
+    def toc_group(label, ids):
+        rows = entries(ids)
+        links = ''.join(f'<a class="toc-entry" href="#{sid}"><span>{escape(text)}</span><span class="toc-num"></span></a>' for sid, text in rows)
+        if len(rows) == 1:
+            return f'<section class="contents-group single-entry">{links}</section>'
+        return f'<section class="contents-group"><h2>{escape(label)}</h2>{links}</section>'
+    def chapter_groups(ids):
+        return [(label.split(' / ', 1)[1] + (' · continued' if members[0] not in ids else ''), [sid for sid in members if sid in ids]) for label, members in CHAPTERS if any(sid in ids for sid in members)]
+    def columns(groups, cut):
+        return '<div class="contents-columns">' + ''.join('<div class="contents-column">' + ''.join(toc_group(label, ids) for label, ids in group) + '</div>' for group in [groups[:cut], groups[cut:]]) + '</div>'
+    replace(document, 'baseline-2', '<h1>Contents</h1>' + columns(chapter_groups(first_half), 2), 'Contents · Business and development')
+    replace(document, 'appendix-navigation', '<h1>Contents · Controls and delivery</h1>' + columns(chapter_groups(second_half), 2), 'Contents · Controls and delivery')
+    appendix_groups = []
+    for letter, label in [('A','Agent specifications'), ('B','Guardrails'), ('C','Change and recovery scenarios'), ('D','POC validation cases'), ('E','Evidence and decisions'), ('F','Sources'), ('G','Abbreviations'), ('H','Glossary')]:
+        ids = [sid for sid in appendix_ids if title(sid).startswith(letter + ' ') or title(sid).startswith(letter + '.')]
+        appendix_groups.append((label, ids))
+    assert {sid for _, ids in appendix_groups for sid in ids} == set(appendix_ids)
+    evidence = appendix_groups[4][1]
+    appendix_groups[4:5] = [('Evidence and decisions', evidence[:2]), ('Evidence and decisions · continued', evidence[2:])]
+    replace(document, 'appendix-contents', '<h1>Contents · Appendices</h1>' + columns(appendix_groups, 5), 'Contents · Appendices')
+    body(document, 'appendix-contents').append(html.Element('span', id='technical-reference-index', **{'class':'reference-anchor'}))
+    for sid in ['baseline-2', 'appendix-navigation', 'appendix-contents']:
         by_id[sid].xpath('./header/span')[0].text = 'Blueprint · Contents'
         by_id[sid].set('data-chapter', 'Blueprint · Contents')
-    replace(document, 'document-version-record', heading('Version history · 6 November 2026', 'Document Version Record', 'What each regional edition introduced, and what changed in the current version.') + '''
+    for sid, destination, label in [('baseline-2','appendix-navigation','Continue contents'),('appendix-navigation','appendix-contents','Appendices'),('appendix-contents','baseline-2','Contents')]:
+        link = by_id[sid].xpath('./footer/a')[0]
+        link.set('href', '#' + destination)
+        link.text = label
+    replace(document, 'document-version-record', heading('Version history · 10 November 2026', 'Document version record', 'What each regional edition introduced, and what changed in the current version.') + '''
 <table class="version-detail-table" aria-label="Regional blueprint version history">
 <colgroup><col style="width:25%"><col style="width:75%"></colgroup>
 <thead><tr><th>Version and focus</th><th>Material change summary</th></tr></thead>
@@ -949,7 +1134,7 @@ def arrange_and_navigate(document):
 <div class="change-point"><b>Japan validation:</b> Separates approval of the Japan reference and test cases from review of the generated results. MetLife leads formal validation and decides acceptance.</div>
 <div class="change-point"><b>Delivery plan:</b> Updates the milestones and Gantt chart from blueprint work in progress on 6 November 2026 to a handoff target around 15 February 2027. Intermediate dates remain proposed.</div>
 <div class="change-point"><b>Scope and readiness:</b> Aligns current scope across the document, makes sample-data safeguards explicit, and records open decisions, dependencies and evidence still required.</div>
-<div class="change-point"><b>Document design:</b> Applies consistent typography, colours and A4 layouts. Consolidates repeated content, removes redundant diagrams and updates navigation and references.</div>
+<div class="change-point"><b>Document design:</b> Uses consistent typography, colours and A4 layouts. The 10 November revision adds approved business context to the cover and generates sequential contents from the actual section headings, with corrected numbering and links.</div>
 </div></td></tr>
 </tbody></table>
 <p class="source-caption">V0.1 is the current review draft. This record describes document updates; implementation and acceptance depend on the required evidence and MetLife decisions.</p>
@@ -986,7 +1171,10 @@ def arrange_and_navigate(document):
 def update_stakeholder(document, is_blueprint):
     shared_opening(document)
     if not is_blueprint:
+        opening_story(document)
         body(document, 'v22-readiness').append(html.fromstring('<p class="enterprise-summary"><b>Enterprise access:</b> DEV uses approved identities and API routes. MetLife controls QA/PROD privileged execution through CyberArk PAM; AIAE automation is not assumed. <a href="AIAE_Regional_Platform_Blueprint_V0.1.html#metlife-identity-boundary">Sections 4.14–4.15 and 9.2</a> define the APIM boundary and open integration decisions.</p>'))
+        align_section_headings(document)
+        refine_document(document)
         for n, page in enumerate(document.get_element_by_id('document'), 1):
             page.xpath('./footer/span[last()]')[0].text = f'Page {n} of 6'
         return
@@ -1000,6 +1188,9 @@ def update_stakeholder(document, is_blueprint):
     finish_integrity(document)
     polish_stakeholder(document)
     enterprise_access(document)
+    opening_story(document)
+    opening_governance(document)
+    align_section_headings(document)
     # Keep the naming clear: AIAE is the engineering platform, Japan is its POC.
     for node in document.xpath('//main//text()'):
         if 'AIAE Lead Nurturing' in str(node):
@@ -1008,12 +1199,128 @@ def update_stakeholder(document, is_blueprint):
             setattr(parent, attr, str(node).replace('AIAE Lead Nurturing', 'AIAE'))
     time = document.xpath('//time[@datetime="2026-11-05"]')
     if time:
-        time[0].set('datetime', '2026-11-06')
-        time[0].text = '6 November'
+        time[0].set('datetime', '2026-11-10')
+        time[0].text = '10 November'
+    refine_document(document)
     arrange_and_navigate(document)
 
 
 CSS = '''
+/* Pages 7–14: one topic per page, larger type and a consistent visual grammar. */
+html body #document :is(#regional-business-process,#regional-context-package,#regional-worked-example,#regional-worked-proof,#human-gates-early,#human-gates-delivery,#baseline-70) .stakeholder-revision>p.executive-lead{font-size:11pt!important;line-height:1.45!important;margin:0 0 5mm!important;color:#345a70}
+html body #document :is(#regional-business-process,#regional-context-package,#regional-worked-example,#regional-worked-proof,#human-gates-early,#human-gates-delivery,#baseline-70) .stakeholder-revision h2{font-size:12pt!important;line-height:1.25!important}
+html body #document .story-takeaway{display:grid;grid-template-columns:31mm 1fr;gap:4mm;align-items:start;padding:4mm 5mm;background:#edf6fa;border-left:1mm solid #087abd;margin:4mm 0}
+html body #document .story-takeaway>b{font-size:9pt;color:#103f59}
+html body #document .story-takeaway>p{font-size:10pt!important;line-height:1.45!important;margin:0!important;color:#254b60}
+html body #document .story-journey{display:grid;gap:3mm}
+html body #document .story-journey-group{display:grid;grid-template-columns:31mm 1fr;gap:3mm;align-items:stretch}
+html body #document .story-journey-group>header{display:flex;flex-direction:column;justify-content:center;padding:4mm 3mm;background:#103f59;color:#fff;border-radius:1mm}
+html body #document .story-journey-group:nth-child(2)>header{background:#106d76}
+html body #document .story-journey-group:nth-child(3)>header{background:#4e7236}
+html body #document #regional-business-process .story-journey-group>header small{display:block;font-size:10pt!important;font-weight:800;color:#a3e3df!important;margin-bottom:2mm}
+html body #document #regional-business-process .story-journey-group>header h2{font-size:11.5pt!important;line-height:1.23!important;color:#fff!important;margin:0!important}
+html body #document .story-journey-group>ol{display:grid;grid-template-columns:repeat(var(--story-count),minmax(0,1fr));gap:2mm;list-style:none;margin:0;padding:0}
+html body #document .story-journey-group li{padding:3.5mm 2.5mm;background:#f2f7fa;border-top:.7mm solid #087abd;margin:0!important;min-height:42mm;box-sizing:border-box}
+html body #document .story-journey-group:nth-child(2) li{border-top-color:#25b4ac;background:#eff8f7}
+html body #document .story-journey-group:nth-child(3) li{border-top-color:#a0c854;background:#f5f8ee}
+html body #document .story-journey-group li small{display:block;font-size:8pt;color:#087abd;font-weight:800;margin-bottom:1mm}
+html body #document .story-journey-group li b{display:block;font-size:9.8pt;line-height:1.24;color:#103f59;margin-bottom:1.5mm}
+html body #document .story-journey-group li span{display:block;font-size:9.3pt;line-height:1.4;color:#345a70}
+html body #document #regional-business-process .story-journey-group li b{font-size:11pt!important;line-height:1.28!important}
+html body #document #regional-business-process .story-journey-group li span{font-size:11.5pt!important;line-height:1.47!important}
+html body #document .story-context-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3mm;margin:0 0 4mm}
+html body #document .story-context-group{background:#f5f9fb;border-top:1mm solid #087abd;padding:3.5mm;min-height:108mm;box-sizing:border-box}
+html body #document .story-context-group:nth-child(2){border-top-color:#25b4ac}
+html body #document .story-context-group:nth-child(3){border-top-color:#a0c854}
+html body #document .story-context-group>header small{font-size:8pt;color:#087abd;font-weight:800}
+html body #document .story-context-group>header h2{font-size:12pt!important;margin:1mm 0 3mm!important;color:#103f59}
+html body #document .story-context-group ol{list-style:none;padding:0;margin:0}
+html body #document .story-context-group li{display:grid;grid-template-columns:6mm 1fr;gap:2mm;padding:3mm 0;border-top:1px solid #d7e4eb;margin:0!important}
+html body #document .story-context-group li small{font-size:8pt;font-weight:800;color:#087abd}
+html body #document .story-context-group li b{display:block;font-size:9.6pt;line-height:1.28;color:#103f59;margin-bottom:1mm}
+html body #document .story-context-group li span{font-size:9pt;line-height:1.4;color:#345a70}
+html body #document .story-context-path{display:flex;align-items:center;gap:1.5mm;background:#103f59;padding:3.5mm 3mm;color:#fff;margin:4mm 0}
+html body #document .story-context-path span{flex:1;text-align:center;font-size:9pt;line-height:1.3;font-weight:700;color:#fff}
+html body #document .story-context-path i{font-style:normal;color:#a3e3df}
+html body #document .story-two-notes{display:grid;grid-template-columns:1fr 1fr;gap:3mm;margin:3mm 0}
+html body #document .story-two-notes article{padding:4mm;background:#edf6fa;border-left:1mm solid #087abd}
+html body #document .story-two-notes article:nth-child(2){background:#f0f8f7;border-left-color:#168a87}
+html body #document .story-two-notes b{font-size:10pt;color:#103f59}
+html body #document .story-two-notes p{font-size:9.5pt!important;line-height:1.43!important;margin:1.5mm 0 0!important;color:#345a70}
+html body #document .story-relationship-note{display:grid;grid-template-columns:31mm 1fr;gap:4mm;align-items:start;padding:3mm 0;border-top:1px solid #cbdde7;margin-top:3mm}
+html body #document .story-relationship-note>b{font-size:9pt;line-height:1.4;color:#103f59}
+html body #document .story-relationship-note p{font-size:9.2pt!important;line-height:1.4!important;margin:0!important;color:#345a70}
+html body #document .story-example-rule{padding:4mm 5mm;background:#eaf5f4;border-left:1mm solid #168a87;margin:0 0 4mm}
+html body #document .story-example-rule b{font-size:10pt;color:#103f59}
+html body #document .story-example-rule p{font-size:10pt!important;line-height:1.43!important;margin:1mm 0 0!important}
+html body #document .story-build-steps{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:3mm}
+html body #document .story-build-steps li{display:grid;grid-template-columns:8mm 1fr;gap:3mm;padding:4mm;border:1px solid #cbdde7;border-top:.8mm solid #087abd;margin:0!important;min-height:29mm;box-sizing:border-box}
+html body #document .story-build-steps li:last-child{grid-column:span 2;background:#f0f8f7;border-top-color:#168a87;min-height:22mm}
+html body #document .story-build-steps li small{display:flex;align-items:center;justify-content:center;width:8mm;height:8mm;border-radius:50%;background:#087abd;color:white;font-size:8pt;font-weight:800}
+html body #document .story-build-steps li:last-child small{background:#168a87}
+html body #document .story-build-steps li b{font-size:10pt;color:#103f59}
+html body #document .story-build-steps li p{font-size:9.5pt!important;line-height:1.4!important;margin:1mm 0 0!important}
+html body #document .story-example-flow{display:flex;align-items:center;gap:1.5mm;margin:4mm 0;padding:3mm;background:#103f59}
+html body #document .story-example-flow span{flex:1;text-align:center;font-size:9pt;color:white;font-weight:700;line-height:1.3}
+html body #document .story-example-flow i{font-style:normal;color:#a3e3df}
+html body #document .story-proof-table{margin:0 0 4mm!important}
+html body #document .story-proof-table :is(th,td){font-size:9.7pt!important;line-height:1.4!important;padding:2.6mm 3mm!important}
+html body #document .story-proof-table :is(th,td):first-child{width:31%!important}
+html body #document .story-proof-evidence{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin:0}
+html body #document .story-proof-evidence article{padding:4mm;background:#edf6fa;border-top:.8mm solid #087abd}
+html body #document .story-proof-evidence article:nth-child(2){background:#f0f8f7;border-top-color:#168a87}
+html body #document .story-proof-evidence article:nth-child(3){background:#fff8ec;border-top-color:#b77913}
+html body #document .story-proof-evidence b{display:block;font-size:9.8pt;color:#103f59;margin-bottom:2mm}
+html body #document .story-proof-evidence span{font-size:9.2pt;line-height:1.4;color:#345a70}
+html body #document .story-gate-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin:2mm 0 5mm}
+html body #document .story-gate-grid article{display:flex;flex-direction:column;padding:5mm;background:#f2f8fb;border-top:1mm solid #087abd;min-height:104mm;box-sizing:border-box}
+html body #document .story-gate-grid article:nth-child(2){background:#f0f8f7;border-top-color:#168a87}
+html body #document .story-gate-grid article:nth-child(3){background:#fff8ec;border-top-color:#b77913}
+html body #document .story-gate-grid small{font-size:8pt;font-weight:800;letter-spacing:.05em;color:#087abd}
+html body #document .story-gate-grid h2{font-size:12pt!important;margin:3mm 0!important;color:#103f59}
+html body #document .story-gate-grid p{font-size:9.7pt!important;line-height:1.45!important;margin:0 0 5mm!important}
+html body #document .story-gate-grid b{font-size:9pt;color:#103f59;margin-top:auto}
+html body #document .story-gate-grid span{font-size:9.5pt;line-height:1.4;color:#345a70;margin-top:2mm}
+html body #document .story-access-example{display:grid;grid-template-columns:31mm 1fr;gap:4mm;padding:4mm 5mm;border:1px solid #cbdde7;margin:4mm 0;background:#fff}
+html body #document .story-access-example b{font-size:9pt;color:#087abd;text-transform:uppercase;letter-spacing:.05em}
+html body #document .story-access-example p{font-size:9.8pt!important;line-height:1.44!important;margin:0!important}
+html body #document .story-decision-gates{display:grid;gap:3mm;margin:2mm 0 5mm}
+html body #document .story-decision-gates article{display:grid;grid-template-columns:8mm 1.2fr 1.2fr 1fr;gap:3mm;align-items:start;padding:4mm 4mm;background:#f2f8fb;border-left:1mm solid #087abd;min-height:50mm;box-sizing:border-box}
+html body #document .story-decision-gates article:nth-child(2){background:#f0f8f7;border-left-color:#168a87}
+html body #document .story-decision-gates article:nth-child(3){background:#fff8ec;border-left-color:#b77913}
+html body #document .story-decision-gates small{display:flex;align-items:center;justify-content:center;width:8mm;height:8mm;background:#087abd;color:white;border-radius:50%;font-size:8pt;font-weight:800}
+html body #document .story-decision-gates h2{font-size:11pt!important;margin:0 0 2mm!important;color:#103f59}
+html body #document .story-decision-gates b{font-size:8pt;color:#087abd;text-transform:uppercase;letter-spacing:.03em}
+html body #document .story-decision-gates p{font-size:9.3pt!important;line-height:1.42!important;margin:1.5mm 0 0!important}
+html body #document .story-approval-record{display:grid;grid-template-columns:31mm 1fr;gap:4mm;padding:4mm 5mm;background:#f5f8ee;border-left:1mm solid #a0c854;margin:4mm 0}
+html body #document .story-approval-record b{font-size:9pt;color:#103f59}
+html body #document .story-approval-record span{font-size:9.5pt;line-height:1.42;color:#345a70}
+/* Coding tools sit inside the code step; approvals span the whole workflow. */
+html body #document #baseline-70 .story-tool-workflow{border:1px solid #bad3df;margin:3mm 0 5mm;background:#f4f9fc}
+html body #document #baseline-70 .story-tool-workflow>header{background:#103f59!important;color:white;padding:5mm;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+html body #document #baseline-70 .story-tool-workflow>header b{display:block;font-size:13pt!important;line-height:1.3;color:#fff;margin-bottom:2mm}
+html body #document #baseline-70 .story-tool-workflow>header span{display:block;font-size:9.7pt!important;color:#dceff3;line-height:1.4}
+html body #document #baseline-70 .story-tool-workflow>ol{display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr 1fr;gap:3mm;list-style:none;padding:4mm;margin:0}
+html body #document #baseline-70 .story-tool-workflow>ol>li{position:relative;padding:2mm 0!important;margin:0!important;text-align:center;color:#103f59}
+html body #document #baseline-70 .story-tool-workflow>ol>li:not(:last-child)::after{content:"→";position:absolute;top:9mm;right:-3mm;color:#168a87;font-size:12pt;font-weight:700}
+html body #document #baseline-70 .story-tool-workflow>ol small{display:block;font-size:8pt;color:#087abd;font-weight:750;margin-bottom:2mm}
+html body #document #baseline-70 .story-tool-workflow>ol b{display:block;font-size:10.5pt;line-height:1.35}
+html body #document #baseline-70 .story-tool-workflow .tool-assisted{background:#e4f3f1;border-top:.8mm solid #168a87;padding:2mm!important}
+html body #document #baseline-70 .story-tool-workflow .tool-assisted span{display:block;margin-top:3mm;font-size:9pt!important;line-height:1.3;color:#106d76;font-weight:750}
+html body #document #baseline-70 .story-tool-workflow .tool-assisted p{font-size:9pt!important;line-height:1.4!important;margin:1.5mm 0 0!important;color:#345a70}
+html body #document #baseline-70 .story-tool-approval{position:static!important;display:grid;grid-template-columns:28mm 1fr;gap:3mm;padding:3.5mm 5mm;border-top:1px solid #dfd3bb;background:#fbf7ec;font-size:9.5pt!important;line-height:1.4;color:#78581f}
+html body #document #baseline-70 .story-tool-approval span{font-size:9.5pt!important;line-height:1.4}
+html body #document #baseline-70 .story-tool-example{border-left:1mm solid #168a87;padding:3mm 5mm;margin:0 0 5mm;background:#f0f8f7}
+html body #document #baseline-70 .story-tool-example>small{color:#106d76;font-size:8pt;font-weight:750;letter-spacing:.06em}
+html body #document #baseline-70 .story-tool-example h2{margin:2mm 0 3mm!important;color:#103f59}
+html body #document #baseline-70 .story-tool-example ol{list-style:none;margin:0;padding:0}
+html body #document #baseline-70 .story-tool-example li{display:grid;grid-template-columns:32mm 1fr;gap:3mm;padding:2mm 0!important;margin:0!important;border-top:1px solid #d1e3e4;font-size:10pt!important;line-height:1.45!important}
+html body #document #baseline-70 .story-tool-example b{color:#106d76}
+html body #document #baseline-70 .story-tool-example span{font-size:10pt!important;line-height:1.45;color:#345a70}
+html body #document .upload-path b{display:block;font-size:10pt;line-height:1.3;color:#fff}
+html body #document .upload-path small{display:block;font-size:8pt;font-weight:450;line-height:1.4;margin-top:1.5mm;color:#a3e3df}
+html body #document #regional-context-package .story-context-group{min-height:94mm}
+html body #document #regional-worked-proof .story-proof-table :is(th,td):first-child{width:34%!important}
 /* Enterprise boundaries reuse the publication palette and A4 reading scale. */
 html body #document .enterprise-flow{border:1px solid #cbdde7;border-top:2px solid #087abd;background:#f6fafc;padding:3mm;margin:3mm 0}
 html body #document .enterprise-flow.privileged-route{border-top-color:#d99722;background:#fffaf0}
@@ -1049,9 +1356,9 @@ html body #document .stakeholder-revision .executive-route i{font-style:normal;c
 html body #document .page .content .scope-clarifier{padding:3mm 3.5mm!important;border-left:1mm solid #b77913;background:#fffaf0;font-size:8.8pt!important;line-height:1.4!important;margin-top:4mm!important}
 html body #document .reference-anchor{display:block!important;position:absolute!important;top:0;left:0;width:0;height:0;padding:0!important;margin:0!important;pointer-events:none}
 html body #document #appendix-navigation .regional-toc{grid-template-columns:1fr 1fr!important;gap:0 5mm!important}
-html body #document :is(#baseline-2,#appendix-navigation,#technical-reference-index) .regional-toc a{padding:3mm 0!important}
-html body #document :is(#baseline-2,#appendix-navigation,#technical-reference-index) .regional-toc span{font-size:9pt!important;line-height:1.4!important}
-html body #document #appendix-navigation .regional-toc a{padding:1.8mm 0!important}
+html body #document :is(#baseline-2,#appendix-navigation,#technical-reference-index) .regional-toc a{padding:.8mm 0!important;gap:2mm!important;border-bottom:1px solid #e1ebf0}
+html body #document :is(#baseline-2,#appendix-navigation,#technical-reference-index) .regional-toc span{font-size:9pt!important;line-height:1.32!important}
+html body #document :is(#baseline-2,#appendix-navigation) h1{font-size:20pt!important;line-height:1.2!important}
 html body #document :is(#guardrail-profile,#guardrail-profile-execution) table :is(td,th){font-size:9.5pt!important;padding:2.4mm!important;line-height:1.44!important}
 html body #document :is(#reference-toolchain-detail,#reference-toolchain-operations) table :is(td,th){font-size:9.3pt!important;padding:2.5mm!important;line-height:1.44!important}
 html body #document :is(#reference-toolchain-detail,#reference-toolchain-operations) table :is(td,th):first-child{width:42%!important}
@@ -1087,6 +1394,50 @@ html body #document .scope-page:not(.scope-out) .scope-copy>p{font-size:10pt!imp
 html body #document .scope-page:not(.scope-out) .scope-detail{font-size:9.5pt!important;line-height:1.45!important}
 /* Executive opening: two outputs, clear ownership, then a linear acceptance path. */
 html body #document .page .executive-brief>p.executive-lead{font-size:11.5pt!important;line-height:1.45!important;font-weight:500;margin-bottom:4mm!important}
+/* Page 6: visual progression from the business problem through engineering to proof. */
+html body #document #baseline-3 .executive-brief>p.executive-lead{display:block;padding:0;background:transparent!important;border:0;margin:0 0 5mm!important;color:#103f59!important}
+html body #document #baseline-3 .executive-lead strong{display:block;font-size:17pt!important;line-height:1.25!important;font-weight:750;letter-spacing:-.02em;margin:0 0 2.5mm}
+html body #document #baseline-3 .executive-lead span{display:block;font-size:11pt!important;line-height:1.45!important;font-weight:450;color:#254b60}
+html body #document #baseline-3 .executive-brief>h2{font-size:12pt!important;margin:0 0 3mm!important}
+html body #document #baseline-3 .exec-challenges{display:grid;grid-template-columns:1fr 1.2fr 1.15fr;gap:4mm;list-style:none;padding:0;margin:0 0 3mm!important}
+html body #document #baseline-3 .exec-challenges li{display:flex;gap:2.5mm;align-items:center;padding:0!important;margin:0!important;font-size:10pt!important;line-height:1.4!important;color:#254b60}
+html body #document #baseline-3 .exec-challenges svg{flex:0 0 10mm;width:10mm;height:10mm;fill:none;stroke:#087abd;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+html body #document #baseline-3 .exec-challenges li+li{border-left:1px solid #cbdde7;padding-left:3mm!important}
+html body #document #baseline-3 .exec-challenges b{font-size:10pt!important;font-weight:600}
+html body #document #baseline-3 .exec-business-goal{font-size:10.5pt!important;line-height:1.45!important;font-weight:450;color:#345a70!important;margin:0 0 5mm!important}
+html body #document #baseline-3 .exec-business-goal b{color:#103f59}
+html body #document #baseline-3 .exec-engineering{border:1px solid #bad3df;background:#f5f9fc!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+html body #document #baseline-3 .exec-engineering-heading{padding:3mm 6mm;background:#103f59!important;color:white!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+html body #document #baseline-3 .exec-engineering-heading small{font-size:8pt;letter-spacing:.1em;color:#a3e3df;font-weight:750}
+html body #document #baseline-3 .exec-engineering-heading h2{display:flex;align-items:baseline;gap:4mm;font-size:22pt!important;line-height:1.2!important;color:white!important;margin:1mm 0 1mm!important}
+html body #document #baseline-3 .exec-engineering-heading h2 span{font-size:11.3pt!important;color:#fff!important;font-weight:500}
+html body #document #baseline-3 .exec-flow{display:grid;grid-template-columns:repeat(4,1fr);position:relative;list-style:none;padding:0;margin:5mm 3mm!important}
+html body #document #baseline-3 .exec-flow::before{content:"";position:absolute;top:5mm;left:12.5%;right:12.5%;height:2px;background:#91bcc9}
+html body #document #baseline-3 .exec-flow li{position:relative;display:flex;align-items:center;flex-direction:column;text-align:center;padding:0 1mm!important;margin:0!important}
+html body #document #baseline-3 .exec-flow li:not(:last-child)::after{content:"";position:absolute;right:-1mm;top:4.2mm;width:1.7mm;height:1.7mm;border-top:2px solid #168a87;border-right:2px solid #168a87;transform:rotate(45deg)}
+html body #document #baseline-3 .exec-flow-node{display:flex;align-items:center;justify-content:center;position:relative;box-sizing:border-box;width:10mm;height:10mm;border:1.5px solid #087abd;border-radius:50%;background:#fff!important;color:#087abd;font-size:10.5pt!important;font-weight:800}
+html body #document #baseline-3 .exec-flow li:nth-child(2) .exec-flow-node{border-color:#168a87;color:#168a87}
+html body #document #baseline-3 .exec-flow li:last-child .exec-flow-node{border-color:#103f59;background:#103f59!important;color:#fff}
+html body #document #baseline-3 .exec-flow h3{font-size:11pt!important;line-height:1.3!important;color:#103f59!important;margin:2mm 0 1mm!important;min-height:8mm}
+html body #document #baseline-3 .exec-flow p{font-size:9.7pt!important;line-height:1.4!important;color:#345a70!important;margin:0!important}
+html body #document #baseline-3 .exec-human-review{display:flex;justify-content:center;align-items:center;gap:2mm;padding:2mm!important;background:#fbf7ec!important;border-top:1px solid #e7dcc3;color:#78581f!important;font-size:10pt!important;font-weight:600;margin:0!important}
+html body #document #baseline-3 .exec-human-review svg{width:5mm;height:5mm;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round}
+html body #document #baseline-3 .exec-delivery-link{position:relative;height:19mm;display:flex;align-items:center;justify-content:center;text-align:center}
+html body #document #baseline-3 .exec-delivery-link::before{content:"";position:absolute;height:100%;width:1.5px;background:#168a87;left:50%;top:0}
+html body #document #baseline-3 .exec-delivery-link::after{content:"";position:absolute;bottom:.5mm;left:calc(50% - 1mm);width:2mm;height:2mm;border-bottom:1.5px solid #168a87;border-right:1.5px solid #168a87;transform:rotate(45deg)}
+html body #document #baseline-3 .exec-delivery-link span{position:relative;background:#fff!important;color:#345a70;font-size:9pt!important;line-height:1.45!important;font-weight:450;padding:1mm 3mm;margin-bottom:1mm}
+html body #document #baseline-3 .exec-delivery-link b{display:block;color:#106d76;font-size:10pt;font-weight:700;margin-bottom:.5mm}
+html body #document #baseline-3 .exec-japan{border:0;border-top:1mm solid #168a87;padding:4mm 0 0;background:#fff!important}
+html body #document #baseline-3 .exec-japan>h2{font-size:15pt!important;line-height:1.3!important;color:#103f59!important;margin:0 0 4mm!important}
+html body #document #baseline-3 .exec-validation-flow{display:grid;grid-template-columns:1fr 1.25fr .95fr;gap:6mm;list-style:none;padding:0;margin:0!important}
+html body #document #baseline-3 .exec-validation-flow li{position:relative;padding:0!important;margin:0!important}
+html body #document #baseline-3 .exec-validation-flow li:not(:last-child)::after{content:"";position:absolute;right:-3mm;top:1.3mm;width:1.7mm;height:1.7mm;border-top:1.5px solid #168a87;border-right:1.5px solid #168a87;transform:rotate(45deg)}
+html body #document #baseline-3 .exec-validation-flow h3{font-size:11pt!important;line-height:1.3!important;color:#106d76!important;margin:0 0 2mm!important}
+html body #document #baseline-3 .exec-validation-flow p{font-size:10pt!important;line-height:1.45!important;color:#345a70!important;margin:0!important}
+html body #document #baseline-3 .exec-sample-data{font-size:9pt!important;line-height:1.4!important;color:#106d76!important;margin:3mm 0 0!important}
+html body #document #baseline-3 .exec-boundary{margin-top:3mm;padding-left:3mm;border-left:1mm solid #a0c854}
+html body #document #baseline-3 .exec-boundary h2{font-size:10pt!important;line-height:1.4!important;color:#103f59!important;margin:0 0 1mm!important}
+html body #document #baseline-3 .exec-boundary p{font-size:9.3pt!important;line-height:1.42!important;color:#345a70!important;margin:0!important}
 html body #document .page .executive-brief .brief-purpose{padding:4mm 5mm;background:#edf6fa;border-left:1mm solid #087abd;margin:0 0 4mm}
 html body #document .page .executive-brief .brief-purpose>p{font-size:11pt!important;line-height:1.48!important;margin:0!important;color:#103f59}
 html body #document .page .executive-brief .brief-purpose>h2{font-size:13pt!important;margin:0 0 2.5mm!important}
@@ -1143,6 +1494,17 @@ html body #document .page .executive-brief .responsibility-pair>article:nth-chil
 html body #document .page .executive-brief .responsibility-pair>article:nth-child(2)>small{color:#94620d}
 html body #document :is(#baseline-2,#appendix-navigation) .regional-toc{display:block!important;columns:2;column-gap:5mm}
 html body #document :is(#baseline-2,#appendix-navigation) .regional-toc>a{break-inside:avoid;page-break-inside:avoid}
+/* Three grouped contents pages keep the index readable at a normal type size. */
+html body #document :is(#baseline-2,#appendix-navigation,#appendix-contents) .contents-columns{display:grid;grid-template-columns:1fr 1fr;gap:8mm}
+html body #document .contents-group{margin:0 0 3mm}
+html body #document .contents-column>.contents-group:last-child{margin-bottom:0}
+html body #document .contents-group>h2{font-size:11pt!important;line-height:1.28!important;color:#103f59;border-top:1mm solid #087abd;padding-top:2mm;margin:0 0 1.5mm!important}
+html body #document .contents-group>.toc-entry{display:flex!important;justify-content:space-between;align-items:baseline;gap:2mm;padding:1.1mm 0!important;border:0!important;text-decoration:none;color:#254b60}
+html body #document .contents-group>.toc-entry>span{font-size:9.5pt!important;line-height:1.32!important}
+html body #document .contents-group>.toc-entry>.toc-num{flex:0 0 8mm;text-align:right;font-weight:700;color:#103f59}
+html body #document .contents-group.single-entry{border-top:1mm solid #087abd;padding-top:1mm}
+html body #document .contents-group.single-entry>.toc-entry>span:first-child{font-size:11pt!important;font-weight:700}
+html body #document #appendix-contents>div.content>h1{font-size:20pt!important;line-height:1.2!important}
 html body #document #baseline-13 .task-grid{gap:2.5mm!important}
 html body #document #baseline-13 .task-card{padding:3mm!important}
 html body #document #baseline-13 .delivery-stage-strip{display:grid;grid-template-columns:repeat(6,1fr);gap:1.5mm;margin:3mm 0}
