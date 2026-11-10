@@ -94,7 +94,6 @@ def update_schedule(document):
 COVER = '''<div class="regional-cover cover-v01">
 <div class="cover-hero">
 <svg class="cover-rings" viewBox="0 0 794 578" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="774" cy="230" r="335" fill="none" stroke="#68c6cb" stroke-opacity=".11" stroke-width="76"/><circle cx="731" cy="560" r="230" fill="none" stroke="#7cd3d2" stroke-opacity=".12" stroke-width="43"/></svg>
-<p class="edition-label">Blueprint · Version 0.1</p>
 <h1>AIAE<span>Lead Management<br>Platform</span></h1>
 <p class="cover-explain">Turns approved MetLife business requirements into a working POC through design, code generation, review and testing, with human oversight.</p>
 </div>
@@ -143,7 +142,6 @@ for source_name in ['AIAE_Regional_Platform_Blueprint_V0.0.html', 'AIAE_Blueprin
         body.append(html.fromstring(COVER))
         header = cover.xpath('./header')[0]
         label = html.Element('span')
-        label.text = 'Blueprint · Version 0.1'
         header.insert(1, label)
         update_schedule(document)
     update_executive(document)
