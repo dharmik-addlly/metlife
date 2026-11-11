@@ -7,6 +7,7 @@ AIAE deployment.
 import uuid
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     Column,
     DateTime,
@@ -37,6 +38,7 @@ class CodeCheckResult(Base):
         log_artifact_id: Identifier of the related log artifact.
         started_at: Timestamp when processing started.
         completed_at: Timestamp when processing completed.
+        details: Bounded output, duration, truncation flag, and checked file paths.
     """
 
     __tablename__ = "code_check_results"
@@ -53,6 +55,7 @@ class CodeCheckResult(Base):
     log_artifact_id = Column(GUID(), ForeignKey("artifacts.id"), nullable=True)
     started_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     completed_at = Column(DateTime(timezone=True), nullable=True)
+    details = Column(JSON, nullable=False, default=dict)
 
     __table_args__ = (
         UniqueConstraint("run_id", "sequence", name="uq_code_check_results_sequence"),

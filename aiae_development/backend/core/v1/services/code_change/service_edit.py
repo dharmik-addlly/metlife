@@ -6,7 +6,7 @@ applies validated file changes. All writes remain inside the authorized task wor
 
 import hashlib
 import json
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.code_change.check_evidence import check_payload, load_checks
 from core.v1.services.code_change.repository import LocalRepository
 from core.v1.services.code_change.service_core import _response
 from model.api.v1.auth import CurrentPrincipal
@@ -77,23 +78,13 @@ class _CodeChangeEdit:
                     "content": content.decode("utf-8")[:12_000],
                 }
             )
-        previous = (
-            await session.scalars(
-                select(CodeRunEvent)
-                .where(
-                    CodeRunEvent.run_id == run.id,
-                    CodeRunEvent.event_type == "CheckFinished",
-                )
-                .order_by(CodeRunEvent.sequence.desc())
-                .limit(3)
-            )
-        ).all()
+        previous = (await load_checks(session, run.id))[-3:][::-1]
         prompt = {
             "intent": run.intent,
             "plan": run.plan,
             "base_sha": run.base_sha,
             "files": files,
-            "recent_checks": [event.payload for event in previous],
+            "recent_checks": [check_payload(check) for check in previous],
         }
         is_repair = run.state == "repair_ready"
         prompt_name = (
@@ -122,9 +113,13 @@ class _CodeChangeEdit:
         changed, _ = await LocalRepository.diff(worktree, run.allowed_paths)
         change_no = len(attempts) + 1
         expected_hashes = {edit.path: edit.expected_sha256 for edit in proposal.edits}
+        change_ids = []
         for item in applied:
+            change_id = uuid4()
+            change_ids.append(str(change_id))
             session.add(
                 CodeFileChange(
+                    id=change_id,
                     run_id=run.id,
                     path=item["path"],
                     change_no=change_no,
@@ -140,7 +135,7 @@ class _CodeChangeEdit:
             run,
             "PatchApplied",
             {
-                "files": applied,
+                "file_change_ids": change_ids,
                 "changed_paths": changed,
                 "rationale": proposal.rationale,
                 "model": result.model,

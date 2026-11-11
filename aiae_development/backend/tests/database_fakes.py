@@ -42,7 +42,7 @@ class FakeConnection:
     ) -> None:
         self.database_name = database_name
         self.delay = delay
-        self.schema_heads = schema_heads or ["20261102_15"]
+        self.schema_heads = schema_heads or ["20261111_17"]
 
     async def scalar(self, _statement) -> str:
         if self.delay:

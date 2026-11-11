@@ -13,7 +13,6 @@ from model.database.v1 import (
     CodeReviewPackage,
     CodeRun,
     CodeRunEvent,
-    CodeRunWorkspace,
 )
 
 
@@ -26,7 +25,6 @@ class CodeEvidenceModelTests(unittest.TestCase):
         tables = {
             CodeRun.__table__.name,
             CodeRunEvent.__table__.name,
-            CodeRunWorkspace.__table__.name,
             CodeFileChange.__table__.name,
             CodeFileChangeRequirement.__table__.name,
             CodeCheckResult.__table__.name,
@@ -69,9 +67,10 @@ class CodeEvidenceModelTests(unittest.TestCase):
         )
 
     def test_workspace_and_events_preserve_recovery_lineage(self) -> None:
-        workspace = CodeRunWorkspace.__table__
+        workspace = CodeRun.__table__
         event = CodeRunEvent.__table__
-        self.assertEqual(foreign_keys(workspace)["run_id"], "code_runs.id")
+        self.assertIn("worktree_id", workspace.columns)
+        self.assertIn("worktree_created_at", workspace.columns)
         self.assertIn("candidate_sha", workspace.columns)
         self.assertIn("cleanup_state", workspace.columns)
         self.assertEqual(foreign_keys(event)["payload_artifact_id"], "artifacts.id")

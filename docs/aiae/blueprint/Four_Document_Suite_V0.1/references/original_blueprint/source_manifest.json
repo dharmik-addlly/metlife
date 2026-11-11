@@ -1,0 +1,247 @@
+{
+  "edition": "0.1",
+  "baseline": "2.4",
+  "sources": [
+    {
+      "file": "docs/aiae/blueprint/V2.4/AIAE Lead Nurturing Pilot \u2013 POC Generation Blueprint v2.4.html",
+      "sha256": "e6d639d98fd8e12e377d6d0049dd57bffdc4d372a619195618f87cbaf0b98e5e",
+      "purpose": "Primary architecture and delivery baseline; regional content retained."
+    },
+    {
+      "file": "AIAE_Agent_Guardrails_and_Evaluation_Guide.html",
+      "sha256": "86d3252a9fdce815eb84a3d49c353e54bdfe5d9aea0f681a1e2ed664edc96b7e",
+      "purpose": "Proposed verification specification, dated 4 November 2026. Not implementation evidence."
+    },
+    {
+      "file": "docs/aiae/AIAE_OpenHands_Aider_REA_Engineering_Approach.md",
+      "sha256": "32abd388664855686f05e426d44ffa4527dada61aa4ea3b91b1eb96dc347dbb2",
+      "purpose": "Research and proposed AIAE-owned coding approach, including a development-only implementation update."
+    },
+    {
+      "file": "docs/aiae/AIAE_OpenHands_REA_Reverse_Engineering.md",
+      "sha256": "c99ae90af02f6b90b23430d401034a1705999034e5a70920d7abb0b7a4b6f53e",
+      "purpose": "Supporting pattern-extraction notes. Design reference only."
+    },
+    {
+      "file": "docs/aiae/D1_Clarification_Evaluators.html",
+      "sha256": "7f87f41d99d93d8364979b23cf8ce2b3fe42ae86e5f2b8b466db9b3557ddb1c2",
+      "purpose": "Focused clarification-check reference; the complete guide supplies the integrated evaluator model."
+    },
+    {
+      "file": "Asia_Lead_Management_BRD_v0.6_5th Nov_AG.docx",
+      "sha256": "c01800da8efa707ac1baac90f398d3933f1eabc76cb4245f96df6c700591f204",
+      "purpose": "Draft regional business context: eleven stages, variants and outcomes; not AIAE delivery scope."
+    },
+    {
+      "file": "Market_Validation_Approach_v0.6_5th Nov_AG.docx",
+      "sha256": "9f0d2e42c985da245993b29336cb82a36d042244f8e174edbd1f62b0b72d55b7",
+      "purpose": "Internal validation guidance; body version Draft v0.3. Relevant gap identification only."
+    },
+    {
+      "file": "Market_Validation_Request_v0.6_5th Nov_AG.docx",
+      "sha256": "f513ba1352d208ac227ea46a7ddfc91e4c98af36898fe4bc91643e1a0aff447e",
+      "purpose": "Market questionnaire; body version Draft v0.3. Empty answer fields establish no facts."
+    }
+  ],
+  "removed_sections": [
+    {
+      "source_id": "india-scope-page",
+      "heading": "2.4 India lead-nurturing system \u00b7 In scope"
+    },
+    {
+      "source_id": "scope-india-limited-page",
+      "heading": "2.5 India rules: decisions before implementation"
+    },
+    {
+      "source_id": "scope-india-out-page",
+      "heading": "2.6 India lead-nurturing system \u00b7 Out of scope"
+    },
+    {
+      "source_id": "app-capabilities",
+      "heading": "2.7.1 India Lead-Nurturing System: What It Will Do"
+    },
+    {
+      "source_id": "india-journeys",
+      "heading": "2.12 India lead-nurturing system journeys"
+    },
+    {
+      "source_id": "baseline-20",
+      "heading": "2.13 Who builds what in an India change"
+    },
+    {
+      "source_id": "india-architecture",
+      "heading": "3.2 India Lead-Nurturing System Architecture"
+    },
+    {
+      "source_id": "india-diagram-key-page",
+      "heading": "3.2.1 India Lead-Nurturing System Architecture Diagram Key"
+    },
+    {
+      "source_id": "india-poc-validation-detail",
+      "heading": "D.4 India lead-nurturing system cases and draft downstream material"
+    }
+  ],
+  "publication_review_date": "2026-11-10",
+  "navigation": "Executive summary on page 3, before three grouped contents pages generated from actual section headings: business/development, controls/delivery and appendices. All primary sections and parent headings are indexed, with the 28 roles covered by Appendix A\u2019s role index. Stable anchors retained after renumbering.",
+  "revision": "10 November 2026 content and navigation review: approved business-context cover wording; executive summary connects MetLife\u2019s regional business objective to the planned AIAE engineering workflow; Japan validation shown as AIAE recreates, MetLife evaluates and MetLife decides, with handover explicitly for review; human oversight, formal validation and production exclusions retained; clarified MetLife process, stakeholder uploads and Context Package, Japan test examples and coding-tool responsibilities across pages 7\u201314; aligned the companion summary; three grouped contents pages generated from exact headings; sequential section numbering and stable anchors retained. Whole-document editorial finish applies the accepted executive design typography and palette across 150 pages, including a white cover with a requirements-to-engineering-to-Japan-POC flow; repeated continuation introductions removed; clearer purpose headings, readable tables, agent purpose panels, spacing-only compression for dense pages, corrected development/main merge wording and an alphabetical glossary. Two packages, Japan J0/J1, source integrity, controls and technical contracts retained.",
+  "enterprise_access_constraints": {
+    "source": "references/MetLife_Identity_API_Privileged_Access_Boundary.txt",
+    "sha256": "d5ab7dbf5b713ddf3dc9105e2697613bd41d5a224b44262c2b547f01faa2b0cb",
+    "status": "Confirmed supplied MetLife constraints; integration and implementation evidence not implied.",
+    "open_decisions": [
+      "IAM-01",
+      "IAM-02",
+      "API-01",
+      "AUD-01",
+      "PAM-01",
+      "OPS-01"
+    ]
+  },
+  "executive_summary": "Six-page summary with the business problem, AIAE delivery and reviewed improvement, then ownership and acceptance, business journey, approved context, example and validation. Detailed material follows its relevant chapter in the main blueprint; future-only sections remain explicitly labelled.",
+  "approval_status": "Review draft; named approvals, Japan baseline, staffing, approved estimate and execution evidence remain open until supplied by their owners.",
+  "section_review": "Executive summary moved to page 3 ahead of contents. Lifecycle stages separate required work from decision owners and outputs. Evidence-led proposals reuse the controlled-change route. Development testing, candidate transfer and formal validation have distinct purposes. Appendix E now runs continuously from E.1 to E.16 with updated cross-references. Review effort appears once in E.11; Section 7.1 retains approval windows and escalation. Guardrail reading tables pair each control with its enforcement point. Required controls, stages and evidence status are retained.",
+  "business_source_files": [
+    {
+      "file": "Asia_Lead_Management_BRD_v0.6_5th Nov_AG.docx",
+      "sha256": "c01800da8efa707ac1baac90f398d3933f1eabc76cb4245f96df6c700591f204",
+      "approval": "Source owner must confirm authoritative version before baseline use"
+    },
+    {
+      "file": "Market_Validation_Request_v0.6_5th Nov_AG.docx",
+      "sha256": "f513ba1352d208ac227ea46a7ddfc91e4c98af36898fe4bc91643e1a0aff447e",
+      "approval": "Source owner must confirm authoritative version before baseline use"
+    },
+    {
+      "file": "Market_Validation_Approach_v0.6_5th Nov_AG.docx",
+      "sha256": "9f0d2e42c985da245993b29336cb82a36d042244f8e174edbd1f62b0b72d55b7",
+      "approval": "Source owner must confirm authoritative version before baseline use"
+    }
+  ],
+  "schedule": {
+    "status_date": "2026-11-10",
+    "blueprint_status": "in progress",
+    "approximate_aiae_handoff": "2027-02-15",
+    "intermediate_windows": "proposed; owner confirmation required",
+    "milestones": [
+      {
+        "name": "Blueprint review + scope",
+        "start": "2026-11-06",
+        "finish": "2026-11-20",
+        "evidence": "M1.1\u20131.7 \u00b7 In progress. Close feedback and agree scope, owners and acceptance approach."
+      },
+      {
+        "name": "Japan inputs + prototype",
+        "start": "2026-11-09",
+        "finish": "2026-11-27",
+        "evidence": "M3.1\u20133.2 \u00b7 Lock the reference inputs, approved samples and reviewed prototype."
+      },
+      {
+        "name": "Design + protected cases",
+        "start": "2026-11-23",
+        "finish": "2026-12-04",
+        "evidence": "M4.1\u20134.2 / M6.1\u20136.2 \u00b7 Approve architecture, build plan and protected expected results."
+      },
+      {
+        "name": "Platform foundation",
+        "start": "2026-11-30",
+        "finish": "2026-12-14",
+        "evidence": "M7.1 \u00b7 Workspace, saved progress and verified model, tool and environment access."
+      },
+      {
+        "name": "Requirements to code",
+        "start": "2027-01-04",
+        "finish": "2027-01-15",
+        "evidence": "M8.1 \u00b7 Connect approved requirements to controlled code generation, review and traceability."
+      },
+      {
+        "name": "Checks + development proof",
+        "start": "2027-01-11",
+        "finish": "2027-01-22",
+        "evidence": "M9.1\u20139.4 \u00b7 Run protected tests, security and quality checks; save candidate evidence."
+      },
+      {
+        "name": "Japan POC build + tests",
+        "start": "2027-01-18",
+        "finish": "2027-01-29",
+        "evidence": "M10.1\u201310.2 \u00b7 Generate the scoped POC and compare behavior with the approved Japan reference."
+      },
+      {
+        "name": "Controlled change + fixes",
+        "start": "2027-01-25",
+        "finish": "2027-02-05",
+        "evidence": "M11.1\u201312.2 / M9.6 \u00b7 Demonstrate an approved change and synthetic proposal; fix defects and rerun affected tests."
+      },
+      {
+        "name": "Platform + Japan review",
+        "start": "2027-02-01",
+        "finish": "2027-02-05",
+        "evidence": "M9.5 / M9.7 / M13.1\u201313.2 \u00b7 Review platform results and Japan-reference evidence; record findings and readiness decisions."
+      },
+      {
+        "name": "Final regression + handoff pack",
+        "start": "2027-02-08",
+        "finish": "2027-02-12",
+        "evidence": "Close blocking findings, rerun regression and prepare the exact candidate, evidence, documentation and knowledge transfer."
+      },
+      {
+        "name": "AIAE handoff target",
+        "start": "2027-02-15",
+        "finish": "2027-02-15",
+        "evidence": "Hand off AIAE and the scoped POC candidate with evidence, known limits and an open PR. MetLife leads formal validation and decides final acceptance."
+      }
+    ]
+  },
+  "previous_edition": {
+    "AIAE_Agent_Guardrails_and_Evaluation_Guide.html": "86d3252a9fdce815eb84a3d49c353e54bdfe5d9aea0f681a1e2ed664edc96b7e",
+    "AIAE_Blueprint_V0.0_Executive_Summary.html": "fdad914d7847342c6e89f896b21fdbe933cd4af73e3392ddecd775dc28af5627",
+    "AIAE_Regional_Platform_Blueprint_V0.0.html": "87d59cca785f5d2e521e7ccd205cfc5ce9b87d2e3e6424d1ac17ad5dd94216ef"
+  },
+  "publication_assets": {
+    "font": "InterVariable.woff2",
+    "source": "https://github.com/rsms/inter",
+    "license": "assets/Inter-LICENSE.txt",
+    "sha256": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3"
+  },
+  "bundled_references": [
+    {
+      "source": "/Users/sahilsingh/.codex/attachments/02f13fa9-4c4a-4ba0-9caa-52d7b8384a6b/Pasted text.txt",
+      "copy": "references/MetLife_Identity_API_Privileged_Access_Boundary.txt",
+      "sha256": "d5ab7dbf5b713ddf3dc9105e2697613bd41d5a224b44262c2b547f01faa2b0cb"
+    },
+    {
+      "source": "docs/aiae/AIAE_OpenHands_Aider_REA_Engineering_Approach.md",
+      "copy": "references/AIAE_OpenHands_Aider_REA_Engineering_Approach.md",
+      "sha256": "32abd388664855686f05e426d44ffa4527dada61aa4ea3b91b1eb96dc347dbb2"
+    },
+    {
+      "source": "docs/aiae/AIAE_OpenHands_REA_Reverse_Engineering.md",
+      "copy": "references/AIAE_OpenHands_REA_Reverse_Engineering.md",
+      "sha256": "c99ae90af02f6b90b23430d401034a1705999034e5a70920d7abb0b7a4b6f53e"
+    },
+    {
+      "source": "MetLife_New_Use_Case_E2E_Checklist_v3.html",
+      "copy": "references/MetLife_New_Use_Case_E2E_Checklist_v3.html",
+      "sha256": "b494d77e4e39e576f26c6eb66256d18bb1b1eda5a331c4deba03c9e3555de8fe"
+    },
+    {
+      "source": "Asia_Lead_Management_BRD_v0.6_5th Nov_AG.docx",
+      "copy": "references/Asia_Lead_Management_BRD_v0.6_5th Nov_AG.docx",
+      "sha256": "c01800da8efa707ac1baac90f398d3933f1eabc76cb4245f96df6c700591f204"
+    },
+    {
+      "source": "Market_Validation_Approach_v0.6_5th Nov_AG.docx",
+      "copy": "references/Market_Validation_Approach_v0.6_5th Nov_AG.docx",
+      "sha256": "9f0d2e42c985da245993b29336cb82a36d042244f8e174edbd1f62b0b72d55b7"
+    },
+    {
+      "source": "Market_Validation_Request_v0.6_5th Nov_AG.docx",
+      "copy": "references/Market_Validation_Request_v0.6_5th Nov_AG.docx",
+      "sha256": "f513ba1352d208ac227ea46a7ddfc91e4c98af36898fe4bc91643e1a0aff447e"
+    },
+    {
+      "source": "docs/aiae/D1_Clarification_Evaluators.html",
+      "copy": "references/D1_Clarification_Evaluators.html",
+      "sha256": "7f87f41d99d93d8364979b23cf8ce2b3fe42ae86e5f2b8b466db9b3557ddb1c2"
+    }
+  ]
+}

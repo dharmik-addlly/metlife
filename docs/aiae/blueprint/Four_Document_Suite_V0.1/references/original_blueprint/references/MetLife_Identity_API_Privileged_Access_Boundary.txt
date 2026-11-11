@@ -1,0 +1,59 @@
+Content to add to the blueprintMetLife Identity, API and Privileged Access BoundaryStatus: Confirmed MetLife constraints unless explicitly marked as an open decision.
+Confirmed controls
+Enterprise identityMicrosoft Entra ID is the authoritative identity platform for users and managed workloads.
+Functional accessEnterprise access is provisioned through approved consumer and provider identities. Functional IDs are used where required for system integration.
+API boundaryAIAE must access MetLife enterprise APIs through the approved APIM route. APIM manages API authentication and access tokens.AIAE must not make a direct system-to-system API call when APIM mediation is required.
+Development accessAuthenticated developers may initiate and supervise permitted AIAE activities in the DEV environment.
+Higher environmentsPermanent developer access must not be used in QA or PROD. Access and changes in these environments require MetLife-controlled approval and privileged access.
+Privileged accessCyberArk PAM is the controlled privileged-access boundary for QA and PROD. CyberArk operates as a controlled remote execution or jump environment.The blueprint must not assume that AIAE can call CyberArk programmatically until MetLife confirms an approved API or workflow.
+Credential handlingAIAE must not store developer passwords, privileged credentials, APIM access tokens or CyberArk session credentials in prompts, generated artifacts, repositories or logs.
+Environment access modelEnvironmentAIAE activityIdentity and access routeControl boundaryDEVGenerate code, create branches, commit changes, open pull requests, retrieve approved dependencies and call approved development APIsEntra-managed identity and approved functional access through APIM or another explicitly approved enterprise routeDeveloper access is permitted. The exact AIAE identity model remains open.QASubmit an approved build or change for controlled validationMetLife approval followed by CyberArk-controlled access or executionNo permanent developer credentials. No direct AIAE access unless MetLife approves an automated workflow.PRODProvide an approved release package and supporting evidenceMetLife release process and CyberArk PAMAIAE does not independently access or operate production.All environmentsRecord task, integration and execution evidenceCorrelated AIAE, Entra, APIM and PAM audit recordsThe attribution and correlation design remains open.Conceptual integration flowDEVAuthenticated developer
+        │
+        ▼
+       AIAE
+        │
+        ▼
+Approved enterprise access route
+        │
+        ├── APIM ──► Approved MetLife APIs
+        ├── GitHub
+        ├── JFrog
+        └── Approved ticketing serviceThe route for GitHub, JFrog and ticketing must be confirmed. This diagram does not imply that those services are currently exposed through APIM.
+QA and PRODApproved AIAE change package
+             │
+             ▼
+     MetLife approval process
+             │
+             ▼
+        CyberArk PAM
+             │
+             ▼
+Controlled QA or PROD executionAIAE supplies the change package and evidence. MetLife retains approval and privileged execution authority unless a specific automated process is approved.
+Required audit chainEvery enterprise action should be traceable through the following identifiers:
+AIAE run ID
+   → task/change ID
+   → initiating developer
+   → AIAE or functional identity
+   → APIM request ID
+   → GitHub/JFrog/system action
+   → approval ID
+   → CyberArk session ID, when applicableThe blueprint should require this correlation without assuming that all identifiers or integrations already exist.
+Open integration decisionsIDDecision required from MetLifeRequired evidenceIAM-01Will AIAE use a dedicated managed identity, delegated developer identity or both?Approved identity architecture and environment-specific identity mappingIAM-02Who requests, provisions, owns, reviews and revokes AIAE functional IDs?Functional ID lifecycle and named MetLife ownerAPI-01Are GitHub, JFrog and required internal APIs available through APIM in DEV?Approved API inventory, endpoints, scopes and connectivity testAUD-01How will the initiating developer remain attributable when a functional ID performs the action?Audit event schema and correlation mechanismPAM-01Can AIAE initiate a CyberArk request through an approved API or workflow?CyberArk integration contract or documented manual processOPS-01Who approves and executes AIAE-generated changes in QA and PROD?Environment RACI, approval flow and execution evidence requirementsUntil each decision is resolved, it must remain an open integration dependency. It must not be silently converted into a design assumption.
+Release readiness conditionsEnterprise integration should be considered ready only when:
+
+
+The AIAE identity model is approved.
+Functional ID ownership and lifecycle are documented.
+Required API routes and scopes are confirmed.
+DEV connectivity succeeds through approved routes.
+Token expiry, revocation and failure behaviour are tested.
+Audit attribution can connect the developer to the resulting system action.
+QA and PROD approval responsibilities are assigned.
+The CyberArk operating process is documented and tested.
+No persistent developer or privileged credentials are held by AIAE.
+Recommended blueprint placement
+Add Confirmed controls and Environment access model under Hosting, Identity and Security.
+Add Conceptual integration flow under Enterprise Integration Dependencies.
+Add the six unresolved decisions to the blueprint’s decision and dependency register.
+Update architecture diagrams so APIM and CyberArk appear as explicit trust boundaries.
+Keep Azure Boards work tracking separate from ITSM access provisioning; they are not automatically the same integration.

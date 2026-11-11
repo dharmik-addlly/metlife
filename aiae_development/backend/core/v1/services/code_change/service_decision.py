@@ -5,7 +5,7 @@ verifies the decision maker, current plan and expected run state before continui
 """
 
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +21,6 @@ from model.api.v1.code_change import (
 from model.database.v1 import (
     AccessAssignment,
     Approval,
-    CodeRunWorkspace,
 )
 from utils.v1.enum import ApprovalStatus, AssignmentStatus, RoleKey
 from utils.v1.errors import (
@@ -91,15 +90,9 @@ class _CodeChangeDecision:
             worktree = await repo.create_worktree(run.id, run.base_sha)
             run.worktree_path = str(worktree)
             cls._set_state(run, "workspace_ready")
-            session.add(
-                CodeRunWorkspace(
-                    run_id=run.id,
-                    repository_ref=run.repo_path,
-                    worktree_path=run.worktree_path,
-                    base_sha=run.base_sha,
-                    cleanup_state="retained",
-                )
-            )
+            run.worktree_id = uuid4()
+            run.worktree_created_at = datetime.now(UTC)
+            run.cleanup_state = "retained"
             approval.status = ApprovalStatus.APPROVED
         else:
             cls._set_state(

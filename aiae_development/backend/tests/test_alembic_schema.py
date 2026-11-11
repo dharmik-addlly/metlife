@@ -25,7 +25,8 @@ INITIAL_REVISION = "20261014_01"
 CONTEXT_REVISION = "20261015_01"
 CONVERSATION_CREATED_AT_REVISION = "20261015_02"
 EXECUTION_SOURCE_SELECTION_REVISION = "20261015_03"
-HEAD_REVISION = "20261102_15"
+HEAD_REVISION = "20261111_17"
+CONSOLIDATED_TABLES = {"tool_invocations", "code_run_workspaces", "execution_budgets"}
 
 
 class AlembicSchemaTests(unittest.TestCase):
@@ -74,7 +75,8 @@ class AlembicSchemaTests(unittest.TestCase):
     def test_offline_upgrade_creates_only_aiae_tables(self) -> None:
         sql = self.run_alembic("upgrade", "head", "--sql")
         created_tables = set(re.findall(r"CREATE TABLE ([a-z_]+)", sql))
-        application_tables = created_tables - {"alembic_version"}
+        dropped_tables = set(re.findall(r"DROP TABLE ([a-z_]+)", sql))
+        application_tables = created_tables - dropped_tables - {"alembic_version"}
 
         self.assertIn("alembic_version", created_tables)
         self.assertEqual(application_tables, set(AIAE_TABLE_NAMES))
@@ -107,8 +109,9 @@ class AlembicSchemaTests(unittest.TestCase):
         sql = self.run_alembic("downgrade", f"{HEAD_REVISION}:base", "--sql")
         dropped_tables = re.findall(r"DROP TABLE ([a-z_]+)", sql)
 
-        self.assertEqual(set(dropped_tables), set(AIAE_TABLE_NAMES))
-        self.assertEqual(len(dropped_tables), len(AIAE_TABLE_NAMES))
+        recreated_tables = set(re.findall(r"CREATE TABLE ([a-z_]+)", sql))
+        self.assertEqual(set(dropped_tables) - recreated_tables, set(AIAE_TABLE_NAMES))
+        self.assertEqual(recreated_tables, CONSOLIDATED_TABLES)
         self.assertLess(
             sql.index("DROP TABLE audit_events"),
             sql.index("DROP TABLE workspaces"),
@@ -193,6 +196,19 @@ class AlembicSchemaTests(unittest.TestCase):
         model_tables["executions"] -= context_execution_columns
         model_tables["executions"].remove("source_selection_text")
         model_tables["conversations"].remove("created_at")
+        model_tables["source_categories"].add("extraction_strategy")
+        model_tables["tool_invocations"] = {
+            "id",
+            "execution_id",
+            "integration_id",
+            "tool_key",
+            "operation",
+            "request_hash",
+            "response_hash",
+            "status",
+            "started_at",
+            "completed_at",
+        }
         for table_name, columns in {
             "approvals": {
                 "authority_assignment_id",
@@ -216,6 +232,16 @@ class AlembicSchemaTests(unittest.TestCase):
                 "retry_count",
                 "last_verified_step",
                 "last_verified_at",
+                "max_attempts",
+                "timeout_seconds",
+                "token_limit",
+                "spend_limit",
+                "currency",
+                "reserved_amount",
+                "actual_amount",
+                "budget_input_tokens",
+                "budget_output_tokens",
+                "budget_updated_at",
             },
             "test_runs": {"candidate_id"},
             "test_results": {"system_version_id"},
@@ -234,6 +260,10 @@ class AlembicSchemaTests(unittest.TestCase):
             for constraint in Base.metadata.tables[name].constraints
             if constraint.name is not None
         }
+        recorder.constraints -= {
+            "fk_tool_invocations_execution_id_executions",
+            "fk_tool_invocations_integration_id_integrations",
+        }
         model_constraints -= {
             "fk_messages_reply_to_message_id_messages",
             "fk_messages_generated_by_execution_id_executions",
@@ -248,6 +278,7 @@ class AlembicSchemaTests(unittest.TestCase):
             for name in (*CODE_CHANGE_TABLE_NAMES, *AGENT_RUN_TABLE_NAMES)
             for index in Base.metadata.tables[name].indexes
         }
+        recorder.indexes.discard("ix_tool_invocations_execution_status")
         model_indexes -= {
             "ix_messages_reply_to_message_id",
             "ix_messages_generated_by_execution_id",

@@ -20,7 +20,6 @@ class SourceCategoryDefinition(TypedDict):
     label: str
     description: str
     allowed_extensions: tuple[str, ...]
-    extraction_strategy: str
     requires_human_review: bool
     active: bool
 
@@ -38,7 +37,6 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
             ".html",
             ".htm",
         ),
-        "extraction_strategy": "deferred",
         "requires_human_review": True,
         "active": True,
     },
@@ -49,7 +47,6 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
             "Discovery questions used to clarify business and technical needs."
         ),
         "allowed_extensions": (".xlsx", ".xls", ".csv", ".docx", ".pdf"),
-        "extraction_strategy": "deferred",
         "requires_human_review": True,
         "active": True,
     },
@@ -58,7 +55,6 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
         "label": "Response sheet",
         "description": "Completed answers received from business or technical teams.",
         "allowed_extensions": (".xlsx", ".xls", ".csv"),
-        "extraction_strategy": "deferred",
         "requires_human_review": True,
         "active": True,
     },
@@ -69,7 +65,6 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
             "Sample records used to understand fields, formats, and data quality."
         ),
         "allowed_extensions": (".xlsx", ".xls", ".csv", ".json"),
-        "extraction_strategy": "deferred",
         "requires_human_review": True,
         "active": True,
     },
@@ -80,7 +75,6 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
             "Meeting notes or transcripts that capture decisions and clarifications."
         ),
         "allowed_extensions": (".txt", ".md", ".docx", ".pdf", ".vtt", ".srt"),
-        "extraction_strategy": "deferred",
         "requires_human_review": True,
         "active": True,
     },
@@ -89,7 +83,6 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
         "label": "Architecture document",
         "description": "Architecture diagrams and technical design documents.",
         "allowed_extensions": (".pdf", ".docx", ".pptx", ".vsdx"),
-        "extraction_strategy": "deferred",
         "requires_human_review": True,
         "active": True,
     },
@@ -98,7 +91,6 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
         "label": "Data mapping",
         "description": "Mappings between source fields and the target data model.",
         "allowed_extensions": (".xlsx", ".xls", ".csv", ".json", ".pdf"),
-        "extraction_strategy": "deferred",
         "requires_human_review": True,
         "active": True,
     },
@@ -119,7 +111,6 @@ CANONICAL_SOURCE_CATEGORIES: Final[tuple[SourceCategoryDefinition, ...]] = (
             ".html",
             ".htm",
         ),
-        "extraction_strategy": "deferred",
         "requires_human_review": True,
         "active": True,
     },
@@ -146,7 +137,6 @@ class SourceCategorySeedService:
                 "label": statement.excluded.label,
                 "description": statement.excluded.description,
                 "allowed_extensions": statement.excluded.allowed_extensions,
-                "extraction_strategy": statement.excluded.extraction_strategy,
                 "requires_human_review": statement.excluded.requires_human_review,
                 "active": statement.excluded.active,
             },

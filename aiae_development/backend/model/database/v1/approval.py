@@ -14,7 +14,6 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
-    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -45,7 +44,6 @@ class Approval(Base):
         input_fingerprint: Hash of the complete input set covered by approval.
         scope_text: Human-readable boundary of the approval authority.
         conditions_text: Conditions attached to the approval decision.
-        decision_revision: Revision number of the recorded decision.
         comment: Human comment supplied with the decision.
         requested_at: Timestamp when approval was requested.
         valid_from: Time from which the decision is valid.
@@ -102,7 +100,6 @@ class Approval(Base):
     input_fingerprint = Column(CHAR(64), nullable=True)
     scope_text = Column(Text, nullable=True)
     conditions_text = Column(Text, nullable=True)
-    decision_revision = Column(Integer, nullable=False, default=1)
     comment = Column(Text, nullable=True)
     requested_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     valid_from = Column(DateTime(timezone=True), nullable=True)
@@ -144,9 +141,6 @@ class Approval(Base):
             "status IN "
             "('pending','approved','changes_requested','rejected','invalidated')",
             name="ck_approvals_status",
-        ),
-        CheckConstraint(
-            "decision_revision >= 1", name="ck_approvals_decision_revision"
         ),
         CheckConstraint(
             "valid_until IS NULL OR valid_from IS NULL OR valid_until > valid_from",

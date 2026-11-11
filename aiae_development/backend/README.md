@@ -85,6 +85,31 @@ uv run python -m scripts.seed_foundation
 uv run python -m scripts.seed_source_categories
 ```
 
+The current schema has 37 application tables, plus the four LangGraph-managed
+checkpoint tables. Revision `20261111_17` consolidates tool invocations into
+`execution_operations`, per-execution budgets into `executions`, and each code
+run's single workspace into `code_runs`. It preserves workspace IDs, tool-call
+history, accounting totals, cleanup state, and timestamps. Stop API and worker
+processes before upgrading an existing installation, then restart them together.
+Conflicting workspace baselines or revised legacy approval decisions stop the
+migration for reconciliation rather than discarding evidence.
+
+`last_login_at` remains on `users`. Source categories no longer expose the unused
+`extraction_strategy` field, and immutable approval records no longer have a
+`decision_revision` counter. Code-check output lives in `code_check_results`;
+new progress events carry the result ID and a short status. Historical events
+remain unchanged. Review packages stay separate from delivery candidates because
+a candidate may have multiple review snapshots. Release, testing, retention,
+resource-governance, and future monitoring records remain available for the
+blueprint's remaining flow.
+
+Run the seeded upgrade/rollback checks in disposable databases with a PostgreSQL
+role that can create databases:
+
+```bash
+AIAE_TEST_MIGRATIONS=1 uv run python -m unittest tests.test_schema_consolidation -v
+```
+
 The seed is idempotent. It creates the configured India workspace, one local
 development identity, and its active `workspace_admin` assignment. It stores
 identity references only; it does not create a password, token, or login flow.

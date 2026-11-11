@@ -11,7 +11,7 @@ import os
 import shlex
 import time
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -93,18 +93,18 @@ class _CodeChangeCheck:
                         process.kill()
                         await process.communicate()
                     raise
-            payload = {
+            details = {
                 "argv": argv,
-                "status": status,
-                "exit_code": process.returncode if process else None,
                 "duration_ms": round((time.monotonic() - start) * 1000),
                 "stdout": stdout[:6000].decode(errors="replace"),
                 "stderr": stderr[:6000].decode(errors="replace"),
                 "output_truncated": len(stdout) > 6000 or len(stderr) > 6000,
                 "changed_paths": paths,
             }
+            check_id = uuid4()
             session.add(
                 CodeCheckResult(
+                    id=check_id,
                     run_id=run.id,
                     sequence=run.event_sequence + 1,
                     check_profile="local_allowlist_v1",
@@ -113,13 +113,14 @@ class _CodeChangeCheck:
                     status=status,
                     started_at=started_at,
                     completed_at=datetime.now(UTC),
+                    details=details,
                 )
             )
             cls._event(
                 session,
                 run,
                 "CheckFinished",
-                payload,
+                {"check_result_id": str(check_id), "status": status},
                 principal.user_id,
                 correlation_id,
             )

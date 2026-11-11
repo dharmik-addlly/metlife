@@ -54,7 +54,6 @@ class SourceCategorySeedTests(
                 actual.allowed_extensions,
                 list(reference["allowed_extensions"]),
             )
-            self.assertEqual(actual.extraction_strategy, "deferred")
             self.assertTrue(actual.requires_human_review)
             self.assertTrue(actual.active)
 
@@ -99,7 +98,6 @@ class SourceCategorySeedTests(
                 label="Local market note",
                 description="A locally managed source category.",
                 allowed_extensions=[".txt"],
-                extraction_strategy="manual",
                 requires_human_review=False,
                 active=False,
             )
@@ -112,7 +110,6 @@ class SourceCategorySeedTests(
         self.assertIsNotNone(custom)
         assert custom is not None
         self.assertEqual(custom.label, "Local market note")
-        self.assertEqual(custom.extraction_strategy, "manual")
         self.assertFalse(custom.requires_human_review)
         self.assertFalse(custom.active)
 

@@ -55,7 +55,6 @@ class SourceContractTests(unittest.TestCase):
             label="Business requirements",
             description="BRDs and requirement notes.",
             allowed_extensions=[".pdf", ".docx", ".txt", ".md"],
-            extraction_strategy="deferred",
             requires_human_review=True,
             active=True,
         )

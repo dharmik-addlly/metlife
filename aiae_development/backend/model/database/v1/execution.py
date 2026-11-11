@@ -15,6 +15,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -57,6 +58,16 @@ class Execution(Base):
         retry_count: Number of retries already consumed.
         last_verified_step: Most recent workflow step verified as durable.
         last_verified_at: Timestamp of the most recent verification.
+        max_attempts: Approved attempt limit, when this execution has a budget.
+        timeout_seconds: Approved execution timeout in seconds.
+        token_limit: Approved combined token limit.
+        spend_limit: Approved provider spend limit.
+        currency: Currency of the approved spend limit.
+        reserved_amount: Spend reserved for this execution.
+        actual_amount: Accounted execution spend.
+        budget_input_tokens: Accounted input tokens, including covered child work.
+        budget_output_tokens: Accounted output tokens, including covered child work.
+        budget_updated_at: Last accounting update; null means no budget is assigned.
         correlation_id: Identifier joining records from one request or workflow.
         started_at: Timestamp when processing started.
         completed_at: Timestamp when processing completed.
@@ -123,6 +134,16 @@ class Execution(Base):
     retry_count = Column(Integer, nullable=False, default=0)
     last_verified_step = Column(String(100), nullable=True)
     last_verified_at = Column(DateTime(timezone=True), nullable=True)
+    max_attempts = Column(Integer, nullable=True)
+    timeout_seconds = Column(Integer, nullable=True)
+    token_limit = Column(Integer, nullable=True)
+    spend_limit = Column(Numeric(18, 6), nullable=True)
+    currency = Column(CHAR(3), nullable=True)
+    reserved_amount = Column(Numeric(18, 6), nullable=True)
+    actual_amount = Column(Numeric(18, 6), nullable=True)
+    budget_input_tokens = Column(Integer, nullable=True)
+    budget_output_tokens = Column(Integer, nullable=True)
+    budget_updated_at = Column(DateTime(timezone=True), nullable=True)
     correlation_id = Column(GUID(), nullable=False, default=uuid.uuid4)
     started_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     completed_at = Column(DateTime(timezone=True), nullable=True)
@@ -162,6 +183,33 @@ class Execution(Base):
         ),
         CheckConstraint("state_version >= 0", name="ck_executions_state_version"),
         CheckConstraint("retry_count >= 0", name="ck_executions_retry_count"),
+        CheckConstraint(
+            "(max_attempts IS NULL AND timeout_seconds IS NULL AND token_limit IS NULL "
+            "AND spend_limit IS NULL AND currency IS NULL AND reserved_amount IS NULL "
+            "AND actual_amount IS NULL AND budget_input_tokens IS NULL "
+            "AND budget_output_tokens IS NULL AND budget_updated_at IS NULL) OR "
+            "(max_attempts IS NOT NULL AND timeout_seconds IS NOT NULL "
+            "AND token_limit IS NOT NULL AND spend_limit IS NOT NULL "
+            "AND currency IS NOT NULL AND reserved_amount IS NOT NULL "
+            "AND actual_amount IS NOT NULL AND budget_input_tokens IS NOT NULL "
+            "AND budget_output_tokens IS NOT NULL AND budget_updated_at IS NOT NULL)",
+            name="ck_executions_budget_complete",
+        ),
+        CheckConstraint("max_attempts >= 0", name="ck_executions_budget_attempts"),
+        CheckConstraint("timeout_seconds > 0", name="ck_executions_budget_timeout"),
+        CheckConstraint("token_limit >= 0", name="ck_executions_budget_token_limit"),
+        CheckConstraint(
+            "spend_limit >= 0 AND reserved_amount >= 0 AND actual_amount >= 0",
+            name="ck_executions_budget_amounts",
+        ),
+        CheckConstraint(
+            "reserved_amount <= spend_limit AND actual_amount <= spend_limit",
+            name="ck_executions_budget_cap",
+        ),
+        CheckConstraint(
+            "budget_input_tokens >= 0 AND budget_output_tokens >= 0",
+            name="ck_executions_budget_tokens",
+        ),
         CheckConstraint(
             "input_token_count IS NULL OR input_token_count >= 0",
             name="ck_executions_input_tokens",

@@ -21,7 +21,6 @@ class SourceCategory(Base):
         label: Human-readable category label.
         description: Human-readable explanation of the record.
         allowed_extensions: File extensions accepted for this source category.
-        extraction_strategy: Configured method for extracting source content.
         requires_human_review: Whether extracted content requires human review.
         active: Whether the record is available for new use.
         created_at: Timestamp when the record was created.
@@ -34,7 +33,6 @@ class SourceCategory(Base):
     label = Column(String(80), nullable=False)
     description = Column(Text, nullable=False)
     allowed_extensions = Column(ARRAY(Text), nullable=False)
-    extraction_strategy = Column(String(40), nullable=False)
     requires_human_review = Column(Boolean, nullable=False, default=False)
     active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)

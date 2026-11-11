@@ -31,7 +31,6 @@ class SourceCategoryResponse(SourceResponse):
     label: str
     description: str
     allowed_extensions: list[str]
-    extraction_strategy: str
     requires_human_review: bool
     active: bool
 

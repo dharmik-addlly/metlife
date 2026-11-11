@@ -8,13 +8,13 @@ import hashlib
 import json
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.code_change.build_assessment import _latest_event
+from core.v1.services.code_change.check_evidence import check_payload, load_checks
 from core.v1.services.code_change.repository import LocalRepository
 from core.v1.services.code_change.service import CodeChangeService
 from core.v1.services.code_change.service_core import _response
@@ -23,7 +23,7 @@ from model.api.v1.code_change import (
     CodeReviewAssessment,
     CodeRunResponse,
 )
-from model.database.v1 import Approval, CodeRunEvent
+from model.database.v1 import Approval
 from utils.v1.enum import ApprovalStatus, RoleKey
 from utils.v1.errors import ConflictError
 
@@ -64,18 +64,10 @@ class _BuildReview:
         if len(diff) > 45_000:
             raise ConflictError("Candidate diff exceeds the review context limit.")
         last_patch = await _latest_event(session, run.id, "PatchApplied")
-        checks = (
-            await session.scalars(
-                select(CodeRunEvent)
-                .where(
-                    CodeRunEvent.run_id == run.id,
-                    CodeRunEvent.event_type == "CheckFinished",
-                    CodeRunEvent.sequence > (last_patch.sequence if last_patch else 0),
-                )
-                .order_by(CodeRunEvent.sequence)
-            )
-        ).all()
-        if not checks or any(row.payload.get("status") != "passed" for row in checks):
+        checks = await load_checks(
+            session, run.id, after=last_patch.sequence if last_patch else 0
+        )
+        if not checks or any(row.status != "passed" for row in checks):
             raise ConflictError("Every local check must pass before review.")
         facts = {
             "intent": run.intent,
@@ -83,7 +75,9 @@ class _BuildReview:
             "base_sha": run.base_sha,
             "changed_paths": paths,
             "diff": diff,
-            "checks": [{"sequence": row.sequence, **row.payload} for row in checks],
+            "checks": [
+                {"sequence": row.sequence, **check_payload(row)} for row in checks
+            ],
         }
         instruction = load_agent_prompt(AgentPromptName.CODE_REVIEW)
         result = await provider.generate(

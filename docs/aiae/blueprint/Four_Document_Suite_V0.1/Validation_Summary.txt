@@ -1,0 +1,45 @@
+AIAE Lead Management | Four Document Suite V0.1
+11 November 2026 | Draft for review
+
+Each document contains one cover page, one contents page and main content.
+Covers use the title AIAE Lead Management and the original blueprint branding.
+No top navigation bar, document-control pages or repeated reference covers.
+The PRD contains a short executive summary, AIAE platform features, then POC features for MetLife’s eleven stages.
+MetLife’s business requirements define what each POC must demonstrate within its lead-management functional boundaries.
+AIAE uses only MetLife-approved technology. It builds and tests with available approved tools, and supplies draft approaches with gaps, dependencies and next steps when tools are unavailable.
+MetLife owns further development, production readiness, live integrations, deployment, maintenance and operations after handover.
+Each of the 49 features appears once; shared capabilities are grouped under Across stages.
+Planned/New labels and short descriptions are retained. The cover shows business requirements, AIAE and POC or draft-approach handover to MetLife.
+
+Product Requirements: 9 pages
+Business Requirements: 6 pages
+Solution Architecture: 42 pages
+Technical Details: 87 pages
+
+Product scope:
+49 documented features: 26 Planned and 23 New.
+For MetLife’s stages, Planned = features already planned for Japan POC validation; New = additional features introduced in Agnisha’s BRD.
+Stage labels describe requirement origin, not build status. The eight AIAE platform features retain their Planned classification.
+No product feature is labelled as built or partly built.
+All 34 supplied capability-comparison references are mapped in the workbook.
+The supplied comparison ends partway through row 11a; the complete Asia BRD supplies later lifecycle requirements.
+The mapping workbook named in the comparison was not supplied or inspected.
+
+Business scope:
+Four main sections: business requirements and current process; nine business requirements; the POC delivery flow; handover and success measures.
+Feature lists and Planned/New classifications remain in the PRD. The BRD links to that detail once.
+Blue and teal distinguish the delivery paths and AIAE/MetLife responsibilities.
+All 16 regional BRD capabilities remain in the supporting workbook and original reference.
+Architecture and technical documents include proposed additions and identify the older V0.1 design baseline.
+
+Preservation:
+All 151 original HTML sections remain in the byte-exact reference copy.
+97 source sections also remain in the architecture and technical main content.
+The original 150-page published PDF, source DOCX files and supporting registers are preserved.
+All 28 agent profiles, 112 agent steps, 317 evaluator IDs, 19 guardrails and 8 recovery controls are retained.
+
+Publication checks:
+All 144 PDF pages are A4, with extractable text and correct page numbers.
+No detected overflow, clipping, duplicate IDs, missing assets or broken document links.
+PDF companion links use relative paths. Keep the extracted folder together.
+No application tests, migrations, integrations or deployments were run for this documentation task.

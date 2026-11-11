@@ -1,0 +1,472 @@
+
+Lovish Malhotra <lovish@addlly.ai>
+Fri 6 Nov, 19:24 (5 days ago)
+to Harshit
+
+Regional LM BRD v0.6 (Agnisha), Section 7 "Business capability inventory", compared with AIAE Capability Scope (agreed with Jae)
+
+AIAE Capability Scope = file "LN to LM Mapping_2026-09-15.xlsx". Phase 1 = "Value Chain mapping" sheet; Phase 2 = top table of "Addn Scope Mapping" sheet. Where a BRD row bundles several capabilities, "Required capability" is split into separate rows. Blue rows are capabilities in AIAE Capability Scope that are missing from the BRD.
+
+From Regional LM BRD v0.6, Section 7 (copied as written)
+
+Comparison with AIAE Capability Scope
+
+Ref
+
+Stage
+
+Required capability
+
+Business purpose
+
+Inputs
+
+Expected output
+
+Priority (assumed)
+
+Match with AIAE Capability Scope
+
+Gap or difference to discuss
+
+Suggested BRD wording
+
+1a
+
+1. Traffic generation
+
+Audience segmentation and targeting rules
+
+Reach the right audiences efficiently
+
+Customer, market and channel data
+
+Segments, briefs, targeting rules
+
+Should have
+
+Out of scope
+
+Out of scope (Traffic Generation).
+
+1b
+
+Campaign planning and campaign briefs
+
+Out of scope
+
+Out of scope (Traffic Generation).
+
+2a
+
+Campaign content creation
+
+Produce on-brand, compliant content faster
+
+Briefs, product facts, claims rules
+
+Approved content variants
+
+Should have
+
+Out of scope
+
+Out of scope (Traffic Generation).
+
+2b
+
+Compliance review and approval of campaign content
+
+Out of scope
+
+Out of scope (Traffic Generation). G1 Compliance Review is reusable if this comes into scope.
+
+2c
+
+Review audience targeting for consent and privacy rules
+
+—
+
+—
+
+—
+
+—
+
+Out of scope
+
+Out of scope (Traffic Generation). The BRD treats this as a guardrail only (Section 9).
+
+2d
+
+Publish and activate campaigns across paid search, social, display and organic channels
+
+—
+
+—
+
+—
+
+—
+
+Out of scope
+
+Out of scope (Traffic Generation).
+
+2e
+
+Manage campaign targeting, bids, budgets and publishing schedules
+
+—
+
+—
+
+—
+
+—
+
+Out of scope
+
+Out of scope (Traffic Generation).
+
+2f
+
+Route traffic to the most relevant content, landing page or acquisition journey
+
+—
+
+—
+
+—
+
+—
+
+Out of scope
+
+Out of scope (Traffic Generation).
+
+2g
+
+Optimise audiences, creative, channel mix and media spend from campaign results
+
+—
+
+—
+
+—
+
+—
+
+Out of scope
+
+Out of scope (Traffic Generation).
+
+3a
+
+2. Traffic-to-lead
+
+Conversational and dynamic lead capture (chat, dynamic forms, fewer drop-offs)
+
+Reduce drop-off and capture richer leads
+
+Visitor behaviour and context
+
+Lead enquiry with intent signal
+
+Should have
+
+Out of scope
+
+Out of agentic scope (front-end web and app). Owner to confirm: Technology or the web team.
+
+3b
+
+Intent detection on visitors, before a lead exists
+
+✓
+
+Phase 2: wider digital-behaviour signals, with scoring as soon as intent appears. JP LN today detects intent only after a lead is created.
+
+Intent detection from digital behaviour (web activity, content viewed, campaign source), before and after lead capture
+
+4a
+
+3. Capture
+
+Lead intake from organic and paid traffic, and the MetLife app
+
+One usable, permitted lead record
+
+Source, contact, campaign and consent data
+
+Validated lead profile; new or existing flag
+
+Must have
+
+✓
+
+Anonymous organic and paid traffic in scope per Jae; MetLife app in scope per SK. Phase 2 adds campaign and acquisition-source context to each lead.
+
+Lead ingestion across organic, paid, agent-led, D2C and app channels, with campaign and acquisition source captured on each lead
+
+4b
+
+Lead intake from agent-led and D2C channels
+
+Out of scope
+
+Out of scope per Jae (lead sources limited to anonymous organic and paid traffic).
+
+4c
+
+Lead validation, de-duplication and enrichment
+
+Partly
+
+A1 Identity Unifier (de-duplication, profile enrichment). Data validation rules not yet defined.
+
+4d
+
+Identity resolution and a new or existing customer flag
+
+Partly
+
+A1 Identity Unifier. New or existing customer flag not yet covered. BRD rule: hold unclear matches.
+
+5a
+
+Consent capture, consent status and recheck before each send
+
+Compliant contact across channels
+
+Consent, channel preferences
+
+Consent status
+
+Must have
+
+Partly
+
+A6 Channel & Cadence checks consent before each send. Consent capture and record-keeping not covered.
+
+5b
+
+Channel and contact preference management
+
+✓
+
+A6 Channel & Cadence (preferences, quiet hours, frequency caps).
+
+6a
+
+4. Qualification
+
+Lead segmentation and persona classification
+
+Focus capacity on higher-propensity leads
+
+Profile, behaviour, source, policy data
+
+Score, tier, lead status
+
+Must have
+
+✓
+
+A2 Persona Classifier, with G2 Persona Override for low-confidence cases.
+
+6b
+
+Lead scoring that updates on new signals
+
+✓
+
+A8 Propensity & NBA. Phase 2 moves scoring ahead of nurture. Policy and servicing data for existing customers not yet in scope.
+
+Lead scoring and next-best-action that start as soon as intent signals appear and update with every new signal
+
+6c
+
+Prioritisation, tiers and common lead-status definitions
+
+Partly
+
+A8 Propensity & NBA sets the next action but no tier. Lead-status definitions are a business decision for market validation.
+
+Lead prioritisation and common lead-status definitions (business-owned)
+
+6d
+
+Escalate low-confidence persona and score decisions to a human (including leads near the sales handoff threshold)
+
+—
+
+—
+
+—
+
+—
+
+Not in BRD
+
+G2 Persona Override, G5 Revival Approval. Propose adding to the BRD.
+
+Add: Escalation of low-confidence persona and score decisions to a human reviewer
+
+7a
+
+5. Allocation
+
+Route each lead to the right path (nurture, D2C, advisor)
+
+Right lead to right advisor or path, fast
+
+Score, product, location, capacity
+
+Assignment recommendation and deadline
+
+Must have
+
+✓
+
+Phase 2: dynamic routing to nurture, hold, suppress, revive or sales handoff. D2C out of scope per Jae.
+
+Dynamic routing of each lead to nurture, hold, suppress, revive or advisor as signals change
+
+7b
+
+Match the lead to the right advisor (location, language, capacity, skills; sharing agent for agent-led leads)
+
+New
+
+Requires advisor capacity and skills data. Routing to the sharing agent is out of scope per Jae (no agent-led leads).
+
+7c
+
+Response deadline (SLA) tracking and escalation
+
+New
+
+Not covered. Requires advisor response data from the CRM.
+
+8a
+
+6. Engagement
+
+Plan and draft personalised messages, with review before send
+
+Decide message, offer, channel, timing
+
+Customer context and history
+
+Engagement recommendation and draft
+
+Must have
+
+✓
+
+A4 Content Strategist, A5 Message Composer, G1 Compliance Review.
+
+8b
+
+Offer or incentive decision
+
+✓
+
+A7 Intent Analysis.
+
+8c
+
+Channel and send-time choice
+
+✓
+
+A6 Channel & Cadence.
+
+8d
+
+Speed-to-lead (fast first contact after a lead arrives)
+
+New
+
+Not covered. JP LN does not track time to first contact.
+
+9a
+
+7. Advice
+
+Advisor briefing
+
+Help advisors prepare and progress the lead
+
+Lead context and prior actions
+
+Briefing and recommended next step
+
+Must have
+
+✓
+
+A9 Sales Handoff, G4 Sales Approval.
+
+9b
+
+Next-best-action and talking points for the advisor
+
+✓
+
+A8 Propensity & NBA, A9 Sales Handoff. AI recommends; the advisor decides.
+
+9c
+
+Advisor coaching simulation or role-play
+
+—
+
+—
+
+—
+
+—
+
+Out of scope
+
+Out of agentic scope. Separate market initiatives already cover advisor coaching.
+
+10a
+
+8. Conversion
+
+Conversion tracking (record the sale outcome)
+
+Detect stalled applications and act
+
+Funnel and application status
+
+Alert or recommended intervention
+
+Must have
+
+Partly
+
+A8 and A9 feed sales outcomes into scoring. Win or loss analytics out of agentic scope; requires a sales system link.
+
+10b
+
+Stalled application detection and intervention
+
+New
+
+Not covered. Requires application, KYC and underwriting status data.
+
+11a
+
+9. Nurture
+
+Ongoing nurture of non-converted leads
+
+Keep engaging non-converted leads
+
+Non-conversion reas
+
+...

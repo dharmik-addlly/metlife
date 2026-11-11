@@ -1,0 +1,151 @@
+/* Match the V0.1 Inter, navy, blue, teal and amber publication system. */
+html body #document>.suite-page{padding:25mm 17mm 17mm!important;background:white}
+html body #document .suite-copy{font-family:Inter,Arial,sans-serif!important;font-size:10pt!important;line-height:1.45!important}
+html body #document .suite-copy>h1{font-size:23pt!important;line-height:1.17!important;margin:0 0 6mm!important;letter-spacing:-.03em!important}
+html body #document .suite-copy h2{font-size:12pt!important;line-height:1.3!important;margin:0 0 2mm!important}
+html body #document .suite-copy p{font-size:10pt!important;line-height:1.5!important;margin:0 0 4mm!important}
+html body #document .suite-copy .suite-kicker{font-size:8pt!important;font-weight:700!important;letter-spacing:.08em!important;text-transform:uppercase;color:#087abd;margin:0 0 4mm!important}
+html body #document .suite-copy .suite-lead{font-size:16pt!important;font-weight:650;line-height:1.3!important;color:#103f59}
+html body #document .suite-copy table{width:100%!important;table-layout:fixed!important;margin:3mm 0 5mm!important}
+html body #document .suite-copy :is(th,td){font-size:9.1pt!important;line-height:1.42!important;padding:2.3mm 2.2mm!important;overflow-wrap:anywhere!important;vertical-align:top!important}
+html body #document .suite-copy th{background:#e5f1f7!important;color:#103f59!important}
+html body #document .suite-copy td:first-child{font-weight:600!important;width:29%!important}
+html body #document .suite-copy tr:nth-child(even) td{background:#f4f9fa!important}
+html body #document .suite-copy code{font-size:8.3pt!important;font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+html body #document .suite-copy small,html body #document .suite-copy .suite-small{font-size:8.5pt!important}
+.suite-status{display:inline-block;color:#106d76;font-weight:500;margin-top:2mm}
+.suite-note{padding:4mm;border-left:1mm solid #cda349;background:#fcf7eb;margin:4mm 0 5mm}
+.suite-note>b{display:block;font-size:10.5pt;color:#805a1b;margin-bottom:2mm}
+html body #document .suite-copy .suite-note p{font-size:9.5pt!important;margin:0!important;line-height:1.4!important}
+.suite-flow{list-style:none;display:flex;padding:0!important;margin:6mm 0!important;gap:3mm}
+.suite-flow>li{flex:1;border-top:1mm solid #087abd;background:#f1f7fa;padding:3mm;position:relative}
+.suite-flow>li:nth-child(even){border-color:#168a87}.suite-flow>li>span{display:block;color:#087abd;font-size:9pt;font-weight:700;margin-bottom:2mm}.suite-flow b{display:block;font-size:10pt;margin-bottom:2mm}
+html body #document .suite-copy .suite-flow p{font-size:9pt!important;line-height:1.4!important;margin:0!important}
+.suite-cards{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin:4mm 0}
+.suite-cards article{border:1px solid #cbdde7;border-top:1mm solid #168a87;padding:4mm}
+html body #document .suite-copy .suite-cards p{font-size:9.5pt!important;margin:0!important}
+.suite-toc{display:grid;gap:0;margin:2mm 0 5mm}
+.suite-toc>a{display:flex;justify-content:space-between;gap:5mm;border-bottom:1px solid #cbdde7;text-decoration:none;font-size:9.2pt;line-height:1.35;padding:2.3mm 0}
+.suite-toc b{color:#087abd}.suite-toc a:hover{color:#087abd}
+.suite-source-facsimile{display:block;width:auto;max-width:100%;height:210mm;object-fit:contain;margin:auto}
+html body #document>.page:after{content:'';position:absolute;bottom:0;left:0;right:0;height:2.7mm;background:linear-gradient(90deg,#087abd 0 65%,#24b5aa 65% 88%,#a4c85b 88%)}
+html body #document .pf{font-family:Inter,Arial,sans-serif!important;left:17mm!important;right:17mm!important;bottom:8mm!important;font-size:7.5pt!important;white-space:nowrap}
+html body #document .ph span{font-size:7.5pt!important}
+html body #document .retained-page .content{max-height:none!important}
+@page{size:A4;margin:0}
+@media print{html body{padding:0!important}html body #document>.page{margin:0!important;break-after:page!important}html body #document>.page:last-child{break-after:auto!important}}
+
+/* Clean document view and a single cover / contents sequence. */
+html body{padding:0!important}
+html body #document>.suite-page .suite-copy>h1{display:block!important}
+html body #document>.suite-page .suite-toc{margin-top:8mm!important}
+html body #document>.suite-page .suite-toc>a{padding:3.2mm 0!important;font-size:10pt!important}
+html body #document>.suite-page .suite-toc>a span{font-size:10pt!important}
+html body #document>.brief-page .suite-copy{font-size:10.5pt!important;line-height:1.5!important}
+html body #document>.brief-page .suite-copy>h1{font-size:23pt!important;margin:0 0 6mm!important}
+html body #document>.brief-page .suite-copy p{font-size:10.5pt!important;line-height:1.48!important;margin:0 0 4mm!important}
+html body #document>.brief-page .suite-copy .suite-kicker{font-size:8pt!important;line-height:1.3!important}
+html body #document>.brief-page .suite-copy table{margin:4mm 0 5mm!important}
+html body #document>.brief-page .suite-copy :is(th,td){font-size:9.6pt!important;line-height:1.44!important;padding:2.8mm!important;overflow-wrap:normal!important}
+html body #document>.brief-page .suite-copy table th:nth-child(1){width:30%!important}
+html body #document>.brief-page .suite-copy .suite-flow{gap:4mm!important;margin:5mm 0!important}
+html body #document>.brief-page .suite-copy .suite-flow>li{padding:3.5mm!important;list-style:none!important;margin:0!important}
+html body #document>.brief-page .suite-copy .suite-flow>li:not(:last-child)::after{content:'→';position:absolute;right:-4mm;top:6mm;color:#087abd;font-weight:700;width:4mm;text-align:center}
+html body #document>.brief-page .suite-copy .suite-flow p{font-size:9pt!important;margin:0!important;line-height:1.4!important}
+html body #document>.brief-page .suite-copy .suite-flow b{font-size:10pt!important}
+html body #document>.brief-page .suite-copy .suite-cards p{font-size:10pt!important;margin:0!important}
+html body #document>.brief-page .suite-copy .suite-cards h2{font-size:12pt!important;margin:0 0 2mm!important}
+html body #document>.brief-page .suite-copy .suite-note{padding:3.5mm!important;margin:4mm 0!important}
+html body #document>.brief-page .suite-copy .suite-note p{font-size:9.8pt!important;margin:0!important}
+.brief-journey{display:grid;gap:4mm;margin:5mm 0}
+.brief-journey article{display:flex;gap:4mm;align-items:flex-start;background:#f1f7fa;border-left:1mm solid #168a87;padding:3mm 4mm;position:relative}
+.brief-journey article:not(:last-child)::after{content:'↓';position:absolute;bottom:-4mm;left:50%;color:#087abd;line-height:4mm}
+html body #document>.brief-page .suite-copy .brief-journey span{font-size:11pt!important;font-weight:700!important;white-space:nowrap;min-width:15mm;color:#087abd!important;padding-top:1mm}
+html body #document>.brief-page .suite-copy .brief-journey h2{font-size:11pt!important;margin:0 0 1mm!important}
+html body #document>.brief-page .suite-copy .brief-journey p{font-size:9.5pt!important;margin:0!important}
+html body #document>.brief-page .suite-copy .brief-steps{list-style:none!important;counter-reset:steps;padding:0!important;margin:5mm 0!important;display:grid;gap:3mm}
+html body #document>.brief-page .suite-copy .brief-steps li{counter-increment:steps;position:relative;list-style:none!important;padding:2mm 3mm 2mm 14mm!important;margin:0!important;border-left:1px solid #cbdde7}
+.brief-steps li:before{content:counter(steps,decimal-leading-zero);position:absolute;left:3mm;top:2mm;color:#087abd;font-weight:700}
+html body #document>.brief-page .suite-copy .brief-steps li>b{display:block;font-size:11pt!important;margin-bottom:1mm}
+html body #document>.brief-page .suite-copy .brief-steps li>p{font-size:10pt!important;margin:0!important}
+
+html body #document>.brief-page[id^="PRD-"] .suite-copy table th:nth-child(1){width:30%!important}
+html body #document>.brief-page[id^="PRD-"] .suite-copy table th:nth-child(2){width:15%!important}
+html body #document>.brief-page[id^="PRD-"] .suite-copy table th:nth-child(3){width:55%!important}
+html body #document>.brief-page .suite-copy .feature-label{display:inline-block;padding:1mm 1.5mm;font-size:8.7pt!important;font-weight:700!important;border-radius:2px}
+html body #document>.brief-page .suite-copy .feature-label.planned{color:#075d8b!important;background:#e5f1f7!important}
+html body #document>.brief-page .suite-copy .feature-label.new{color:#16634c!important;background:#e3f3ec!important}
+
+/* Blueprint typography and branding, with a minimal cover. */
+html body #document>.suite-cover>.publication-cover{height:239mm!important;display:flex!important;flex-direction:column!important;padding:0!important}
+html body #document>.suite-cover .publication-hero{padding-top:9mm!important}
+html body #document>.suite-cover .publication-kicker{font-size:9pt!important;line-height:1.3!important;font-weight:700!important;letter-spacing:.09em!important;text-transform:uppercase;color:#087abd!important;margin:0 0 7mm!important}
+html body #document>.suite-cover .publication-hero h1{display:block!important;font-size:60pt!important;line-height:1.06!important;letter-spacing:-.045em!important;color:#087abd!important;margin:0!important}
+html body #document>.suite-cover .publication-hero h1 span{display:block!important;font-size:36pt!important;line-height:1.17!important;letter-spacing:-.03em!important;color:#103f59!important;margin-top:4mm!important}
+html body #document>.suite-cover .publication-type{margin-top:30mm!important;padding:8mm 6mm!important;background:#103f59!important;border-bottom:1.2mm solid #24b5aa!important}
+html body #document>.suite-cover .publication-type h2{font-size:24pt!important;line-height:1.2!important;color:white!important;font-weight:650!important;margin:0!important}
+html body #document>.suite-cover .publication-meta{display:grid!important;grid-template-columns:.75fr 1.15fr 1.1fr 1.2fr;gap:0;margin-top:auto!important;padding-top:6mm!important;border-top:1px solid #cbdde7}
+html body #document>.suite-cover .publication-meta>div{padding:0 4mm;border-left:1px solid #cbdde7}
+html body #document>.suite-cover .publication-meta>div:first-child{padding-left:0;border-left:0}
+html body #document>.suite-cover .publication-meta span{display:block;font-size:8pt!important;line-height:1.4!important;text-transform:uppercase;letter-spacing:.05em;color:#486779!important;margin:0 0 2mm!important}
+html body #document>.suite-cover .publication-meta b{display:block;font-size:11pt!important;line-height:1.45!important;color:#103f59!important}
+
+/* Group business capabilities under their MetLife stage without repeating features. */
+html body #document>.brief-page .suite-copy .stage-features .stage-heading th{width:auto!important;background:#e5f1f7!important;color:#103f59!important;font-size:10.3pt!important;line-height:1.35!important;padding:2.4mm 2.8mm!important;border-top:1px solid #cbdde7!important}
+html body #document>.brief-page .suite-copy .stage-features tbody+tbody .stage-heading th{border-top:1.5mm solid white!important}
+html body #document>.page.suite-cover>.publication-cover>.publication-purpose{font-size:12pt!important;line-height:1.5!important;color:#345a70!important;margin:9mm 0 7mm!important;max-width:165mm}
+html body #document>.suite-cover .publication-path{padding:5mm 6mm 6mm!important;background:#edf6fa!important;border-top:1mm solid #168a87!important}
+html body #document>.suite-cover .publication-path>p{font-size:9pt!important;line-height:1.4!important;color:#087abd!important;margin:0 0 5mm!important}
+html body #document>.suite-cover .publication-path ol{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:7mm;list-style:none!important;margin:0!important;padding:0!important}
+html body #document>.suite-cover .publication-path li{position:relative;list-style:none!important;margin:0!important;padding:0!important}
+html body #document>.suite-cover .publication-path li:not(:last-child)::after{content:'→';position:absolute;right:-5mm;top:10mm;color:#168a87;font-size:17pt}
+html body #document>.suite-cover .publication-path li>span{display:flex;align-items:center;justify-content:center;width:7mm;height:7mm;border:1px solid #168a87;border-radius:50%;font-size:8.5pt!important;color:#168a87!important;margin-bottom:3mm}
+html body #document>.suite-cover .publication-path li>b{display:block;font-size:12pt!important;line-height:1.25!important;color:#103f59!important;margin-bottom:2mm}
+html body #document>.page.suite-cover .publication-path li>small{font-weight:400!important;letter-spacing:0!important;display:block;font-size:9pt!important;line-height:1.4!important;color:#486779!important}
+
+html body #document>#PRD-summary .suite-copy table th:nth-child(1){width:28%!important}
+html body #document>#PRD-summary .suite-copy table th:nth-child(2){width:72%!important}
+
+/* Business requirements: restrained blue/teal, clear ownership and a readable flow. */
+html body #document>.brd-page .suite-copy>h1{padding-bottom:4mm!important;border-bottom:1mm solid #168a87;margin-bottom:5mm!important}
+html body #document>.brd-page .suite-copy>h2{margin:5mm 0 2.5mm!important;color:#103f59!important}
+html body #document>.brd-page .suite-copy table th:first-child{width:30%!important}
+html body #document>.brd-page .suite-copy table thead th{background:#103f59!important;color:#fff!important;border-color:#103f59!important}
+html body #document>.brd-page .suite-copy table td{border-bottom:1px solid #d7e5eb!important;padding:2.7mm!important}
+html body #document>.brd-page .suite-copy table tbody tr:nth-child(even) td{background:#f0f7f8!important}
+html body #document>.brd-page .suite-copy table td:first-child{color:#125362!important}
+.brd-intro{padding:5mm;background:#eaf4fa;border-left:1.3mm solid #087abd;margin:0 0 5mm}
+.brd-eyebrow{display:block;font-size:8pt;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:2mm;color:#07699d}
+html body #document>.brd-page .suite-copy .brd-intro p{font-size:15pt!important;line-height:1.35!important;color:#103f59;font-weight:600;margin:0!important}
+html body #document>.brd-page .suite-copy .brd-journey{display:grid;grid-template-columns:repeat(3,1fr);gap:5mm;padding:0!important;margin:3mm 0 5mm!important;list-style:none!important}
+html body #document>.brd-page .suite-copy .brd-journey li{position:relative;list-style:none!important;padding:4mm!important;margin:0!important;background:#eff7f8;border-top:1mm solid #168a87}
+.brd-journey li:not(:last-child)::after{content:'→';position:absolute;right:-4.5mm;top:12mm;color:#087abd;font-size:15pt}
+.brd-journey li>span{display:block;font-size:8pt;font-weight:700;color:#0a6f72;margin-bottom:2mm}
+.brd-journey li>b{display:block;font-size:10.5pt;line-height:1.3;color:#103f59;margin-bottom:2mm}
+html body #document>.brd-page .suite-copy .brd-journey p{font-size:9.2pt!important;margin:0!important;line-height:1.4!important}
+.brd-context{background:#eff7f5;border-left:1mm solid #168a87;padding:4mm;margin:4mm 0}
+.brd-context>b{display:block;color:#0b6561;font-size:10pt;margin-bottom:1.5mm}
+html body #document>.brd-page .suite-copy .brd-context p{font-size:9.6pt!important;margin:0!important;line-height:1.45!important}
+html body #document>.brd-page .suite-copy .brd-source{font-size:8.8pt!important;color:#486779;margin-top:4mm!important}
+html body #document>.brd-page .suite-copy .brd-cross-reference{font-size:9.5pt!important;padding:3mm 0;border-top:1px solid #cbdde7;color:#486779}
+html body #document>.brd-page .suite-copy .brd-delivery{list-style:none!important;margin:5mm 0!important;padding:0!important;display:grid;gap:3mm}
+html body #document>.brd-page .suite-copy .brd-delivery>li{display:grid;grid-template-columns:10mm 1fr;gap:3mm;list-style:none!important;margin:0!important;padding:3.5mm!important;background:#f2f7fa;border-left:1mm solid #087abd}
+.brd-step-number{display:flex;align-items:center;justify-content:center;height:8mm;width:8mm;border-radius:50%;background:#087abd;color:white;font-size:9pt;font-weight:700}
+.brd-owner{display:block;color:#087abd;font-size:8pt;font-weight:700;margin-bottom:1mm;letter-spacing:.02em}
+.brd-owner.metlife{color:#0b6561}.brd-owner.joint{color:#345a70}
+html body #document>.brd-page .suite-copy .brd-delivery h2{font-size:11pt!important;margin:0 0 1.5mm!important}
+html body #document>.brd-page .suite-copy .brd-delivery p{font-size:9.6pt!important;line-height:1.4!important;margin:0!important}
+.brd-tech-paths,.brd-ownership{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin:4mm 0 5mm}
+.brd-tech-paths article{padding:4mm;background:#eaf4fa;border-top:1mm solid #087abd}
+.brd-tech-paths article:last-child{background:#edf7f4;border-color:#168a87}
+html body #document>.brd-page .suite-copy .brd-tech-paths h2{font-size:12pt!important;margin:0 0 2mm!important}
+html body #document>.brd-page .suite-copy .brd-tech-paths p{font-size:9.7pt!important;margin:0!important}
+.brd-handoff{padding:4mm;background:#103f59;color:white;margin:5mm 0}
+.brd-handoff>b{display:block;font-size:11pt;margin-bottom:2mm}
+html body #document>.brd-page .suite-copy .brd-handoff p{font-size:10pt!important;color:white!important;margin:0!important}
+.brd-ownership article{padding:5mm;border-top:1.2mm solid #087abd;background:#eaf4fa}
+.brd-ownership .brd-metlife{background:#edf7f4;border-color:#168a87}
+.brd-metlife .brd-eyebrow{color:#0b6561}
+html body #document>.brd-page .suite-copy .brd-ownership h2{font-size:13pt!important;margin:0 0 3mm!important}
+html body #document>.brd-page .suite-copy .brd-ownership ul{padding-left:4mm!important;margin:0!important;list-style:disc!important}
+html body #document>.brd-page .suite-copy .brd-ownership li{padding:0!important;margin:0 0 2mm!important;font-size:9.5pt!important;line-height:1.4!important;list-style:disc!important}

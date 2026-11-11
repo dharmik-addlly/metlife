@@ -19,12 +19,10 @@ from model.database.v1.code_file_change import (
 )
 from model.database.v1.code_review_package import CodeReviewPackage
 from model.database.v1.code_run import CodeRun, CodeRunEvent
-from model.database.v1.code_run_workspace import CodeRunWorkspace
 from model.database.v1.conversation import Conversation
 from model.database.v1.delivery_candidate import DeliveryCandidate
 from model.database.v1.evidence_link import EvidenceLink
 from model.database.v1.execution import Execution
-from model.database.v1.execution_budget import ExecutionBudget
 from model.database.v1.execution_operation import ExecutionOperation
 from model.database.v1.governance import DataRetentionPolicy, ManagedResource
 from model.database.v1.integration import Integration
@@ -38,7 +36,6 @@ from model.database.v1.system import System
 from model.database.v1.system_version import SystemVersion
 from model.database.v1.test_result import TestResult
 from model.database.v1.test_run import TestRun
-from model.database.v1.tool_invocation import ToolInvocation
 from model.database.v1.user import User
 from model.database.v1.work_item import WorkItem
 from model.database.v1.work_item_dependency import WorkItemDependency
@@ -47,7 +44,6 @@ from model.database.v1.workspace import Workspace
 CODE_CHANGE_TABLE_NAMES = (
     "code_runs",
     "code_run_events",
-    "code_run_workspaces",
     "code_file_changes",
     "code_file_change_requirements",
     "code_check_results",
@@ -65,7 +61,6 @@ DELIVERY_CONTROL_TABLE_NAMES = (
     "approval_inputs",
     "delivery_candidates",
     "execution_operations",
-    "execution_budgets",
     "data_retention_policies",
     "managed_resources",
 )
@@ -91,8 +86,6 @@ AIAE_TABLE_NAMES = (
     "integrations",
     "executions",
     "execution_operations",
-    "execution_budgets",
-    "tool_invocations",
     "test_runs",
     "test_results",
     "delivery_candidates",
@@ -135,7 +128,6 @@ __all__ = [
     "DeliveryCandidate",
     "CodeRun",
     "CodeRunEvent",
-    "CodeRunWorkspace",
     "CodeFileChange",
     "CodeFileChangeRequirement",
     "CodeCheckResult",
@@ -143,7 +135,6 @@ __all__ = [
     "CodeReviewPackage",
     "EvidenceLink",
     "Execution",
-    "ExecutionBudget",
     "ExecutionOperation",
     "GUID",
     "Integration",
@@ -158,7 +149,6 @@ __all__ = [
     "SystemVersion",
     "TestResult",
     "TestRun",
-    "ToolInvocation",
     "User",
     "WorkItem",
     "WorkItemDependency",

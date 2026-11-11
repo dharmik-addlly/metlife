@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.code_change.check_evidence import check_payload, load_checks
 from core.v1.services.code_change.service import CodeChangeService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import (
@@ -56,25 +57,17 @@ class _BuildAssessment:
         if run.state not in {"repair_ready", "review_ready"}:
             raise ConflictError("Build assessment requires completed local checks.")
         await CodeChangeService._require_operator(session, principal, run)
-        last_check = await _latest_event(session, run.id, "CheckFinished")
-        if last_check is None:
+        last_patch = await _latest_event(session, run.id, "PatchApplied")
+        checks = await load_checks(
+            session, run.id, after=last_patch.sequence if last_patch else 0
+        )
+        if not checks:
             raise ConflictError("No local check evidence exists.")
+        last_check = checks[-1]
         previous = await _latest_event(session, run.id, "BuildAssessed")
         if previous and previous.payload["last_check_sequence"] == last_check.sequence:
             return CodeBuildAssessment.model_validate(previous.payload["assessment"])
-        last_patch = await _latest_event(session, run.id, "PatchApplied")
-        checks = (
-            await session.scalars(
-                select(CodeRunEvent)
-                .where(
-                    CodeRunEvent.run_id == run.id,
-                    CodeRunEvent.event_type == "CheckFinished",
-                    CodeRunEvent.sequence > (last_patch.sequence if last_patch else 0),
-                )
-                .order_by(CodeRunEvent.sequence)
-            )
-        ).all()
-        facts = {"plan": run.plan, "checks": [row.payload for row in checks]}
+        facts = {"plan": run.plan, "checks": [check_payload(row) for row in checks]}
         instruction = load_agent_prompt(AgentPromptName.CODE_BUILD)
         result = await provider.generate(
             AIRequest(

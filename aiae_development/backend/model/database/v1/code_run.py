@@ -40,6 +40,12 @@ class CodeRun(Base):
         base_sha: Repository commit on which the run is based.
         context_fingerprint: Hash of governed context inputs for the code run.
         worktree_path: Local isolated worktree path.
+        worktree_id: Stable identifier of the allocated workspace, including legacy IDs.
+        worktree_created_at: Time the isolated workspace was allocated.
+        branch_name: Temporary workspace branch.
+        candidate_sha: Latest commit produced in this workspace.
+        cleanup_state: Whether the workspace is retained, pending cleanup, or cleaned.
+        cleaned_at: Time workspace cleanup completed.
         state: Current state of the code-change workflow.
         intent: Requested code-change objective.
         plan: Approved implementation plan.
@@ -71,6 +77,12 @@ class CodeRun(Base):
     base_sha = Column(String(40), nullable=False)
     context_fingerprint = Column(CHAR(64), nullable=True)
     worktree_path = Column(Text, nullable=True)
+    worktree_id = Column(GUID(), nullable=True)
+    worktree_created_at = Column(DateTime(timezone=True), nullable=True)
+    branch_name = Column(String(240), nullable=True)
+    candidate_sha = Column(String(64), nullable=True)
+    cleanup_state = Column(String(24), nullable=True)
+    cleaned_at = Column(DateTime(timezone=True), nullable=True)
     state = Column(String(32), nullable=False)
     intent = Column(Text, nullable=False)
     plan = Column(JSON, nullable=False)
@@ -111,6 +123,8 @@ class CodeRun(Base):
         ),
         Index("ix_code_runs_system_version", "system_id", "system_version_id"),
         Index("ix_code_runs_execution_id", "execution_id"),
+        Index("ix_code_runs_cleanup_state", "cleanup_state"),
+        UniqueConstraint("worktree_id", name="uq_code_runs_worktree_id"),
         Index("ix_code_runs_system_state_updated", "system_id", "state", "updated_at"),
         UniqueConstraint(
             "system_id", "idempotency_key", name="uq_code_runs_system_idempotency"
@@ -119,6 +133,23 @@ class CodeRun(Base):
         CheckConstraint("retry_budget >= 0", name="ck_code_runs_retry_budget"),
         CheckConstraint("state_version >= 0", name="ck_code_runs_state_version"),
         CheckConstraint("event_sequence >= 0", name="ck_code_runs_event_sequence"),
+        CheckConstraint(
+            "cleanup_state IN "
+            "('retained','cleanup_pending','cleaned','cleanup_failed')",
+            name="ck_code_runs_cleanup_state",
+        ),
+        CheckConstraint(
+            "cleanup_state <> 'cleaned' OR cleaned_at IS NOT NULL",
+            name="ck_code_runs_cleaned_at",
+        ),
+        CheckConstraint(
+            "(worktree_path IS NULL AND worktree_id IS NULL "
+            "AND worktree_created_at IS NULL AND cleanup_state IS NULL "
+            "AND branch_name IS NULL AND candidate_sha IS NULL AND cleaned_at IS NULL) "
+            "OR (worktree_path IS NOT NULL AND worktree_id IS NOT NULL "
+            "AND worktree_created_at IS NOT NULL AND cleanup_state IS NOT NULL)",
+            name="ck_code_runs_worktree_complete",
+        ),
         CheckConstraint("length(base_sha) IN (40, 64)", name="ck_code_runs_base_sha"),
         CheckConstraint("length(plan_hash) = 64", name="ck_code_runs_plan_hash"),
         CheckConstraint(
