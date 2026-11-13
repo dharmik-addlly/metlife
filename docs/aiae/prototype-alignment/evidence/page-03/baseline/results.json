@@ -1,0 +1,7 @@
+{
+  "checks": [
+    "entry desktop/mobile, document prerequisite, samples, persistence, next target and simulated states captured"
+  ],
+  "errors": [],
+  "external": []
+}

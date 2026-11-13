@@ -244,6 +244,11 @@
     return (s.labelByMarket && market && s.labelByMarket[market]) || s.label;
   };
   AIAE.routeTitle = function (pageKey, viewKey, sys) {
+    if (pageKey === 'systems') return 'Lead-management projects';
+    if (pageKey === 'new-system' && viewKey === 'start') return 'New project';
+    if (pageKey === 'new-system' && viewKey === 'people') return 'Reviewers and contacts';
+    if (pageKey === 'new-system' && viewKey === 'repository') return 'Repository';
+    if (pageKey === 'context' && viewKey === 'conversation') return 'Clarification questions';
     var st = AIAE.stageByPage(pageKey);
     var views = st ? st.views : ((AIAE.PAGES[pageKey] || {}).views || (AIAE.PAGES[pageKey] || {}).steps || []);
     var v = views.filter(function (x) { return x.key === viewKey; })[0];
@@ -253,7 +258,7 @@
   AIAE.documentTitle = function (pageKey, viewKey, sys) {
     var parts = [AIAE.routeTitle(pageKey, viewKey, sys)];
     if (sys && sys.shortName) parts.push(sys.shortName);
-    parts.push('AIAE Lead Nurturing');
+    parts.push(pageKey === 'index' || pageKey === 'systems' || pageKey === 'new-system' || (pageKey === 'context' && viewKey === 'conversation') ? 'AIAE Lead Management' : 'AIAE Lead Nurturing');
     return parts.join(' · ');
   };
 
@@ -282,10 +287,9 @@
   var KNOWN_HTML = PAGE_KEYS.map(function (k) { return k + '.html'; });
   var STORE_KEY = 'aiae.v3in.state';
   var WIN_PREFIX = 'AIAE2:';
-  /* India-first (FEEDBACK_ROUND3): the India Lead Nurturing System is the demo hero and India is the home workspace.
-   * The Japan hero ('jp-newsletter') still works whenever its id is used (?sys=jp-newsletter&at=…). */
-  var HERO_ID = 'in-lead-nurturing';
-  var HOME_WS = 'ws-in-digital-marketing';
+  /* Japan is the default example application; both market workspaces remain available. */
+  var HERO_ID = 'jp-newsletter';
+  var HOME_WS = 'ws-jp-digital-sales';
   /* Params that do their job once and are removed from the address bar afterwards (except with the memory backend,
    * where the URL is the only way to rebuild state on the next load). */
   var ONE_SHOT = ['reset', 'firstrun', 'returning', 'at', 'atsys', 'u', 'ws'];
@@ -458,7 +462,7 @@
   function defaultUserId() {
     var ids = Object.keys(R.people);
     for (var i = 0; i < ids.length; i++) if (R.people[ids[i]].demoUser) return ids[i];
-    return 'p-priya';
+    return 'u-aiko';
   }
   function defaultWorkspaceId() {
     var ids = Object.keys(R.workspaces);
@@ -1104,7 +1108,7 @@
   function guessLastVisited() {
     var s = state.session;
     var ids = Object.keys(state.systems).filter(function (id) { return state.systems[id].workspaceId === s.workspaceId; });
-    var id = state.systems[HERO_ID] ? HERO_ID : ids[0];
+    var id = state.systems[HERO_ID] && state.systems[HERO_ID].workspaceId === s.workspaceId ? HERO_ID : ids[0];
     var sys = id ? state.systems[id] : null;
     if (!sys) return null;
     var cur = AIAE.lifecycle ? AIAE.lifecycle.progress(sys).currentStage : 'context';
@@ -1115,8 +1119,11 @@
   function applyParams(p) {
     var s = state.session;
     if (p.u === '1') s.signedIn = true;
-    // This deployment has one workspace; old sessions and demo links cannot switch it.
-    s.workspaceId = defaultWorkspaceId();
+    // A URL target takes precedence; otherwise retain a valid saved workspace.
+    var linkedSystem = p.sys && (state.systems[p.sys] || R.systemSeeds[p.sys]);
+    if (linkedSystem && R.workspaces[linkedSystem.workspaceId]) s.workspaceId = linkedSystem.workspaceId;
+    else if (p.ws && R.workspaces[p.ws]) s.workspaceId = p.ws;
+    else if (!R.workspaces[s.workspaceId]) s.workspaceId = defaultWorkspaceId();
     if (p.firstrun === '1') { s.firstRun = { welcome: true, coach: {} }; s.lastVisited = null; s.lastSeenAt = null; }
     if (p.returning === '1') {
       s.signedIn = true;

@@ -1,0 +1,52 @@
+{
+  "market": "JP",
+  "workspaceId": "ws-jp-digital-sales",
+  "type": "capture",
+  "name": "Japan Newsletter Subscriber Nurture with Consultation Handoff",
+  "description": "",
+  "nameEdited": true,
+  "template": null,
+  "docs": {},
+  "ownerId": "u-aiko",
+  "ownerName": "Aiko Tanaka",
+  "setup": {
+    "sources": [],
+    "channels": [],
+    "scenarios": [],
+    "products": [],
+    "handoff": "",
+    "goal": "",
+    "kpis": [],
+    "notSure": {},
+    "docs": {},
+    "text": {}
+  },
+  "approvers": {
+    "businessOwner": "u-aiko",
+    "dataOwner": "p-kenji",
+    "designReviewers": [
+      "u-aiko",
+      "p-yuki"
+    ],
+    "securityOwner": "p-haruto",
+    "budgetOwner": "p-hana",
+    "prReviewer": "u-aiko",
+    "techLead": "p-yuki",
+    "qaLead": "p-daichi",
+    "governanceOwner": "p-emi",
+    "uatTech": "p-daichi",
+    "uatBiz": "p-mei",
+    "deploymentOwner": "p-ren",
+    "opsOwner": "p-sora",
+    "compliance": "p-emi"
+  },
+  "repo": {
+    "provider": "azure-repos",
+    "status": "idle",
+    "authorized": false,
+    "repoName": "",
+    "branch": "main"
+  },
+  "tried": {},
+  "savedAt": null
+}

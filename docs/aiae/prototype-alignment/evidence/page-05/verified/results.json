@@ -1,0 +1,15 @@
+{
+  "checks": [
+    "desktop repository copy and preserved configuration",
+    "authorization state and settings persist without external connection",
+    "simulated loading access error guidance and retry preserve settings",
+    "Continue creates one project with truthful simulated connection message",
+    "Connect later keeps repository unconnected and baseline review pending",
+    "mobile unconnected state and Back navigation are reachable",
+    "T11 Japan context and exact copy-only creation boundary",
+    "prior wizard titles and Page01 fit remain intact",
+    "no runtime errors or external requests"
+  ],
+  "errors": [],
+  "external": []
+}

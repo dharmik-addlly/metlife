@@ -1,0 +1,17 @@
+{
+  "checks": [
+    "first-time project wording, six-stage guidance and data disclosure",
+    "returning portfolio preserves outcome data without live claims",
+    "filters, no-results reset and persistent card/table layout",
+    "help sheet opens with six stages and closes with keyboard focus restored",
+    "creation/review links and outcome-project Continue destination",
+    "shared platform/project labels and workspace tooltip",
+    "desktop empty/loading/error presentations and retry",
+    "mobile first-time/returning layouts and required states remain reachable",
+    "T03-T06 use Japan project context without example wording",
+    "Page 01 shared-title/no-scroll regression at 1280x650",
+    "no runtime errors or external network requests"
+  ],
+  "errors": [],
+  "external": []
+}

@@ -1,5 +1,5 @@
 /* AIAE Lead Nurturing — data/people.js. Owner: package A1.
- * Fictional sample personas with role labels (CONTRACT §4.4). The demo user (signed in) is Priya Sharma in the India workspace; Aiko Tanaka is the Japan Business Owner persona.
+ * Fictional sample personas with role labels (CONTRACT §4.4). Aiko Tanaka is the default Japan sample user; India personas remain available.
  * roles: workspaceId → role keys (requester, businessOwner, budgetOwner, dataOwner, designReviewer, securityOwner, prReviewer,
  * uatTech, uatBiz, deploymentOwner, opsOwner, compliance, viewer). Approvals use sys.approvers, not these roles. */
 (function () {
@@ -12,7 +12,7 @@
   AIAE.definePeople([
     {
       id: 'u-aiko', name: 'Aiko Tanaka', initials: 'AT', title: 'Digital Sales Manager, Japan', roleLabel: 'Business Owner',
-      market: 'JP', persona: true, tone: 1,
+      market: 'JP', demoUser: true, persona: true, tone: 1,
       roles: (function () { var o = {}; o[JP] = ['requester', 'businessOwner', 'designReviewer', 'prReviewer']; return o; })()
     },
 
@@ -30,7 +30,7 @@
     /* India · Lead Nurturing (PNB MetLife) */
     {
       id: 'p-priya', name: 'Priya Sharma', initials: 'PS', title: 'Head of Digital Marketing, PNB MetLife India', roleLabel: 'Business Owner',
-      market: 'IN', demoUser: true, persona: true, tone: 5,
+      market: 'IN', persona: true, tone: 5,
       roles: (function () { var o = {}; o[IN] = ['requester', 'businessOwner', 'designReviewer', 'prReviewer']; o[JP] = ['viewer']; return o; })()
     },
     { id: 'p-arjun', name: 'Arjun Mehta', initials: 'AM', title: 'Customer Data Lead', roleLabel: 'Data Owner', market: 'IN', persona: true, tone: 6, roles: roles(IN, ['dataOwner']) },
@@ -42,8 +42,8 @@
     { id: 'p-nisha', name: 'Nisha Bhatt', initials: 'NB', title: 'Finance Business Partner', roleLabel: 'Budget Owner', market: 'IN', persona: true, tone: 2, roles: roles(IN, ['budgetOwner']) },
     { id: 'p-sanjay', name: 'Sanjay Kulkarni', initials: 'SK', title: 'Compliance Officer · Governance', roleLabel: 'Compliance', market: 'IN', persona: true, tone: 6, roles: roles(IN, ['compliance', 'governanceOwner']) },
     {
-      id: 'p-admin', name: 'Ishaan Verma', initials: 'IV', title: 'AIAE Platform Administrator, PNB MetLife India', roleLabel: 'Administrator',
-      market: 'IN', persona: true, admin: true, tone: 4, roles: roles(IN, ['admin'])
+      id: 'p-admin', name: 'Ishaan Verma', initials: 'IV', title: 'AIAE Platform Administrator, sample workspace', roleLabel: 'Administrator',
+      market: 'JP', persona: true, admin: true, tone: 4, roles: (function () { var o = {}; o[JP] = ['admin']; o[IN] = ['admin']; return o; })()
     },
     { id: 'p-meera', name: 'Meera Joshi', initials: 'MJ', title: 'CRM Platform Lead', roleLabel: 'Viewer', market: 'IN', persona: true, tone: 1, roles: roles(IN, []) }
   ]);

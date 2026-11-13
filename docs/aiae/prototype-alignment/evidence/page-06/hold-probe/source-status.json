@@ -1,0 +1,54 @@
+{
+  "before": [
+    {
+      "id": "src-doc-jp-brd",
+      "status": "quarantined"
+    },
+    {
+      "id": "src-doc-jp-journeys",
+      "status": "queued"
+    },
+    {
+      "id": "src-doc-jp-consent",
+      "status": "queued"
+    },
+    {
+      "id": "src-doc-jp-schema",
+      "status": "queued"
+    },
+    {
+      "id": "src-doc-jp-uat",
+      "status": "queued"
+    },
+    {
+      "id": "src-doc-jp-workshop",
+      "status": "queued"
+    }
+  ],
+  "after": [
+    {
+      "id": "src-doc-jp-brd",
+      "status": "queued"
+    },
+    {
+      "id": "src-doc-jp-journeys",
+      "status": "queued"
+    },
+    {
+      "id": "src-doc-jp-consent",
+      "status": "queued"
+    },
+    {
+      "id": "src-doc-jp-schema",
+      "status": "queued"
+    },
+    {
+      "id": "src-doc-jp-uat",
+      "status": "queued"
+    },
+    {
+      "id": "src-doc-jp-workshop",
+      "status": "queued"
+    }
+  ]
+}

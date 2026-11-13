@@ -1,0 +1,17 @@
+{
+  "checks": [
+    "fresh clarification copy and all supplied source choices",
+    "Other and secondary text survive validation and exclusive Not sure changes",
+    "first saved version has accurate actor source unknowns and custom edit hydration",
+    "second version preserves first snapshot and unresolved secondary responsibility",
+    "older questionnaire is read-only and Edit always opens latest answers",
+    "held sources unavailable and remain held across submit and every job transition",
+    "saved loading error empty and true no-source states do not mutate answers",
+    "mobile form history and keyboard access remain reachable",
+    "historical source evidence survives new holds and initial simulated states stay local",
+    "protected renderer shared-control wizard boundaries and tour context",
+    "no runtime errors or external requests"
+  ],
+  "errors": [],
+  "external": []
+}

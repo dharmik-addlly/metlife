@@ -1,0 +1,88 @@
+[
+  {
+    "width": 1440,
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\n1\nInputs\n, current step\n2\nApprovers\n, not started\n3\nRepository\n, not started\nSystem name\nSystem owner\nType a name or choose a person from this workspace.\nDescription (optional)\nDocuments\nUse samples\nRequirements & notes\nUpload documents\n\nNo files\n\nWorkflows & messages\nUpload documents\n\nNo files\n\nData & rules\nUpload documents\n\nNo files\n\nOther\nUpload documents\n\nNo files\n\nPDF, Word, Excel, PowerPoint, CSV or text · 20 MB per file\n\nCancel\nAutosave on\nContinue\nDemo tour",
+    "overflow": false,
+    "title": "Inputs · AIAE Lead Nurturing"
+  },
+  {
+    "state": "empty-continue",
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\n1\nInputs\n, current step\n2\nApprovers\n, not started\n3\nRepository\n, not started\nSystem name\nSystem owner\nType a name or choose a person from this workspace.\nDescription (optional)\nDocuments\nUse samples\nUpload a document to continue\nRequirements & notes\nUpload documents\n\nNo files\n\nWorkflows & messages\nUpload documents\n\nNo files\n\nData & rules\nUpload documents\n\nNo files\n\nOther\nUpload documents\n\nNo files\n\nPDF, Word, Excel, PowerPoint, CSV or text · 20 MB per file\n\nCancel\nDraft saved\nContinue\nDemo tour\nUpload a document to continue.\nUpload a document to continue."
+  },
+  {
+    "state": "samples",
+    "docs": {
+      "sample-mweu5cyb-p": {
+        "status": "ready",
+        "docId": "doc-jp-brd",
+        "name": "JP_System_Data_Requirements_v1.2.docx",
+        "bytes": 184320,
+        "section": "requirements"
+      },
+      "sample-mweu5cyb-q": {
+        "status": "ready",
+        "docId": "doc-jp-journeys",
+        "name": "JP_Nurture_Journeys_Survey_Routing.pptx",
+        "bytes": 2621440,
+        "section": "workflows"
+      },
+      "sample-mweu5cyb-r": {
+        "status": "ready",
+        "docId": "doc-jp-consent",
+        "name": "JP_Consent_Contact_Rules.pdf",
+        "bytes": 412672,
+        "section": "data"
+      },
+      "sample-mweu5cyb-s": {
+        "status": "ready",
+        "docId": "doc-jp-schema",
+        "name": "JP_Lead_Tables_Schema.xlsx",
+        "bytes": 96256,
+        "section": "data"
+      },
+      "sample-mweu5cyb-t": {
+        "status": "ready",
+        "docId": "doc-jp-uat",
+        "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+        "bytes": 61440,
+        "section": "data"
+      },
+      "sample-mweu5cyb-u": {
+        "status": "ready",
+        "docId": "doc-jp-workshop",
+        "name": "Discovery_Workshop_Notes_2026-09.docx",
+        "bytes": 51200,
+        "section": "requirements"
+      }
+    }
+  },
+  {
+    "state": "restored",
+    "docs": 6
+  },
+  {
+    "state": "next",
+    "url": "file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/new-system.html?step=people&freeze=1&coach=0"
+  },
+  {
+    "width": 390,
+    "text": "Skip to content\nJP\nAll projects\nAT\nNew system\n1\nInputs\n, current step\n2\n, not started\n3\n, not started\nSystem name\nSystem owner\nType a name or choose a person from this workspace.\nDescription (optional)\nDocuments\nUse samples\nRequirements & notes\nUpload documents\n\nNo files\n\nWorkflows & messages\nUpload documents\n\nNo files\n\nData & rules\nUpload documents\n\nNo files\n\nOther\nUpload documents\n\nNo files\n\nPDF, Word, Excel, PowerPoint, CSV or text · 20 MB per file\n\nCancel\nContinue",
+    "overflow": false,
+    "title": "Inputs · AIAE Lead Nurturing"
+  },
+  {
+    "state": "loading",
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\n1\nInputs\n, current step\n2\nApprovers\n, not started\n3\nRepository\n, not started\nLoading…\nLoading…\nLoading…\nDemo tour",
+    "overflow": false
+  },
+  {
+    "state": "error",
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\n1\nInputs\n, current step\n2\nApprovers\n, not started\n3\nRepository\n, not started\nYour draft didn't load\n\nAIAE could not open this step. Your draft is saved in this browser. Try again.\n\nTry again\nDemo tour",
+    "overflow": false
+  },
+  {
+    "state": "empty",
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\n1\nInputs\n, current step\n2\nApprovers\n, not started\n3\nRepository\n, not started\nSystem name\nSystem owner\nType a name or choose a person from this workspace.\nDescription (optional)\nDocuments\nUse samples\nRequirements & notes\nUpload documents\n\nNo files\n\nWorkflows & messages\nUpload documents\n\nNo files\n\nData & rules\nUpload documents\n\nNo files\n\nOther\nUpload documents\n\nNo files\n\nPDF, Word, Excel, PowerPoint, CSV or text · 20 MB per file\n\nCancel\nAutosave on\nContinue\nDemo tour",
+    "overflow": false
+  }
+]

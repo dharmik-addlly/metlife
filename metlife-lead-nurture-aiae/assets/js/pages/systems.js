@@ -1,5 +1,5 @@
-/* AIAE Lead Nurturing — pages/systems.js. Owner: package B1.
- * S03/S04: "Start here" (first-time / empty workspace: hero, illustrated 7-step journey, prepare checklist, templates)
+/* AIAE Lead Management — pages/systems.js. Owner: package B1.
+ * S03/S04: "Start here" (first-time / empty workspace: hero, illustrated journey, prepare checklist, templates)
  * and the portfolio (KPIs, filters, grid/table, system cards, continue row). ?firstrun=1 · ?returning=1 · ?sim=loading|empty|error. */
 (function () {
   'use strict';
@@ -20,26 +20,25 @@
     release: '<rect x="8" y="34" width="12" height="16" rx="2" class="a-bar1"/><rect x="24" y="26" width="12" height="24" rx="2" class="a-bar2"/><rect x="40" y="18" width="12" height="32" rx="2" class="a-bar3"/><path d="M8 54h52" class="a-axis"/><path d="m50 10 8-4-2 9" class="a-up"/><path d="M14 24 28 16l10 6 18-14" class="a-trend"/>'
   };
   var STEPS = [
-    { key: 'upload', band: 'Discover', title: 'Upload what you have', body: 'Brief, BRD, meeting notes and transcripts, data sources, your lead nurturing workflow.' },
-    { key: 'confirm', band: 'Discover', title: 'AIAE confirms what it understood', body: 'It shows what it found in your documents and lists what is still missing.' },
-    { key: 'chat', band: 'Discover', title: 'Chat to fill the gaps', body: 'AIAE asks one question at a time. Skip anything you are unsure about.' },
-    { key: 'package', band: 'Discover', title: 'Context package', body: 'AIAE writes the context summary and requirements; the Data Owner approves.', gate: 'Data Owner approves' },
-    { key: 'design', band: 'Design', title: 'AIAE designs the system', body: 'Data mapping, database design, architecture diagram and build plan.' },
-    { key: 'prototype', band: 'Design', title: 'Clickable HTML prototype', body: 'Open it in a new tab, ask for changes in chat; each change becomes a new version.', gate: 'You approve the design' },
-    { key: 'release', band: 'Build & release', title: 'Build, test and release', body: 'Sandbox build, tests, user testing, hand over, then monitoring.', gate: 'You approve each release' }
+    { key: 'upload', band: 'Define', title: 'Context', body: 'Collect permitted sources, workflows and missing-input owners.', gate: 'Named context review' },
+    { key: 'confirm', band: 'Define', title: 'Requirements', body: 'Confirm expected results, data contracts and required decisions.', gate: 'Named requirements review' },
+    { key: 'design', band: 'Create', title: 'Design & plan', body: 'Prepare screen and data design, component notes and the build plan.', gate: 'Named design review' },
+    { key: 'prototype', band: 'Create', title: 'Build', body: 'Build the application in the approved development environment.' },
+    { key: 'chat', band: 'Review', title: 'Development checks', body: 'Run planned checks and review the actual results.' },
+    { key: 'package', band: 'Review', title: 'Handover', body: 'Package the application and check evidence for MetLife.', gate: 'Named handover review' }
   ];
   var PREPARE = {
     must: [
-      { label: 'Project brief or BRD', detail: 'Goals, scope and what success looks like.' },
-      { label: 'Lead nurturing workflow', detail: 'Journeys or scenarios, even as a rough diagram.' },
-      { label: 'Data sources and field lists', detail: 'Tables or exports that hold your leads (sample data only).' },
-      { label: 'Consent and contact rules', detail: 'Consent per channel, do-not-contact, contact hours and follow-up limits.' }
+      { label: 'Business requirements and workflows', detail: 'Goals, scope, journeys and expected results.' },
+      { label: 'Permitted sources and field mappings', detail: 'Approved test data, source fields and their meanings.' },
+      { label: 'Consent and business rules', detail: 'Consent by channel, contact limits and routing decisions.' },
+      { label: 'Supplied API contracts', detail: 'Interfaces and data contracts where relevant.' }
     ],
     helpful: [
       { label: 'Meeting notes, call transcripts and chat exports' },
       { label: 'Approved message templates' },
       { label: 'KPIs and baseline' },
-      { label: 'Existing test cases' }
+      { label: 'Existing test cases and expected outcomes' }
     ]
   };
   var FALLBACK_TEMPLATES = {
@@ -92,18 +91,19 @@
   /* ---------------------------------------------------------------- start here */
   function journey(ctx, opts) {
     opts = opts || {};
-    var bands = [['Discover', 1, 5], ['Design', 5, 7], ['Build & release', 7, 8]];
+    var bands = [['Define', 1, 3], ['Create', 3, 5], ['Review', 5, 7]];
     return h`<div class="p-systems-journey${opts.compact ? ' p-systems-journey--compact' : ''}"${raw(opts.tour === false ? '' : ' data-tour="how-it-works"')}>
       <div class="p-systems-journey__bands" aria-hidden="true">${bands.map(function (b) { return h`<span class="p-systems-band" style="--from:${b[1]};--to:${b[2]}">${b[0]}</span>`; })}</div>
-      <ol class="p-systems-journey__steps" aria-label="How AIAE works, 7 steps">${STEPS.map(function (s, i) {
+      <ol class="p-systems-journey__steps" aria-label="How AIAE works, 6 stages">${STEPS.map(function (s, i) {
         return h`<li class="p-systems-jstep" style="--i:${i}" data-band="${s.band}">
           <span class="p-systems-jstep__art"><svg viewBox="0 0 70 60" aria-hidden="true" focusable="false">${raw(ART[s.key])}</svg></span>
           <span class="p-systems-jstep__band">${s.band}</span>
           <span class="p-systems-jstep__head"><span class="p-systems-jstep__n" aria-hidden="true">${i + 1}</span><span class="p-systems-jstep__title"><span class="sr-only">Step ${i + 1}: </span>${s.title}</span></span>
           ${opts.compact ? '' : h`<span class="p-systems-jstep__body">${s.body}</span>`}
-          ${s.gate ? h`<span class="p-systems-gate">${ctx.ui.icon('user-check', { size: 14 })}<span>You approve</span><span class="sr-only">: ${s.gate}</span></span>` : ''}
+          ${s.gate ? h`<span class="p-systems-gate">${ctx.ui.icon('user-check', { size: 14 })}<span>Named review</span><span class="sr-only">: ${s.gate}</span></span>` : ''}
         </li>`;
       })}</ol>
+      <p class="p-systems-journey__note">AIAE prepares the application and development-check evidence for handover. MetLife owns formal QA, UAT and acceptance after handover.</p>
     </div>`;
   }
   function prepareCard(ctx) {
@@ -113,7 +113,7 @@
       return h`<li class="p-systems-prep__item"><span class="p-systems-prep__icon" data-must="${must ? '1' : '0'}" aria-hidden="true">${ui.icon(must ? 'check-circle' : 'circle-dashed', { size: 16 })}</span><span><span class="p-systems-prep__label">${it.label}</span>${it.detail ? h`<span class="p-systems-prep__detail">${it.detail}</span>` : ''}</span></li>`;
     };
     return h`<section class="p-systems-panel p-systems-prep" data-tour="prepare-checklist">
-      <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('list-check', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-prep-t">Prepare before you start</h2><p class="p-systems-panel__sub">Bring what you have. All of it or only some: anything missing can be added later, and AIAE asks about it.</p></div></div>
+      <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('list-check', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-prep-t">Prepare before you start</h2><p class="p-systems-panel__sub">Start with the inputs you have. AIAE asks for what is missing; unresolved required information holds the affected work.</p></div></div>
       <div class="p-systems-prep__cols">
         <div><h3 class="p-systems-prep__h">Most useful</h3><ul class="p-systems-prep__list">${PREPARE.must.map(function (x) { return item(x, true); })}</ul></div>
         <div><h3 class="p-systems-prep__h">Helpful</h3><ul class="p-systems-prep__list">${PREPARE.helpful.map(function (x) { return item(x, false); })}</ul></div>
@@ -126,11 +126,12 @@
     return h`<section class="p-systems-start${withPortfolio ? ' p-systems-start--inline' : ''}" aria-labelledby="p-systems-hero-t">
       <div class="p-systems-hero" data-tour="welcome-cards">
         <div class="p-systems-hero__text">
-          <p class="p-systems-hero__eyebrow">${ui.marketTag(ws.market || 'JP')}<span>${withPortfolio ? 'Welcome to AIAE Lead Nurturing' : 'Start here'}</span></p>
-          <h1 class="p-systems-hero__title" id="p-systems-hero-t">${ws.market === 'IN' ? 'Create your India lead nurturing system' : 'Create your first lead nurturing system'}</h1>
-          <p class="p-systems-hero__sub">Design, deliver, and monitor lead nurturing systems with AI assistance and human approval.</p>
+          <p class="p-systems-hero__eyebrow">${ui.marketTag(ws.market || 'JP')}<span>${withPortfolio ? 'Welcome to AIAE Lead Management' : 'Start here'}</span></p>
+          <h1 class="p-systems-hero__title" id="p-systems-hero-t">Create your first lead-management project</h1>
+          <p class="p-systems-hero__sub">Turn business requirements into a reviewable application with AI assistance and human approval.</p>
+          ${ws.market === 'JP' ? h`<p class="p-systems-hero__sub">Project: Japan lead-management POC</p>` : ''}
           <div class="p-systems-hero__actions">
-            ${ui.button({ label: 'Create a lead nurturing system', variant: 'primary', size: 'lg', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}
+            ${ui.button({ label: 'Create a project', variant: 'primary', size: 'lg', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}
 
           </div>
         </div>
@@ -149,14 +150,14 @@
     var hand = inUse.reduce(function (n, s) { return n + handoffs(s); }, 0);
     return h`<div class="p-systems-kpis" data-tour="kpis">
       ${ui.kpiTile({ label: 'In progress', value: list.length - inUse.length, hint: 'Being designed, built or tested' })}
-      ${ui.kpiTile({ label: 'In use', value: inUse.length, hint: marketOf(ctx) === 'JP' ? 'Japan POC · sample traffic' : 'Pilot' })}
+      ${ui.kpiTile({ label: 'Projects with outcome data', value: inUse.length, hint: 'Sample data' })}
       ${ui.kpiTile({ label: 'Waiting for you', value: waiting, href: ctx.nav.href('approvals', {}), hint: waiting ? 'Open your approvals' : 'Nothing to approve' })}
-      ${ui.kpiTile({ label: 'Advisor handoffs · last 30 days', value: hand ? hand.toLocaleString('en-US') : 0, hint: inUse.length ? 'Systems in use, sample traffic' : 'No system in use yet' })}
+      ${ui.kpiTile({ label: 'Advisor handoffs', value: hand ? hand.toLocaleString('en-US') : 0, hint: 'Sample data' })}
     </div>`;
   }
   function stageOptions(ctx, list) {
     var seen = {}, out = [{ value: '', label: 'All stages' }];
-    list.forEach(function (s) { var k = stageKeyOf(ctx, s); if (!seen[k]) { seen[k] = 1; out.push({ value: k, label: k === 'monitor' ? 'In use' : AIAE.stageLabel(k, s.market) }); } });
+    list.forEach(function (s) { var k = stageKeyOf(ctx, s); if (!seen[k]) { seen[k] = 1; out.push({ value: k, label: k === 'monitor' ? 'Business outcomes' : AIAE.stageLabel(k, s.market) }); } });
     return out;
   }
   function distinct(list, fn, allLabel) {
@@ -166,8 +167,8 @@
   }
   function filters(ctx, list) {
     var ui = ctx.ui;
-    return h`<div class="p-systems-filters" role="search" aria-label="Filter systems">
-      ${ui.input({ name: 'p-q', label: 'Search systems', hideLabel: true, icon: 'search', placeholder: 'Search by name, journey or channel', value: F.q, data: { pfilter: 'q' }, className: 'p-systems-filters__q' })}
+    return h`<div class="p-systems-filters" role="search" aria-label="Filter projects">
+      ${ui.input({ name: 'p-q', label: 'Search projects', hideLabel: true, icon: 'search', placeholder: 'Search by name, journey or channel', value: F.q, data: { pfilter: 'q' }, className: 'p-systems-filters__q' })}
       ${ui.select({ name: 'p-stage', label: 'Stage', hideLabel: true, value: F.stage, options: stageOptions(ctx, list), data: { pfilter: 'stage' } })}
       ${ui.select({ name: 'p-journey', label: 'Journey', hideLabel: true, value: F.journey, options: distinct(list, function (s) { return arr(s.journeys).map(function (j) { return { value: j, label: j }; }); }, 'All journeys'), data: { pfilter: 'journey' } })}
       ${ui.select({ name: 'p-channel', label: 'Channel', hideLabel: true, value: F.channel, options: distinct(list, function (s) { return arr(s.channels).filter(function (c) { return c.tier !== 'future'; }).map(function (c) { return { value: c.label, label: c.label }; }); }, 'All channels'), data: { pfilter: 'channel' } })}
@@ -184,28 +185,27 @@
     var ui = ctx.ui;
     var prog = L(ctx).progress(s);
     var inUse = s.status === 'in-use';
-    var next = L(ctx).nextStep(s, ctx.user);
+    var next = inUse ? { href: ctx.nav.systemHref(s, { view: 'overview' }), label: 'Open project', ownerShort: '', ownerType: 'human' } : L(ctx).nextStep(s, ctx.user);
     var needs = next.ownerType === 'human' && next.kind !== 'wait';
-    var ownerState = next.ownerType === 'aiae' ? 'AIAE working' : next.ownerType === 'system' ? 'Automatic checks'
+    var ownerState = next.ownerType === 'aiae' ? 'Next: AIAE' : next.ownerType === 'system' ? 'Automatic checks'
       : next.kind === 'wait' ? (next.ownerShort === 'Needs you' ? 'Needs you' : 'Waiting for a person')
       : next.kind === 'approve' ? (next.ownerShort === 'Needs you' ? 'Ready for your approval' : 'Waiting for approval')
       : next.ownerShort === 'Needs you' ? 'Needs you' : 'Needs a person';
     var stageKey = prog.currentStage;
-    var m = AIAE.market(s.market) || {};
     var owner = ownerId(s);
     var body = inUse
       ? h`<div class="p-systems-card__live">
-          <span class="p-systems-health"><span class="p-systems-health__dot" aria-hidden="true"></span>Healthy · ${m.monitoringChip || 'In use'}</span>
-          <div class="p-systems-card__livegrid"><span class="p-systems-card__stat"><span class="p-systems-card__statv">${handoffs(s).toLocaleString('en-US')}</span><span class="p-systems-card__statl">handoffs · 30 days</span></span>
-          <span class="p-systems-card__spark">${AIAE.widgets && AIAE.widgets.charts ? AIAE.widgets.charts.sparkline(spark(s), { width: 120, height: 32, label: 'Leads handed off, last 12 weeks' }) : ''}</span></div>
+          <span class="p-systems-health"><span class="p-systems-health__dot" aria-hidden="true"></span>Business outcomes</span>
+          <div class="p-systems-card__livegrid"><span class="p-systems-card__stat"><span class="p-systems-card__statv">${handoffs(s).toLocaleString('en-US')}</span><span class="p-systems-card__statl">Advisor handoffs · Sample data</span></span>
+          <span class="p-systems-card__spark">${AIAE.widgets && AIAE.widgets.charts ? AIAE.widgets.charts.sparkline(spark(s), { width: 120, height: 32, label: 'Illustrative trend' }) : ''}<span>Illustrative trend</span></span></div>
         </div>`
-      : h`<div class="p-systems-card__prog"><div class="p-systems-card__progrow"><span>${AIAE.stageLabel(stageKey, s.market)} · Stage ${AIAE.stages.map(function (x) { return x.key; }).indexOf(stageKey) + 1} of ${AIAE.stages.length - 1}</span><span class="p-systems-card__pct">${prog.overallPct}%</span></div>${ui.progressBar(prog.overallPct, { size: 4, label: 'Overall progress', autoTone: false })}</div>`;
+      : h`<div class="p-systems-card__prog"><div class="p-systems-card__progrow"><span>${AIAE.stageLabel(stageKey, s.market)}</span><span class="p-systems-card__pct">${prog.overallPct}%</span></div>${ui.progressBar(prog.overallPct, { size: 4, label: 'Sample progress', autoTone: false })}</div>`;
     return h`<li class="p-systems-cell"${dataAttrsFor(ctx, s)}><article class="p-systems-card${needs ? ' is-needs' : ''}"${raw(i === 0 ? ' data-tour="system-card"' : '')} aria-labelledby="p-sc-${s.id}">
-      <div class="p-systems-card__top"><h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${s.name}</a></h3><span class="p-systems-card__state">${inUse ? 'Sample release' : ownerState}</span></div>
-      <p class="p-systems-card__desc">${s.description}</p>
+      <div class="p-systems-card__top"><h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${s.name}</a></h3><span class="p-systems-card__state">${inUse ? 'Outcome data' : ownerState}</span></div>
+      <p class="p-systems-card__desc">${inUse ? String(s.description || '').replace(/ Running in the Japan POC environment on sample traffic\.$/, '') + ' · Sample data' : s.description}</p>
       ${body}
       <div class="p-systems-card__foot">
-        <a class="p-systems-card__next" href="${next.href}"><span class="p-systems-card__ownertag" data-owner="${next.ownerType}">${next.ownerShort || 'Next step'}</span><span class="p-systems-card__nextv">${next.label}</span>${ui.icon('arrow-right', { size: 14 })}</a>
+        <a class="p-systems-card__next" href="${next.href}">${inUse ? '' : h`<span class="p-systems-card__ownertag" data-owner="${next.ownerType}">${next.ownerShort || 'Next step'}</span>`}<span class="p-systems-card__nextv">${next.label}</span>${ui.icon('arrow-right', { size: 14 })}</a>
         <span class="p-systems-card__meta">${s.fixture ? 'Sample state' : 'Updated ' + U.relTime(s.updatedAt || s.createdAt)}</span>
       </div>
     </article></li>`;
@@ -213,16 +213,17 @@
   function tableView(ctx, list) {
     var ui = ctx.ui;
     var rows = list.map(function (s) {
-      var prog = L(ctx).progress(s), next = L(ctx).nextStep(s, ctx.user), inUse = s.status === 'in-use';
+      var prog = L(ctx).progress(s), inUse = s.status === 'in-use';
+      var next = inUse ? { href: ctx.nav.systemHref(s, { view: 'overview' }), label: 'Open project', ownerShort: '' } : L(ctx).nextStep(s, ctx.user);
       return h`<tr class="p-systems-cell"${dataAttrsFor(ctx, s)}>
         <th scope="row"><a href="${ctx.nav.systemHref(s)}" class="p-systems-tname">${s.name}</a><span class="p-systems-tsub">${arr(s.journeys).join(' · ')}</span></th>
-        <td>${inUse ? ui.statusChip('in-use') : AIAE.stageLabel(prog.currentStage, s.market)}</td>
+        <td>${inUse ? 'Business outcomes · Sample data' : AIAE.stageLabel(prog.currentStage, s.market)}</td>
         <td class="is-num">${inUse ? '—' : prog.overallPct + '%'}</td>
-        <td><a href="${next.href}">${next.label}</a><span class="p-systems-towner" data-owner="${next.ownerType}">${next.ownerShort || 'Next step'}</span></td>
+        <td><a href="${next.href}">${next.label}</a>${inUse ? '' : h`<span class="p-systems-towner" data-owner="${next.ownerType}">${next.ownerShort || 'Next step'}</span>`}</td>
         <td>${ui.personChip(ownerId(s), null, { size: 20, inline: true })}</td>
         <td class="p-systems-tmuted">${U.relTime(s.updatedAt || s.createdAt)}</td></tr>`;
     });
-    return h`<div class="c-table-wrap p-systems-table"><table class="c-table"><caption class="sr-only">Lead nurturing systems</caption><thead><tr><th scope="col">System</th><th scope="col">Stage</th><th scope="col" class="is-num">Progress</th><th scope="col">Your next step</th><th scope="col">Owner</th><th scope="col">Updated</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return h`<div class="c-table-wrap p-systems-table"><table class="c-table"><caption class="p-systems-table__caption">Lead-management projects · Sample progress and outcome data</caption><thead><tr><th scope="col">Project</th><th scope="col">Stage</th><th scope="col" class="is-num">Progress</th><th scope="col">Your next step</th><th scope="col">Owner</th><th scope="col">Updated</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   function continueRow(ctx, list) {
     var ui = ctx.ui;
@@ -230,24 +231,29 @@
     var sys = lv && lv.sysId ? list.filter(function (s) { return s.id === lv.sysId; })[0] : null;
     var target, where;
     if (sys) {
-      var page = lv.page && lv.page !== 'new-system' ? lv.page : 'system';
-      var p = { sys: sys.id }; if (lv.view) p.view = lv.view;
-      target = ctx.nav.href(page, p);
-      where = (page === 'system' ? 'System home' : AIAE.routeTitle(page, lv.view, sys)) + ' · ' + U.relTime(lv.at || sys.updatedAt);
+      if (sys.status === 'in-use') {
+        target = ctx.nav.systemHref(sys, { view: 'overview' });
+        where = 'Business outcomes · Sample data';
+      } else {
+        var page = lv.page && lv.page !== 'new-system' ? lv.page : 'system';
+        var p = { sys: sys.id }; if (lv.view) p.view = lv.view;
+        target = ctx.nav.href(page, p);
+        where = (page === 'system' ? 'Project overview' : AIAE.routeTitle(page, lv.view, sys)) + ' · ' + U.relTime(lv.at || sys.updatedAt);
+      }
     } else {
       sys = list[0];
       if (!sys) return '';
-      var n = L(ctx).nextStep(sys, ctx.user);
+      var n = sys.status === 'in-use' ? { href: ctx.nav.systemHref(sys, { view: 'overview' }), label: 'Open project' } : L(ctx).nextStep(sys, ctx.user);
       target = n.href; where = n.label + (n.ownerShort ? ' · ' + n.ownerShort : '');
     }
     var prog = L(ctx).progress(sys);
     var waiting = pendingHere(ctx).length;
     return h`<section class="p-systems-continue" data-tour="continue-row" aria-label="Continue where you left off">
-      <span class="p-systems-continue__ring">${ui.progressRing(sys.status === 'in-use' ? 100 : prog.overallPct, { size: 40, tone: sys.status === 'in-use' ? 'success' : null })}</span>
+      <span class="p-systems-continue__ring">${ui.progressRing(sys.status === 'in-use' ? 100 : prog.overallPct, { size: 40, tone: sys.status === 'in-use' ? 'success' : null, label: 'Sample progress' })}</span>
       <div class="p-systems-continue__text"><span class="p-systems-continue__eyebrow">Continue where you left off</span><span class="p-systems-continue__name">${sys.name}</span><span class="p-systems-continue__where">${where}</span></div>
       <div class="p-systems-continue__actions">
         ${waiting ? h`<a class="p-systems-waitchip" href="${ctx.nav.href('approvals', {})}">${ui.icon('user-check', { size: 14 })}<span>${U.plural(waiting, 'approval')} waiting for you</span></a>` : ''}
-        ${ui.button({ label: 'Continue', variant: 'primary', iconRight: 'arrow-right', href: target })}
+        ${ui.button({ label: sys.status === 'in-use' ? 'Open project' : 'Continue', variant: 'primary', iconRight: 'arrow-right', href: target })}
       </div>
     </section>`;
   }
@@ -255,23 +261,23 @@
     var ui = ctx.ui;
     var returning = !firstTime(ctx);
     return h`
-      ${showHead ? h`<header class="s-pagehead p-systems-head"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead nurturing systems</h1><p class="s-pagehead__sub">Every system ${wsOf(ctx).name || 'this workspace'} is building or running, how far along it is, and what is needed from you next.</p></div>
-        <div class="s-pagehead__actions">${returning ? ui.button({ label: 'How AIAE works', variant: 'tertiary', icon: 'help', action: 'p-systems-how' }) : ''}${ui.button({ label: 'New lead nurturing system', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</div></header>`
-      : h`<header class="p-systems-subhead"><h2 class="p-systems-subhead__title">Lead nurturing systems in ${wsOf(ctx).name || 'this workspace'}</h2>${ui.button({ label: 'New lead nurturing system', variant: 'secondary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</header>`}
+      ${showHead ? h`<header class="s-pagehead p-systems-head"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead-management projects</h1><p class="s-pagehead__sub">Review projects in this workspace, their current stage and the next action needed from you.</p></div>
+        <div class="s-pagehead__actions">${returning ? ui.button({ label: 'How AIAE works', variant: 'tertiary', icon: 'help', action: 'p-systems-how' }) : ''}${ui.button({ label: 'New project', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</div></header>`
+      : h`<header class="p-systems-subhead"><h2 class="p-systems-subhead__title">Projects in ${wsOf(ctx).name || 'this workspace'}</h2>${ui.button({ label: 'New project', variant: 'secondary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</header>`}
       ${returning ? continueRow(ctx, list) : ''}
       ${kpis(ctx, list)}
       ${filters(ctx, list)}
-      ${layout === 'table' ? tableView(ctx, list) : h`<ul class="p-systems-grid" aria-label="Systems">${list.map(function (s, i) { return card(ctx, s, i); })}</ul>`}
-      <div class="p-systems-noresults" hidden>${ui.emptyState({ illustration: 'search', title: 'No systems match these filters', body: 'Try a different search or clear the filters to see every system in this workspace.', actions: [ui.button({ label: 'Clear filters', variant: 'secondary', action: 'p-systems-clear' })], boxed: true })}</div>`;
+      ${layout === 'table' ? tableView(ctx, list) : h`<ul class="p-systems-grid" aria-label="Projects">${list.map(function (s, i) { return card(ctx, s, i); })}</ul>`}
+      <div class="p-systems-noresults" hidden>${ui.emptyState({ illustration: 'search', title: 'No projects match these filters', body: 'Try a different search or clear the filters to see every project in this workspace.', actions: [ui.button({ label: 'Clear filters', variant: 'secondary', action: 'p-systems-clear' })], boxed: true })}</div>`;
   }
 
   function render(ctx) {
     var ui = ctx.ui;
     if (ctx.sim === 'loading') {
-      return h`<div class="p-systems-loading"><header class="s-pagehead"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead nurturing systems</h1></div></header>${ui.skeleton({ kind: 'tiles', count: 4 })}${ui.skeleton({ kind: 'card', count: 3 })}</div>`;
+      return h`<div class="p-systems-loading"><header class="s-pagehead"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead-management projects</h1><p class="s-pagehead__sub">Loading sample project data…</p></div></header>${ui.skeleton({ kind: 'tiles', count: 4 })}${ui.skeleton({ kind: 'card', count: 3 })}</div>`;
     }
     if (ctx.sim === 'error') {
-      return h`<header class="s-pagehead"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead nurturing systems</h1></div></header>${ui.errorState({ title: "Your systems didn't load", body: 'AIAE could not reach this workspace. Nothing was changed. Try again.', retryAction: 'p-systems-retry' })}`;
+      return h`<header class="s-pagehead"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead-management projects</h1></div></header>${ui.errorState({ title: 'Sample state: projects did not load', body: 'This simulated error changed no project data. Try again.', retryAction: 'p-systems-retry' })}`;
     }
     var list = ctx.sim === 'empty' ? [] : systemsHere(ctx);
     if (!list.length) return startHere(ctx, false);
@@ -298,16 +304,16 @@
   }
   function downloadChecklist(ctx) {
     var ws = wsOf(ctx);
-    var lines = ['AIAE Lead Nurturing — Prepare before you start', 'Workspace: ' + (ws.name || ''), '', 'MUST HAVE'];
+    var lines = ['AIAE Lead Management — Prepare before you start', 'Workspace: ' + (ws.name || ''), '', 'MOST USEFUL'];
     PREPARE.must.forEach(function (x) { lines.push('[ ] ' + x.label + (x.detail ? ' — ' + x.detail : '')); });
     lines.push('', 'HELPFUL');
     PREPARE.helpful.forEach(function (x) { lines.push('[ ] ' + x.label); });
-    lines.push('', 'You can provide all of it or only some. AIAE confirms what it understood and asks about the rest.', 'Sample data only.');
+    lines.push('', 'Start with available inputs. AIAE asks about gaps; unresolved required information holds affected work.', 'Sample data only.');
     try {
       var blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
-      a.href = url; a.download = 'AIAE-lead-nurturing-checklist.txt';
+      a.href = url; a.download = 'AIAE-lead-management-checklist.txt';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
       ctx.ui.toast({ tone: 'success', text: 'Checklist downloaded as a text file.' });
@@ -345,7 +351,7 @@
         ctx.ui.toast({ tone: 'info', text: 'Hidden. "How AIAE works" at the top of this page brings it back.' });
       },
       'p-systems-how': function (ctx) {
-        ctx.ui.sheet.open({ title: 'How AIAE works', description: 'Seven steps from your documents to a tested lead nurturing system. You approve key gates.', width: 640, body: journey(ctx, { compact: true, tour: false }), secondary: 'Close' });
+        ctx.ui.sheet.open({ title: 'How AIAE works', description: 'Six stages from context through development checks and handover, with named human reviews.', width: 640, body: journey(ctx, { compact: true, tour: false }), secondary: 'Close' });
       },
       'p-systems-layout': function (ctx, el) {
         layout = el.getAttribute('data-value') === 'table' ? 'table' : 'grid';

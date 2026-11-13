@@ -1,0 +1,17 @@
+{
+  "checks": [
+    "market-neutral platform copy and separately identified Japan example",
+    "sample account picker, keyboard containment, Escape and focus return",
+    "access guidance describes MetLife ownership",
+    "double-click sample entry reaches Japan as Aiko and survives reload",
+    "original India session and stored system data survive entry",
+    "explicit India and Japan application deep links retain their context",
+    "read-only administrator sample keeps its existing route in Japan context",
+    "missing-access simulation holds both entry actions while guidance works",
+    "simulated failure/session states and retries remain usable",
+    "mobile layout and reduced-motion entry",
+    "no runtime errors or external network requests"
+  ],
+  "errors": [],
+  "external": []
+}

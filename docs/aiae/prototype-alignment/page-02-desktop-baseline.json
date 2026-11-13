@@ -1,0 +1,180 @@
+﻿[
+  {
+    "page": "systems.html?reset=1&firstrun=1&u=1&coach=0",
+    "errors": [],
+    "warnings": [],
+    "external": [],
+    "title": "Lead nurturing systems · AIAE Lead Nurturing",
+    "h1": "Create your first lead nurturing system",
+    "overflowX": false,
+    "selftest": {
+      "errors": [],
+      "deadControls": [],
+      "badLinks": [],
+      "missingTourTarget": [],
+      "overflowX": false,
+      "externalRequests": []
+    },
+    "eval": {
+      "text": "Skip to content\nMetLife\nAIAE Lead Nurturing\nJP\nRegion workspace:\nJapan · Digital Sales\nSystem:\nAll systems\nSearch systems, documents, requirements\nCtrl K\nDemo environment\nAT\nSystems\nApprovals\nRECENT SYSTEMS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nIn use\nWorkspace settings\n\nJP\nJapan · POC\nWelcome to AIAE Lead Nurturing\n\nCreate your first lead nurturing system\n\nDesign, deliver, and monitor lead nurturing systems with AI assistance and human approval.\n\nCreate a lead nurturing system\nHow it works\nDiscover\n1\nStep 1:\nUpload what you have\nDiscover\n2\nStep 2:\nAIAE confirms what it understood\nDiscover\n3\nStep 3:\nChat to fill the gaps\nDiscover\n4\nStep 4:\nContext package\nYou approve\n: Data Owner approves\nDesign\n5\nStep 5:\nAIAE designs the system\nv1 v2 v3\nDesign\n6\nStep 6:\nClickable HTML prototype\nYou approve\n: You approve the design\nBuild & release\n7\nStep 7:\nBuild, test and release\nYou approve\n: You approve each release\nPrepare before you start\n\nBring what you have. All of it or only some: anything missing can be added later, and AIAE asks about it.\n\nMost useful\nProject brief or BRD\nGoals, scope and what success looks like.\nLead nurturing workflow\nJourneys or scenarios, even as a rough diagram.\nData sources and field lists\nTables or exports that hold your leads (sample data only).\nConsent and contact rules\nConsent per channel, do-not-contact, contact hours and follow-up limits.\nHelpful\nMeeting notes, call transcripts and chat exports\nApproved message templates\nKPIs and baseline\nExisting test cases\nLead nurturing systems in Japan · Digital Sales\nNew lead nurturing system\nIn progress\n1\nBeing designed, built or tested\nIn use\n1\nJapan POC · sample traffic\nWaiting for you\n0\nNothing to approve\nAdvisor handoffs · last 30 days\n332\nSystems in use, sample traffic\nSearch systems\nStage\nAll stages\nData\nIn use\nJourney\nAll journeys\nBrochure requester\nSeminar applicant\nFace-to-face consultation\nWeb-to-call\nChannel\nAll channels\nEmail\nOwner\nAll owners\nAiko Tanaka\nCards\nTable\nJapan Brochure & Seminar Applicant Follow-up\nAIAE working\n\nFollows up brochure requesters and seminar applicants with helpful emails, emails only people who opted in, and passes ready leads to advisors. Proof of concept on sample data.\n\nData · Stage 3 of 12\n19%\nAIAE can do this\nCheck the field mapping\nSample state\nJapan Consultation Request Fast-Track\nSample release\n\nMoves consultation and web-to-call requests to advisors quickly with a complete handoff summary. Incomplete requests go to a review route first. Running in the Japan POC environment on sample traffic.\n\nHealthy · POC · sample traffic\n332\nhandoffs · 30 days\nNeeds you\nCheck monitoring\nSample state\nDemo tour",
+      "links": [
+        {
+          "text": "Create a lead nurturing system",
+          "href": "new-system.html?step=start"
+        },
+        {
+          "text": "New lead nurturing system",
+          "href": "new-system.html?step=start"
+        },
+        {
+          "text": "Waiting for you",
+          "href": "approvals.html"
+        },
+        {
+          "text": "Japan Brochure & Seminar Applicant Follow-up",
+          "href": "system.html?sys=jp-seminar"
+        },
+        {
+          "text": "AIAE can do this\nCheck the field mapping",
+          "href": "data.html?sys=jp-seminar&view=mapping"
+        },
+        {
+          "text": "Japan Consultation Request Fast-Track",
+          "href": "system.html?sys=jp-consult"
+        },
+        {
+          "text": "Needs you\nCheck monitoring",
+          "href": "operations.html?sys=jp-consult&view=overview"
+        }
+      ]
+    },
+    "screenshot": "..\\docs\\aiae\\prototype-alignment\\evidence\\page-02\\desktop\\systems_html_reset_1_firstrun_1_u_1_coach_0_1440.png",
+    "ok": true
+  },
+  {
+    "page": "systems.html?returning=1&coach=0",
+    "errors": [],
+    "warnings": [],
+    "external": [],
+    "title": "Lead nurturing systems · AIAE Lead Nurturing",
+    "h1": "Lead nurturing systems",
+    "overflowX": false,
+    "selftest": {
+      "errors": [],
+      "deadControls": [],
+      "badLinks": [],
+      "missingTourTarget": [],
+      "overflowX": false,
+      "externalRequests": []
+    },
+    "eval": {
+      "text": "Skip to content\nMetLife\nAIAE Lead Nurturing\nJP\nRegion workspace:\nJapan · Digital Sales\nSystem:\nAll systems\nSearch systems, documents, requirements\nCtrl K\nDemo environment\nAT\nSystems\nApprovals\nRECENT SYSTEMS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nIn use\nWorkspace settings\nLead nurturing systems\n\nEvery system Japan · Digital Sales is building or running, how far along it is, and what is needed from you next.\n\nHow AIAE works\nNew lead nurturing system\n19%\n19%\nContinue where you left off\nJapan Brochure & Seminar Applicant Follow-up\nField mapping · 20h ago\nContinue\nIn progress\n1\nBeing designed, built or tested\nIn use\n1\nJapan POC · sample traffic\nWaiting for you\n0\nNothing to approve\nAdvisor handoffs · last 30 days\n332\nSystems in use, sample traffic\nSearch systems\nStage\nAll stages\nData\nIn use\nJourney\nAll journeys\nBrochure requester\nSeminar applicant\nFace-to-face consultation\nWeb-to-call\nChannel\nAll channels\nEmail\nOwner\nAll owners\nAiko Tanaka\nCards\nTable\nJapan Brochure & Seminar Applicant Follow-up\nAIAE working\n\nFollows up brochure requesters and seminar applicants with helpful emails, emails only people who opted in, and passes ready leads to advisors. Proof of concept on sample data.\n\nData · Stage 3 of 12\n19%\nAIAE can do this\nCheck the field mapping\nSample state\nJapan Consultation Request Fast-Track\nSample release\n\nMoves consultation and web-to-call requests to advisors quickly with a complete handoff summary. Incomplete requests go to a review route first. Running in the Japan POC environment on sample traffic.\n\nHealthy · POC · sample traffic\n332\nhandoffs · 30 days\nNeeds you\nCheck monitoring\nSample state\nDemo tour",
+      "links": [
+        {
+          "text": "New lead nurturing system",
+          "href": "new-system.html?step=start"
+        },
+        {
+          "text": "Continue",
+          "href": "data.html?sys=jp-seminar&view=mapping"
+        },
+        {
+          "text": "Waiting for you",
+          "href": "approvals.html"
+        },
+        {
+          "text": "Japan Brochure & Seminar Applicant Follow-up",
+          "href": "system.html?sys=jp-seminar"
+        },
+        {
+          "text": "AIAE can do this\nCheck the field mapping",
+          "href": "data.html?sys=jp-seminar&view=mapping"
+        },
+        {
+          "text": "Japan Consultation Request Fast-Track",
+          "href": "system.html?sys=jp-consult"
+        },
+        {
+          "text": "Needs you\nCheck monitoring",
+          "href": "operations.html?sys=jp-consult&view=overview"
+        }
+      ]
+    },
+    "screenshot": "..\\docs\\aiae\\prototype-alignment\\evidence\\page-02\\desktop\\systems_html_returning_1_coach_0_1440.png",
+    "ok": true
+  },
+  {
+    "page": "systems.html?sim=empty&coach=0",
+    "errors": [],
+    "warnings": [],
+    "external": [],
+    "title": "Lead nurturing systems · AIAE Lead Nurturing",
+    "h1": "Create your first lead nurturing system",
+    "overflowX": false,
+    "selftest": {
+      "errors": [],
+      "deadControls": [],
+      "badLinks": [],
+      "missingTourTarget": [],
+      "overflowX": false,
+      "externalRequests": []
+    },
+    "eval": {
+      "text": "Skip to content\nMetLife\nAIAE Lead Nurturing\nJP\nRegion workspace:\nJapan · Digital Sales\nSystem:\nAll systems\nSearch systems, documents, requirements\nCtrl K\nDemo environment\nAT\nSystems\nApprovals\nRECENT SYSTEMS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nIn use\nWorkspace settings\n\nJP\nJapan · POC\nStart here\n\nCreate your first lead nurturing system\n\nDesign, deliver, and monitor lead nurturing systems with AI assistance and human approval.\n\nCreate a lead nurturing system\nHow it works\nDiscover\n1\nStep 1:\nUpload what you have\nDiscover\n2\nStep 2:\nAIAE confirms what it understood\nDiscover\n3\nStep 3:\nChat to fill the gaps\nDiscover\n4\nStep 4:\nContext package\nYou approve\n: Data Owner approves\nDesign\n5\nStep 5:\nAIAE designs the system\nv1 v2 v3\nDesign\n6\nStep 6:\nClickable HTML prototype\nYou approve\n: You approve the design\nBuild & release\n7\nStep 7:\nBuild, test and release\nYou approve\n: You approve each release\nPrepare before you start\n\nBring what you have. All of it or only some: anything missing can be added later, and AIAE asks about it.\n\nMost useful\nProject brief or BRD\nGoals, scope and what success looks like.\nLead nurturing workflow\nJourneys or scenarios, even as a rough diagram.\nData sources and field lists\nTables or exports that hold your leads (sample data only).\nConsent and contact rules\nConsent per channel, do-not-contact, contact hours and follow-up limits.\nHelpful\nMeeting notes, call transcripts and chat exports\nApproved message templates\nKPIs and baseline\nExisting test cases\nDemo tour",
+      "links": [
+        {
+          "text": "Create a lead nurturing system",
+          "href": "new-system.html?step=start"
+        }
+      ]
+    },
+    "screenshot": "..\\docs\\aiae\\prototype-alignment\\evidence\\page-02\\desktop\\systems_html_sim_empty_coach_0_1440.png",
+    "ok": true
+  },
+  {
+    "page": "systems.html?sim=loading&coach=0",
+    "errors": [],
+    "warnings": [],
+    "external": [],
+    "title": "Lead nurturing systems · AIAE Lead Nurturing",
+    "h1": "Lead nurturing systems",
+    "overflowX": false,
+    "selftest": {
+      "errors": [],
+      "deadControls": [],
+      "badLinks": [],
+      "missingTourTarget": [],
+      "overflowX": false,
+      "externalRequests": []
+    },
+    "eval": {
+      "text": "Skip to content\nMetLife\nAIAE Lead Nurturing\nJP\nRegion workspace:\nJapan · Digital Sales\nSystem:\nAll systems\nSearch systems, documents, requirements\nCtrl K\nDemo environment\nAT\nSystems\nApprovals\nRECENT SYSTEMS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nIn use\nWorkspace settings\nLead nurturing systems\nLoading…\nLoading…\nDemo tour",
+      "links": []
+    },
+    "screenshot": "..\\docs\\aiae\\prototype-alignment\\evidence\\page-02\\desktop\\systems_html_sim_loading_coach_0_1440.png",
+    "ok": true
+  },
+  {
+    "page": "systems.html?sim=error&coach=0",
+    "errors": [],
+    "warnings": [],
+    "external": [],
+    "title": "Lead nurturing systems · AIAE Lead Nurturing",
+    "h1": "Lead nurturing systems",
+    "overflowX": false,
+    "selftest": {
+      "errors": [],
+      "deadControls": [],
+      "badLinks": [],
+      "missingTourTarget": [],
+      "overflowX": false,
+      "externalRequests": []
+    },
+    "eval": {
+      "text": "Skip to content\nMetLife\nAIAE Lead Nurturing\nJP\nRegion workspace:\nJapan · Digital Sales\nSystem:\nAll systems\nSearch systems, documents, requirements\nCtrl K\nDemo environment\nAT\nSystems\nApprovals\nRECENT SYSTEMS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nIn use\nWorkspace settings\nLead nurturing systems\nYour systems didn't load\n\nAIAE could not reach this workspace. Nothing was changed. Try again.\n\nTry again\nDemo tour",
+      "links": []
+    },
+    "screenshot": "..\\docs\\aiae\\prototype-alignment\\evidence\\page-02\\desktop\\systems_html_sim_error_coach_0_1440.png",
+    "ok": true
+  }
+]

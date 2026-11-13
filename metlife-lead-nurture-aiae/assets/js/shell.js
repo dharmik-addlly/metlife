@@ -221,15 +221,15 @@
     return nav().systemHref(sys, { view: 'overview' });
   }
   function systemContextMeta(sys) {
-    if (sys.status === 'in-use') return 'Monitor';
+    if (sys.status === 'in-use') return 'Business outcomes';
     var progress = safeProgress(sys) || { currentStage: 'context' };
     return stageLabel(progress.currentStage || 'context', sys);
   }
   function renderSystemContext(ctx) {
     var sys = ctx.sys;
-    return h`<button type="button" class="s-system-context" data-action="shell-system-menu" data-system-id="${sys ? sys.id : ''}" aria-haspopup="menu" aria-expanded="false" title="${sys ? sys.name : 'All systems'}">
-      <span class="s-system-context__prefix">System:</span>
-      <span class="s-system-context__name">${sys ? sys.name : 'All systems'}</span>
+    return h`<button type="button" class="s-system-context" data-action="shell-system-menu" data-system-id="${sys ? sys.id : ''}" aria-haspopup="menu" aria-expanded="false" title="${sys ? sys.name : 'All projects'}">
+      <span class="s-system-context__prefix">Project:</span>
+      <span class="s-system-context__name">${sys ? sys.name : 'All projects'}</span>
       ${icon('chevron-down', { size: 14 })}
     </button>`;
   }
@@ -242,14 +242,14 @@
         ${currentId === sys.id ? icon('check', { size: 16 }) : ''}
       </a>`;
     });
-    pop(anchor, h`<div class="s-system-menu" role="menu" aria-label="Choose system">
+    pop(anchor, h`<div class="s-system-menu" role="menu" aria-label="Choose project">
       <a class="s-system-option" role="menuitem" data-system-option="all" href="${systemContextHref(ctx, null)}"${raw(!currentId ? ' aria-current="page"' : '')}>
         <span class="s-system-option__mark" aria-hidden="true">${icon('systems', { size: 16 })}</span>
-        <span class="s-system-option__body"><strong>All systems</strong><span>Workspace overview</span></span>
+        <span class="s-system-option__body"><strong>All projects</strong><span>Workspace overview</span></span>
         ${!currentId ? icon('check', { size: 16 }) : ''}
       </a>
       <div class="s-system-menu__rule" aria-hidden="true"></div>${rows}
-    </div>`, { pad: false, label: 'Choose system', placement: 'bottom-start', className: 's-pop s-pop--systems' });
+    </div>`, { pad: false, label: 'Choose project', placement: 'bottom-start', className: 's-pop s-pop--systems' });
   }
   function renderAppbar(ctx) {
     var ws = AIAE.workspace(ctx.session.workspaceId) || ctx.ws || {};
@@ -258,18 +258,17 @@
     var narrow = width() < 1280;
     return h`<div class="s-appbar__start">
         ${narrow ? h`<button type="button" class="s-iconbtn" data-action="shell-toggle-sidebar" aria-label="Open navigation" aria-expanded="${S.sbOverlay ? 'true' : 'false'}" title="Open navigation">${icon('menu', { size: 20 })}</button>` : ''}
-        <a class="s-brand" href="${href('systems')}" aria-label="AIAE Lead Nurturing, all systems">${raw(MARK)}<span class="s-brand__metlife">MetLife</span><span class="s-brand__divider" aria-hidden="true"></span><span class="s-brand__product">AIAE Lead Nurturing</span></a>
-        <div class="s-ws" data-tour="region-indicator" title="Region fixed by your sign-in">
+        <a class="s-brand" href="${href('systems')}" aria-label="AIAE Lead Management, all projects">${raw(MARK)}<span class="s-brand__metlife">MetLife</span><span class="s-brand__divider" aria-hidden="true"></span><span class="s-brand__product">AIAE Lead Management</span></a>
+        <div class="s-ws" data-tour="region-indicator" title="Selected workspace">
           <span class="s-ws__tile" data-market="${ws.market || 'JP'}" aria-hidden="true">${ws.market || 'JP'}</span>
-          <span class="s-ws__name"><span class="sr-only">Region workspace: </span>${ws.name || 'Assigned workspace'}</span>
+          <span class="s-ws__name"><span class="sr-only">Selected workspace: </span>${ws.name || 'Workspace'}</span>
           <span class="s-ws__short" aria-hidden="true">${ws.shortName || ws.name || ''}</span>
-          ${icon('lock', { size: 14 })}
         </div>
         ${renderSystemContext(ctx)}
       </div>
       <div class="s-appbar__center">
         <button type="button" class="s-search" data-action="shell-search" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+K" title="Search (Ctrl K)">
-          ${icon('search', { size: 16 })}<span class="s-search__ph">Search systems, documents, requirements</span><kbd class="s-search__kbd">Ctrl K</kbd>
+          ${icon('search', { size: 16 })}<span class="s-search__ph">Search projects, documents, requirements</span><kbd class="s-search__kbd">Ctrl K</kbd>
         </button>
       </div>
       <div class="s-appbar__end">
@@ -292,15 +291,15 @@
     var recent = systems.map(function (sys) {
       var p = safeProgress(sys) || { overallPct: 0 };
       var inUse = sys.status === 'in-use';
-      return h`<li><a class="s-recent" href="${nav().systemHref(sys)}" title="${sys.name}"><span class="s-recent__dot" data-market="${sys.market}" aria-hidden="true"></span><span class="s-recent__name">${sys.shortName || sys.name}</span><span class="s-recent__meta">${inUse ? 'In use' : p.overallPct + '%'}</span></a></li>`;
+      return h`<li><a class="s-recent" href="${nav().systemHref(sys)}" title="${sys.name}"><span class="s-recent__dot" data-market="${sys.market}" aria-hidden="true"></span><span class="s-recent__name">${sys.shortName || sys.name}</span><span class="s-recent__meta">${inUse ? 'Business outcomes' : p.overallPct + '%'}</span></a></li>`;
     });
     return h`<nav class="s-nav" aria-label="Workspace">
         <ul class="s-nav__list">
           ${ctx.user && ctx.user.admin ? navItem({ href: href('admin'), icon: 'chat', label: 'Conversations', active: pk === 'admin' }) : ''}
-          ${navItem({ href: href('systems'), icon: 'systems', label: 'Systems', active: pk === 'systems' || pk === 'new-system' })}
+          ${navItem({ href: href('systems'), icon: 'systems', label: 'Projects', active: pk === 'systems' || pk === 'new-system' })}
           ${navItem({ href: href('approvals'), icon: 'approvals', label: 'Approvals', active: pk === 'approvals', count: count })}
         </ul>
-        ${recent.length ? h`<div class="s-nav__section"><h2 class="s-nav__heading">Recent systems</h2><ul class="s-nav__list s-nav__list--recent">${recent}</ul></div>` : ''}
+        ${recent.length ? h`<div class="s-nav__section"><h2 class="s-nav__heading">Recent projects</h2><ul class="s-nav__list s-nav__list--recent">${recent}</ul></div>` : ''}
       </nav>
       <div class="s-sidebar__foot">
         <ul class="s-nav__list">${navItem({ href: href('workspace'), icon: 'settings', label: 'Workspace settings', active: pk === 'workspace' })}</ul>
@@ -423,7 +422,7 @@
     var statusLine = inUse ? 'Sample release · Version ' + (live || 1) : 'Overall progress';
     var R = ui();
     var onSettings = ctx.pageKey === 'system' && ctx.view === 'settings';
-    return h`<a class="s-back" href="${href('systems')}" title="All systems">${icon('arrow-left', { size: 16 })}<span class="s-nav__label">All systems</span></a>
+    return h`<a class="s-back" href="${href('systems')}" title="All projects">${icon('arrow-left', { size: 16 })}<span class="s-nav__label">All projects</span></a>
       <a class="s-mini" href="${nav().systemHref(sys, { view: 'overview' })}" title="${sys.name}"${raw(ctx.pageKey === 'system' && ctx.view === 'overview' ? ' aria-current="page"' : '')}>
         <span class="s-mini__ring" aria-hidden="true">${R.progressRing ? R.progressRing(inUse ? 100 : prog.overallPct, { size: 32, tone: inUse ? 'success' : null, valueLabel: inUse ? '' : String(prog.overallPct), checkAtFull: true }) : ''}</span>
         <span class="s-mini__body">
@@ -562,7 +561,7 @@
     if (eyebrow === null && key && ctx.sys) {
       var st = AIAE.stage(key);
       var idx = AIAE.stages.indexOf(st);
-      eyebrow = key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + (AIAE.stages.length - 1) + ' · ' + stageLabel(key, ctx.sys);
+      eyebrow = ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + (AIAE.stages.length - 1) + ' · ' + stageLabel(key, ctx.sys);
     }
     /* Compact head: when the tab bar is visible it already names the view, so the big h1 is
        dropped and only the stage + "what happens next" line is shown, in the subhead slot
@@ -611,7 +610,7 @@
       else if (typeof def.render === 'function') out = def.render(ctx);
       else {
         out = R.emptyState ? R.emptyState({ illustration: 'documents', title: 'This screen is being built', body: 'It arrives in the next build step.', boxed: !isBare(ctx), headingLevel: isBare(ctx) ? 1 : 2 }) : '';
-        if (isBare(ctx)) out = h`<div class="s-bareph"><p class="s-bareph__brand">${raw(MARK)}<span>AIAE Lead Nurturing</span></p>${out}</div>`;
+        if (isBare(ctx)) out = h`<div class="s-bareph"><p class="s-bareph__brand">${raw(MARK)}<span>AIAE Lead Management</span></p>${out}</div>`;
       }
       var notice = AIAE.preview ? h`<p class="s-sample-notice" role="note"><strong>Read-only tour preview</strong><a href="systems.html">Return to saved work</a></p>` : '';
       return h`${notice}${out === undefined || out === null ? '' : out}`;
@@ -1243,7 +1242,7 @@
       var inUse = sys.status === 'in-use';
       out.push({
         kind: 'system', icon: 'systems', title: sys.name, href: nav().systemHref(sys),
-        meta: inUse ? 'In use · Monitoring' : stageLabel(p.currentStage, sys) + ' · ' + p.overallPct + '% complete',
+        meta: inUse ? 'Business outcomes · Sample data' : stageLabel(p.currentStage, sys) + ' · ' + p.overallPct + '% sample progress',
         text: [sys.name, sys.shortName, sys.description, arr(sys.journeys).join(' '), arr(sys.products).join(' '), arr(sys.channels).map(function (c) { return c.label; }).join(' ')].join(' ')
       });
       var seen = {};
@@ -1280,9 +1279,9 @@
     var hits = terms.length ? idx.filter(function (r) { var t = (r.text + ' ' + r.title).toLowerCase(); return terms.every(function (x) { return t.indexOf(x) !== -1; }); }) : idx.filter(function (r) { return r.kind === 'system'; });
     var ws = AIAE.workspace(ctx.session.workspaceId) || {};
     if (!hits.length) {
-      return h`<div class="s-sr__empty">${icon('search', { size: 20 })}<p><strong>No results${q ? h` for "${q}"` : ''}</strong></p><p>Search covers systems, AIAE documents and requirements in ${ws.name || 'this workspace'}.</p></div>`;
+      return h`<div class="s-sr__empty">${icon('search', { size: 20 })}<p><strong>No results${q ? h` for "${q}"` : ''}</strong></p><p>Search covers projects, AIAE documents and requirements in ${ws.name || 'this workspace'}.</p></div>`;
     }
-    var groups = [['system', terms.length ? 'Systems' : 'Systems in this workspace'], ['doc', 'AIAE documents'], ['req', 'Requirements']];
+    var groups = [['system', terms.length ? 'Projects' : 'Projects in this workspace'], ['doc', 'AIAE documents'], ['req', 'Requirements']];
     return h`${groups.map(function (g) {
       var list = hits.filter(function (r) { return r.kind === g[0]; }).slice(0, 6);
       if (!list.length) return '';
@@ -1299,7 +1298,7 @@
     var content = h`<div class="s-searchpop">
       <div class="s-searchpop__field">${icon('search', { size: 16 })}<label class="sr-only" for="s-search-input">Search ${ws.name || 'this workspace'}</label><input id="s-search-input" class="s-searchpop__input" type="search" autocomplete="off" spellcheck="false" placeholder="Search ${ws.name || 'this workspace'}"><kbd>Esc</kbd></div>
       <div class="s-searchpop__results" aria-live="polite">${searchResults(ctx, '')}</div>
-      <p class="s-searchpop__foot">Search is limited to the region workspace assigned through your sign-in.</p>
+      <p class="s-searchpop__foot">Search is limited to the selected workspace.</p>
     </div>`;
     var p = pop(anchor, content, { pad: false, className: 's-pop s-pop--search', label: 'Search', focusFirst: true, placement: 'bottom-start' });
     if (!p) return;
@@ -1361,7 +1360,7 @@
       <p class="s-gloss__none" hidden>No matching terms.</p>
     </div>`;
     R.sheet.open({
-      title: 'Glossary', description: 'Plain-language meanings of the words used in AIAE Lead Nurturing.', body: body, width: 480,
+      title: 'Glossary', description: 'Plain-language meanings of the words used in AIAE Lead Management.', body: body, width: 480,
       onOpen: function (d) {
         var q = d.querySelector('#s-gloss-q');
         if (!q) return;
@@ -1785,8 +1784,8 @@
       var R = ctx.ui;
       var label = AIAE.routeTitle(key, ctx.view, ctx.sys);
       var actions = [];
-      if (ctx.sys && key !== 'system') actions.push(R.button({ label: 'Open system home', variant: 'secondary', icon: 'home', href: ctx.nav.systemHref(ctx.sys, { view: 'overview' }) }));
-      else if (!ctx.sys && key !== 'systems') actions.push(R.button({ label: 'Open lead nurturing systems', variant: 'secondary', icon: 'systems', href: ctx.nav.href('systems', {}) }));
+      if (ctx.sys && key !== 'system') actions.push(R.button({ label: 'Open project overview', variant: 'secondary', icon: 'home', href: ctx.nav.systemHref(ctx.sys, { view: 'overview' }) }));
+      else if (!ctx.sys && key !== 'systems') actions.push(R.button({ label: 'Open projects', variant: 'secondary', icon: 'systems', href: ctx.nav.href('systems', {}) }));
       var empty = R.emptyState({
         illustration: opts.illustration || 'documents', boxed: opts.shell !== false, headingLevel: opts.shell === false ? 1 : 2,
         title: (key === 'index' ? 'Sign in' : label) + ' is being built',
@@ -1794,7 +1793,7 @@
         actions: actions
       });
       if (opts.shell !== false) return empty;
-      return h`<div class="s-bareph"><p class="s-bareph__brand">${raw(MARK)}<span>AIAE Lead Nurturing</span></p>${empty}</div>`;
+      return h`<div class="s-bareph"><p class="s-bareph__brand">${raw(MARK)}<span>AIAE Lead Management</span></p>${empty}</div>`;
     };
     list.forEach(function (v) { views[v.key] = { label: v.label, render: render, layout: (opts.layouts && opts.layouts[v.key]) || undefined }; });
     var def = {

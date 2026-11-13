@@ -1,0 +1,4965 @@
+{
+  "running-after-questionnaire": {
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nAll projects\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nOverall progress\n0%\nLIFECYCLE\n28%\nContext\n0%\nClarification questions\nUnderstanding\nContext package\n0%\nRequirements\nRepository baseline must be verified (Repository Owner) before requirements begin.\n0%\nData\nTest and UAT cases must be approved and locked (QA Lead) before data design begins.\n0%\nDesign\nUnlocks when data design is approved.\n0%\nPlan\nRegistration and ARB approval (Governance Owner) must be recorded before the plan is final.\n0%\nTime & budget\nUnlocks when build plan is approved.\n0%\nBuild\nThe deployed prototype preview must be accepted (Business Owner) before coding begins.\n0%\nTest\nUnlocks when pr and ci checks are approved.\n0%\nHand over\nUnlocks when final test evidence is approved.\nAzure Boards\n3\nSettings\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nFiles\n6\nConversation\nClarification questions\nUnderstanding\nContext package\nUnderstanding\n\nStage 1 of 12 · Context\n\nAnalysing your files and clarification answers.\n\n2 files quarantined — not used in the understanding\n\nThe text reads like instructions to an AI agent. AIAE keeps it as data, ignores it until it is cleared, and never runs anything from a file.\n\nJP_System_Data_Requirements_v1.2.docx\nHeld verification input\nReview with Security Owner\nJP_POC_UAT_Cases_J01-J04.xlsx\nUnsafe content\nReview with Security Owner\n\nHI\nHaruto Ito\nSample persona · Security Owner\nSecurity Owner clears it as untrusted data, or you remove the file.\n\nAnalysing your files\n\n1 of 6 files read\n\n0%\nDemo tour",
+    "url": "file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/context.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=analysis&freeze=1&coach=0",
+    "title": "Understanding · Newsletter Subscriber Nurture with Consultation Handoff · AIAE Lead Nurturing",
+    "width": 1440,
+    "scrollWidth": 1440,
+    "buttons": [
+      {
+        "text": "Project:\n      Japan Newsletter Subscriber Nurture with Consultation Handoff",
+        "action": "shell-system-menu",
+        "disabled": false
+      },
+      {
+        "text": "Search projects, documents, requirementsCtrl K",
+        "action": "shell-search",
+        "disabled": false
+      },
+      {
+        "text": "Demo environment",
+        "action": "shell-demo-info",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "tour-toggle",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "shell-approvals",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "shell-help",
+        "disabled": false
+      },
+      {
+        "text": "AT",
+        "action": "shell-account",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "shell-toggle-sidebar-collapse",
+        "disabled": false
+      },
+      {
+        "text": "Files6",
+        "action": "shell-toggle-explorer",
+        "disabled": false
+      },
+      {
+        "text": "Conversation",
+        "action": "shell-toggle-ask",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "shell-sys-menu",
+        "disabled": false
+      },
+      {
+        "text": "Context package",
+        "action": "disabled-reason",
+        "disabled": false
+      },
+      {
+        "text": "More",
+        "action": "tabs-more",
+        "disabled": false
+      },
+      {
+        "text": "Review with Security Owner",
+        "action": "ctx-quarantine-review",
+        "disabled": false
+      },
+      {
+        "text": "Review with Security Owner",
+        "action": "ctx-quarantine-review",
+        "disabled": false
+      },
+      {
+        "text": "Demo tour",
+        "action": "tour-toggle",
+        "disabled": false
+      }
+    ],
+    "context": {
+      "sources": [
+        {
+          "id": "src-doc-jp-brd",
+          "docId": "doc-jp-brd",
+          "itemId": "sample-mwey8h4p-p",
+          "name": "JP_System_Data_Requirements_v1.2.docx",
+          "kind": "brd",
+          "bytes": 184320,
+          "status": "quarantined",
+          "factsFound": 14,
+          "addedIn": "wizard",
+          "quarantineReason": "Held verification input"
+        },
+        {
+          "id": "src-doc-jp-journeys",
+          "docId": "doc-jp-journeys",
+          "itemId": "sample-mwey8h4q-q",
+          "name": "JP_Nurture_Journeys_Survey_Routing.pptx",
+          "kind": "diagram",
+          "bytes": 2621440,
+          "status": "unreadable",
+          "factsFound": 7,
+          "addedIn": "wizard",
+          "unreadable": true
+        },
+        {
+          "id": "src-doc-jp-consent",
+          "docId": "doc-jp-consent",
+          "itemId": "sample-mwey8h4q-r",
+          "name": "JP_Consent_Contact_Rules.pdf",
+          "kind": "pdf",
+          "bytes": 412672,
+          "status": "queued",
+          "factsFound": 6,
+          "addedIn": "wizard"
+        },
+        {
+          "id": "src-doc-jp-schema",
+          "docId": "doc-jp-schema",
+          "itemId": "sample-mwey8h4q-s",
+          "name": "JP_Lead_Tables_Schema.xlsx",
+          "kind": "spreadsheet",
+          "bytes": 96256,
+          "status": "queued",
+          "factsFound": 2,
+          "addedIn": "wizard"
+        },
+        {
+          "id": "src-doc-jp-uat",
+          "docId": "doc-jp-uat",
+          "itemId": "sample-mwey8h4q-t",
+          "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+          "kind": "tests",
+          "bytes": 61440,
+          "status": "quarantined",
+          "factsFound": 4,
+          "addedIn": "wizard"
+        },
+        {
+          "id": "src-doc-jp-workshop",
+          "docId": "doc-jp-workshop",
+          "itemId": "sample-mwey8h4q-u",
+          "name": "Discovery_Workshop_Notes_2026-09.docx",
+          "kind": "notes",
+          "bytes": 51200,
+          "status": "queued",
+          "factsFound": 5,
+          "addedIn": "wizard"
+        }
+      ],
+      "described": [],
+      "clarifications": [
+        {
+          "id": "clarify-source",
+          "status": "answered",
+          "topic": "Source priority",
+          "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+          "why": "AIAE records this choice and still shows every conflict it finds.",
+          "required": true,
+          "options": [
+            {
+              "value": "src-doc-jp-brd",
+              "label": "JP_System_Data_Requirements_v1.2.docx",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-journeys",
+              "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-consent",
+              "label": "JP_Consent_Contact_Rules.pdf",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-schema",
+              "label": "JP_Lead_Tables_Schema.xlsx",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-uat",
+              "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-workshop",
+              "label": "Discovery_Workshop_Notes_2026-09.docx",
+              "disabled": false
+            },
+            {
+              "value": "ask-on-conflict",
+              "label": "Ask me whenever sources conflict"
+            }
+          ],
+          "answer": "ask-on-conflict",
+          "answerLabel": "Ask me whenever sources conflict",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-sources",
+          "status": "answered",
+          "topic": "Lead sources and data",
+          "text": "Where do your leads and their data come from?",
+          "why": "Each confirmed source becomes a node in the data mapping.",
+          "required": true,
+          "multiple": true,
+          "options": [
+            {
+              "value": "quote",
+              "label": "Newsletter / quote registration"
+            },
+            {
+              "value": "consult",
+              "label": "Consultation requests"
+            },
+            {
+              "value": "seminar",
+              "label": "Seminar inquiries"
+            },
+            {
+              "value": "campaign",
+              "label": "Adobe Campaign"
+            },
+            {
+              "value": "analytics",
+              "label": "Adobe Analytics"
+            },
+            {
+              "value": "salesforce",
+              "label": "Salesforce"
+            }
+          ],
+          "answer": "quote",
+          "answerLabel": "Newsletter / quote registration",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-channels",
+          "status": "answered",
+          "topic": "Channels",
+          "text": "Which channels will contact your leads?",
+          "why": "Every channel needs consent, contact rules and approved wording.",
+          "required": true,
+          "multiple": true,
+          "options": [
+            {
+              "value": "email",
+              "label": "Email"
+            },
+            {
+              "value": "line",
+              "label": "LINE"
+            },
+            {
+              "value": "sms",
+              "label": "SMS"
+            }
+          ],
+          "answer": "email",
+          "answerLabel": "Email",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-workflows",
+          "status": "answered",
+          "topic": "Workflows and segments",
+          "text": "Which workflows or lead segments should this project cover?",
+          "why": "This defines the journeys included in the first version.",
+          "required": true,
+          "multiple": true,
+          "options": [
+            {
+              "value": "Email newsletter subscriber",
+              "label": "Email newsletter subscriber"
+            },
+            {
+              "value": "Brochure requester",
+              "label": "Brochure requester"
+            },
+            {
+              "value": "OLB applicant",
+              "label": "OLB applicant"
+            },
+            {
+              "value": "Seminar applicant",
+              "label": "Seminar applicant"
+            },
+            {
+              "value": "Consultation request",
+              "label": "Consultation request"
+            },
+            {
+              "value": "Dormant revival",
+              "label": "Dormant revival"
+            }
+          ],
+          "answer": "Email newsletter subscriber",
+          "answerLabel": "Email newsletter subscriber",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-products",
+          "status": "answered",
+          "topic": "Products",
+          "text": "Which products are in scope?",
+          "why": "Messages may use only approved information for the selected products.",
+          "required": true,
+          "multiple": true,
+          "options": [
+            {
+              "value": "Medical insurance",
+              "label": "Medical insurance"
+            },
+            {
+              "value": "Term life",
+              "label": "Term life"
+            },
+            {
+              "value": "Retirement",
+              "label": "Retirement"
+            },
+            {
+              "value": "Savings / asset formation",
+              "label": "Savings / asset formation"
+            }
+          ],
+          "answer": "Custom product beta",
+          "answerLabel": "Custom product beta",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-handoff",
+          "status": "skipped",
+          "topic": "Qualified lead handoff",
+          "text": "Where should qualified leads go?",
+          "why": "The destination receives the lead and the advisor summary.",
+          "required": true,
+          "options": [
+            {
+              "value": "salesforce",
+              "label": "Salesforce advisor queue"
+            },
+            {
+              "value": "queue",
+              "label": "Advisor review queue"
+            }
+          ],
+          "answer": null,
+          "answerLabel": "Not sure",
+          "unknown": {
+            "ownerId": "u-aiko",
+            "action": "Confirm permitted advisor destination"
+          },
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-goal",
+          "status": "answered",
+          "topic": "Goal and measures",
+          "text": "What is the main goal and how will success be measured?",
+          "why": "AIAE traces requirements and expected business outcomes to this goal.",
+          "required": true,
+          "options": [
+            {
+              "value": "More completed consultations within the same budget",
+              "label": "More completed consultations within the same budget"
+            },
+            {
+              "value": "Faster handoff to advisors",
+              "label": "Faster handoff to advisors"
+            },
+            {
+              "value": "Re-engage dormant leads",
+              "label": "Re-engage dormant leads"
+            },
+            {
+              "value": "Higher survey completion",
+              "label": "Higher survey completion"
+            }
+          ],
+          "secondary": {
+            "label": "Success measures",
+            "required": true,
+            "multiple": true,
+            "options": [
+              {
+                "value": "Consultation requests per week",
+                "label": "Consultation requests per week"
+              },
+              {
+                "value": "Time to advisor",
+                "label": "Time to advisor"
+              },
+              {
+                "value": "Open and click rate",
+                "label": "Open and click rate"
+              },
+              {
+                "value": "Unsubscribe rate",
+                "label": "Unsubscribe rate"
+              },
+              {
+                "value": "Match the deployed Japan POC",
+                "label": "Match the deployed Japan POC"
+              }
+            ]
+          },
+          "answer": "More completed consultations within the same budget",
+          "answerLabel": "More completed consultations within the same budget",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": "Not sure",
+          "secondaryUnknown": {
+            "ownerId": "p-yuki",
+            "action": "Agree the success measure"
+          },
+          "sourceRef": {
+            "kind": "file",
+            "id": "src-doc-jp-workshop",
+            "name": "Discovery_Workshop_Notes_2026-09.docx",
+            "version": null
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-status",
+          "status": "answered",
+          "topic": "Document status",
+          "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+          "why": "Working drafts are never presented as approved policy or approved message wording.",
+          "required": true,
+          "options": [
+            {
+              "value": "approved",
+              "label": "Approved references"
+            },
+            {
+              "value": "drafts",
+              "label": "Working drafts"
+            },
+            {
+              "value": "mixed",
+              "label": "A mix of both"
+            }
+          ],
+          "answer": "approved",
+          "answerLabel": "Approved references",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-data",
+          "status": "answered",
+          "topic": "Data interpretation",
+          "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+          "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+          "required": true,
+          "options": [
+            {
+              "value": "all",
+              "label": "Use every column as a candidate"
+            },
+            {
+              "value": "selected",
+              "label": "Use only fields confirmed later"
+            }
+          ],
+          "answer": "all",
+          "answerLabel": "Use every column as a candidate",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        }
+      ],
+      "stillNeed": {
+        "sn-consult-consent": "open",
+        "sn-templates": "open",
+        "sn-sf-fields": "open",
+        "sn-kpi": "open",
+        "sn-codes": "open"
+      },
+      "stillNeedText": {},
+      "facts": {},
+      "conversation": false,
+      "sessionId": null,
+      "questions": [
+        {
+          "id": "q1",
+          "status": "answered",
+          "answer": "More completed consultations within the same budget",
+          "answerLabel": "More completed consultations within the same budget",
+          "at": 1794573180872,
+          "inheritedFrom": "clarify-goal",
+          "custom": true
+        },
+        {
+          "id": "q2",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q3",
+          "status": "answered",
+          "answer": "Email newsletter subscriber",
+          "answerLabel": "Email newsletter subscriber",
+          "at": 1794573180872,
+          "inheritedFrom": "clarify-workflows",
+          "custom": true
+        },
+        {
+          "id": "q4",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q5",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q6",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q7",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q8",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q9",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q10",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q11",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q12",
+          "status": "answered",
+          "answer": "Consultation requests per week|Custom measure alpha",
+          "answerLabel": "Consultation requests per week, Custom measure alpha",
+          "at": 1794572680025,
+          "inheritedFrom": "clarify-goal",
+          "custom": true
+        }
+      ],
+      "package": [],
+      "revising": null,
+      "clarificationVersions": [
+        {
+          "number": 1,
+          "at": 1794572680025,
+          "by": "u-aiko",
+          "questions": [
+            {
+              "id": "clarify-source",
+              "status": "answered",
+              "topic": "Source priority",
+              "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+              "why": "AIAE records this choice and still shows every conflict it finds.",
+              "required": true,
+              "options": [
+                {
+                  "value": "src-doc-jp-brd",
+                  "label": "JP_System_Data_Requirements_v1.2.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-journeys",
+                  "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-consent",
+                  "label": "JP_Consent_Contact_Rules.pdf",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-schema",
+                  "label": "JP_Lead_Tables_Schema.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-uat",
+                  "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-workshop",
+                  "label": "Discovery_Workshop_Notes_2026-09.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "ask-on-conflict",
+                  "label": "Ask me whenever sources conflict"
+                }
+              ],
+              "answer": "src-doc-jp-brd",
+              "answerLabel": "JP_System_Data_Requirements_v1.2.docx",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-sources",
+              "status": "answered",
+              "topic": "Lead sources and data",
+              "text": "Where do your leads and their data come from?",
+              "why": "Each confirmed source becomes a node in the data mapping.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "quote",
+                  "label": "Newsletter / quote registration"
+                },
+                {
+                  "value": "consult",
+                  "label": "Consultation requests"
+                },
+                {
+                  "value": "seminar",
+                  "label": "Seminar inquiries"
+                },
+                {
+                  "value": "campaign",
+                  "label": "Adobe Campaign"
+                },
+                {
+                  "value": "analytics",
+                  "label": "Adobe Analytics"
+                },
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce"
+                }
+              ],
+              "answer": "quote",
+              "answerLabel": "Newsletter / quote registration",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-channels",
+              "status": "answered",
+              "topic": "Channels",
+              "text": "Which channels will contact your leads?",
+              "why": "Every channel needs consent, contact rules and approved wording.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "line",
+                  "label": "LINE"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS"
+                }
+              ],
+              "answer": "email",
+              "answerLabel": "Email",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-workflows",
+              "status": "answered",
+              "topic": "Workflows and segments",
+              "text": "Which workflows or lead segments should this system cover?",
+              "why": "This defines the journeys included in the first version.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Email newsletter subscriber",
+                  "label": "Email newsletter subscriber"
+                },
+                {
+                  "value": "Brochure requester",
+                  "label": "Brochure requester"
+                },
+                {
+                  "value": "OLB applicant",
+                  "label": "OLB applicant"
+                },
+                {
+                  "value": "Seminar applicant",
+                  "label": "Seminar applicant"
+                },
+                {
+                  "value": "Consultation request",
+                  "label": "Consultation request"
+                },
+                {
+                  "value": "Dormant revival",
+                  "label": "Dormant revival"
+                }
+              ],
+              "answer": "Email newsletter subscriber",
+              "answerLabel": "Email newsletter subscriber",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-products",
+              "status": "answered",
+              "topic": "Products",
+              "text": "Which products are in scope?",
+              "why": "Messages may use only approved information for the selected products.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Medical insurance",
+                  "label": "Medical insurance"
+                },
+                {
+                  "value": "Term life",
+                  "label": "Term life"
+                },
+                {
+                  "value": "Retirement",
+                  "label": "Retirement"
+                },
+                {
+                  "value": "Savings / asset formation",
+                  "label": "Savings / asset formation"
+                }
+              ],
+              "answer": "Custom product alpha",
+              "answerLabel": "Custom product alpha",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "file",
+                "id": "src-doc-jp-uat",
+                "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                "version": null
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-handoff",
+              "status": "skipped",
+              "topic": "Qualified lead handoff",
+              "text": "Where should qualified leads go?",
+              "why": "The destination receives the lead and the advisor summary.",
+              "required": true,
+              "options": [
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce advisor queue"
+                },
+                {
+                  "value": "queue",
+                  "label": "Advisor review queue"
+                }
+              ],
+              "answer": null,
+              "answerLabel": "Not sure",
+              "unknown": {
+                "ownerId": "u-aiko",
+                "action": "Confirm permitted advisor destination"
+              },
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-goal",
+              "status": "answered",
+              "topic": "Goal and measures",
+              "text": "What is the main goal and how will success be measured?",
+              "why": "AIAE traces requirements and expected business outcomes to this goal.",
+              "required": true,
+              "options": [
+                {
+                  "value": "More completed consultations within the same budget",
+                  "label": "More completed consultations within the same budget"
+                },
+                {
+                  "value": "Faster handoff to advisors",
+                  "label": "Faster handoff to advisors"
+                },
+                {
+                  "value": "Re-engage dormant leads",
+                  "label": "Re-engage dormant leads"
+                },
+                {
+                  "value": "Higher survey completion",
+                  "label": "Higher survey completion"
+                }
+              ],
+              "secondary": {
+                "label": "Success measures",
+                "required": true,
+                "multiple": true,
+                "options": [
+                  {
+                    "value": "Consultation requests per week",
+                    "label": "Consultation requests per week"
+                  },
+                  {
+                    "value": "Time to advisor",
+                    "label": "Time to advisor"
+                  },
+                  {
+                    "value": "Open and click rate",
+                    "label": "Open and click rate"
+                  },
+                  {
+                    "value": "Unsubscribe rate",
+                    "label": "Unsubscribe rate"
+                  },
+                  {
+                    "value": "Match the deployed Japan POC",
+                    "label": "Match the deployed Japan POC"
+                  }
+                ]
+              },
+              "answer": "More completed consultations within the same budget",
+              "answerLabel": "More completed consultations within the same budget",
+              "unknown": null,
+              "secondaryAnswer": "Consultation requests per week|Custom measure alpha",
+              "secondaryAnswerLabel": "Consultation requests per week, Custom measure alpha",
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-status",
+              "status": "answered",
+              "topic": "Document status",
+              "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+              "why": "Working drafts are never presented as approved policy or approved message wording.",
+              "required": true,
+              "options": [
+                {
+                  "value": "approved",
+                  "label": "Approved references"
+                },
+                {
+                  "value": "drafts",
+                  "label": "Working drafts"
+                },
+                {
+                  "value": "mixed",
+                  "label": "A mix of both"
+                }
+              ],
+              "answer": "approved",
+              "answerLabel": "Approved references",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-data",
+              "status": "answered",
+              "topic": "Data interpretation",
+              "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+              "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+              "required": true,
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Use every column as a candidate"
+                },
+                {
+                  "value": "selected",
+                  "label": "Use only fields confirmed later"
+                }
+              ],
+              "answer": "all",
+              "answerLabel": "Use every column as a candidate",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "at": 1794572685661,
+          "by": "u-aiko",
+          "questions": [
+            {
+              "id": "clarify-source",
+              "status": "answered",
+              "topic": "Source priority",
+              "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+              "why": "AIAE records this choice and still shows every conflict it finds.",
+              "required": true,
+              "options": [
+                {
+                  "value": "src-doc-jp-brd",
+                  "label": "JP_System_Data_Requirements_v1.2.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-journeys",
+                  "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-consent",
+                  "label": "JP_Consent_Contact_Rules.pdf",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-schema",
+                  "label": "JP_Lead_Tables_Schema.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-uat",
+                  "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-workshop",
+                  "label": "Discovery_Workshop_Notes_2026-09.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "ask-on-conflict",
+                  "label": "Ask me whenever sources conflict"
+                }
+              ],
+              "answer": "src-doc-jp-brd",
+              "answerLabel": "JP_System_Data_Requirements_v1.2.docx",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-sources",
+              "status": "answered",
+              "topic": "Lead sources and data",
+              "text": "Where do your leads and their data come from?",
+              "why": "Each confirmed source becomes a node in the data mapping.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "quote",
+                  "label": "Newsletter / quote registration"
+                },
+                {
+                  "value": "consult",
+                  "label": "Consultation requests"
+                },
+                {
+                  "value": "seminar",
+                  "label": "Seminar inquiries"
+                },
+                {
+                  "value": "campaign",
+                  "label": "Adobe Campaign"
+                },
+                {
+                  "value": "analytics",
+                  "label": "Adobe Analytics"
+                },
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce"
+                }
+              ],
+              "answer": "quote",
+              "answerLabel": "Newsletter / quote registration",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-channels",
+              "status": "answered",
+              "topic": "Channels",
+              "text": "Which channels will contact your leads?",
+              "why": "Every channel needs consent, contact rules and approved wording.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "line",
+                  "label": "LINE"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS"
+                }
+              ],
+              "answer": "email",
+              "answerLabel": "Email",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-workflows",
+              "status": "answered",
+              "topic": "Workflows and segments",
+              "text": "Which workflows or lead segments should this system cover?",
+              "why": "This defines the journeys included in the first version.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Email newsletter subscriber",
+                  "label": "Email newsletter subscriber"
+                },
+                {
+                  "value": "Brochure requester",
+                  "label": "Brochure requester"
+                },
+                {
+                  "value": "OLB applicant",
+                  "label": "OLB applicant"
+                },
+                {
+                  "value": "Seminar applicant",
+                  "label": "Seminar applicant"
+                },
+                {
+                  "value": "Consultation request",
+                  "label": "Consultation request"
+                },
+                {
+                  "value": "Dormant revival",
+                  "label": "Dormant revival"
+                }
+              ],
+              "answer": "Email newsletter subscriber",
+              "answerLabel": "Email newsletter subscriber",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-products",
+              "status": "answered",
+              "topic": "Products",
+              "text": "Which products are in scope?",
+              "why": "Messages may use only approved information for the selected products.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Medical insurance",
+                  "label": "Medical insurance"
+                },
+                {
+                  "value": "Term life",
+                  "label": "Term life"
+                },
+                {
+                  "value": "Retirement",
+                  "label": "Retirement"
+                },
+                {
+                  "value": "Savings / asset formation",
+                  "label": "Savings / asset formation"
+                }
+              ],
+              "answer": "Custom product beta",
+              "answerLabel": "Custom product beta",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "file",
+                "id": "src-doc-jp-uat",
+                "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                "version": null
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-handoff",
+              "status": "skipped",
+              "topic": "Qualified lead handoff",
+              "text": "Where should qualified leads go?",
+              "why": "The destination receives the lead and the advisor summary.",
+              "required": true,
+              "options": [
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce advisor queue"
+                },
+                {
+                  "value": "queue",
+                  "label": "Advisor review queue"
+                }
+              ],
+              "answer": null,
+              "answerLabel": "Not sure",
+              "unknown": {
+                "ownerId": "u-aiko",
+                "action": "Confirm permitted advisor destination"
+              },
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-goal",
+              "status": "answered",
+              "topic": "Goal and measures",
+              "text": "What is the main goal and how will success be measured?",
+              "why": "AIAE traces requirements and expected business outcomes to this goal.",
+              "required": true,
+              "options": [
+                {
+                  "value": "More completed consultations within the same budget",
+                  "label": "More completed consultations within the same budget"
+                },
+                {
+                  "value": "Faster handoff to advisors",
+                  "label": "Faster handoff to advisors"
+                },
+                {
+                  "value": "Re-engage dormant leads",
+                  "label": "Re-engage dormant leads"
+                },
+                {
+                  "value": "Higher survey completion",
+                  "label": "Higher survey completion"
+                }
+              ],
+              "secondary": {
+                "label": "Success measures",
+                "required": true,
+                "multiple": true,
+                "options": [
+                  {
+                    "value": "Consultation requests per week",
+                    "label": "Consultation requests per week"
+                  },
+                  {
+                    "value": "Time to advisor",
+                    "label": "Time to advisor"
+                  },
+                  {
+                    "value": "Open and click rate",
+                    "label": "Open and click rate"
+                  },
+                  {
+                    "value": "Unsubscribe rate",
+                    "label": "Unsubscribe rate"
+                  },
+                  {
+                    "value": "Match the deployed Japan POC",
+                    "label": "Match the deployed Japan POC"
+                  }
+                ]
+              },
+              "answer": "More completed consultations within the same budget",
+              "answerLabel": "More completed consultations within the same budget",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": "Not sure",
+              "secondaryUnknown": {
+                "ownerId": "p-yuki",
+                "action": "Agree the success measure"
+              },
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-status",
+              "status": "answered",
+              "topic": "Document status",
+              "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+              "why": "Working drafts are never presented as approved policy or approved message wording.",
+              "required": true,
+              "options": [
+                {
+                  "value": "approved",
+                  "label": "Approved references"
+                },
+                {
+                  "value": "drafts",
+                  "label": "Working drafts"
+                },
+                {
+                  "value": "mixed",
+                  "label": "A mix of both"
+                }
+              ],
+              "answer": "approved",
+              "answerLabel": "Approved references",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-data",
+              "status": "answered",
+              "topic": "Data interpretation",
+              "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+              "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+              "required": true,
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Use every column as a candidate"
+                },
+                {
+                  "value": "selected",
+                  "label": "Use only fields confirmed later"
+                }
+              ],
+              "answer": "all",
+              "answerLabel": "Use every column as a candidate",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "at": 1794572857967,
+          "by": "u-aiko",
+          "questions": [
+            {
+              "id": "clarify-source",
+              "status": "answered",
+              "topic": "Source priority",
+              "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+              "why": "AIAE records this choice and still shows every conflict it finds.",
+              "required": true,
+              "options": [
+                {
+                  "value": "src-doc-jp-brd",
+                  "label": "JP_System_Data_Requirements_v1.2.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-journeys",
+                  "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-consent",
+                  "label": "JP_Consent_Contact_Rules.pdf",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-schema",
+                  "label": "JP_Lead_Tables_Schema.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-uat",
+                  "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-workshop",
+                  "label": "Discovery_Workshop_Notes_2026-09.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "ask-on-conflict",
+                  "label": "Ask me whenever sources conflict"
+                }
+              ],
+              "answer": "ask-on-conflict",
+              "answerLabel": "Ask me whenever sources conflict",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-sources",
+              "status": "answered",
+              "topic": "Lead sources and data",
+              "text": "Where do your leads and their data come from?",
+              "why": "Each confirmed source becomes a node in the data mapping.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "quote",
+                  "label": "Newsletter / quote registration"
+                },
+                {
+                  "value": "consult",
+                  "label": "Consultation requests"
+                },
+                {
+                  "value": "seminar",
+                  "label": "Seminar inquiries"
+                },
+                {
+                  "value": "campaign",
+                  "label": "Adobe Campaign"
+                },
+                {
+                  "value": "analytics",
+                  "label": "Adobe Analytics"
+                },
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce"
+                }
+              ],
+              "answer": "quote",
+              "answerLabel": "Newsletter / quote registration",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-channels",
+              "status": "answered",
+              "topic": "Channels",
+              "text": "Which channels will contact your leads?",
+              "why": "Every channel needs consent, contact rules and approved wording.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "line",
+                  "label": "LINE"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS"
+                }
+              ],
+              "answer": "email",
+              "answerLabel": "Email",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-workflows",
+              "status": "answered",
+              "topic": "Workflows and segments",
+              "text": "Which workflows or lead segments should this system cover?",
+              "why": "This defines the journeys included in the first version.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Email newsletter subscriber",
+                  "label": "Email newsletter subscriber"
+                },
+                {
+                  "value": "Brochure requester",
+                  "label": "Brochure requester"
+                },
+                {
+                  "value": "OLB applicant",
+                  "label": "OLB applicant"
+                },
+                {
+                  "value": "Seminar applicant",
+                  "label": "Seminar applicant"
+                },
+                {
+                  "value": "Consultation request",
+                  "label": "Consultation request"
+                },
+                {
+                  "value": "Dormant revival",
+                  "label": "Dormant revival"
+                }
+              ],
+              "answer": "Email newsletter subscriber",
+              "answerLabel": "Email newsletter subscriber",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-products",
+              "status": "answered",
+              "topic": "Products",
+              "text": "Which products are in scope?",
+              "why": "Messages may use only approved information for the selected products.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Medical insurance",
+                  "label": "Medical insurance"
+                },
+                {
+                  "value": "Term life",
+                  "label": "Term life"
+                },
+                {
+                  "value": "Retirement",
+                  "label": "Retirement"
+                },
+                {
+                  "value": "Savings / asset formation",
+                  "label": "Savings / asset formation"
+                }
+              ],
+              "answer": "Custom product beta",
+              "answerLabel": "Custom product beta",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "file",
+                "id": "src-doc-jp-uat",
+                "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                "version": null
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-handoff",
+              "status": "skipped",
+              "topic": "Qualified lead handoff",
+              "text": "Where should qualified leads go?",
+              "why": "The destination receives the lead and the advisor summary.",
+              "required": true,
+              "options": [
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce advisor queue"
+                },
+                {
+                  "value": "queue",
+                  "label": "Advisor review queue"
+                }
+              ],
+              "answer": null,
+              "answerLabel": "Not sure",
+              "unknown": {
+                "ownerId": "u-aiko",
+                "action": "Confirm permitted advisor destination"
+              },
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-goal",
+              "status": "answered",
+              "topic": "Goal and measures",
+              "text": "What is the main goal and how will success be measured?",
+              "why": "AIAE traces requirements and expected business outcomes to this goal.",
+              "required": true,
+              "options": [
+                {
+                  "value": "More completed consultations within the same budget",
+                  "label": "More completed consultations within the same budget"
+                },
+                {
+                  "value": "Faster handoff to advisors",
+                  "label": "Faster handoff to advisors"
+                },
+                {
+                  "value": "Re-engage dormant leads",
+                  "label": "Re-engage dormant leads"
+                },
+                {
+                  "value": "Higher survey completion",
+                  "label": "Higher survey completion"
+                }
+              ],
+              "secondary": {
+                "label": "Success measures",
+                "required": true,
+                "multiple": true,
+                "options": [
+                  {
+                    "value": "Consultation requests per week",
+                    "label": "Consultation requests per week"
+                  },
+                  {
+                    "value": "Time to advisor",
+                    "label": "Time to advisor"
+                  },
+                  {
+                    "value": "Open and click rate",
+                    "label": "Open and click rate"
+                  },
+                  {
+                    "value": "Unsubscribe rate",
+                    "label": "Unsubscribe rate"
+                  },
+                  {
+                    "value": "Match the deployed Japan POC",
+                    "label": "Match the deployed Japan POC"
+                  }
+                ]
+              },
+              "answer": "More completed consultations within the same budget",
+              "answerLabel": "More completed consultations within the same budget",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": "Not sure",
+              "secondaryUnknown": {
+                "ownerId": "p-yuki",
+                "action": "Agree the success measure"
+              },
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-status",
+              "status": "answered",
+              "topic": "Document status",
+              "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+              "why": "Working drafts are never presented as approved policy or approved message wording.",
+              "required": true,
+              "options": [
+                {
+                  "value": "approved",
+                  "label": "Approved references"
+                },
+                {
+                  "value": "drafts",
+                  "label": "Working drafts"
+                },
+                {
+                  "value": "mixed",
+                  "label": "A mix of both"
+                }
+              ],
+              "answer": "approved",
+              "answerLabel": "Approved references",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-data",
+              "status": "answered",
+              "topic": "Data interpretation",
+              "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+              "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+              "required": true,
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Use every column as a candidate"
+                },
+                {
+                  "value": "selected",
+                  "label": "Use only fields confirmed later"
+                }
+              ],
+              "answer": "all",
+              "answerLabel": "Use every column as a candidate",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "at": 1794573180872,
+          "by": "u-aiko",
+          "questions": [
+            {
+              "id": "clarify-source",
+              "status": "answered",
+              "topic": "Source priority",
+              "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+              "why": "AIAE records this choice and still shows every conflict it finds.",
+              "required": true,
+              "options": [
+                {
+                  "value": "src-doc-jp-brd",
+                  "label": "JP_System_Data_Requirements_v1.2.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-journeys",
+                  "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-consent",
+                  "label": "JP_Consent_Contact_Rules.pdf",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-schema",
+                  "label": "JP_Lead_Tables_Schema.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-uat",
+                  "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-workshop",
+                  "label": "Discovery_Workshop_Notes_2026-09.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "ask-on-conflict",
+                  "label": "Ask me whenever sources conflict"
+                }
+              ],
+              "answer": "ask-on-conflict",
+              "answerLabel": "Ask me whenever sources conflict",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-sources",
+              "status": "answered",
+              "topic": "Lead sources and data",
+              "text": "Where do your leads and their data come from?",
+              "why": "Each confirmed source becomes a node in the data mapping.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "quote",
+                  "label": "Newsletter / quote registration"
+                },
+                {
+                  "value": "consult",
+                  "label": "Consultation requests"
+                },
+                {
+                  "value": "seminar",
+                  "label": "Seminar inquiries"
+                },
+                {
+                  "value": "campaign",
+                  "label": "Adobe Campaign"
+                },
+                {
+                  "value": "analytics",
+                  "label": "Adobe Analytics"
+                },
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce"
+                }
+              ],
+              "answer": "quote",
+              "answerLabel": "Newsletter / quote registration",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-channels",
+              "status": "answered",
+              "topic": "Channels",
+              "text": "Which channels will contact your leads?",
+              "why": "Every channel needs consent, contact rules and approved wording.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "line",
+                  "label": "LINE"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS"
+                }
+              ],
+              "answer": "email",
+              "answerLabel": "Email",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-workflows",
+              "status": "answered",
+              "topic": "Workflows and segments",
+              "text": "Which workflows or lead segments should this project cover?",
+              "why": "This defines the journeys included in the first version.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Email newsletter subscriber",
+                  "label": "Email newsletter subscriber"
+                },
+                {
+                  "value": "Brochure requester",
+                  "label": "Brochure requester"
+                },
+                {
+                  "value": "OLB applicant",
+                  "label": "OLB applicant"
+                },
+                {
+                  "value": "Seminar applicant",
+                  "label": "Seminar applicant"
+                },
+                {
+                  "value": "Consultation request",
+                  "label": "Consultation request"
+                },
+                {
+                  "value": "Dormant revival",
+                  "label": "Dormant revival"
+                }
+              ],
+              "answer": "Email newsletter subscriber",
+              "answerLabel": "Email newsletter subscriber",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-products",
+              "status": "answered",
+              "topic": "Products",
+              "text": "Which products are in scope?",
+              "why": "Messages may use only approved information for the selected products.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Medical insurance",
+                  "label": "Medical insurance"
+                },
+                {
+                  "value": "Term life",
+                  "label": "Term life"
+                },
+                {
+                  "value": "Retirement",
+                  "label": "Retirement"
+                },
+                {
+                  "value": "Savings / asset formation",
+                  "label": "Savings / asset formation"
+                }
+              ],
+              "answer": "Custom product beta",
+              "answerLabel": "Custom product beta",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-handoff",
+              "status": "skipped",
+              "topic": "Qualified lead handoff",
+              "text": "Where should qualified leads go?",
+              "why": "The destination receives the lead and the advisor summary.",
+              "required": true,
+              "options": [
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce advisor queue"
+                },
+                {
+                  "value": "queue",
+                  "label": "Advisor review queue"
+                }
+              ],
+              "answer": null,
+              "answerLabel": "Not sure",
+              "unknown": {
+                "ownerId": "u-aiko",
+                "action": "Confirm permitted advisor destination"
+              },
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-goal",
+              "status": "answered",
+              "topic": "Goal and measures",
+              "text": "What is the main goal and how will success be measured?",
+              "why": "AIAE traces requirements and expected business outcomes to this goal.",
+              "required": true,
+              "options": [
+                {
+                  "value": "More completed consultations within the same budget",
+                  "label": "More completed consultations within the same budget"
+                },
+                {
+                  "value": "Faster handoff to advisors",
+                  "label": "Faster handoff to advisors"
+                },
+                {
+                  "value": "Re-engage dormant leads",
+                  "label": "Re-engage dormant leads"
+                },
+                {
+                  "value": "Higher survey completion",
+                  "label": "Higher survey completion"
+                }
+              ],
+              "secondary": {
+                "label": "Success measures",
+                "required": true,
+                "multiple": true,
+                "options": [
+                  {
+                    "value": "Consultation requests per week",
+                    "label": "Consultation requests per week"
+                  },
+                  {
+                    "value": "Time to advisor",
+                    "label": "Time to advisor"
+                  },
+                  {
+                    "value": "Open and click rate",
+                    "label": "Open and click rate"
+                  },
+                  {
+                    "value": "Unsubscribe rate",
+                    "label": "Unsubscribe rate"
+                  },
+                  {
+                    "value": "Match the deployed Japan POC",
+                    "label": "Match the deployed Japan POC"
+                  }
+                ]
+              },
+              "answer": "More completed consultations within the same budget",
+              "answerLabel": "More completed consultations within the same budget",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": "Not sure",
+              "secondaryUnknown": {
+                "ownerId": "p-yuki",
+                "action": "Agree the success measure"
+              },
+              "sourceRef": {
+                "kind": "file",
+                "id": "src-doc-jp-workshop",
+                "name": "Discovery_Workshop_Notes_2026-09.docx",
+                "version": null
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-status",
+              "status": "answered",
+              "topic": "Document status",
+              "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+              "why": "Working drafts are never presented as approved policy or approved message wording.",
+              "required": true,
+              "options": [
+                {
+                  "value": "approved",
+                  "label": "Approved references"
+                },
+                {
+                  "value": "drafts",
+                  "label": "Working drafts"
+                },
+                {
+                  "value": "mixed",
+                  "label": "A mix of both"
+                }
+              ],
+              "answer": "approved",
+              "answerLabel": "Approved references",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-data",
+              "status": "answered",
+              "topic": "Data interpretation",
+              "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+              "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+              "required": true,
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Use every column as a candidate"
+                },
+                {
+                  "value": "selected",
+                  "label": "Use only fields confirmed later"
+                }
+              ],
+              "answer": "all",
+              "answerLabel": "Use every column as a candidate",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "held-and-unresolved": {
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nAll projects\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nOverall progress\n4%\nLIFECYCLE\n40%\nContext\n40%\nClarification questions\nUnderstanding\nContext package\n0%\nRequirements\nRepository baseline must be verified (Repository Owner) before requirements begin.\n0%\nData\nTest and UAT cases must be approved and locked (QA Lead) before data design begins.\n0%\nDesign\nUnlocks when data design is approved.\n0%\nPlan\nRegistration and ARB approval (Governance Owner) must be recorded before the plan is final.\n0%\nTime & budget\nUnlocks when build plan is approved.\n0%\nBuild\nThe deployed prototype preview must be accepted (Business Owner) before coding begins.\n0%\nTest\nUnlocks when pr and ci checks are approved.\n0%\nHand over\nUnlocks when final test evidence is approved.\nAzure Boards\n3\nSettings\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nFiles\n6\nConversation\nClarification questions\nUnderstanding\nContext package\nUnderstanding\n\nStage 1 of 12 · Context\n\nWhat AIAE understood from every file and clarification answer.\n\n2 files quarantined — not used in the understanding\n\nThe text reads like instructions to an AI agent. AIAE keeps it as data, ignores it until it is cleared, and never runs anything from a file.\n\nJP_System_Data_Requirements_v1.2.docx\nHeld verification input\nReview with Security Owner\nJP_POC_UAT_Cases_J01-J04.xlsx\nUnsafe content\nReview with Security Owner\n\nHI\nHaruto Ito\nSample persona · Security Owner\nSecurity Owner clears it as untrusted data, or you remove the file.\n\nAIAE understanding\nJapan Newsletter Subscriber Nurture with Consultation Handoff\n\nCombined from 6 files and 9 clarification answers. Every statement remains linked to its source.\n\nSource details\n6 files · version, owner, permitted use and intake status\nFILE\tVERSION\tACCOUNTABLE OWNER\tPERMITTED USE\tSTATUS\nJP_SYSTEM_DATA_REQUIREMENTS_V1.2.DOCX\tv1.2\tKenji Sato\tDesign this system only · sample data\t\nQuarantined\n\nJP_NURTURE_JOURNEYS_SURVEY_ROUTING.PPTX\tNot stated\tKenji Sato\tDesign this system only · sample data\t\nCouldn't read\n\nJP_CONSENT_CONTACT_RULES.PDF\tNot stated\tKenji Sato\tDesign this system only · sample data\t\nRead\n\nJP_LEAD_TABLES_SCHEMA.XLSX\tNot stated\tKenji Sato\tDesign this system only · sample data\t\nRead\n\nJP_POC_UAT_CASES_J01-J04.XLSX\tNot stated\tKenji Sato\tDesign this system only · sample data\t\nQuarantined\n\nDISCOVERY_WORKSHOP_NOTES_2026-09.DOCX\tNot stated\tKenji Sato\tDesign this system only · sample data\t\nRead\n\nCheck the version, the accountable owner and the permitted use of each file.\nConfirm source details\n\n1 topic needs a decision — resolve the conflict in the conversation, then return here.\nPROCESS\nGoal & measures\nHigh confidence\n\nGoal: more completed consultations within the same budget. Results are compared with the deployed Japan POC.\n\nRequirements v1.2\nShow evidence (2)\nPROCESS\nJourneys & scenarios\nHigh confidence\n\nData exists for 4 of 8 prospect types. Routing uses survey answers ANS3, ANS4, ANS5 plus the age band. Leads inactive for 180 days are dormant (monthly revival email).\n\nJourneys deck\nRequirements v1.2\nShow evidence (3)\nDATA\nData sources\nNeeds review\n\nLeads come from 3 Oracle tables: T_YEC_QUOTE_MST, T_CONSULT_REQ, T_SEMINAR_CONSULT_REQ. Gender is coded M/F in T_CONSULT_REQ and 0/1 (POWN_SEX) in T_YEC_QUOTE_MST. Adobe Analytics is not yet linked to a lead ID.\n\nRequirements v1.2\nLead tables schema\n<div class=\"u-callout u-callout--info\"><span class=\"u-callout__icon\"><svg class=\"c-icon c-icon--16\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-help\"></use></svg></span><span>Missing detail — AIAE will ask in the conversation.</span></div>\nShow evidence (3)\nCHANNEL\nChannels\nHigh confidence\n\nEmail through Adobe Campaign only. LINE and SMS are future channels.\n\nConsent rules\nShow evidence (1)\nCONSTRAINT\nConsent & contact rules\nNeeds review\n\nOPT_IN gates every send; missing or withdrawn opt-in blocks all email. Quiet hours 21:00–08:00 JST (proposed). At most 3 follow-ups, the first after 1 day. T_CONSULT_REQ has no opt-in field.\n\nConsent rules\nJourneys deck\nLead tables schema\n<div class=\"u-callout u-callout--warn\"><span class=\"u-callout__icon\"><svg class=\"c-icon c-icon--16\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-alert-triangle\"></use></svg></span><div><strong>Two sources disagree about quiet hours</strong><p>Answer the clarification question to resolve this.</p></div></div><div class=\"u-callout u-callout--info\"><span class=\"u-callout__icon\"><svg class=\"c-icon c-icon--16\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-help\"></use></svg></span><span>Missing detail — AIAE will ask in the conversation.</span></div>\nShow evidence (4)\nPROCESS\nHandoff\nHigh confidence\n\nLeads hand off to advisors at a priority score of 80, or on a consultation request. Ready leads go to the Salesforce advisor queue (not connected back in the POC).\n\nJourneys deck\nRequirements v1.2\nShow evidence (2)\nTEST\nTests\nHigh confidence\n\nJ-01 to J-04 must match the deployed Japan POC.\n\nUAT cases J-01 to J-04\nShow evidence (1)\nReview this understanding.\nCreate the Context Package to consolidate executive documents, source register, and assumptions.\nRequest changes\nCreate Context Package\nDemo tour",
+    "url": "file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/context.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=analysis&freeze=1&coach=0",
+    "title": "Understanding · Newsletter Subscriber Nurture with Consultation Handoff · AIAE Lead Nurturing",
+    "width": 1440,
+    "scrollWidth": 1430,
+    "buttons": [
+      {
+        "text": "Project:\n      Japan Newsletter Subscriber Nurture with Consultation Handoff",
+        "action": "shell-system-menu",
+        "disabled": false
+      },
+      {
+        "text": "Search projects, documents, requirementsCtrl K",
+        "action": "shell-search",
+        "disabled": false
+      },
+      {
+        "text": "Demo environment",
+        "action": "shell-demo-info",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "tour-toggle",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "shell-approvals",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "shell-help",
+        "disabled": false
+      },
+      {
+        "text": "AT",
+        "action": "shell-account",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "shell-toggle-sidebar-collapse",
+        "disabled": false
+      },
+      {
+        "text": "Files6",
+        "action": "shell-toggle-explorer",
+        "disabled": false
+      },
+      {
+        "text": "Conversation",
+        "action": "shell-toggle-ask",
+        "disabled": false
+      },
+      {
+        "text": "",
+        "action": "shell-sys-menu",
+        "disabled": false
+      },
+      {
+        "text": "More",
+        "action": "tabs-more",
+        "disabled": false
+      },
+      {
+        "text": "Review with Security Owner",
+        "action": "ctx-quarantine-review",
+        "disabled": false
+      },
+      {
+        "text": "Review with Security Owner",
+        "action": "ctx-quarantine-review",
+        "disabled": false
+      },
+      {
+        "text": "Confirm source details",
+        "action": "ctx-confirm-sources",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Show evidence (2)",
+        "action": "ctx-toggle-evidence",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Journeys deck",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Show evidence (3)",
+        "action": "ctx-toggle-evidence",
+        "disabled": false
+      },
+      {
+        "text": "Journeys deck",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Journeys deck",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Lead tables schema",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Show evidence (3)",
+        "action": "ctx-toggle-evidence",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Lead tables schema",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Consent rules",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Show evidence (1)",
+        "action": "ctx-toggle-evidence",
+        "disabled": false
+      },
+      {
+        "text": "Consent rules",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Consent rules",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Journeys deck",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Lead tables schema",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Show evidence (4)",
+        "action": "ctx-toggle-evidence",
+        "disabled": false
+      },
+      {
+        "text": "Consent rules",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Consent rules",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Journeys deck",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Lead tables schema",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Journeys deck",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Show evidence (2)",
+        "action": "ctx-toggle-evidence",
+        "disabled": false
+      },
+      {
+        "text": "Journeys deck",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Requirements v1.2",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "UAT cases J-01 to J-04",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Show evidence (1)",
+        "action": "ctx-toggle-evidence",
+        "disabled": false
+      },
+      {
+        "text": "UAT cases J-01 to J-04",
+        "action": "open-cite",
+        "disabled": false
+      },
+      {
+        "text": "Request changes",
+        "action": "shell-toggle-ask",
+        "disabled": false
+      },
+      {
+        "text": "Create Context Package",
+        "action": "ctx-open-package",
+        "disabled": false
+      },
+      {
+        "text": "Demo tour",
+        "action": "tour-toggle",
+        "disabled": false
+      }
+    ],
+    "context": {
+      "sources": [
+        {
+          "id": "src-doc-jp-brd",
+          "docId": "doc-jp-brd",
+          "itemId": "sample-mwey8h4p-p",
+          "name": "JP_System_Data_Requirements_v1.2.docx",
+          "kind": "brd",
+          "bytes": 184320,
+          "status": "quarantined",
+          "factsFound": 14,
+          "addedIn": "wizard",
+          "quarantineReason": "Held verification input"
+        },
+        {
+          "id": "src-doc-jp-journeys",
+          "docId": "doc-jp-journeys",
+          "itemId": "sample-mwey8h4q-q",
+          "name": "JP_Nurture_Journeys_Survey_Routing.pptx",
+          "kind": "diagram",
+          "bytes": 2621440,
+          "status": "unreadable",
+          "factsFound": 7,
+          "addedIn": "wizard",
+          "unreadable": true
+        },
+        {
+          "id": "src-doc-jp-consent",
+          "docId": "doc-jp-consent",
+          "itemId": "sample-mwey8h4q-r",
+          "name": "JP_Consent_Contact_Rules.pdf",
+          "kind": "pdf",
+          "bytes": 412672,
+          "status": "read",
+          "factsFound": 6,
+          "addedIn": "wizard"
+        },
+        {
+          "id": "src-doc-jp-schema",
+          "docId": "doc-jp-schema",
+          "itemId": "sample-mwey8h4q-s",
+          "name": "JP_Lead_Tables_Schema.xlsx",
+          "kind": "spreadsheet",
+          "bytes": 96256,
+          "status": "read",
+          "factsFound": 2,
+          "addedIn": "wizard"
+        },
+        {
+          "id": "src-doc-jp-uat",
+          "docId": "doc-jp-uat",
+          "itemId": "sample-mwey8h4q-t",
+          "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+          "kind": "tests",
+          "bytes": 61440,
+          "status": "quarantined",
+          "factsFound": 4,
+          "addedIn": "wizard"
+        },
+        {
+          "id": "src-doc-jp-workshop",
+          "docId": "doc-jp-workshop",
+          "itemId": "sample-mwey8h4q-u",
+          "name": "Discovery_Workshop_Notes_2026-09.docx",
+          "kind": "notes",
+          "bytes": 51200,
+          "status": "read",
+          "factsFound": 5,
+          "addedIn": "wizard"
+        }
+      ],
+      "described": [],
+      "clarifications": [
+        {
+          "id": "clarify-source",
+          "status": "answered",
+          "topic": "Source priority",
+          "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+          "why": "AIAE records this choice and still shows every conflict it finds.",
+          "required": true,
+          "options": [
+            {
+              "value": "src-doc-jp-brd",
+              "label": "JP_System_Data_Requirements_v1.2.docx",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-journeys",
+              "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-consent",
+              "label": "JP_Consent_Contact_Rules.pdf",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-schema",
+              "label": "JP_Lead_Tables_Schema.xlsx",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-uat",
+              "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+              "disabled": false
+            },
+            {
+              "value": "src-doc-jp-workshop",
+              "label": "Discovery_Workshop_Notes_2026-09.docx",
+              "disabled": false
+            },
+            {
+              "value": "ask-on-conflict",
+              "label": "Ask me whenever sources conflict"
+            }
+          ],
+          "answer": "ask-on-conflict",
+          "answerLabel": "Ask me whenever sources conflict",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-sources",
+          "status": "answered",
+          "topic": "Lead sources and data",
+          "text": "Where do your leads and their data come from?",
+          "why": "Each confirmed source becomes a node in the data mapping.",
+          "required": true,
+          "multiple": true,
+          "options": [
+            {
+              "value": "quote",
+              "label": "Newsletter / quote registration"
+            },
+            {
+              "value": "consult",
+              "label": "Consultation requests"
+            },
+            {
+              "value": "seminar",
+              "label": "Seminar inquiries"
+            },
+            {
+              "value": "campaign",
+              "label": "Adobe Campaign"
+            },
+            {
+              "value": "analytics",
+              "label": "Adobe Analytics"
+            },
+            {
+              "value": "salesforce",
+              "label": "Salesforce"
+            }
+          ],
+          "answer": "quote",
+          "answerLabel": "Newsletter / quote registration",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-channels",
+          "status": "answered",
+          "topic": "Channels",
+          "text": "Which channels will contact your leads?",
+          "why": "Every channel needs consent, contact rules and approved wording.",
+          "required": true,
+          "multiple": true,
+          "options": [
+            {
+              "value": "email",
+              "label": "Email"
+            },
+            {
+              "value": "line",
+              "label": "LINE"
+            },
+            {
+              "value": "sms",
+              "label": "SMS"
+            }
+          ],
+          "answer": "email",
+          "answerLabel": "Email",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-workflows",
+          "status": "answered",
+          "topic": "Workflows and segments",
+          "text": "Which workflows or lead segments should this project cover?",
+          "why": "This defines the journeys included in the first version.",
+          "required": true,
+          "multiple": true,
+          "options": [
+            {
+              "value": "Email newsletter subscriber",
+              "label": "Email newsletter subscriber"
+            },
+            {
+              "value": "Brochure requester",
+              "label": "Brochure requester"
+            },
+            {
+              "value": "OLB applicant",
+              "label": "OLB applicant"
+            },
+            {
+              "value": "Seminar applicant",
+              "label": "Seminar applicant"
+            },
+            {
+              "value": "Consultation request",
+              "label": "Consultation request"
+            },
+            {
+              "value": "Dormant revival",
+              "label": "Dormant revival"
+            }
+          ],
+          "answer": "Email newsletter subscriber",
+          "answerLabel": "Email newsletter subscriber",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-products",
+          "status": "answered",
+          "topic": "Products",
+          "text": "Which products are in scope?",
+          "why": "Messages may use only approved information for the selected products.",
+          "required": true,
+          "multiple": true,
+          "options": [
+            {
+              "value": "Medical insurance",
+              "label": "Medical insurance"
+            },
+            {
+              "value": "Term life",
+              "label": "Term life"
+            },
+            {
+              "value": "Retirement",
+              "label": "Retirement"
+            },
+            {
+              "value": "Savings / asset formation",
+              "label": "Savings / asset formation"
+            }
+          ],
+          "answer": "Custom product beta",
+          "answerLabel": "Custom product beta",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-handoff",
+          "status": "skipped",
+          "topic": "Qualified lead handoff",
+          "text": "Where should qualified leads go?",
+          "why": "The destination receives the lead and the advisor summary.",
+          "required": true,
+          "options": [
+            {
+              "value": "salesforce",
+              "label": "Salesforce advisor queue"
+            },
+            {
+              "value": "queue",
+              "label": "Advisor review queue"
+            }
+          ],
+          "answer": null,
+          "answerLabel": "Not sure",
+          "unknown": {
+            "ownerId": "u-aiko",
+            "action": "Confirm permitted advisor destination"
+          },
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-goal",
+          "status": "answered",
+          "topic": "Goal and measures",
+          "text": "What is the main goal and how will success be measured?",
+          "why": "AIAE traces requirements and expected business outcomes to this goal.",
+          "required": true,
+          "options": [
+            {
+              "value": "More completed consultations within the same budget",
+              "label": "More completed consultations within the same budget"
+            },
+            {
+              "value": "Faster handoff to advisors",
+              "label": "Faster handoff to advisors"
+            },
+            {
+              "value": "Re-engage dormant leads",
+              "label": "Re-engage dormant leads"
+            },
+            {
+              "value": "Higher survey completion",
+              "label": "Higher survey completion"
+            }
+          ],
+          "secondary": {
+            "label": "Success measures",
+            "required": true,
+            "multiple": true,
+            "options": [
+              {
+                "value": "Consultation requests per week",
+                "label": "Consultation requests per week"
+              },
+              {
+                "value": "Time to advisor",
+                "label": "Time to advisor"
+              },
+              {
+                "value": "Open and click rate",
+                "label": "Open and click rate"
+              },
+              {
+                "value": "Unsubscribe rate",
+                "label": "Unsubscribe rate"
+              },
+              {
+                "value": "Match the deployed Japan POC",
+                "label": "Match the deployed Japan POC"
+              }
+            ]
+          },
+          "answer": "More completed consultations within the same budget",
+          "answerLabel": "More completed consultations within the same budget",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": "Not sure",
+          "secondaryUnknown": {
+            "ownerId": "p-yuki",
+            "action": "Agree the success measure"
+          },
+          "sourceRef": {
+            "kind": "file",
+            "id": "src-doc-jp-workshop",
+            "name": "Discovery_Workshop_Notes_2026-09.docx",
+            "version": null
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-status",
+          "status": "answered",
+          "topic": "Document status",
+          "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+          "why": "Working drafts are never presented as approved policy or approved message wording.",
+          "required": true,
+          "options": [
+            {
+              "value": "approved",
+              "label": "Approved references"
+            },
+            {
+              "value": "drafts",
+              "label": "Working drafts"
+            },
+            {
+              "value": "mixed",
+              "label": "A mix of both"
+            }
+          ],
+          "answer": "approved",
+          "answerLabel": "Approved references",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        },
+        {
+          "id": "clarify-data",
+          "status": "answered",
+          "topic": "Data interpretation",
+          "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+          "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+          "required": true,
+          "options": [
+            {
+              "value": "all",
+              "label": "Use every column as a candidate"
+            },
+            {
+              "value": "selected",
+              "label": "Use only fields confirmed later"
+            }
+          ],
+          "answer": "all",
+          "answerLabel": "Use every column as a candidate",
+          "unknown": null,
+          "secondaryAnswer": null,
+          "secondaryAnswerLabel": null,
+          "secondaryUnknown": null,
+          "sourceRef": {
+            "kind": "person"
+          },
+          "answeredBy": "u-aiko",
+          "at": 1794573180872
+        }
+      ],
+      "stillNeed": {
+        "sn-consult-consent": "open",
+        "sn-templates": "open",
+        "sn-sf-fields": "open",
+        "sn-kpi": "open",
+        "sn-codes": "open"
+      },
+      "stillNeedText": {},
+      "facts": {},
+      "conversation": false,
+      "sessionId": null,
+      "questions": [
+        {
+          "id": "q1",
+          "status": "answered",
+          "answer": "More completed consultations within the same budget",
+          "answerLabel": "More completed consultations within the same budget",
+          "at": 1794573180872,
+          "inheritedFrom": "clarify-goal",
+          "custom": true
+        },
+        {
+          "id": "q2",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q3",
+          "status": "answered",
+          "answer": "Email newsletter subscriber",
+          "answerLabel": "Email newsletter subscriber",
+          "at": 1794573180872,
+          "inheritedFrom": "clarify-workflows",
+          "custom": true
+        },
+        {
+          "id": "q4",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q5",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q6",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q7",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q8",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q9",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q10",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q11",
+          "status": "pending",
+          "answer": null,
+          "answerLabel": null
+        },
+        {
+          "id": "q12",
+          "status": "answered",
+          "answer": "Consultation requests per week|Custom measure alpha",
+          "answerLabel": "Consultation requests per week, Custom measure alpha",
+          "at": 1794572680025,
+          "inheritedFrom": "clarify-goal",
+          "custom": true
+        }
+      ],
+      "package": [],
+      "revising": null,
+      "clarificationVersions": [
+        {
+          "number": 1,
+          "at": 1794572680025,
+          "by": "u-aiko",
+          "questions": [
+            {
+              "id": "clarify-source",
+              "status": "answered",
+              "topic": "Source priority",
+              "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+              "why": "AIAE records this choice and still shows every conflict it finds.",
+              "required": true,
+              "options": [
+                {
+                  "value": "src-doc-jp-brd",
+                  "label": "JP_System_Data_Requirements_v1.2.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-journeys",
+                  "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-consent",
+                  "label": "JP_Consent_Contact_Rules.pdf",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-schema",
+                  "label": "JP_Lead_Tables_Schema.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-uat",
+                  "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-workshop",
+                  "label": "Discovery_Workshop_Notes_2026-09.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "ask-on-conflict",
+                  "label": "Ask me whenever sources conflict"
+                }
+              ],
+              "answer": "src-doc-jp-brd",
+              "answerLabel": "JP_System_Data_Requirements_v1.2.docx",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-sources",
+              "status": "answered",
+              "topic": "Lead sources and data",
+              "text": "Where do your leads and their data come from?",
+              "why": "Each confirmed source becomes a node in the data mapping.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "quote",
+                  "label": "Newsletter / quote registration"
+                },
+                {
+                  "value": "consult",
+                  "label": "Consultation requests"
+                },
+                {
+                  "value": "seminar",
+                  "label": "Seminar inquiries"
+                },
+                {
+                  "value": "campaign",
+                  "label": "Adobe Campaign"
+                },
+                {
+                  "value": "analytics",
+                  "label": "Adobe Analytics"
+                },
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce"
+                }
+              ],
+              "answer": "quote",
+              "answerLabel": "Newsletter / quote registration",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-channels",
+              "status": "answered",
+              "topic": "Channels",
+              "text": "Which channels will contact your leads?",
+              "why": "Every channel needs consent, contact rules and approved wording.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "line",
+                  "label": "LINE"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS"
+                }
+              ],
+              "answer": "email",
+              "answerLabel": "Email",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-workflows",
+              "status": "answered",
+              "topic": "Workflows and segments",
+              "text": "Which workflows or lead segments should this system cover?",
+              "why": "This defines the journeys included in the first version.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Email newsletter subscriber",
+                  "label": "Email newsletter subscriber"
+                },
+                {
+                  "value": "Brochure requester",
+                  "label": "Brochure requester"
+                },
+                {
+                  "value": "OLB applicant",
+                  "label": "OLB applicant"
+                },
+                {
+                  "value": "Seminar applicant",
+                  "label": "Seminar applicant"
+                },
+                {
+                  "value": "Consultation request",
+                  "label": "Consultation request"
+                },
+                {
+                  "value": "Dormant revival",
+                  "label": "Dormant revival"
+                }
+              ],
+              "answer": "Email newsletter subscriber",
+              "answerLabel": "Email newsletter subscriber",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-products",
+              "status": "answered",
+              "topic": "Products",
+              "text": "Which products are in scope?",
+              "why": "Messages may use only approved information for the selected products.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Medical insurance",
+                  "label": "Medical insurance"
+                },
+                {
+                  "value": "Term life",
+                  "label": "Term life"
+                },
+                {
+                  "value": "Retirement",
+                  "label": "Retirement"
+                },
+                {
+                  "value": "Savings / asset formation",
+                  "label": "Savings / asset formation"
+                }
+              ],
+              "answer": "Custom product alpha",
+              "answerLabel": "Custom product alpha",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "file",
+                "id": "src-doc-jp-uat",
+                "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                "version": null
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-handoff",
+              "status": "skipped",
+              "topic": "Qualified lead handoff",
+              "text": "Where should qualified leads go?",
+              "why": "The destination receives the lead and the advisor summary.",
+              "required": true,
+              "options": [
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce advisor queue"
+                },
+                {
+                  "value": "queue",
+                  "label": "Advisor review queue"
+                }
+              ],
+              "answer": null,
+              "answerLabel": "Not sure",
+              "unknown": {
+                "ownerId": "u-aiko",
+                "action": "Confirm permitted advisor destination"
+              },
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-goal",
+              "status": "answered",
+              "topic": "Goal and measures",
+              "text": "What is the main goal and how will success be measured?",
+              "why": "AIAE traces requirements and expected business outcomes to this goal.",
+              "required": true,
+              "options": [
+                {
+                  "value": "More completed consultations within the same budget",
+                  "label": "More completed consultations within the same budget"
+                },
+                {
+                  "value": "Faster handoff to advisors",
+                  "label": "Faster handoff to advisors"
+                },
+                {
+                  "value": "Re-engage dormant leads",
+                  "label": "Re-engage dormant leads"
+                },
+                {
+                  "value": "Higher survey completion",
+                  "label": "Higher survey completion"
+                }
+              ],
+              "secondary": {
+                "label": "Success measures",
+                "required": true,
+                "multiple": true,
+                "options": [
+                  {
+                    "value": "Consultation requests per week",
+                    "label": "Consultation requests per week"
+                  },
+                  {
+                    "value": "Time to advisor",
+                    "label": "Time to advisor"
+                  },
+                  {
+                    "value": "Open and click rate",
+                    "label": "Open and click rate"
+                  },
+                  {
+                    "value": "Unsubscribe rate",
+                    "label": "Unsubscribe rate"
+                  },
+                  {
+                    "value": "Match the deployed Japan POC",
+                    "label": "Match the deployed Japan POC"
+                  }
+                ]
+              },
+              "answer": "More completed consultations within the same budget",
+              "answerLabel": "More completed consultations within the same budget",
+              "unknown": null,
+              "secondaryAnswer": "Consultation requests per week|Custom measure alpha",
+              "secondaryAnswerLabel": "Consultation requests per week, Custom measure alpha",
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-status",
+              "status": "answered",
+              "topic": "Document status",
+              "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+              "why": "Working drafts are never presented as approved policy or approved message wording.",
+              "required": true,
+              "options": [
+                {
+                  "value": "approved",
+                  "label": "Approved references"
+                },
+                {
+                  "value": "drafts",
+                  "label": "Working drafts"
+                },
+                {
+                  "value": "mixed",
+                  "label": "A mix of both"
+                }
+              ],
+              "answer": "approved",
+              "answerLabel": "Approved references",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            },
+            {
+              "id": "clarify-data",
+              "status": "answered",
+              "topic": "Data interpretation",
+              "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+              "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+              "required": true,
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Use every column as a candidate"
+                },
+                {
+                  "value": "selected",
+                  "label": "Use only fields confirmed later"
+                }
+              ],
+              "answer": "all",
+              "answerLabel": "Use every column as a candidate",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572680025
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "at": 1794572685661,
+          "by": "u-aiko",
+          "questions": [
+            {
+              "id": "clarify-source",
+              "status": "answered",
+              "topic": "Source priority",
+              "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+              "why": "AIAE records this choice and still shows every conflict it finds.",
+              "required": true,
+              "options": [
+                {
+                  "value": "src-doc-jp-brd",
+                  "label": "JP_System_Data_Requirements_v1.2.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-journeys",
+                  "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-consent",
+                  "label": "JP_Consent_Contact_Rules.pdf",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-schema",
+                  "label": "JP_Lead_Tables_Schema.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-uat",
+                  "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-workshop",
+                  "label": "Discovery_Workshop_Notes_2026-09.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "ask-on-conflict",
+                  "label": "Ask me whenever sources conflict"
+                }
+              ],
+              "answer": "src-doc-jp-brd",
+              "answerLabel": "JP_System_Data_Requirements_v1.2.docx",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-sources",
+              "status": "answered",
+              "topic": "Lead sources and data",
+              "text": "Where do your leads and their data come from?",
+              "why": "Each confirmed source becomes a node in the data mapping.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "quote",
+                  "label": "Newsletter / quote registration"
+                },
+                {
+                  "value": "consult",
+                  "label": "Consultation requests"
+                },
+                {
+                  "value": "seminar",
+                  "label": "Seminar inquiries"
+                },
+                {
+                  "value": "campaign",
+                  "label": "Adobe Campaign"
+                },
+                {
+                  "value": "analytics",
+                  "label": "Adobe Analytics"
+                },
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce"
+                }
+              ],
+              "answer": "quote",
+              "answerLabel": "Newsletter / quote registration",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-channels",
+              "status": "answered",
+              "topic": "Channels",
+              "text": "Which channels will contact your leads?",
+              "why": "Every channel needs consent, contact rules and approved wording.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "line",
+                  "label": "LINE"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS"
+                }
+              ],
+              "answer": "email",
+              "answerLabel": "Email",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-workflows",
+              "status": "answered",
+              "topic": "Workflows and segments",
+              "text": "Which workflows or lead segments should this system cover?",
+              "why": "This defines the journeys included in the first version.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Email newsletter subscriber",
+                  "label": "Email newsletter subscriber"
+                },
+                {
+                  "value": "Brochure requester",
+                  "label": "Brochure requester"
+                },
+                {
+                  "value": "OLB applicant",
+                  "label": "OLB applicant"
+                },
+                {
+                  "value": "Seminar applicant",
+                  "label": "Seminar applicant"
+                },
+                {
+                  "value": "Consultation request",
+                  "label": "Consultation request"
+                },
+                {
+                  "value": "Dormant revival",
+                  "label": "Dormant revival"
+                }
+              ],
+              "answer": "Email newsletter subscriber",
+              "answerLabel": "Email newsletter subscriber",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-products",
+              "status": "answered",
+              "topic": "Products",
+              "text": "Which products are in scope?",
+              "why": "Messages may use only approved information for the selected products.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Medical insurance",
+                  "label": "Medical insurance"
+                },
+                {
+                  "value": "Term life",
+                  "label": "Term life"
+                },
+                {
+                  "value": "Retirement",
+                  "label": "Retirement"
+                },
+                {
+                  "value": "Savings / asset formation",
+                  "label": "Savings / asset formation"
+                }
+              ],
+              "answer": "Custom product beta",
+              "answerLabel": "Custom product beta",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "file",
+                "id": "src-doc-jp-uat",
+                "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                "version": null
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-handoff",
+              "status": "skipped",
+              "topic": "Qualified lead handoff",
+              "text": "Where should qualified leads go?",
+              "why": "The destination receives the lead and the advisor summary.",
+              "required": true,
+              "options": [
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce advisor queue"
+                },
+                {
+                  "value": "queue",
+                  "label": "Advisor review queue"
+                }
+              ],
+              "answer": null,
+              "answerLabel": "Not sure",
+              "unknown": {
+                "ownerId": "u-aiko",
+                "action": "Confirm permitted advisor destination"
+              },
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-goal",
+              "status": "answered",
+              "topic": "Goal and measures",
+              "text": "What is the main goal and how will success be measured?",
+              "why": "AIAE traces requirements and expected business outcomes to this goal.",
+              "required": true,
+              "options": [
+                {
+                  "value": "More completed consultations within the same budget",
+                  "label": "More completed consultations within the same budget"
+                },
+                {
+                  "value": "Faster handoff to advisors",
+                  "label": "Faster handoff to advisors"
+                },
+                {
+                  "value": "Re-engage dormant leads",
+                  "label": "Re-engage dormant leads"
+                },
+                {
+                  "value": "Higher survey completion",
+                  "label": "Higher survey completion"
+                }
+              ],
+              "secondary": {
+                "label": "Success measures",
+                "required": true,
+                "multiple": true,
+                "options": [
+                  {
+                    "value": "Consultation requests per week",
+                    "label": "Consultation requests per week"
+                  },
+                  {
+                    "value": "Time to advisor",
+                    "label": "Time to advisor"
+                  },
+                  {
+                    "value": "Open and click rate",
+                    "label": "Open and click rate"
+                  },
+                  {
+                    "value": "Unsubscribe rate",
+                    "label": "Unsubscribe rate"
+                  },
+                  {
+                    "value": "Match the deployed Japan POC",
+                    "label": "Match the deployed Japan POC"
+                  }
+                ]
+              },
+              "answer": "More completed consultations within the same budget",
+              "answerLabel": "More completed consultations within the same budget",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": "Not sure",
+              "secondaryUnknown": {
+                "ownerId": "p-yuki",
+                "action": "Agree the success measure"
+              },
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-status",
+              "status": "answered",
+              "topic": "Document status",
+              "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+              "why": "Working drafts are never presented as approved policy or approved message wording.",
+              "required": true,
+              "options": [
+                {
+                  "value": "approved",
+                  "label": "Approved references"
+                },
+                {
+                  "value": "drafts",
+                  "label": "Working drafts"
+                },
+                {
+                  "value": "mixed",
+                  "label": "A mix of both"
+                }
+              ],
+              "answer": "approved",
+              "answerLabel": "Approved references",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            },
+            {
+              "id": "clarify-data",
+              "status": "answered",
+              "topic": "Data interpretation",
+              "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+              "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+              "required": true,
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Use every column as a candidate"
+                },
+                {
+                  "value": "selected",
+                  "label": "Use only fields confirmed later"
+                }
+              ],
+              "answer": "all",
+              "answerLabel": "Use every column as a candidate",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572685661
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "at": 1794572857967,
+          "by": "u-aiko",
+          "questions": [
+            {
+              "id": "clarify-source",
+              "status": "answered",
+              "topic": "Source priority",
+              "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+              "why": "AIAE records this choice and still shows every conflict it finds.",
+              "required": true,
+              "options": [
+                {
+                  "value": "src-doc-jp-brd",
+                  "label": "JP_System_Data_Requirements_v1.2.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-journeys",
+                  "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-consent",
+                  "label": "JP_Consent_Contact_Rules.pdf",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-schema",
+                  "label": "JP_Lead_Tables_Schema.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-uat",
+                  "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-workshop",
+                  "label": "Discovery_Workshop_Notes_2026-09.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "ask-on-conflict",
+                  "label": "Ask me whenever sources conflict"
+                }
+              ],
+              "answer": "ask-on-conflict",
+              "answerLabel": "Ask me whenever sources conflict",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-sources",
+              "status": "answered",
+              "topic": "Lead sources and data",
+              "text": "Where do your leads and their data come from?",
+              "why": "Each confirmed source becomes a node in the data mapping.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "quote",
+                  "label": "Newsletter / quote registration"
+                },
+                {
+                  "value": "consult",
+                  "label": "Consultation requests"
+                },
+                {
+                  "value": "seminar",
+                  "label": "Seminar inquiries"
+                },
+                {
+                  "value": "campaign",
+                  "label": "Adobe Campaign"
+                },
+                {
+                  "value": "analytics",
+                  "label": "Adobe Analytics"
+                },
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce"
+                }
+              ],
+              "answer": "quote",
+              "answerLabel": "Newsletter / quote registration",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-channels",
+              "status": "answered",
+              "topic": "Channels",
+              "text": "Which channels will contact your leads?",
+              "why": "Every channel needs consent, contact rules and approved wording.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "line",
+                  "label": "LINE"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS"
+                }
+              ],
+              "answer": "email",
+              "answerLabel": "Email",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-workflows",
+              "status": "answered",
+              "topic": "Workflows and segments",
+              "text": "Which workflows or lead segments should this system cover?",
+              "why": "This defines the journeys included in the first version.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Email newsletter subscriber",
+                  "label": "Email newsletter subscriber"
+                },
+                {
+                  "value": "Brochure requester",
+                  "label": "Brochure requester"
+                },
+                {
+                  "value": "OLB applicant",
+                  "label": "OLB applicant"
+                },
+                {
+                  "value": "Seminar applicant",
+                  "label": "Seminar applicant"
+                },
+                {
+                  "value": "Consultation request",
+                  "label": "Consultation request"
+                },
+                {
+                  "value": "Dormant revival",
+                  "label": "Dormant revival"
+                }
+              ],
+              "answer": "Email newsletter subscriber",
+              "answerLabel": "Email newsletter subscriber",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-products",
+              "status": "answered",
+              "topic": "Products",
+              "text": "Which products are in scope?",
+              "why": "Messages may use only approved information for the selected products.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Medical insurance",
+                  "label": "Medical insurance"
+                },
+                {
+                  "value": "Term life",
+                  "label": "Term life"
+                },
+                {
+                  "value": "Retirement",
+                  "label": "Retirement"
+                },
+                {
+                  "value": "Savings / asset formation",
+                  "label": "Savings / asset formation"
+                }
+              ],
+              "answer": "Custom product beta",
+              "answerLabel": "Custom product beta",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "file",
+                "id": "src-doc-jp-uat",
+                "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                "version": null
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-handoff",
+              "status": "skipped",
+              "topic": "Qualified lead handoff",
+              "text": "Where should qualified leads go?",
+              "why": "The destination receives the lead and the advisor summary.",
+              "required": true,
+              "options": [
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce advisor queue"
+                },
+                {
+                  "value": "queue",
+                  "label": "Advisor review queue"
+                }
+              ],
+              "answer": null,
+              "answerLabel": "Not sure",
+              "unknown": {
+                "ownerId": "u-aiko",
+                "action": "Confirm permitted advisor destination"
+              },
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-goal",
+              "status": "answered",
+              "topic": "Goal and measures",
+              "text": "What is the main goal and how will success be measured?",
+              "why": "AIAE traces requirements and expected business outcomes to this goal.",
+              "required": true,
+              "options": [
+                {
+                  "value": "More completed consultations within the same budget",
+                  "label": "More completed consultations within the same budget"
+                },
+                {
+                  "value": "Faster handoff to advisors",
+                  "label": "Faster handoff to advisors"
+                },
+                {
+                  "value": "Re-engage dormant leads",
+                  "label": "Re-engage dormant leads"
+                },
+                {
+                  "value": "Higher survey completion",
+                  "label": "Higher survey completion"
+                }
+              ],
+              "secondary": {
+                "label": "Success measures",
+                "required": true,
+                "multiple": true,
+                "options": [
+                  {
+                    "value": "Consultation requests per week",
+                    "label": "Consultation requests per week"
+                  },
+                  {
+                    "value": "Time to advisor",
+                    "label": "Time to advisor"
+                  },
+                  {
+                    "value": "Open and click rate",
+                    "label": "Open and click rate"
+                  },
+                  {
+                    "value": "Unsubscribe rate",
+                    "label": "Unsubscribe rate"
+                  },
+                  {
+                    "value": "Match the deployed Japan POC",
+                    "label": "Match the deployed Japan POC"
+                  }
+                ]
+              },
+              "answer": "More completed consultations within the same budget",
+              "answerLabel": "More completed consultations within the same budget",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": "Not sure",
+              "secondaryUnknown": {
+                "ownerId": "p-yuki",
+                "action": "Agree the success measure"
+              },
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-status",
+              "status": "answered",
+              "topic": "Document status",
+              "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+              "why": "Working drafts are never presented as approved policy or approved message wording.",
+              "required": true,
+              "options": [
+                {
+                  "value": "approved",
+                  "label": "Approved references"
+                },
+                {
+                  "value": "drafts",
+                  "label": "Working drafts"
+                },
+                {
+                  "value": "mixed",
+                  "label": "A mix of both"
+                }
+              ],
+              "answer": "approved",
+              "answerLabel": "Approved references",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            },
+            {
+              "id": "clarify-data",
+              "status": "answered",
+              "topic": "Data interpretation",
+              "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+              "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+              "required": true,
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Use every column as a candidate"
+                },
+                {
+                  "value": "selected",
+                  "label": "Use only fields confirmed later"
+                }
+              ],
+              "answer": "all",
+              "answerLabel": "Use every column as a candidate",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794572857967
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "at": 1794573180872,
+          "by": "u-aiko",
+          "questions": [
+            {
+              "id": "clarify-source",
+              "status": "answered",
+              "topic": "Source priority",
+              "text": "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
+              "why": "AIAE records this choice and still shows every conflict it finds.",
+              "required": true,
+              "options": [
+                {
+                  "value": "src-doc-jp-brd",
+                  "label": "JP_System_Data_Requirements_v1.2.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-journeys",
+                  "label": "JP_Nurture_Journeys_Survey_Routing.pptx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-consent",
+                  "label": "JP_Consent_Contact_Rules.pdf",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-schema",
+                  "label": "JP_Lead_Tables_Schema.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-uat",
+                  "label": "JP_POC_UAT_Cases_J01-J04.xlsx",
+                  "disabled": false
+                },
+                {
+                  "value": "src-doc-jp-workshop",
+                  "label": "Discovery_Workshop_Notes_2026-09.docx",
+                  "disabled": false
+                },
+                {
+                  "value": "ask-on-conflict",
+                  "label": "Ask me whenever sources conflict"
+                }
+              ],
+              "answer": "ask-on-conflict",
+              "answerLabel": "Ask me whenever sources conflict",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-sources",
+              "status": "answered",
+              "topic": "Lead sources and data",
+              "text": "Where do your leads and their data come from?",
+              "why": "Each confirmed source becomes a node in the data mapping.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "quote",
+                  "label": "Newsletter / quote registration"
+                },
+                {
+                  "value": "consult",
+                  "label": "Consultation requests"
+                },
+                {
+                  "value": "seminar",
+                  "label": "Seminar inquiries"
+                },
+                {
+                  "value": "campaign",
+                  "label": "Adobe Campaign"
+                },
+                {
+                  "value": "analytics",
+                  "label": "Adobe Analytics"
+                },
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce"
+                }
+              ],
+              "answer": "quote",
+              "answerLabel": "Newsletter / quote registration",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-channels",
+              "status": "answered",
+              "topic": "Channels",
+              "text": "Which channels will contact your leads?",
+              "why": "Every channel needs consent, contact rules and approved wording.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "line",
+                  "label": "LINE"
+                },
+                {
+                  "value": "sms",
+                  "label": "SMS"
+                }
+              ],
+              "answer": "email",
+              "answerLabel": "Email",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-workflows",
+              "status": "answered",
+              "topic": "Workflows and segments",
+              "text": "Which workflows or lead segments should this project cover?",
+              "why": "This defines the journeys included in the first version.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Email newsletter subscriber",
+                  "label": "Email newsletter subscriber"
+                },
+                {
+                  "value": "Brochure requester",
+                  "label": "Brochure requester"
+                },
+                {
+                  "value": "OLB applicant",
+                  "label": "OLB applicant"
+                },
+                {
+                  "value": "Seminar applicant",
+                  "label": "Seminar applicant"
+                },
+                {
+                  "value": "Consultation request",
+                  "label": "Consultation request"
+                },
+                {
+                  "value": "Dormant revival",
+                  "label": "Dormant revival"
+                }
+              ],
+              "answer": "Email newsletter subscriber",
+              "answerLabel": "Email newsletter subscriber",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-products",
+              "status": "answered",
+              "topic": "Products",
+              "text": "Which products are in scope?",
+              "why": "Messages may use only approved information for the selected products.",
+              "required": true,
+              "multiple": true,
+              "options": [
+                {
+                  "value": "Medical insurance",
+                  "label": "Medical insurance"
+                },
+                {
+                  "value": "Term life",
+                  "label": "Term life"
+                },
+                {
+                  "value": "Retirement",
+                  "label": "Retirement"
+                },
+                {
+                  "value": "Savings / asset formation",
+                  "label": "Savings / asset formation"
+                }
+              ],
+              "answer": "Custom product beta",
+              "answerLabel": "Custom product beta",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-handoff",
+              "status": "skipped",
+              "topic": "Qualified lead handoff",
+              "text": "Where should qualified leads go?",
+              "why": "The destination receives the lead and the advisor summary.",
+              "required": true,
+              "options": [
+                {
+                  "value": "salesforce",
+                  "label": "Salesforce advisor queue"
+                },
+                {
+                  "value": "queue",
+                  "label": "Advisor review queue"
+                }
+              ],
+              "answer": null,
+              "answerLabel": "Not sure",
+              "unknown": {
+                "ownerId": "u-aiko",
+                "action": "Confirm permitted advisor destination"
+              },
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-goal",
+              "status": "answered",
+              "topic": "Goal and measures",
+              "text": "What is the main goal and how will success be measured?",
+              "why": "AIAE traces requirements and expected business outcomes to this goal.",
+              "required": true,
+              "options": [
+                {
+                  "value": "More completed consultations within the same budget",
+                  "label": "More completed consultations within the same budget"
+                },
+                {
+                  "value": "Faster handoff to advisors",
+                  "label": "Faster handoff to advisors"
+                },
+                {
+                  "value": "Re-engage dormant leads",
+                  "label": "Re-engage dormant leads"
+                },
+                {
+                  "value": "Higher survey completion",
+                  "label": "Higher survey completion"
+                }
+              ],
+              "secondary": {
+                "label": "Success measures",
+                "required": true,
+                "multiple": true,
+                "options": [
+                  {
+                    "value": "Consultation requests per week",
+                    "label": "Consultation requests per week"
+                  },
+                  {
+                    "value": "Time to advisor",
+                    "label": "Time to advisor"
+                  },
+                  {
+                    "value": "Open and click rate",
+                    "label": "Open and click rate"
+                  },
+                  {
+                    "value": "Unsubscribe rate",
+                    "label": "Unsubscribe rate"
+                  },
+                  {
+                    "value": "Match the deployed Japan POC",
+                    "label": "Match the deployed Japan POC"
+                  }
+                ]
+              },
+              "answer": "More completed consultations within the same budget",
+              "answerLabel": "More completed consultations within the same budget",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": "Not sure",
+              "secondaryUnknown": {
+                "ownerId": "p-yuki",
+                "action": "Agree the success measure"
+              },
+              "sourceRef": {
+                "kind": "file",
+                "id": "src-doc-jp-workshop",
+                "name": "Discovery_Workshop_Notes_2026-09.docx",
+                "version": null
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-status",
+              "status": "answered",
+              "topic": "Document status",
+              "text": "Are the 6 uploaded items approved references, working drafts, or a mix?",
+              "why": "Working drafts are never presented as approved policy or approved message wording.",
+              "required": true,
+              "options": [
+                {
+                  "value": "approved",
+                  "label": "Approved references"
+                },
+                {
+                  "value": "drafts",
+                  "label": "Working drafts"
+                },
+                {
+                  "value": "mixed",
+                  "label": "A mix of both"
+                }
+              ],
+              "answer": "approved",
+              "answerLabel": "Approved references",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            },
+            {
+              "id": "clarify-data",
+              "status": "answered",
+              "topic": "Data interpretation",
+              "text": "I found 2 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
+              "why": "This controls the first data-mapping draft; every mapped field is still reviewed later.",
+              "required": true,
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Use every column as a candidate"
+                },
+                {
+                  "value": "selected",
+                  "label": "Use only fields confirmed later"
+                }
+              ],
+              "answer": "all",
+              "answerLabel": "Use every column as a candidate",
+              "unknown": null,
+              "secondaryAnswer": null,
+              "secondaryAnswerLabel": null,
+              "secondaryUnknown": null,
+              "sourceRef": {
+                "kind": "person"
+              },
+              "answeredBy": "u-aiko",
+              "at": 1794573180872
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "heldFacts": {
+    "topics": [
+      {
+        "id": "goal",
+        "title": "Goal & measures",
+        "icon": "target",
+        "facts": [
+          {
+            "id": "f-goal",
+            "text": "Goal: more completed consultations within the same budget.",
+            "cite": {
+              "docId": "doc-jp-brd",
+              "section": "s1",
+              "quote": "more completed consultations within the same budget"
+            }
+          },
+          {
+            "id": "f-measure",
+            "text": "Results are compared with the deployed Japan POC.",
+            "cite": {
+              "docId": "doc-jp-brd",
+              "section": "s5",
+              "quote": "compare results with the deployed Japan POC"
+            }
+          }
+        ]
+      },
+      {
+        "id": "journeys",
+        "title": "Journeys & scenarios",
+        "icon": "route",
+        "facts": [
+          {
+            "id": "f-types",
+            "text": "Data exists for 4 of 8 prospect types.",
+            "cite": {
+              "docId": "doc-jp-journeys",
+              "section": "s1",
+              "quote": "Data exists today for four of them"
+            }
+          },
+          {
+            "id": "f-routing",
+            "text": "Routing uses survey answers ANS3, ANS4, ANS5 plus the age band.",
+            "cite": {
+              "docId": "doc-jp-journeys",
+              "section": "s2",
+              "quote": "consideration status (ANS3), life event (ANS4)"
+            }
+          },
+          {
+            "id": "f-dormant",
+            "text": "Leads inactive for 180 days are dormant (monthly revival email).",
+            "cite": {
+              "docId": "doc-jp-brd",
+              "section": "s4",
+              "quote": "no activity for 180 days"
+            }
+          }
+        ]
+      },
+      {
+        "id": "data",
+        "title": "Data sources",
+        "icon": "database",
+        "facts": [
+          {
+            "id": "f-tables",
+            "text": "Leads come from 3 Oracle tables: T_YEC_QUOTE_MST, T_CONSULT_REQ, T_SEMINAR_CONSULT_REQ.",
+            "cite": {
+              "docId": "doc-jp-brd",
+              "section": "s2",
+              "quote": "Leads arrive from three Oracle tables"
+            }
+          },
+          {
+            "id": "f-gender",
+            "text": "Gender is coded M/F in T_CONSULT_REQ and 0/1 (POWN_SEX) in T_YEC_QUOTE_MST.",
+            "cite": {
+              "docId": "doc-jp-schema",
+              "section": "s3",
+              "quote": "Gender is coded M/F"
+            },
+            "gap": true
+          },
+          {
+            "id": "f-analytics",
+            "text": "Adobe Analytics is not yet linked to a lead ID.",
+            "cite": {
+              "docId": "doc-jp-brd",
+              "section": "s2",
+              "quote": "not yet linked to a lead ID"
+            }
+          }
+        ]
+      },
+      {
+        "id": "channels",
+        "title": "Channels",
+        "icon": "mail",
+        "facts": [
+          {
+            "id": "f-email",
+            "text": "Email through Adobe Campaign only. LINE and SMS are future channels.",
+            "cite": {
+              "docId": "doc-jp-consent",
+              "section": "s3",
+              "quote": "LINE and SMS are future channels"
+            }
+          }
+        ]
+      },
+      {
+        "id": "consent",
+        "title": "Consent & contact rules",
+        "icon": "shield",
+        "facts": [
+          {
+            "id": "f-optin",
+            "text": "OPT_IN gates every send; missing or withdrawn opt-in blocks all email.",
+            "cite": {
+              "docId": "doc-jp-consent",
+              "section": "s1",
+              "quote": "OPT_IN gates every send"
+            }
+          },
+          {
+            "id": "f-quiet",
+            "text": "Quiet hours 21:00–08:00 JST (proposed).",
+            "cite": {
+              "docId": "doc-jp-consent",
+              "section": "s2",
+              "quote": "between 21:00 and 08:00 JST"
+            },
+            "conflict": true
+          },
+          {
+            "id": "f-followups",
+            "text": "At most 3 follow-ups, the first after 1 day.",
+            "cite": {
+              "docId": "doc-jp-journeys",
+              "section": "s3",
+              "quote": "Up to 3 follow-up emails"
+            }
+          },
+          {
+            "id": "f-noconsent",
+            "text": "T_CONSULT_REQ has no opt-in field.",
+            "cite": {
+              "docId": "doc-jp-schema",
+              "section": "s2",
+              "quote": "this table has no opt-in field"
+            },
+            "gap": true
+          }
+        ]
+      },
+      {
+        "id": "handoff",
+        "title": "Handoff",
+        "icon": "hand-off",
+        "facts": [
+          {
+            "id": "f-handoff80",
+            "text": "Leads hand off to advisors at a priority score of 80, or on a consultation request.",
+            "cite": {
+              "docId": "doc-jp-journeys",
+              "section": "s4",
+              "quote": "hand off to advisors at a score of 80"
+            }
+          },
+          {
+            "id": "f-salesforce",
+            "text": "Ready leads go to the Salesforce advisor queue (not connected back in the POC).",
+            "cite": {
+              "docId": "doc-jp-brd",
+              "section": "s3",
+              "quote": "Salesforce advisor queue"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tests",
+        "title": "Tests",
+        "icon": "flask",
+        "facts": [
+          {
+            "id": "f-uat",
+            "text": "J-01 to J-04 must match the deployed Japan POC.",
+            "cite": {
+              "docId": "doc-jp-uat",
+              "section": "s4",
+              "quote": "Outputs must match the deployed Japan POC"
+            }
+          }
+        ]
+      }
+    ],
+    "unknowns": [
+      {
+        "id": "clarify-handoff",
+        "status": "skipped",
+        "topic": "Qualified lead handoff",
+        "text": "Where should qualified leads go?",
+        "why": "The destination receives the lead and the advisor summary.",
+        "required": true,
+        "options": [
+          {
+            "value": "salesforce",
+            "label": "Salesforce advisor queue"
+          },
+          {
+            "value": "queue",
+            "label": "Advisor review queue"
+          }
+        ],
+        "answer": null,
+        "answerLabel": "Not sure",
+        "unknown": {
+          "ownerId": "u-aiko",
+          "action": "Confirm permitted advisor destination"
+        },
+        "secondaryAnswer": null,
+        "secondaryAnswerLabel": null,
+        "secondaryUnknown": null,
+        "sourceRef": {
+          "kind": "person"
+        },
+        "answeredBy": "u-aiko",
+        "at": 1794573180872
+      },
+      {
+        "id": "clarify-goal",
+        "status": "answered",
+        "topic": "Goal and measures",
+        "text": "What is the main goal and how will success be measured?",
+        "why": "AIAE traces requirements and expected business outcomes to this goal.",
+        "required": true,
+        "options": [
+          {
+            "value": "More completed consultations within the same budget",
+            "label": "More completed consultations within the same budget"
+          },
+          {
+            "value": "Faster handoff to advisors",
+            "label": "Faster handoff to advisors"
+          },
+          {
+            "value": "Re-engage dormant leads",
+            "label": "Re-engage dormant leads"
+          },
+          {
+            "value": "Higher survey completion",
+            "label": "Higher survey completion"
+          }
+        ],
+        "secondary": {
+          "label": "Success measures",
+          "required": true,
+          "multiple": true,
+          "options": [
+            {
+              "value": "Consultation requests per week",
+              "label": "Consultation requests per week"
+            },
+            {
+              "value": "Time to advisor",
+              "label": "Time to advisor"
+            },
+            {
+              "value": "Open and click rate",
+              "label": "Open and click rate"
+            },
+            {
+              "value": "Unsubscribe rate",
+              "label": "Unsubscribe rate"
+            },
+            {
+              "value": "Match the deployed Japan POC",
+              "label": "Match the deployed Japan POC"
+            }
+          ]
+        },
+        "answer": "More completed consultations within the same budget",
+        "answerLabel": "More completed consultations within the same budget",
+        "unknown": null,
+        "secondaryAnswer": null,
+        "secondaryAnswerLabel": "Not sure",
+        "secondaryUnknown": {
+          "ownerId": "p-yuki",
+          "action": "Agree the success measure"
+        },
+        "sourceRef": {
+          "kind": "file",
+          "id": "src-doc-jp-workshop",
+          "name": "Discovery_Workshop_Notes_2026-09.docx",
+          "version": null
+        },
+        "answeredBy": "u-aiko",
+        "at": 1794573180872
+      }
+    ],
+    "sources": [
+      {
+        "id": "src-doc-jp-brd",
+        "docId": "doc-jp-brd",
+        "itemId": "sample-mwey8h4p-p",
+        "name": "JP_System_Data_Requirements_v1.2.docx",
+        "kind": "brd",
+        "bytes": 184320,
+        "status": "quarantined",
+        "factsFound": 14,
+        "addedIn": "wizard",
+        "quarantineReason": "Held verification input"
+      },
+      {
+        "id": "src-doc-jp-journeys",
+        "docId": "doc-jp-journeys",
+        "itemId": "sample-mwey8h4q-q",
+        "name": "JP_Nurture_Journeys_Survey_Routing.pptx",
+        "kind": "diagram",
+        "bytes": 2621440,
+        "status": "unreadable",
+        "factsFound": 7,
+        "addedIn": "wizard",
+        "unreadable": true
+      },
+      {
+        "id": "src-doc-jp-consent",
+        "docId": "doc-jp-consent",
+        "itemId": "sample-mwey8h4q-r",
+        "name": "JP_Consent_Contact_Rules.pdf",
+        "kind": "pdf",
+        "bytes": 412672,
+        "status": "read",
+        "factsFound": 6,
+        "addedIn": "wizard"
+      },
+      {
+        "id": "src-doc-jp-schema",
+        "docId": "doc-jp-schema",
+        "itemId": "sample-mwey8h4q-s",
+        "name": "JP_Lead_Tables_Schema.xlsx",
+        "kind": "spreadsheet",
+        "bytes": 96256,
+        "status": "read",
+        "factsFound": 2,
+        "addedIn": "wizard"
+      },
+      {
+        "id": "src-doc-jp-uat",
+        "docId": "doc-jp-uat",
+        "itemId": "sample-mwey8h4q-t",
+        "name": "JP_POC_UAT_Cases_J01-J04.xlsx",
+        "kind": "tests",
+        "bytes": 61440,
+        "status": "quarantined",
+        "factsFound": 4,
+        "addedIn": "wizard"
+      },
+      {
+        "id": "src-doc-jp-workshop",
+        "docId": "doc-jp-workshop",
+        "itemId": "sample-mwey8h4q-u",
+        "name": "Discovery_Workshop_Notes_2026-09.docx",
+        "kind": "notes",
+        "bytes": 51200,
+        "status": "read",
+        "factsFound": 5,
+        "addedIn": "wizard"
+      }
+    ]
+  }
+}
