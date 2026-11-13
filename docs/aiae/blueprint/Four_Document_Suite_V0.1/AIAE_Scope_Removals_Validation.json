@@ -1,0 +1,277 @@
+{
+  "request": "Remove the near-threshold review gate and the reference-settings page.",
+  "included_gates": [
+    "G1",
+    "G2",
+    "G3",
+    "G4"
+  ],
+  "retired_requirement": "JP-28",
+  "active_japan_requirements": 29,
+  "reviewed_master_pages": 260,
+  "repository_master_pages": 252,
+  "standalone_prd_pages": 32,
+  "validation": {
+    "reviewed": {
+      "pages": 260,
+      "forbiddenReferences": [],
+      "settingsPage": false,
+      "retiredRequirement": false,
+      "gateLabels": [
+        "G1 · Content",
+        "G2 · Persona",
+        "G3 · Revival",
+        "G4 · Handoff"
+      ],
+      "japanRequirements": [
+        "JP-01",
+        "JP-02",
+        "JP-03",
+        "JP-04",
+        "JP-05",
+        "JP-06",
+        "JP-07",
+        "JP-08",
+        "JP-09",
+        "JP-10",
+        "JP-12",
+        "JP-11",
+        "JP-13",
+        "JP-14",
+        "JP-15",
+        "JP-16",
+        "JP-17",
+        "JP-18",
+        "JP-19",
+        "JP-20",
+        "JP-21",
+        "JP-22",
+        "JP-23",
+        "JP-24",
+        "JP-25",
+        "JP-26",
+        "JP-27",
+        "JP-30",
+        "JP-29"
+      ]
+    },
+    "repository": {
+      "pages": 252,
+      "forbiddenReferences": [],
+      "settingsPage": false,
+      "retiredRequirement": false,
+      "gateLabels": [
+        "G1 · Content",
+        "G2 · Persona",
+        "G3 · Revival",
+        "G4 · Handoff"
+      ],
+      "japanRequirements": [
+        "JP-01",
+        "JP-02",
+        "JP-03",
+        "JP-04",
+        "JP-05",
+        "JP-06",
+        "JP-07",
+        "JP-08",
+        "JP-09",
+        "JP-10",
+        "JP-12",
+        "JP-11",
+        "JP-13",
+        "JP-14",
+        "JP-15",
+        "JP-16",
+        "JP-17",
+        "JP-18",
+        "JP-19",
+        "JP-20",
+        "JP-21",
+        "JP-22",
+        "JP-23",
+        "JP-24",
+        "JP-25",
+        "JP-26",
+        "JP-27",
+        "JP-30",
+        "JP-29"
+      ]
+    },
+    "prd": {
+      "pages": 32,
+      "forbiddenReferences": [],
+      "settingsPage": false,
+      "retiredRequirement": false,
+      "gateLabels": [
+        "G1 · Content",
+        "G2 · Persona",
+        "G3 · Revival",
+        "G4 · Handoff"
+      ],
+      "japanRequirements": [
+        "JP-01",
+        "JP-02",
+        "JP-03",
+        "JP-04",
+        "JP-05",
+        "JP-06",
+        "JP-07",
+        "JP-08",
+        "JP-09",
+        "JP-10",
+        "JP-12",
+        "JP-11",
+        "JP-13",
+        "JP-14",
+        "JP-15",
+        "JP-16",
+        "JP-17",
+        "JP-18",
+        "JP-19",
+        "JP-20",
+        "JP-21",
+        "JP-22",
+        "JP-23",
+        "JP-24",
+        "JP-25",
+        "JP-26",
+        "JP-27",
+        "JP-30",
+        "JP-29"
+      ]
+    },
+    "technical": {
+      "pages": 135,
+      "forbiddenReferences": [],
+      "settingsPage": false,
+      "retiredRequirement": false,
+      "gateLabels": [],
+      "japanRequirements": []
+    },
+    "architecture": {
+      "pages": 49,
+      "forbiddenReferences": [],
+      "settingsPage": false,
+      "retiredRequirement": false,
+      "gateLabels": [],
+      "japanRequirements": []
+    },
+    "brd": {
+      "pages": 20,
+      "forbiddenReferences": [],
+      "settingsPage": false,
+      "retiredRequirement": false,
+      "gateLabels": [],
+      "japanRequirements": []
+    }
+  },
+  "content_integrity": [
+    {
+      "label": "reviewed",
+      "removedPages": [
+        "PRD-JP-SETTINGS"
+      ],
+      "changedPages": [
+        "PRD-QUALIFICATION",
+        "PRD-JP-OVERVIEW",
+        "PRD-JP-GATES",
+        "PRD-JP-REVIVAL",
+        "PRD-JP-SETTINGS",
+        "PRD-JP-COVERAGE",
+        "ED-35",
+        "ED-36"
+      ],
+      "unexpectedChanges": [],
+      "chartsUnchanged": true
+    },
+    {
+      "label": "repository",
+      "removedPages": [
+        "PRD-JP-SETTINGS"
+      ],
+      "changedPages": [
+        "PRD-QUALIFICATION",
+        "PRD-JP-OVERVIEW",
+        "PRD-JP-GATES",
+        "PRD-JP-REVIVAL",
+        "PRD-JP-SETTINGS",
+        "PRD-JP-COVERAGE",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-4"
+      ],
+      "unexpectedChanges": [],
+      "chartsUnchanged": true
+    },
+    {
+      "label": "prd",
+      "removedPages": [
+        "PRD-JP-SETTINGS"
+      ],
+      "changedPages": [
+        "PRD-QUALIFICATION",
+        "PRD-JP-OVERVIEW",
+        "PRD-JP-GATES",
+        "PRD-JP-REVIVAL",
+        "PRD-JP-SETTINGS",
+        "PRD-JP-COVERAGE"
+      ],
+      "unexpectedChanges": [],
+      "chartsUnchanged": true
+    },
+    {
+      "label": "technical",
+      "removedPages": [],
+      "changedPages": [
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-4"
+      ],
+      "unexpectedChanges": [],
+      "chartsUnchanged": true
+    }
+  ],
+  "pdf_validation": {
+    "reviewed": {
+      "pages": 260,
+      "landscapePages": [
+        21,
+        22,
+        102
+      ],
+      "errors": []
+    },
+    "repository": {
+      "pages": 252,
+      "landscapePages": [
+        21,
+        22,
+        101
+      ],
+      "errors": []
+    },
+    "prd": {
+      "pages": 32,
+      "landscapePages": [],
+      "errors": []
+    },
+    "brd": {
+      "pages": 20,
+      "landscapePages": [
+        16,
+        17
+      ],
+      "errors": []
+    },
+    "architecture": {
+      "pages": 49,
+      "landscapePages": [
+        44
+      ],
+      "errors": []
+    },
+    "technical": {
+      "pages": 135,
+      "landscapePages": [],
+      "errors": []
+    }
+  },
+  "application_code_changed": false
+}

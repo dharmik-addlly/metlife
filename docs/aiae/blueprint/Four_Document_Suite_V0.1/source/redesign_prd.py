@@ -87,7 +87,7 @@ P = [
  ('P02', 'Customer relationship flag', 'Identify prospects versus existing customers; keep uncertain identities unresolved.', 'Known test records receive the correct relationship flag; uncertain identities remain unresolved.'),
  ('P03', 'Consent history', 'Record permission source, changes and withdrawal.', 'The record shows permission source, subsequent changes and withdrawal in the correct order.'),
  ('P04', 'Priority and status', 'Apply business-defined priority tiers and lead-status rules.', 'Records at, below and above each agreed boundary receive the expected priority tier and status.'),
- ('P05', 'Uncertain-decision review', 'Escalate uncertain persona/score decisions and cases near handoff thresholds.', 'Uncertain and near-threshold cases reach the required human review under the agreed rule.'),
+ ('P05', 'Uncertain-decision review', 'Escalate uncertain persona/score decisions under the agreed rules.', 'Uncertain persona/score decisions reach the required human review under the agreed rule.'),
  ('P06', 'Advisor matching', 'Match by location, language, capacity and skills.', 'Advisor assignments satisfy the agreed location, language, capacity and skill rules.'),
  ('P07', 'Response deadlines', 'Track assignment/response deadlines and escalate overdue actions.', 'An overdue test assignment or response triggers the agreed escalation to its named owner.'),
  ('P08', 'Speed to first contact', 'Measure simulated first-contact time against an agreed target.', 'First-contact timing calculated from test events matches the agreed measure and target.'),

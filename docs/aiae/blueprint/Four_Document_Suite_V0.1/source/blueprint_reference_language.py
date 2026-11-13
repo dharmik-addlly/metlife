@@ -144,7 +144,7 @@ def clean_blueprint_references(doc):
       'R01–R08 apply to the selected lead-management demonstration.':'Apply these controls to the selected lead-management demonstration.',
       'TDD-Development environment':'the isolated build and test runtime',
       'Run B-01–B-10 before claiming coding qualification.':'Run the protected coding benchmark before claiming qualification.',
-      'Five gates: G1 content review; G2 persona review; G3 revival campaign approval; G4 sales handoff review; G5 near-threshold score review.':'Five gates: content review, persona review, revival campaign approval, sales handoff review and near-threshold score review.',
+      'Five gates: G1 content review; G2 persona review; G3 revival campaign approval; G4 sales handoff review; G5 near-threshold score review.':'Include four POC gates: content review, persona review, revival campaign approval and sales handoff review.',
       'G08 follows':'Human review follows','G16 limits execution; it is not project budgeting.':'Execution limits constrain runs; they are not project budgeting.','G18 records run results':'Run history records results','G19 excludes platform self-improvement.':'Platform self-improvement remains excluded.',
       'G01–G19':'platform guardrails','R01–R08':'generated-application guardrails',
       'J0/J1':'the Japan baseline and qualification decisions',

@@ -5,8 +5,8 @@
   "functional_requirements": 39,
   "new_business_requirements": 10,
   "pending_features": 0,
-  "standalone_pages": 20,
-  "master_pages": 259,
+  "standalone_pages": 32,
+  "master_pages": 239,
   "scope_clarification": "AIAE features are planned/in scope; P01–P10 are new/in scope. Supplied approved APIs and existing legacy ML batch/live routes are in scope when contracts/access are available. Mocks cover unavailable services. AIAE can adapt its generated applications after human edits; unrelated code import/maintenance and new model creation are excluded. Completion and formal sign-off are not inferred.",
   "mapping": [
     {
@@ -520,5 +520,60 @@
       "current_status": "Previously planned",
       "scope": "in-scope"
     }
-  ]
+  ],
+  "reviewed_master_pages": 245,
+  "japan_prd_detail": {
+    "section_pages": [
+      12,
+      23
+    ],
+    "requirements": [
+      "JP-01",
+      "JP-02",
+      "JP-03",
+      "JP-04",
+      "JP-05",
+      "JP-06",
+      "JP-07",
+      "JP-08",
+      "JP-09",
+      "JP-10",
+      "JP-11",
+      "JP-12",
+      "JP-13",
+      "JP-14",
+      "JP-15",
+      "JP-16",
+      "JP-17",
+      "JP-18",
+      "JP-19",
+      "JP-20",
+      "JP-21",
+      "JP-22",
+      "JP-23",
+      "JP-24",
+      "JP-25",
+      "JP-26",
+      "JP-27",
+      "JP-29",
+      "JP-30"
+    ],
+    "coverage_register": "AIAE_Japan_PRD_Feature_Coverage.json",
+    "relationship": "Detailed Japan capabilities supplement the existing 39 functional requirements; original IDs and Planned/New scope labels remain unchanged.",
+    "original_uat_mapping": "Pending original 58-case pack; no original case IDs invented.",
+    "included_review_gates": [
+      "G1",
+      "G2",
+      "G3",
+      "G4"
+    ],
+    "retired_requirements": [
+      {
+        "id": "JP-28",
+        "reason": "Reference-settings page removed by user request."
+      }
+    ]
+  },
+  "scope_adjustment": "Remove the near-threshold review gate and the reference-settings page.",
+  "redundancy_review": "AIAE_Document_Redundancy_Review.json"
 }

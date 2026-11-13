@@ -1,4 +1,4 @@
-"""Japan feature reference in the master's Technical Design; PRD scope unchanged."""
+"""Japan feature inventory aligned with the current PRD scope."""
 from blueprint_completion import body, p, table, note
 
 GROUPS = [
@@ -13,13 +13,13 @@ GROUPS = [
     ('JAPAN-capabilities-2', 'Japan capabilities · 2 of 3', 'Content, human review and follow-up', [
         ('Content strategy and templates', 'Chooses journey-specific content, template, tone and next-message strategy using the lead context and configured scenario.'),
         ('Japanese message drafting', 'Prepares personalised Japanese email subjects and bodies, with generated drafts passed to content review before the send step.'),
-        ('Human review queues', 'Five gates: G1 content review; G2 persona review; G3 revival campaign approval; G4 sales handoff review; G5 near-threshold score review. Workflow interrupts retain the pending decision.'),
+        ('Human review queues', 'Include four POC gates: content review, persona review, revival campaign approval and sales handoff review. Workflow interrupts retain the pending decision.'),
         ('Consent and suppression checks', 'Rechecks suppression before contact and revival. In this prototype, opt_in=True means suppressed; the field must be mapped using an owner-confirmed consent definition.'),
         ('Cadence, quiet hours and contact caps', 'Uses scenario-specific intervals and message limits, a Japanese-time quiet window, an internal outbox and scheduled timers for held follow-up.'),
         ('Dormant-lead revival', 'Checks inactivity, suppression, cooldown and consultation status, assigns a revival segment and sends eligible cases through campaign review before follow-up.'),
     ]),
     ('JAPAN-capabilities-3', 'Japan capabilities · 3 of 3', 'Handoff, visibility and administration', [
-        ('Engagement scoring and next action', 'Japan code calculates rule-based engagement scores and chooses nurture, edge review or handoff. This is reference behaviour only: the AIAE POC uses supplied test scores and excludes score calculation or updates.'),
+        ('Engagement scoring and next action', 'The AIAE POC uses unchanged supplied scores to choose nurture or handoff under the approved journey rules. Reference score calculation and updates are excluded.'),
         ('Advisor briefing and handoff', 'Builds an advisor summary with lead context, signals and talking points; routes handoff through human review and retains an internal handoff record.'),
         ('Internal delivery and engagement records', 'Records communications, simulated delivery, engagement events and held/sent outbox states. Internal timestamps do not establish delivery through an external provider.'),
         ('Lead and workflow views', 'Provides lead lists/details, activity history, review queues and agent/workflow status views, including event-stream updates.'),

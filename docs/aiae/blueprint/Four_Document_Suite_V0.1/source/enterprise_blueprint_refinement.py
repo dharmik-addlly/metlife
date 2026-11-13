@@ -253,7 +253,7 @@ def refine():
         old=soup.find(id=ident)
         if old:old.attrs.pop('id',None)
         target.append(fragment(f'<span class="layout-section-anchor" id="{ident}"></span>'))
-    node('TDD-REPLAY-CASES-2').select_one('.content').append(note('Decide and preserve','Rank proposals by impact, effort and cost with assumptions. A human accepts or rejects the recommendation. For an approved change, show the frontend diff and paired replay on the same fixtures; keep or restore the baseline on regression. Controlled development CI/CD only.'))
+    node('TDD-REPLAY-CASES-2').select_one('.content').append(fragment(note('Decide and preserve','Rank proposals by impact, effort and cost with assumptions. A human accepts or rejects the recommendation. For an approved change, show the frontend diff and paired replay on the same fixtures; keep or restore the baseline on regression. Controlled development CI/CD only.')))
     redundant=soup.select('main > section.page')
     for page in list(redundant):
         if page.select_one('.content > h1') and page.select_one('.content > h1').get_text(strip=True)=='Japan-data simulation cases':page.decompose()
@@ -293,7 +293,7 @@ def refine():
     # Delivery forecasts and simulation timing cannot imply confirmed capacity or acceptance.
     replace_text('Pre-development · AIAE handover target 31 December 2026. Development has not started.','Documentation baseline · proposed AIAE handover target 31 December 2026. No development-start or capacity evidence was supplied for this review.')
     replace_text('Development has not started.','No development-start evidence is recorded in this document.')
-    node('TDD-SETUP-READINESS').select_one('.content').append(note('Forecast, not a commitment','The proposed milestones require named engineering capacity, service availability, reviewer/deputy cover and the critical-path dependencies. The delivery sponsor must approve that basis or reforecast. The post-handover simulation date remains to be agreed.','amber'))
+    node('TDD-SETUP-READINESS').select_one('.content').append(fragment(note('Forecast, not a commitment','The proposed milestones require named engineering capacity, service availability, reviewer/deputy cover and the critical-path dependencies. The delivery sponsor must approve that basis or reforecast. The post-handover simulation date remains to be agreed.','amber')))
     # Remove the standalone 47-word security-gate continuation through later semantic reflow.
     # Replace repeated generic H1s during that reflow, retaining each actual topic title.
 

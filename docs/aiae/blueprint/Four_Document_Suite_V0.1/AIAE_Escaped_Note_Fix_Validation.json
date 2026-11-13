@@ -1,0 +1,15 @@
+{
+  "master_pages": 238,
+  "corrected_pages": {
+    "173": {
+      "raw_aside_absent": true,
+      "raw_strong_absent": true,
+      "footer_correct": true
+    },
+    "194": {
+      "raw_aside_absent": true,
+      "raw_strong_absent": true,
+      "footer_correct": true
+    }
+  }
+}
