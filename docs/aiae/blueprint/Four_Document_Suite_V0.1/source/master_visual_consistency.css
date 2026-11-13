@@ -1,0 +1,393 @@
+/* One V2.4 reading system across the four signed-off parts and appendices.
+   Preserve the existing page compositions and the PRD's compact tables. */
+html body #document.blueprint-v24 > .page:not(.suite-cover):not(.v24-contents-page) .content > h1 {
+  font-size:23pt!important;
+  line-height:1.2!important;
+  letter-spacing:-.025em!important;
+  margin:0 0 4mm!important;
+  color:#103f59!important;
+}
+html body #document.blueprint-v24 > .page:not(.suite-cover):not(.v24-contents-page):not(#MASTER-executive-overview):not(#MASTER-responsibility-overview) .content > h1 {
+  margin-bottom:2mm!important;
+}
+html body #document.blueprint-v24 > .page .content > .blueprint-page-kicker {
+  margin:0 0 .5mm!important;
+  padding:0!important;
+  color:#0780c8!important;
+  font-size:7.5pt!important;
+  line-height:1.1!important;
+  font-weight:700!important;
+  letter-spacing:.08em!important;
+  text-transform:uppercase;
+}
+html body #document.blueprint-v24 > .page:not(.suite-cover):not(.v24-contents-page) .content > h1::after {
+  content:"";
+  display:block;
+  width:20mm;
+  height:.55mm;
+  margin-top:2.5mm;
+  background:#0780c8;
+}
+html body #document.blueprint-v24 > .page:not(.suite-cover):not(.v24-contents-page) .content > h2 {
+  color:#103f59!important;
+  font-size:12.5pt!important;
+  line-height:1.25!important;
+  letter-spacing:-.01em!important;
+}
+html body #document.blueprint-v24 > .page:not(.suite-cover):not(.v24-contents-page) .ph span {
+  font-size:7.3pt!important;
+  color:#315c76!important;
+  letter-spacing:.035em!important;
+}
+html body #document.blueprint-v24 > .page:not(.suite-cover):not(.v24-contents-page) .content > p:first-of-type:not(.master-eyebrow):not(.bc-kicker):not(.prd-eyebrow) {
+  color:#315c76;
+}
+/* V2.4 uses a restrained blue field, a dark title, and a clear first column. */
+html body #document.blueprint-v24 > .page.clean-reading-page .content table thead th {
+  background:#e2f0f7!important;
+  color:#103f59!important;
+  border-top:1px solid #b8d3e2!important;
+  border-bottom:1px solid #a9cbdc!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content table tbody :is(th,td) {
+  border-bottom-color:#d9e7ee!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content table tbody :is(th,td):first-child {
+  color:#103f59!important;
+  font-weight:600;
+}
+/* Keep process blocks legible and distinct from reference tables. */
+html body #document.blueprint-v24 > .page.clean-reading-page .content :is(.tech-cards>article,.sad-cards>article,.sad-schema-card,.tech-flow-card) {
+  border-color:#c4dce8!important;
+  border-top:2px solid #0780c8!important;
+  border-radius:1.5mm!important;
+  background:#fff!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content :is(.tech-cards,.sad-cards,.prd-platform-grid,.brd-requirements) > article:nth-child(3n+2) {
+  border-top-color:#258166!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content :is(.tech-cards,.sad-cards,.prd-platform-grid,.brd-requirements) > article:nth-child(3n) {
+  border-top-color:#b67c19!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content :is(.tech-flow-result,.sad-handover,.prd-handover) {
+  border-top-color:#258166!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content :is(.suite-note,.completion-note,.alignment-note,.master-note,.prd-scope-note) {
+  border-left-color:#0780c8!important;
+  background:#f0f7fb!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content :is(.tech-path,.sad-steps,.prd-flow) > li {
+  border-top-color:#0780c8!important;
+}
+/* Appendix dividers use the same quiet title-and-callout vocabulary. */
+html body #document.blueprint-v24 > :is(#INFRA-appendix,#OOS-appendix) .content > .master-eyebrow {
+  display:inline-block;
+  padding:1.5mm 3mm!important;
+  border-radius:5mm;
+  background:#e6f3fa;
+  color:#0780c8!important;
+  font-size:8pt!important;
+  line-height:1.2!important;
+  letter-spacing:.06em!important;
+}
+html body #document.blueprint-v24 > :is(#INFRA-appendix,#OOS-appendix) .content > h1 {
+  font-size:28pt!important;
+  margin:4mm 0 6mm!important;
+}
+html body #document.blueprint-v24 > :is(#INFRA-appendix,#OOS-appendix) .content > .master-lead {
+  font-size:12pt!important;
+  line-height:1.5!important;
+  max-width:145mm;
+}
+html body #document.blueprint-v24 > :is(#INFRA-appendix,#OOS-appendix) .content > .master-note {
+  margin-top:10mm!important;
+  padding:5mm 6mm!important;
+  border-left-width:1.2mm!important;
+  border-radius:2mm!important;
+}
+@media print {
+  html body #document.blueprint-v24 > .page:not(.suite-cover):not(.v24-contents-page) .content > h1::after { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+}
+
+/* Page 4–5 vocabulary carried through the reference pages.  The content keeps
+   its real table structure; the coloured rail makes each row read as a panel. */
+html body #document.blueprint-v24 > .page.clean-reading-page:not(#SAD-01):not(#TDD-SUMMARY) .content > h2:not(.bc-heading):not(.executive-subhead) {
+  border-left:1.2mm solid #0780c8!important;
+  border-bottom:0!important;
+  background:linear-gradient(90deg,#e8f4fa 0%,#f7fbfd 76%,#fff 100%)!important;
+  border-radius:0 1.5mm 1.5mm 0!important;
+  padding:1.7mm 3mm!important;
+  margin:3mm 0 2.5mm!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page:not(#SAD-01):not(#TDD-SUMMARY) .content > h2:not(.bc-heading):not(.executive-subhead):nth-of-type(3n) {
+  border-left-color:#258166!important;
+  background:linear-gradient(90deg,#edf7f3 0%,#f8fcfa 76%,#fff 100%)!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content table {
+  border:1px solid #c6dce8!important;
+  border-top:2.5px solid #0780c8!important;
+  border-radius:1.5mm!important;
+  border-collapse:separate!important;
+  border-spacing:0!important;
+  overflow:hidden;
+  background:#fff!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content table thead th {
+  background:#dcecf5!important;
+  color:#103f59!important;
+  font-weight:700!important;
+  border-top:0!important;
+  border-bottom:1px solid #b6d3e1!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content table tbody tr > :is(th,td):first-child {
+  background:#eff7fb!important;
+  box-shadow:inset 2.5px 0 #0780c8!important;
+  color:#103f59!important;
+  font-weight:650!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content table tbody tr:nth-child(3n+2) > :is(th,td):first-child {
+  background:#eef7f3!important;
+  box-shadow:inset 2.5px 0 #258166!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content table tbody tr:nth-child(3n) > :is(th,td):first-child {
+  background:#fbf6ec!important;
+  box-shadow:inset 2.5px 0 #b67c19!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content table tbody tr:nth-child(even) > :is(th,td):not(:first-child) {
+  background:#f8fbfd!important;
+}
+/* PRD feature plans stay clean tables, with the same palette at lower contrast. */
+html body #document.blueprint-v24 > .page.prd-page .content table tbody tr > :is(th,td):first-child {
+  background:#f3f9fc!important;
+  box-shadow:inset 2px 0 #0780c8!important;
+}
+html body #document.blueprint-v24 > .page.prd-page .content table tbody tr:nth-child(3n+2) > :is(th,td):first-child {
+  background:#f2f9f6!important;
+  box-shadow:inset 2px 0 #258166!important;
+}
+html body #document.blueprint-v24 > .page.prd-page .content table tbody tr:nth-child(3n) > :is(th,td):first-child {
+  background:#fcf9f1!important;
+  box-shadow:inset 2px 0 #b67c19!important;
+}
+/* A short reference table can breathe at the overview's reading size. */
+html body #document.blueprint-v24 > .page.clean-reading-page.blueprint-airy-table .content table tbody :is(th,td) {
+  font-size:10pt!important;
+  line-height:1.45!important;
+  padding:3.3mm 3mm!important;
+}
+/* An opening proposition is presented as the page's compact blue callout. */
+html body #document.blueprint-v24 > .page.clean-reading-page.blueprint-open-layout .content > h1 + p:not(.blueprint-page-kicker) {
+  background:#f0f7fb!important;
+  border-left:1mm solid #0780c8!important;
+  border-radius:0 1.5mm 1.5mm 0!important;
+  padding:2mm 3mm!important;
+  color:#315c76!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page.blueprint-open-layout .content > h1 + .blueprint-detail > p:first-child {
+  background:#f0f7fb!important;
+  border-left:1mm solid #0780c8!important;
+  border-radius:0 1.5mm 1.5mm 0!important;
+  padding:2mm 3mm!important;
+  color:#315c76!important;
+}
+/* Process and evidence elements share the three accents of the overview cards. */
+html body #document.blueprint-v24 > .page.clean-reading-page .content :is(.tech-cards,.sad-cards,.prd-platform-grid,.brd-requirements) > article,
+html body #document.blueprint-v24 > .page.clean-reading-page .content :is(.tech-flow-card,.sad-schema-card) {
+  box-shadow:0 1mm 2.5mm rgba(16,63,89,.08)!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page .content :is(.suite-note,.completion-note,.alignment-note,.master-note,.prd-scope-note) {
+  border-radius:0 1.5mm 1.5mm 0!important;
+}
+html body #document.blueprint-v24 > .page.clean-reading-page.blueprint-airy-table .content :is(.completion-note,.alignment-note) {
+  padding:2.5mm 3mm!important;
+}
+@media print {
+  html body #document.blueprint-v24 > .page.clean-reading-page .content table,
+  html body #document.blueprint-v24 > .page.clean-reading-page .content table :is(th,td),
+  html body #document.blueprint-v24 > .page.clean-reading-page .content > h2 {
+    print-color-adjust:exact;
+    -webkit-print-color-adjust:exact;
+  }
+}
+/* Short local contents pages use the same blue/teal panel rhythm as page 4. */
+html body #document.blueprint-v24 > .v24-contents-page.blueprint-short-contents .content > h1 {
+  font-size:27pt!important;
+  color:#103f59!important;
+  letter-spacing:-.025em!important;
+}
+html body #document.blueprint-v24 > .v24-contents-page.blueprint-short-contents .v24-toc-grid {
+  border:1px solid #c8dfe9;
+  border-top:2.5px solid #0780c8;
+  border-radius:1.5mm;
+  background:#f8fbfd;
+  padding:3mm;
+}
+html body #document.blueprint-v24 > .v24-contents-page.blueprint-short-contents .v24-toc-row {
+  border:1px solid #d4e6ee!important;
+  border-left:2.5px solid #0780c8!important;
+  border-radius:1mm!important;
+  background:#fff!important;
+  padding:3.4mm 3mm!important;
+  margin:1.5mm 0!important;
+}
+html body #document.blueprint-v24 > .v24-contents-page.blueprint-short-contents .v24-toc-row:nth-of-type(3n+2) {
+  border-left-color:#258166!important;
+}
+html body #document.blueprint-v24 > .v24-contents-page.blueprint-short-contents .v24-toc-row:nth-of-type(3n) {
+  border-left-color:#b67c19!important;
+}
+
+/* The executive pages are the reference composition for every reading page:
+   one title rhythm, numbered section markers, outlined cards and decision strips.
+   The more compact reference pages retain their tables and real content. */
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority):not(.suite-cover):not(.v24-contents-page):not(.specific-overview) .content {
+  padding-top:7mm!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority):not(.suite-cover):not(.v24-contents-page):not(.specific-overview) .content > :is(.bc-kicker,.blueprint-page-kicker,.master-eyebrow) {
+  font-size:8.5pt!important;line-height:1.3!important;font-weight:700!important;
+  letter-spacing:.075em!important;color:#0780c8!important;margin:0 0 3mm!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority):not(.suite-cover):not(.v24-contents-page):not(.specific-overview) .content > h1 {
+  font-size:23pt!important;line-height:1.12!important;letter-spacing:-.03em!important;
+  color:#103f59!important;margin:0 0 4mm!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority):not(.specific-overview) .content > h1::after {display:none!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .blueprint-section-heading {
+  display:flex!important;align-items:center!important;gap:3mm!important;
+  font-size:13.5pt!important;line-height:1.2!important;font-weight:700!important;color:#103f59!important;
+  background:none!important;border:0!important;padding:0!important;margin:4mm 0 3mm!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .blueprint-section-index {
+  display:grid!important;place-items:center!important;flex:0 0 10mm!important;
+  min-width:10mm!important;height:8mm!important;padding:0!important;margin:0!important;
+  border-radius:6mm!important;background:#e6f3fa!important;color:#0780c8!important;
+  font-size:8.5pt!important;font-weight:700!important;line-height:1!important;letter-spacing:0!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .blueprint-content-card {
+  background:#fff!important;border:1px solid #c6dce8!important;border-top:1.1mm solid #0780c8!important;
+  border-radius:2mm!important;box-shadow:none!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .blueprint-content-card:nth-child(3n+2) {border-top-color:#258166!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .blueprint-content-card:nth-child(3n) {border-top-color:#b67c19!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .blueprint-content-card > :is(h2,h3) {
+  font-size:11.5pt!important;line-height:1.25!important;color:#103f59!important;
+  margin:0 0 2mm!important;background:none!important;border:0!important;padding:0!important;
+}
+/* The BRD's problem/outcome section uses the same three-card arrangement as
+   the executive sequence, with the original problem and requirement retained. */
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-business-links {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3mm;border:0;margin:3mm 0;
+}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-business-links > article {
+  display:flex;flex-direction:column;align-items:stretch;gap:2mm;min-width:0;
+  padding:3mm;border:1px solid #c6dce8;border-top:1.1mm solid #0780c8;border-radius:2mm;background:#fff;
+}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-business-links > article:nth-child(2){border-top-color:#258166}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-business-links > article:nth-child(3){border-top-color:#b67c19}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-business-links h2 {
+  font-size:11pt!important;line-height:1.2!important;margin:0 0 1.5mm!important;color:#103f59!important;
+}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-business-links > article > div:last-child h2 {color:#258166!important}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-business-links > article > b {
+  align-self:center;font-size:16pt;line-height:1;color:#0780c8;transform:rotate(90deg);
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-flow > li,.bc-steps > div) {
+  display:grid!important;grid-template-columns:7mm minmax(0,1fr);gap:2mm!important;align-items:start;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-flow > li,.bc-steps > div) > b {
+  display:grid!important;place-items:center!important;position:static!important;
+  width:7mm!important;height:7mm!important;margin:0!important;padding:0!important;
+  border-radius:50%;background:#e6f3fa;color:#0780c8!important;font-size:8.5pt!important;font-weight:700!important;line-height:1!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-flow > li,.bc-steps > div) > h2 {
+  display:block!important;align-self:center;grid-column:2;margin:0!important;font-size:11pt!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-flow > li,.bc-steps > div) > p {
+  grid-column:1/-1;margin:0!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-cards,.bc-tiles) > article > span {
+  color:#0780c8!important;font-size:8.5pt!important;letter-spacing:.06em!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-outcome-branches,.bc-comparison,.bc-journey-lanes) > article {
+  background:#eff7fb!important;border-top-color:#0780c8!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-outcome-branches,.bc-comparison,.bc-journey-lanes) > article:nth-child(2) {
+  background:#edf7f3!important;border-top-color:#258166!important;
+}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-document-flow {padding:0;background:none;gap:2mm;margin:3mm 0}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-document-flow > div {padding:3mm;border-top:1mm solid #0780c8;background:#eff7fb;border-radius:0 0 1.5mm 1.5mm}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-document-flow > div:nth-of-type(2) {border-color:#258166;background:#edf7f3}
+html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-document-flow > div:nth-of-type(3) {border-color:#b67c19;background:#fcf8ef}
+/* Decision strips mirror the label-and-outcome bands on the executive pages. */
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-ribbon,.bc-note) {
+  display:grid!important;grid-template-columns:34mm minmax(0,1fr);gap:3mm!important;align-items:start;
+  padding:3mm 4mm!important;margin:4mm 0 0!important;border:0!important;border-left:1.1mm solid #0780c8!important;
+  border-radius:0 1.5mm 1.5mm 0!important;background:#eff7fb!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-ribbon,.bc-note) > :is(h2,strong) {
+  display:block!important;font-size:10.5pt!important;line-height:1.3!important;color:#103f59!important;margin:0!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-ribbon,.bc-note) > p {margin:0!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .bc-boundary {
+  border-left:1.1mm solid #a66171!important;background:#f9f1f3!important;border-radius:0 1.5mm 1.5mm 0;
+  padding:2.5mm 3mm!important;font-size:9pt!important;line-height:1.4!important;color:#5c4d52!important;
+}
+/* Reference pages retain readable, accessible tables within the navy/blue panel
+   language of the definition block on page 4. */
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority):not(.suite-cover) .content table thead th {
+  background:#103f59!important;color:#fff!important;border-color:#315f77!important;
+  font-weight:700!important;letter-spacing:0!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority):not(.suite-cover) .content table thead th :is(p,b,strong,span,a) {color:#fff!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.completion-note,.alignment-note,.suite-note) {
+  padding:2.5mm 3mm!important;border:1px solid #d3e4ed!important;border-left:1.1mm solid #0780c8!important;
+  border-radius:0 1.5mm 1.5mm 0!important;background:#eff7fb!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.tech-steps,.sad-steps) > li {
+  border-radius:1.5mm!important;background:#f0f7fb!important;border-left:1mm solid #0780c8!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.tech-steps,.sad-steps) > li:nth-child(3n+2) {border-left-color:#258166!important;background:#f0f8f4!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.tech-steps,.sad-steps) > li:nth-child(3n) {border-left-color:#b67c19!important;background:#fcf8f0!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .bc-glossary-groups dl > div {
+  border:1px solid #c6dce8!important;border-top:1mm solid #0780c8!important;border-radius:2mm!important;background:#fff!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .bc-glossary-groups section:nth-child(2) dl > div {border-top-color:#258166!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .bc-glossary-groups section:nth-child(3) dl > div {border-top-color:#b67c19!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content > :is(svg.sad-diagram,figure.sad-reference) {
+  border:1px solid #c6dce8!important;border-top:1mm solid #0780c8!important;border-radius:2mm!important;background:#fff!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority).v24-contents-page .v24-toc-intro {
+  background:#eff7fb!important;border-left:1.1mm solid #0780c8!important;border-radius:0 1.5mm 1.5mm 0!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.tech-path,.prd-flow) > li,
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.sad-delivery-flow,.tech-summary-flow) > article {
+  background:#fff!important;border:1px solid #c6dce8!important;border-top:1.1mm solid #0780c8!important;border-radius:2mm!important;
+}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.tech-path,.prd-flow) > li:nth-child(3n+2),
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.sad-delivery-flow,.tech-summary-flow) > article:nth-child(3n+2) {border-top-color:#258166!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.tech-path,.prd-flow) > li:nth-child(3n),
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.sad-delivery-flow,.tech-summary-flow) > article:nth-child(3n) {border-top-color:#b67c19!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content .tech-path > li > span {
+  display:grid;place-items:center;width:7mm;height:7mm;border-radius:50%;background:#e6f3fa;color:#0780c8;font-size:8.5pt;line-height:1;margin-bottom:2mm;
+}
+/* Dense pages use less internal spacing, with the same title position and type. */
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority).blueprint-unified-page .content table tbody :is(th,td) {padding-top:1.5mm!important;padding-bottom:1.5mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content :is(.completion-note,.alignment-note,.suite-note) {padding-top:1.5mm!important;padding-bottom:1.5mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .blueprint-section-heading {margin-top:3mm!important;margin-bottom:2mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority).blueprint-open-layout .content > h1 + p,
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority).blueprint-open-layout .content > h1 + .blueprint-detail > p:first-child {padding-top:1mm!important;padding-bottom:1mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .sad-delivery-flow {margin-bottom:3mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .sad-delivery-flow > article {padding-top:2.5mm!important;padding-bottom:2.5mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .sad-readiness {padding-top:2mm!important;padding-bottom:2mm!important;margin-top:2mm!important;margin-bottom:2mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .tech-summary-flow > article {padding-top:1.5mm!important;padding-bottom:1.5mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .tech-summary-prereqs > span {padding-top:1mm!important;padding-bottom:1mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .tech-flow-card {margin-bottom:3mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .tech-flow-card > header {padding-top:2mm!important;padding-bottom:2mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .tech-summary-deployment > article {padding-top:1.5mm!important;padding-bottom:1.5mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-compact-page,#v24-compact-priority) .content .tech-summary-status {padding-top:1.5mm!important;padding-bottom:1.5mm!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority):not(.suite-cover):not(.v24-contents-page):not(.specific-overview).land .content {padding-top:0!important}
+html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority).land .content > figure.sad-reference {width:calc(100% - 3mm)!important;margin-left:auto!important;margin-right:auto!important}
+@media screen and (max-width:700px) {
+  html body #document.blueprint-v24 > #BRD-01.blueprint-unified-page .content .bc-business-links {grid-template-columns:1fr}
+  html body #document.blueprint-v24 > :is(.blueprint-unified-page,#v24-unified-priority) .content :is(.bc-ribbon,.bc-note) {grid-template-columns:1fr}
+}

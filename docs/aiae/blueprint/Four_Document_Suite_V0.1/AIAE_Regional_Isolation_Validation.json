@@ -1,0 +1,51 @@
+{
+  "page_id": "SAD-REGIONAL-ISOLATION",
+  "master_page": 79,
+  "standalone_architecture_page": 39,
+  "master_pages": 259,
+  "architecture_pages": 53,
+  "diagram": "Embedded SVG with separate regional installations; independent code-only release paths; no cross-region data/runtime-state flow.",
+  "scope": "Future regional deployment pattern; current Japan POC scope unchanged.",
+  "isolation_includes": [
+    "AIAE workspace, API and workers",
+    "PostgreSQL and run/checkpoint state",
+    "Requirements, business data, prompts/context and files",
+    "Secrets, logs and backups",
+    "Generated application runtimes and data",
+    "Independently approved model/API routes and grants"
+  ],
+  "screen_and_print_checks": {
+    "screen": {
+      "pages": 53,
+      "duplicates": [],
+      "broken": [],
+      "numbering": true,
+      "overflow": []
+    },
+    "print": {
+      "pages": 53,
+      "duplicates": [],
+      "broken": [],
+      "numbering": true,
+      "overflow": []
+    }
+  },
+  "master_layout": {
+    "screen": {
+      "pages": 259,
+      "broken": [],
+      "duplicates": [],
+      "numbering": true,
+      "overflow": []
+    },
+    "print": {
+      "pages": 259,
+      "broken": [],
+      "duplicates": [],
+      "numbering": true,
+      "overflow": []
+    }
+  },
+  "pdf_pages": 53,
+  "pdf_footer_checks": true
+}

@@ -1,0 +1,288 @@
+/* Master V0.2 publication treatment. Content and document anchors are unchanged. */
+html body #document {
+  --ink: #173b50;
+  --muted: #526a79;
+  --rule: #d6e1e8;
+  --paper-tint: #f4f7f9;
+  --accent: #007bb5;
+  --teal: #168a87;
+}
+html body #document > .page {
+  color: var(--ink);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+html body #document > .page::after {
+  height: 1.3mm !important;
+  background: linear-gradient(90deg, #007bb5 0 72%, #168a87 72% 94%, #a4c85b 94%) !important;
+}
+html body #document > .page .ph {
+  border-bottom: 1px solid var(--rule) !important;
+}
+html body #document > .page .ph span {
+  color: var(--muted) !important;
+  font-weight: 500 !important;
+  letter-spacing: .02em !important;
+}
+html body #document > .page .pf {
+  border-top: 1px solid var(--rule) !important;
+  color: var(--muted) !important;
+  letter-spacing: .04em;
+  font-variant-numeric: tabular-nums;
+}
+html body #document > .page .content > h1 {
+  color: var(--ink) !important;
+  letter-spacing: -.035em !important;
+  font-weight: 650 !important;
+}
+html body #document > .page .content :is(h2,h3) {
+  color: var(--ink);
+}
+html body #document > .page .content :is(p,li,td) {
+  text-rendering: optimizeLegibility;
+}
+html body #document > .page .content table {
+  border-collapse: collapse !important;
+  border-color: var(--rule) !important;
+}
+html body #document > .page .content table :is(th,td) {
+  border-color: var(--rule) !important;
+}
+html body #document > .page .content table thead th {
+  background: #173b50 !important;
+  color: #fff !important;
+  font-weight: 600 !important;
+}
+html body #document > .page .content table tbody tr:nth-child(even) td {
+  background: var(--paper-tint) !important;
+}
+html body #document > .page .content a[href^="#"] {
+  text-underline-offset: .2em;
+}
+html body #document > .page a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+html body #document > .master-page .suite-copy > h1 {
+  border-bottom: 0 !important;
+  padding-bottom: 0 !important;
+  margin-bottom: 6mm !important;
+}
+html body #document > .master-page .master-eyebrow {
+  font-size: 8pt !important;
+  letter-spacing: .12em !important;
+  color: var(--teal) !important;
+}
+html body #document > .master-page .master-note {
+  background: var(--paper-tint) !important;
+  border-left-width: .6mm !important;
+}
+
+/* All five covers share one editorial grid and a quieter title treatment. */
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-hero {
+  padding-top: 12mm !important;
+  border-top: 0 !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-kicker {
+  color: var(--teal) !important;
+  font-size: 8pt !important;
+  letter-spacing: .16em !important;
+  margin-bottom: 7mm !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-hero h1 {
+  color: var(--ink) !important;
+  font-size: 64pt !important;
+  font-weight: 650 !important;
+  line-height: 1 !important;
+  letter-spacing: -.055em !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-hero h1 span {
+  color: var(--accent) !important;
+  font-size: 30pt !important;
+  line-height: 1.2 !important;
+  margin-top: 5mm !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-type {
+  margin-top: 19mm !important;
+  padding: 1mm 0 1mm 5mm !important;
+  border-left: 1mm solid var(--teal) !important;
+  border-bottom: 0 !important;
+  background: transparent !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-type h2 {
+  font-size: 28pt !important;
+  line-height: 1.2 !important;
+  font-weight: 600 !important;
+  color: var(--ink) !important;
+  letter-spacing: -.035em !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-purpose {
+  margin: 8mm 0 !important;
+  color: var(--muted) !important;
+  font-size: 11pt !important;
+  line-height: 1.6 !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-path {
+  border-top: 1px solid var(--rule) !important;
+  background: var(--paper-tint) !important;
+  padding: 5mm 6mm !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-path > p {
+  color: var(--muted) !important;
+  font-size: 8.5pt !important;
+  margin-bottom: 5mm !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-path li > span {
+  border: 0 !important;
+  border-radius: 0 !important;
+  justify-content: flex-start !important;
+  width: auto !important;
+  height: auto !important;
+  font-size: 15pt !important;
+  font-weight: 500 !important;
+  color: var(--accent) !important;
+  margin-bottom: 2mm !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-path li::after {
+  display: none !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-meta {
+  border-color: var(--rule) !important;
+  padding-top: 5mm !important;
+}
+html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-meta b {
+  font-size: 10pt !important;
+  font-weight: 600 !important;
+}
+
+/* Sign-off: generous writing space, clear ownership, no implied approvals. */
+html body #document > #MASTER-signoff .suite-copy > h1 {
+  font-size: 36pt !important;
+  margin-bottom: 7mm !important;
+}
+html body #document > #MASTER-signoff .master-lead {
+  color: var(--muted) !important;
+  max-width: 145mm;
+}
+html body #document > #MASTER-signoff .master-approvals {
+  margin: 10mm 0 6mm !important;
+}
+html body #document > #MASTER-signoff .master-approvals thead th {
+  font-size: 8pt !important;
+  padding: 4mm 3mm !important;
+  letter-spacing: .02em;
+}
+html body #document > #MASTER-signoff .master-approvals tbody :is(th,td) {
+  background: #fff !important;
+  color: var(--ink) !important;
+  border-bottom: 1px solid var(--rule) !important;
+  padding: 9mm 3mm !important;
+  font-size: 10pt !important;
+  vertical-align: middle !important;
+}
+html body #document > #MASTER-signoff .master-approvals tbody th {
+  border-left: .6mm solid var(--teal) !important;
+  font-weight: 600 !important;
+}
+html body #document > #MASTER-signoff .master-approvals td[data-label="Owner"] {
+  font-weight: 600 !important;
+}
+html body #document > #MASTER-signoff .master-approvals td:is([data-label="Decision"],[data-label="Sign-off date"]) {
+  color: var(--muted) !important;
+  font-size: 9pt !important;
+}
+html body #document > #MASTER-signoff .suite-copy > p:last-child {
+  padding: 4mm 5mm !important;
+  background: var(--paper-tint) !important;
+  font-size: 9pt !important;
+  color: var(--muted) !important;
+}
+
+/* Navigation reads as a publication index with restrained alternating panels. */
+html body #document > .page :is(.suite-toc,.master-toc) > a {
+  border-color: var(--rule) !important;
+  box-shadow: none !important;
+}
+html body #document > .page :is(.suite-toc,.master-toc) > a:nth-child(odd) {
+  background: #f4f7f9 !important;
+}
+html body #document > .page :is(.suite-toc,.master-toc) > a:nth-child(even) {
+  background: #f7f9fa !important;
+}
+html body #document > #MASTER-contents .master-toc > a {
+  border-left: .6mm solid var(--accent) !important;
+}
+html body #document > .page:is(#BRD-contents,#PRD-contents,#SAD-contents,#TDD-contents) .suite-toc > a {
+  display: grid !important;
+  grid-template-columns: 6mm 1fr !important;
+  gap: 2mm !important;
+  padding: 2.6mm 2mm !important;
+  border: 1px solid var(--rule) !important;
+  border-left: .6mm solid var(--accent) !important;
+  background: var(--paper-tint) !important;
+}
+html body #document > :is(#BRD-contents,#PRD-contents,#SAD-contents,#TDD-contents) .brd-toc-number {
+  font-size: 16pt !important;
+  line-height: 1.2 !important;
+  font-weight: 500 !important;
+}
+
+@media screen and (min-width: 801px) {
+  html body { background: #e9eef2 !important; }
+  html body #document > .page {
+    margin-top: 24px !important;
+    margin-bottom: 24px !important;
+    box-shadow: 0 2px 14px #173b5010 !important;
+  }
+  html body #document > .page:not(#SAD-DIAGRAM) {
+    min-height: 297mm !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  html body #document > .page:not(#SAD-DIAGRAM) .pf {
+    position: static !important;
+    margin-top: auto !important;
+  }
+  html body #document > .page:not(#SAD-DIAGRAM) .content {
+    margin-bottom: 8mm !important;
+    flex-shrink: 0 !important;
+  }
+}
+@media screen and (max-width: 800px) {
+  html body #document > .suite-cover > .publication-cover {
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-meta {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 5mm !important;
+    margin-top: 10mm !important;
+  }
+  html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-meta > div {
+    padding-left: 0 !important;
+    border-left: 0 !important;
+  }
+  html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-hero h1 {
+    font-size: 50pt !important;
+  }
+  html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-hero h1 span {
+    font-size: 25pt !important;
+  }
+  html body #document > :is(#MASTER-cover,#BRD-cover,#PRD-cover,#SAD-cover,#TDD-cover) .publication-type h2 {
+    font-size: 24pt !important;
+  }
+}
+@media screen and (max-width: 650px) {
+  html body #document > #MASTER-signoff .master-approvals tbody :is(th,td) {
+    padding: 12px !important;
+  }
+  html body #document > .suite-cover .publication-path ol {
+    grid-template-columns: 1fr !important;
+  }
+}
+@media print {
+  html body #document > .page { box-shadow: none !important; }
+}

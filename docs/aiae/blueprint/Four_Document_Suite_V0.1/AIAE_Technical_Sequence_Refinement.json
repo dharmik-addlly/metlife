@@ -1,0 +1,173 @@
+{
+  "before_technical_pages": 147,
+  "consolidations": [
+    {
+      "from": [
+        "TDD-SUMMARY",
+        "TDD-01"
+      ],
+      "into": [
+        "TDD-SUMMARY",
+        "TDD-glossary"
+      ],
+      "reason": "One purpose statement; design-status definitions retained in the glossary."
+    },
+    {
+      "from": [
+        "TDD-AGENT-MAP",
+        "TDD-STAGE-CONTRACT",
+        "TDD-STAGE-BUILD-HANDOVER"
+      ],
+      "into": [
+        "TDD-AGENT-MAP",
+        "TDD-STAGE-CONTRACT"
+      ],
+      "reason": "Responsibilities, inputs, outputs and release conditions now form one six-stage flow."
+    },
+    {
+      "from": [
+        "TDD-TRACE-PLATFORM-1",
+        "TDD-TRACE-PLATFORM-2",
+        "TDD-TRACE-PLATFORM-3",
+        "TDD-TRACE-PLATFORM-4",
+        "TDD-TRACE-PLATFORM-5"
+      ],
+      "into": [
+        "TDD-VERIFICATION-1",
+        "TDD-VERIFICATION-2"
+      ],
+      "requirements": 25,
+      "distinct_checks": 11,
+      "reason": "Repeated evidence text merged; individual requirement names and source metadata retained."
+    }
+  ],
+  "sequence": [
+    {
+      "chapter": 1,
+      "title": "Purpose and implementation boundaries",
+      "first": "TDD-SUMMARY",
+      "last": "TDD-NEW",
+      "pages": 2,
+      "start_page": 92,
+      "end_page": 93
+    },
+    {
+      "chapter": 2,
+      "title": "Delivery workflow and human approvals",
+      "first": "TDD-AGENT-MAP",
+      "last": "RES-UPGRADES",
+      "pages": 12,
+      "start_page": 94,
+      "end_page": 105
+    },
+    {
+      "chapter": 3,
+      "title": "Data model, storage and integrity",
+      "first": "TDD-DATA",
+      "last": "TDD-FILES",
+      "pages": 7,
+      "start_page": 106,
+      "end_page": 112
+    },
+    {
+      "chapter": 4,
+      "title": "Workspace, APIs and run lifecycle",
+      "first": "TDD-layout-04-TDD-07-1",
+      "last": "TDD-layout-04-TDD-07-5",
+      "pages": 5,
+      "start_page": 113,
+      "end_page": 117
+    },
+    {
+      "chapter": 5,
+      "title": "Application generation and code review",
+      "first": "TDD-CODE-CONTRACT",
+      "last": "TDD-CHANGE-REVIEW",
+      "pages": 4,
+      "start_page": 118,
+      "end_page": 121
+    },
+    {
+      "chapter": 6,
+      "title": "Models, APIs and tools",
+      "first": "TDD-layout-06-TDD-MODEL-1",
+      "last": "TDD-layout-06-TDD-MODEL-12",
+      "pages": 12,
+      "start_page": 122,
+      "end_page": 133
+    },
+    {
+      "chapter": 7,
+      "title": "Access and security",
+      "first": "RES-PERSONAS",
+      "last": "TDD-layout-07-TDD-08-7",
+      "pages": 8,
+      "start_page": 134,
+      "end_page": 141
+    },
+    {
+      "chapter": 8,
+      "title": "Development deployment and operation",
+      "first": "TDD-INFRA",
+      "last": "RES-HARNESS",
+      "pages": 18,
+      "start_page": 142,
+      "end_page": 159
+    },
+    {
+      "chapter": 9,
+      "title": "Quality checks and Japan validation",
+      "first": "TDD-layout-08-TDD-EVALUATION-1",
+      "last": "TDD-layout-08-TDD-EVALUATION-13",
+      "pages": 13,
+      "start_page": 160,
+      "end_page": 172
+    },
+    {
+      "chapter": 10,
+      "title": "Delivery readiness and handover",
+      "first": "TDD-SETUP-READINESS",
+      "last": "TDD-layout-10-TDD-DECISIONS-13",
+      "pages": 19,
+      "start_page": 173,
+      "end_page": 191
+    },
+    {
+      "chapter": 11,
+      "title": "Post-handover improvement simulation",
+      "first": "TDD-IMPROVEMENT-FLOW",
+      "last": "TDD-SIMULATION-CASES",
+      "pages": 5,
+      "start_page": 192,
+      "end_page": 196
+    },
+    {
+      "chapter": 12,
+      "title": "Agent flows and change scenarios",
+      "first": "TDD-AGENT-MATRIX-1",
+      "last": "TDD-CHANGE-CASES",
+      "pages": 20,
+      "start_page": 197,
+      "end_page": 216
+    },
+    {
+      "chapter": 13,
+      "title": "Verification, technical reference and glossary",
+      "first": "TDD-TRACE",
+      "last": "TDD-glossary",
+      "pages": 15,
+      "start_page": 217,
+      "end_page": 231
+    }
+  ],
+  "library_links_consolidated": 73,
+  "after_technical_pages": 142,
+  "validation": {
+    "other_part_pages_unchanged": 100,
+    "all_original_section_bookmarks_retained": true,
+    "platform_requirements_retained": 25,
+    "distinct_verification_checks_retained": 11,
+    "library_and_reference_records_retained": 83,
+    "master_pages": 242
+  }
+}

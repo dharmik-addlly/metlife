@@ -1,0 +1,69 @@
+/* Same navy, blue, teal and amber as the BRD, with readable product tables. */
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-intro {
+  margin:0 0 4mm!important;padding:0!important;border:0!important;background:none!important;font-size:11.5pt!important;line-height:1.45!important;color:#315c76!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content table {
+  width:100%!important;table-layout:fixed!important;border-collapse:separate!important;border-spacing:0!important;border:1px solid #c6dce8!important;border-top:1mm solid #0780c8!important;border-radius:1.5mm!important;overflow:hidden;box-shadow:none!important;margin:3mm 0!important;background:white!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content table :is(th,td) {
+  padding:2.2mm 2.5mm!important;vertical-align:top!important;line-height:1.4!important;font-size:9.5pt!important;letter-spacing:normal!important;word-break:normal!important;overflow-wrap:break-word!important;text-align:left!important;border:0!important;border-bottom:1px solid #dce8ef!important;background:#fff!important;box-shadow:none!important;color:#294e63!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content table thead th {
+  background:#103f59!important;color:#fff!important;font-size:9pt!important;font-weight:700!important;padding:2.5mm!important;text-transform:none!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content table tbody tr:last-child > :is(th,td) {border-bottom:0!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content table tbody th {
+  color:#103f59!important;font-weight:650!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content table :is(th,td) p {
+  font-size:inherit!important;line-height:inherit!important;margin:0 0 1.5mm!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content table :is(th,td) p:last-child {margin-bottom:0!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content table.ps-feature-table :is(th,td) {width:auto!important;padding-top:1.5mm!important;padding-bottom:1.5mm!important}
+.ps-feature-table .ps-col-feature {width:23%}
+.ps-feature-table .ps-col-status {width:16%}
+.ps-feature-table .ps-col-requirement {width:36%}
+.ps-feature-table .ps-col-check {width:25%}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-delivery-exclusions :is(th,td) {padding-top:1.5mm!important;padding-bottom:1.5mm!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-delivery-exclusions .ps-removal-divider th {width:auto!important;background:#faeff2!important;color:#914356!important;border-left:1mm solid #a66171!important;font-size:10pt!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-feature-table .ps-check {color:#496b7e!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-feature-table tr.clean-stage-row th {
+  padding:2mm 2.5mm!important;background:#eaf4fa!important;color:#103f59!important;border-left:1mm solid #0780c8!important;font-size:9.5pt!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-status {
+  display:inline-block!important;max-width:100%;padding:1mm 1.5mm!important;border-radius:1mm;font-size:8.5pt!important;font-weight:600!important;line-height:1.3!important;letter-spacing:normal!important;background:#eaf3fa!important;color:#145d86!important;text-transform:none!important;white-space:normal!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content tr[data-delivery-status="New requirement"] .ps-status {background:#e5f4ec!important;color:#16634e!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content tr[data-delivery-status="Pending decision"] .ps-status {background:#fff2da!important;color:#81580e!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content :is(.ps-exclusions-table .ps-status,tr[data-delivery-status="Out of scope"] .ps-status) {background:#eef2f5!important;color:#4c606d!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content tr[data-delivery-status="Removed by product decision"] .ps-status {background:#f9edf0!important;color:#914356!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-exclusions-table th .ps-status {
+  display:table!important;margin-top:1.5mm!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-exclusions-table :is(th,td):nth-child(1) {width:29%!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-exclusions-table :is(th,td):nth-child(2) {width:36%!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-exclusions-table :is(th,td):nth-child(3) {width:35%!important}
+.ps-hero {padding:4mm 5mm;background:#103f59;border-radius:2mm;margin:4mm 0;color:#fff}
+.ps-hero > span {display:block;text-transform:uppercase;color:#b9dfed;font-size:8pt;letter-spacing:.08em;font-weight:700;margin-bottom:2mm}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-hero h2 {font-size:14pt!important;line-height:1.35!important;color:#fff!important;margin:0 0 3mm!important;padding:0!important;border:0!important;background:none!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-hero p {font-size:10pt!important;line-height:1.45!important;color:#d4e8f1!important;margin:0!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-band {
+  display:grid;grid-template-columns:33mm minmax(0,1fr);gap:3mm;border:0!important;border-left:1mm solid #0780c8!important;background:#eff7fb!important;padding:3mm 4mm!important;margin:3mm 0!important;border-radius:0 1.5mm 1.5mm 0!important;box-shadow:none!important;
+}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-band > strong {color:#103f59;font-size:10pt;line-height:1.35}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-band p {margin:0!important;font-size:9.5pt!important;line-height:1.45!important;color:#315c76!important}
+.ps-band a,.ps-new-register a {color:#0780c8;text-decoration:underline;text-underline-offset:2px}
+.ps-links {display:flex;gap:3mm;margin:3mm 0;flex-wrap:wrap}
+.ps-links a {flex:1;padding:2.5mm!important;border:1px solid #c6dce8;border-top:1mm solid #0780c8;border-radius:1mm;color:#145d86;font-size:9pt;line-height:1.4;text-decoration:none}
+.ps-links a:nth-child(2) {border-top-color:#258166}
+.ps-links a:nth-child(3) {border-top-color:#b67c19}
+.ps-alias {display:block;height:0;margin:0;padding:0}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-footnote {font-size:9pt!important;line-height:1.4!important;color:#496b7e!important;margin:3mm 0 0!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-new-register :is(th,td) {padding:1.5mm 2.5mm!important;font-size:9.5pt!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-new-register :is(th,td):first-child {width:62%!important}
+html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-new-register :is(th,td):last-child {width:38%!important}
+html body #document.blueprint-v24 > #PRD-NEW-REQUIREMENTS.prd-scope-page .content > h2 {margin-top:3mm!important;margin-bottom:2mm!important}
+@media screen and (max-width:700px) {
+ html body #document.blueprint-v24 > :is(.prd-scope-page,#ps-design-priority).prd-clear.blueprint-unified-page .content .ps-band {grid-template-columns:1fr}
+ .ps-links {flex-direction:column}
+}

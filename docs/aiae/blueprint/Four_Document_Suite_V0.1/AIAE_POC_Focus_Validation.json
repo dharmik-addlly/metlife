@@ -1,0 +1,22 @@
+{
+  "screen": {
+    "pages": 240,
+    "broken": [],
+    "duplicates": [],
+    "numbers": true,
+    "overflow": []
+  },
+  "print": {
+    "pages": 240,
+    "broken": [],
+    "duplicates": [],
+    "numbers": true,
+    "overflow": [
+      {
+        "id": "PRD-REGIONAL-PLATFORM",
+        "overflow": 2.234375,
+        "right": -64.25
+      }
+    ]
+  }
+}

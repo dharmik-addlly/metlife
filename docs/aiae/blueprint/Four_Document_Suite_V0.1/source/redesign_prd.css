@@ -1,0 +1,77 @@
+/* Clean product tables: the supplied PRD reference palette and reading rhythm. */
+html body #document.blueprint-v24 > section.enterprise-prd .content.ep-copy {
+  position:absolute!important;top:26mm!important;left:17mm!important;right:17mm!important;
+  bottom:auto!important;padding:0!important;color:#244d63!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-kicker {
+  color:#087abd!important;font-size:8pt!important;line-height:1.3!important;
+  font-weight:700!important;letter-spacing:.07em;text-transform:uppercase;margin:0 0 3mm!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd h1 {
+  color:#103f59!important;font-size:24pt!important;font-weight:700!important;
+  line-height:1.16!important;letter-spacing:-.025em;margin:0 0 6mm!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd h2 {
+  color:#103f59!important;font-size:12.5pt!important;line-height:1.3!important;
+  margin:5mm 0 3mm!important;padding:0!important;background:none!important;border:0!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd p {
+  color:#345a70!important;font-size:10.5pt!important;line-height:1.45!important;margin:0 0 4mm!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd p.ep-lead {
+  font-size:14pt!important;line-height:1.4!important;margin:0 0 6mm!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd p.ep-scope-line {
+  font-size:9.5pt!important;font-weight:600!important;color:#2d665f!important;margin:3mm 0!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-flow {
+  display:flex;gap:0;align-items:center;justify-content:space-between;background:#103f59;
+  border-radius:3px;padding:3.5mm 4mm;margin:0 0 4mm;color:#fff;font-size:9pt;line-height:1.4;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-flow span {flex:1;text-align:center;position:relative}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-flow span+span:before {
+  content:'→';position:absolute;left:-2mm;color:#83d2ce;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-table {
+  width:100%!important;table-layout:fixed!important;border-collapse:separate!important;
+  border-spacing:0!important;border:0!important;border-top:3px solid #087abd!important;
+  border-radius:0!important;box-shadow:none!important;margin:3mm 0 5mm!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-table :is(th,td) {
+  vertical-align:top!important;text-align:left!important;font-size:10pt!important;line-height:1.4!important;
+  padding:3mm!important;background:#f5fafc!important;color:#345a70!important;
+  border:0!important;border-bottom:1px solid #cfdee7!important;font-weight:400!important;
+  word-break:normal!important;overflow-wrap:break-word;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-table tbody tr:nth-child(even) :is(th,td) {background:#edf5f8!important}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-table thead th {
+  color:#103f59!important;background:#e5f1f7!important;font-size:9.5pt!important;font-weight:700!important;
+  padding:2.6mm 3mm!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-table tbody th {color:#103f59!important;font-weight:600!important}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-table :is(th,td):first-child {width:29%!important}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-table :is(th,td):last-child {width:71%!important}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-status {
+  display:table;margin:2mm 0 0;padding:.5mm 1.5mm;font-size:8pt!important;line-height:1.3!important;
+  font-weight:600!important;border-radius:2px;background:#dceef7!important;color:#096694!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-status.ep-new {background:#def2eb!important;color:#126a57!important}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-check {
+  display:block;margin-top:1.5mm;font-size:9pt!important;line-height:1.4!important;color:#496b7e!important;
+  font-weight:400!important;letter-spacing:normal!important;text-transform:none!important;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-check b {font-weight:600;color:#103f59}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-note {
+  display:block;background:#edf7f4!important;border:0!important;border-left:3px solid #168a87!important;
+  border-radius:0!important;padding:3.5mm 4mm!important;margin:4mm 0!important;break-inside:avoid;
+}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-note > strong {display:block;color:#103f59!important;font-size:10.5pt!important;line-height:1.35!important;margin:0 0 1.5mm}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-note > p {font-size:10pt!important;line-height:1.4!important;margin:0!important}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-amber {background:#fbf7ed!important;border-color:#b38b38!important}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-exclusions {border-top-color:#b38b38!important}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-exclusions tbody :is(th,td) {background:#fbf8f0!important}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-exclusions tbody tr:nth-child(even) :is(th,td) {background:#f8f2e6!important}
+html body #document.blueprint-v24 > section.enterprise-prd p.ep-foot {font-size:9pt!important;line-height:1.4!important;color:#527082!important;margin:4mm 0!important}
+html body #document.blueprint-v24 > section.enterprise-prd a {color:#087abd!important;text-decoration:underline;text-underline-offset:2px}
+html body #document.blueprint-v24 > section.enterprise-prd .ep-alias {display:block!important;width:0!important;height:0!important;line-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important}
+html body #document.blueprint-v24 > section.enterprise-prd#PRD-glossary .ep-table :is(th,td) {font-size:9.5pt!important;padding:2mm 3mm!important;line-height:1.35!important}

@@ -1,0 +1,201 @@
+/* Final review edition: one type hierarchy, readable evidence and explicit section identity. */
+#refined-blueprint #document { font-family: Inter, Arial, sans-serif; }
+#refined-blueprint #document > .page .content {
+  font-family: Inter, Arial, sans-serif !important;
+  font-size: 10.5pt !important;
+  line-height: 1.45 !important;
+}
+#refined-blueprint #document > .page:not(.suite-cover) .content > h1 {
+  font-size: 23pt !important;
+  font-weight: 650 !important;
+  line-height: 1.18 !important;
+  margin: 0 0 5mm !important;
+  padding: 0 !important;
+  border-bottom: 0 !important;
+}
+#refined-blueprint #document > .page .content p {
+  font-size: 10.5pt !important;
+  line-height: 1.45 !important;
+  margin-bottom: 3mm !important;
+}
+#refined-blueprint #document > .page .content h2 {
+  font-size: 14pt !important;
+  line-height: 1.25 !important;
+  margin-bottom: 2mm !important;
+}
+#refined-blueprint #document > .page .content h3 {
+  font-size: 11.5pt !important;
+  line-height: 1.3 !important;
+}
+#refined-blueprint #document > .page .content :is(article,aside,.tech-cards,.sad-cards,.brd-requirements,.brd-proof,.prd-platform-grid,.prd-status-definitions) h2 {
+  font-size: 11.5pt !important;
+  line-height: 1.3 !important;
+}
+#refined-blueprint #document > .page .content :is(article,aside,.tech-flow-sequence,.tech-flow-result,.brd-journey,.brd-requirements,.brd-proof,.prd-platform-grid,.prd-status-definitions) p {
+  margin-bottom: 1.5mm !important;
+}
+#refined-blueprint #document > #BRD-04 .lm-map h2 { font-size: 10pt !important; }
+#refined-blueprint #document > #BRD-04 .lm-map p { font-size: 9.5pt !important; margin-bottom: 0 !important; }
+#refined-blueprint #document > #SAD-DIAGRAM .refinement-eyebrow { display: none !important; }
+#refined-blueprint #document > .layout-tight .content p { margin-bottom: 1.5mm !important; }
+#refined-blueprint #document > .layout-tight .content p { line-height: 1.38 !important; }
+#refined-blueprint #document > .layout-tight .content > h1 { margin-bottom: 3mm !important; }
+#refined-blueprint #document > .layout-tight .content .refinement-eyebrow { margin-bottom: 2mm !important; }
+#refined-blueprint #document > .layout-tight .content table :is(th,td,p,small,code) { line-height: 1.35 !important; }
+#refined-blueprint #document > .layout-tight .content table :is(th,td) { padding: 2mm !important; }
+#refined-blueprint #document > .layout-tight .content :is(.brd-requirements,.tech-cards,.sad-cards,.tech-steps,.sad-steps) { gap: 2.5mm !important; }
+#refined-blueprint #document > .layout-tight .tech-flow-card { margin-bottom: 3mm !important; }
+#refined-blueprint #document > .layout-tight .content :is(.brd-context,.brd-proof,.brd-measures,.brd-requirements article,.brd-decision) { padding: 2mm !important; }
+#refined-blueprint #document > .layout-tight .tech-flow-card > header { padding: 2mm 3mm !important; }
+#refined-blueprint #document > .layout-tight .tech-flow-start { padding: 2mm 3mm 0 !important; margin-bottom: 2mm !important; }
+#refined-blueprint #document > .layout-tight .tech-flow-result { padding: 1.5mm 3mm !important; }
+#refined-blueprint #document > .layout-tight .tech-flow-sequence { margin: 0 3mm 2mm !important; }
+#refined-blueprint #document > .layout-tight .content :is(aside,.brd-proof,.brd-acceptance,.brd-generation) { margin-top: 2mm !important; margin-bottom: 2mm !important; }
+#refined-blueprint #document > #BRD-04 .lm-stage { padding: 2mm !important; }
+#refined-blueprint #document > #BRD-04 .lm-stage h3 { font-size: 10.5pt !important; }
+#refined-blueprint #document > .page .refined-feature-table th:nth-child(1) { width: 27% !important; }
+#refined-blueprint #document > .page .refined-feature-table th:nth-child(2) { width: 21% !important; }
+#refined-blueprint #document > .page .refined-feature-table th:nth-child(3) { width: 52% !important; }
+#refined-blueprint #document > .page .refined-feature-table .refined-stage-heading th { background: #eaf4f6 !important; color: #173b50 !important; }
+#refined-blueprint #document > .page .content table {
+  width: 100% !important;
+  table-layout: fixed !important;
+  border-collapse: collapse !important;
+  margin: 3mm 0 4mm !important;
+}
+#refined-blueprint #document > .page .content table :is(th,td),
+#refined-blueprint #document > .page .content table :is(p,small,code) {
+  font-size: 9.5pt !important;
+  line-height: 1.4 !important;
+}
+#refined-blueprint #document > .page .content table :is(th,td) {
+  padding: 2.5mm !important;
+  vertical-align: top !important;
+  overflow-wrap: anywhere !important;
+  border-bottom: 1px solid #d6e1e8 !important;
+}
+#refined-blueprint #document > .page .content table p { margin: 0 !important; }
+#refined-blueprint #document > .page .content table thead th {
+  background: #173b50 !important;
+  color: white !important;
+}
+#refined-blueprint #document > .layout-tight .content table :is(th,td,p,small,code) { line-height: 1.35 !important; }
+#refined-blueprint #document > .layout-tight .content table :is(th,td) { padding: 2mm !important; }
+#refined-blueprint #document > .page .content table tbody td {
+  background: white !important;
+}
+#refined-blueprint #document > .page .content table tbody tr:nth-child(even) td {
+  background: #f3f7f9 !important;
+}
+#refined-blueprint #document > .page .refinement-table th:first-child { width: 29% !important; }
+#refined-blueprint #document > .page .refinement-table th:last-child { width: 71% !important; }
+#refined-blueprint #document > .page .content .refinement-eyebrow {
+  font-size: 8pt !important;
+  color: #087c7a !important;
+  letter-spacing: .07em !important;
+  text-transform: uppercase;
+  font-weight: 600;
+  margin: 0 0 3mm !important;
+}
+#refined-blueprint #document > .suite-cover .publication-hero h1 {
+  font-size: 34pt !important;
+  line-height: 1.12 !important;
+}
+#refined-blueprint #document > .suite-cover .publication-hero h1 span {
+  font-size: 32pt !important;
+  line-height: 1.15 !important;
+}
+#refined-blueprint #document > .suite-cover .publication-type h2 {
+  font-size: 28pt !important;
+  line-height: 1.2 !important;
+}
+#refined-blueprint #document > #MASTER-signoff .master-approvals tbody :is(th,td) {
+  padding: 8mm 3mm !important;
+  vertical-align: middle !important;
+}
+#refined-blueprint #document > .page :is(.master-toc,.suite-toc) h2 { font-size: 12pt !important; }
+#refined-blueprint #document > .page :is(.master-toc,.suite-toc) p { font-size: 9.5pt !important; }
+#refined-blueprint #document > .page:is(#BRD-contents,#PRD-contents,#SAD-contents,#TDD-contents) .suite-toc > a {
+  grid-template-columns: 11mm 1fr !important;
+}
+#refined-blueprint #document > :is(#BRD-contents,#PRD-contents,#SAD-contents,#TDD-contents) .brd-toc-number {
+  font-size: 10pt !important;
+  padding-top: .6mm;
+}
+#refined-blueprint #document > #BRD-04 .lm-down { height: 3mm; line-height: 3mm; }
+#refined-blueprint #document > #BRD-04 .lm-controls { padding: 2mm 0; }
+#refined-blueprint #document > #BRD-04 .lm-map figcaption { margin: 2mm 0; }
+#refined-blueprint #document > .page .refinement-index { display: grid; gap: 0; }
+#refined-blueprint #document > .page .refinement-index a {
+  display: grid;
+  grid-template-columns: 1fr 14mm;
+  gap: 3mm;
+  padding: 2.3mm 0;
+  border-bottom: 1px solid #d6e1e8;
+  font-size: 9.5pt;
+  line-height: 1.3;
+  text-decoration: none;
+  color: #173b50;
+}
+#refined-blueprint #document > .page .refinement-index b { text-align: right; color: #007bb5; }
+#refined-blueprint #document > .page .refinement-flow { margin: 5mm 0 0; }
+#refined-blueprint #document > .page .flow-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3mm;
+}
+#refined-blueprint #document > .page .flow-grid > div {
+  padding: 3mm;
+  border-left: .7mm solid #007bb5;
+  background: #f0f6fa;
+}
+#refined-blueprint #document > .page .flow-grid > div:nth-child(3) {
+  border-color: #ad7b20;
+  background: #fcf6e8;
+}
+#refined-blueprint #document > .page .flow-grid b {
+  display: block;
+  margin-bottom: 2mm;
+  font-size: 11pt;
+}
+#refined-blueprint #document > .page .flow-grid span,
+#refined-blueprint #document > .page .refinement-flow figcaption {
+  font-size: 9.5pt;
+  line-height: 1.4;
+}
+#refined-blueprint #document > .page .refinement-flow figcaption { margin-top: 3mm; color: #526a79; }
+#refined-blueprint #document > .page .continuation-note { color: #526a79; font-size: 9pt !important; }
+#refined-blueprint #document > :is(#TDD-SCENARIOS-1,#TDD-SCENARIOS-3) .tech-flow-result { padding-top: 1mm !important; padding-bottom: 1mm !important; }
+#refined-blueprint #document > :is(#TDD-SCENARIOS-1,#TDD-SCENARIOS-3) .tech-flow-card { margin-bottom: 2mm !important; }
+#refined-blueprint #document > .refined-appendix-cover .content { padding-top: 28mm !important; }
+#refined-blueprint #document > .refined-appendix-cover .content > h1 { font-size: 30pt !important; max-width: 140mm; margin-bottom: 8mm !important; }
+#refined-blueprint #document > .refined-appendix-cover .appendix-label { color: #087c7a; text-transform: uppercase; letter-spacing: .12em; font-weight: 650; }
+#refined-blueprint #document > .refined-appendix-cover .appendix-description { margin-top: 15mm; padding: 8mm; border-left: 1mm solid #007bb5; background: #edf5fa; font-size: 12pt; line-height: 1.5; max-width: 140mm; }
+@media print {
+  #refined-blueprint #document > .page:not(#SAD-DIAGRAM) {
+    width: 210mm !important;
+    height: 297mm !important;
+    min-height: 297mm !important;
+    max-height: 297mm !important;
+    padding: 23mm 17mm 14mm !important;
+    margin: 0 !important;
+    display: block !important;
+    overflow: hidden !important;
+  }
+  #refined-blueprint #document > .page:not(#SAD-DIAGRAM) .content {
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+  }
+  #refined-blueprint #document > .page .pf {
+    position: absolute !important;
+    left: 17mm !important;
+    right: 17mm !important;
+    bottom: 8mm !important;
+    margin: 0 !important;
+  }
+}
+@media screen and (max-width: 800px) {
+  #refined-blueprint #document > .page .flow-grid { grid-template-columns: 1fr; }
+  #refined-blueprint #document > .page .refinement-index a { grid-template-columns: 1fr 10mm; }
+}

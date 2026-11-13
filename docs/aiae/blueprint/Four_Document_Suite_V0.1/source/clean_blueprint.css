@@ -1,0 +1,52 @@
+/* Keep the V2.4 palette, with less ornament and a clear reading hierarchy. */
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority) .content table{box-shadow:none!important;border-radius:0!important;border-left:0!important;border-right:0!important}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority) .content table :is(th,td){border-left:0!important;border-right:0!important;vertical-align:top}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority) .content table tbody tr:nth-child(even)>:is(td,th){background:#fff!important}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority) .content :is(.tech-cards>article,.sad-cards>article,.brd-requirements>article,.tech-flow-card,.sad-schema-card){box-shadow:none!important;background:#fff!important;border-radius:1mm!important;border-top-width:1px!important}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority) .content :is(.completion-note,.suite-note,.prd-scope-note,.alignment-note){box-shadow:none!important;border-radius:0!important;border-left-width:2px!important;background:#f5f9fb!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table{width:100%;table-layout:fixed;font-size:10pt!important;line-height:1.4!important;margin:4mm 0 5mm!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table :is(td,th){padding:2.3mm 2.5mm!important;font-size:10pt!important;line-height:1.4!important;overflow-wrap:anywhere}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table thead th{font-size:9pt!important;text-transform:none!important;letter-spacing:0!important;padding:2.8mm 2.5mm!important;background:#e8f2f7!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table th:first-child{width:25%!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table:has(.clean-status) thead th:nth-child(2){width:19%!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table :is(p,li){font-size:10pt!important;line-height:1.4!important;margin:0 0 2mm!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table p:last-child{margin-bottom:0!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table .clean-status{font-size:9pt!important;color:#496b80!important;font-weight:400!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table .prd-acceptance{padding:2mm 0 0!important;margin:2mm 0 0!important;border:0!important;border-top:1px dotted #b7cfdd!important;background:none!important;color:#496b80!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table .prd-acceptance b{font-weight:600!important;color:#315c76!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-dense-table :is(td,th){padding:1.7mm 2.3mm!important;font-size:9.5pt!important;line-height:1.35!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-dense-table p{font-size:9.5pt!important;line-height:1.35!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-stage-row th{background:#edf5f9!important;border-left:2px solid #0780c8!important;padding:2mm!important;font-size:10pt!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-detail-list{margin:0 0 2mm;padding-left:4mm}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .prd-scope-note{margin:4mm 0!important;padding:3mm 4mm!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .prd-scope-note h2{font-size:11pt!important;margin:0 0 2mm!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .prd-scope-note p{font-size:10pt!important;line-height:1.4!important;margin:0!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-process{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3mm;list-style:none;padding:0;margin:3mm 0!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-process li{background:#fff;border:0;border-top:2px solid #c6dce8;padding:2mm 0;display:flex;gap:2mm;font-size:9.5pt!important;line-height:1.4!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-process b{color:#0780c8;flex:0 0 5mm}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-comparison{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin:3mm 0}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-comparison>div{background:#fff;padding:3mm;border-top:2px solid #0780c8}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-comparison b{display:block;margin-bottom:2mm;color:#103f59}
+@media screen and (max-width:700px){html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content :is(.clean-process,.clean-comparison){grid-template-columns:1fr}}
+
+html body #document.blueprint-v24 .clean-feature-name{display:block;font-weight:600;line-height:1.35}
+html body #document.blueprint-v24 .clean-status-label{display:block;font-size:9pt!important;line-height:1.3!important;font-weight:400!important;color:#597585!important;margin-top:2mm}
+html body #document.blueprint-v24>#PRD-status .clean-requirements-table th:first-child{width:35%!important}
+html body #document.blueprint-v24>#PRD-status .prd-handover-checks{margin:3mm 0!important;padding:0!important;border:0!important;background:none!important}
+html body #document.blueprint-v24>#PRD-status .prd-handover-checks ol{display:block!important;padding-left:5mm!important;margin:2mm 0!important}
+html body #document.blueprint-v24>#PRD-status .prd-handover-checks li{display:list-item!important;padding:1mm!important;border:0!important;background:none!important;min-height:0!important}
+html body #document.blueprint-v24>#PRD-status .prd-handover-checks li :is(b,span){display:inline!important;font-size:9.5pt!important;line-height:1.35!important}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority)[id^="OOS-"] .clean-requirements-table{table-layout:fixed;width:100%;font-size:9.5pt!important;line-height:1.35!important}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority)[id^="OOS-"] .clean-requirements-table :is(td,th,p){font-size:9.5pt!important;line-height:1.35!important;min-height:0!important}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority)[id^="OOS-"] .clean-requirements-table :is(td,th){padding:2mm!important}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority)[id^="OOS-"] .clean-requirements-table th:first-child{width:28%!important}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority)[id^="OOS-"] .clean-requirements-table p{margin:0 0 2mm!important}
+
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table.clean-two-col thead th:first-child{width:25%!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table.clean-two-col thead th:last-child{width:75%!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table:not(.clean-two-col) thead th:last-child{width:56%!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table .clean-feature-name{color:#103f59!important;font-size:10pt!important;letter-spacing:0!important;font-weight:600!important;line-height:1.35!important}
+html body #document.blueprint-v24>:is(.clean-prd-page,#clean-prd-priority) .content .clean-requirements-table .clean-status-label{color:#597585!important;font-size:9pt!important;font-weight:400!important;letter-spacing:0!important;line-height:1.3!important}
+html body #document.blueprint-v24>:is(.clean-reading-page,#clean-priority)[id^="OOS-"] .clean-requirements-table thead th:last-child{width:72%!important}
+
+html body #document.blueprint-v24>:is(#PRD-SUCCESS,#clean-prd-priority) .content .clean-requirements-table :is(td,th){padding-top:1.9mm!important;padding-bottom:1.9mm!important}

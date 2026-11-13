@@ -1,0 +1,191 @@
+{
+  "basis": "Registered source routes; not runtime verification",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "purpose": "Return the signed-in user and their accessible system count.",
+      "source_module": "auth_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workspace",
+      "purpose": "Return the fixed regional workspace.",
+      "source_module": "workspace_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workspace/members",
+      "purpose": "Return the people who can access the workspace.",
+      "source_module": "workspace_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/workspace/members",
+      "purpose": "Give a person access to the workspace.",
+      "source_module": "workspace_api.py"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/workspace/members/{assignment_id}",
+      "purpose": "Change a workspace member's role or access.",
+      "source_module": "workspace_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/workspace/members/{assignment_id}/revoke",
+      "purpose": "Remove a person's workspace access.",
+      "source_module": "workspace_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems",
+      "purpose": "Return the systems the signed-in user can access.",
+      "source_module": "system_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/systems",
+      "purpose": "Create a system and its first working version.",
+      "source_module": "system_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}",
+      "purpose": "Return one system and its current version details.",
+      "source_module": "system_api.py"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/systems/{system_id}",
+      "purpose": "Update the editable details of a system.",
+      "source_module": "system_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/members",
+      "purpose": "Return the people assigned to a system.",
+      "source_module": "system_member_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/systems/{system_id}/members",
+      "purpose": "Assign a workspace member to a system.",
+      "source_module": "system_member_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/versions",
+      "purpose": "Return all versions of a system.",
+      "source_module": "system_version_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/systems/{system_id}/versions",
+      "purpose": "Create a working version from an existing system version.",
+      "source_module": "system_version_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/systems/{system_id}/versions/{version_id}/activate",
+      "purpose": "Make the selected version the system's active working version.",
+      "source_module": "system_version_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/conversations",
+      "purpose": "Return the conversations visible for one system.",
+      "source_module": "conversation_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/conversations/{conversation_id}",
+      "purpose": "Return one conversation with its messages.",
+      "source_module": "conversation_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/systems/{system_id}/agent-stream",
+      "purpose": "Run or continue the AIAE workflow and send progress updates.",
+      "source_module": "agent_stream_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/systems/{system_id}/agent-runs",
+      "purpose": "Queue a durable agent command and return without waiting for model work.",
+      "source_module": "agent_run_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/agent-runs/{run_id}",
+      "purpose": "Return the current durable state of one visible agent run.",
+      "source_module": "agent_run_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/systems/{system_id}/agent-runs/{run_id}/cancel",
+      "purpose": "Cancel queued work or request cooperative cancellation of running work.",
+      "source_module": "agent_run_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/agent-runs/{run_id}/events",
+      "purpose": "Return an ordered page of persisted events after one sequence cursor.",
+      "source_module": "agent_run_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/agent-runs/{run_id}/events/stream",
+      "purpose": "Replay persisted events over SSE until the submitted command finishes.",
+      "source_module": "agent_run_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/code-runs/{run_id}",
+      "purpose": "Read one version-bound code run and its current state.",
+      "source_module": "code_change_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/code-runs/{run_id}/review",
+      "purpose": "Return the candidate diff, changed paths, check results, and limits.",
+      "source_module": "code_change_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/code-runs/{run_id}/events/stream",
+      "purpose": "Replay ordered code events over SSE and poll for 30 seconds.",
+      "source_module": "code_change_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/source-categories",
+      "purpose": "Return the supported categories for uploaded source files.",
+      "source_module": "source_category_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/artifacts",
+      "purpose": "Return the source files available to a system.",
+      "source_module": "artifact_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/artifacts/{artifact_id}/content",
+      "purpose": "Download the stored content of one artifact.",
+      "source_module": "artifact_api.py"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/systems/{system_id}/artifacts/{artifact_id}",
+      "purpose": "Return the saved details of one artifact.",
+      "source_module": "artifact_api.py"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/systems/{system_id}/artifacts",
+      "purpose": "Upload a source file and link it to a system version.",
+      "source_module": "artifact_api.py"
+    }
+  ]
+}

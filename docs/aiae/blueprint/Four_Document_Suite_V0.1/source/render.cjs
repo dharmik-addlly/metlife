@@ -5,17 +5,19 @@ const root=path.resolve(__dirname,'../../../../..');
 const out=path.resolve(__dirname,'..');
 const {chromium}=require(path.join(root,'docs/aiae/india_prototype/node_modules/playwright-core'));
 const manifest=JSON.parse(fs.readFileSync(path.join(out,'source_manifest.json')));
+const selection=process.argv.find(x=>x.startsWith('--documents='))?.split('=')[1].split(',');
+const entries={...manifest.documents,BPU:{file:'AIAE_Blueprint_Implementation_Update'}};
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
  const reports=[];
  try {
-  for(const [key,doc] of Object.entries(manifest.documents)) {
+  for(const [key,doc] of Object.entries(entries).filter(([key])=>!selection||selection.includes(key))) {
    const page=await browser.newPage({viewport:{width:1100,height:1280}});
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.goto(pathToFileURL(path.join(out,doc.file+'.html')).href,{waitUntil:'load'});
    await page.evaluate(()=>document.fonts.ready);await page.emulateMedia({media:'print'});
    const result=await page.evaluate(()=>{
-    const pages=[...document.querySelectorAll('main#document>section.page')];
+    const pages=[...document.querySelectorAll('main>section.page')];
     const ids=[...document.querySelectorAll('[id]')].map(x=>x.id);
     return {
      pages:pages.length,
@@ -24,7 +26,7 @@ const manifest=JSON.parse(fs.readFileSync(path.join(out,'source_manifest.json'))
      badImages:[...document.images].filter(x=>!x.complete||!x.naturalWidth).map(x=>x.src.slice(0,100)),
      localLinks:[...document.querySelectorAll('a[href]')].map(a=>a.getAttribute('href')).filter(h=>!/^#|^https?:|^mailto:|^javascript:/.test(h)),
      layout:pages.map((p,i)=>{
-      const box=p.getBoundingClientRect(),c=p.querySelector('.content'),f=p.querySelector('.pf')?.getBoundingClientRect();
+      const box=p.getBoundingClientRect(),c=p.querySelector('.content')||p,f=p.querySelector('.pf')?.getBoundingClientRect();
       const kids=[...c.querySelectorAll('*')].filter(e=>!e.closest('svg')&&!['STYLE','SCRIPT'].includes(e.tagName));
       const bottom=Math.max(c.getBoundingClientRect().bottom,...kids.map(x=>x.getBoundingClientRect().bottom));
       const right=Math.max(c.getBoundingClientRect().right,...kids.map(x=>x.getBoundingClientRect().right));
@@ -43,11 +45,15 @@ const manifest=JSON.parse(fs.readFileSync(path.join(out,'source_manifest.json'))
     await page.pdf({path:path.join(out,doc.file+'.pdf'),printBackground:true,preferCSSPageSize:true,tagged:true,outline:true});
     console.log('PDF',doc.file);
    }
-   const review='/tmp/aiae-four-doc-review';
+   const review='/tmp/aiae-four-doc-review';fs.mkdirSync(review,{recursive:true});
    await page.locator('section.page').first().screenshot({path:path.join(review,key+'-cover.png')});
-   await page.locator('#'+key+'-01').screenshot({path:path.join(review,key+'-summary.png')});
+   if(key!=='BPU')await page.locator('#'+key+'-01').screenshot({path:path.join(review,key+'-summary.png')});
    await page.close();
   }
  }finally{await browser.close();}
- fs.writeFileSync(path.join(out,'layout_validation.json'),JSON.stringify(reports,null,2));
+ const reportPath=path.join(out,'layout_validation.json');
+ const previous=selection&&fs.existsSync(reportPath)?JSON.parse(fs.readFileSync(reportPath)):[];
+ const merged=[...previous.filter(x=>!reports.some(r=>r.document===x.document)),...reports];
+ fs.writeFileSync(reportPath,JSON.stringify(merged,null,2));
+ if(reports.some(r=>r.overflows.length||r.clipped.length||r.duplicates.length||r.badLocalLinks.length||r.brokenAnchors.length||r.badImages.length||r.errors.length))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exit(1)});

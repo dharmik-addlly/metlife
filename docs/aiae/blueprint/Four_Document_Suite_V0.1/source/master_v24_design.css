@@ -1,0 +1,125 @@
+/* Blueprint V2.4 visual reference; master content and V0.2 status are unchanged. */
+html body #document.blueprint-v24 {
+ --ink:#244b61; --navy:#103f59; --blue:#0780c8; --accent:#0780c8;
+ --muted:#496b80; --line:#c6dce8; --rule:#c6dce8; --head:#dfeef5;
+ --wash:#f3f9fc; --paper-tint:#f4f9fc; --teal:#258166;
+}
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) { color:#244b61!important; box-shadow:0 5px 24px #183d5214!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)::after { display:none!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .ph { border-bottom:1px solid #b9d2e2!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .ph span { color:#315c76!important; font-weight:600!important; letter-spacing:.055em!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .pf { color:#315c76!important; border-top:1px solid #b9d2e2!important; justify-content:center!important; text-align:center!important; letter-spacing:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content>h1 { color:#103f59!important; font-weight:700!important; letter-spacing:-.025em!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(h2,h3) { color:#103f59!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(.refinement-eyebrow,.master-eyebrow,.appendix-label,.prd-eyebrow,.publication-kicker) { color:#0780c8!important; letter-spacing:.09em!important; font-weight:700!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table { border-collapse:separate!important; border-spacing:0!important; border:1px solid #c6dce8!important; border-radius:2mm!important; box-shadow:0 .6mm 1.6mm #103f5908!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table thead th { background:#dfeef5!important; color:#103f59!important; border-color:#bdd5e1!important; font-weight:700!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table thead th:first-child { border-top-left-radius:1.6mm; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table thead th:last-child { border-top-right-radius:1.6mm; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table tbody :is(th,td) { color:#244b61!important; border-bottom:1px solid #d5e4ec!important; background:#fff!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table tbody tr:nth-child(even)>:is(td,th) { background:#f4f9fc!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table tbody tr:last-child>:is(td,th) { border-bottom:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table tbody tr:last-child>:first-child { border-bottom-left-radius:1.6mm; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table tbody tr:last-child>:last-child { border-bottom-right-radius:1.6mm; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table :is(td:first-child,th[scope="row"]) { color:#103f59!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content table .refined-stage-heading th { background:#e7f2f7!important; color:#103f59!important; border-left:1mm solid #0780c8!important; }
+/* Cards keep the document's existing grouping and information hierarchy. */
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(.prd-feature,.prd-platform-grid>article,.prd-status-definitions>article,.brd-requirements>article,.tech-cards>article,.sad-cards>article,.sad-schema-card,.scope-compact>article,.prd-deferred) {
+ border:1px solid #c6dce8!important; border-top:1mm solid #0780c8!important; border-radius:2mm!important;
+ background:linear-gradient(180deg,#f4faff,#fff 24mm)!important; box-shadow:0 .6mm 1.6mm #103f5908!important;
+}
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(.suite-note,.completion-note,.alignment-note,.brd-context,.brd-proof,.brd-acceptance,.master-note,.prd-scope-note,.sad-readiness,.appendix-description) {
+ border-color:#c6dce8!important; border-left:1mm solid #0780c8!important; border-radius:1.5mm!important; background:#edf6fa!important; color:#244b61!important;
+}
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(.prd-purpose,.brd-purpose,.sad-scope-band) {
+ border:1px solid #c6dce8!important; border-left:1.2mm solid #0780c8!important; border-radius:2mm!important; background:#edf6fa!important; color:#244b61!important;
+}
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(.prd-purpose,.brd-purpose,.sad-scope-band) :is(p,b,span,strong) { color:#103f59!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(.prd-handover,.sad-handover) { background:#103f59!important; border-radius:2mm!important; color:#fff!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(.prd-handover,.sad-handover) :is(p,b,strong,h2,h3) { color:#fff!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(.prd-flow,.brd-generation,.tech-steps,.sad-steps,.tech-path)>li {
+ border-radius:1.5mm!important; border-color:#c6dce8!important; background:#f2f8fc!important;
+}
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content :is(.tech-flow-card) { border:1px solid #c6dce8!important; border-radius:2mm!important; box-shadow:0 .6mm 1.6mm #103f5908!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content .tech-flow-card>header { background:#e7f2f7!important; border-radius:1.6mm 1.6mm 0 0!important; border-color:#bdd5e1!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content .tech-flow-card>header :is(h2,h3,p,span,b) { color:#103f59!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content .tech-flow-result { background:#eef7f3!important; border-color:#bdd9cd!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .content .scope-status { border-radius:3mm!important; font-weight:650!important; }
+/* Linked contents: blue chapter cards and calm dotted index rules. */
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) :is(.master-toc,.suite-toc)>a {
+ border:1px solid #c6dce8!important; border-left:1mm solid #0780c8!important; border-radius:2mm!important;
+ background:linear-gradient(110deg,#eaf4f9,#fbfdfe)!important; box-shadow:0 .5mm 1.5mm #103f5908!important;
+}
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) :is(.master-toc,.suite-toc)>a:hover { background:#e4f2fa!important; border-color:#8dbbd4!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) :is(.master-toc,.suite-toc)>a :is(h2,b) { color:#103f59!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) :is(.master-toc,.suite-toc)>a>span { color:#0780c8!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .refinement-index { border:1px solid #c6dce8; border-radius:2mm; padding:1mm 3mm; background:#fbfdfe; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .refinement-index a { border-bottom:1px dotted #bfd7e5!important; color:#244b61!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .refinement-index a:last-child { border-bottom:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .refinement-index b { color:#0780c8!important; }
+/* Cover composition echoes V2.4: navy rule, title, purpose, numbered cards, control strip. */
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover { border-top:2.6mm solid #103f59!important; background:linear-gradient(180deg,#f5fafc 0,#fff 47%)!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .ph { top:13mm!important; left:20mm!important; right:20mm!important; height:12mm!important; border:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .ph .logo.a { width:29mm!important; height:6.5mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .ph .logo.m { width:40mm!important; height:10mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-cover { padding-top:24mm!important; position:static!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-hero { padding:0!important; border:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-kicker { font-size:8pt!important; margin:0 0 4mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-hero h1 { font-size:31pt!important; line-height:1.12!important; color:#103f59!important; font-weight:700!important; letter-spacing:-.035em!important; margin:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-hero h1 span { display:inline!important; font-size:31pt!important; line-height:1.12!important; color:#103f59!important; letter-spacing:-.035em!important; margin:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-type { margin:4mm 0 0!important; padding:0!important; border:0!important; background:none!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-type h2 { font-size:20pt!important; line-height:1.2!important; color:#0780c8!important; letter-spacing:-.015em!important; font-weight:500!important; margin:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-purpose { margin:9mm 0 7mm!important; padding:5mm 6mm!important; font-size:11pt!important; line-height:1.5!important; color:#244b61!important; background:#fff!important; border:1px solid #bfd7e5!important; border-left:1.3mm solid #0780c8!important; border-radius:2mm!important; box-shadow:0 1mm 3mm #103f590d!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path { background:none!important; border:0!important; padding:0!important; margin:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path>p { color:#496b80!important; font-size:9pt!important; margin:0 0 4mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path ol { display:grid!important; grid-template-columns:1fr!important; gap:4mm!important; margin:0!important; padding:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li { display:grid!important; grid-template-columns:10mm 1fr!important; column-gap:4mm!important; align-content:start!important; padding:4mm 5mm!important; min-height:25mm!important; border:1px solid #bfd7e5!important; border-top:1mm solid #0780c8!important; border-radius:2mm!important; background:white!important; box-shadow:0 .8mm 2mm #103f590d!important; margin:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li:last-child { border-top-color:#1d607d!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li>span { grid-row:1/3!important; grid-column:1!important; display:grid!important; place-items:center!important; width:9mm!important; height:9mm!important; margin:0!important; color:white!important; background:#0780c8!important; border-radius:50%!important; font-size:9pt!important; font-weight:700!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li:last-child>span { background:#103f59!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li>b { grid-column:2!important; font-size:11pt!important; line-height:1.3!important; color:#103f59!important; margin:0 0 1mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li>small { grid-column:2!important; font-size:9.5pt!important; line-height:1.4!important; color:#496b80!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li::after { display:none!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-meta { position:absolute!important; left:18mm!important; right:18mm!important; bottom:20mm!important; width:auto!important; display:grid!important; grid-template-columns:.65fr 1fr 1fr 1.3fr!important; gap:0!important; margin:0!important; padding:5mm 6mm!important; border:0!important; border-top:1.2mm solid #0780c8!important; border-bottom:1px solid #bfd7e5!important; border-radius:0 0 2mm 2mm!important; background:linear-gradient(90deg,#edf6fa,#f8fbfc 58%,#fffaf0)!important; box-shadow:0 1mm 3mm #103f590d!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-meta>div { border:0!important; border-right:1px solid #c7dbe6!important; padding:0 4mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-meta>div:first-child { padding-left:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-meta>div:last-child { border-right:0!important; padding-right:0!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-meta span { color:#496b80!important; font-size:7pt!important; letter-spacing:.08em!important; text-transform:uppercase!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-meta b { color:#103f59!important; font-size:9.5pt!important; line-height:1.35!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-cover .publication-path ol { grid-template-columns:1fr 1fr!important; gap:4mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-cover .publication-path li { min-height:31mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-cover .publication-path li>b { font-size:11pt!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-cover .publication-type h2 { font-size:22pt!important; }
+/* Sign-off retains four rows, writing room and only the two agreed decision choices. */
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-signoff .content>h1 { font-size:30pt!important; margin-bottom:5mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-signoff .master-approvals { margin:9mm 0 6mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-signoff .master-approvals thead th { background:#dfeef5!important; color:#103f59!important; text-transform:uppercase; letter-spacing:.035em; font-size:8pt!important; padding:4mm 3mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-signoff .master-approvals tbody :is(th,td) { padding:9mm 3mm!important; vertical-align:middle!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-signoff .master-approvals tbody th { border-left:1mm solid #0780c8!important; color:#103f59!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-signoff .master-approvals td[data-label="Version"] { color:#0780c8!important; font-weight:700!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-signoff .suite-copy>p:last-child { padding:4mm 5mm!important; border:1px solid #ead9b2!important; border-left:1mm solid #b57b19!important; border-radius:1.5mm!important; background:#fff9ed!important; color:#71521d!important; }
+@media screen and (max-width:800px) {
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-cover { padding-top:16mm!important; }
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-hero h1, html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-hero h1 span { font-size:29px!important; }
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-type h2 { font-size:25px!important; }
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-meta { position:static!important; margin-top:9mm!important; grid-template-columns:1fr 1fr!important; gap:4mm!important; }
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-meta>div { border:0!important; padding:0!important; }
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority)#MASTER-cover .publication-path ol { grid-template-columns:1fr!important; }
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li { min-height:0!important; }
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .ph { left:6mm!important; right:6mm!important; }
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .ph .logo.a { width:23mm!important; }
+ html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .ph .logo.m { width:29mm!important; }
+}
+
+/* Final cover spacing and dense catalogue adjustment. */
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-meta { bottom:30mm!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-hero h1 span { margin-left:.2em!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-purpose { max-width:none!important; width:100%!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li>span { justify-content:center!important; align-items:center!important; text-align:center!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li>b { min-height:0!important; height:auto!important; align-self:start!important; }
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority).suite-cover .publication-path li>small { margin:0!important; align-self:start!important; }
+@media print { html body:not(#refined-blueprint) #document.blueprint-v24 > #PRD-03 .prd-feature { padding-top:1.6mm!important; padding-bottom:1.6mm!important; } }
+
+/* Preserve compact index pagination without narrowing the text column. */
+html body #document.blueprint-v24 > :is(.page,#v24-design-priority) .refinement-index { padding:0!important; border:0!important; background:transparent!important; }
+html body #document.blueprint-v24 > #TDD-06.layout-tight .content table :is(th,td) { padding:1.8mm 2mm!important; }

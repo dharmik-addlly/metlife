@@ -1,0 +1,258 @@
+{
+  "source": "User-supplied backend library table; matching rows and official URLs from AIAE_Complete_Backend_and_Frontend_Library_Inventory.xlsx.",
+  "addition": "BE-20 pypdf: declared in backend/pyproject.toml and added to complete the runtime inventory.",
+  "libraries": [
+    {
+      "id": "BE-01",
+      "package": "alembic",
+      "capability": "Database migrations",
+      "purpose": "Creates and applies controlled PostgreSQL schema revisions.",
+      "official_source": "https://alembic.sqlalchemy.org/"
+    },
+    {
+      "id": "BE-02",
+      "package": "asyncpg",
+      "capability": "Database driver",
+      "purpose": "Provides the asynchronous PostgreSQL driver used by SQLAlchemy.",
+      "official_source": "https://magicstack.github.io/asyncpg/current/"
+    },
+    {
+      "id": "BE-03",
+      "package": "email-validator",
+      "capability": "Input validation",
+      "purpose": "Validates and normalizes email addresses used by API models.",
+      "official_source": "https://pypi.org/project/email-validator/"
+    },
+    {
+      "id": "BE-04",
+      "package": "fastapi",
+      "capability": "API framework",
+      "purpose": "Provides REST endpoints, request validation, dependency injection and streaming responses.",
+      "official_source": "https://fastapi.tiangolo.com/"
+    },
+    {
+      "id": "BE-05",
+      "package": "defusedxml",
+      "capability": "Document safety",
+      "purpose": "Parses XML while disabling common unsafe XML features.",
+      "official_source": "https://pypi.org/project/defusedxml/"
+    },
+    {
+      "id": "BE-06",
+      "package": "google-genai",
+      "capability": "Model provider",
+      "purpose": "Connects AIAE to the configured Gemini models.",
+      "official_source": "https://googleapis.github.io/python-genai/"
+    },
+    {
+      "id": "BE-07",
+      "package": "langgraph",
+      "capability": "Agent orchestration",
+      "purpose": "Runs resumable agent workflows with explicit nodes and transitions.",
+      "official_source": "https://docs.langchain.com/oss/python/langgraph/overview"
+    },
+    {
+      "id": "BE-08",
+      "package": "langgraph-checkpoint-postgres",
+      "capability": "Agent persistence",
+      "purpose": "Stores LangGraph checkpoints in PostgreSQL for pause, approval and recovery.",
+      "official_source": "https://pypi.org/project/langgraph-checkpoint-postgres/"
+    },
+    {
+      "id": "BE-09",
+      "package": "openpyxl",
+      "capability": "Document intake",
+      "purpose": "Reads and writes modern Excel workbooks used as source documents and generated artifacts.",
+      "official_source": "https://openpyxl.readthedocs.io/"
+    },
+    {
+      "id": "BE-10",
+      "package": "psycopg[binary]",
+      "capability": "Database driver",
+      "purpose": "Supports PostgreSQL operations required by checkpointing and database utilities.",
+      "official_source": "https://www.psycopg.org/psycopg3/docs/"
+    },
+    {
+      "id": "BE-11",
+      "package": "pydantic-settings",
+      "capability": "Configuration",
+      "purpose": "Loads and validates environment-based application settings.",
+      "official_source": "https://docs.pydantic.dev/latest/concepts/pydantic_settings/"
+    },
+    {
+      "id": "BE-12",
+      "package": "python-docx",
+      "capability": "Document intake",
+      "purpose": "Extracts content from Microsoft Word DOCX files.",
+      "official_source": "https://python-docx.readthedocs.io/"
+    },
+    {
+      "id": "BE-13",
+      "package": "python-multipart",
+      "capability": "File upload",
+      "purpose": "Allows FastAPI to receive multipart form data and uploaded documents.",
+      "official_source": "https://pypi.org/project/python-multipart/"
+    },
+    {
+      "id": "BE-14",
+      "package": "python-pptx",
+      "capability": "Document intake",
+      "purpose": "Extracts content from Microsoft PowerPoint PPTX files.",
+      "official_source": "https://python-pptx.readthedocs.io/"
+    },
+    {
+      "id": "BE-15",
+      "package": "sqlalchemy[asyncio]",
+      "capability": "Database access",
+      "purpose": "Provides asynchronous ORM, query and transaction management.",
+      "official_source": "https://docs.sqlalchemy.org/"
+    },
+    {
+      "id": "BE-16",
+      "package": "uvicorn[standard]",
+      "capability": "Application server",
+      "purpose": "Runs the FastAPI ASGI application.",
+      "official_source": "https://www.uvicorn.org/"
+    },
+    {
+      "id": "BE-17",
+      "package": "xlrd",
+      "capability": "Document intake",
+      "purpose": "Reads legacy Excel XLS files.",
+      "official_source": "https://xlrd.readthedocs.io/"
+    },
+    {
+      "id": "BE-18",
+      "package": "httpx",
+      "capability": "HTTP testing",
+      "purpose": "Tests HTTP APIs; move it to runtime dependencies if production integration code imports it.",
+      "official_source": "https://www.python-httpx.org/"
+    },
+    {
+      "id": "BE-19",
+      "package": "ruff",
+      "capability": "Code quality",
+      "purpose": "Formats and lints the AIAE Python backend.",
+      "official_source": "https://docs.astral.sh/ruff/"
+    },
+    {
+      "id": "BE-20",
+      "package": "pypdf",
+      "capability": "Document intake",
+      "purpose": "Extracts text and metadata from PDF source documents.",
+      "official_source": "https://pypdf.readthedocs.io/"
+    },
+    {
+      "id": "LIB-01",
+      "package": "tree-sitter",
+      "capability": "Syntax understanding",
+      "purpose": "Parses source files into syntax trees so AIAE can understand code structure instead of treating code as plain text.",
+      "official_source": "https://tree-sitter.github.io/tree-sitter/"
+    },
+    {
+      "id": "LIB-02",
+      "package": "tree-sitter-language-pack",
+      "capability": "Syntax understanding",
+      "purpose": "Provides one managed source of Tree-sitter grammars for many programming and configuration languages.",
+      "official_source": "https://github.com/xberg-io/tree-sitter-language-pack"
+    },
+    {
+      "id": "LIB-03",
+      "package": "pathspec",
+      "capability": "Repository discovery",
+      "purpose": "Applies Git-style ignore rules while AIAE scans a repository.",
+      "official_source": "https://pypi.org/project/pathspec/"
+    },
+    {
+      "id": "LIB-04",
+      "package": "binaryornot",
+      "capability": "Repository discovery",
+      "purpose": "Detects likely binary files before AIAE reads them as text.",
+      "official_source": "https://pypi.org/project/binaryornot/"
+    },
+    {
+      "id": "LIB-05",
+      "package": "charset-normalizer",
+      "capability": "Repository discovery",
+      "purpose": "Detects text encoding before source and configuration files are decoded.",
+      "official_source": "https://pypi.org/project/charset-normalizer/"
+    },
+    {
+      "id": "LIB-06",
+      "package": "unidiff",
+      "capability": "Change control",
+      "purpose": "Parses Git unified diffs into files, hunks and changed lines for review and policy checks.",
+      "official_source": "https://pypi.org/project/unidiff/"
+    },
+    {
+      "id": "LIB-07",
+      "package": "pydantic",
+      "capability": "Structured AI output",
+      "purpose": "Validates plans, repository maps, change sets, command requests, reviews and evidence returned by agents.",
+      "official_source": "https://docs.pydantic.dev/"
+    },
+    {
+      "id": "LIB-09",
+      "package": "jsonschema",
+      "capability": "Structured AI output",
+      "purpose": "Validates JSON tool inputs, generated configuration and evidence against declared schemas.",
+      "official_source": "https://python-jsonschema.readthedocs.io/"
+    },
+    {
+      "id": "LIB-14",
+      "package": "tenacity",
+      "capability": "Service reliability",
+      "purpose": "Adds bounded retry and backoff around temporary model and service failures.",
+      "official_source": "https://tenacity.readthedocs.io/"
+    },
+    {
+      "id": "LIB-15",
+      "package": "psutil",
+      "capability": "Execution safety",
+      "purpose": "Tracks and terminates complete process trees when a build or test exceeds its limits.",
+      "official_source": "https://psutil.readthedocs.io/"
+    },
+    {
+      "id": "LIB-16",
+      "package": "networkx",
+      "capability": "Impact analysis",
+      "purpose": "Stores repository relationships such as modules, services, files, symbols and configuration dependencies as a graph.",
+      "official_source": "https://networkx.org/documentation/stable/"
+    },
+    {
+      "id": "LIB-17",
+      "package": "multilspy",
+      "capability": "Semantic understanding",
+      "purpose": "Provides one Python client over language servers for definitions, references, symbols, hover information and completion.",
+      "official_source": "https://github.com/microsoft/multilspy"
+    },
+    {
+      "id": "LIB-18",
+      "package": "tomlkit",
+      "capability": "Configuration adapter",
+      "purpose": "Reads and writes TOML while preserving formatting and comments.",
+      "official_source": "https://tomlkit.readthedocs.io/"
+    },
+    {
+      "id": "LIB-19",
+      "package": "ruamel.yaml",
+      "capability": "Configuration adapter",
+      "purpose": "Updates YAML while retaining comments, ordering and document structure.",
+      "official_source": "https://yaml.dev/doc/ruamel.yaml/"
+    },
+    {
+      "id": "LIB-21",
+      "package": "packaging",
+      "capability": "Dependency metadata",
+      "purpose": "Compares versions and evaluates version specifiers for Python-hosted AIAE tooling.",
+      "official_source": "https://packaging.pypa.io/"
+    },
+    {
+      "id": "LIB-22",
+      "package": "watchfiles",
+      "capability": "Repository indexing",
+      "purpose": "Detects changed files so a long-running development index can refresh incrementally.",
+      "official_source": "https://watchfiles.helpmanual.io/"
+    }
+  ]
+}

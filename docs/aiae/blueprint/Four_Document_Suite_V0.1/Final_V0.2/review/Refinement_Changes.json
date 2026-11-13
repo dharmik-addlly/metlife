@@ -1,0 +1,146 @@
+[
+  {
+    "section": "MASTER-reading-guide",
+    "severity": "High",
+    "issue": "Requirements, proposals and implementation evidence were not consistently distinguished.",
+    "action": "Added one evidence and scope hierarchy; retained unrecorded sign-offs."
+  },
+  {
+    "section": "TDD-01",
+    "severity": "High",
+    "issue": "\u201cDevelopment has not started\u201d contradicted the repository and source-inspection claims.",
+    "action": "Replaced with an evidence-qualified implementation statement; did not claim executed application tests."
+  },
+  {
+    "section": "PRD-01",
+    "severity": "Medium",
+    "issue": "Repeated conversational notes and duplicate filler obscured requirements.",
+    "action": "Removed repeated boilerplate, repaired wording and used stable evidence/status references."
+  },
+  {
+    "section": "OOS-PRD-scope",
+    "severity": "High",
+    "issue": "The user has confirmed that India is outside the POC scope.",
+    "action": "Removed India discovery, hosting, language, privacy and portability requirements; limited delivery to AIAE Lead Management POC, validated by generating the Japan POC; removed regional rollout and other-market/use-case exercises."
+  },
+  {
+    "section": "PRD-REGIONAL-PLATFORM",
+    "severity": "Medium",
+    "issue": "\u201cProven\u201d could be read as certification of the inspected Japan code; parent and detailed feature origins were easy to confuse.",
+    "action": "Qualified Japan baseline evidence and linked parent intent to detailed acceptance without changing feature status."
+  },
+  {
+    "section": "TDD-SCHEMA",
+    "severity": "High",
+    "issue": "Conceptual tables and statuses conflicted with the physical schema described in Architecture.",
+    "action": "Mapped domain terms to inspected names and explicitly separated proposed records and unverified migrations."
+  },
+  {
+    "section": "TDD-UI",
+    "severity": "High",
+    "issue": "Current durable-command statuses were mixed with proposed workflow phases and pause states.",
+    "action": "Defined separate state authorities, new-command resume and cancellation acknowledgement; marked pause extensions as proposed."
+  },
+  {
+    "section": "TDD-06",
+    "severity": "High",
+    "issue": "A database transaction was incorrectly presented as protection for a filesystem compare-and-write.",
+    "action": "Required a serialized worktree/hash check and crash reconciliation; clarified that database locks do not fence external effects."
+  },
+  {
+    "section": "TDD-SCHEMA-3",
+    "severity": "High",
+    "issue": "SQLite journal configuration and backup wording omitted persistent WAL and same-host constraints.",
+    "action": "Clarified connection-level foreign keys, journal verification and consistent backup/restore; linked official SQLite guidance."
+  },
+  {
+    "section": "TDD-SANDBOX",
+    "severity": "High",
+    "issue": "The process-count cap was listed as though it were a normal per-Pod resource setting.",
+    "action": "Specified the node/runtime enforcement dependency and activation proof; retained all numeric settings as proposals."
+  },
+  {
+    "section": "TDD-08",
+    "severity": "High",
+    "issue": "Security, model-quality and monitoring values appeared mandatory although approval was missing.",
+    "action": "Labelled local authentication, numeric targets and alert settings as proposed; named the approval and test gates."
+  },
+  {
+    "section": "RES-STACK",
+    "severity": "Medium",
+    "issue": "The appendix prescribed TypeScript although the stack reference treated adoption as optional.",
+    "action": "Aligned the target UI with the inspected React/Vite JavaScript baseline; TypeScript remains a decision."
+  },
+  {
+    "section": "SAD-MODELS",
+    "severity": "High",
+    "issue": "Named model examples and public-reference claims were not evidence of MetIQ availability.",
+    "action": "Replaced names with capability-based route requirements and one owner-supplied deployment registry."
+  },
+  {
+    "section": "RES-DECISIONS",
+    "severity": "High",
+    "issue": "EA/application technical ownership and funding could be lost among generic owner dependencies.",
+    "action": "Made the Tech Connect deployment blocker explicit, with coordinators and no invented assignee or approval."
+  },
+  {
+    "section": "SAD-POC-REVIEW",
+    "severity": "Medium",
+    "issue": "Repeated a topic already defined elsewhere in the master.",
+    "action": "Consolidated into TDD-CHANGE-REVIEW; preserved unique handover and simulation detail and redirected all references."
+  },
+  {
+    "section": "SAD-08",
+    "severity": "Medium",
+    "issue": "Repeated a topic already defined elsewhere in the master.",
+    "action": "Consolidated into TDD-09; preserved unique handover and simulation detail and redirected all references."
+  },
+  {
+    "section": "SAD-OPERATING-BOUNDARY",
+    "severity": "Medium",
+    "issue": "Repeated a topic already defined elsewhere in the master.",
+    "action": "Consolidated into TDD-REGIONAL-HANDOVER; preserved unique handover and simulation detail and redirected all references."
+  },
+  {
+    "section": "TDD-SUMMARY",
+    "severity": "Medium",
+    "issue": "Repeated a topic already defined elsewhere in the master.",
+    "action": "Consolidated into TDD-01; preserved unique handover and simulation detail and redirected all references."
+  },
+  {
+    "section": "TDD-CONTROL-FLOW",
+    "severity": "Medium",
+    "issue": "Repeated a topic already defined elsewhere in the master.",
+    "action": "Consolidated into SAD-WORK; preserved unique handover and simulation detail and redirected all references."
+  },
+  {
+    "section": "TDD-PENDING",
+    "severity": "Medium",
+    "issue": "Repeated a topic already defined elsewhere in the master.",
+    "action": "Consolidated into RES-DECISIONS; preserved unique handover and simulation detail and redirected all references."
+  },
+  {
+    "section": "TDD-SIMULATION-CASES",
+    "severity": "Medium",
+    "issue": "Repeated a topic already defined elsewhere in the master.",
+    "action": "Consolidated into RES-OCASES; preserved unique handover and simulation detail and redirected all references."
+  },
+  {
+    "section": "MASTER-contents",
+    "severity": "Medium",
+    "issue": "Engineering and market details were detached in a catch-all gap appendix.",
+    "action": "Moved detailed topics into their business/product/architecture/technical context. Removed the gap overview; integrated acceptance, delivery and evidence into the four parts, with approvals beside their requirements."
+  },
+  {
+    "section": "RES-APP-FLOW",
+    "severity": "Medium",
+    "issue": "The generated-application flow was described only in dense prose.",
+    "action": "Added a numbered, explained data-path figure with human review and failure handling; retained the platform/runtime separation."
+  },
+  {
+    "section": "PRD-03",
+    "severity": "Medium",
+    "issue": "Dense cards and status panels required small text and repeated decoration.",
+    "action": "Converted business capability and scope catalogues into readable tables while retaining each feature and delivery status."
+  }
+]

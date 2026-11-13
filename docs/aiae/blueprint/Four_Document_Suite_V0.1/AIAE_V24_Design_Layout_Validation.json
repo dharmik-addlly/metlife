@@ -1,0 +1,122 @@
+{
+  "AIAE_Master_Sign_Off.html": {
+    "print": [
+      {
+        "id": "MASTER-cover",
+        "flow_meta_clearance": 160,
+        "meta_footer_clearance": 57
+      },
+      {
+        "id": "BRD-cover",
+        "flow_meta_clearance": 121,
+        "meta_footer_clearance": 57
+      },
+      {
+        "id": "PRD-cover",
+        "flow_meta_clearance": 121,
+        "meta_footer_clearance": 57
+      },
+      {
+        "id": "SAD-cover",
+        "flow_meta_clearance": 143,
+        "meta_footer_clearance": 57
+      },
+      {
+        "id": "TDD-cover",
+        "flow_meta_clearance": 143,
+        "meta_footer_clearance": 57
+      }
+    ],
+    "screen": [
+      {
+        "id": "MASTER-cover",
+        "flow_meta_clearance": 165,
+        "meta_footer_clearance": 23
+      },
+      {
+        "id": "BRD-cover",
+        "flow_meta_clearance": 126,
+        "meta_footer_clearance": 23
+      },
+      {
+        "id": "PRD-cover",
+        "flow_meta_clearance": 126,
+        "meta_footer_clearance": 23
+      },
+      {
+        "id": "SAD-cover",
+        "flow_meta_clearance": 148,
+        "meta_footer_clearance": 23
+      },
+      {
+        "id": "TDD-cover",
+        "flow_meta_clearance": 148,
+        "meta_footer_clearance": 23
+      }
+    ],
+    "mobile": {
+      "390": [],
+      "700": []
+    }
+  },
+  "Final_V0.2/AIAE_Master_Blueprint_V0.2_Refined.html": {
+    "print": [
+      {
+        "id": "MASTER-cover",
+        "flow_meta_clearance": 167,
+        "meta_footer_clearance": 57
+      },
+      {
+        "id": "BRD-cover",
+        "flow_meta_clearance": 128,
+        "meta_footer_clearance": 57
+      },
+      {
+        "id": "PRD-cover",
+        "flow_meta_clearance": 128,
+        "meta_footer_clearance": 57
+      },
+      {
+        "id": "SAD-cover",
+        "flow_meta_clearance": 150,
+        "meta_footer_clearance": 57
+      },
+      {
+        "id": "TDD-cover",
+        "flow_meta_clearance": 150,
+        "meta_footer_clearance": 57
+      }
+    ],
+    "screen": [
+      {
+        "id": "MASTER-cover",
+        "flow_meta_clearance": 164,
+        "meta_footer_clearance": 23
+      },
+      {
+        "id": "BRD-cover",
+        "flow_meta_clearance": 125,
+        "meta_footer_clearance": 23
+      },
+      {
+        "id": "PRD-cover",
+        "flow_meta_clearance": 125,
+        "meta_footer_clearance": 23
+      },
+      {
+        "id": "SAD-cover",
+        "flow_meta_clearance": 147,
+        "meta_footer_clearance": 23
+      },
+      {
+        "id": "TDD-cover",
+        "flow_meta_clearance": 147,
+        "meta_footer_clearance": 23
+      }
+    ],
+    "mobile": {
+      "390": [],
+      "700": []
+    }
+  }
+}

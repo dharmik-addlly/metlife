@@ -1,0 +1,1430 @@
+{
+  "status": "Design proposal; mapping and owner decisions pending",
+  "schema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "ArtifactRef": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "revision",
+          "content_sha256"
+        ]
+      },
+      "SourceLocator": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "$ref": "#/definitions/ArtifactRef"
+          },
+          "locator": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "source",
+          "locator"
+        ]
+      },
+      "Requirement": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requirement_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expected_result": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/SourceLocator"
+            },
+            "minItems": 0
+          },
+          "owner_decision_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pending_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          }
+        },
+        "required": [
+          "requirement_id",
+          "rule",
+          "expected_result",
+          "sources",
+          "owner_decision_ref",
+          "pending_item_ids"
+        ]
+      },
+      "Case": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requirement_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "fixture_ref": {
+            "$ref": "#/definitions/ArtifactRef"
+          },
+          "preconditions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "input_description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expected_result": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mandatory": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "case_id",
+          "requirement_ids",
+          "fixture_ref",
+          "preconditions",
+          "input_description",
+          "expected_result",
+          "mandatory"
+        ]
+      },
+      "FieldMapping": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mapping_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_field": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_entity": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_field": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nullable": {
+            "type": "boolean"
+          },
+          "conversion_rule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "validation_rule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "missing_value_rule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rejection_rule": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "mapping_id",
+          "source_field",
+          "target_entity",
+          "target_field",
+          "data_type",
+          "nullable",
+          "conversion_rule",
+          "validation_rule",
+          "missing_value_rule",
+          "rejection_rule"
+        ]
+      },
+      "FileOperation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "create",
+              "modify",
+              "delete"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expected_old_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "new_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "component_owner": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "operation",
+          "path",
+          "expected_old_sha256",
+          "new_sha256",
+          "component_owner"
+        ]
+      },
+      "Task": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "requirement_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/FileOperation"
+            },
+            "minItems": 1
+          },
+          "check_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "task_id",
+          "depends_on",
+          "requirement_ids",
+          "operations",
+          "check_ids"
+        ]
+      },
+      "CaseResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "blocked",
+              "not_run"
+            ]
+          },
+          "expected": {
+            "type": "string",
+            "minLength": 1
+          },
+          "actual": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ArtifactRef"
+            },
+            "minItems": 0
+          },
+          "defect_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "case_id",
+          "status",
+          "expected",
+          "actual",
+          "evidence_refs",
+          "defect_ref"
+        ]
+      },
+      "ArtifactEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {
+            "const": "1.0"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "context",
+              "requirements",
+              "cases",
+              "data_design",
+              "plan",
+              "result"
+            ]
+          },
+          "artifact_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "system_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "system_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "input_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ArtifactRef"
+            },
+            "minItems": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "payload": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "artifact_id",
+          "system_id",
+          "system_version_id",
+          "revision",
+          "content_sha256",
+          "input_refs",
+          "created_at",
+          "created_by",
+          "decision_refs",
+          "payload"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "context"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "goals": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1
+                    },
+                    "source_refs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/definitions/SourceLocator"
+                      },
+                      "minItems": 1
+                    },
+                    "pending_items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    },
+                    "assumptions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 0
+                    }
+                  },
+                  "required": [
+                    "goals",
+                    "source_refs",
+                    "pending_items",
+                    "assumptions"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "requirements"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "requirements": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/definitions/Requirement"
+                      },
+                      "minItems": 1
+                    }
+                  },
+                  "required": [
+                    "requirements"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "cases"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cases": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/definitions/Case"
+                      },
+                      "minItems": 1
+                    }
+                  },
+                  "required": [
+                    "cases"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "data_design"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "er_model_ref": {
+                      "$ref": "#/definitions/ArtifactRef"
+                    },
+                    "data_flow_ref": {
+                      "$ref": "#/definitions/ArtifactRef"
+                    },
+                    "mappings": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/definitions/FieldMapping"
+                      },
+                      "minItems": 1
+                    },
+                    "database_choice": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "migration_plan_ref": {
+                      "$ref": "#/definitions/ArtifactRef"
+                    }
+                  },
+                  "required": [
+                    "er_model_ref",
+                    "data_flow_ref",
+                    "mappings",
+                    "database_choice",
+                    "migration_plan_ref"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "plan"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "base_commit": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "template_ref": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "data_design_ref": {
+                      "$ref": "#/definitions/ArtifactRef"
+                    },
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/definitions/Task"
+                      },
+                      "minItems": 1
+                    },
+                    "protected_case_set_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  },
+                  "required": [
+                    "base_commit",
+                    "template_ref",
+                    "data_design_ref",
+                    "tasks",
+                    "protected_case_set_sha256"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "result"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "candidate_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "configuration_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "fixture_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "started_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "completed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/definitions/CaseResult"
+                      },
+                      "minItems": 1
+                    }
+                  },
+                  "required": [
+                    "candidate_sha256",
+                    "configuration_sha256",
+                    "fixture_sha256",
+                    "started_at",
+                    "completed_at",
+                    "results"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Checkpoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "checkpoint_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "context",
+              "requirements",
+              "design",
+              "build",
+              "checks",
+              "handover"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project",
+              "metlife_process"
+            ]
+          },
+          "reviewer_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 0
+          },
+          "submitter_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receiving_team": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required_outcome": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "conditions_resolved"
+            ]
+          },
+          "artifact_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "checkpoint_id",
+          "stage",
+          "enabled",
+          "kind",
+          "reviewer_ids",
+          "submitter_id",
+          "receiving_team",
+          "required_outcome",
+          "artifact_types"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "metlife_process"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "enabled": {
+                  "const": true
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "enabled": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "reviewer_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ReviewPlan": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {
+            "const": "1.0"
+          },
+          "system_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "system_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plan_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "checkpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/Checkpoint"
+            },
+            "minItems": 0
+          }
+        },
+        "required": [
+          "schema_version",
+          "system_id",
+          "system_version_id",
+          "plan_revision",
+          "checkpoints"
+        ]
+      },
+      "ReviewResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {
+            "const": "1.0"
+          },
+          "system_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "system_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "checkpoint_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "submission_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "review_plan_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "reviewed_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ArtifactRef"
+            },
+            "minItems": 1
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "conditions",
+              "changes",
+              "rejected"
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "blocking_conditions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "decision_owner": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "external_process_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "system_id",
+          "system_version_id",
+          "checkpoint_id",
+          "submission_ref",
+          "review_plan_sha256",
+          "reviewed_refs",
+          "outcome",
+          "findings",
+          "blocking_conditions",
+          "decision_owner",
+          "decision_time",
+          "external_process_ref"
+        ]
+      },
+      "ExecutionProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {
+            "const": "1.0"
+          },
+          "profile_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "owner_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "decision_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "build_concurrency": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "model_concurrency_per_worker": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "queue_limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "model_timeout_seconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action_timeout_seconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "active_run_seconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "cancel_grace_seconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "retry_allowance": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cpu_millicores": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "memory_mib": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "process_limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "disk_mib": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "output_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "file_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "file_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "extracted_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "parser_timeout_seconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "prompt_tokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "output_tokens": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "schema_version",
+          "profile_id",
+          "environment",
+          "owner_ref",
+          "decision_ref",
+          "build_concurrency",
+          "model_concurrency_per_worker",
+          "queue_limit",
+          "model_timeout_seconds",
+          "action_timeout_seconds",
+          "active_run_seconds",
+          "cancel_grace_seconds",
+          "retry_allowance",
+          "cpu_millicores",
+          "memory_mib",
+          "process_limit",
+          "disk_mib",
+          "output_bytes",
+          "file_count",
+          "file_bytes",
+          "extracted_bytes",
+          "parser_timeout_seconds",
+          "prompt_tokens",
+          "output_tokens"
+        ]
+      },
+      "PackageFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "media_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "path",
+          "media_type",
+          "size_bytes",
+          "sha256"
+        ]
+      },
+      "HandoverManifest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {
+            "const": "1.0"
+          },
+          "package_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "package_type": {
+            "type": "string",
+            "enum": [
+              "aiae_platform",
+              "generated_poc"
+            ]
+          },
+          "system_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "system_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "request_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repository_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "commit": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tree_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "image_digest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "configuration_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "database_engine": {
+            "type": "string",
+            "enum": [
+              "postgresql",
+              "sqlite"
+            ]
+          },
+          "database_revision": {
+            "type": "string",
+            "minLength": 1
+          },
+          "design_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ArtifactRef"
+            },
+            "minItems": 1
+          },
+          "result_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ArtifactRef"
+            },
+            "minItems": 1
+          },
+          "review_result_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "known_limits": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "draft_only_parts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "setup_guide_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "receiving_owner_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/PackageFile"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "schema_version",
+          "package_id",
+          "package_type",
+          "system_id",
+          "system_version_id",
+          "created_at",
+          "request_ref",
+          "repository_ref",
+          "commit",
+          "tree_sha256",
+          "image_digest",
+          "configuration_sha256",
+          "database_engine",
+          "database_revision",
+          "design_refs",
+          "result_refs",
+          "review_result_refs",
+          "known_limits",
+          "draft_only_parts",
+          "setup_guide_path",
+          "receiving_owner_ref",
+          "files"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "package_type": {
+                  "const": "aiae_platform"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "database_engine": {
+                  "const": "postgresql"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "contracts": [
+    "ArtifactEnvelope",
+    "ReviewPlan",
+    "ReviewResult",
+    "ExecutionProfile",
+    "HandoverManifest"
+  ],
+  "examples": {
+    "ArtifactEnvelope": {
+      "schema_version": "1.0",
+      "kind": "requirements",
+      "artifact_id": "00000000-0000-4000-8000-000000000001",
+      "system_id": "00000000-0000-4000-8000-000000000001",
+      "system_version_id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "input_refs": [
+        {
+          "artifact_id": "00000000-0000-4000-8000-000000000001",
+          "revision": 1,
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "created_at": "2026-11-11T00:00:00Z",
+      "created_by": "00000000-0000-4000-8000-000000000001",
+      "decision_refs": [
+        "example-only"
+      ],
+      "payload": {
+        "requirements": [
+          {
+            "requirement_id": "REQ-EXAMPLE",
+            "rule": "Hold a simulated send when consent is withdrawn.",
+            "expected_result": "No simulated send; hold reason recorded.",
+            "sources": [
+              {
+                "source": {
+                  "artifact_id": "00000000-0000-4000-8000-000000000001",
+                  "revision": 1,
+                  "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                },
+                "locator": "Example rule; not a real source approval"
+              }
+            ],
+            "owner_decision_ref": null,
+            "pending_item_ids": []
+          }
+        ]
+      }
+    },
+    "ReviewPlan": {
+      "schema_version": "1.0",
+      "system_id": "00000000-0000-4000-8000-000000000001",
+      "system_version_id": "00000000-0000-4000-8000-000000000001",
+      "plan_revision": 1,
+      "checkpoints": [
+        {
+          "checkpoint_id": "example-check",
+          "stage": "design",
+          "enabled": true,
+          "kind": "project",
+          "reviewer_ids": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "submitter_id": "00000000-0000-4000-8000-000000000001",
+          "receiving_team": "Example reviewer",
+          "required_outcome": "accepted",
+          "artifact_types": [
+            "data_design"
+          ]
+        }
+      ]
+    },
+    "ReviewResult": {
+      "schema_version": "1.0",
+      "system_id": "00000000-0000-4000-8000-000000000001",
+      "system_version_id": "00000000-0000-4000-8000-000000000001",
+      "checkpoint_id": "example-check",
+      "submission_ref": "example-submission",
+      "review_plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "reviewed_refs": [
+        {
+          "artifact_id": "00000000-0000-4000-8000-000000000001",
+          "revision": 1,
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "outcome": "changes",
+      "findings": [
+        "Example: clarify a field type."
+      ],
+      "blocking_conditions": [
+        "Revised mapping needed."
+      ],
+      "decision_owner": "00000000-0000-4000-8000-000000000001",
+      "decision_time": "2026-11-11T00:00:00Z",
+      "external_process_ref": null
+    },
+    "ExecutionProfile": {
+      "schema_version": "1.0",
+      "profile_id": "example-only-not-approved",
+      "environment": "example-only-not-approved",
+      "owner_ref": "example-only-not-approved",
+      "decision_ref": "example-only-not-approved",
+      "build_concurrency": 1,
+      "model_concurrency_per_worker": 1,
+      "queue_limit": 1,
+      "model_timeout_seconds": 1,
+      "action_timeout_seconds": 1,
+      "active_run_seconds": 1,
+      "cancel_grace_seconds": 1,
+      "retry_allowance": 1,
+      "cpu_millicores": 1,
+      "memory_mib": 1,
+      "process_limit": 1,
+      "disk_mib": 1,
+      "output_bytes": 1,
+      "file_count": 1,
+      "file_bytes": 1,
+      "extracted_bytes": 1,
+      "parser_timeout_seconds": 1,
+      "prompt_tokens": 1,
+      "output_tokens": 1
+    },
+    "HandoverManifest": {
+      "schema_version": "1.0",
+      "package_id": "00000000-0000-4000-8000-000000000001",
+      "package_type": "generated_poc",
+      "system_id": "00000000-0000-4000-8000-000000000001",
+      "system_version_id": "00000000-0000-4000-8000-000000000001",
+      "created_at": "2026-11-11T00:00:00Z",
+      "request_ref": "example-request",
+      "repository_ref": "example-repository",
+      "commit": "example-not-a-real-commit",
+      "tree_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "image_digest": null,
+      "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "database_engine": "sqlite",
+      "database_revision": "example-001",
+      "design_refs": [
+        {
+          "artifact_id": "00000000-0000-4000-8000-000000000001",
+          "revision": 1,
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "result_refs": [
+        {
+          "artifact_id": "00000000-0000-4000-8000-000000000001",
+          "revision": 1,
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "review_result_refs": [],
+      "known_limits": [
+        "Example only; no application has been tested."
+      ],
+      "draft_only_parts": [],
+      "setup_guide_path": "README.md",
+      "receiving_owner_ref": "example-owner",
+      "files": [
+        {
+          "path": "README.md",
+          "media_type": "text/markdown",
+          "size_bytes": 1,
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    }
+  },
+  "semantic_validation_required": [
+    "All examples are fabricated contract fixtures. UUIDs/digests and values demonstrate shape only; they are not approvals, measured limits or actual evidence.",
+    "Resolve every artifact/actor reference and permission against the specified system/version. JSON Schema cannot prove authorisation, digest equality or storage existence.",
+    "Artifact content_sha256 hashes the exact stored payload bytes, excluding the envelope and its own digest; serialization must be fixed by the adapter. Verify against the ready stored version.",
+    "Require a source or confirmed owner decision for each accepted requirement. Non-empty critical pending items hold dependent work.",
+    "Require unique IDs and an acyclic task graph; resolve input versions and map to current Pydantic models explicitly. These schemas do not replace current request models.",
+    "Create requires expected_old_sha256=null and actual absence. Modify requires both hashes. Delete requires an old hash, new_sha256=null and explicit permission.",
+    "MetLife process results require a real external_process_ref. Disabled project reviews create not_required state, never a fabricated ReviewResult.",
+    "Review plan, reviewed digests, submission and current authority must match. Conditions require evidenced resolution before continuing.",
+    "An execution profile is usable only with actual owner approval and enforced values; examples do not set operating policy.",
+    "A POC SQLite choice requires request approval; the platform always uses PostgreSQL. A manifest is complete only if hashes, checks and receiving-owner requirements are independently verified."
+  ]
+}

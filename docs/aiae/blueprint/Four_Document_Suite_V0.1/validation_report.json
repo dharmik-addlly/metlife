@@ -3,31 +3,35 @@
   "issues": [],
   "documents": {
     "PRD": {
-      "pages": 9,
-      "sha256": "2ab356fa9528a77cba421c71ad6aaa0e83dab9651ae5cba564c250fb4daf09af",
+      "pages": 11,
+      "sha256": "0361b6a5267464bce4e59ba7a86a38ed250c2f278de6bc9c83ff2a97b2a929db",
       "issues": [],
       "portable_links_rewritten": 0,
+      "embedded_images": 0,
       "contact_sheets": 1
     },
     "BRD": {
       "pages": 6,
-      "sha256": "cf457d6cdc277f790748ce53aee7b75d791c76251706169e476aebf6570b6087",
+      "sha256": "5ee676cb86597c6d0dfc3982fb8326cb74f09d97e27f26cccf8e59ac5fa6b411",
       "issues": [],
-      "portable_links_rewritten": 1,
+      "portable_links_rewritten": 0,
+      "embedded_images": 0,
       "contact_sheets": 1
     },
     "SAD": {
-      "pages": 42,
-      "sha256": "8f487f986a9dd1a3aa9b4303a4d8a95dbbf6452f9be60b3eeebe93616c9bcd26",
+      "pages": 38,
+      "sha256": "c0fdb439b5ebe912d2801e1ca3802d1f8426a5c17ee1c6a0df01ed28e887fa55",
       "issues": [],
-      "portable_links_rewritten": 2,
+      "portable_links_rewritten": 0,
+      "embedded_images": 1,
       "contact_sheets": 4
     },
     "TDD": {
-      "pages": 87,
-      "sha256": "5bdd95178cb4c538da16a1def9113e6711cf42efe74427b3c1cd01d5437c2c4e",
+      "pages": 88,
+      "sha256": "a89f1e65c44d2fa06da07c1652f31b66b1a4f453a019843b9b7fbc7d7e810cf9",
       "issues": [],
-      "portable_links_rewritten": 1,
+      "portable_links_rewritten": 2,
+      "embedded_images": 0,
       "contact_sheets": 8
     }
   },
@@ -515,7 +519,7 @@
     {
       "source_page": 25,
       "id": "baseline-9",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -535,7 +539,7 @@
     {
       "source_page": 26,
       "id": "baseline-10",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -555,7 +559,7 @@
     {
       "source_page": 27,
       "id": "baseline-11",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -575,7 +579,7 @@
     {
       "source_page": 28,
       "id": "regional-rollout-page",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -595,7 +599,7 @@
     {
       "source_page": 29,
       "id": "regional-isolation-proof",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -615,7 +619,7 @@
     {
       "source_page": 30,
       "id": "v22-market-handover",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -695,7 +699,7 @@
     {
       "source_page": 34,
       "id": "baseline-13",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -715,7 +719,7 @@
     {
       "source_page": 35,
       "id": "agent-handoffs-detail",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -735,7 +739,7 @@
     {
       "source_page": 36,
       "id": "lifecycle-define-design",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -755,7 +759,7 @@
     {
       "source_page": 37,
       "id": "lifecycle-build-handoff",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -775,7 +779,7 @@
     {
       "source_page": 38,
       "id": "lifecycle-execution-handoff",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -795,7 +799,7 @@
     {
       "source_page": 39,
       "id": "lifecycle-metlife-validation",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -815,7 +819,7 @@
     {
       "source_page": 40,
       "id": "code-engine",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -835,7 +839,7 @@
     {
       "source_page": 41,
       "id": "code-evidence-proof",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -855,7 +859,7 @@
     {
       "source_page": 42,
       "id": "controlled-execution-environments",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -875,7 +879,7 @@
     {
       "source_page": 43,
       "id": "regional-coding-approach",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -895,7 +899,7 @@
     {
       "source_page": 44,
       "id": "baseline-15",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -915,7 +919,7 @@
     {
       "source_page": 45,
       "id": "saved-progress-memory",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -935,7 +939,7 @@
     {
       "source_page": 46,
       "id": "aiae-development-environment-lifecycle",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -955,7 +959,7 @@
     {
       "source_page": 47,
       "id": "baseline-16",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -975,7 +979,7 @@
     {
       "source_page": 48,
       "id": "v22-monitoring",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -995,7 +999,7 @@
     {
       "source_page": 49,
       "id": "v22-agentops",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -1055,7 +1059,7 @@
     {
       "source_page": 52,
       "id": "baseline-17",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -1075,7 +1079,7 @@
     {
       "source_page": 53,
       "id": "azure-boards",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1095,7 +1099,7 @@
     {
       "source_page": 54,
       "id": "v22-developer",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -1115,7 +1119,7 @@
     {
       "source_page": 55,
       "id": "delivery-readiness",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -1135,7 +1139,7 @@
     {
       "source_page": 56,
       "id": "workflow-boundaries-page",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1155,7 +1159,7 @@
     {
       "source_page": 57,
       "id": "metlife-identity-boundary",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1175,7 +1179,7 @@
     {
       "source_page": 58,
       "id": "enterprise-environment-readiness",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1195,7 +1199,7 @@
     {
       "source_page": 59,
       "id": "runtime-controls",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1215,7 +1219,7 @@
     {
       "source_page": 60,
       "id": "regional-evaluation",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -1235,7 +1239,7 @@
     {
       "source_page": 61,
       "id": "regional-evaluation-stages",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1255,7 +1259,7 @@
     {
       "source_page": 62,
       "id": "generated-stack",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -1275,7 +1279,7 @@
     {
       "source_page": 63,
       "id": "v22-metiq",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1295,7 +1299,7 @@
     {
       "source_page": 64,
       "id": "agent-lifecycle-detail",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -1435,7 +1439,7 @@
     {
       "source_page": 71,
       "id": "role-permission-matrix-detail",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1475,7 +1479,7 @@
     {
       "source_page": 73,
       "id": "operational-activation",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1495,7 +1499,7 @@
     {
       "source_page": 74,
       "id": "ownership-policy",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -1515,7 +1519,7 @@
     {
       "source_page": 75,
       "id": "blended-applications",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -1535,7 +1539,7 @@
     {
       "source_page": 76,
       "id": "human-code-resume-detail",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1695,7 +1699,7 @@
     {
       "source_page": 84,
       "id": "baseline-29",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -1715,7 +1719,7 @@
     {
       "source_page": 85,
       "id": "baseline-30",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1735,7 +1739,7 @@
     {
       "source_page": 86,
       "id": "baseline-31",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1755,7 +1759,7 @@
     {
       "source_page": 87,
       "id": "baseline-32",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1775,7 +1779,7 @@
     {
       "source_page": 88,
       "id": "baseline-33",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1795,7 +1799,7 @@
     {
       "source_page": 89,
       "id": "baseline-34",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1815,7 +1819,7 @@
     {
       "source_page": 90,
       "id": "baseline-35",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1835,7 +1839,7 @@
     {
       "source_page": 91,
       "id": "baseline-36",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1855,7 +1859,7 @@
     {
       "source_page": 92,
       "id": "baseline-37",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1875,7 +1879,7 @@
     {
       "source_page": 93,
       "id": "baseline-38",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1895,7 +1899,7 @@
     {
       "source_page": 94,
       "id": "baseline-39",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1915,7 +1919,7 @@
     {
       "source_page": 95,
       "id": "baseline-40",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1935,7 +1939,7 @@
     {
       "source_page": 96,
       "id": "baseline-41",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1955,7 +1959,7 @@
     {
       "source_page": 97,
       "id": "baseline-42",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1975,7 +1979,7 @@
     {
       "source_page": 98,
       "id": "baseline-43",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -1995,7 +1999,7 @@
     {
       "source_page": 99,
       "id": "baseline-44",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2015,7 +2019,7 @@
     {
       "source_page": 100,
       "id": "baseline-45",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2035,7 +2039,7 @@
     {
       "source_page": 101,
       "id": "baseline-46",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2055,7 +2059,7 @@
     {
       "source_page": 102,
       "id": "baseline-47",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2075,7 +2079,7 @@
     {
       "source_page": 103,
       "id": "baseline-48",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2095,7 +2099,7 @@
     {
       "source_page": 104,
       "id": "baseline-49",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2115,7 +2119,7 @@
     {
       "source_page": 105,
       "id": "baseline-50",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2135,7 +2139,7 @@
     {
       "source_page": 106,
       "id": "baseline-51",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2155,7 +2159,7 @@
     {
       "source_page": 107,
       "id": "baseline-52",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2175,7 +2179,7 @@
     {
       "source_page": 108,
       "id": "baseline-53",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2195,7 +2199,7 @@
     {
       "source_page": 109,
       "id": "baseline-54",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2215,7 +2219,7 @@
     {
       "source_page": 110,
       "id": "baseline-55",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2235,7 +2239,7 @@
     {
       "source_page": 111,
       "id": "baseline-56",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2255,7 +2259,7 @@
     {
       "source_page": 112,
       "id": "baseline-57",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2275,7 +2279,7 @@
     {
       "source_page": 113,
       "id": "baseline-58",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2295,7 +2299,7 @@
     {
       "source_page": 114,
       "id": "baseline-59",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -2315,7 +2319,7 @@
     {
       "source_page": 115,
       "id": "guardrail-profile",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2335,7 +2339,7 @@
     {
       "source_page": 116,
       "id": "guardrail-profile-execution",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2355,7 +2359,7 @@
     {
       "source_page": 117,
       "id": "baseline-60",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -2375,7 +2379,7 @@
     {
       "source_page": 118,
       "id": "baseline-61",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -2395,7 +2399,7 @@
     {
       "source_page": 119,
       "id": "baseline-62",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2415,7 +2419,7 @@
     {
       "source_page": 120,
       "id": "edge-scenarios",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -2435,7 +2439,7 @@
     {
       "source_page": 121,
       "id": "edge-recovery-scenarios",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2455,7 +2459,7 @@
     {
       "source_page": 122,
       "id": "baseline-63",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2475,7 +2479,7 @@
     {
       "source_page": 123,
       "id": "poc-review-checkpoint-cases",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2495,7 +2499,7 @@
     {
       "source_page": 124,
       "id": "baseline-64",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2515,7 +2519,7 @@
     {
       "source_page": 125,
       "id": "baseline-65",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         2,
@@ -2575,7 +2579,7 @@
     {
       "source_page": 128,
       "id": "baseline-69",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         4,
@@ -2615,7 +2619,7 @@
     {
       "source_page": 130,
       "id": "readiness-agentops",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -2635,7 +2639,7 @@
     {
       "source_page": 131,
       "id": "reference-toolchain-detail",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2655,7 +2659,7 @@
     {
       "source_page": 132,
       "id": "reference-toolchain-operations",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2695,7 +2699,7 @@
     {
       "source_page": 134,
       "id": "gap-data",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -2715,7 +2719,7 @@
     {
       "source_page": 135,
       "id": "audit-log-governance",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2735,7 +2739,7 @@
     {
       "source_page": 136,
       "id": "enterprise-audit-chain",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2755,7 +2759,7 @@
     {
       "source_page": 137,
       "id": "audit-storage-retention",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         0,
@@ -2775,7 +2779,7 @@
     {
       "source_page": 138,
       "id": "artifact-retention-schedule",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2875,7 +2879,7 @@
     {
       "source_page": 143,
       "id": "gap-agent-register1",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2895,7 +2899,7 @@
     {
       "source_page": 144,
       "id": "gap-agent-register2",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2915,7 +2919,7 @@
     {
       "source_page": 145,
       "id": "agent-task-budgets",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2935,7 +2939,7 @@
     {
       "source_page": 146,
       "id": "agent-task-budgets-operations",
-      "document": "TDD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2955,7 +2959,7 @@
     {
       "source_page": 147,
       "id": "v23-checklist1",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -2975,7 +2979,7 @@
     {
       "source_page": 148,
       "id": "v23-checklist-summary-2",
-      "document": "SAD",
+      "document": "REF",
       "identical_body_text": true,
       "table_counts": [
         1,
@@ -3053,20 +3057,20 @@
       "img_unchanged": true
     }
   ],
-  "visual_review": "All four BRD content pages inspected after the redesign: readable blue/teal flow, requirements table, conditional delivery paths and handover ownership; no clipping or overlap observed. Contact sheets generated for all documents.",
+  "visual_review": "Contact sheets and detailed pages generated for review.",
   "product_features": {
-    "count": 49,
+    "count": 48,
     "labels": {
-      "Planned": 26,
+      "Planned": 25,
       "New": 23
     },
     "comparison_rows": 34,
     "metlife_stages": 11,
-    "unique_features": 49
+    "unique_features": 48
   },
   "preservation_counts": {
     "source_pages": 151,
-    "main_document_source_pages": 97,
+    "main_document_source_pages": 0,
     "identical_source_bodies": 151,
     "agent_profiles": 28,
     "agent_steps": 112,
@@ -3074,6 +3078,7 @@
     "guardrails": 19,
     "recovery_control_ids": 8
   },
+  "preservation_basis": "Historical source archive; main documents contain current-scope guidance. Agent/evaluator/control counts describe preserved reference material, not active features.",
   "source_integrity": [
     {
       "file": "AIAE_Blueprint_V0.1_Executive_Summary.pdf",
@@ -3179,5 +3184,18 @@
       "file": "assets/InterVariable.woff2",
       "unchanged": true
     }
-  ]
+  ],
+  "technical_completion_review": {
+    "tdd_pages": 88,
+    "blueprint_update_pages": 1,
+    "proposed_decisions": 17,
+    "open_dependencies": 20,
+    "verification_specs": 21,
+    "historical_sections_dispositioned": 151,
+    "substantial_copied_SAD_blocks": 0,
+    "runtime_verification": "Not performed",
+    "agent_flows": 24,
+    "worked_scenarios": 6,
+    "editorial_assessment_removed": true
+  }
 }

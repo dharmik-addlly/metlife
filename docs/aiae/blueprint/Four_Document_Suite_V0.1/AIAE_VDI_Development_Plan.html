@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIAE · Local Development and Pilot Requirements</title>
+<style>
+:root{--navy:#103f59;--blue:#087abd;--teal:#087f79;--line:#d6e3e9;--muted:#526e7d}*{box-sizing:border-box}body{margin:0;background:#f2f6f8;color:#183e50;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}main{max-width:1060px;margin:32px auto;padding:0 24px 32px}header{background:var(--navy);color:white;padding:30px 34px;border-top:5px solid #22b4aa;border-radius:6px}.eyebrow{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin:0 0 10px;color:#98e3dd}h1{font-size:clamp(26px,4vw,36px);line-height:1.2;letter-spacing:-.02em;margin:0 0 12px}header p{margin:0;color:#e1edf3}.dates{font-size:13px;margin-top:18px;padding-top:14px;border-top:1px solid #567a8e}section{background:white;border:1px solid var(--line);border-radius:6px;margin-top:20px;padding:26px 30px}h2{font-size:23px;color:var(--navy);line-height:1.3;margin:0 0 10px}.tag{display:block;color:var(--blue);font-size:11px;text-transform:uppercase;letter-spacing:.07em;margin-bottom:5px}.pilot .tag{color:var(--teal)}p{margin:0 0 16px}p:last-child{margin-bottom:0}.lead{font-size:15px;color:var(--muted)}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}th{text-align:left;background:var(--navy);color:white;padding:11px 14px;font-size:12px}th:first-child{width:28%}td{padding:13px 14px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}td:first-child{font-weight:700;color:var(--navy)}tr:nth-child(even) td{background:#f5f9fb}.pilot th{background:#116b6a}.note{padding:14px 17px;margin-top:18px;background:#edf6fa;border-left:4px solid var(--blue);font-size:14px}.pilot .note{background:#edf7f4;border-color:var(--teal)}.target{border-top:4px solid var(--teal)}.target p{font-size:15px}.foot{font-size:12px;color:var(--muted);margin-top:18px}a{color:#056b9f}a:focus-visible{outline:3px solid var(--teal);outline-offset:3px}@media(max-width:650px){main{padding:0 12px 20px;margin-top:14px}header,section{padding:22px 18px}h2{font-size:21px}table,tbody,tr,td{display:block}thead{display:none}td{border:0;padding:7px 12px}td:first-child{padding-top:12px}td:last-child{padding-bottom:12px}tr{border-bottom:1px solid var(--line)}tr:nth-child(even){background:#f5f9fb}}@media print{body{background:white;font-size:11pt}main{max-width:none;margin:0;padding:0}header,section{padding:18px}section{margin-top:12px}tr,.note{break-inside:avoid}h2{break-after:avoid}thead{display:table-header-group}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}@page{size:A4;margin:12mm}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="eyebrow">AIAE · MetLife Lead Management</p>
+<h1>Local development and pilot requirements</h1>
+<p>Start locally on MetLife VDI with the access and technology listed below. Add enterprise integrations and process tools for the overall pilot.</p>
+<p class="dates"><strong>Start:</strong> 11 November 2026 &nbsp; · &nbsp; <strong>Local development target:</strong> 31 December 2026</p>
+</header>
+
+<section id="local-development">
+<h2><span class="tag">Needed now</span>To start local development</h2>
+<p class="lead">The following is enough to start on a working MetLife VDI, with installation permissions and network access enabled.</p>
+<table>
+<thead><tr><th>Requirement</th><th>What we need</th></tr></thead>
+<tbody>
+<tr><td>Both Git repositories</td><td>Access to both Git repositories, with permission to clone, create branches, push development code and raise pull requests.</td></tr>
+<tr><td>MetIQ access</td><td>API keys or approved credentials, endpoint, permitted models and API details. The approved MetIQ route must be reachable from VDI.</td></tr>
+<tr><td>Docker for containers</td><td>MetLife-approved Docker installation with permission to build and run local containers, pull approved images and use local volumes and ports.</td></tr>
+<tr><td>AIAE PostgreSQL database</td><td>A local PostgreSQL database on VDI or in Docker for the AIAE platform, with credentials, schema permissions and persistent storage.</td></tr>
+<tr><td>Technology stack and libraries</td><td>Python/uv, FastAPI, Node/npm, React/Vite, LangGraph, SQLAlchemy and the remaining project dependencies. Use MetLife-approved versions and package sources.</td></tr>
+</tbody>
+</table>
+<div class="note"><strong>Local setup:</strong> run the frontend, backend, worker and platform database on VDI, using approved sample data. Store uploaded files and generated artifacts in the permitted VDI path. <strong>AIAE requires PostgreSQL. Generated POCs can use SQLite internally when approved for the request.</strong> Enable required package feeds, container images and the approved MetIQ route.</div>
+</section>
+
+<section class="pilot" id="overall-pilot">
+<h2><span class="tag">Needed for the overall pilot</span>Enterprise access and process tools</h2>
+<p class="lead">These are additional pilot requirements. They can be arranged in parallel while local development starts.</p>
+<table>
+<thead><tr><th>Requirement</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td>SSO / Microsoft Entra</td><td>Pilot sign-in, application registration, test users and role-based access.</td></tr>
+<tr><td>CAF and pilot environment</td><td>Approved environment setup, infrastructure repositories, configuration and deployment arrangements.</td></tr>
+<tr><td>Blob storage</td><td>MetLife-approved blob storage for uploaded files and generated artifacts, with a storage container, approved access permissions and connectivity from the pilot environment.</td></tr>
+<tr><td>JFrog and Azure Pipelines</td><td>Enterprise artifact publishing, container image management, build pipelines and controlled deployment.</td></tr>
+<tr><td>Azure Boards and ITSM</td><td>Work tracking, access requests, approvals and change processes.</td></tr>
+<tr><td>Enterprise access and controls</td><td>APIM routes, CyberArk access, Tool Broker and policy controls such as OPA, where required by the approved pilot design.</td></tr>
+<tr><td>Pilot review and readiness</td><td>Required integration and acceptance testing, security review, audit records, monitoring and receiving-team handover.</td></tr>
+</tbody>
+</table>
+<div class="note"><strong>SSO and CAF belong to the overall pilot setup.</strong> Local development can begin with the approved development setup. Pilot access and process requirements must be completed before the activities that depend on them.</div>
+</section>
+
+<section class="target" id="target">
+<h2>December-end target</h2>
+<p>Target completion of the agreed local development scope by <strong>31 December 2026</strong>, with basic functional checks and known issues documented. Full testing and overall pilot readiness follow the agreed pilot plan.</p>
+<p class="lead">The target depends on timely access, the agreed scope and team availability. All POCs remain within MetLife’s lead-management functional boundaries and use its approved technology. Missing tools lead to a draft approach for the affected work.</p>
+</section>
+<p class="foot">Prepared 11 November 2026 · Access availability to be confirmed. <a href="01_AIAE_Product_Requirements.html">PRD</a> · <a href="02_AIAE_Business_Requirements.html">BRD</a></p>
+</main>
+</body>
+</html>

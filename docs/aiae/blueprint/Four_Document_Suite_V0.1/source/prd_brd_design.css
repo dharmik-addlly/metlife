@@ -1,0 +1,110 @@
+/* BRD visual language applied to the PRD without changing its scope or content.
+   Platform and stage features use focused tables with acceptance checks. */
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) {margin:24px auto!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d)::after {display:none!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content {padding-top:7mm!important;font-family:Inter,"Segoe UI",Arial,sans-serif!important;font-size:10.5pt!important;line-height:1.5!important;color:#244b61!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content > .prd-section-kicker {
+  font-size:8.5pt!important;line-height:1.3!important;font-weight:700!important;
+  letter-spacing:.075em!important;color:#0780c8!important;text-transform:uppercase;
+  margin:0 0 3mm!important;padding:0!important;background:none!important;border:0!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content > h1 {
+  font-size:23pt!important;line-height:1.12!important;letter-spacing:-.03em!important;
+  color:#103f59!important;margin:0 0 2mm!important;padding:0 0 3mm!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .ph span {font-size:7.3pt!important;line-height:1.3!important;letter-spacing:.055em!important;color:#315c76!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .pf {bottom:17mm!important;height:7mm!important;box-sizing:border-box!important;border-top-color:#b9d2e2!important;font-family:Inter,"Segoe UI",Arial,sans-serif!important;font-size:7.3pt!important;color:#315c76!important;line-height:1.3!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table {
+  border:0!important;border-collapse:collapse!important;background:#fff!important;margin:3mm 0 4mm!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table :is(th,td) {
+  background:#fff!important;border:0!important;border-bottom:1px solid #cbdde7!important;
+  box-shadow:none!important;padding:3mm 4mm!important;font-size:10.5pt!important;line-height:1.4!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table tbody tr:nth-child(even) :is(th,td) {background:#fff!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table tbody th {color:#103f59!important;font-weight:650!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table thead th {
+  background:#103f59!important;color:#fff!important;font-weight:700!important;text-transform:uppercase;
+  border-bottom-color:#103f59!important;letter-spacing:0!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table thead th:first-child {border-radius:1.6mm 0 0 0!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table thead th:last-child {border-radius:0 1.6mm 0 0!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-feature-table {margin-bottom:0!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-feature-table thead th {padding:3mm 4mm!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-shared-labels {font-size:9.5pt!important;letter-spacing:0!important;margin:0 0 2mm!important;color:#315c76!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-stage-section > h2 {
+  display:flex!important;align-items:center!important;gap:3mm!important;font-size:13.5pt!important;
+  line-height:1.2!important;font-weight:700!important;border:0!important;padding:0!important;margin:3mm 0 2mm!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-stage-section > h2 > span {
+  display:grid!important;place-items:center!important;flex:0 0 10mm!important;min-width:10mm!important;height:8mm!important;
+  padding:0!important;margin:0!important;border-radius:6mm!important;background:#e6f3fa!important;
+  color:#0780c8!important;font-size:8.5pt!important;line-height:1!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-feature-list > .prd-feature {
+  background:#fff!important;border:0!important;border-bottom:1px solid #d8e6ed!important;
+  padding:1.2mm 3mm!important;border-radius:0!important;box-shadow:none!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-feature-list > .prd-feature:nth-child(even) {background:#f6fafc!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-feature-list > .prd-deferred {background:#fcf8ef!important;border-left:1mm solid #b67c19!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-feature-list .prd-feature p {font-size:10pt!important;line-height:1.35!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-feature-list .prd-feature h3 {font-size:10.5pt!important;line-height:1.25!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-catalogue-note {font-size:9.5pt!important;line-height:1.4!important;margin:0 0 2.5mm!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-purpose {background:#103f59!important;border:0!important;border-radius:2mm!important;padding:4mm 5mm!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-purpose .prd-eyebrow {color:#b8deed!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-purpose p {color:#fff!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-flow > li {
+  background:#eff7fb!important;border:1px solid #c6dce8!important;border-top:1mm solid #0780c8!important;
+  border-radius:2mm!important;box-shadow:none!important;padding:3mm!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-flow > li:nth-child(2) {border-top-color:#258166!important;background:#edf7f3!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-flow > li:nth-child(3) {border-top-color:#b67c19!important;background:#fcf8ef!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-flow {gap:3.5mm!important;margin:3mm 0!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-tool-paths article {background:#fff!important;border:1px solid #c6dce8!important;border-top:1mm solid #0780c8!important;border-radius:2mm!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-tool-paths article:nth-child(2) {border-top-color:#b67c19!important;background:#fcf8ef!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) :is(.prd-scope-note,.prd-handover) {
+  border:0!important;border-left:1.1mm solid #0780c8!important;border-radius:0 1.5mm 1.5mm 0!important;
+  background:#eff7fb!important;padding:3mm 4mm!important;margin:3mm 0!important;
+}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-handover {border-left-color:#258166!important;background:#edf7f3!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-boundary-note {font-size:9pt!important;line-height:1.4!important}
+@media print {html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) {margin:0!important}}
+
+/* Keep the handover callout readable on its pale green field. */
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-handover,
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-handover * {
+  color:#103f59!important;-webkit-text-fill-color:#103f59!important;
+}
+/* Five stages share this page: reduce diagram/heading gaps, preserving body size. */
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d)#PRD-06 .prd-page-flow {height:22mm!important;margin:2mm 0!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d)#PRD-06 .prd-stage-section > h2 {margin:1.5mm 0 1mm!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d)#PRD-06 .prd-stage-section > h2 > span {height:7mm!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d)#PRD-glossary .content > h1 {padding-bottom:0!important}
+
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d)#PRD-06 .prd-stage-section {margin:0 0 1mm!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d)#PRD-06 .prd-stage-section:last-of-type {margin-bottom:0!important}
+
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table :is(th,td):first-child {width:29%!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table :is(th,td):last-child {width:71%!important}
+
+/* Behaviour and acceptance share one row, with a quiet secondary hierarchy. */
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-feature-table :is(th,td) {padding:3mm 4mm!important;font-size:10.5pt!important;line-height:1.4!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-feature-table p {font-size:10.5pt!important;line-height:1.4!important;margin:0!important;color:#244b61!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-feature-table p.prd-acceptance {margin-top:1.4mm!important;font-size:9.5pt!important;line-height:1.35!important;color:#294e62!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-acceptance > b {color:#196b53!important;margin-right:1mm!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-origin-tag {display:block!important;margin-top:1.5mm!important;font-size:8.5pt!important;line-height:1.25!important;font-weight:600!important;color:#0780c8!important}
+
+/* Match the BRD term/meaning table and its body ink. */
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table tbody td {color:#244b61!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .content .reference-scope-table {margin-top:3mm!important}
+/* Keep the overview compact while using the shared table typography. */
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d)#PRD-summary :is(.prd-scope-note,.prd-handover) {margin:2mm 0!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d)#PRD-glossary .content .reference-scope-table {margin-top:4mm!important}
+
+/* Navigation uses the same eight section labels throughout the PRD. */
+html body #document > #PRD-contents .prd-toc-index {display:inline-block;min-width:8mm;font-size:9pt;font-weight:700;color:#087abd}
+html body #document > #PRD-contents:not(#prd-index-a):not(#prd-index-b):not(#prd-index-c):not(#prd-index-d) .prd-toc-range {display:inline-flex;align-items:baseline;gap:0;white-space:nowrap;min-width:14mm;justify-content:flex-end;color:#0780c8;font-variant-numeric:tabular-nums}
+html body #document > #PRD-contents:not(#prd-index-a):not(#prd-index-b):not(#prd-index-c):not(#prd-index-d) .prd-toc-range > span {flex:0 0 auto!important;display:inline!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important;font:inherit!important}
+/* Origin and decision colours follow the BRD blue, green and amber palette. */
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-origin-tag[data-origin="New"] {color:#196b53!important}
+html body #document > section.prd-brd-style:not(#prd-reference-a):not(#prd-reference-b):not(#prd-reference-c):not(#prd-reference-d) .prd-decision-note {background:#fcf8ef!important;border-left-color:#b67c19!important}

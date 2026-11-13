@@ -1,0 +1,36 @@
+{
+  "date": "2026-11-12",
+  "confirmed_by": "User instruction in this conversation",
+  "included_poc_markets": [
+    "Japan"
+  ],
+  "excluded_poc_markets": [
+    "India"
+  ],
+  "changed_sections": [
+    "BRD-REGIONAL",
+    "OOS-PRD-scope",
+    "PRD-LANGUAGE-ACCESS",
+    "PRD-PLATFORM-OPERATIONS",
+    "PRD-REGIONAL-PLATFORM",
+    "PRD-WORKSPACE",
+    "PRD-contents",
+    "PRD-summary",
+    "RES-ACCEPTANCE",
+    "RES-DATA",
+    "RES-DELIVERY",
+    "RES-DISCOVERY",
+    "RES-EXTENSION",
+    "RES-MODELS",
+    "SAD-SCOPE",
+    "TDD-PRIVACY-PACKS",
+    "TDD-TRACE-PLATFORM-1",
+    "TDD-TRACE-PLATFORM-2",
+    "TDD-TRACE-PLATFORM-3",
+    "TDD-TRACE-PLATFORM-5"
+  ],
+  "before_sha256": "f2fd8d404a55add352542d146a3a026da199e8432801eda3ce47351bc323da3b",
+  "after_sha256": "187597f7fb6f63ebb5e16e40d4dd6a49ca8d3bf8d1b18c8c9b3ac9725be1b350",
+  "backup_directory": "/tmp/aiae-before-japan-only-20261112",
+  "standalone_historical_source_parts_changed": false
+}

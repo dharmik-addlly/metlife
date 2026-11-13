@@ -1,0 +1,278 @@
+{
+  "source": "User-supplied frontend library table; matching rows and official URLs from AIAE_Complete_Backend_and_Frontend_Library_Inventory.xlsx.",
+  "libraries": [
+    {
+      "id": "FE-01",
+      "package": "@heroicons/react",
+      "capability": "Icons",
+      "purpose": "Provides accessible React SVG icons used across the interface.",
+      "official_source": "https://www.npmjs.com/package/@heroicons/react"
+    },
+    {
+      "id": "FE-02",
+      "package": "@monaco-editor/react",
+      "capability": "Code editor",
+      "purpose": "Integrates the Monaco code editor with React components.",
+      "official_source": "https://www.npmjs.com/package/@monaco-editor/react"
+    },
+    {
+      "id": "FE-03",
+      "package": "@tailwindcss/vite",
+      "capability": "Styling build",
+      "purpose": "Connects Tailwind CSS processing to the Vite build.",
+      "official_source": "https://www.npmjs.com/package/@tailwindcss/vite"
+    },
+    {
+      "id": "FE-04",
+      "package": "@xyflow/react",
+      "capability": "Diagrams",
+      "purpose": "Renders interactive architecture, data-flow and entity diagrams.",
+      "official_source": "https://reactflow.dev/"
+    },
+    {
+      "id": "FE-05",
+      "package": "diff",
+      "capability": "Change review",
+      "purpose": "Calculates and displays text differences for requirements and code review.",
+      "official_source": "https://www.npmjs.com/package/diff"
+    },
+    {
+      "id": "FE-06",
+      "package": "monaco-editor",
+      "capability": "Code editor",
+      "purpose": "Provides the browser editor engine used for code display and review.",
+      "official_source": "https://microsoft.github.io/monaco-editor/"
+    },
+    {
+      "id": "FE-07",
+      "package": "react",
+      "capability": "UI framework",
+      "purpose": "Provides components, state and rendering behavior for the AIAE interface.",
+      "official_source": "https://react.dev/"
+    },
+    {
+      "id": "FE-08",
+      "package": "react-dom",
+      "capability": "Browser rendering",
+      "purpose": "Connects React components to the browser DOM.",
+      "official_source": "https://react.dev/reference/react-dom"
+    },
+    {
+      "id": "FE-09",
+      "package": "react-router-dom",
+      "capability": "Navigation",
+      "purpose": "Provides client-side routing for workspaces, systems and lifecycle stages.",
+      "official_source": "https://reactrouter.com/"
+    },
+    {
+      "id": "FE-10",
+      "package": "recharts",
+      "capability": "Charts",
+      "purpose": "Renders monitoring, progress and reporting charts.",
+      "official_source": "https://recharts.github.io/"
+    },
+    {
+      "id": "FE-11",
+      "package": "tailwindcss",
+      "capability": "Styling",
+      "purpose": "Provides utility-based CSS generation for the interface.",
+      "official_source": "https://tailwindcss.com/docs"
+    },
+    {
+      "id": "FE-12",
+      "package": "@eslint/js",
+      "capability": "Lint configuration",
+      "purpose": "Provides the standard JavaScript rules used by ESLint.",
+      "official_source": "https://www.npmjs.com/package/@eslint/js"
+    },
+    {
+      "id": "FE-13",
+      "package": "@types/react",
+      "capability": "Editor types",
+      "purpose": "Provides React type declarations for editor support and future TypeScript use.",
+      "official_source": "https://www.npmjs.com/package/@types/react"
+    },
+    {
+      "id": "FE-14",
+      "package": "@types/react-dom",
+      "capability": "Editor types",
+      "purpose": "Provides React DOM type declarations.",
+      "official_source": "https://www.npmjs.com/package/@types/react-dom"
+    },
+    {
+      "id": "FE-15",
+      "package": "@vitejs/plugin-react",
+      "capability": "Build integration",
+      "purpose": "Adds React transformation and refresh support to Vite.",
+      "official_source": "https://www.npmjs.com/package/@vitejs/plugin-react"
+    },
+    {
+      "id": "FE-16",
+      "package": "eslint",
+      "capability": "Code quality",
+      "purpose": "Finds JavaScript and React correctness and style problems.",
+      "official_source": "https://eslint.org/"
+    },
+    {
+      "id": "FE-17",
+      "package": "eslint-plugin-react-hooks",
+      "capability": "React correctness",
+      "purpose": "Checks React Hook usage and dependencies.",
+      "official_source": "https://www.npmjs.com/package/eslint-plugin-react-hooks"
+    },
+    {
+      "id": "FE-18",
+      "package": "eslint-plugin-react-refresh",
+      "capability": "Development safety",
+      "purpose": "Checks component exports used by React Fast Refresh.",
+      "official_source": "https://www.npmjs.com/package/eslint-plugin-react-refresh"
+    },
+    {
+      "id": "FE-19",
+      "package": "globals",
+      "capability": "Lint configuration",
+      "purpose": "Defines known browser and JavaScript globals for ESLint.",
+      "official_source": "https://www.npmjs.com/package/globals"
+    },
+    {
+      "id": "FE-20",
+      "package": "vite",
+      "capability": "Build tool",
+      "purpose": "Runs the local frontend server and produces the optimized production bundle.",
+      "official_source": "https://vite.dev/"
+    },
+    {
+      "id": "FE-R01",
+      "package": "@tanstack/react-query",
+      "capability": "Server state",
+      "purpose": "Loads, caches, refreshes and invalidates backend data without duplicating request state in components.",
+      "official_source": "https://tanstack.com/query/latest"
+    },
+    {
+      "id": "FE-R02",
+      "package": "zod",
+      "capability": "Runtime validation",
+      "purpose": "Validates API and stream payloads before the UI trusts or renders them.",
+      "official_source": "https://zod.dev/"
+    },
+    {
+      "id": "FE-R03",
+      "package": "@microsoft/fetch-event-source",
+      "capability": "Agent streaming",
+      "purpose": "Consumes authenticated SSE streams that require POST requests, headers or reconnect control.",
+      "official_source": "https://github.com/Azure/fetch-event-source"
+    },
+    {
+      "id": "FE-R04",
+      "package": "react-markdown",
+      "capability": "Agent content",
+      "purpose": "Renders agent-produced Markdown through React components instead of raw HTML.",
+      "official_source": "https://github.com/remarkjs/react-markdown"
+    },
+    {
+      "id": "FE-R05",
+      "package": "remark-gfm",
+      "capability": "Agent content",
+      "purpose": "Adds tables, task lists and other GitHub-style Markdown features.",
+      "official_source": "https://github.com/remarkjs/remark-gfm"
+    },
+    {
+      "id": "FE-R06",
+      "package": "rehype-sanitize",
+      "capability": "Content safety",
+      "purpose": "Sanitizes the generated HTML syntax tree using an explicit allowlist.",
+      "official_source": "https://github.com/rehypejs/rehype-sanitize"
+    },
+    {
+      "id": "FE-R07",
+      "package": "react-hook-form",
+      "capability": "Forms",
+      "purpose": "Manages large approval, configuration and clarification forms with fewer unnecessary renders.",
+      "official_source": "https://react-hook-form.com/"
+    },
+    {
+      "id": "FE-R08",
+      "package": "@hookform/resolvers",
+      "capability": "Forms",
+      "purpose": "Connects Zod schemas to React Hook Form validation.",
+      "official_source": "https://www.npmjs.com/package/@hookform/resolvers"
+    },
+    {
+      "id": "FE-R09",
+      "package": "vitest",
+      "capability": "Unit testing",
+      "purpose": "Runs fast frontend unit and component tests using the Vite configuration.",
+      "official_source": "https://vitest.dev/"
+    },
+    {
+      "id": "FE-R10",
+      "package": "@testing-library/react",
+      "capability": "Component testing",
+      "purpose": "Tests components through user-visible behavior rather than implementation details.",
+      "official_source": "https://testing-library.com/docs/react-testing-library/intro/"
+    },
+    {
+      "id": "FE-R11",
+      "package": "@testing-library/user-event",
+      "capability": "Interaction testing",
+      "purpose": "Simulates realistic keyboard, pointer and form interactions.",
+      "official_source": "https://testing-library.com/docs/user-event/intro/"
+    },
+    {
+      "id": "FE-R12",
+      "package": "@testing-library/jest-dom",
+      "capability": "Test assertions",
+      "purpose": "Adds DOM-focused assertions for component tests.",
+      "official_source": "https://github.com/testing-library/jest-dom"
+    },
+    {
+      "id": "FE-R13",
+      "package": "@playwright/test",
+      "capability": "End-to-end testing",
+      "purpose": "Tests complete critical journeys in a real browser against the running candidate.",
+      "official_source": "https://playwright.dev/"
+    },
+    {
+      "id": "FE-R14",
+      "package": "eslint-plugin-jsx-a11y",
+      "capability": "Accessibility",
+      "purpose": "Finds common accessibility problems during linting.",
+      "official_source": "https://github.com/jsx-eslint/eslint-plugin-jsx-a11y"
+    },
+    {
+      "id": "FE-R15",
+      "package": "axe-core",
+      "capability": "Accessibility",
+      "purpose": "Performs automated accessibility checks in browser or test flows.",
+      "official_source": "https://github.com/dequelabs/axe-core"
+    },
+    {
+      "id": "FE-R16",
+      "package": "msw",
+      "capability": "API testing",
+      "purpose": "Mocks API and stream boundaries in tests without embedding fake behavior in production components.",
+      "official_source": "https://mswjs.io/"
+    },
+    {
+      "id": "FE-R17",
+      "package": "@azure/msal-browser",
+      "capability": "Enterprise identity",
+      "purpose": "Implements browser authentication with Microsoft Entra ID.",
+      "official_source": "https://github.com/AzureAD/microsoft-authentication-library-for-js"
+    },
+    {
+      "id": "FE-R18",
+      "package": "@azure/msal-react",
+      "capability": "Enterprise identity",
+      "purpose": "Exposes Microsoft identity state and login flows to React components.",
+      "official_source": "https://github.com/AzureAD/microsoft-authentication-library-for-js"
+    },
+    {
+      "id": "FE-R19",
+      "package": "typescript",
+      "capability": "Type safety",
+      "purpose": "Adds compile-time contracts for API models, stream events and component properties.",
+      "official_source": "https://www.typescriptlang.org/"
+    }
+  ]
+}

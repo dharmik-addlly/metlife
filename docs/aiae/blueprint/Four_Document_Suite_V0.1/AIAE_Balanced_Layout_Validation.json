@@ -1,0 +1,142 @@
+{
+  "AIAE_Master_Sign_Off": {
+    "screen": {
+      "pages": 238,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    },
+    "print": {
+      "pages": 238,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    }
+  },
+  "01_AIAE_Product_Requirements": {
+    "screen": {
+      "pages": 20,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    },
+    "print": {
+      "pages": 20,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    }
+  },
+  "02_AIAE_Business_Requirements": {
+    "screen": {
+      "pages": 15,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    },
+    "print": {
+      "pages": 15,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    }
+  },
+  "03_AIAE_Solution_Architecture": {
+    "screen": {
+      "pages": 49,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    },
+    "print": {
+      "pages": 49,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    }
+  },
+  "04_AIAE_Technical_Details": {
+    "screen": {
+      "pages": 138,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    },
+    "print": {
+      "pages": 138,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    }
+  },
+  "AIAE_Infrastructure_Requirements": {
+    "screen": {
+      "pages": 5,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    },
+    "print": {
+      "pages": 5,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    }
+  },
+  "AIAE_Out_of_Scope": {
+    "screen": {
+      "pages": 6,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    },
+    "print": {
+      "pages": 6,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    }
+  }
+}

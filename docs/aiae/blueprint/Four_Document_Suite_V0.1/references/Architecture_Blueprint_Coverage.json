@@ -1,0 +1,791 @@
+{
+  "purpose": "Architecture-specific mapping of reviewed blueprint sections to the revised solution architecture. This supplements the full 151-section retention manifest.",
+  "scope_authority": [
+    "Current BRD",
+    "Current PRD",
+    "Current out-of-scope document",
+    "User-confirmed MetLife ownership and POC boundary"
+  ],
+  "implementation_status": "Design requirements and dependencies; not proof of implementation or approval.",
+  "reviewed_sections": 51,
+  "coverage": [
+    {
+      "source_id": "baseline-6",
+      "source_title": "2.6 Platform components",
+      "theme": "Platform separation and regional boundary",
+      "current_sections": [
+        "SAD-DIAGRAM",
+        "SAD-POC",
+        "SAD-INFRA",
+        "SAD-METLIFE-DELIVERY",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-REGIONAL"
+      ],
+      "treatment": "Current component/isolation principles retained; regional rollout and production activation remain separate MetLife scope.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-6"
+    },
+    {
+      "source_id": "baseline-9",
+      "source_title": "3 Regional AIAE architecture",
+      "theme": "Platform separation and regional boundary",
+      "current_sections": [
+        "SAD-DIAGRAM",
+        "SAD-POC",
+        "SAD-INFRA",
+        "SAD-METLIFE-DELIVERY",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-REGIONAL"
+      ],
+      "treatment": "Current component/isolation principles retained; regional rollout and production activation remain separate MetLife scope.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-9"
+    },
+    {
+      "source_id": "baseline-10",
+      "source_title": "3.1.1 Read the architecture views",
+      "theme": "Platform separation and regional boundary",
+      "current_sections": [
+        "SAD-DIAGRAM",
+        "SAD-POC",
+        "SAD-INFRA",
+        "SAD-METLIFE-DELIVERY",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-REGIONAL"
+      ],
+      "treatment": "Current component/isolation principles retained; regional rollout and production activation remain separate MetLife scope.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-10"
+    },
+    {
+      "source_id": "baseline-11",
+      "source_title": "3.2 Regional AIAE deployment",
+      "theme": "Platform separation and regional boundary",
+      "current_sections": [
+        "SAD-DIAGRAM",
+        "SAD-POC",
+        "SAD-INFRA",
+        "SAD-METLIFE-DELIVERY",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-REGIONAL"
+      ],
+      "treatment": "Current component/isolation principles retained; regional rollout and production activation remain separate MetLife scope.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-11"
+    },
+    {
+      "source_id": "regional-rollout-page",
+      "source_title": "3.3 Deploying AIAE in a new region",
+      "theme": "Platform separation and regional boundary",
+      "current_sections": [
+        "SAD-DIAGRAM",
+        "SAD-POC",
+        "SAD-INFRA",
+        "SAD-METLIFE-DELIVERY",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-REGIONAL"
+      ],
+      "treatment": "Current component/isolation principles retained; regional rollout and production activation remain separate MetLife scope.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-rollout-page"
+    },
+    {
+      "source_id": "regional-isolation-proof",
+      "source_title": "3.3.1 Regional isolation and activation evidence",
+      "theme": "Platform separation and regional boundary",
+      "current_sections": [
+        "SAD-DIAGRAM",
+        "SAD-POC",
+        "SAD-INFRA",
+        "SAD-METLIFE-DELIVERY",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-REGIONAL"
+      ],
+      "treatment": "Current component/isolation principles retained; regional rollout and production activation remain separate MetLife scope.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-isolation-proof"
+    },
+    {
+      "source_id": "v22-market-handover",
+      "source_title": "3.3.2 Regional system and JV handover",
+      "theme": "Platform separation and regional boundary",
+      "current_sections": [
+        "SAD-DIAGRAM",
+        "SAD-POC",
+        "SAD-INFRA",
+        "SAD-METLIFE-DELIVERY",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-REGIONAL"
+      ],
+      "treatment": "Current component/isolation principles retained; regional rollout and production activation remain separate MetLife scope.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v22-market-handover"
+    },
+    {
+      "source_id": "agent-handoffs-detail",
+      "source_title": "4.3.2 Complete POC generation and handoff lifecycle",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#agent-handoffs-detail"
+    },
+    {
+      "source_id": "lifecycle-define-design",
+      "source_title": "4.3.2a Define the POC",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#lifecycle-define-design"
+    },
+    {
+      "source_id": "lifecycle-build-handoff",
+      "source_title": "4.3.2b Data Package, design and readiness",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#lifecycle-build-handoff"
+    },
+    {
+      "source_id": "lifecycle-execution-handoff",
+      "source_title": "4.3.2c Coding, environment and candidate handoff",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#lifecycle-execution-handoff"
+    },
+    {
+      "source_id": "lifecycle-metlife-validation",
+      "source_title": "4.3.2d MetLife testing and final POC acceptance",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#lifecycle-metlife-validation"
+    },
+    {
+      "source_id": "baseline-12",
+      "source_title": "4 Platform workflow and controls",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-12"
+    },
+    {
+      "source_id": "baseline-13",
+      "source_title": "4.2.1 Task handling",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-13"
+    },
+    {
+      "source_id": "code-engine",
+      "source_title": "4.4 Task delivery and failure recovery",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#code-engine"
+    },
+    {
+      "source_id": "regional-coding-approach",
+      "source_title": "4.4.3 Coding execution and recovery",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-coding-approach"
+    },
+    {
+      "source_id": "regional-evaluation",
+      "source_title": "4.17 How agent quality is evaluated",
+      "theme": "Workflow, agents, checks and handoff",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-AGENTS",
+        "SAD-GOVERNANCE",
+        "SAD-VERSIONS",
+        "SAD-08",
+        "SAD-EVALUATORS"
+      ],
+      "treatment": "Retained as current POC stages and controls. Automated architecture generation, approval/evidence modules, budget/time tools and self-improvement are not reinstated. Formal QA/UAT is MetLife-led. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-evaluation"
+    },
+    {
+      "source_id": "baseline-8",
+      "source_title": "2.7 Lock the Japan reference",
+      "theme": "Reference behaviour and business controls",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-SCOPE",
+        "SAD-POC",
+        "SAD-POC-GUARDS"
+      ],
+      "treatment": "Japan reference version/fixtures/rules must be agreed; only controls applicable to the requested POC are demonstrated. No live contact or score calculation.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-8"
+    },
+    {
+      "source_id": "runtime-controls",
+      "source_title": "4.16 Guardrails for the generated POC",
+      "theme": "Reference behaviour and business controls",
+      "current_sections": [
+        "SAD-WORK",
+        "SAD-SCOPE",
+        "SAD-POC",
+        "SAD-POC-GUARDS"
+      ],
+      "treatment": "Japan reference version/fixtures/rules must be agreed; only controls applicable to the requested POC are demonstrated. No live contact or score calculation.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#runtime-controls"
+    },
+    {
+      "source_id": "controlled-execution-environments",
+      "source_title": "4.4.2 Two controlled execution environments",
+      "theme": "Code ownership and recovery",
+      "current_sections": [
+        "SAD-VERSIONS",
+        "SAD-CONTROLS",
+        "SAD-OPS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Separate runtime permissions, preserved exact versions, bounded edits, restart reconciliation and safe resource lifecycle retained. MetLife applies enterprise infrastructure changes.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#controlled-execution-environments"
+    },
+    {
+      "source_id": "aiae-development-environment-lifecycle",
+      "source_title": "4.7 Development testing and resource lifecycle",
+      "theme": "Code ownership and recovery",
+      "current_sections": [
+        "SAD-VERSIONS",
+        "SAD-CONTROLS",
+        "SAD-OPS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Separate runtime permissions, preserved exact versions, bounded edits, restart reconciliation and safe resource lifecycle retained. MetLife applies enterprise infrastructure changes.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#aiae-development-environment-lifecycle"
+    },
+    {
+      "source_id": "ownership-policy",
+      "source_title": "8.4 Code ownership and AIAE boundaries",
+      "theme": "Code ownership and recovery",
+      "current_sections": [
+        "SAD-VERSIONS",
+        "SAD-CONTROLS",
+        "SAD-OPS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Separate runtime permissions, preserved exact versions, bounded edits, restart reconciliation and safe resource lifecycle retained. MetLife applies enterprise infrastructure changes.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#ownership-policy"
+    },
+    {
+      "source_id": "blended-applications",
+      "source_title": "8.4.1 Adapting AIAE code around human-owned components",
+      "theme": "Code ownership and recovery",
+      "current_sections": [
+        "SAD-VERSIONS",
+        "SAD-CONTROLS",
+        "SAD-OPS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Separate runtime permissions, preserved exact versions, bounded edits, restart reconciliation and safe resource lifecycle retained. MetLife applies enterprise infrastructure changes.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#blended-applications"
+    },
+    {
+      "source_id": "human-code-resume-detail",
+      "source_title": "8.4.2 Resuming after people change the code",
+      "theme": "Code ownership and recovery",
+      "current_sections": [
+        "SAD-VERSIONS",
+        "SAD-CONTROLS",
+        "SAD-OPS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Separate runtime permissions, preserved exact versions, bounded edits, restart reconciliation and safe resource lifecycle retained. MetLife applies enterprise infrastructure changes.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#human-code-resume-detail"
+    },
+    {
+      "source_id": "saved-progress-memory",
+      "source_title": "4.6 Saved progress and trusted project context",
+      "theme": "Code ownership and recovery",
+      "current_sections": [
+        "SAD-VERSIONS",
+        "SAD-CONTROLS",
+        "SAD-OPS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Separate runtime permissions, preserved exact versions, bounded edits, restart reconciliation and safe resource lifecycle retained. MetLife applies enterprise infrastructure changes.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#saved-progress-memory"
+    },
+    {
+      "source_id": "baseline-17",
+      "source_title": "4.10 Platform data",
+      "theme": "Data, access and retention",
+      "current_sections": [
+        "SAD-04",
+        "SAD-CONTROLS",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-ACCESS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Source rights, minimisation, inherited restrictions, safe action identifiers and owner-defined retention retained. No assumed 30-day policy or mandatory new detector product. Enterprise audit and approval management stays with MetLife.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-17"
+    },
+    {
+      "source_id": "role-permission-matrix-detail",
+      "source_title": "7.2.1 Workspace role and permission matrix",
+      "theme": "Data, access and retention",
+      "current_sections": [
+        "SAD-04",
+        "SAD-CONTROLS",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-ACCESS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Source rights, minimisation, inherited restrictions, safe action identifiers and owner-defined retention retained. No assumed 30-day policy or mandatory new detector product. Enterprise audit and approval management stays with MetLife.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#role-permission-matrix-detail"
+    },
+    {
+      "source_id": "gap-data",
+      "source_title": "E.10 Market data, privacy and retention",
+      "theme": "Data, access and retention",
+      "current_sections": [
+        "SAD-04",
+        "SAD-CONTROLS",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-ACCESS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Source rights, minimisation, inherited restrictions, safe action identifiers and owner-defined retention retained. No assumed 30-day policy or mandatory new detector product. Enterprise audit and approval management stays with MetLife.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#gap-data"
+    },
+    {
+      "source_id": "audit-log-governance",
+      "source_title": "E.10.1 Audit logs and approval records",
+      "theme": "Data, access and retention",
+      "current_sections": [
+        "SAD-04",
+        "SAD-CONTROLS",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-ACCESS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Source rights, minimisation, inherited restrictions, safe action identifiers and owner-defined retention retained. No assumed 30-day policy or mandatory new detector product. Enterprise audit and approval management stays with MetLife.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#audit-log-governance"
+    },
+    {
+      "source_id": "enterprise-audit-chain",
+      "source_title": "E.10.1a Enterprise action audit chain",
+      "theme": "Data, access and retention",
+      "current_sections": [
+        "SAD-04",
+        "SAD-CONTROLS",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-ACCESS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Source rights, minimisation, inherited restrictions, safe action identifiers and owner-defined retention retained. No assumed 30-day policy or mandatory new detector product. Enterprise audit and approval management stays with MetLife.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#enterprise-audit-chain"
+    },
+    {
+      "source_id": "audit-storage-retention",
+      "source_title": "E.10.2 Audit storage, retention and evidence",
+      "theme": "Data, access and retention",
+      "current_sections": [
+        "SAD-04",
+        "SAD-CONTROLS",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-ACCESS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Source rights, minimisation, inherited restrictions, safe action identifiers and owner-defined retention retained. No assumed 30-day policy or mandatory new detector product. Enterprise audit and approval management stays with MetLife.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#audit-storage-retention"
+    },
+    {
+      "source_id": "artifact-retention-schedule",
+      "source_title": "E.10.3 Artifact retention and deletion authority",
+      "theme": "Data, access and retention",
+      "current_sections": [
+        "SAD-04",
+        "SAD-CONTROLS",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-ACCESS",
+        "SAD-LIMITS"
+      ],
+      "treatment": "Source rights, minimisation, inherited restrictions, safe action identifiers and owner-defined retention retained. No assumed 30-day policy or mandatory new detector product. Enterprise audit and approval management stays with MetLife.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#artifact-retention-schedule"
+    },
+    {
+      "source_id": "generated-stack",
+      "source_title": "5 Technology stack",
+      "theme": "Stack and MetIQ",
+      "current_sections": [
+        "SAD-METLIFE-SETUP",
+        "SAD-INFRA",
+        "SAD-ACCESS",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-STACK",
+        "SAD-FRONTEND",
+        "SAD-CLI",
+        "SAD-MODELS"
+      ],
+      "treatment": "Approved stack, separate consumers, working route and secrets boundaries retained. Optional services require a demonstrated need; model adapter is not assumed implemented.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#generated-stack"
+    },
+    {
+      "source_id": "v22-metiq",
+      "source_title": "5.1.2 MetIQ access and test credentials",
+      "theme": "Stack and MetIQ",
+      "current_sections": [
+        "SAD-METLIFE-SETUP",
+        "SAD-INFRA",
+        "SAD-ACCESS",
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-STACK",
+        "SAD-FRONTEND",
+        "SAD-CLI",
+        "SAD-MODELS"
+      ],
+      "treatment": "Approved stack, separate consumers, working route and secrets boundaries retained. Optional services require a demonstrated need; model adapter is not assumed implemented.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v22-metiq"
+    },
+    {
+      "source_id": "workflow-boundaries-page",
+      "source_title": "4.13 Integration dependencies",
+      "theme": "Enterprise access and enablement",
+      "current_sections": [
+        "SAD-METLIFE-DELIVERY",
+        "SAD-ACCESS",
+        "SAD-METLIFE-SETUP"
+      ],
+      "treatment": "MetLife owns CAF, ARB, process tools and enterprise access. The access page retains routing, privileged-access and ownership decisions. Confirm applicability and working access before dependent work.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#workflow-boundaries-page"
+    },
+    {
+      "source_id": "metlife-identity-boundary",
+      "source_title": "4.14 Identity, API and privileged access",
+      "theme": "Enterprise access and enablement",
+      "current_sections": [
+        "SAD-METLIFE-DELIVERY",
+        "SAD-ACCESS",
+        "SAD-METLIFE-SETUP"
+      ],
+      "treatment": "MetLife owns CAF, ARB, process tools and enterprise access. The access page retains routing, privileged-access and ownership decisions. Confirm applicability and working access before dependent work.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#metlife-identity-boundary"
+    },
+    {
+      "source_id": "enterprise-environment-readiness",
+      "source_title": "4.14.1 Access model and readiness",
+      "theme": "Enterprise access and enablement",
+      "current_sections": [
+        "SAD-METLIFE-DELIVERY",
+        "SAD-ACCESS",
+        "SAD-METLIFE-SETUP"
+      ],
+      "treatment": "MetLife owns CAF, ARB, process tools and enterprise access. The access page retains routing, privileged-access and ownership decisions. Confirm applicability and working access before dependent work.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#enterprise-environment-readiness"
+    },
+    {
+      "source_id": "enterprise-integration-decisions",
+      "source_title": "9.2 Identity, API, audit and PAM decisions",
+      "theme": "Enterprise access and enablement",
+      "current_sections": [
+        "SAD-METLIFE-DELIVERY",
+        "SAD-ACCESS",
+        "SAD-METLIFE-SETUP"
+      ],
+      "treatment": "MetLife owns CAF, ARB, process tools and enterprise access. The access page retains routing, privileged-access and ownership decisions. Confirm applicability and working access before dependent work.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#enterprise-integration-decisions"
+    },
+    {
+      "source_id": "v23-checklist1",
+      "source_title": "E.16 Enterprise readiness applicability \u00b7 actions 01\u201331",
+      "theme": "Enterprise access and enablement",
+      "current_sections": [
+        "SAD-METLIFE-DELIVERY",
+        "SAD-ACCESS",
+        "SAD-METLIFE-SETUP"
+      ],
+      "treatment": "MetLife owns CAF, ARB, process tools and enterprise access. The access page retains routing, privileged-access and ownership decisions. Confirm applicability and working access before dependent work.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v23-checklist1"
+    },
+    {
+      "source_id": "v23-checklist-summary-2",
+      "source_title": "E.16 Enterprise readiness applicability \u00b7 actions 32\u201356",
+      "theme": "Enterprise access and enablement",
+      "current_sections": [
+        "SAD-METLIFE-DELIVERY",
+        "SAD-ACCESS",
+        "SAD-METLIFE-SETUP"
+      ],
+      "treatment": "MetLife owns CAF, ARB, process tools and enterprise access. The access page retains routing, privileged-access and ownership decisions. Confirm applicability and working access before dependent work.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v23-checklist-summary-2"
+    },
+    {
+      "source_id": "baseline-68",
+      "source_title": "E.3 Responsible AI",
+      "theme": "Responsible AI and human governance",
+      "current_sections": [
+        "SAD-GOVERNANCE",
+        "SAD-AGENTS",
+        "SAD-OPS",
+        "SAD-METLIFE-SETUP",
+        "SAD-WORK"
+      ],
+      "treatment": "Grounding, privacy, fairness, human challenge, clear reasons, named decisions and human-controlled model/prompt changes retained. Required human decisions do not add an enterprise approval module or autonomous self-improvement. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-68"
+    },
+    {
+      "source_id": "human-gates-early",
+      "source_title": "1.4 Human decisions and governance",
+      "theme": "Responsible AI and human governance",
+      "current_sections": [
+        "SAD-GOVERNANCE",
+        "SAD-AGENTS",
+        "SAD-OPS",
+        "SAD-METLIFE-SETUP",
+        "SAD-WORK"
+      ],
+      "treatment": "Grounding, privacy, fairness, human challenge, clear reasons, named decisions and human-controlled model/prompt changes retained. Required human decisions do not add an enterprise approval module or autonomous self-improvement. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#human-gates-early"
+    },
+    {
+      "source_id": "human-gates-delivery",
+      "source_title": "1.4.1 POC review checkpoints",
+      "theme": "Responsible AI and human governance",
+      "current_sections": [
+        "SAD-GOVERNANCE",
+        "SAD-AGENTS",
+        "SAD-OPS",
+        "SAD-METLIFE-SETUP",
+        "SAD-WORK"
+      ],
+      "treatment": "Grounding, privacy, fairness, human challenge, clear reasons, named decisions and human-controlled model/prompt changes retained. Required human decisions do not add an enterprise approval module or autonomous self-improvement. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#human-gates-delivery"
+    },
+    {
+      "source_id": "agent-lifecycle-detail",
+      "source_title": "5.2 AI and agent change lifecycle",
+      "theme": "Responsible AI and human governance",
+      "current_sections": [
+        "SAD-GOVERNANCE",
+        "SAD-AGENTS",
+        "SAD-OPS",
+        "SAD-METLIFE-SETUP",
+        "SAD-WORK"
+      ],
+      "treatment": "Grounding, privacy, fairness, human challenge, clear reasons, named decisions and human-controlled model/prompt changes retained. Required human decisions do not add an enterprise approval module or autonomous self-improvement. Current POC reviews are configurable; MetLife completes required processes and returns results. Responsibility labels do not mandate separate people.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#agent-lifecycle-detail"
+    },
+    {
+      "source_id": "baseline-58",
+      "source_title": "B Guardrails",
+      "theme": "AI guardrails and evaluator application",
+      "current_sections": [
+        "SAD-GUARDRAILS-INPUT",
+        "SAD-GUARDRAILS-BUILD",
+        "SAD-POC-GUARDS",
+        "SAD-EVALUATORS",
+        "SAD-EVALUATOR-STAGES"
+      ],
+      "treatment": "All G01-G19 and R01-R08 controls are visible with current-scope treatment. G19 blocks excluded self-improvement. The full 317-evaluator catalogue is linked; check selection, ownership, calibration and pass/fail/blocked semantics are explicit.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-58"
+    },
+    {
+      "source_id": "baseline-59",
+      "source_title": "B.1 Guardrail list \u00b7 continued",
+      "theme": "AI guardrails and evaluator application",
+      "current_sections": [
+        "SAD-GUARDRAILS-INPUT",
+        "SAD-GUARDRAILS-BUILD",
+        "SAD-POC-GUARDS",
+        "SAD-EVALUATORS",
+        "SAD-EVALUATOR-STAGES"
+      ],
+      "treatment": "All G01-G19 and R01-R08 controls are visible with current-scope treatment. G19 blocks excluded self-improvement. The full 317-evaluator catalogue is linked; check selection, ownership, calibration and pass/fail/blocked semantics are explicit.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-59"
+    },
+    {
+      "source_id": "guardrail-profile",
+      "source_title": "B.3 Guardrail requirements \u00b7 inputs and authority",
+      "theme": "AI guardrails and evaluator application",
+      "current_sections": [
+        "SAD-GUARDRAILS-INPUT",
+        "SAD-GUARDRAILS-BUILD",
+        "SAD-POC-GUARDS",
+        "SAD-EVALUATORS",
+        "SAD-EVALUATOR-STAGES"
+      ],
+      "treatment": "All G01-G19 and R01-R08 controls are visible with current-scope treatment. G19 blocks excluded self-improvement. The full 317-evaluator catalogue is linked; check selection, ownership, calibration and pass/fail/blocked semantics are explicit.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#guardrail-profile"
+    },
+    {
+      "source_id": "guardrail-profile-execution",
+      "source_title": "B.3 Guardrail requirements \u00b7 execution and evidence",
+      "theme": "AI guardrails and evaluator application",
+      "current_sections": [
+        "SAD-GUARDRAILS-INPUT",
+        "SAD-GUARDRAILS-BUILD",
+        "SAD-POC-GUARDS",
+        "SAD-EVALUATORS",
+        "SAD-EVALUATOR-STAGES"
+      ],
+      "treatment": "All G01-G19 and R01-R08 controls are visible with current-scope treatment. G19 blocks excluded self-improvement. The full 317-evaluator catalogue is linked; check selection, ownership, calibration and pass/fail/blocked semantics are explicit.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#guardrail-profile-execution"
+    },
+    {
+      "source_id": "regional-evaluation-stages",
+      "source_title": "4.18 Fit evaluation to each delivery stage",
+      "theme": "AI guardrails and evaluator application",
+      "current_sections": [
+        "SAD-GUARDRAILS-INPUT",
+        "SAD-GUARDRAILS-BUILD",
+        "SAD-POC-GUARDS",
+        "SAD-EVALUATORS",
+        "SAD-EVALUATOR-STAGES"
+      ],
+      "treatment": "All G01-G19 and R01-R08 controls are visible with current-scope treatment. G19 blocks excluded self-improvement. The full 317-evaluator catalogue is linked; check selection, ownership, calibration and pass/fail/blocked semantics are explicit.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-evaluation-stages"
+    },
+    {
+      "source_id": "operational-activation",
+      "source_title": "8.3 Future production activation \u00b7 MetLife evidence",
+      "theme": "MetLife acceptance and later operation",
+      "current_sections": [
+        "SAD-08",
+        "SAD-METLIFE-DELIVERY",
+        "SAD-OPS"
+      ],
+      "treatment": "POC handover remains separate from formal QA/UAT and production qualification. No unverified SLA, production readiness or business uplift claim.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#operational-activation"
+    },
+    {
+      "source_id": "baseline-69",
+      "source_title": "E.5 Technical readiness",
+      "theme": "MetLife acceptance and later operation",
+      "current_sections": [
+        "SAD-08",
+        "SAD-METLIFE-DELIVERY",
+        "SAD-OPS"
+      ],
+      "treatment": "POC handover remains separate from formal QA/UAT and production qualification. No unverified SLA, production readiness or business uplift claim.",
+      "original_reference": "original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-69"
+    }
+  ],
+  "diagrams": {
+    "current_platform": "../assets/AIAE_Current_Detailed_Architecture.png",
+    "agent_workflow": "../assets/AIAE_AI_Agent_Workflow.png",
+    "generated_poc": "../assets/AIAE_Generated_POC_Architecture.png",
+    "infrastructure": "../assets/AIAE_Infrastructure_Components.png",
+    "original_reference_only": "../assets/AIAE_Regional_Architecture_Detail.png",
+    "current_detailed": "../assets/AIAE_Current_Detailed_Architecture.png",
+    "metlife_review_flow": "../assets/AIAE_MetLife_Review_Flow.png",
+    "platform_core_er": "../assets/AIAE_Platform_Core_ER.png",
+    "platform_execution_er": "../assets/AIAE_Platform_Execution_ER.png",
+    "regional_deployment": "../assets/AIAE_Regional_Deployment.png"
+  },
+  "current_clarifications": {
+    "database_boundary": "AIAE uses PostgreSQL; generated POCs can use SQLite internally when approved for the request.",
+    "interface_contracts": "SAD-SERVICE-CONTRACTS; model, agent, Git/tool, storage and generated-POC boundaries. The detailed workspace API inventory was removed from this document.",
+    "version_and_code_ownership": "SAD-VERSIONS",
+    "operating_limits": "SAD-LIMITS; unconfirmed values are Pending.",
+    "backend_libraries": "SAD-STACK; full 36-library reference in TDD-LIB1 through TDD-LIB4.",
+    "frontend_libraries": "SAD-FRONTEND; 37 current reference entries in TDD-FE1 through TDD-FE4. Two excluded source entries are omitted from the published frontend list.",
+    "poc_review_model": {
+      "design": "POC admin selects checkpoints and assigns actual project reviewers; responsibilities do not require separate people or a mandatory review at every stage.",
+      "enterprise_process": "MetLife owns required controls, submissions, checks and decisions. AIAE supplies versioned files, records returned results and makes agreed corrections.",
+      "checkpoint_contract": [
+        "Checkpoint and timing",
+        "Reviewer and submission owner",
+        "Receiving team/process",
+        "Required files and versions",
+        "Returned result and findings",
+        "Conditions for continuing"
+      ],
+      "continuation": "Optional review settings cannot disable required MetLife controls. A local approval alone cannot complete an external process.",
+      "implementation_status": "Designed; configuration, assignment and returned-result handling require verification."
+    },
+    "cli_tools": "SAD-CLI; ten supplied tools in TDD-CLI1 and TDD-CLI2. Execution permissions stay separate from installation.",
+    "principal_review_revision": {
+      "schema": [
+        "SAD-DB-CORE",
+        "SAD-DB-RUNS",
+        "SAD-DB-FIELDS",
+        "SAD-DB-RUN-FIELDS",
+        "SAD-DATA-INTEGRITY"
+      ],
+      "runtime": [
+        "SAD-RUNTIME",
+        "SAD-RUN-STATES",
+        "SAD-SANDBOX"
+      ],
+      "contracts": [
+        "SAD-SERVICE-CONTRACTS",
+        "SAD-LIMITS"
+      ],
+      "model_selection": [
+        "SAD-MODELS"
+      ],
+      "diagram": "Modular icon architecture on page 4; grouped services, control functions and separate POC and MetLife boundaries. Only this page is landscape.",
+      "schema_scope": "Selected core POC workflow tables only, with detailed field descriptions and constraints from source. Supporting records are not removed from the application.",
+      "introductory_design": [
+        "SAD-01",
+        "SAD-DIAGRAM"
+      ]
+    },
+    "readiness_summary": "SAD-01; concise remaining verification needs. The detailed status and call-owner pages were removed.",
+    "regional_deployment": "SAD-REGIONAL; separate installations and runtime data; reuse approved release assets. Additional installations require separate scope and activation.",
+    "consistency_review": "Architecture wording distinguishes business-process context from approved POC scope, AIAE PostgreSQL from POC SQLite, Azure Blob file storage from database state, and development checks from MetLife formal testing. BRD and PRD remain unchanged."
+  }
+}

@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="900" viewBox="0 0 1500 900" role="img" aria-labelledby="title desc">
+<title id="title">AIAE platform architecture</title>
+<desc id="desc">A modular design for lead-management POC delivery. The React workspace communicates with FastAPI and durable run services. A worker and LangGraph coordinate context, requirements, design and planning, build, development checks and handover. Guardrails constrain actions; evaluators check outputs. Selected human checkpoints exchange files and findings with MetLife processes. Shared platform services are PostgreSQL, Azure Blob Storage, MetIQ and Git. Generated applications run in a separate restricted environment with approved SQLite and mock interfaces. MetLife owns formal QA/UAT, acceptance and subsequent operations. Infrastructure choices and controls require verification.</desc>
+<defs>
+<marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0 0 L7 3.5 L0 7Z" fill="#087abd"/></marker>
+<marker id="review-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0 0 L7 3.5 L0 7Z" fill="#ab771f"/></marker>
+</defs>
+<rect width="1500" height="900" fill="white"/>
+<style>text{font-family:Arial,sans-serif;fill:#103f59}.title{font-size:34px;font-weight:700}.heading{font-size:25px;font-weight:700}.body{font-size:21px}.small{font-size:20px;fill:#345a70}.label{font-size:20px;font-weight:700;letter-spacing:.5px;fill:#087abd}.step{font-size:21px;font-weight:700}.stage{font-size:20px;font-weight:700}</style>
+<text x="24" y="44" class="title">AIAE platform architecture</text>
+<text x="24" y="78" class="body">Lead-management POC delivery</text>
+<text x="1105" y="78" class="small">Design target · verify before use</text>
+<rect x="24" y="105" width="1050" height="603" rx="10" fill="#f6fafc" stroke="#bdd7e2" stroke-width="1.5"/>
+<text x="44" y="134" class="label">AIAE PLATFORM</text>
+<rect x="44" y="152" width="260" height="90" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(60 168) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M2 7h20"/></g>
+<text x="102" y="191" class="heading">Workspace</text>
+<text x="60" y="224" class="small">React · request / review</text>
+<rect x="344" y="152" width="290" height="90" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(360 168) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M16 6.5h2M16 17.5h2"/></g>
+<text x="402" y="191" class="heading">API + run services</text>
+<text x="360" y="224" class="small">FastAPI · commands / events</text>
+<rect x="674" y="152" width="380" height="90" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(690 168) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="6" rx="1"/><rect x="2" y="16" width="7" height="6" rx="1"/><rect x="15" y="16" width="7" height="6" rx="1"/><path d="M12 8v4M5.5 16v-4h13v4"/></g>
+<text x="732" y="191" class="heading">Agent engine</text>
+<text x="690" y="224" class="small">Worker + LangGraph</text>
+<path d="M308 197 H340" stroke="#087abd" stroke-width="2.5" fill="none" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<path d="M638 197 H670" stroke="#087abd" stroke-width="2.5" fill="none" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<rect x="34" y="258" width="1030" height="144" rx="10" fill="#edf6fb" stroke="#bdd7e2" stroke-width="1.5"/>
+<text x="44" y="282" class="label">ENGINEERING STAGES</text>
+<path d="M864 242 V254" stroke="#087abd" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="44" y="292" width="155" height="98" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(57 306) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H5v20h14V7zM14 2v5h5M8 12h8M8 16h6"/></g>
+<text x="165" y="330" class="small">01</text>
+<text x="56" y="373" class="stage">Context</text>
+<path d="M201 342 H212" stroke="#087abd" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="215" y="292" width="155" height="98" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(228 306) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="19" rx="2"/><path d="m7 9 1 1 2-2M12 9h5m-10 6 1 1 2-2M12 15h5"/></g>
+<text x="336" y="330" class="small">02</text>
+<text x="227" y="373" class="stage">Requirements</text>
+<path d="M372 342 H383" stroke="#087abd" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="386" y="292" width="155" height="98" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(399 306) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M9 8v13M12 12h7M12 16h5"/></g>
+<text x="507" y="330" class="small">03</text>
+<text x="398" y="373" class="stage">Design / plan</text>
+<path d="M543 342 H554" stroke="#087abd" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="557" y="292" width="155" height="98" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(570 306) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></g>
+<text x="678" y="330" class="small">04</text>
+<text x="569" y="373" class="stage">Build</text>
+<path d="M714 342 H725" stroke="#087abd" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="728" y="292" width="155" height="98" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(741 306) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6M10 2v8L4 19q-1 3 2 3h12q3 0 2-3l-6-9V2M7 16h10"/></g>
+<text x="849" y="330" class="small">05</text>
+<text x="740" y="373" class="stage">Dev checks</text>
+<path d="M885 342 H896" stroke="#087abd" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="899" y="292" width="155" height="98" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(912 306) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10M7 4.5l10 5V14"/></g>
+<text x="1020" y="330" class="small">06</text>
+<text x="911" y="373" class="stage">Handover</text>
+<rect x="44" y="415" width="495" height="75" rx="10" fill="#fff7e7" stroke="#d5b275" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(60 435) scale(1.375)" fill="none" stroke="#ab771f" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6zM8 12l3 3 5-6"/></g>
+<text x="109" y="444" class="heading">Guardrails</text>
+<text x="109" y="473" class="small">Scope · tools · execution limits</text>
+<rect x="559" y="415" width="495" height="75" rx="10" fill="#edf7f4" stroke="#96c9c0" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(575 435) scale(1.375)" fill="none" stroke="#168a87" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="19" rx="2"/><path d="m7 9 1 1 2-2M12 9h5m-10 6 1 1 2-2M12 15h5"/></g>
+<text x="624" y="444" class="heading">Evaluators</text>
+<text x="624" y="473" class="small">Rules · execution · model checks</text>
+<rect x="44" y="515" width="1010" height="65" rx="10" fill="#fff7e7" stroke="#d5b275" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(60 532) scale(1.2916666666666667)" fill="none" stroke="#ab771f" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3M3 5a3 3 0 0 0 0 6M21 5a3 3 0 0 1 0 6"/></g>
+<text x="105" y="544" class="heading">Configured reviews</text>
+<text x="105" y="568" class="small">Selected checkpoints · assigned reviewers</text>
+<text x="720" y="554" class="body">Files + results ↔ findings</text>
+<text x="44" y="605" class="label">SHARED SERVICES</text>
+<rect x="44" y="619" width="239" height="74" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(56 630) scale(1.0416666666666667)" fill="none" stroke="#168a87" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 4 18 4 18 0V5M3 12c0 4 18 4 18 0"/></g>
+<text x="89" y="652" class="step">PostgreSQL</text>
+<text x="56" y="678" class="small">State + command queue</text>
+<rect x="301" y="619" width="239" height="74" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(313 630) scale(1.0416666666666667)" fill="none" stroke="#168a87" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h8l2 3h10v12H2zM2 6V3h7l3 3h8v3"/></g>
+<text x="346" y="652" class="step">Azure Blob</text>
+<text x="313" y="678" class="small">Sources · outputs</text>
+<rect x="558" y="619" width="239" height="74" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(570 630) scale(1.0416666666666667)" fill="none" stroke="#168a87" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></g>
+<text x="603" y="652" class="step">MetIQ</text>
+<text x="570" y="678" class="small">Approved model route</text>
+<rect x="815" y="619" width="239" height="74" rx="10" fill="#ffffff" stroke="#bdd7e2" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(827 630) scale(1.0416666666666667)" fill="none" stroke="#168a87" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 6v12M18 8v3c0 4-12 1-12 6"/></g>
+<text x="860" y="652" class="step">Git</text>
+<text x="827" y="678" class="small">Code · branches</text>
+<rect x="1118" y="105" width="358" height="350" rx="10" fill="#edf7f4" stroke="#96c9c0" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(1136 126) scale(1.2916666666666667)" fill="none" stroke="#168a87" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></g>
+<text x="1180" y="151" class="label">GENERATED POC</text>
+<text x="1138" y="185" class="small">Restricted build / test runtime</text>
+<rect x="1136" y="205" width="322" height="65" rx="10" fill="#ffffff" stroke="#b6d8d1" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(1150 222) scale(1.1666666666666667)" fill="none" stroke="#168a87" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M2 7h20"/></g>
+<text x="1190" y="233" class="step">App + API</text>
+<text x="1190" y="258" class="small">Selected screens + rules</text>
+<rect x="1136" y="279" width="322" height="65" rx="10" fill="#ffffff" stroke="#b6d8d1" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(1150 296) scale(1.1666666666666667)" fill="none" stroke="#168a87" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 4 18 4 18 0V5M3 12c0 4 18 4 18 0"/></g>
+<text x="1190" y="307" class="step">POC data</text>
+<text x="1190" y="332" class="small">Own SQLite, if approved</text>
+<rect x="1136" y="353" width="322" height="65" rx="10" fill="#ffffff" stroke="#b6d8d1" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(1150 370) scale(1.1666666666666667)" fill="none" stroke="#168a87" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="7" height="14" rx="2"/><rect x="15" y="5" width="7" height="14" rx="2"/><path d="M9 12h6M5 9h1M18 15h1"/></g>
+<text x="1190" y="381" class="step">Mock interfaces</text>
+<text x="1190" y="406" class="small">Test fixtures + events</text>
+<text x="1138" y="441" class="small">No platform DB or credentials</text>
+<path d="M1058 197 H1114" stroke="#087abd" stroke-width="2.5" fill="none" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<rect x="1118" y="480" width="358" height="228" rx="10" fill="#fff7e7" stroke="#d5b275" stroke-width="1.5"/>
+<g aria-hidden="true" transform="translate(1136 500) scale(1.2916666666666667)" fill="none" stroke="#ab771f" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3M3 5a3 3 0 0 0 0 6M21 5a3 3 0 0 1 0 6"/></g>
+<text x="1180" y="524" class="label">METLIFE</text>
+<circle cx="1145" cy="560" r="4" fill="#ab771f"/>
+<text x="1161" y="567" class="body">Required process checks</text>
+<circle cx="1145" cy="605" r="4" fill="#ab771f"/>
+<text x="1161" y="612" class="body">Formal QA/UAT + acceptance</text>
+<circle cx="1145" cy="650" r="4" fill="#ab771f"/>
+<text x="1161" y="657" class="body">Later delivery + operations</text>
+<path d="M1058 548 H1114" stroke="#ab771f" stroke-width="2.5" fill="none" marker-start="url(#review-arrow)" marker-end="url(#review-arrow)"/>
+<rect x="24" y="740" width="1452" height="111" rx="10" fill="#edf6fb" stroke="#bdd7e2" stroke-width="1.5"/>
+<text x="44" y="770" class="label">PROPOSED INFRASTRUCTURE · METLIFE-MANAGED</text>
+<g aria-hidden="true" transform="translate(44 792) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 0 11z"/></g>
+<text x="86" y="814" class="step">AKS</text>
+<text x="44" y="840" class="small">Platform + isolated jobs</text>
+<g aria-hidden="true" transform="translate(330 792) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="12" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 14v4"/></g>
+<text x="372" y="814" class="step">Key Vault + network</text>
+<text x="330" y="840" class="small">Secrets + allowed routes</text>
+<g aria-hidden="true" transform="translate(616 792) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10M7 4.5l10 5V14"/></g>
+<text x="658" y="814" class="step">ACR + pipelines</text>
+<text x="616" y="840" class="small">Images + controlled builds</text>
+<g aria-hidden="true" transform="translate(902 792) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20M4 16V9m5 7V3m5 13v-5m5 5V6"/></g>
+<text x="944" y="814" class="step">Azure Monitor</text>
+<text x="902" y="840" class="small">Logs + alerts</text>
+<g aria-hidden="true" transform="translate(1188 792) scale(1.25)" fill="none" stroke="#087abd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="6" rx="1"/><rect x="2" y="16" width="7" height="6" rx="1"/><rect x="15" y="16" width="7" height="6" rx="1"/><path d="M12 8v4M5.5 16v-4h13v4"/></g>
+<text x="1230" y="814" class="step">LangSmith</text>
+<text x="1188" y="840" class="small">Traces · approval pending</text>
+<text x="24" y="886" class="small">Arrows show stage flow or request/result exchange. Controls and service connections require implementation and verification.</text>
+</svg>

@@ -1,0 +1,59 @@
+{
+  "layout": {
+    "technical": {
+      "screen": {
+        "pages": 156,
+        "broken": [],
+        "duplicates": [],
+        "numbering": true,
+        "overflow": []
+      },
+      "print": {
+        "pages": 156,
+        "broken": [],
+        "duplicates": [],
+        "numbering": true,
+        "overflow": []
+      }
+    },
+    "master": {
+      "screen": {
+        "pages": 259,
+        "broken": [],
+        "duplicates": [],
+        "numbering": true,
+        "overflow": []
+      },
+      "print": {
+        "pages": 259,
+        "broken": [],
+        "duplicates": [],
+        "numbering": true,
+        "overflow": []
+      }
+    }
+  },
+  "master_standalone_content_matches": true,
+  "download_strips_removed": true,
+  "requested_runtime_record_table_removed": true,
+  "technical_chapters": 13,
+  "technical_pages": 156,
+  "master_pages": 259,
+  "visual_flow_blocks": 57,
+  "source_prose_checks": 1235,
+  "paragraphs_redistributed_without_sentence_loss": [
+    "TDD-CHANGE-REVIEW"
+  ],
+  "editorial_clarifications": [
+    "Corrected repeated words and a redundant development-environment definition.",
+    "Clarified that the excluded improvement is platform self-improvement.",
+    "Removed duplicate Japan reference eyebrows; the chapter and page title retain this context.",
+    "Named stage handoffs explicitly and preserved stage numbers across pages."
+  ],
+  "physical_pdf_pages": {
+    "04_AIAE_Technical_Details": 156,
+    "03_AIAE_Solution_Architecture": 53
+  },
+  "pdf_footers_checked": true,
+  "catalogue_reference_cleanup": "Internal reference codes replaced with descriptive names; verification behaviour retained."
+}

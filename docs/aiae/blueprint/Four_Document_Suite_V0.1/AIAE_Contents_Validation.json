@@ -1,0 +1,26 @@
+{
+  "AIAE_Master_Sign_Off.html": {
+    "pages": 240,
+    "contents_pages": 1,
+    "sections_indexed": 220,
+    "exact_headings": true,
+    "complete_ordered_coverage": true,
+    "page_references_verified": 226,
+    "broken_links": 0,
+    "duplicate_ids": 0
+  },
+  "Final_V0.2/AIAE_Master_Blueprint_V0.2_Refined.html": {
+    "pages": 239,
+    "contents_pages": 1,
+    "sections_indexed": 213,
+    "exact_headings": true,
+    "complete_ordered_coverage": true,
+    "page_references_verified": 219,
+    "broken_links": 0,
+    "duplicate_ids": 0
+  },
+  "content_preservation": {
+    "unchanged_requirement_and_reference_pages": 229,
+    "allowed_changes": "Business overview redesigned with BRD-02 anchor retained; requested source note and two Japan validation closing passages removed"
+  }
+}

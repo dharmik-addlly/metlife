@@ -1,0 +1,45 @@
+{
+  "review": "Conflicts and redundancy review, 12 November 2026",
+  "master_version": "0.2",
+  "resolved": [
+    "Japan and India portability included; further markets and additional regional activation require separate decisions.",
+    "Live market-system APIs excluded; approved platform services and qualified MetIQ use are permitted.",
+    "Configured sandbox CI/CD required; work-item sync and auto-merge remain separate pending decisions.",
+    "Build/test jobs are time-limited; reviewer-facing POCs use separate longer-lived workloads and approved persistent storage.",
+    "Temporary cleanup requires recorded owner authority; persistent data and held evidence need separate deletion authority.",
+    "AIAE exports technical usage; MetLife owns budgets, timesheets and financial reporting.",
+    "UAT results have three states; blocked/not_run technical results map to untested with reasons.",
+    "Retention, local-account activation, response targets and support terms require their stated approvals.",
+    "Independent generated-code changes remain a platform capability; additional vendor support is a separate service scope."
+  ],
+  "consolidated": {
+    "scope_register": "Appendix B, one copy",
+    "operating_profile": "TDD-PROFILE, one copy",
+    "continued_registers": "Definitions and common instructions on the first page; continued pages link back"
+  },
+  "preserved": "Unique requirements, decisions, evidence fields, exclusions and diagrams; no missing approval or result is invented.",
+  "verification": {
+    "checks": {
+      "single_scope_register": true,
+      "single_operating_profile": true,
+      "part_versions": true,
+      "preserved_PRD-platform-scope": true,
+      "preserved_PRD-scope": true,
+      "preserved_PRD-business-scope": true,
+      "preserved_PRD-removals": true,
+      "preserved_SAD-LIMITS": true,
+      "no_repeated_long_paragraphs": true,
+      "stale_conflicting_wording_removed": true,
+      "TDD-SANDBOX_boundaries": true,
+      "TDD-COST-CONTROL_boundaries": true,
+      "TDD-EVALUATION_boundaries": true,
+      "TDD-DELIVERY-ADAPTERS_boundaries": true,
+      "TDD-SUPPORT_boundaries": true,
+      "OOS-PRD-scope_boundaries": true,
+      "unique_page_content": true
+    },
+    "repeated_paragraphs": [],
+    "master_pages": 198,
+    "review_limit": "Automated checks cover recorded conflict patterns, preserved canonical content, versions and duplicate paragraphs; scope and ownership wording also received manual review."
+  }
+}

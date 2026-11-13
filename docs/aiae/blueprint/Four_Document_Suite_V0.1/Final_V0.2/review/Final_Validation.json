@@ -1,0 +1,1734 @@
+{
+  "pagination": {
+    "pages": 239,
+    "tightened": [
+      "BRD-03",
+      "PRD-summary",
+      "PRD-SUCCESS",
+      "SAD-01",
+      "RES-APP-FLOW",
+      "SAD-VERSIONS",
+      "SAD-EXTERNAL-APIS",
+      "TDD-06",
+      "TDD-CHANGE-REVIEW",
+      "TDD-SANDBOX",
+      "TDD-INFRA",
+      "TDD-RETENTION",
+      "TDD-RETENTION-CLASSES",
+      "TDD-REGIONAL-HANDOVER",
+      "TDD-AGENTS-PLAN",
+      "TDD-AGENTS-RUNTIME",
+      "TDD-AGENTS-HANDOVER",
+      "TDD-SCENARIOS-1",
+      "TDD-SCENARIOS-2",
+      "TDD-SCENARIOS-3",
+      "INFRA-AIAE",
+      "OOS-PRD-platform-scope"
+    ],
+    "splits": [
+      {
+        "section": "PRD-SUCCESS",
+        "continuation": "PRD-SUCCESS-continued-1"
+      },
+      {
+        "section": "RES-APP-FLOW",
+        "continuation": "RES-APP-FLOW-continued-2"
+      },
+      {
+        "section": "TDD-RETENTION-CLASSES",
+        "continuation": "TDD-RETENTION-CLASSES-continued-3"
+      },
+      {
+        "section": "INFRA-AIAE",
+        "continuation": "INFRA-AIAE-continued-4"
+      },
+      {
+        "section": "OOS-PRD-platform-scope",
+        "continuation": "OOS-PRD-platform-scope-continued-5"
+      }
+    ],
+    "page_map": [
+      {
+        "id": "MASTER-cover",
+        "page": 1,
+        "part": "Front matter",
+        "title": "AIAE Lead Management POC"
+      },
+      {
+        "id": "MASTER-signoff",
+        "page": 2,
+        "part": "Front matter",
+        "title": "Sign-off"
+      },
+      {
+        "id": "MASTER-contents",
+        "page": 3,
+        "part": "Front matter",
+        "title": "Table of contents"
+      },
+      {
+        "id": "MASTER-reading-guide",
+        "page": 4,
+        "part": "Front matter",
+        "title": "Blueprint purpose and evidence"
+      },
+      {
+        "id": "MASTER-executive-overview",
+        "page": 5,
+        "part": "Front matter",
+        "title": "What the POC must deliver"
+      },
+      {
+        "id": "MASTER-responsibility-overview",
+        "page": 6,
+        "part": "Front matter",
+        "title": "Who delivers, reviews and accepts"
+      },
+      {
+        "id": "BRD-cover",
+        "page": 7,
+        "part": "Business Requirements",
+        "title": "AIAE Lead Management POC"
+      },
+      {
+        "id": "BRD-contents",
+        "page": 8,
+        "part": "Business Requirements",
+        "title": "Contents"
+      },
+      {
+        "id": "BRD-01",
+        "page": 9,
+        "section": "1.01",
+        "part": "Business Requirements",
+        "title": "Business needs from traffic to sale"
+      },
+      {
+        "id": "BRD-JAPAN-VALIDATION",
+        "page": 10,
+        "section": "1.02",
+        "part": "Business Requirements",
+        "title": "Validate AIAE using the Japan POC"
+      },
+      {
+        "id": "BRD-04",
+        "page": 11,
+        "section": "1.03",
+        "part": "Business Requirements",
+        "title": "Lead-management stages"
+      },
+      {
+        "id": "BRD-JOURNEYS",
+        "page": 12,
+        "section": "1.04",
+        "part": "Business Requirements",
+        "title": "New and existing customer journeys"
+      },
+      {
+        "id": "BRD-CHANNELS",
+        "page": 13,
+        "section": "1.05",
+        "part": "Business Requirements",
+        "title": "Lead-entry channels and performance"
+      },
+      {
+        "id": "BRD-REVIEWS",
+        "page": 14,
+        "section": "1.06",
+        "part": "Business Requirements",
+        "title": "Human review and intervention points"
+      },
+      {
+        "id": "BRD-ASSESSMENT",
+        "page": 15,
+        "section": "1.07",
+        "part": "Business Requirements",
+        "title": "Market current-state assessment"
+      },
+      {
+        "id": "BRD-REGIONAL",
+        "page": 16,
+        "section": "1.08",
+        "part": "Business Requirements",
+        "title": "Japan reference and current-state assessment"
+      },
+      {
+        "id": "BRD-03",
+        "page": 17,
+        "section": "1.09",
+        "part": "Business Requirements",
+        "title": "How AIAE identifies gaps before build"
+      },
+      {
+        "id": "BRD-IMPROVEMENT",
+        "page": 18,
+        "section": "1.10",
+        "part": "Business Requirements",
+        "title": "Initial gaps and later continuous improvement"
+      },
+      {
+        "id": "BRD-05",
+        "page": 19,
+        "section": "1.11",
+        "part": "Business Requirements",
+        "title": "Handover and success measures"
+      },
+      {
+        "id": "BRD-MEASUREMENT",
+        "page": 20,
+        "section": "1.12",
+        "part": "Business Requirements",
+        "title": "Engineering value and measurement"
+      },
+      {
+        "id": "BRD-glossary",
+        "page": 21,
+        "section": "1.13",
+        "part": "Business Requirements",
+        "title": "Business glossary"
+      },
+      {
+        "id": "PRD-cover",
+        "page": 22,
+        "part": "Product Requirements",
+        "title": "AIAE Lead Management POC"
+      },
+      {
+        "id": "PRD-contents",
+        "page": 23,
+        "part": "Product Requirements",
+        "title": "Contents"
+      },
+      {
+        "id": "PRD-summary",
+        "page": 24,
+        "section": "2.01",
+        "part": "Product Requirements",
+        "title": "Executive summary"
+      },
+      {
+        "id": "PRD-SUCCESS",
+        "page": 25,
+        "section": "2.02",
+        "part": "Product Requirements",
+        "title": "POC success criteria"
+      },
+      {
+        "id": "PRD-SUCCESS-continued-1",
+        "page": 26,
+        "section": "2.02",
+        "part": "Product Requirements",
+        "title": "POC success criteria · continued"
+      },
+      {
+        "id": "RES-ACCEPTANCE",
+        "page": 27,
+        "section": "2.03",
+        "part": "Product Requirements",
+        "title": "Platform acceptance measures"
+      },
+      {
+        "id": "PRD-BASELINE-DECISIONS",
+        "page": 28,
+        "section": "2.04",
+        "part": "Product Requirements",
+        "title": "Japan baseline and qualification decisions"
+      },
+      {
+        "id": "PRD-status",
+        "page": 29,
+        "section": "2.05",
+        "part": "Product Requirements",
+        "title": "Delivery status definitions"
+      },
+      {
+        "id": "PRD-01",
+        "page": 30,
+        "section": "2.06",
+        "part": "Product Requirements",
+        "title": "AIAE platform features"
+      },
+      {
+        "id": "PRD-REGIONAL-PLATFORM",
+        "page": 31,
+        "section": "2.07",
+        "part": "Product Requirements",
+        "title": "AIAE POC and Japan validation"
+      },
+      {
+        "id": "RES-REUSE",
+        "page": 32,
+        "section": "2.08",
+        "part": "Product Requirements",
+        "title": "POC source and asset ownership"
+      },
+      {
+        "id": "RES-EXTENSION",
+        "page": 33,
+        "section": "2.09",
+        "part": "Product Requirements",
+        "title": "Japan POC change boundaries"
+      },
+      {
+        "id": "PRD-CONTEXT-PACKAGE",
+        "page": 34,
+        "section": "2.10",
+        "part": "Product Requirements",
+        "title": "Discovery and Japan reconfiguration"
+      },
+      {
+        "id": "PRD-PLATFORM-JOURNEYS",
+        "page": 35,
+        "section": "2.11",
+        "part": "Product Requirements",
+        "title": "Human gates and lead-management journeys"
+      },
+      {
+        "id": "PRD-PLATFORM-CHANGE",
+        "page": 36,
+        "section": "2.12",
+        "part": "Product Requirements",
+        "title": "Learning, governed change and traceability"
+      },
+      {
+        "id": "PRD-PLATFORM-OPERATIONS",
+        "page": 37,
+        "section": "2.13",
+        "part": "Product Requirements",
+        "title": "Deployment, ownership and knowledge transfer"
+      },
+      {
+        "id": "PRD-GENERATED-CODE",
+        "page": 38,
+        "section": "2.14",
+        "part": "Product Requirements",
+        "title": "Updates to generated code"
+      },
+      {
+        "id": "PRD-LANGUAGE-ACCESS",
+        "page": 39,
+        "section": "2.15",
+        "part": "Product Requirements",
+        "title": "Market languages and workspace permissions"
+      },
+      {
+        "id": "RES-DISCOVERY",
+        "page": 40,
+        "section": "2.16",
+        "part": "Product Requirements",
+        "title": "Market quality and language inputs"
+      },
+      {
+        "id": "PRD-CHANGE-COVERAGE",
+        "page": 41,
+        "section": "2.17",
+        "part": "Product Requirements",
+        "title": "Change and simulation acceptance coverage"
+      },
+      {
+        "id": "PRD-DISCOVERY",
+        "page": 42,
+        "section": "2.18",
+        "part": "Product Requirements",
+        "title": "Discovery and Japan assessment"
+      },
+      {
+        "id": "PRD-WORKSPACE",
+        "page": 43,
+        "section": "2.19",
+        "part": "Product Requirements",
+        "title": "Workspace, code review and Japan projects"
+      },
+      {
+        "id": "PRD-HANDOVER",
+        "page": 44,
+        "section": "2.20",
+        "part": "Product Requirements",
+        "title": "Independent MetLife operation"
+      },
+      {
+        "id": "PRD-IMPROVEMENT",
+        "page": 45,
+        "section": "2.21",
+        "part": "Product Requirements",
+        "title": "Japan POC business-process improvement"
+      },
+      {
+        "id": "PRD-INTEGRATION",
+        "page": 46,
+        "section": "2.22",
+        "part": "Product Requirements",
+        "title": "Approved APIs and integration code"
+      },
+      {
+        "id": "PRD-02",
+        "page": 47,
+        "section": "2.23",
+        "part": "Product Requirements",
+        "title": "Traffic generation and lead intent"
+      },
+      {
+        "id": "PRD-03",
+        "page": 48,
+        "section": "2.24",
+        "part": "Product Requirements",
+        "title": "Capture and qualification"
+      },
+      {
+        "id": "PRD-04",
+        "page": 49,
+        "section": "2.25",
+        "part": "Product Requirements",
+        "title": "Allocation, engagement and advice"
+      },
+      {
+        "id": "PRD-06",
+        "page": 50,
+        "section": "2.26",
+        "part": "Product Requirements",
+        "title": "Conversion, nurture and reporting"
+      },
+      {
+        "id": "PRD-glossary",
+        "page": 51,
+        "section": "2.27",
+        "part": "Product Requirements",
+        "title": "Product glossary"
+      },
+      {
+        "id": "SAD-cover",
+        "page": 52,
+        "part": "Solution Architecture and Infrastructure",
+        "title": "AIAE Lead Management POC"
+      },
+      {
+        "id": "SAD-contents",
+        "page": 53,
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Contents"
+      },
+      {
+        "id": "SAD-01",
+        "page": 54,
+        "section": "3.01",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Purpose and delivery boundaries"
+      },
+      {
+        "id": "SAD-DIAGRAM",
+        "page": 55,
+        "section": "3.02",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "AIAE platform architecture"
+      },
+      {
+        "id": "SAD-POC",
+        "page": 56,
+        "section": "3.03",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Architecture of a generated POC"
+      },
+      {
+        "id": "RES-CAPABILITIES",
+        "page": 57,
+        "section": "3.04",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Application capability contracts"
+      },
+      {
+        "id": "RES-APP-FLOW",
+        "page": 58,
+        "section": "3.05",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Generated application flow"
+      },
+      {
+        "id": "RES-APP-FLOW-continued-2",
+        "page": 59,
+        "section": "3.05",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Generated application flow · continued"
+      },
+      {
+        "id": "SAD-WORK",
+        "page": 60,
+        "section": "3.06",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Review flow and configurable checkpoints"
+      },
+      {
+        "id": "SAD-AGENTS",
+        "page": 61,
+        "section": "3.07",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "AI agents and engineering stages"
+      },
+      {
+        "id": "SAD-RUNTIME",
+        "page": 62,
+        "section": "3.08",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "How a request runs"
+      },
+      {
+        "id": "SAD-RUN-STATES",
+        "page": 63,
+        "section": "3.09",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Pause, resume and cancellation"
+      },
+      {
+        "id": "SAD-GOVERNANCE",
+        "page": 64,
+        "section": "3.10",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Responsible AI and explainable results"
+      },
+      {
+        "id": "SAD-GUARDRAILS-INPUT",
+        "page": 65,
+        "section": "3.11",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "AI guardrails · inputs and decisions"
+      },
+      {
+        "id": "SAD-GUARDRAILS-BUILD",
+        "page": 66,
+        "section": "3.12",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "AI guardrails · build and handover"
+      },
+      {
+        "id": "SAD-POC-GUARDS",
+        "page": 67,
+        "section": "3.13",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Guardrails in the generated POC"
+      },
+      {
+        "id": "SAD-EVALUATORS",
+        "page": 68,
+        "section": "3.14",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Evaluator framework and decisions"
+      },
+      {
+        "id": "SAD-EVALUATOR-STAGES",
+        "page": 69,
+        "section": "3.15",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Stage checks and example"
+      },
+      {
+        "id": "SAD-04",
+        "page": 70,
+        "section": "3.16",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Data model and database boundaries"
+      },
+      {
+        "id": "SAD-DB-CORE",
+        "page": 71,
+        "section": "3.17",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Core schema · projects and source data"
+      },
+      {
+        "id": "SAD-DB-RUNS",
+        "page": 72,
+        "section": "3.18",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Core schema · runs, checks and handover"
+      },
+      {
+        "id": "SAD-DATA-INTEGRITY",
+        "page": 73,
+        "section": "3.19",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Data integrity, reviews and recovery"
+      },
+      {
+        "id": "SAD-CONTROLS",
+        "page": 74,
+        "section": "3.20",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Project access, data and code ownership"
+      },
+      {
+        "id": "SAD-VERSIONS",
+        "page": 75,
+        "section": "3.21",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Build and code ownership"
+      },
+      {
+        "id": "SAD-SCOPE",
+        "page": 76,
+        "section": "3.22",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Lead-management scope in the design"
+      },
+      {
+        "id": "SAD-SANDBOX",
+        "page": 77,
+        "section": "3.23",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Generated-code execution boundary"
+      },
+      {
+        "id": "SAD-INFRA",
+        "page": 78,
+        "section": "3.24",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Infrastructure components required"
+      },
+      {
+        "id": "SAD-REGIONAL",
+        "page": 79,
+        "section": "3.25",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "AIAE and Japan POC development sandbox"
+      },
+      {
+        "id": "RES-REGIONAL",
+        "page": 80,
+        "section": "3.26",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "POC deployment boundary"
+      },
+      {
+        "id": "SAD-CLI",
+        "page": 81,
+        "section": "3.27",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Technology stack and required CLI tools"
+      },
+      {
+        "id": "SAD-MODELS",
+        "page": 82,
+        "section": "3.28",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "MetIQ capabilities and qualification"
+      },
+      {
+        "id": "SAD-STACK",
+        "page": 83,
+        "section": "3.29",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Backend libraries and technology choices"
+      },
+      {
+        "id": "RES-ALTERNATIVES",
+        "page": 84,
+        "section": "3.30",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Japan reuse and delivery alternatives"
+      },
+      {
+        "id": "SAD-FRONTEND",
+        "page": 85,
+        "section": "3.31",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Frontend libraries and technology choices"
+      },
+      {
+        "id": "SAD-METLIFE-SETUP",
+        "page": 86,
+        "section": "3.32",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "MetLife-led process · enable development"
+      },
+      {
+        "id": "SAD-METLIFE-DELIVERY",
+        "page": 87,
+        "section": "3.33",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "MetLife-led process · environment and delivery"
+      },
+      {
+        "id": "SAD-SERVICE-CONTRACTS",
+        "page": 88,
+        "section": "3.34",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Model, tool and storage contracts"
+      },
+      {
+        "id": "SAD-EXTERNAL-APIS",
+        "page": 89,
+        "section": "3.35",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "External systems through approved APIs"
+      },
+      {
+        "id": "SAD-ACCESS",
+        "page": 90,
+        "section": "3.36",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Enterprise access and open decisions"
+      },
+      {
+        "id": "SAD-OPS",
+        "page": 91,
+        "section": "3.37",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Recovery cases and required evidence"
+      },
+      {
+        "id": "SAD-glossary",
+        "page": 92,
+        "section": "3.38",
+        "part": "Solution Architecture and Infrastructure",
+        "title": "Architecture glossary"
+      },
+      {
+        "id": "TDD-cover",
+        "page": 93,
+        "part": "Technical Design",
+        "title": "AIAE Lead Management POC"
+      },
+      {
+        "id": "TDD-contents",
+        "page": 94,
+        "part": "Technical Design",
+        "title": "Contents"
+      },
+      {
+        "id": "TDD-contents-2",
+        "page": 95,
+        "part": "Technical Design",
+        "title": "Contents · continued"
+      },
+      {
+        "id": "TDD-contents-3",
+        "page": 96,
+        "part": "Technical Design",
+        "title": "Contents · continued"
+      },
+      {
+        "id": "TDD-01",
+        "page": 97,
+        "section": "4.01",
+        "part": "Technical Design",
+        "title": "Purpose and delivery scope"
+      },
+      {
+        "id": "TDD-NEW",
+        "page": 98,
+        "section": "4.02",
+        "part": "Technical Design",
+        "title": "Components and implementation boundaries"
+      },
+      {
+        "id": "RES-PERSONAS",
+        "page": 99,
+        "section": "4.03",
+        "part": "Technical Design",
+        "title": "How delivery teams use AIAE"
+      },
+      {
+        "id": "TDD-TRACE",
+        "page": 100,
+        "section": "4.04",
+        "part": "Technical Design",
+        "title": "How each product requirement is checked"
+      },
+      {
+        "id": "TDD-TRACE-PLATFORM-1",
+        "page": 101,
+        "section": "4.05",
+        "part": "Technical Design",
+        "title": "Platform requirement traceability · 1 of 5"
+      },
+      {
+        "id": "TDD-TRACE-PLATFORM-2",
+        "page": 102,
+        "section": "4.06",
+        "part": "Technical Design",
+        "title": "Platform requirement traceability · 2 of 5"
+      },
+      {
+        "id": "TDD-TRACE-PLATFORM-3",
+        "page": 103,
+        "section": "4.07",
+        "part": "Technical Design",
+        "title": "Platform requirement traceability · 3 of 5"
+      },
+      {
+        "id": "TDD-TRACE-PLATFORM-4",
+        "page": 104,
+        "section": "4.08",
+        "part": "Technical Design",
+        "title": "Platform requirement traceability · 4 of 5"
+      },
+      {
+        "id": "TDD-TRACE-PLATFORM-5",
+        "page": 105,
+        "section": "4.09",
+        "part": "Technical Design",
+        "title": "Platform requirement traceability · 5 of 5"
+      },
+      {
+        "id": "TDD-AGENT-MAP",
+        "page": 106,
+        "section": "4.10",
+        "part": "Technical Design",
+        "title": "Agent workflow and responsibilities"
+      },
+      {
+        "id": "TDD-ORCHESTRATION",
+        "page": 107,
+        "section": "4.11",
+        "part": "Technical Design",
+        "title": "Workflow state machine and routing"
+      },
+      {
+        "id": "TDD-REVIEWS",
+        "page": 108,
+        "section": "4.12",
+        "part": "Technical Design",
+        "title": "POC review plans and returned results"
+      },
+      {
+        "id": "RES-REVIEWS",
+        "page": 109,
+        "section": "4.13",
+        "part": "Technical Design",
+        "title": "Change classes and review timing"
+      },
+      {
+        "id": "TDD-04",
+        "page": 110,
+        "section": "4.14",
+        "part": "Technical Design",
+        "title": "Stage inputs and outputs"
+      },
+      {
+        "id": "TDD-STAGE-CONTRACT",
+        "page": 111,
+        "section": "4.15",
+        "part": "Technical Design",
+        "title": "Stage outputs and dependency rules"
+      },
+      {
+        "id": "TDD-STAGE-RULES",
+        "page": 112,
+        "section": "4.16",
+        "part": "Technical Design",
+        "title": "How stage dependencies are controlled"
+      },
+      {
+        "id": "RES-UPGRADES",
+        "page": 113,
+        "section": "4.17",
+        "part": "Technical Design",
+        "title": "Versioned workflow and upgrades"
+      },
+      {
+        "id": "RES-PAUSE",
+        "page": 114,
+        "section": "4.18",
+        "part": "Technical Design",
+        "title": "Manual pause and safe resume"
+      },
+      {
+        "id": "RES-TRIGGERS",
+        "page": 115,
+        "section": "4.19",
+        "part": "Technical Design",
+        "title": "Automatic hold catalogue"
+      },
+      {
+        "id": "TDD-DATA",
+        "page": 116,
+        "section": "4.20",
+        "part": "Technical Design",
+        "title": "POC data design and field mapping"
+      },
+      {
+        "id": "TDD-SCHEMA",
+        "page": 117,
+        "section": "4.21",
+        "part": "Technical Design",
+        "title": "Platform data model: existing and proposed records"
+      },
+      {
+        "id": "SAD-DB-FIELDS",
+        "page": 118,
+        "section": "4.22",
+        "part": "Technical Design",
+        "title": "Core fields · project and source identity"
+      },
+      {
+        "id": "SAD-DB-RUN-FIELDS",
+        "page": 119,
+        "section": "4.23",
+        "part": "Technical Design",
+        "title": "Core fields · execution and candidate identity"
+      },
+      {
+        "id": "TDD-SCHEMA-2",
+        "page": 120,
+        "section": "4.24",
+        "part": "Technical Design",
+        "title": "Database rules and platform storage"
+      },
+      {
+        "id": "TDD-SCHEMA-3",
+        "page": 121,
+        "section": "4.25",
+        "part": "Technical Design",
+        "title": "Generated POC database rules"
+      },
+      {
+        "id": "TDD-05",
+        "page": 122,
+        "section": "4.26",
+        "part": "Technical Design",
+        "title": "Platform transactions and schema changes"
+      },
+      {
+        "id": "TDD-FILES",
+        "page": 123,
+        "section": "4.27",
+        "part": "Technical Design",
+        "title": "Azure Blob save and recovery steps"
+      },
+      {
+        "id": "TDD-07",
+        "page": 124,
+        "section": "4.28",
+        "part": "Technical Design",
+        "title": "Run queue and worker flow"
+      },
+      {
+        "id": "TDD-API",
+        "page": 125,
+        "section": "4.29",
+        "part": "Technical Design",
+        "title": "API operations"
+      },
+      {
+        "id": "TDD-API-SCHEMA",
+        "page": 126,
+        "section": "4.30",
+        "part": "Technical Design",
+        "title": "API data formats and version rules"
+      },
+      {
+        "id": "TDD-UI",
+        "page": 127,
+        "section": "4.31",
+        "part": "Technical Design",
+        "title": "Command state and workflow state"
+      },
+      {
+        "id": "TDD-EVENTS",
+        "page": 128,
+        "section": "4.32",
+        "part": "Technical Design",
+        "title": "Saved events and reconnect behaviour"
+      },
+      {
+        "id": "TDD-ERRORS",
+        "page": 129,
+        "section": "4.33",
+        "part": "Technical Design",
+        "title": "API errors and retry rules"
+      },
+      {
+        "id": "TDD-CODE-CONTRACT",
+        "page": 130,
+        "section": "4.34",
+        "part": "Technical Design",
+        "title": "Code planning, changes and review"
+      },
+      {
+        "id": "TDD-GENERATION",
+        "page": 131,
+        "section": "4.35",
+        "part": "Technical Design",
+        "title": "Generate a runnable application"
+      },
+      {
+        "id": "TDD-06",
+        "page": 132,
+        "section": "4.36",
+        "part": "Technical Design",
+        "title": "Repository ownership and stale changes"
+      },
+      {
+        "id": "TDD-CHANGE-REVIEW",
+        "page": 133,
+        "section": "4.37",
+        "part": "Technical Design",
+        "title": "Frontend diff and Japan simulation flow"
+      },
+      {
+        "id": "TDD-MODEL",
+        "page": 134,
+        "section": "4.38",
+        "part": "Technical Design",
+        "title": "MetIQ model use and controls"
+      },
+      {
+        "id": "RES-MODELS",
+        "page": 135,
+        "section": "4.39",
+        "part": "Technical Design",
+        "title": "Agent cards and model routing"
+      },
+      {
+        "id": "RES-AI-PLAN",
+        "page": 136,
+        "section": "4.40",
+        "part": "Technical Design",
+        "title": "AI-feature review plan"
+      },
+      {
+        "id": "TDD-DELIVERY-ADAPTERS",
+        "page": 137,
+        "section": "4.41",
+        "part": "Technical Design",
+        "title": "Git, pipeline and work-item connections"
+      },
+      {
+        "id": "TDD-EXTERNAL-CONTRACT",
+        "page": 138,
+        "section": "4.42",
+        "part": "Technical Design",
+        "title": "External API contract requirements"
+      },
+      {
+        "id": "RES-CONNECTORS",
+        "page": 139,
+        "section": "4.43",
+        "part": "Technical Design",
+        "title": "API and tool extension contract"
+      },
+      {
+        "id": "RES-OUTCOMES",
+        "page": 140,
+        "section": "4.44",
+        "part": "Technical Design",
+        "title": "Outcome-event API contract"
+      },
+      {
+        "id": "TDD-MOCK-APIS",
+        "page": 141,
+        "section": "4.45",
+        "part": "Technical Design",
+        "title": "Mock endpoint and payload examples"
+      },
+      {
+        "id": "TDD-TOOL-CONTRACT",
+        "page": 142,
+        "section": "4.46",
+        "part": "Technical Design",
+        "title": "Tool access and safety rules"
+      },
+      {
+        "id": "TDD-SANDBOX",
+        "page": 143,
+        "section": "4.47",
+        "part": "Technical Design",
+        "title": "Isolated build and test runtime"
+      },
+      {
+        "id": "TDD-08",
+        "page": 144,
+        "section": "4.48",
+        "part": "Technical Design",
+        "title": "POC user authentication and session control"
+      },
+      {
+        "id": "TDD-AUTHZ",
+        "page": 145,
+        "section": "4.49",
+        "part": "Technical Design",
+        "title": "Roles, service access and secure connections"
+      },
+      {
+        "id": "TDD-PERMISSIONS",
+        "page": 146,
+        "section": "4.50",
+        "part": "Technical Design",
+        "title": "Workspace permissions · 1 of 2"
+      },
+      {
+        "id": "TDD-PERMISSIONS-2",
+        "page": 147,
+        "section": "4.51",
+        "part": "Technical Design",
+        "title": "Workspace permissions · 2 of 2"
+      },
+      {
+        "id": "RES-ROLES",
+        "page": 148,
+        "section": "4.52",
+        "part": "Technical Design",
+        "title": "Delivery responsibility matrix"
+      },
+      {
+        "id": "TDD-THREATS",
+        "page": 149,
+        "section": "4.53",
+        "part": "Technical Design",
+        "title": "Security risks and controls"
+      },
+      {
+        "id": "TDD-EVALUATION",
+        "page": 150,
+        "section": "4.54",
+        "part": "Technical Design",
+        "title": "How checks decide pass or fail"
+      },
+      {
+        "id": "TDD-BUSINESS-CHECKS",
+        "page": 151,
+        "section": "4.55",
+        "part": "Technical Design",
+        "title": "Lead-management checks"
+      },
+      {
+        "id": "JAPAN-capabilities-1",
+        "page": 152,
+        "section": "4.56",
+        "part": "Technical Design",
+        "title": "Japan capabilities · 1 of 3"
+      },
+      {
+        "id": "JAPAN-capabilities-2",
+        "page": 153,
+        "section": "4.57",
+        "part": "Technical Design",
+        "title": "Japan capabilities · 2 of 3"
+      },
+      {
+        "id": "JAPAN-capabilities-3",
+        "page": 154,
+        "section": "4.58",
+        "part": "Technical Design",
+        "title": "Japan capabilities · 3 of 3"
+      },
+      {
+        "id": "RES-JAPAN",
+        "page": 155,
+        "section": "4.59",
+        "part": "Technical Design",
+        "title": "Japan parity and UAT baseline"
+      },
+      {
+        "id": "RES-METRICS",
+        "page": 156,
+        "section": "4.60",
+        "part": "Technical Design",
+        "title": "Outcome and engineering metrics"
+      },
+      {
+        "id": "RES-SIMULATION",
+        "page": 157,
+        "section": "4.61",
+        "part": "Technical Design",
+        "title": "Simulation evaluation protocol"
+      },
+      {
+        "id": "RES-OCASES",
+        "page": 158,
+        "section": "4.62",
+        "part": "Technical Design",
+        "title": "Eight replay acceptance cases"
+      },
+      {
+        "id": "TDD-INFRA",
+        "page": 159,
+        "section": "4.63",
+        "part": "Technical Design",
+        "title": "Deployment configuration and startup"
+      },
+      {
+        "id": "TDD-RELEASE",
+        "page": 160,
+        "section": "4.64",
+        "part": "Technical Design",
+        "title": "Development sandbox build and deployment"
+      },
+      {
+        "id": "TDD-PROFILE",
+        "page": 161,
+        "section": "4.65",
+        "part": "Technical Design",
+        "title": "Shared development operating profile"
+      },
+      {
+        "id": "TDD-COST",
+        "page": 162,
+        "section": "4.66",
+        "part": "Technical Design",
+        "title": "Cost estimate and budget controls"
+      },
+      {
+        "id": "TDD-COST-CONTROL",
+        "page": 163,
+        "section": "4.67",
+        "part": "Technical Design",
+        "title": "Usage limits and MetLife cost reporting"
+      },
+      {
+        "id": "TDD-RECOVERY",
+        "page": 164,
+        "section": "4.68",
+        "part": "Technical Design",
+        "title": "Recovery steps and proof"
+      },
+      {
+        "id": "TDD-RETENTION",
+        "page": 165,
+        "section": "4.69",
+        "part": "Technical Design",
+        "title": "Data access, retention and deletion"
+      },
+      {
+        "id": "TDD-PRIVACY-PACKS",
+        "page": 166,
+        "section": "4.70",
+        "part": "Technical Design",
+        "title": "Market-sensitive data test packs"
+      },
+      {
+        "id": "TDD-RETENTION-CLASSES",
+        "page": 167,
+        "section": "4.71",
+        "part": "Technical Design",
+        "title": "Artifact retention and deletion authority"
+      },
+      {
+        "id": "TDD-RETENTION-CLASSES-continued-3",
+        "page": 168,
+        "section": "4.71",
+        "part": "Technical Design",
+        "title": "Artifact retention and deletion authority · continued"
+      },
+      {
+        "id": "RES-DATA",
+        "page": 169,
+        "section": "4.72",
+        "part": "Technical Design",
+        "title": "Market compliance and data packs"
+      },
+      {
+        "id": "TDD-OBS",
+        "page": 170,
+        "section": "4.73",
+        "part": "Technical Design",
+        "title": "Development sandbox monitoring"
+      },
+      {
+        "id": "TDD-OPS",
+        "page": 171,
+        "section": "4.74",
+        "part": "Technical Design",
+        "title": "Operations and incident response"
+      },
+      {
+        "id": "RES-STACK",
+        "page": 172,
+        "section": "4.75",
+        "part": "Technical Design",
+        "title": "Stack and observability decisions"
+      },
+      {
+        "id": "RES-OPERATIONS",
+        "page": 173,
+        "section": "4.76",
+        "part": "Technical Design",
+        "title": "LLMOps and AgentOps practice"
+      },
+      {
+        "id": "RES-HARNESS",
+        "page": 174,
+        "section": "4.77",
+        "part": "Technical Design",
+        "title": "Reliable agent execution"
+      },
+      {
+        "id": "TDD-MILESTONES",
+        "page": 175,
+        "section": "4.78",
+        "part": "Technical Design",
+        "title": "Implementation milestones and exit criteria"
+      },
+      {
+        "id": "TDD-MILESTONES-2",
+        "page": 176,
+        "section": "4.79",
+        "part": "Technical Design",
+        "title": "Prototype, POC and handover milestones"
+      },
+      {
+        "id": "RES-DELIVERY",
+        "page": 177,
+        "section": "4.80",
+        "part": "Technical Design",
+        "title": "Deliverables and delivery gates"
+      },
+      {
+        "id": "TDD-GANTT",
+        "page": 178,
+        "section": "4.81",
+        "part": "Technical Design",
+        "title": "Delivery schedule · handover 31 December"
+      },
+      {
+        "id": "TDD-CHECKS",
+        "page": 179,
+        "section": "4.82",
+        "part": "Technical Design",
+        "title": "Verification · data and generation"
+      },
+      {
+        "id": "TDD-CHECKS-2",
+        "page": 180,
+        "section": "4.83",
+        "part": "Technical Design",
+        "title": "Verification · reviews and model access"
+      },
+      {
+        "id": "TDD-CHECKS-3",
+        "page": 181,
+        "section": "4.84",
+        "part": "Technical Design",
+        "title": "Verification · deployment and handover"
+      },
+      {
+        "id": "RES-SAFETY",
+        "page": 182,
+        "section": "4.85",
+        "part": "Technical Design",
+        "title": "Guardrail verification mapping"
+      },
+      {
+        "id": "RES-TESTS",
+        "page": 183,
+        "section": "4.86",
+        "part": "Technical Design",
+        "title": "Additional scenario coverage"
+      },
+      {
+        "id": "TDD-BENCHMARK",
+        "page": 184,
+        "section": "4.87",
+        "part": "Technical Design",
+        "title": "Coding qualification benchmark"
+      },
+      {
+        "id": "TDD-09",
+        "page": 185,
+        "section": "4.88",
+        "part": "Technical Design",
+        "title": "Handover package and receipt"
+      },
+      {
+        "id": "TDD-SUPPORT",
+        "page": 186,
+        "section": "4.89",
+        "part": "Technical Design",
+        "title": "Correction period and support responsibilities"
+      },
+      {
+        "id": "TDD-REGIONAL-HANDOVER",
+        "page": 187,
+        "section": "4.90",
+        "part": "Technical Design",
+        "title": "POC isolation and independent handover"
+      },
+      {
+        "id": "TDD-DECISIONS",
+        "page": 188,
+        "section": "4.91",
+        "part": "Technical Design",
+        "title": "Technical decisions"
+      },
+      {
+        "id": "RES-DECISIONS",
+        "page": 189,
+        "section": "4.92",
+        "part": "Technical Design",
+        "title": "Verification evidence and acceptance records"
+      },
+      {
+        "id": "TDD-DEPENDENCIES",
+        "page": 190,
+        "section": "4.93",
+        "part": "Technical Design",
+        "title": "Development prerequisites · inputs and build"
+      },
+      {
+        "id": "TDD-DEPENDENCIES-DELIVERY",
+        "page": 191,
+        "section": "4.94",
+        "part": "Technical Design",
+        "title": "Environment and delivery prerequisites"
+      },
+      {
+        "id": "RES-DEPENDENCIES",
+        "page": 192,
+        "section": "4.95",
+        "part": "Technical Design",
+        "title": "External tasks and work tracking"
+      },
+      {
+        "id": "TDD-DEPENDENCIES-INPUTS",
+        "page": 193,
+        "section": "4.96",
+        "part": "Technical Design",
+        "title": "Required confirmations and assumptions"
+      },
+      {
+        "id": "TDD-RISKS-1",
+        "page": 194,
+        "section": "4.97",
+        "part": "Technical Design",
+        "title": "Delivery risks and responses · 1 of 2"
+      },
+      {
+        "id": "TDD-RISKS-2",
+        "page": 195,
+        "section": "4.98",
+        "part": "Technical Design",
+        "title": "Delivery risks and responses · 2 of 2"
+      },
+      {
+        "id": "TDD-AGENT-MATRIX-1",
+        "page": 196,
+        "section": "4.99",
+        "part": "Technical Design",
+        "title": "Agent technical matrix · 1 of 4"
+      },
+      {
+        "id": "TDD-AGENT-MATRIX-2",
+        "page": 197,
+        "section": "4.100",
+        "part": "Technical Design",
+        "title": "Agent technical matrix · 2 of 4"
+      },
+      {
+        "id": "TDD-AGENT-MATRIX-3",
+        "page": 198,
+        "section": "4.101",
+        "part": "Technical Design",
+        "title": "Agent technical matrix · 3 of 4"
+      },
+      {
+        "id": "TDD-AGENT-MATRIX-4",
+        "page": 199,
+        "section": "4.102",
+        "part": "Technical Design",
+        "title": "Agent technical matrix · 4 of 4"
+      },
+      {
+        "id": "TDD-AGENTS-CONTEXT",
+        "page": 200,
+        "section": "4.103",
+        "part": "Technical Design",
+        "title": "Context and requirements"
+      },
+      {
+        "id": "TDD-AGENTS-PLAN",
+        "page": 201,
+        "section": "4.104",
+        "part": "Technical Design",
+        "title": "Data readiness and planning"
+      },
+      {
+        "id": "TDD-AGENTS-CASES",
+        "page": 202,
+        "section": "4.105",
+        "part": "Technical Design",
+        "title": "Impact and expected cases"
+      },
+      {
+        "id": "TDD-AGENTS-DESIGN",
+        "page": 203,
+        "section": "4.106",
+        "part": "Technical Design",
+        "title": "Screen and data design"
+      },
+      {
+        "id": "TDD-AGENTS-BUILD",
+        "page": 204,
+        "section": "4.107",
+        "part": "Technical Design",
+        "title": "Coding and frontend"
+      },
+      {
+        "id": "TDD-AGENTS-DATA",
+        "page": 205,
+        "section": "4.108",
+        "part": "Technical Design",
+        "title": "Backend and data handling"
+      },
+      {
+        "id": "TDD-AGENTS-TOOLS",
+        "page": 206,
+        "section": "4.109",
+        "part": "Technical Design",
+        "title": "Optional AI and packaging"
+      },
+      {
+        "id": "TDD-AGENTS-REVIEW",
+        "page": 207,
+        "section": "4.110",
+        "part": "Technical Design",
+        "title": "Code and security review"
+      },
+      {
+        "id": "TDD-AGENTS-QUALITY",
+        "page": 208,
+        "section": "4.111",
+        "part": "Technical Design",
+        "title": "Vulnerability and code quality"
+      },
+      {
+        "id": "TDD-AGENTS-CONTRACTS",
+        "page": 209,
+        "section": "4.112",
+        "part": "Technical Design",
+        "title": "Correctness and dependencies"
+      },
+      {
+        "id": "TDD-AGENTS-RUNTIME",
+        "page": 210,
+        "section": "4.113",
+        "part": "Technical Design",
+        "title": "Configuration and runtime"
+      },
+      {
+        "id": "TDD-AGENTS-HANDOVER",
+        "page": 211,
+        "section": "4.114",
+        "part": "Technical Design",
+        "title": "Development checks and handover"
+      },
+      {
+        "id": "TDD-SCENARIOS-1",
+        "page": 212,
+        "section": "4.115",
+        "part": "Technical Design",
+        "title": "From a request to a POC"
+      },
+      {
+        "id": "TDD-SCENARIOS-2",
+        "page": 213,
+        "section": "4.116",
+        "part": "Technical Design",
+        "title": "Unavailable tools and human changes"
+      },
+      {
+        "id": "TDD-SCENARIOS-3",
+        "page": 214,
+        "section": "4.117",
+        "part": "Technical Design",
+        "title": "Failed checks and returned findings"
+      },
+      {
+        "id": "TDD-CHANGE-CASES",
+        "page": 215,
+        "section": "4.118",
+        "part": "Technical Design",
+        "title": "Human-requested change cases"
+      },
+      {
+        "id": "TDD-LIB1",
+        "page": 216,
+        "section": "4.119",
+        "part": "Technical Design",
+        "title": "Backend libraries · platform core"
+      },
+      {
+        "id": "TDD-LIB2",
+        "page": 217,
+        "section": "4.120",
+        "part": "Technical Design",
+        "title": "Backend libraries · intake and tools"
+      },
+      {
+        "id": "TDD-LIB3",
+        "page": 218,
+        "section": "4.121",
+        "part": "Technical Design",
+        "title": "Backend libraries · code understanding"
+      },
+      {
+        "id": "TDD-LIB4",
+        "page": 219,
+        "section": "4.122",
+        "part": "Technical Design",
+        "title": "Backend libraries · execution and adapters"
+      },
+      {
+        "id": "TDD-FE1",
+        "page": 220,
+        "section": "4.123",
+        "part": "Technical Design",
+        "title": "Frontend libraries · interface"
+      },
+      {
+        "id": "TDD-FE2",
+        "page": 221,
+        "section": "4.124",
+        "part": "Technical Design",
+        "title": "Frontend libraries · build and lint"
+      },
+      {
+        "id": "TDD-FE3",
+        "page": 222,
+        "section": "4.125",
+        "part": "Technical Design",
+        "title": "Frontend libraries · data and content"
+      },
+      {
+        "id": "TDD-FE4",
+        "page": 223,
+        "section": "4.126",
+        "part": "Technical Design",
+        "title": "Frontend libraries · testing and types"
+      },
+      {
+        "id": "TDD-CLI1",
+        "page": 224,
+        "section": "4.127",
+        "part": "Technical Design",
+        "title": "Required CLI tools · development and builds"
+      },
+      {
+        "id": "TDD-CLI2",
+        "page": 225,
+        "section": "4.128",
+        "part": "Technical Design",
+        "title": "Required CLI tools · pipeline and project tasks"
+      },
+      {
+        "id": "TDD-glossary",
+        "page": 226,
+        "section": "4.129",
+        "part": "Technical Design",
+        "title": "Technical glossary"
+      },
+      {
+        "id": "INFRA-appendix",
+        "page": 227,
+        "part": "Infrastructure Requirements",
+        "title": "Infrastructure Requirements"
+      },
+      {
+        "id": "INFRA-contents",
+        "page": 228,
+        "part": "Infrastructure Requirements",
+        "title": "Contents"
+      },
+      {
+        "id": "INFRA-AIAE",
+        "page": 229,
+        "section": "A.01",
+        "part": "Infrastructure Requirements",
+        "title": "AIAE infrastructure components"
+      },
+      {
+        "id": "INFRA-AIAE-continued-4",
+        "page": 230,
+        "section": "A.01",
+        "part": "Infrastructure Requirements",
+        "title": "AIAE infrastructure components · continued"
+      },
+      {
+        "id": "INFRA-POC",
+        "page": 231,
+        "section": "A.02",
+        "part": "Infrastructure Requirements",
+        "title": "Generated POC infrastructure"
+      },
+      {
+        "id": "OOS-appendix",
+        "page": 232,
+        "part": "Out-of-Scope Register",
+        "title": "Out-of-Scope Register"
+      },
+      {
+        "id": "OOS-contents",
+        "page": 233,
+        "part": "Out-of-Scope Register",
+        "title": "Contents"
+      },
+      {
+        "id": "OOS-PRD-platform-scope",
+        "page": 234,
+        "section": "B.01",
+        "part": "Out-of-Scope Register",
+        "title": "Platform exclusions and removals"
+      },
+      {
+        "id": "OOS-PRD-platform-scope-continued-5",
+        "page": 235,
+        "section": "B.01",
+        "part": "Out-of-Scope Register",
+        "title": "Platform exclusions and removals · continued"
+      },
+      {
+        "id": "OOS-PRD-scope",
+        "page": 236,
+        "section": "B.02",
+        "part": "Out-of-Scope Register",
+        "title": "Out of scope: delivery boundaries"
+      },
+      {
+        "id": "OOS-PRD-scope-detail",
+        "page": 237,
+        "section": "B.03",
+        "part": "Out-of-Scope Register",
+        "title": "Out of scope: delivery boundaries · continued"
+      },
+      {
+        "id": "OOS-PRD-business-scope",
+        "page": 238,
+        "section": "B.04",
+        "part": "Out-of-Scope Register",
+        "title": "Out of scope: business features"
+      },
+      {
+        "id": "OOS-PRD-removals",
+        "page": 239,
+        "section": "B.05",
+        "part": "Out-of-Scope Register",
+        "title": "Product removal decisions"
+      }
+    ]
+  },
+  "checks": {
+    "duplicate_ids": [],
+    "broken_anchors": [],
+    "missing_images": 0,
+    "continuous_numbers": true,
+    "removed_register_pages": 0,
+    "signoff_versions": [
+      "0.2",
+      "0.2",
+      "0.2",
+      "0.2"
+    ],
+    "signoff_decisions": [
+      "Not recorded",
+      "Not recorded",
+      "Not recorded",
+      "Not recorded"
+    ]
+  },
+  "geometry": {
+    "print": [],
+    "screen": []
+  },
+  "responsive": {
+    "390": [],
+    "700": []
+  },
+  "errors": []
+}

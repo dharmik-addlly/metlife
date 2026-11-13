@@ -1,0 +1,43 @@
+{
+  "master_pages": 259,
+  "architecture_pages": 53,
+  "stack_master_pages": [
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77
+  ],
+  "entries": {
+    "backend": 36,
+    "frontend": 37,
+    "infrastructure": 14,
+    "cli": 10
+  },
+  "columns": [
+    "Name",
+    "Purpose"
+  ],
+  "inventory_checked_against_technical_reference": true,
+  "layout": {
+    "screen": {
+      "pages": 53,
+      "duplicates": [],
+      "broken": [],
+      "numbering": true,
+      "overflow": []
+    },
+    "print": {
+      "pages": 53,
+      "duplicates": [],
+      "broken": [],
+      "numbering": true,
+      "overflow": []
+    }
+  },
+  "pdf_pages": 53,
+  "pdf_footers_checked": true
+}

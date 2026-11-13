@@ -6,7 +6,7 @@
   "editorial_revision": "Concise business requirements and delivery flow; lead-management-only POCs using MetLife-approved tools, with draft approaches for tool gaps; feature details in PRD; full source preserved in references",
   "stage_feature_definitions": {
     "Planned": "Features already planned for validation through the Japan POC.",
-    "New": "Additional features introduced in Agnisha\u2019s BRD."
+    "New": "Additional features introduced in Agnisha’s BRD."
   },
   "delivery_boundary": "AIAE creates POCs only within MetLife lead-management functional boundaries using MetLife-approved technology. Available approved tools enable build and test; missing tools lead to draft approaches with gaps, dependencies and next steps. MetLife owns further development, production readiness, live integrations, deployment, maintenance and operations after handover.",
   "source_html_pages": 151,
@@ -15,26 +15,34 @@
     "PRD": {
       "file": "01_AIAE_Product_Requirements",
       "title": "Product Requirements",
-      "pages": 9,
-      "retained_detail_pages": 0
+      "pages": 28,
+      "retained_detail_pages": 0,
+      "version": "0.7"
     },
     "BRD": {
       "file": "02_AIAE_Business_Requirements",
       "title": "Business Requirements",
-      "pages": 6,
-      "retained_detail_pages": 0
+      "pages": 13,
+      "retained_detail_pages": 0,
+      "version": "0.4"
     },
     "SAD": {
       "file": "03_AIAE_Solution_Architecture",
       "title": "Solution Architecture",
-      "pages": 42,
-      "retained_detail_pages": 32
+      "pages": 41,
+      "retained_detail_pages": 0,
+      "orientation": "mixed",
+      "landscape_pages": [
+        "SAD-DIAGRAM"
+      ],
+      "version": "0.4"
     },
     "TDD": {
       "file": "04_AIAE_Technical_Details",
-      "title": "Technical Details",
-      "pages": 87,
-      "retained_detail_pages": 65
+      "title": "Technical Design Document",
+      "pages": 106,
+      "retained_detail_pages": 0,
+      "version": "0.4"
     }
   },
   "coverage": [
@@ -68,7 +76,7 @@
     {
       "source_page": 4,
       "source_id": "appendix-navigation",
-      "title": "Contents \u00b7 Controls and delivery",
+      "title": "Contents · Controls and delivery",
       "document": "REF",
       "page": 4,
       "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#appendix-navigation",
@@ -77,7 +85,7 @@
     {
       "source_page": 5,
       "source_id": "appendix-contents",
-      "title": "Contents \u00b7 Appendices",
+      "title": "Contents · Appendices",
       "document": "REF",
       "page": 5,
       "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#appendix-contents",
@@ -95,7 +103,7 @@
     {
       "source_page": 7,
       "source_id": "regional-business-process",
-      "title": "1.2 MetLife\u2019s lead management process",
+      "title": "1.2 MetLife’s lead management process",
       "document": "REF",
       "page": 7,
       "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-business-process",
@@ -167,7 +175,7 @@
     {
       "source_page": 15,
       "source_id": "scope-catalogue",
-      "title": "2.1 AIAE platform \u00b7 In scope",
+      "title": "2.1 AIAE platform · In scope",
       "document": "REF",
       "page": 15,
       "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#scope-catalogue",
@@ -185,7 +193,7 @@
     {
       "source_page": 17,
       "source_id": "scope-aiae-out-page",
-      "title": "2.3 AIAE platform \u00b7 Out of scope",
+      "title": "2.3 AIAE platform · Out of scope",
       "document": "REF",
       "page": 17,
       "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#scope-aiae-out-page",
@@ -194,7 +202,7 @@
     {
       "source_page": 18,
       "source_id": "scope-business-out-page",
-      "title": "2.3 AIAE platform \u00b7 Out of scope",
+      "title": "2.3 AIAE platform · Out of scope",
       "document": "REF",
       "page": 18,
       "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#scope-business-out-page",
@@ -258,55 +266,55 @@
       "source_page": 25,
       "source_id": "baseline-9",
       "title": "3 Regional AIAE architecture",
-      "document": "SAD",
-      "page": 11,
-      "html": "03_AIAE_Solution_Architecture.html#baseline-9",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 25,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-9",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 26,
       "source_id": "baseline-10",
       "title": "3.1.1 Read the architecture views",
-      "document": "SAD",
-      "page": 12,
-      "html": "03_AIAE_Solution_Architecture.html#baseline-10",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 26,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-10",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 27,
       "source_id": "baseline-11",
       "title": "3.2 Regional AIAE deployment",
-      "document": "SAD",
-      "page": 13,
-      "html": "03_AIAE_Solution_Architecture.html#baseline-11",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 27,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-11",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 28,
       "source_id": "regional-rollout-page",
       "title": "3.3 Deploying AIAE in a new region",
-      "document": "SAD",
-      "page": 14,
-      "html": "03_AIAE_Solution_Architecture.html#regional-rollout-page",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 28,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-rollout-page",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 29,
       "source_id": "regional-isolation-proof",
       "title": "3.3.1 Regional isolation and activation evidence",
-      "document": "SAD",
-      "page": 15,
-      "html": "03_AIAE_Solution_Architecture.html#regional-isolation-proof",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 29,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-isolation-proof",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 30,
       "source_id": "v22-market-handover",
       "title": "3.3.2 Regional system and JV handover",
-      "document": "SAD",
-      "page": 16,
-      "html": "03_AIAE_Solution_Architecture.html#v22-market-handover",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 30,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v22-market-handover",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 31,
@@ -339,145 +347,145 @@
       "source_page": 34,
       "source_id": "baseline-13",
       "title": "4.2.1 Task handling",
-      "document": "TDD",
-      "page": 23,
-      "html": "04_AIAE_Technical_Details.html#baseline-13",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 34,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-13",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 35,
       "source_id": "agent-handoffs-detail",
       "title": "4.3.2 Complete POC generation and handoff lifecycle",
-      "document": "SAD",
-      "page": 17,
-      "html": "03_AIAE_Solution_Architecture.html#agent-handoffs-detail",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 35,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#agent-handoffs-detail",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 36,
       "source_id": "lifecycle-define-design",
       "title": "4.3.2a Define the POC",
-      "document": "SAD",
-      "page": 18,
-      "html": "03_AIAE_Solution_Architecture.html#lifecycle-define-design",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 36,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#lifecycle-define-design",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 37,
       "source_id": "lifecycle-build-handoff",
       "title": "4.3.2b Data Package, design and readiness",
-      "document": "SAD",
-      "page": 19,
-      "html": "03_AIAE_Solution_Architecture.html#lifecycle-build-handoff",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 37,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#lifecycle-build-handoff",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 38,
       "source_id": "lifecycle-execution-handoff",
       "title": "4.3.2c Coding, environment and candidate handoff",
-      "document": "SAD",
-      "page": 20,
-      "html": "03_AIAE_Solution_Architecture.html#lifecycle-execution-handoff",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 38,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#lifecycle-execution-handoff",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 39,
       "source_id": "lifecycle-metlife-validation",
       "title": "4.3.2d MetLife testing and final POC acceptance",
-      "document": "SAD",
-      "page": 21,
-      "html": "03_AIAE_Solution_Architecture.html#lifecycle-metlife-validation",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 39,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#lifecycle-metlife-validation",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 40,
       "source_id": "code-engine",
       "title": "4.4 Task delivery and failure recovery",
-      "document": "TDD",
-      "page": 24,
-      "html": "04_AIAE_Technical_Details.html#code-engine",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 40,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#code-engine",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 41,
       "source_id": "code-evidence-proof",
       "title": "4.4.1 Coding proof: trace the rule to its tests",
-      "document": "TDD",
-      "page": 25,
-      "html": "04_AIAE_Technical_Details.html#code-evidence-proof",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 41,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#code-evidence-proof",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 42,
       "source_id": "controlled-execution-environments",
       "title": "4.4.2 Two controlled execution environments",
-      "document": "SAD",
-      "page": 22,
-      "html": "03_AIAE_Solution_Architecture.html#controlled-execution-environments",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 42,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#controlled-execution-environments",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 43,
       "source_id": "regional-coding-approach",
       "title": "4.4.3 Coding execution and recovery",
-      "document": "TDD",
-      "page": 26,
-      "html": "04_AIAE_Technical_Details.html#regional-coding-approach",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 43,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-coding-approach",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 44,
       "source_id": "baseline-15",
       "title": "4.5 Human decisions and automatic checks",
-      "document": "TDD",
-      "page": 27,
-      "html": "04_AIAE_Technical_Details.html#baseline-15",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 44,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-15",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 45,
       "source_id": "saved-progress-memory",
       "title": "4.6 Saved progress and trusted project context",
-      "document": "TDD",
-      "page": 28,
-      "html": "04_AIAE_Technical_Details.html#saved-progress-memory",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 45,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#saved-progress-memory",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 46,
       "source_id": "aiae-development-environment-lifecycle",
       "title": "4.7 Development testing and resource lifecycle",
-      "document": "SAD",
-      "page": 23,
-      "html": "03_AIAE_Solution_Architecture.html#aiae-development-environment-lifecycle",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 46,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#aiae-development-environment-lifecycle",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 47,
       "source_id": "baseline-16",
       "title": "4.8 Monitoring and improvement",
-      "document": "TDD",
-      "page": 29,
-      "html": "04_AIAE_Technical_Details.html#baseline-16",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 47,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-16",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 48,
       "source_id": "v22-monitoring",
       "title": "4.8.3 Market monitoring and evidence",
-      "document": "TDD",
-      "page": 30,
-      "html": "04_AIAE_Technical_Details.html#v22-monitoring",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 48,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v22-monitoring",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 49,
       "source_id": "v22-agentops",
-      "title": "4.8.4 Operate AI safely \u00b7 AgentOps and LLMOps",
-      "document": "TDD",
-      "page": 31,
-      "html": "04_AIAE_Technical_Details.html#v22-agentops",
-      "treatment": "Main document; original body retained"
+      "title": "4.8.4 Operate AI safely · AgentOps and LLMOps",
+      "document": "REF",
+      "page": 49,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v22-agentops",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 50,
@@ -501,118 +509,118 @@
       "source_page": 52,
       "source_id": "baseline-17",
       "title": "4.10 Platform data",
-      "document": "SAD",
-      "page": 24,
-      "html": "03_AIAE_Solution_Architecture.html#baseline-17",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 52,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-17",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 53,
       "source_id": "azure-boards",
-      "title": "4.11.1 Azure Boards \u00b7 automated work tracking",
-      "document": "TDD",
-      "page": 32,
-      "html": "04_AIAE_Technical_Details.html#azure-boards",
-      "treatment": "Main document; original body retained"
+      "title": "4.11.1 Azure Boards · automated work tracking",
+      "document": "REF",
+      "page": 53,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#azure-boards",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 54,
       "source_id": "v22-developer",
       "title": "4.11.3 GitHub, Azure DevOps and human developers",
-      "document": "TDD",
-      "page": 33,
-      "html": "04_AIAE_Technical_Details.html#v22-developer",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 54,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v22-developer",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 55,
       "source_id": "delivery-readiness",
       "title": "4.12 Hand over the tested candidate",
-      "document": "TDD",
-      "page": 34,
-      "html": "04_AIAE_Technical_Details.html#delivery-readiness",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 55,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#delivery-readiness",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 56,
       "source_id": "workflow-boundaries-page",
       "title": "4.13 Integration dependencies",
-      "document": "SAD",
-      "page": 25,
-      "html": "03_AIAE_Solution_Architecture.html#workflow-boundaries-page",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 56,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#workflow-boundaries-page",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 57,
       "source_id": "metlife-identity-boundary",
       "title": "4.14 Identity, API and privileged access",
-      "document": "SAD",
-      "page": 26,
-      "html": "03_AIAE_Solution_Architecture.html#metlife-identity-boundary",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 57,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#metlife-identity-boundary",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 58,
       "source_id": "enterprise-environment-readiness",
       "title": "4.14.1 Access model and readiness",
-      "document": "SAD",
-      "page": 27,
-      "html": "03_AIAE_Solution_Architecture.html#enterprise-environment-readiness",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 58,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#enterprise-environment-readiness",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 59,
       "source_id": "runtime-controls",
       "title": "4.16 Guardrails for the generated POC",
-      "document": "TDD",
-      "page": 35,
-      "html": "04_AIAE_Technical_Details.html#runtime-controls",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 59,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#runtime-controls",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 60,
       "source_id": "regional-evaluation",
       "title": "4.17 How agent quality is evaluated",
-      "document": "TDD",
-      "page": 36,
-      "html": "04_AIAE_Technical_Details.html#regional-evaluation",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 60,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-evaluation",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 61,
       "source_id": "regional-evaluation-stages",
       "title": "4.18 Fit evaluation to each delivery stage",
-      "document": "TDD",
-      "page": 37,
-      "html": "04_AIAE_Technical_Details.html#regional-evaluation-stages",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 61,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#regional-evaluation-stages",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 62,
       "source_id": "generated-stack",
       "title": "5 Technology stack",
-      "document": "SAD",
-      "page": 28,
-      "html": "03_AIAE_Solution_Architecture.html#generated-stack",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 62,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#generated-stack",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 63,
       "source_id": "v22-metiq",
       "title": "5.1.2 MetIQ access and test credentials",
-      "document": "SAD",
-      "page": 29,
-      "html": "03_AIAE_Solution_Architecture.html#v22-metiq",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 63,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v22-metiq",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 64,
       "source_id": "agent-lifecycle-detail",
       "title": "5.2 AI and agent change lifecycle",
-      "document": "TDD",
-      "page": 38,
-      "html": "04_AIAE_Technical_Details.html#agent-lifecycle-detail",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 64,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#agent-lifecycle-detail",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 65,
@@ -672,10 +680,10 @@
       "source_page": 71,
       "source_id": "role-permission-matrix-detail",
       "title": "7.2.1 Workspace role and permission matrix",
-      "document": "SAD",
-      "page": 30,
-      "html": "03_AIAE_Solution_Architecture.html#role-permission-matrix-detail",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 71,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#role-permission-matrix-detail",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 72,
@@ -689,38 +697,38 @@
     {
       "source_page": 73,
       "source_id": "operational-activation",
-      "title": "8.3 Future production activation \u00b7 MetLife evidence",
-      "document": "SAD",
-      "page": 31,
-      "html": "03_AIAE_Solution_Architecture.html#operational-activation",
-      "treatment": "Main document; original body retained"
+      "title": "8.3 Future production activation · MetLife evidence",
+      "document": "REF",
+      "page": 73,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#operational-activation",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 74,
       "source_id": "ownership-policy",
       "title": "8.4 Code ownership and AIAE boundaries",
-      "document": "SAD",
-      "page": 32,
-      "html": "03_AIAE_Solution_Architecture.html#ownership-policy",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 74,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#ownership-policy",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 75,
       "source_id": "blended-applications",
       "title": "8.4.1 Adapting AIAE code around human-owned components",
-      "document": "SAD",
-      "page": 33,
-      "html": "03_AIAE_Solution_Architecture.html#blended-applications",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 75,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#blended-applications",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 76,
       "source_id": "human-code-resume-detail",
       "title": "8.4.2 Resuming after people change the code",
-      "document": "SAD",
-      "page": 34,
-      "html": "03_AIAE_Solution_Architecture.html#human-code-resume-detail",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 76,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#human-code-resume-detail",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 77,
@@ -789,379 +797,379 @@
       "source_page": 84,
       "source_id": "baseline-29",
       "title": "A Agent specifications",
-      "document": "TDD",
-      "page": 39,
-      "html": "04_AIAE_Technical_Details.html#baseline-29",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 84,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-29",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 85,
       "source_id": "baseline-30",
       "title": "Source Intake Agent",
-      "document": "TDD",
-      "page": 40,
-      "html": "04_AIAE_Technical_Details.html#baseline-30",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 85,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-30",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 86,
       "source_id": "baseline-31",
       "title": "Discovery Agent",
-      "document": "TDD",
-      "page": 41,
-      "html": "04_AIAE_Technical_Details.html#baseline-31",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 86,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-31",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 87,
       "source_id": "baseline-32",
       "title": "Data Mapping & Feasibility Agent",
-      "document": "TDD",
-      "page": 42,
-      "html": "04_AIAE_Technical_Details.html#baseline-32",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 87,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-32",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 88,
       "source_id": "baseline-33",
       "title": "Planning Agent",
-      "document": "TDD",
-      "page": 43,
-      "html": "04_AIAE_Technical_Details.html#baseline-33",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 88,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-33",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 89,
       "source_id": "baseline-34",
       "title": "Change Impact & Traceability Agent",
-      "document": "TDD",
-      "page": 44,
-      "html": "04_AIAE_Technical_Details.html#baseline-34",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 89,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-34",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 90,
       "source_id": "baseline-35",
       "title": "Test Design Agent",
-      "document": "TDD",
-      "page": 45,
-      "html": "04_AIAE_Technical_Details.html#baseline-35",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 90,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-35",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 91,
       "source_id": "baseline-36",
       "title": "HTML Prototype Agent",
-      "document": "TDD",
-      "page": 46,
-      "html": "04_AIAE_Technical_Details.html#baseline-36",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 91,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-36",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 92,
       "source_id": "baseline-37",
       "title": "Architecture Agent",
-      "document": "TDD",
-      "page": 47,
-      "html": "04_AIAE_Technical_Details.html#baseline-37",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 92,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-37",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 93,
       "source_id": "baseline-38",
       "title": "Database / Schema Design Agent",
-      "document": "TDD",
-      "page": 48,
-      "html": "04_AIAE_Technical_Details.html#baseline-38",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 93,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-38",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 94,
       "source_id": "baseline-39",
       "title": "Architecture Review Agent",
-      "document": "TDD",
-      "page": 49,
-      "html": "04_AIAE_Technical_Details.html#baseline-39",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 94,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-39",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 95,
       "source_id": "baseline-40",
       "title": "Coding Agent",
-      "document": "TDD",
-      "page": 50,
-      "html": "04_AIAE_Technical_Details.html#baseline-40",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 95,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-40",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 96,
       "source_id": "baseline-41",
       "title": "Frontend Agent",
-      "document": "TDD",
-      "page": 51,
-      "html": "04_AIAE_Technical_Details.html#baseline-41",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 96,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-41",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 97,
       "source_id": "baseline-42",
       "title": "Backend / API Agent",
-      "document": "TDD",
-      "page": 52,
-      "html": "04_AIAE_Technical_Details.html#baseline-42",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 97,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-42",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 98,
       "source_id": "baseline-43",
       "title": "Data / Integration Agent",
-      "document": "TDD",
-      "page": 53,
-      "html": "04_AIAE_Technical_Details.html#baseline-43",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 98,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-43",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 99,
       "source_id": "baseline-44",
       "title": "AI / LLM Agent",
-      "document": "TDD",
-      "page": 54,
-      "html": "04_AIAE_Technical_Details.html#baseline-44",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 99,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-44",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 100,
       "source_id": "baseline-45",
       "title": "DevOps Agent",
-      "document": "TDD",
-      "page": 55,
-      "html": "04_AIAE_Technical_Details.html#baseline-45",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 100,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-45",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 101,
       "source_id": "baseline-46",
       "title": "Code Review Agent",
-      "document": "TDD",
-      "page": 56,
-      "html": "04_AIAE_Technical_Details.html#baseline-46",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 101,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-46",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 102,
       "source_id": "baseline-47",
       "title": "Security Review Agent",
-      "document": "TDD",
-      "page": 57,
-      "html": "04_AIAE_Technical_Details.html#baseline-47",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 102,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-47",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 103,
       "source_id": "baseline-48",
       "title": "Vulnerability Review Agent",
-      "document": "TDD",
-      "page": 58,
-      "html": "04_AIAE_Technical_Details.html#baseline-48",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 103,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-48",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 104,
       "source_id": "baseline-49",
       "title": "Code Quality Agent",
-      "document": "TDD",
-      "page": 59,
-      "html": "04_AIAE_Technical_Details.html#baseline-49",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 104,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-49",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 105,
       "source_id": "baseline-50",
       "title": "Correctness Review Agent",
-      "document": "TDD",
-      "page": 60,
-      "html": "04_AIAE_Technical_Details.html#baseline-50",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 105,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-50",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 106,
       "source_id": "baseline-51",
       "title": "Dependency Review Agent",
-      "document": "TDD",
-      "page": 61,
-      "html": "04_AIAE_Technical_Details.html#baseline-51",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 106,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-51",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 107,
       "source_id": "baseline-52",
       "title": "IaC Review Agent",
-      "document": "TDD",
-      "page": 62,
-      "html": "04_AIAE_Technical_Details.html#baseline-52",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 107,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-52",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 108,
       "source_id": "baseline-53",
       "title": "Dev Environment Agent",
-      "document": "TDD",
-      "page": 63,
-      "html": "04_AIAE_Technical_Details.html#baseline-53",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 108,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-53",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 109,
       "source_id": "baseline-54",
       "title": "Testing & Evidence Agent",
-      "document": "TDD",
-      "page": 64,
-      "html": "04_AIAE_Technical_Details.html#baseline-54",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 109,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-54",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 110,
       "source_id": "baseline-55",
       "title": "Documentation Agent",
-      "document": "TDD",
-      "page": 65,
-      "html": "04_AIAE_Technical_Details.html#baseline-55",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 110,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-55",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 111,
       "source_id": "baseline-56",
       "title": "Technical Monitoring Agent",
-      "document": "TDD",
-      "page": 66,
-      "html": "04_AIAE_Technical_Details.html#baseline-56",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 111,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-56",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 112,
       "source_id": "baseline-57",
       "title": "Business Performance Agent",
-      "document": "TDD",
-      "page": 67,
-      "html": "04_AIAE_Technical_Details.html#baseline-57",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 112,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-57",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 113,
       "source_id": "baseline-58",
       "title": "B Guardrails",
-      "document": "TDD",
-      "page": 68,
-      "html": "04_AIAE_Technical_Details.html#baseline-58",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 113,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-58",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 114,
       "source_id": "baseline-59",
-      "title": "B.1 Guardrail list \u00b7 continued",
-      "document": "TDD",
-      "page": 69,
-      "html": "04_AIAE_Technical_Details.html#baseline-59",
-      "treatment": "Main document; original body retained"
+      "title": "B.1 Guardrail list · continued",
+      "document": "REF",
+      "page": 114,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-59",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 115,
       "source_id": "guardrail-profile",
-      "title": "B.3 Guardrail requirements \u00b7 inputs and authority",
-      "document": "TDD",
-      "page": 70,
-      "html": "04_AIAE_Technical_Details.html#guardrail-profile",
-      "treatment": "Main document; original body retained"
+      "title": "B.3 Guardrail requirements · inputs and authority",
+      "document": "REF",
+      "page": 115,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#guardrail-profile",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 116,
       "source_id": "guardrail-profile-execution",
-      "title": "B.3 Guardrail requirements \u00b7 execution and evidence",
-      "document": "TDD",
-      "page": 71,
-      "html": "04_AIAE_Technical_Details.html#guardrail-profile-execution",
-      "treatment": "Main document; original body retained"
+      "title": "B.3 Guardrail requirements · execution and evidence",
+      "document": "REF",
+      "page": 116,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#guardrail-profile-execution",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 117,
       "source_id": "baseline-60",
       "title": "C Change scenarios",
-      "document": "TDD",
-      "page": 72,
-      "html": "04_AIAE_Technical_Details.html#baseline-60",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 117,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-60",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 118,
       "source_id": "baseline-61",
       "title": "C.3 Scenario diagrams",
-      "document": "TDD",
-      "page": 73,
-      "html": "04_AIAE_Technical_Details.html#baseline-61",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 118,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-61",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 119,
       "source_id": "baseline-62",
-      "title": "C.3 Change scenario diagrams \u00b7 continued",
-      "document": "TDD",
-      "page": 74,
-      "html": "04_AIAE_Technical_Details.html#baseline-62",
-      "treatment": "Main document; original body retained"
+      "title": "C.3 Change scenario diagrams · continued",
+      "document": "REF",
+      "page": 119,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-62",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 120,
       "source_id": "edge-scenarios",
-      "title": "C.4 Extended scenarios \u00b7 continued",
-      "document": "TDD",
-      "page": 75,
-      "html": "04_AIAE_Technical_Details.html#edge-scenarios",
-      "treatment": "Main document; original body retained"
+      "title": "C.4 Extended scenarios · continued",
+      "document": "REF",
+      "page": 120,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#edge-scenarios",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 121,
       "source_id": "edge-recovery-scenarios",
       "title": "C.6 Failure and recovery cases",
-      "document": "TDD",
-      "page": 76,
-      "html": "04_AIAE_Technical_Details.html#edge-recovery-scenarios",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 121,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#edge-recovery-scenarios",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 122,
       "source_id": "baseline-63",
       "title": "D POC validation and draft downstream cases",
-      "document": "TDD",
-      "page": 77,
-      "html": "04_AIAE_Technical_Details.html#baseline-63",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 122,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-63",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 123,
       "source_id": "poc-review-checkpoint-cases",
       "title": "POC review checkpoint validation",
-      "document": "TDD",
-      "page": 78,
-      "html": "04_AIAE_Technical_Details.html#poc-review-checkpoint-cases",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 123,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#poc-review-checkpoint-cases",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 124,
       "source_id": "baseline-64",
       "title": "D.2 Change cases",
-      "document": "TDD",
-      "page": 79,
-      "html": "04_AIAE_Technical_Details.html#baseline-64",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 124,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-64",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 125,
       "source_id": "baseline-65",
-      "title": "D.2 Monitoring change cases \u00b7 continued",
-      "document": "TDD",
-      "page": 80,
-      "html": "04_AIAE_Technical_Details.html#baseline-65",
-      "treatment": "Main document; original body retained"
+      "title": "D.2 Monitoring change cases · continued",
+      "document": "REF",
+      "page": 125,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-65",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 126,
@@ -1185,10 +1193,10 @@
       "source_page": 128,
       "source_id": "baseline-69",
       "title": "E.5 Technical readiness",
-      "document": "SAD",
-      "page": 35,
-      "html": "03_AIAE_Solution_Architecture.html#baseline-69",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 128,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#baseline-69",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 129,
@@ -1203,28 +1211,28 @@
       "source_page": 130,
       "source_id": "readiness-agentops",
       "title": "E.8 Operating controls for agents and tools",
-      "document": "TDD",
-      "page": 81,
-      "html": "04_AIAE_Technical_Details.html#readiness-agentops",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 130,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#readiness-agentops",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 131,
       "source_id": "reference-toolchain-detail",
-      "title": "E.8.1 Toolchain \u00b7 models and engineering",
-      "document": "TDD",
-      "page": 82,
-      "html": "04_AIAE_Technical_Details.html#reference-toolchain-detail",
-      "treatment": "Main document; original body retained"
+      "title": "E.8.1 Toolchain · models and engineering",
+      "document": "REF",
+      "page": 131,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#reference-toolchain-detail",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 132,
       "source_id": "reference-toolchain-operations",
-      "title": "E.8.1 Toolchain \u00b7 security and operations",
-      "document": "TDD",
-      "page": 83,
-      "html": "04_AIAE_Technical_Details.html#reference-toolchain-operations",
-      "treatment": "Main document; original body retained"
+      "title": "E.8.1 Toolchain · security and operations",
+      "document": "REF",
+      "page": 132,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#reference-toolchain-operations",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 133,
@@ -1239,46 +1247,46 @@
       "source_page": 134,
       "source_id": "gap-data",
       "title": "E.10 Market data, privacy and retention",
-      "document": "SAD",
-      "page": 36,
-      "html": "03_AIAE_Solution_Architecture.html#gap-data",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 134,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#gap-data",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 135,
       "source_id": "audit-log-governance",
       "title": "E.10.1 Audit logs and approval records",
-      "document": "SAD",
-      "page": 37,
-      "html": "03_AIAE_Solution_Architecture.html#audit-log-governance",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 135,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#audit-log-governance",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 136,
       "source_id": "enterprise-audit-chain",
       "title": "E.10.1a Enterprise action audit chain",
-      "document": "SAD",
-      "page": 38,
-      "html": "03_AIAE_Solution_Architecture.html#enterprise-audit-chain",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 136,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#enterprise-audit-chain",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 137,
       "source_id": "audit-storage-retention",
       "title": "E.10.2 Audit storage, retention and evidence",
-      "document": "SAD",
-      "page": 39,
-      "html": "03_AIAE_Solution_Architecture.html#audit-storage-retention",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 137,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#audit-storage-retention",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 138,
       "source_id": "artifact-retention-schedule",
       "title": "E.10.3 Artifact retention and deletion authority",
-      "document": "SAD",
-      "page": 40,
-      "html": "03_AIAE_Solution_Architecture.html#artifact-retention-schedule",
-      "treatment": "Main document; original body retained"
+      "document": "REF",
+      "page": 138,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#artifact-retention-schedule",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 139,
@@ -1319,56 +1327,56 @@
     {
       "source_page": 143,
       "source_id": "gap-agent-register1",
-      "title": "E.15 Agent approval register \u00b7 design and build",
-      "document": "TDD",
-      "page": 84,
-      "html": "04_AIAE_Technical_Details.html#gap-agent-register1",
-      "treatment": "Main document; original body retained"
+      "title": "E.15 Agent approval register · design and build",
+      "document": "REF",
+      "page": 143,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#gap-agent-register1",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 144,
       "source_id": "gap-agent-register2",
-      "title": "E.15 Agent approval register \u00b7 review and operations",
-      "document": "TDD",
-      "page": 85,
-      "html": "04_AIAE_Technical_Details.html#gap-agent-register2",
-      "treatment": "Main document; original body retained"
+      "title": "E.15 Agent approval register · review and operations",
+      "document": "REF",
+      "page": 144,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#gap-agent-register2",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 145,
       "source_id": "agent-task-budgets",
-      "title": "E.15.1 Agent ceilings \u00b7 design and build",
-      "document": "TDD",
-      "page": 86,
-      "html": "04_AIAE_Technical_Details.html#agent-task-budgets",
-      "treatment": "Main document; original body retained"
+      "title": "E.15.1 Agent ceilings · design and build",
+      "document": "REF",
+      "page": 145,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#agent-task-budgets",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 146,
       "source_id": "agent-task-budgets-operations",
-      "title": "E.15.1 Agent ceilings \u00b7 review and operations",
-      "document": "TDD",
-      "page": 87,
-      "html": "04_AIAE_Technical_Details.html#agent-task-budgets-operations",
-      "treatment": "Main document; original body retained"
+      "title": "E.15.1 Agent ceilings · review and operations",
+      "document": "REF",
+      "page": 146,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#agent-task-budgets-operations",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 147,
       "source_id": "v23-checklist1",
-      "title": "E.16 Enterprise readiness applicability \u00b7 actions 01\u201331",
-      "document": "SAD",
-      "page": 41,
-      "html": "03_AIAE_Solution_Architecture.html#v23-checklist1",
-      "treatment": "Main document; original body retained"
+      "title": "E.16 Enterprise readiness applicability · actions 01–31",
+      "document": "REF",
+      "page": 147,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v23-checklist1",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 148,
       "source_id": "v23-checklist-summary-2",
-      "title": "E.16 Enterprise readiness applicability \u00b7 actions 32\u201356",
-      "document": "SAD",
-      "page": 42,
-      "html": "03_AIAE_Solution_Architecture.html#v23-checklist-summary-2",
-      "treatment": "Main document; original body retained"
+      "title": "E.16 Enterprise readiness applicability · actions 32–56",
+      "document": "REF",
+      "page": 148,
+      "html": "references/original_blueprint/AIAE_Regional_Platform_Blueprint_V0.1.html#v23-checklist-summary-2",
+      "treatment": "Complete original retained in references"
     },
     {
       "source_page": 149,
@@ -1398,794 +1406,17 @@
       "treatment": "Complete original retained in references"
     }
   ],
-  "content_preservation": [
-    {
-      "source_page": 25,
-      "source_id": "baseline-9",
-      "title": "3 Regional AIAE architecture",
-      "document": "SAD",
-      "source_text_sha256": "0df13ff67350689a9b90328aa9acace1f3d058690904afaa02f1a2c7e21aeb79",
-      "retained_text_sha256": "0df13ff67350689a9b90328aa9acace1f3d058690904afaa02f1a2c7e21aeb79"
-    },
-    {
-      "source_page": 26,
-      "source_id": "baseline-10",
-      "title": "3.1.1 Read the architecture views",
-      "document": "SAD",
-      "source_text_sha256": "d0bfdee33a5918be5737a2fabfe7015dd71fda34e4df87229fd5489e35a1af6c",
-      "retained_text_sha256": "d0bfdee33a5918be5737a2fabfe7015dd71fda34e4df87229fd5489e35a1af6c"
-    },
-    {
-      "source_page": 27,
-      "source_id": "baseline-11",
-      "title": "3.2 Regional AIAE deployment",
-      "document": "SAD",
-      "source_text_sha256": "58e4c0b4b964da6d0ecb8ca5c5782e440462cd40009d153ae4ed84c9563649c9",
-      "retained_text_sha256": "58e4c0b4b964da6d0ecb8ca5c5782e440462cd40009d153ae4ed84c9563649c9"
-    },
-    {
-      "source_page": 28,
-      "source_id": "regional-rollout-page",
-      "title": "3.3 Deploying AIAE in a new region",
-      "document": "SAD",
-      "source_text_sha256": "01681754283b9e6a73d4c336745227194d71bb8eb49e5603ebb5b36a5a2130cc",
-      "retained_text_sha256": "01681754283b9e6a73d4c336745227194d71bb8eb49e5603ebb5b36a5a2130cc"
-    },
-    {
-      "source_page": 29,
-      "source_id": "regional-isolation-proof",
-      "title": "3.3.1 Regional isolation and activation evidence",
-      "document": "SAD",
-      "source_text_sha256": "049bbecc50f23f0b2a42159ba1f20bb26da44cf1bc91cb97a4acec1dca963bbb",
-      "retained_text_sha256": "049bbecc50f23f0b2a42159ba1f20bb26da44cf1bc91cb97a4acec1dca963bbb"
-    },
-    {
-      "source_page": 30,
-      "source_id": "v22-market-handover",
-      "title": "3.3.2 Regional system and JV handover",
-      "document": "SAD",
-      "source_text_sha256": "9506748f80450eb1f8a31db089ea6c429f954c97a58551d015fee6b5ebbf7e4d",
-      "retained_text_sha256": "9506748f80450eb1f8a31db089ea6c429f954c97a58551d015fee6b5ebbf7e4d"
-    },
-    {
-      "source_page": 35,
-      "source_id": "agent-handoffs-detail",
-      "title": "4.3.2 Complete POC generation and handoff lifecycle",
-      "document": "SAD",
-      "source_text_sha256": "bc4f65cdc179f95e859654f85f2f20c3b8ca9d940dcfffc673f3f9ec30fadfb0",
-      "retained_text_sha256": "bc4f65cdc179f95e859654f85f2f20c3b8ca9d940dcfffc673f3f9ec30fadfb0"
-    },
-    {
-      "source_page": 36,
-      "source_id": "lifecycle-define-design",
-      "title": "4.3.2a Define the POC",
-      "document": "SAD",
-      "source_text_sha256": "1cf7e0412c8ef5abf1a79e771202fc97103fca5cda6b3487685ac55fc8909c80",
-      "retained_text_sha256": "1cf7e0412c8ef5abf1a79e771202fc97103fca5cda6b3487685ac55fc8909c80"
-    },
-    {
-      "source_page": 37,
-      "source_id": "lifecycle-build-handoff",
-      "title": "4.3.2b Data Package, design and readiness",
-      "document": "SAD",
-      "source_text_sha256": "44ed225553a492878b993d3b7e7b3a96b6f565bc48cad55f3a96d268522971b3",
-      "retained_text_sha256": "44ed225553a492878b993d3b7e7b3a96b6f565bc48cad55f3a96d268522971b3"
-    },
-    {
-      "source_page": 38,
-      "source_id": "lifecycle-execution-handoff",
-      "title": "4.3.2c Coding, environment and candidate handoff",
-      "document": "SAD",
-      "source_text_sha256": "5c56f13541debbe7fcf7af4cce6ad64b7f7f90a42b6e68d0de63dd62a116ccf2",
-      "retained_text_sha256": "5c56f13541debbe7fcf7af4cce6ad64b7f7f90a42b6e68d0de63dd62a116ccf2"
-    },
-    {
-      "source_page": 39,
-      "source_id": "lifecycle-metlife-validation",
-      "title": "4.3.2d MetLife testing and final POC acceptance",
-      "document": "SAD",
-      "source_text_sha256": "c3101ff4dfa79022f9bb4a4652433f8ec8c03a4f9636623822f9a008fd17d97f",
-      "retained_text_sha256": "c3101ff4dfa79022f9bb4a4652433f8ec8c03a4f9636623822f9a008fd17d97f"
-    },
-    {
-      "source_page": 42,
-      "source_id": "controlled-execution-environments",
-      "title": "4.4.2 Two controlled execution environments",
-      "document": "SAD",
-      "source_text_sha256": "4876ca2fa96630f5c060ac5e5dfa544744fc1844f486e783bcc775ae733b2fd6",
-      "retained_text_sha256": "4876ca2fa96630f5c060ac5e5dfa544744fc1844f486e783bcc775ae733b2fd6"
-    },
-    {
-      "source_page": 46,
-      "source_id": "aiae-development-environment-lifecycle",
-      "title": "4.7 Development testing and resource lifecycle",
-      "document": "SAD",
-      "source_text_sha256": "604cf3243ac66de72f319c662adcb95000fae8ddf613881740c58b77fa608a6e",
-      "retained_text_sha256": "604cf3243ac66de72f319c662adcb95000fae8ddf613881740c58b77fa608a6e"
-    },
-    {
-      "source_page": 52,
-      "source_id": "baseline-17",
-      "title": "4.10 Platform data",
-      "document": "SAD",
-      "source_text_sha256": "0f8ff75f12315c0840e788ebaf9896f298fb95f2e37546de3e3b7c58d12b93db",
-      "retained_text_sha256": "0f8ff75f12315c0840e788ebaf9896f298fb95f2e37546de3e3b7c58d12b93db"
-    },
-    {
-      "source_page": 56,
-      "source_id": "workflow-boundaries-page",
-      "title": "4.13 Integration dependencies",
-      "document": "SAD",
-      "source_text_sha256": "bc15ae3cc825d8414315e60047e56314ff1eb8a29013d6c118e742e93813232f",
-      "retained_text_sha256": "bc15ae3cc825d8414315e60047e56314ff1eb8a29013d6c118e742e93813232f"
-    },
-    {
-      "source_page": 57,
-      "source_id": "metlife-identity-boundary",
-      "title": "4.14 Identity, API and privileged access",
-      "document": "SAD",
-      "source_text_sha256": "838feee417c53a24dc89b032a5250b9203a07b0e6a44a4227f474175122ba6be",
-      "retained_text_sha256": "838feee417c53a24dc89b032a5250b9203a07b0e6a44a4227f474175122ba6be"
-    },
-    {
-      "source_page": 58,
-      "source_id": "enterprise-environment-readiness",
-      "title": "4.14.1 Access model and readiness",
-      "document": "SAD",
-      "source_text_sha256": "d3b80e97645757dd4cda5cd16beee97df0b5876aadf86ec46a606fa5c11673cd",
-      "retained_text_sha256": "d3b80e97645757dd4cda5cd16beee97df0b5876aadf86ec46a606fa5c11673cd"
-    },
-    {
-      "source_page": 62,
-      "source_id": "generated-stack",
-      "title": "5 Technology stack",
-      "document": "SAD",
-      "source_text_sha256": "565a4c73e9321ac02b83fb00ddd5de1af64eb6b78dee81342fd0dba581d3cc7d",
-      "retained_text_sha256": "565a4c73e9321ac02b83fb00ddd5de1af64eb6b78dee81342fd0dba581d3cc7d"
-    },
-    {
-      "source_page": 63,
-      "source_id": "v22-metiq",
-      "title": "5.1.2 MetIQ access and test credentials",
-      "document": "SAD",
-      "source_text_sha256": "d9304252ff83cc6ad7edb93dc922d805a2a0babd269842d0d58de0a7d99d4ccf",
-      "retained_text_sha256": "d9304252ff83cc6ad7edb93dc922d805a2a0babd269842d0d58de0a7d99d4ccf"
-    },
-    {
-      "source_page": 71,
-      "source_id": "role-permission-matrix-detail",
-      "title": "7.2.1 Workspace role and permission matrix",
-      "document": "SAD",
-      "source_text_sha256": "a4116572f15663740c3f1dceb7d5a6e0b19b6f812b7992661b3d33d8d242c4c2",
-      "retained_text_sha256": "a4116572f15663740c3f1dceb7d5a6e0b19b6f812b7992661b3d33d8d242c4c2"
-    },
-    {
-      "source_page": 73,
-      "source_id": "operational-activation",
-      "title": "8.3 Future production activation \u00b7 MetLife evidence",
-      "document": "SAD",
-      "source_text_sha256": "341670332fb038afb0c52bd053deb4bf52ab394e840e6b2ec8b5f0047496e940",
-      "retained_text_sha256": "341670332fb038afb0c52bd053deb4bf52ab394e840e6b2ec8b5f0047496e940"
-    },
-    {
-      "source_page": 74,
-      "source_id": "ownership-policy",
-      "title": "8.4 Code ownership and AIAE boundaries",
-      "document": "SAD",
-      "source_text_sha256": "dd37617cc324879eeda16fed37bc98ab729a5da0e8413679fcf9abbbcb7e4289",
-      "retained_text_sha256": "dd37617cc324879eeda16fed37bc98ab729a5da0e8413679fcf9abbbcb7e4289"
-    },
-    {
-      "source_page": 75,
-      "source_id": "blended-applications",
-      "title": "8.4.1 Adapting AIAE code around human-owned components",
-      "document": "SAD",
-      "source_text_sha256": "1de771c65502274555bb9b22389c0b2888615fb4bf9dc0cd16742fe9e4233db7",
-      "retained_text_sha256": "1de771c65502274555bb9b22389c0b2888615fb4bf9dc0cd16742fe9e4233db7"
-    },
-    {
-      "source_page": 76,
-      "source_id": "human-code-resume-detail",
-      "title": "8.4.2 Resuming after people change the code",
-      "document": "SAD",
-      "source_text_sha256": "767c714c7440893d1e0be4a83a738ee68fd2be00735cd57e0ce51e4771cf7eff",
-      "retained_text_sha256": "767c714c7440893d1e0be4a83a738ee68fd2be00735cd57e0ce51e4771cf7eff"
-    },
-    {
-      "source_page": 128,
-      "source_id": "baseline-69",
-      "title": "E.5 Technical readiness",
-      "document": "SAD",
-      "source_text_sha256": "cd03589517584993ef325c80bf64d9020c8c6df626a453fa18281e79ea8f47f7",
-      "retained_text_sha256": "cd03589517584993ef325c80bf64d9020c8c6df626a453fa18281e79ea8f47f7"
-    },
-    {
-      "source_page": 134,
-      "source_id": "gap-data",
-      "title": "E.10 Market data, privacy and retention",
-      "document": "SAD",
-      "source_text_sha256": "fe3a4e545455c738c59970a6900805886cbdf93630277440b0604ce1c90b6db0",
-      "retained_text_sha256": "fe3a4e545455c738c59970a6900805886cbdf93630277440b0604ce1c90b6db0"
-    },
-    {
-      "source_page": 135,
-      "source_id": "audit-log-governance",
-      "title": "E.10.1 Audit logs and approval records",
-      "document": "SAD",
-      "source_text_sha256": "e95fa87d3426531e2ddf270631ea20f83d0728c000bb8984f79a184301b49e0e",
-      "retained_text_sha256": "e95fa87d3426531e2ddf270631ea20f83d0728c000bb8984f79a184301b49e0e"
-    },
-    {
-      "source_page": 136,
-      "source_id": "enterprise-audit-chain",
-      "title": "E.10.1a Enterprise action audit chain",
-      "document": "SAD",
-      "source_text_sha256": "6c6a933ec0deb5fb3081c4f3bd74aa9843fd8eef9264f27de0de31642906d40e",
-      "retained_text_sha256": "6c6a933ec0deb5fb3081c4f3bd74aa9843fd8eef9264f27de0de31642906d40e"
-    },
-    {
-      "source_page": 137,
-      "source_id": "audit-storage-retention",
-      "title": "E.10.2 Audit storage, retention and evidence",
-      "document": "SAD",
-      "source_text_sha256": "5eef4dc967565c00bf1dbd32337648895c84a52d654a615c48c604cc1a8d461f",
-      "retained_text_sha256": "5eef4dc967565c00bf1dbd32337648895c84a52d654a615c48c604cc1a8d461f"
-    },
-    {
-      "source_page": 138,
-      "source_id": "artifact-retention-schedule",
-      "title": "E.10.3 Artifact retention and deletion authority",
-      "document": "SAD",
-      "source_text_sha256": "605990460d99a7b853122a8cb8db72de7f019f47c3c443bae5925053ee0aaaec",
-      "retained_text_sha256": "605990460d99a7b853122a8cb8db72de7f019f47c3c443bae5925053ee0aaaec"
-    },
-    {
-      "source_page": 147,
-      "source_id": "v23-checklist1",
-      "title": "E.16 Enterprise readiness applicability \u00b7 actions 01\u201331",
-      "document": "SAD",
-      "source_text_sha256": "bcc4ed2e1ff3a0a877736ad63785f4f8dd575acaac1769cdfe543e60be7c242f",
-      "retained_text_sha256": "bcc4ed2e1ff3a0a877736ad63785f4f8dd575acaac1769cdfe543e60be7c242f"
-    },
-    {
-      "source_page": 148,
-      "source_id": "v23-checklist-summary-2",
-      "title": "E.16 Enterprise readiness applicability \u00b7 actions 32\u201356",
-      "document": "SAD",
-      "source_text_sha256": "533dcb3243c5db6cddb454c203da8dd5d612788e8463cc08c6029efe16fb6f8a",
-      "retained_text_sha256": "533dcb3243c5db6cddb454c203da8dd5d612788e8463cc08c6029efe16fb6f8a"
-    },
-    {
-      "source_page": 34,
-      "source_id": "baseline-13",
-      "title": "4.2.1 Task handling",
-      "document": "TDD",
-      "source_text_sha256": "527302c33f9267663ff981fb8dea54129ea8a150a479416e7ba9bf97776e1958",
-      "retained_text_sha256": "527302c33f9267663ff981fb8dea54129ea8a150a479416e7ba9bf97776e1958"
-    },
-    {
-      "source_page": 40,
-      "source_id": "code-engine",
-      "title": "4.4 Task delivery and failure recovery",
-      "document": "TDD",
-      "source_text_sha256": "d5e6b59c8bb18b02a345ce82e2250920a2d16c41d3f4ed5d20e81ea088a5c280",
-      "retained_text_sha256": "d5e6b59c8bb18b02a345ce82e2250920a2d16c41d3f4ed5d20e81ea088a5c280"
-    },
-    {
-      "source_page": 41,
-      "source_id": "code-evidence-proof",
-      "title": "4.4.1 Coding proof: trace the rule to its tests",
-      "document": "TDD",
-      "source_text_sha256": "1128cfa7140de5a9663158ec76bc06bf3041feb6a1b7826ffa913caadb4adfe3",
-      "retained_text_sha256": "1128cfa7140de5a9663158ec76bc06bf3041feb6a1b7826ffa913caadb4adfe3"
-    },
-    {
-      "source_page": 43,
-      "source_id": "regional-coding-approach",
-      "title": "4.4.3 Coding execution and recovery",
-      "document": "TDD",
-      "source_text_sha256": "6e970ec3e08e1b129a934e5042c36c5a76e72ed1afd3ba680bfb4c042d5bb714",
-      "retained_text_sha256": "6e970ec3e08e1b129a934e5042c36c5a76e72ed1afd3ba680bfb4c042d5bb714"
-    },
-    {
-      "source_page": 44,
-      "source_id": "baseline-15",
-      "title": "4.5 Human decisions and automatic checks",
-      "document": "TDD",
-      "source_text_sha256": "2eeb492b59fcb7c0583c83a548c44b963c2af84a4ef003e6bdc3ed0df0f66a0a",
-      "retained_text_sha256": "2eeb492b59fcb7c0583c83a548c44b963c2af84a4ef003e6bdc3ed0df0f66a0a"
-    },
-    {
-      "source_page": 45,
-      "source_id": "saved-progress-memory",
-      "title": "4.6 Saved progress and trusted project context",
-      "document": "TDD",
-      "source_text_sha256": "b5d9a272077aa03ef97e4762d7248fef4a0fd52b3f368e5cd6a78c61d26eb7b1",
-      "retained_text_sha256": "b5d9a272077aa03ef97e4762d7248fef4a0fd52b3f368e5cd6a78c61d26eb7b1"
-    },
-    {
-      "source_page": 47,
-      "source_id": "baseline-16",
-      "title": "4.8 Monitoring and improvement",
-      "document": "TDD",
-      "source_text_sha256": "6bf008610bcadc4aa0621b2259c887ac931eae03ecd64fc7e350aa23e0be662b",
-      "retained_text_sha256": "6bf008610bcadc4aa0621b2259c887ac931eae03ecd64fc7e350aa23e0be662b"
-    },
-    {
-      "source_page": 48,
-      "source_id": "v22-monitoring",
-      "title": "4.8.3 Market monitoring and evidence",
-      "document": "TDD",
-      "source_text_sha256": "2805a6ebacc493cdab45f6d6821bf8bd41f04ea93593a76365e47dbe7b92513b",
-      "retained_text_sha256": "2805a6ebacc493cdab45f6d6821bf8bd41f04ea93593a76365e47dbe7b92513b"
-    },
-    {
-      "source_page": 49,
-      "source_id": "v22-agentops",
-      "title": "4.8.4 Operate AI safely \u00b7 AgentOps and LLMOps",
-      "document": "TDD",
-      "source_text_sha256": "6f07cb919a2bcf114972bb88fc3c26646c334f3164b0a67e954e35e257c77237",
-      "retained_text_sha256": "6f07cb919a2bcf114972bb88fc3c26646c334f3164b0a67e954e35e257c77237"
-    },
-    {
-      "source_page": 53,
-      "source_id": "azure-boards",
-      "title": "4.11.1 Azure Boards \u00b7 automated work tracking",
-      "document": "TDD",
-      "source_text_sha256": "e29abbe7c82d4e383f6daa19137c2ba0449e8a7f452678bf1b4f6734d202b3a2",
-      "retained_text_sha256": "e29abbe7c82d4e383f6daa19137c2ba0449e8a7f452678bf1b4f6734d202b3a2"
-    },
-    {
-      "source_page": 54,
-      "source_id": "v22-developer",
-      "title": "4.11.3 GitHub, Azure DevOps and human developers",
-      "document": "TDD",
-      "source_text_sha256": "15c450cdb35d181bb96f9dff0fe398206efc967e8ce0de4e54aa37b2c7f0f636",
-      "retained_text_sha256": "15c450cdb35d181bb96f9dff0fe398206efc967e8ce0de4e54aa37b2c7f0f636"
-    },
-    {
-      "source_page": 55,
-      "source_id": "delivery-readiness",
-      "title": "4.12 Hand over the tested candidate",
-      "document": "TDD",
-      "source_text_sha256": "7d76685d8a11b25cf42867e67715d2f6b7de8d1e9783aa6e3811c606f635858c",
-      "retained_text_sha256": "7d76685d8a11b25cf42867e67715d2f6b7de8d1e9783aa6e3811c606f635858c"
-    },
-    {
-      "source_page": 59,
-      "source_id": "runtime-controls",
-      "title": "4.16 Guardrails for the generated POC",
-      "document": "TDD",
-      "source_text_sha256": "5c3f405e4a6c2cf3ea361b050afbb5e4ccf00e5b6859b6253bbb69fe07285d71",
-      "retained_text_sha256": "5c3f405e4a6c2cf3ea361b050afbb5e4ccf00e5b6859b6253bbb69fe07285d71"
-    },
-    {
-      "source_page": 60,
-      "source_id": "regional-evaluation",
-      "title": "4.17 How agent quality is evaluated",
-      "document": "TDD",
-      "source_text_sha256": "49b559f68a3eec124b69e8974e3d6fb8b91933ac77b93ffdb198cc34dfdf0a94",
-      "retained_text_sha256": "49b559f68a3eec124b69e8974e3d6fb8b91933ac77b93ffdb198cc34dfdf0a94"
-    },
-    {
-      "source_page": 61,
-      "source_id": "regional-evaluation-stages",
-      "title": "4.18 Fit evaluation to each delivery stage",
-      "document": "TDD",
-      "source_text_sha256": "b8b2ef0ab4b5c95e21113e5fd685abb36724d9fbf0e5519347091363e21014c0",
-      "retained_text_sha256": "b8b2ef0ab4b5c95e21113e5fd685abb36724d9fbf0e5519347091363e21014c0"
-    },
-    {
-      "source_page": 64,
-      "source_id": "agent-lifecycle-detail",
-      "title": "5.2 AI and agent change lifecycle",
-      "document": "TDD",
-      "source_text_sha256": "073980d0e504e5055cca991ba886948ce79c05b8a35cf8bd105322480115a23d",
-      "retained_text_sha256": "073980d0e504e5055cca991ba886948ce79c05b8a35cf8bd105322480115a23d"
-    },
-    {
-      "source_page": 84,
-      "source_id": "baseline-29",
-      "title": "A Agent specifications",
-      "document": "TDD",
-      "source_text_sha256": "0de4d2c71c263275f640a597d4a37552ab58be9dd03eec186ca189909c9fe9b8",
-      "retained_text_sha256": "0de4d2c71c263275f640a597d4a37552ab58be9dd03eec186ca189909c9fe9b8"
-    },
-    {
-      "source_page": 85,
-      "source_id": "baseline-30",
-      "title": "Source Intake Agent",
-      "document": "TDD",
-      "source_text_sha256": "dace1af4e80c4d1b42025790bb6aaa0157d5d5e68ea0c384b542db0150bdcf7b",
-      "retained_text_sha256": "dace1af4e80c4d1b42025790bb6aaa0157d5d5e68ea0c384b542db0150bdcf7b"
-    },
-    {
-      "source_page": 86,
-      "source_id": "baseline-31",
-      "title": "Discovery Agent",
-      "document": "TDD",
-      "source_text_sha256": "c4baeac05aa1757d5e41d765c3df7525b2704e2b36fb0e76714eaff00e3d9129",
-      "retained_text_sha256": "c4baeac05aa1757d5e41d765c3df7525b2704e2b36fb0e76714eaff00e3d9129"
-    },
-    {
-      "source_page": 87,
-      "source_id": "baseline-32",
-      "title": "Data Mapping & Feasibility Agent",
-      "document": "TDD",
-      "source_text_sha256": "eca3b4512b19d8b487f11606b54a299d80cdc0760abbe32d83a1a276c405d068",
-      "retained_text_sha256": "eca3b4512b19d8b487f11606b54a299d80cdc0760abbe32d83a1a276c405d068"
-    },
-    {
-      "source_page": 88,
-      "source_id": "baseline-33",
-      "title": "Planning Agent",
-      "document": "TDD",
-      "source_text_sha256": "a96d97efa7e79a2b9de9aa0d1f4e065e5f797617be7e15e4ef5ad850ffe1e53c",
-      "retained_text_sha256": "a96d97efa7e79a2b9de9aa0d1f4e065e5f797617be7e15e4ef5ad850ffe1e53c"
-    },
-    {
-      "source_page": 89,
-      "source_id": "baseline-34",
-      "title": "Change Impact & Traceability Agent",
-      "document": "TDD",
-      "source_text_sha256": "4b0212a75ef047da20b4befd5f4bb6b36c2ef863fe47640bb75863c4abe45be8",
-      "retained_text_sha256": "4b0212a75ef047da20b4befd5f4bb6b36c2ef863fe47640bb75863c4abe45be8"
-    },
-    {
-      "source_page": 90,
-      "source_id": "baseline-35",
-      "title": "Test Design Agent",
-      "document": "TDD",
-      "source_text_sha256": "ddd133fbc4a107d4cfb72bc218f34ddf47abe229d6ae438ac2db08b90e418095",
-      "retained_text_sha256": "ddd133fbc4a107d4cfb72bc218f34ddf47abe229d6ae438ac2db08b90e418095"
-    },
-    {
-      "source_page": 91,
-      "source_id": "baseline-36",
-      "title": "HTML Prototype Agent",
-      "document": "TDD",
-      "source_text_sha256": "01023b9bb04b10166cf58aa86dae76f3a540d73111def2f47269cdc2dba6476b",
-      "retained_text_sha256": "01023b9bb04b10166cf58aa86dae76f3a540d73111def2f47269cdc2dba6476b"
-    },
-    {
-      "source_page": 92,
-      "source_id": "baseline-37",
-      "title": "Architecture Agent",
-      "document": "TDD",
-      "source_text_sha256": "80d9e43dbc591c191d74ba821c0cc274c276e9801b3685492c914fe89ab0502f",
-      "retained_text_sha256": "80d9e43dbc591c191d74ba821c0cc274c276e9801b3685492c914fe89ab0502f"
-    },
-    {
-      "source_page": 93,
-      "source_id": "baseline-38",
-      "title": "Database / Schema Design Agent",
-      "document": "TDD",
-      "source_text_sha256": "bb8b447e8f7667f0f17e6be9ea2b17870d1301b1e04b79f327ac14fe7e1fbbfe",
-      "retained_text_sha256": "bb8b447e8f7667f0f17e6be9ea2b17870d1301b1e04b79f327ac14fe7e1fbbfe"
-    },
-    {
-      "source_page": 94,
-      "source_id": "baseline-39",
-      "title": "Architecture Review Agent",
-      "document": "TDD",
-      "source_text_sha256": "7c89b2e3656aa2dda52e0889297e052278e0e236b52ce2a017bd1989797e4a4e",
-      "retained_text_sha256": "7c89b2e3656aa2dda52e0889297e052278e0e236b52ce2a017bd1989797e4a4e"
-    },
-    {
-      "source_page": 95,
-      "source_id": "baseline-40",
-      "title": "Coding Agent",
-      "document": "TDD",
-      "source_text_sha256": "9f023845e2c7592720164aa57ba6406b2db08bbfd9a7f146b259f282e893bc79",
-      "retained_text_sha256": "9f023845e2c7592720164aa57ba6406b2db08bbfd9a7f146b259f282e893bc79"
-    },
-    {
-      "source_page": 96,
-      "source_id": "baseline-41",
-      "title": "Frontend Agent",
-      "document": "TDD",
-      "source_text_sha256": "708b982131d575805e7c9cd202f1a66f1afd23adee133f8911580b87dce8da1e",
-      "retained_text_sha256": "708b982131d575805e7c9cd202f1a66f1afd23adee133f8911580b87dce8da1e"
-    },
-    {
-      "source_page": 97,
-      "source_id": "baseline-42",
-      "title": "Backend / API Agent",
-      "document": "TDD",
-      "source_text_sha256": "2e23d2d1bc58bfa01028b36f8afaaebb458c99f886c5f2fb23b20faac2ca61b9",
-      "retained_text_sha256": "2e23d2d1bc58bfa01028b36f8afaaebb458c99f886c5f2fb23b20faac2ca61b9"
-    },
-    {
-      "source_page": 98,
-      "source_id": "baseline-43",
-      "title": "Data / Integration Agent",
-      "document": "TDD",
-      "source_text_sha256": "d7dba30eebc711853ea37ecd05cc68c26694c936eedba0daca1c7668b21ccf44",
-      "retained_text_sha256": "d7dba30eebc711853ea37ecd05cc68c26694c936eedba0daca1c7668b21ccf44"
-    },
-    {
-      "source_page": 99,
-      "source_id": "baseline-44",
-      "title": "AI / LLM Agent",
-      "document": "TDD",
-      "source_text_sha256": "89ed65bdefe7bbad4b006115bb3711f11ef072e7556dd731b2ecc57a690cdd98",
-      "retained_text_sha256": "89ed65bdefe7bbad4b006115bb3711f11ef072e7556dd731b2ecc57a690cdd98"
-    },
-    {
-      "source_page": 100,
-      "source_id": "baseline-45",
-      "title": "DevOps Agent",
-      "document": "TDD",
-      "source_text_sha256": "b106b53c1957f3f323c72df20260e247cec8da13704923b163a0c70501bff76f",
-      "retained_text_sha256": "b106b53c1957f3f323c72df20260e247cec8da13704923b163a0c70501bff76f"
-    },
-    {
-      "source_page": 101,
-      "source_id": "baseline-46",
-      "title": "Code Review Agent",
-      "document": "TDD",
-      "source_text_sha256": "0d7b176e6e83260a1ea9ba6cc4ebe9d9a977534c79b01db4f05b2ce70f3a7268",
-      "retained_text_sha256": "0d7b176e6e83260a1ea9ba6cc4ebe9d9a977534c79b01db4f05b2ce70f3a7268"
-    },
-    {
-      "source_page": 102,
-      "source_id": "baseline-47",
-      "title": "Security Review Agent",
-      "document": "TDD",
-      "source_text_sha256": "187ff2e8730a1cba1c9894b8af4916c9586008737e397e159d8a57977dc4e17d",
-      "retained_text_sha256": "187ff2e8730a1cba1c9894b8af4916c9586008737e397e159d8a57977dc4e17d"
-    },
-    {
-      "source_page": 103,
-      "source_id": "baseline-48",
-      "title": "Vulnerability Review Agent",
-      "document": "TDD",
-      "source_text_sha256": "9d7b554424ee2b2a1004479f9496f766cc90840793e8d1d38dfc2b73e9454721",
-      "retained_text_sha256": "9d7b554424ee2b2a1004479f9496f766cc90840793e8d1d38dfc2b73e9454721"
-    },
-    {
-      "source_page": 104,
-      "source_id": "baseline-49",
-      "title": "Code Quality Agent",
-      "document": "TDD",
-      "source_text_sha256": "3d0a689da084c84b7554369ab1349c02af8e7254490a66e6b18f1783be5075b3",
-      "retained_text_sha256": "3d0a689da084c84b7554369ab1349c02af8e7254490a66e6b18f1783be5075b3"
-    },
-    {
-      "source_page": 105,
-      "source_id": "baseline-50",
-      "title": "Correctness Review Agent",
-      "document": "TDD",
-      "source_text_sha256": "b3fe8280c2526483ba3dcc35cf48d5db052b6b62b5ac54ef0be183205ec5107b",
-      "retained_text_sha256": "b3fe8280c2526483ba3dcc35cf48d5db052b6b62b5ac54ef0be183205ec5107b"
-    },
-    {
-      "source_page": 106,
-      "source_id": "baseline-51",
-      "title": "Dependency Review Agent",
-      "document": "TDD",
-      "source_text_sha256": "682b2d5f901a98fca18e0f81a5e8be650e0ea3f548db8e4e494cdf7a91a3e8a9",
-      "retained_text_sha256": "682b2d5f901a98fca18e0f81a5e8be650e0ea3f548db8e4e494cdf7a91a3e8a9"
-    },
-    {
-      "source_page": 107,
-      "source_id": "baseline-52",
-      "title": "IaC Review Agent",
-      "document": "TDD",
-      "source_text_sha256": "77482829f8b3ae2b6468fb6c3ac6204b6d43642cdbcde589aa79c583c5b21f2d",
-      "retained_text_sha256": "77482829f8b3ae2b6468fb6c3ac6204b6d43642cdbcde589aa79c583c5b21f2d"
-    },
-    {
-      "source_page": 108,
-      "source_id": "baseline-53",
-      "title": "Dev Environment Agent",
-      "document": "TDD",
-      "source_text_sha256": "9f24436a53b1262f655c6413c184210e02be311a1a55bdd26efc8f685a5c46c8",
-      "retained_text_sha256": "9f24436a53b1262f655c6413c184210e02be311a1a55bdd26efc8f685a5c46c8"
-    },
-    {
-      "source_page": 109,
-      "source_id": "baseline-54",
-      "title": "Testing & Evidence Agent",
-      "document": "TDD",
-      "source_text_sha256": "ceecd548a8d62f6bfa5411d65fb2acd4d57970c6d539300f9d53630d874ea82a",
-      "retained_text_sha256": "ceecd548a8d62f6bfa5411d65fb2acd4d57970c6d539300f9d53630d874ea82a"
-    },
-    {
-      "source_page": 110,
-      "source_id": "baseline-55",
-      "title": "Documentation Agent",
-      "document": "TDD",
-      "source_text_sha256": "d12f2eac4f7d0965a4e2aae06424a22b446bc04d9388ed96ba7a43f561ac0b79",
-      "retained_text_sha256": "d12f2eac4f7d0965a4e2aae06424a22b446bc04d9388ed96ba7a43f561ac0b79"
-    },
-    {
-      "source_page": 111,
-      "source_id": "baseline-56",
-      "title": "Technical Monitoring Agent",
-      "document": "TDD",
-      "source_text_sha256": "cbd4812c9006bd97581e9cd3e0b78679ba5909bdc37cf4e8ffc59591e82f10a5",
-      "retained_text_sha256": "cbd4812c9006bd97581e9cd3e0b78679ba5909bdc37cf4e8ffc59591e82f10a5"
-    },
-    {
-      "source_page": 112,
-      "source_id": "baseline-57",
-      "title": "Business Performance Agent",
-      "document": "TDD",
-      "source_text_sha256": "46f3658bf973647e0da7a237c42a97d0ccc2d73595a5430fcff0aae9d98c6f75",
-      "retained_text_sha256": "46f3658bf973647e0da7a237c42a97d0ccc2d73595a5430fcff0aae9d98c6f75"
-    },
-    {
-      "source_page": 113,
-      "source_id": "baseline-58",
-      "title": "B Guardrails",
-      "document": "TDD",
-      "source_text_sha256": "f51fcfa4431569e6d065bd4d96cd32928e60676212add4023bdcb2668084f0ed",
-      "retained_text_sha256": "f51fcfa4431569e6d065bd4d96cd32928e60676212add4023bdcb2668084f0ed"
-    },
-    {
-      "source_page": 114,
-      "source_id": "baseline-59",
-      "title": "B.1 Guardrail list \u00b7 continued",
-      "document": "TDD",
-      "source_text_sha256": "df82af551080b6288b770daf142289ffc1b541c9803f98e16d3f39303bebb722",
-      "retained_text_sha256": "df82af551080b6288b770daf142289ffc1b541c9803f98e16d3f39303bebb722"
-    },
-    {
-      "source_page": 115,
-      "source_id": "guardrail-profile",
-      "title": "B.3 Guardrail requirements \u00b7 inputs and authority",
-      "document": "TDD",
-      "source_text_sha256": "d4f55b4929cea792f68c393f1fe0b8eb8f2196ed8fcdf98fd2ffc2e1119673dd",
-      "retained_text_sha256": "d4f55b4929cea792f68c393f1fe0b8eb8f2196ed8fcdf98fd2ffc2e1119673dd"
-    },
-    {
-      "source_page": 116,
-      "source_id": "guardrail-profile-execution",
-      "title": "B.3 Guardrail requirements \u00b7 execution and evidence",
-      "document": "TDD",
-      "source_text_sha256": "ea2512d4ec87027ffb584feb3d3a2ca5baf3733edd3b6e21ab535be7c18add21",
-      "retained_text_sha256": "ea2512d4ec87027ffb584feb3d3a2ca5baf3733edd3b6e21ab535be7c18add21"
-    },
-    {
-      "source_page": 117,
-      "source_id": "baseline-60",
-      "title": "C Change scenarios",
-      "document": "TDD",
-      "source_text_sha256": "96bb8d309ed7544b872e1d7821e9c74c1b2f5050bba13cfde25828132bf6fce3",
-      "retained_text_sha256": "96bb8d309ed7544b872e1d7821e9c74c1b2f5050bba13cfde25828132bf6fce3"
-    },
-    {
-      "source_page": 118,
-      "source_id": "baseline-61",
-      "title": "C.3 Scenario diagrams",
-      "document": "TDD",
-      "source_text_sha256": "18406c2c709381afd37a7f9f8df583ee1831534aab4b20f301ed8d9cd56f6a80",
-      "retained_text_sha256": "18406c2c709381afd37a7f9f8df583ee1831534aab4b20f301ed8d9cd56f6a80"
-    },
-    {
-      "source_page": 119,
-      "source_id": "baseline-62",
-      "title": "C.3 Change scenario diagrams \u00b7 continued",
-      "document": "TDD",
-      "source_text_sha256": "cfee24425487dcc11d564e920335f259de47bb6c72b4fc9723ecaaa6d78e06f6",
-      "retained_text_sha256": "cfee24425487dcc11d564e920335f259de47bb6c72b4fc9723ecaaa6d78e06f6"
-    },
-    {
-      "source_page": 120,
-      "source_id": "edge-scenarios",
-      "title": "C.4 Extended scenarios \u00b7 continued",
-      "document": "TDD",
-      "source_text_sha256": "2236ad87f1159a6012fd539352bb3b54649f5b01a54fcf9121ff14b141f3f766",
-      "retained_text_sha256": "2236ad87f1159a6012fd539352bb3b54649f5b01a54fcf9121ff14b141f3f766"
-    },
-    {
-      "source_page": 121,
-      "source_id": "edge-recovery-scenarios",
-      "title": "C.6 Failure and recovery cases",
-      "document": "TDD",
-      "source_text_sha256": "195e99adfad752e8e0d0fec2d2836f7c459212c60b752810423e47339731f8be",
-      "retained_text_sha256": "195e99adfad752e8e0d0fec2d2836f7c459212c60b752810423e47339731f8be"
-    },
-    {
-      "source_page": 122,
-      "source_id": "baseline-63",
-      "title": "D POC validation and draft downstream cases",
-      "document": "TDD",
-      "source_text_sha256": "3abce4a3fce49f3d1355164f025a50536347d71e9570fe1ee9fa673fe479ed67",
-      "retained_text_sha256": "3abce4a3fce49f3d1355164f025a50536347d71e9570fe1ee9fa673fe479ed67"
-    },
-    {
-      "source_page": 123,
-      "source_id": "poc-review-checkpoint-cases",
-      "title": "POC review checkpoint validation",
-      "document": "TDD",
-      "source_text_sha256": "1a4cd5e2ad2e5049a7814af47a44a012604051c51a2ecdd1eacc2a1d71aa4c0c",
-      "retained_text_sha256": "1a4cd5e2ad2e5049a7814af47a44a012604051c51a2ecdd1eacc2a1d71aa4c0c"
-    },
-    {
-      "source_page": 124,
-      "source_id": "baseline-64",
-      "title": "D.2 Change cases",
-      "document": "TDD",
-      "source_text_sha256": "26ad33f184d7f908ce7ec8a545cbb1f1b583cb2f4df23952537d546186c93f6d",
-      "retained_text_sha256": "26ad33f184d7f908ce7ec8a545cbb1f1b583cb2f4df23952537d546186c93f6d"
-    },
-    {
-      "source_page": 125,
-      "source_id": "baseline-65",
-      "title": "D.2 Monitoring change cases \u00b7 continued",
-      "document": "TDD",
-      "source_text_sha256": "447d3de020a5ed5e3874e36aa1036017fecc91caf193d32eb154a4b0c28c527c",
-      "retained_text_sha256": "447d3de020a5ed5e3874e36aa1036017fecc91caf193d32eb154a4b0c28c527c"
-    },
-    {
-      "source_page": 130,
-      "source_id": "readiness-agentops",
-      "title": "E.8 Operating controls for agents and tools",
-      "document": "TDD",
-      "source_text_sha256": "7615fa740d40474f3d768160fdcd3ddb07945c422faa7e5817a82dbda0169d5b",
-      "retained_text_sha256": "7615fa740d40474f3d768160fdcd3ddb07945c422faa7e5817a82dbda0169d5b"
-    },
-    {
-      "source_page": 131,
-      "source_id": "reference-toolchain-detail",
-      "title": "E.8.1 Toolchain \u00b7 models and engineering",
-      "document": "TDD",
-      "source_text_sha256": "0ba577de647e3637a2320bb5103f4a69a7719379cfc7243861f1cd280fd39341",
-      "retained_text_sha256": "0ba577de647e3637a2320bb5103f4a69a7719379cfc7243861f1cd280fd39341"
-    },
-    {
-      "source_page": 132,
-      "source_id": "reference-toolchain-operations",
-      "title": "E.8.1 Toolchain \u00b7 security and operations",
-      "document": "TDD",
-      "source_text_sha256": "9414cfba15e1cccb1c51285677bd990de5aec7074feb9f1842366cfc4f180687",
-      "retained_text_sha256": "9414cfba15e1cccb1c51285677bd990de5aec7074feb9f1842366cfc4f180687"
-    },
-    {
-      "source_page": 143,
-      "source_id": "gap-agent-register1",
-      "title": "E.15 Agent approval register \u00b7 design and build",
-      "document": "TDD",
-      "source_text_sha256": "32fdba7430c4f28204a406c30afc4b026fdd5d5191817f1ed4f810ef6f7d52be",
-      "retained_text_sha256": "32fdba7430c4f28204a406c30afc4b026fdd5d5191817f1ed4f810ef6f7d52be"
-    },
-    {
-      "source_page": 144,
-      "source_id": "gap-agent-register2",
-      "title": "E.15 Agent approval register \u00b7 review and operations",
-      "document": "TDD",
-      "source_text_sha256": "dd8a08ef7fe534c0cd84261d0dd780e15d71d407dee71ddea06eeacd1b5a2b8f",
-      "retained_text_sha256": "dd8a08ef7fe534c0cd84261d0dd780e15d71d407dee71ddea06eeacd1b5a2b8f"
-    },
-    {
-      "source_page": 145,
-      "source_id": "agent-task-budgets",
-      "title": "E.15.1 Agent ceilings \u00b7 design and build",
-      "document": "TDD",
-      "source_text_sha256": "3515c4a3a3351397d7b1a56ba2d7165829376627a1127f1e45c26a4a42f636f0",
-      "retained_text_sha256": "3515c4a3a3351397d7b1a56ba2d7165829376627a1127f1e45c26a4a42f636f0"
-    },
-    {
-      "source_page": 146,
-      "source_id": "agent-task-budgets-operations",
-      "title": "E.15.1 Agent ceilings \u00b7 review and operations",
-      "document": "TDD",
-      "source_text_sha256": "deab33604850778b6a880292f31209b8dc755e989e92ec9722546b513885f5f3",
-      "retained_text_sha256": "deab33604850778b6a880292f31209b8dc755e989e92ec9722546b513885f5f3"
-    }
-  ],
+  "content_preservation": [],
   "schema_count": 37,
   "route_count": 31,
   "metlife_stage_count": 11,
-  "feature_count": 49,
+  "feature_count": 73,
   "feature_labels": {
-    "Planned": 26,
-    "New": 23
+    "Planned": 39,
+    "New": 34
   },
   "comparison_rows": 34,
-  "business_requirement_count": 9,
+  "business_requirement_count": 16,
   "regional_capability_count": 16,
   "source_files": [
     {
@@ -2376,6 +1607,520 @@
       "path": "references/AIAE_Capability_Comparison_6_Nov_2026.txt",
       "sha256": "aca8b83b78d57f7a1c6f347a7cc001052c9c9e349b9b7bade7bbabe92500e09e",
       "note": "Supplied text ends partway through row 11a; underlying mapping workbook not supplied."
+    },
+    {
+      "path": "references/Tech_Connect_2026-11-11_Summary.txt",
+      "sha256": "9e266017f71dcd6442b194155dd222c9e205455c93d82c2d0f2bfb3db786ff8d",
+      "note": "User-supplied Copilot meeting summary; used for current POC scope direction."
+    },
+    {
+      "path": "references/AIAE_Backend_Library_Reference.json",
+      "sha256": "b7efc5802eaba7f264a704331de879dffed52440c7bb281abd5b52c30c4057f7",
+      "note": "Supplied 35-library table plus pypdf, which is declared in the backend."
+    },
+    {
+      "path": "references/AIAE_CLI_Tool_Reference.json",
+      "sha256": "01f39c67c5234e905a33447797cbfed612067cce784f68d82a69d16322c60803",
+      "note": "Current ten-entry CLI table supplied by the user; original IDs and official links retained."
+    },
+    {
+      "path": "references/AIAE_Frontend_Library_Reference.json",
+      "sha256": "d4ab6a1f58fda5251f6127909e6547f637f3cdcafc843dac86690724e565b956",
+      "note": "Original supplied table retained; current frontend register omits FE-R17 and FE-R18 as requested."
+    },
+    {
+      "path": "aiae_development/frontend/package.json",
+      "sha256": "6058e9cc0f334bade1a5be8b804544dad02492882be64fc697766a8ef7f75ae2",
+      "note": "Declaration and lockfile basis for frontend library status."
+    },
+    {
+      "path": "aiae_development/frontend/package-lock.json",
+      "sha256": "9f00e601bd45f755444f512f8ac5d1c22eebe0c95e35864b6ad4274bf25c808b",
+      "note": "Declaration and lockfile basis for frontend library status."
+    },
+    {
+      "path": "references/Tech_Connect_2026-11-11_Detailed_Minutes.txt",
+      "sha256": "c5c9f4eda17d555149a106e04c26ea3b287a26d6845013e550c5b02aaf941c03",
+      "note": "User-supplied detailed call recap. Reviewer responsibilities and open ownership/funding dependencies; not evidence of completed sign-off."
+    },
+    {
+      "path": "references/AIAE_Capability_Comparison_Supplied.txt",
+      "sha256": "856283f2dedcccb715969df455408e30b2d013ff86eddb24562991fa3df65dab",
+      "note": "User-supplied capability comparison; incomplete at row 11a. Current phase exclusions govern where earlier scope differs."
     }
-  ]
+  ],
+  "product_scope_direction": {
+    "source": "references/Tech_Connect_2026-11-11_Summary.txt",
+    "current_boundary": "Latest user scope instructions take precedence over earlier exclusions: audience targeting, campaign planning, content creation, compliance/privacy review, dynamic forms and agent-led intake/routing are included for POC development; chatbots and conversational AI are excluded. Test-data, mock-interface and production limits remain.",
+    "focus": "Requirements ingestion, screens and workflow, approved data sources, ER diagrams, POC data flows, field mappings, application generation, necessary database code/migrations, basic POC checks and handover.",
+    "user_scope_clarification": {
+      "included": [
+        "Approved data sources",
+        "ER diagrams",
+        "POC data flows",
+        "Source-to-database field mappings"
+      ],
+      "not_included": [
+        "System architecture generation",
+        "Approvals and evidence platform feature",
+        "AIAE self-improvement",
+        "SSO integration in the current POC build",
+        "Enterprise environment provisioning",
+        "ARB workflow and approval",
+        "Budget and time management"
+      ],
+      "combined_feature": "Testing and handover"
+    },
+    "phase_limits": [
+      "Approved test fixtures; no production data or credentials",
+      "Mock market interfaces; no live integration",
+      "Japan foundation plus Japan/India portability stress tests and included BRD capabilities; further market delivery needs separate scope",
+      "Supplied scores only; no score calculation, updates or model work",
+      "No autonomous platform changes or regional sharing/rollout"
+    ],
+    "business_inclusions": [
+      "Audience segmentation and targeting",
+      "Campaign planning and briefs",
+      "Campaign content creation",
+      "Campaign compliance and privacy review",
+      "Dynamic forms",
+      "Agent-led channel",
+      "Agent-led routing"
+    ],
+    "business_exclusions": [
+      "Chatbots and conversational AI",
+      "Campaign activation, operational controls, traffic routing and optimisation",
+      "D2C channels",
+      "Advisor coaching and role-play",
+      "Win/loss analytics"
+    ],
+    "metlife_processes": [
+      "ARB workflow",
+      "Budget/time management",
+      "QA and UAT after POC handover",
+      "Enterprise changes, production readiness and operations"
+    ],
+    "catalogue_note": "Every feature has one delivery status from the seven PRD definitions. Previous plans and accepted new requirements do not assert completed delivery. Unagreed additions are Pending decision. Product removals record decision maker, reason, business agreement and impact.",
+    "scope_document": "AIAE_Out_of_Scope.html",
+    "new_product_requirements": {
+      "source": "User-requested PRD additions, 12 November 2026",
+      "pages": [
+        "PRD-DISCOVERY",
+        "PRD-WORKSPACE",
+        "PRD-HANDOVER",
+        "PRD-IMPROVEMENT",
+        "PRD-INTEGRATION"
+      ],
+      "delivery_status": "New requirement",
+      "existing_application_boundary": "Unrelated existing applications cannot be imported directly. Connect through an approved API.",
+      "integration_boundary": "Generate API integration code and test against mocks; no live POC connections.",
+      "improvement_boundary": "Separate simulated continuous-learning POC demonstration for business-process improvement using approved Japan test data and human review; platform self-improvement remains excluded.",
+      "handover": "MetLife can operate the platform and generated POCs independently using the handed-over package and approved services."
+    }
+  },
+  "database_boundary": {
+    "platform": "AIAE uses PostgreSQL.",
+    "generated_poc": "A generated POC can use SQLite internally when it is within the approved technology choices for that request.",
+    "isolation": "Separate POC database location and file permissions or server credentials; no platform database access."
+  },
+  "architecture_contract_sections": {
+    "interfaces": [
+      "SAD-SERVICE-CONTRACTS"
+    ],
+    "request_lifecycle": [
+      "SAD-RUNTIME",
+      "SAD-RUN-STATES"
+    ],
+    "platform_schema": [
+      "SAD-DB-CORE",
+      "SAD-DB-RUNS",
+      "SAD-DB-FIELDS",
+      "SAD-DB-RUN-FIELDS",
+      "SAD-DATA-INTEGRITY"
+    ],
+    "execution_boundary": "SAD-SANDBOX",
+    "versions_and_code_ownership": "SAD-VERSIONS",
+    "operating_limits": "SAD-LIMITS",
+    "readiness_summary": "SAD-01",
+    "regional_deployment": "SAD-REGIONAL",
+    "unconfirmed_limits": "Proposed local profile; final values and enforcement remain pending. Repository defaults are not approved commitments."
+  },
+  "architecture_schema_reference": {
+    "html": "references/AIAE_Database_Schema.html",
+    "json": "references/AIAE_Database_Schema.json",
+    "basis": "Static ORM declarations, not live database introspection",
+    "documented_tables": 13,
+    "declared_columns": 220,
+    "scope": "Core POC workflow tables; supporting and framework tables are not expanded",
+    "reviewed_migration": "20261111_17"
+  },
+  "metiq_model_selection": {
+    "sections": [
+      "SAD-MODELS"
+    ],
+    "status": "Recommended candidates; MetIQ availability, deployment IDs and approval unconfirmed",
+    "core": [
+      "gpt-6.1-sol",
+      "claude-sonnet-5-5"
+    ],
+    "complex_optional": [
+      "gpt-6-astra",
+      "claude-opus-5-5"
+    ],
+    "light_optional": [
+      "gpt-6-luna",
+      "claude-haiku-5-5"
+    ],
+    "minimum": "One qualified core model; additional families/tiers only when needed",
+    "sources": [
+      "https://developers.openai.com/api/docs/models",
+      "https://platform.claude.com/docs/en/models/overview"
+    ],
+    "reference_date": "2026-11-11"
+  },
+  "backend_libraries": {
+    "count": 36,
+    "status_counts": {
+      "Runtime": 17,
+      "Required · pending": 1,
+      "Development": 2,
+      "Proposed": 11,
+      "Indirect": 4,
+      "Indirect · used": 1
+    },
+    "reference": "references/AIAE_Backend_Library_Reference.json",
+    "architecture_summary": "SAD-STACK",
+    "technical_register": "TDD-LIB1",
+    "status_basis": "Backend pyproject.toml, uv.lock and source import review; not installation or enterprise approval."
+  },
+  "frontend_libraries": {
+    "count": 37,
+    "source_count": 39,
+    "excluded_ids": [
+      "FE-R17",
+      "FE-R18"
+    ],
+    "status_counts": {
+      "Declared": 11,
+      "Development": 9,
+      "Proposed": 16,
+      "Indirect": 1
+    },
+    "reference": "references/AIAE_Frontend_Library_Reference.json",
+    "architecture_summary": "SAD-FRONTEND",
+    "technical_register": "TDD-FE1",
+    "status_basis": "Frontend package.json and package-lock.json; not installation, enterprise approval or verified functionality."
+  },
+  "cli_tools": {
+    "count": 10,
+    "reference": "references/AIAE_CLI_Tool_Reference.json",
+    "architecture_summary": "SAD-CLI",
+    "technical_register": "TDD-CLI1",
+    "status": "Required tool reference; VDI versions, installation and pipeline access not verified.",
+    "execution_boundary": "AIAE prepares permitted templates and checks; authorised MetLife pipelines perform enterprise changes."
+  },
+  "poc_review_model": {
+    "design": "POC admin selects checkpoints and assigns actual project reviewers; responsibilities do not require separate people or a mandatory review at every stage.",
+    "enterprise_process": "MetLife owns required controls, submissions, checks and decisions. AIAE supplies versioned files, records returned results and makes agreed corrections.",
+    "checkpoint_contract": [
+      "Checkpoint and timing",
+      "Reviewer and submission owner",
+      "Receiving team/process",
+      "Required files and versions",
+      "Returned result and findings",
+      "Conditions for continuing"
+    ],
+    "continuation": "Optional review settings cannot disable required MetLife controls. A local approval alone cannot complete an external process.",
+    "implementation_status": "Designed; configuration, assignment and returned-result handling require verification."
+  },
+  "call_context": {
+    "reference": "references/Tech_Connect_2026-11-11_Detailed_Minutes.txt",
+    "review_owners": {
+      "business": "Agnisha Ghosh",
+      "product": "Priscilla Huang",
+      "solution": "Bhagath Irukulla",
+      "architecture": "Calvin Kan"
+    },
+    "pending": [
+      "Technical / EA owner",
+      "DPC / funding route",
+      "Scope reconciliation and review conditions"
+    ],
+    "current_scope": "Explicit user-confirmed PRD inclusions and exclusions remain the working basis; traffic-generation alignment remains open in the call notes.",
+    "current_phase_term": "POC",
+    "target": "December-end target; delivery plan and dependencies still require confirmation."
+  },
+  "infrastructure_brief": {
+    "file": "AIAE_Infrastructure_Requirements.html",
+    "pages": 2,
+    "cover": false,
+    "contents": false,
+    "sections": [
+      "AIAE infrastructure components",
+      "Generated POC components",
+      "MetIQ model purposes"
+    ]
+  },
+  "technical_guide": {
+    "sections": 104,
+    "contents_groups": 10,
+    "historical_pages_in_main": 0,
+    "original_sections_preserved": 151,
+    "api_register": "references/AIAE_API_Inventory.html",
+    "scope_basis": [
+      "Current BRD",
+      "Current PRD",
+      "Current Solution Architecture"
+    ],
+    "implementation_status": "Development has not started. All described capabilities are planned design requirements."
+  },
+  "embedded_images": {
+    "PRD": {
+      "count": 0,
+      "sources": []
+    },
+    "BRD": {
+      "count": 0,
+      "sources": []
+    },
+    "SAD": {
+      "count": 1,
+      "sources": [
+        "assets/AIAE_Current_Detailed_Architecture.svg"
+      ]
+    },
+    "TDD": {
+      "count": 0,
+      "sources": []
+    }
+  },
+  "technical_design_review": {
+    "scope_authority": "BRD and PRD take precedence over Blueprint and Solution Architecture conflicts",
+    "agent_flows": "04_AIAE_Technical_Details.html#TDD-AGENT-MAP",
+    "pending_work": "04_AIAE_Technical_Details.html#TDD-PENDING",
+    "implementation_register": "references/AIAE_Implementation_Register.json",
+    "proposed_contracts": "references/AIAE_TDD_Contract_Pack.json",
+    "handover_date": "2026-12-31",
+    "status": "Pre-development design; development has not started. Decisions, dependencies and verification are planned."
+  },
+  "business_requirements_scope": {
+    "version": "0.4",
+    "journey": "Traffic to lead to sale, non-converted leads and existing customers",
+    "assessment": [
+      "Market current state",
+      "Comparison with regional MetLife practices",
+      "Initial gap analysis before build"
+    ],
+    "later_improvement": "MetLife-led after rollout; separate business request and approval; no AIAE self-improvement",
+    "product_features": "PRD",
+    "assessment_status": "Requirements for assessment; no validated market findings are asserted."
+  },
+  "delivery_status_definitions": {
+    "Demonstrated in the POC": "Working behaviour shown against agreed examples, with a dated demonstration or test record and its limits.",
+    "Designed for later production use": "Documented production design with an agreed later-delivery boundary; not implemented or proven by the POC.",
+    "Previously planned": "Present in an earlier plan or blueprint. This records the baseline, not completed delivery or a new commitment.",
+    "New requirement": "An addition to the earlier baseline, accepted for the current POC scope. Demonstration is still required.",
+    "Removed by product decision": "Previously proposed functionality removed by a recorded product decision; the removal record states the owner, reason, business agreement and impact.",
+    "Out of scope": "Excluded from the current delivery. This does not by itself establish a prior commitment or a product-removal decision.",
+    "Pending decision": "The feature is identified, but inclusion, acceptance or delivery treatment still needs an explicit decision."
+  },
+  "product_removals": [
+    {
+      "feature": "ARB workflow and approval",
+      "decision_maker": "Priscilla Huang",
+      "date": "11 November 2026",
+      "reason": "Keep ARB workflow and approval tracking in MetLife processes outside AIAE; focus the POC on generating the lead-management package.",
+      "business_agreement": "Not recorded — Agnisha’s agreement remains to be confirmed.",
+      "impact": "AIAE provides review documents, but no ARB workflow or approval UI. MetLife must submit, track and complete ARB through its existing process."
+    },
+    {
+      "feature": "Approval and evidence management",
+      "decision_maker": "Priscilla Huang",
+      "date": "11 November 2026",
+      "reason": "Governance and approval administration should remain outside AIAE. Keep only the POC reviews and handover outputs needed for delivery.",
+      "business_agreement": "Not recorded — Agnisha’s agreement remains to be confirmed.",
+      "impact": "No enterprise approval or audit-evidence module. MetLife retains formal decisions and evidence in its existing systems; POC checkpoints and handover files remain."
+    },
+    {
+      "feature": "Budget and time management",
+      "decision_maker": "Priscilla Huang",
+      "date": "11 November 2026",
+      "reason": "Remove optional administrative functions from the six-week delivery focus; budget and time tracking belong in MetLife project processes.",
+      "business_agreement": "Not recorded — Agnisha’s agreement remains to be confirmed.",
+      "impact": "No AIAE budget, cost-approval or timesheet screens. MetLife manages budgets and time records through its project tools."
+    }
+  ],
+  "feature_delivery_statuses": {
+    "Demonstrated in the POC": 0,
+    "Designed for later production use": 0,
+    "Previously planned": 39,
+    "New requirement": 18,
+    "Removed by product decision": 3,
+    "Out of scope": 12,
+    "Pending decision": 10
+  },
+  "catalogue_delivery_statuses": {
+    "Demonstrated in the POC": 0,
+    "Designed for later production use": 0,
+    "Previously planned": 39,
+    "New requirement": 18,
+    "Removed by product decision": 0,
+    "Out of scope": 6,
+    "Pending decision": 10
+  },
+  "total_feature_count": 82,
+  "poc_success": {
+    "reference": "01_AIAE_Product_Requirements.html#PRD-SUCCESS",
+    "uat_case_count": 58,
+    "result_states": [
+      "Passed",
+      "Failed",
+      "Untested"
+    ],
+    "agreement_required": "Before UAT starts",
+    "agreement_status": "Not recorded",
+    "time_to_build_comparison": "Decision required before UAT; not recorded",
+    "criteria": [
+      {
+        "criterion": "Receive cleaned Japan requirements",
+        "required_evidence": "AIAE receives the cleaned Japan requirements from MetLife. Record the agreed version, scope, owners and unresolved inputs before generation."
+      },
+      {
+        "criterion": "Generate a comparable application",
+        "required_evidence": "Generate a lead-management application comparable to the existing Japan POC against agreed behaviour and requirements. Record permitted differences; identical source code is not required."
+      },
+      {
+        "criterion": "Include a usable interface",
+        "required_evidence": "Provide a working interface through which MetLife reviewers can complete the agreed lead-management journeys and understand validation, errors and outcomes."
+      },
+      {
+        "criterion": "Deploy to the controlled sandbox",
+        "required_evidence": "AIAE deploys the identified candidate to the approved controlled sandbox using authorised access. Record its version, deployment result, reviewer access and smoke checks; no production release or live market connection."
+      },
+      {
+        "criterion": "Run unit and automated checks",
+        "required_evidence": "Run unit tests and agreed automated checks against the deployed candidate’s source version. Retain commands, expected and actual results, logs, defects and rerun evidence."
+      },
+      {
+        "criterion": "Enable review of all 58 UAT cases",
+        "required_evidence": "Receive and version MetLife’s existing 58-case UAT pack. Map every case to the cleaned requirements and candidate, and provide sandbox access and fixtures so MetLife can review the result."
+      },
+      {
+        "criterion": "Record passed, failed and untested",
+        "required_evidence": "Keep all 58 case IDs in the results register with expected/actual results, evidence, reviewer and candidate version. Passed + failed + untested must total 58. Blocked or unrun cases are untested with a reason; they are never counted as passed."
+      },
+      {
+        "criterion": "Confirm time-to-build measurement",
+        "required_evidence": "Before UAT, record whether time-to-build will be measured against the Japan POC: Yes or No, with the decision owner, date and reason. The decision and baseline are currently not recorded."
+      }
+    ]
+  },
+  "poc_design_alignment": {
+    "version": "0.4",
+    "environment": "Sandbox is the controlled development environment; sandbox deployment only.",
+    "external_systems": "Approved API contracts with explicit endpoint, request and response; mock POC connections only. External databases use data-service APIs; scoring uses supplied fixture scores.",
+    "excluded": [
+      "Live business-system integration",
+      "Production deployment",
+      "Production monitoring",
+      "Platform self-improvement",
+      "Direct import of unrelated existing applications"
+    ],
+    "flows": [
+      "Frontend code-difference review",
+      "Human-reviewed business-process improvement simulation using Japan test data"
+    ],
+    "regional_separation": "Regional installations and workspace/project access boundaries separate data, secrets, execution state, logs and backups.",
+    "handover": "Independent MetLife build, operation, review, change and restore exercise in the development sandbox."
+  },
+  "platform_requirements": {
+    "version": "0.7",
+    "baseline_source": "September SOW-finalisation requirements, as supplied by the user on 12 November 2026",
+    "baseline_status": "Previously planned",
+    "baseline_requirements": [
+      "Reusable Regional AI Platform",
+      "Foundation of Proven JP Lead Nurturing",
+      "Market Portability & Flexibility",
+      "Requirements Discovery",
+      "Context Package & Solution Planning",
+      "Market Localisation & Reconfiguration",
+      "Configurable Human Gates",
+      "Expanded Lead Management Workflows",
+      "Journey Orchestration",
+      "Continuous Learning",
+      "Governed Change & Deployment",
+      "Auditability & Transparency",
+      "Operational Deployment & Validation",
+      "Platform Ownership & Knowledge Transfer"
+    ],
+    "additional_source": "Additional platform requirements supplied by the user on 12 November 2026",
+    "additional_status": "New requirement",
+    "additional_requirements": [
+      "Simulated continuous improvement using Japan POC data",
+      "External-system integration through approved APIs",
+      "Updates to generated code"
+    ],
+    "pages": [
+      "PRD-REGIONAL-PLATFORM",
+      "PRD-CONTEXT-PACKAGE",
+      "PRD-PLATFORM-JOURNEYS",
+      "PRD-PLATFORM-CHANGE",
+      "PRD-PLATFORM-OPERATIONS",
+      "PRD-GENERATED-CODE"
+    ],
+    "market_validation": "Japan and India development-sandbox portability stress tests, with separately agreed scenarios; no live rollout or cross-region data sharing.",
+    "api_boundary": "Any MetLife-provided approved API, including scoring and propensity; supplied endpoint plus request/response and authentication contract; generated adapters tested against mocks only.",
+    "learning_boundary": "Japan-data simulation improves generated business solutions; proposals ranked by impact, effort and cost; no autonomous platform self-improvement.",
+    "evidence": "Requirements supplied by the user; no signed SOW, completed demonstration or sign-off is asserted."
+  },
+  "blueprint_completion": {
+    "source": "V0.1 blueprint comparison; user authorised all additions on 12 November 2026",
+    "versions": {
+      "BRD": "0.3",
+      "PRD": "0.6",
+      "SAD": "0.3",
+      "TDD": "0.3"
+    },
+    "items": [
+      "Coding benchmark",
+      "Japan J0/J1 decisions",
+      "Engineering measurement plan",
+      "Human change and Japan simulation cases",
+      "Language activation rules",
+      "Role/action matrix",
+      "Market privacy test packs",
+      "Artifact retention classes",
+      "Delivery risk register",
+      "Shared glossary"
+    ],
+    "operating_profile": "poc-default-v1; one shared proposed source; owner approval and qualification required",
+    "traceability": "Seven core platform features plus 25 additional/baseline platform requirements; PRD delivery status retained",
+    "approval_status": "Requirements and proposed criteria only; no completed results or sign-off asserted"
+  },
+  "shared_glossary": {
+    "file": "AIAE_Shared_Glossary.html",
+    "pages": 3,
+    "version": "0.1"
+  },
+  "document_consistency": {
+    "review": "Conflicts and redundancy review, 12 November 2026",
+    "master_version": "0.2",
+    "resolved": [
+      "Japan and India portability included; further markets and additional regional activation require separate decisions.",
+      "Live market-system APIs excluded; approved platform services and qualified MetIQ use are permitted.",
+      "Configured sandbox CI/CD required; work-item sync and auto-merge remain separate pending decisions.",
+      "Build/test jobs are time-limited; reviewer-facing POCs use separate longer-lived workloads and approved persistent storage.",
+      "Temporary cleanup requires recorded owner authority; persistent data and held evidence need separate deletion authority.",
+      "AIAE exports technical usage; MetLife owns budgets, timesheets and financial reporting.",
+      "UAT results have three states; blocked/not_run technical results map to untested with reasons.",
+      "Retention, local-account activation, response targets and support terms require their stated approvals.",
+      "Independent generated-code changes remain a platform capability; additional vendor support is a separate service scope."
+    ],
+    "consolidated": {
+      "scope_register": "Appendix B, one copy",
+      "operating_profile": "TDD-PROFILE, one copy",
+      "continued_registers": "Definitions and common instructions on the first page; continued pages link back"
+    },
+    "preserved": "Unique requirements, decisions, evidence fields, exclusions and diagrams; no missing approval or result is invented."
+  }
 }

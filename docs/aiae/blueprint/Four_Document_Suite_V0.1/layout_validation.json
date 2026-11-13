@@ -1,6 +1,31 @@
 [
   {
-    "pages": 9,
+    "pages": 1,
+    "duplicates": [],
+    "brokenAnchors": [],
+    "badImages": [],
+    "layout": [
+      {
+        "page": 1,
+        "id": "blueprint-assessment",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": null
+      }
+    ],
+    "clipped": [],
+    "document": "BPU",
+    "file": "AIAE_Blueprint_Implementation_Update",
+    "errors": [],
+    "badLocalLinks": [],
+    "overflows": []
+  },
+  {
+    "pages": 28,
     "duplicates": [],
     "brokenAnchors": [],
     "badImages": [],
@@ -25,7 +50,7 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 272.765625
+        "clearance": 207.78125
       },
       {
         "page": 3,
@@ -36,10 +61,43 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 320.296875
+        "clearance": 141.28125
       },
       {
         "page": 4,
+        "id": "PRD-SUCCESS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 3,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 19.625
+      },
+      {
+        "page": 5,
+        "id": "PRD-BASELINE-DECISIONS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 186
+      },
+      {
+        "page": 6,
+        "id": "PRD-status",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 35.875
+      },
+      {
+        "page": 7,
         "id": "PRD-01",
         "width": 793.6875,
         "height": 1122.515625,
@@ -47,10 +105,153 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 314.0625
+        "clearance": 34.96875
       },
       {
-        "page": 5,
+        "page": 8,
+        "id": "PRD-REGIONAL-PLATFORM",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 236.484375
+      },
+      {
+        "page": 9,
+        "id": "PRD-CONTEXT-PACKAGE",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 254.84375
+      },
+      {
+        "page": 10,
+        "id": "PRD-PLATFORM-JOURNEYS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 234.546875
+      },
+      {
+        "page": 11,
+        "id": "PRD-PLATFORM-CHANGE",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 193.953125
+      },
+      {
+        "page": 12,
+        "id": "PRD-PLATFORM-OPERATIONS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 239.484375
+      },
+      {
+        "page": 13,
+        "id": "PRD-GENERATED-CODE",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 343.4375
+      },
+      {
+        "page": 14,
+        "id": "PRD-LANGUAGE-ACCESS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 239.5
+      },
+      {
+        "page": 15,
+        "id": "PRD-CHANGE-COVERAGE",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 183.15625
+      },
+      {
+        "page": 16,
+        "id": "PRD-DISCOVERY",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 2,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 19.9375
+      },
+      {
+        "page": 17,
+        "id": "PRD-WORKSPACE",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 2,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 19.9375
+      },
+      {
+        "page": 18,
+        "id": "PRD-HANDOVER",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 160.546875
+      },
+      {
+        "page": 19,
+        "id": "PRD-IMPROVEMENT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 119.953125
+      },
+      {
+        "page": 20,
+        "id": "PRD-INTEGRATION",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 28.15625
+      },
+      {
+        "page": 21,
         "id": "PRD-02",
         "width": 793.6875,
         "height": 1122.515625,
@@ -58,10 +259,10 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 369.328125
+        "clearance": 103.109375
       },
       {
-        "page": 6,
+        "page": 22,
         "id": "PRD-03",
         "width": 793.6875,
         "height": 1122.515625,
@@ -69,10 +270,10 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 241.640625
+        "clearance": 23.375
       },
       {
-        "page": 7,
+        "page": 23,
         "id": "PRD-04",
         "width": 793.6875,
         "height": 1122.515625,
@@ -80,21 +281,10 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 288.015625
+        "clearance": 39.1875
       },
       {
-        "page": 8,
-        "id": "PRD-05",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 347.015625
-      },
-      {
-        "page": 9,
+        "page": 24,
         "id": "PRD-06",
         "width": 793.6875,
         "height": 1122.515625,
@@ -102,7 +292,51 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 101.046875
+        "clearance": 40.9375
+      },
+      {
+        "page": 25,
+        "id": "PRD-platform-scope",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 72.75
+      },
+      {
+        "page": 26,
+        "id": "PRD-scope",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 1,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 21.078125
+      },
+      {
+        "page": 27,
+        "id": "PRD-business-scope",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 116.390625
+      },
+      {
+        "page": 28,
+        "id": "PRD-removals",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 107.703125
       }
     ],
     "clipped": [],
@@ -113,7 +347,7 @@
     "overflows": []
   },
   {
-    "pages": 6,
+    "pages": 13,
     "duplicates": [],
     "brokenAnchors": [],
     "badImages": [],
@@ -138,7 +372,7 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 704.484375
+        "clearance": 236.671875
       },
       {
         "page": 3,
@@ -149,7 +383,7 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 63.09375
+        "clearance": 61.078125
       },
       {
         "page": 4,
@@ -160,10 +394,65 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 114.21875
+        "clearance": 33.53125
       },
       {
         "page": 5,
+        "id": "BRD-JOURNEYS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 122.390625
+      },
+      {
+        "page": 6,
+        "id": "BRD-CHANNELS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 55.828125
+      },
+      {
+        "page": 7,
+        "id": "BRD-REVIEWS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 2,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 19.890625
+      },
+      {
+        "page": 8,
+        "id": "BRD-ASSESSMENT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 86.375
+      },
+      {
+        "page": 9,
+        "id": "BRD-REGIONAL",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 41.46875
+      },
+      {
+        "page": 10,
         "id": "BRD-03",
         "width": 793.6875,
         "height": 1122.515625,
@@ -171,10 +460,21 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 281.140625
+        "clearance": 27.109375
       },
       {
-        "page": 6,
+        "page": 11,
+        "id": "BRD-IMPROVEMENT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 44.125
+      },
+      {
+        "page": 12,
         "id": "BRD-05",
         "width": 793.6875,
         "height": 1122.515625,
@@ -182,7 +482,18 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 116.0625
+        "clearance": 76.984375
+      },
+      {
+        "page": 13,
+        "id": "BRD-MEASUREMENT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 48.390625
       }
     ],
     "clipped": [],
@@ -193,7 +504,7 @@
     "overflows": []
   },
   {
-    "pages": 42,
+    "pages": 41,
     "duplicates": [],
     "brokenAnchors": [],
     "badImages": [],
@@ -218,7 +529,7 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 315.9375
+        "clearance": 103.265625
       },
       {
         "page": 3,
@@ -229,32 +540,142 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 465.125
+        "clearance": 67
       },
       {
         "page": 4,
-        "id": "SAD-NEW",
-        "width": 793.6875,
-        "height": 1122.515625,
+        "id": "SAD-DIAGRAM",
+        "width": 1122.515625,
+        "height": 793.6875,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 126.25
+        "clearance": 33.796875
       },
       {
         "page": 5,
-        "id": "SAD-03",
+        "id": "SAD-POC",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 280.5
+        "clearance": 152.109375
       },
       {
         "page": 6,
+        "id": "SAD-WORK",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 54.25
+      },
+      {
+        "page": 7,
+        "id": "SAD-AGENTS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 212.125
+      },
+      {
+        "page": 8,
+        "id": "SAD-RUNTIME",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 158.796875
+      },
+      {
+        "page": 9,
+        "id": "SAD-RUN-STATES",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 139.265625
+      },
+      {
+        "page": 10,
+        "id": "SAD-GOVERNANCE",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 65.578125
+      },
+      {
+        "page": 11,
+        "id": "SAD-GUARDRAILS-INPUT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 68.75
+      },
+      {
+        "page": 12,
+        "id": "SAD-GUARDRAILS-BUILD",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 79.796875
+      },
+      {
+        "page": 13,
+        "id": "SAD-POC-GUARDS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 128.796875
+      },
+      {
+        "page": 14,
+        "id": "SAD-EVALUATORS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 108.71875
+      },
+      {
+        "page": 15,
+        "id": "SAD-EVALUATOR-STAGES",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 147.390625
+      },
+      {
+        "page": 16,
         "id": "SAD-04",
         "width": 793.6875,
         "height": 1122.515625,
@@ -262,43 +683,263 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 198.90625
+        "clearance": 40.359375
       },
       {
-        "page": 7,
-        "id": "SAD-05",
+        "page": 17,
+        "id": "SAD-DB-CORE",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 298.03125
+        "clearance": 170.046875
       },
       {
-        "page": 8,
-        "id": "SAD-06",
+        "page": 18,
+        "id": "SAD-DB-RUNS",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 303.03125
+        "clearance": 128.09375
       },
       {
-        "page": 9,
-        "id": "SAD-07",
+        "page": 19,
+        "id": "SAD-DB-FIELDS",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 312.25
+        "clearance": 43.71875
       },
       {
-        "page": 10,
+        "page": 20,
+        "id": "SAD-DB-RUN-FIELDS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 60.515625
+      },
+      {
+        "page": 21,
+        "id": "SAD-DATA-INTEGRITY",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 115.859375
+      },
+      {
+        "page": 22,
+        "id": "SAD-CONTROLS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 103.640625
+      },
+      {
+        "page": 23,
+        "id": "SAD-VERSIONS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 85.828125
+      },
+      {
+        "page": 24,
+        "id": "SAD-POC-REVIEW",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 267.21875
+      },
+      {
+        "page": 25,
+        "id": "SAD-SCOPE",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 151.921875
+      },
+      {
+        "page": 26,
+        "id": "SAD-SANDBOX",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 214.3125
+      },
+      {
+        "page": 27,
+        "id": "SAD-INFRA",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 240.046875
+      },
+      {
+        "page": 28,
+        "id": "SAD-REGIONAL",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 97.046875
+      },
+      {
+        "page": 29,
+        "id": "SAD-CLI",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 226.375
+      },
+      {
+        "page": 30,
+        "id": "SAD-MODELS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 207.3125
+      },
+      {
+        "page": 31,
+        "id": "SAD-STACK",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 155.609375
+      },
+      {
+        "page": 32,
+        "id": "SAD-FRONTEND",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 171.84375
+      },
+      {
+        "page": 33,
+        "id": "SAD-METLIFE-SETUP",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 286.265625
+      },
+      {
+        "page": 34,
+        "id": "SAD-METLIFE-DELIVERY",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 289.53125
+      },
+      {
+        "page": 35,
+        "id": "SAD-SERVICE-CONTRACTS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 74.5625
+      },
+      {
+        "page": 36,
+        "id": "SAD-EXTERNAL-APIS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 118.5
+      },
+      {
+        "page": 37,
+        "id": "SAD-ACCESS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 142.375
+      },
+      {
+        "page": 38,
+        "id": "SAD-OPS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 159.1875
+      },
+      {
+        "page": 39,
+        "id": "SAD-LIMITS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 182.390625
+      },
+      {
+        "page": 40,
         "id": "SAD-08",
         "width": 793.6875,
         "height": 1122.515625,
@@ -306,359 +947,18 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 395
-      },
-      {
-        "page": 11,
-        "id": "baseline-9",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 88.21875
-      },
-      {
-        "page": 12,
-        "id": "baseline-10",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 101.625
-      },
-      {
-        "page": 13,
-        "id": "baseline-11",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 94.015625
-      },
-      {
-        "page": 14,
-        "id": "regional-rollout-page",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 49.28125
-      },
-      {
-        "page": 15,
-        "id": "regional-isolation-proof",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 95.421875
-      },
-      {
-        "page": 16,
-        "id": "v22-market-handover",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 24.140625
-      },
-      {
-        "page": 17,
-        "id": "agent-handoffs-detail",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 33.421875
-      },
-      {
-        "page": 18,
-        "id": "lifecycle-define-design",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 51.453125
-      },
-      {
-        "page": 19,
-        "id": "lifecycle-build-handoff",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 41.015625
-      },
-      {
-        "page": 20,
-        "id": "lifecycle-execution-handoff",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 82.921875
-      },
-      {
-        "page": 21,
-        "id": "lifecycle-metlife-validation",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 84.46875
-      },
-      {
-        "page": 22,
-        "id": "controlled-execution-environments",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 45.421875
-      },
-      {
-        "page": 23,
-        "id": "aiae-development-environment-lifecycle",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 87.984375
-      },
-      {
-        "page": 24,
-        "id": "baseline-17",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 91
-      },
-      {
-        "page": 25,
-        "id": "workflow-boundaries-page",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 53.671875
-      },
-      {
-        "page": 26,
-        "id": "metlife-identity-boundary",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 107.296875
-      },
-      {
-        "page": 27,
-        "id": "enterprise-environment-readiness",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 28.5625
-      },
-      {
-        "page": 28,
-        "id": "generated-stack",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 72
-      },
-      {
-        "page": 29,
-        "id": "v22-metiq",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 28.59375
-      },
-      {
-        "page": 30,
-        "id": "role-permission-matrix-detail",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 15.453125
-      },
-      {
-        "page": 31,
-        "id": "operational-activation",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 31.875
-      },
-      {
-        "page": 32,
-        "id": "ownership-policy",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 28.3125
-      },
-      {
-        "page": 33,
-        "id": "blended-applications",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 88.09375
-      },
-      {
-        "page": 34,
-        "id": "human-code-resume-detail",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 50.546875
-      },
-      {
-        "page": 35,
-        "id": "baseline-69",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 39.640625
-      },
-      {
-        "page": 36,
-        "id": "gap-data",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 79.046875
-      },
-      {
-        "page": 37,
-        "id": "audit-log-governance",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 16.25
-      },
-      {
-        "page": 38,
-        "id": "enterprise-audit-chain",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 82.765625
-      },
-      {
-        "page": 39,
-        "id": "audit-storage-retention",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 119.640625
-      },
-      {
-        "page": 40,
-        "id": "artifact-retention-schedule",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 43.6875
+        "clearance": 116.75
       },
       {
         "page": 41,
-        "id": "v23-checklist1",
+        "id": "SAD-OPERATING-BOUNDARY",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 160.375
-      },
-      {
-        "page": 42,
-        "id": "v23-checklist-summary-2",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 189.03125
+        "clearance": 267.21875
       }
     ],
     "clipped": [],
@@ -669,7 +969,7 @@
     "overflows": []
   },
   {
-    "pages": 87,
+    "pages": 106,
     "duplicates": [],
     "brokenAnchors": [],
     "badImages": [],
@@ -694,10 +994,21 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 100.078125
+        "clearance": 123.40625
       },
       {
         "page": 3,
+        "id": "TDD-SUMMARY",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 39.84375
+      },
+      {
+        "page": 4,
         "id": "TDD-01",
         "width": 793.6875,
         "height": 1122.515625,
@@ -705,10 +1016,10 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 465.125
+        "clearance": 199.859375
       },
       {
-        "page": 4,
+        "page": 5,
         "id": "TDD-NEW",
         "width": 793.6875,
         "height": 1122.515625,
@@ -716,21 +1027,120 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 124.390625
+        "clearance": 208.5
       },
       {
-        "page": 5,
-        "id": "TDD-03",
+        "page": 6,
+        "id": "TDD-TRACE",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 191.9375
+        "clearance": 202.328125
       },
       {
-        "page": 6,
+        "page": 7,
+        "id": "TDD-TRACE-PLATFORM-1",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 316.84375
+      },
+      {
+        "page": 8,
+        "id": "TDD-TRACE-PLATFORM-2",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 280.671875
+      },
+      {
+        "page": 9,
+        "id": "TDD-TRACE-PLATFORM-3",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 227.46875
+      },
+      {
+        "page": 10,
+        "id": "TDD-TRACE-PLATFORM-4",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 262.9375
+      },
+      {
+        "page": 11,
+        "id": "TDD-TRACE-PLATFORM-5",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 245.203125
+      },
+      {
+        "page": 12,
+        "id": "TDD-AGENT-MAP",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 119.9375
+      },
+      {
+        "page": 13,
+        "id": "TDD-ORCHESTRATION",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 48.9375
+      },
+      {
+        "page": 14,
+        "id": "TDD-CONTROL-FLOW",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 90
+      },
+      {
+        "page": 15,
+        "id": "TDD-REVIEWS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 185.0625
+      },
+      {
+        "page": 16,
         "id": "TDD-04",
         "width": 793.6875,
         "height": 1122.515625,
@@ -738,10 +1148,76 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 274.03125
+        "clearance": 77.140625
       },
       {
-        "page": 7,
+        "page": 17,
+        "id": "TDD-STAGE-CONTRACT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 126.5
+      },
+      {
+        "page": 18,
+        "id": "TDD-STAGE-RULES",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 157.953125
+      },
+      {
+        "page": 19,
+        "id": "TDD-DATA",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 144.234375
+      },
+      {
+        "page": 20,
+        "id": "TDD-SCHEMA",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 39.65625
+      },
+      {
+        "page": 21,
+        "id": "TDD-SCHEMA-2",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 293.671875
+      },
+      {
+        "page": 22,
+        "id": "TDD-SCHEMA-3",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 309.515625
+      },
+      {
+        "page": 23,
         "id": "TDD-05",
         "width": 793.6875,
         "height": 1122.515625,
@@ -749,21 +1225,21 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 221.375
+        "clearance": 182.734375
       },
       {
-        "page": 8,
-        "id": "TDD-06",
+        "page": 24,
+        "id": "TDD-FILES",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 269.953125
+        "clearance": 135.359375
       },
       {
-        "page": 9,
+        "page": 25,
         "id": "TDD-07",
         "width": 793.6875,
         "height": 1122.515625,
@@ -771,10 +1247,175 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 331.078125
+        "clearance": 143.703125
       },
       {
-        "page": 10,
+        "page": 26,
+        "id": "TDD-API",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 350.828125
+      },
+      {
+        "page": 27,
+        "id": "TDD-API-SCHEMA",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 278.78125
+      },
+      {
+        "page": 28,
+        "id": "TDD-UI",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 355.75
+      },
+      {
+        "page": 29,
+        "id": "TDD-EVENTS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 308.625
+      },
+      {
+        "page": 30,
+        "id": "TDD-ERRORS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 274.140625
+      },
+      {
+        "page": 31,
+        "id": "TDD-CODE-CONTRACT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 284.359375
+      },
+      {
+        "page": 32,
+        "id": "TDD-GENERATION",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 220.4375
+      },
+      {
+        "page": 33,
+        "id": "TDD-06",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 58.125
+      },
+      {
+        "page": 34,
+        "id": "TDD-CHANGE-REVIEW",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 66.296875
+      },
+      {
+        "page": 35,
+        "id": "TDD-MODEL",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 40.453125
+      },
+      {
+        "page": 36,
+        "id": "TDD-DELIVERY-ADAPTERS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 292.71875
+      },
+      {
+        "page": 37,
+        "id": "TDD-EXTERNAL-CONTRACT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 100.84375
+      },
+      {
+        "page": 38,
+        "id": "TDD-MOCK-APIS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 121.796875
+      },
+      {
+        "page": 39,
+        "id": "TDD-TOOL-CONTRACT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 121.828125
+      },
+      {
+        "page": 40,
+        "id": "TDD-SANDBOX",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 38.78125
+      },
+      {
+        "page": 41,
         "id": "TDD-08",
         "width": 793.6875,
         "height": 1122.515625,
@@ -782,10 +1423,274 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 379.375
+        "clearance": 290.46875
       },
       {
-        "page": 11,
+        "page": 42,
+        "id": "TDD-AUTHZ",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 131.796875
+      },
+      {
+        "page": 43,
+        "id": "TDD-PERMISSIONS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 234.40625
+      },
+      {
+        "page": 44,
+        "id": "TDD-PERMISSIONS-2",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 460.15625
+      },
+      {
+        "page": 45,
+        "id": "TDD-THREATS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 45.578125
+      },
+      {
+        "page": 46,
+        "id": "TDD-EVALUATION",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 108.53125
+      },
+      {
+        "page": 47,
+        "id": "TDD-BUSINESS-CHECKS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 232.671875
+      },
+      {
+        "page": 48,
+        "id": "TDD-INFRA",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 102.640625
+      },
+      {
+        "page": 49,
+        "id": "TDD-RELEASE",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 110.15625
+      },
+      {
+        "page": 50,
+        "id": "TDD-PROFILE",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 178.625
+      },
+      {
+        "page": 51,
+        "id": "TDD-COST",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 154.28125
+      },
+      {
+        "page": 52,
+        "id": "TDD-COST-CONTROL",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 306.34375
+      },
+      {
+        "page": 53,
+        "id": "TDD-RECOVERY",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 65.828125
+      },
+      {
+        "page": 54,
+        "id": "TDD-RETENTION",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 51.890625
+      },
+      {
+        "page": 55,
+        "id": "TDD-PRIVACY-PACKS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 253.140625
+      },
+      {
+        "page": 56,
+        "id": "TDD-RETENTION-CLASSES",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 44.71875
+      },
+      {
+        "page": 57,
+        "id": "TDD-OBS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 257.53125
+      },
+      {
+        "page": 58,
+        "id": "TDD-OPS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 218.53125
+      },
+      {
+        "page": 59,
+        "id": "TDD-MILESTONES",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 184.5
+      },
+      {
+        "page": 60,
+        "id": "TDD-MILESTONES-2",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 228.640625
+      },
+      {
+        "page": 61,
+        "id": "TDD-GANTT",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 166.09375
+      },
+      {
+        "page": 62,
+        "id": "TDD-CHECKS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 258.359375
+      },
+      {
+        "page": 63,
+        "id": "TDD-CHECKS-2",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 300.53125
+      },
+      {
+        "page": 64,
+        "id": "TDD-CHECKS-3",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 379.828125
+      },
+      {
+        "page": 65,
+        "id": "TDD-BENCHMARK",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 115.15625
+      },
+      {
+        "page": 66,
         "id": "TDD-09",
         "width": 793.6875,
         "height": 1122.515625,
@@ -793,843 +1698,447 @@
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 261.203125
-      },
-      {
-        "page": 12,
-        "id": "TDD-DB1",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 338.1875
-      },
-      {
-        "page": 13,
-        "id": "TDD-DB2",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 478.8125
-      },
-      {
-        "page": 14,
-        "id": "TDD-DB3",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 383.28125
-      },
-      {
-        "page": 15,
-        "id": "TDD-DB4",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 289.53125
-      },
-      {
-        "page": 16,
-        "id": "TDD-DB5",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 445.78125
-      },
-      {
-        "page": 17,
-        "id": "TDD-DB6",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 523.90625
-      },
-      {
-        "page": 18,
-        "id": "TDD-DB7",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 570.78125
-      },
-      {
-        "page": 19,
-        "id": "TDD-API1",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 451.125
-      },
-      {
-        "page": 20,
-        "id": "TDD-API2",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 435.5
-      },
-      {
-        "page": 21,
-        "id": "TDD-API3",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 419.875
-      },
-      {
-        "page": 22,
-        "id": "TDD-API4",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 464.96875
-      },
-      {
-        "page": 23,
-        "id": "baseline-13",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 45.234375
-      },
-      {
-        "page": 24,
-        "id": "code-engine",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 44.4375
-      },
-      {
-        "page": 25,
-        "id": "code-evidence-proof",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 58.703125
-      },
-      {
-        "page": 26,
-        "id": "regional-coding-approach",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 81.890625
-      },
-      {
-        "page": 27,
-        "id": "baseline-15",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 136.359375
-      },
-      {
-        "page": 28,
-        "id": "saved-progress-memory",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 68.40625
-      },
-      {
-        "page": 29,
-        "id": "baseline-16",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 31.875
-      },
-      {
-        "page": 30,
-        "id": "v22-monitoring",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 89.21875
-      },
-      {
-        "page": 31,
-        "id": "v22-agentops",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 109.59375
-      },
-      {
-        "page": 32,
-        "id": "azure-boards",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 11.796875
-      },
-      {
-        "page": 33,
-        "id": "v22-developer",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 31.03125
-      },
-      {
-        "page": 34,
-        "id": "delivery-readiness",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 116.640625
-      },
-      {
-        "page": 35,
-        "id": "runtime-controls",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 41.625
-      },
-      {
-        "page": 36,
-        "id": "regional-evaluation",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 84.5625
-      },
-      {
-        "page": 37,
-        "id": "regional-evaluation-stages",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 33.40625
-      },
-      {
-        "page": 38,
-        "id": "agent-lifecycle-detail",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 42.28125
-      },
-      {
-        "page": 39,
-        "id": "baseline-29",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 93.421875
-      },
-      {
-        "page": 40,
-        "id": "baseline-30",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 30.3125
-      },
-      {
-        "page": 41,
-        "id": "baseline-31",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 92.078125
-      },
-      {
-        "page": 42,
-        "id": "baseline-32",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 36.125
-      },
-      {
-        "page": 43,
-        "id": "baseline-33",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 38.90625
-      },
-      {
-        "page": 44,
-        "id": "baseline-34",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 53.828125
-      },
-      {
-        "page": 45,
-        "id": "baseline-35",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 74.546875
-      },
-      {
-        "page": 46,
-        "id": "baseline-36",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 37.125
-      },
-      {
-        "page": 47,
-        "id": "baseline-37",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 37.125
-      },
-      {
-        "page": 48,
-        "id": "baseline-38",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 101.125
-      },
-      {
-        "page": 49,
-        "id": "baseline-39",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 33.109375
-      },
-      {
-        "page": 50,
-        "id": "baseline-40",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 58.84375
-      },
-      {
-        "page": 51,
-        "id": "baseline-41",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 40.203125
-      },
-      {
-        "page": 52,
-        "id": "baseline-42",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 40.203125
-      },
-      {
-        "page": 53,
-        "id": "baseline-43",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 55.625
-      },
-      {
-        "page": 54,
-        "id": "baseline-44",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 61.203125
-      },
-      {
-        "page": 55,
-        "id": "baseline-45",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 83.203125
-      },
-      {
-        "page": 56,
-        "id": "baseline-46",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 56.25
-      },
-      {
-        "page": 57,
-        "id": "baseline-47",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 51.828125
-      },
-      {
-        "page": 58,
-        "id": "baseline-48",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 61.203125
-      },
-      {
-        "page": 59,
-        "id": "baseline-49",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 61.203125
-      },
-      {
-        "page": 60,
-        "id": "baseline-50",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 40.203125
-      },
-      {
-        "page": 61,
-        "id": "baseline-51",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 39.203125
-      },
-      {
-        "page": 62,
-        "id": "baseline-52",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 49.546875
-      },
-      {
-        "page": 63,
-        "id": "baseline-53",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 90.1875
-      },
-      {
-        "page": 64,
-        "id": "baseline-54",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 40.765625
-      },
-      {
-        "page": 65,
-        "id": "baseline-55",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 65.78125
-      },
-      {
-        "page": 66,
-        "id": "baseline-56",
-        "width": 793.6875,
-        "height": 1122.515625,
-        "overflowY": 0,
-        "overflowX": 0,
-        "footerOverlap": 0,
-        "rightOverflow": 0,
-        "clearance": 90.671875
+        "clearance": 261.046875
       },
       {
         "page": 67,
-        "id": "baseline-57",
+        "id": "TDD-SUPPORT",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 25.875
+        "clearance": 281.890625
       },
       {
         "page": 68,
-        "id": "baseline-58",
+        "id": "TDD-REGIONAL-HANDOVER",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 87.40625
+        "clearance": 27.984375
       },
       {
         "page": 69,
-        "id": "baseline-59",
+        "id": "TDD-DECISIONS",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 20.109375
+        "clearance": 114.09375
       },
       {
         "page": 70,
-        "id": "guardrail-profile",
+        "id": "TDD-DEPENDENCIES",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 6.21875
+        "clearance": 93.78125
       },
       {
         "page": 71,
-        "id": "guardrail-profile-execution",
+        "id": "TDD-DEPENDENCIES-DELIVERY",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 65.0625
+        "clearance": 173.078125
       },
       {
         "page": 72,
-        "id": "baseline-60",
+        "id": "TDD-DEPENDENCIES-INPUTS",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 66.078125
+        "clearance": 168.890625
       },
       {
         "page": 73,
-        "id": "baseline-61",
+        "id": "TDD-PENDING",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 135.84375
+        "clearance": 274.640625
       },
       {
         "page": 74,
-        "id": "baseline-62",
+        "id": "TDD-RISKS-1",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 32.21875
+        "clearance": 214.53125
       },
       {
         "page": 75,
-        "id": "edge-scenarios",
+        "id": "TDD-RISKS-2",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 90.265625
+        "clearance": 475.75
       },
       {
         "page": 76,
-        "id": "edge-recovery-scenarios",
+        "id": "TDD-AGENT-MATRIX-1",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 110.046875
+        "clearance": 118.078125
       },
       {
         "page": 77,
-        "id": "baseline-63",
+        "id": "TDD-AGENT-MATRIX-2",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 62.796875
+        "clearance": 358.78125
       },
       {
         "page": 78,
-        "id": "poc-review-checkpoint-cases",
+        "id": "TDD-AGENT-MATRIX-3",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 209.828125
+        "clearance": 282.59375
       },
       {
         "page": 79,
-        "id": "baseline-64",
+        "id": "TDD-AGENT-MATRIX-4",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 78.375
+        "clearance": 282.59375
       },
       {
         "page": 80,
-        "id": "baseline-65",
+        "id": "TDD-AGENTS-CONTEXT",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 49.046875
+        "clearance": 96.890625
       },
       {
         "page": 81,
-        "id": "readiness-agentops",
+        "id": "TDD-AGENTS-PLAN",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 122.25
+        "clearance": 113.921875
       },
       {
         "page": 82,
-        "id": "reference-toolchain-detail",
+        "id": "TDD-AGENTS-CASES",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 173.375
+        "clearance": 113.921875
       },
       {
         "page": 83,
-        "id": "reference-toolchain-operations",
+        "id": "TDD-AGENTS-DESIGN",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 173.1875
+        "clearance": 113.921875
       },
       {
         "page": 84,
-        "id": "gap-agent-register1",
+        "id": "TDD-AGENTS-BUILD",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 45.875
+        "clearance": 113.921875
       },
       {
         "page": 85,
-        "id": "gap-agent-register2",
+        "id": "TDD-AGENTS-DATA",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 31.765625
+        "clearance": 96.890625
       },
       {
         "page": 86,
-        "id": "agent-task-budgets",
+        "id": "TDD-AGENTS-TOOLS",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 30.46875
+        "clearance": 96.890625
       },
       {
         "page": 87,
-        "id": "agent-task-budgets-operations",
+        "id": "TDD-AGENTS-REVIEW",
         "width": 793.6875,
         "height": 1122.515625,
         "overflowY": 0,
         "overflowX": 0,
         "footerOverlap": 0,
         "rightOverflow": 0,
-        "clearance": 114.03125
+        "clearance": 113.921875
+      },
+      {
+        "page": 88,
+        "id": "TDD-AGENTS-QUALITY",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 113.921875
+      },
+      {
+        "page": 89,
+        "id": "TDD-AGENTS-CONTRACTS",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 96.890625
+      },
+      {
+        "page": 90,
+        "id": "TDD-AGENTS-RUNTIME",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 96.890625
+      },
+      {
+        "page": 91,
+        "id": "TDD-AGENTS-HANDOVER",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 113.921875
+      },
+      {
+        "page": 92,
+        "id": "TDD-SCENARIOS-1",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 28.765625
+      },
+      {
+        "page": 93,
+        "id": "TDD-SCENARIOS-2",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 96.890625
+      },
+      {
+        "page": 94,
+        "id": "TDD-SCENARIOS-3",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 28.765625
+      },
+      {
+        "page": 95,
+        "id": "TDD-CHANGE-CASES",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 195.65625
+      },
+      {
+        "page": 96,
+        "id": "TDD-SIMULATION-CASES",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 231.125
+      },
+      {
+        "page": 97,
+        "id": "TDD-LIB1",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 211
+      },
+      {
+        "page": 98,
+        "id": "TDD-LIB2",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 242.296875
+      },
+      {
+        "page": 99,
+        "id": "TDD-LIB3",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 320.140625
+      },
+      {
+        "page": 100,
+        "id": "TDD-LIB4",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 285.078125
+      },
+      {
+        "page": 101,
+        "id": "TDD-FE1",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 256.0625
+      },
+      {
+        "page": 102,
+        "id": "TDD-FE2",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 256.0625
+      },
+      {
+        "page": 103,
+        "id": "TDD-FE3",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 228.53125
+      },
+      {
+        "page": 104,
+        "id": "TDD-FE4",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 397.890625
+      },
+      {
+        "page": 105,
+        "id": "TDD-CLI1",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 77.3125
+      },
+      {
+        "page": 106,
+        "id": "TDD-CLI2",
+        "width": 793.6875,
+        "height": 1122.515625,
+        "overflowY": 0,
+        "overflowX": 0,
+        "footerOverlap": 0,
+        "rightOverflow": 0,
+        "clearance": 364.25
       }
     ],
     "clipped": [],

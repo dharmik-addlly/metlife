@@ -1,0 +1,42 @@
+{
+  "AIAE_Master_Sign_Off": {
+    "screen": {
+      "pages": 240,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    },
+    "print": {
+      "pages": 240,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    }
+  },
+  "AIAE_Out_of_Scope": {
+    "screen": {
+      "pages": 6,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    },
+    "print": {
+      "pages": 6,
+      "broken": [],
+      "duplicates": [],
+      "incorrectFooters": [],
+      "incorrectReferences": [],
+      "paperMismatch": [],
+      "overflow": []
+    }
+  }
+}
