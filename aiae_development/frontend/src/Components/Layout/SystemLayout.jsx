@@ -1142,6 +1142,13 @@ export default function SystemLayout() {
               tone: moduleIndex < 0 ? "success" : "blue",
               title: statusLabel,
             }}
+            devMode={devMode}
+            completedViews={finishedViews}
+            doneViews={doneViewsByModule[module?.id] ?? []}
+            unlockedModuleIds={Object.keys(openModuleIds)}
+            moduleId={module?.id}
+            viewId={viewId}
+            systemId={systemId}
           />
 
           <div

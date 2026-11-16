@@ -570,11 +570,11 @@ export default function TopNav({ navOpen = false, onMenuClick }) {
                 searchOpen ? "bg-chrome-fill-hover text-chrome-text" : ""
               }`}
             >
-              <MagnifyingGlassIcon
-                className="h-5 w-5"
-                aria-hidden="true"
-                {...ICON}
-              />
+              {searchOpen ? (
+                <XMarkIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
+              ) : (
+                <MagnifyingGlassIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
+              )}
             </button>
           )}
 
