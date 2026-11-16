@@ -318,6 +318,15 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 FakeResponse(parsed=None, text='{"answer":"cut off'), GroundedChatOutput
             )
 
+    def test_schema_repair_feedback_has_paths_without_rejected_values(self) -> None:
+        with self.assertRaises(ProviderUnavailableError) as raised:
+            GeminiAIProvider._validate_output(
+                FakeResponse(parsed={"answer": 123, "evidence_basis": "private-value"}),
+                GroundedChatOutput,
+            )
+        self.assertIn("answer", raised.exception.detail)
+        self.assertNotIn("private-value", raised.exception.detail)
+
     def test_client_factory_and_client_boundary_do_not_use_any(self) -> None:
         def contains_any(annotation: object) -> bool:
             return annotation is Any or any(

@@ -15,6 +15,7 @@ from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.requirements.evidence_queries import (
     approved_input,
+    deliverable_stage,
     latest_artifact_object,
     review_comments,
 )
@@ -121,8 +122,7 @@ class RequirementsEvidenceService:
                     classification=ArtifactClassification(item.classification),
                     source=AISource(
                         artifact_id=item.id,
-                        display_name=item.original_filename
-                        or f"artifact-{item.id}",
+                        display_name=item.original_filename or f"artifact-{item.id}",
                         category=item.kind,
                         media_type=item.media_type or "application/json",
                         content=(
@@ -158,7 +158,16 @@ class RequirementsEvidenceService:
             object_id=artifact_object.id,
             checksum_sha256=artifact_object.checksum_sha256,
             classification=RequirementsEvidenceService._classification(
-                ArtifactClassification(artifact.classification), additional
+                ArtifactClassification(artifact.classification),
+                (
+                    *additional,
+                    *(
+                        (prior,)
+                        if output_kind in {"html_prototype", "implementation_plan"}
+                        and prior
+                        else ()
+                    ),
+                ),
             ),
             fingerprint=fingerprint,
             source=AISource(
@@ -261,11 +270,7 @@ class RequirementsEvidenceService:
         system: System, conversation: Conversation, output_kind: str
     ) -> None:
         """Require the lifecycle stage that owns the requested deliverable."""
-        expected = (
-            LifecycleStage.REQUIREMENTS
-            if output_kind == "requirement_baseline"
-            else LifecycleStage.DATA_DESIGN
-        )
+        expected = deliverable_stage(output_kind)
         if (
             system.working_version_id != conversation.system_version_id
             or LifecycleStage(system.current_stage) is not expected

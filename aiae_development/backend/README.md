@@ -133,20 +133,129 @@ The `/api/v1` foundation includes:
   Package, approval, revision, and safe progress-event endpoints; and
 - durable asynchronous Context and Requirements commands with persisted status,
   replayable progress, idempotent submission, and crash recovery; and
+- prompt-generated implementation tasks with requirement links, prerequisites and exact-version reviews; and
+- prompt-generated HTML prototypes with complete requirement accounting, detailed
+  screens, isolated previews, saved revisions and exact-version role reviews; and
 - a local code-change pilot with version-bound planning, Technical Owner plan
   approval, isolated Git worktrees, hash-checked edits, local checks, events,
   and diff review through `agent-stream` and code-run read endpoints.
 
 The API intentionally has no workspace creation, registration, password,
 login, token, refresh-token, or logout endpoint. The governed lifecycle currently
-continues from approved test cases through data-source selection, mapping and
-feasibility, data flow, and entity relationship design. Lead journeys, timers,
+includes data-source selection, mapping and feasibility, data flow, entity relationship
+design and detailed test cases, then implementation Planning in `planning`, HTML
+Prototype in `solution_design`, and Build. Planning approval advances to Prototype;
+prototype approval advances to `build`. Lead journeys, timers,
 dormant-lead workers, deployment, and production monitoring remain outside the
 current implementation.
 
 ## Local Code Change Pilot
 
 See [local code-change pilot](docs/local-code-change-pilot.md) for setup, workflow, and limits.
+
+## Implementation Planning
+
+After Data Design and the detailed test baseline are approved, submit `start_planning`
+through `agent-runs` or `agent-stream`. `planning_obligations.md` first extracts a
+source-first outcome ledger, reviewed against the baseline using
+`planning_obligations_review.md`.
+`implementation_plan_agent.md` then derives tasks,
+acceptance criteria, prerequisites, test/data references and UI intent from evidence.
+A requirement can have several tasks and shared tasks can implement several requirements.
+Counts and task content are model-derived; structural validation rejects missing coverage,
+unknown IDs and cyclic dependencies. Existing work items persist requirement/task links.
+Each new task links every acceptance criterion to a verbatim requirement-source quote
+(line wrapping may differ). Quotes are checked within their requirement section.
+`readiness` and `blockers` describe execution readiness separately from `ui_impact`.
+The exact model-derived ledger is preserved in the plan bundle's `obligations` and
+every ledger quote/outcome must survive in implementing tasks. A separate
+`implementation_plan_review.md` checks semantic omissions, unsupported outcomes,
+actual test/data relationships and readiness before bounded repair or acceptance.
+Python checks citation and graph integrity; Markdown prompts own business judgments,
+task counts, grouping and readiness decisions. Safe disabled controls/guards can be
+implemented while the external effect stays unavailable. Ledger extraction and review
+add model calls and latency; completed reviewed steps use the existing evidence-bound
+cache. Legacy bundles without an outcome ledger remain readable.
+The prototype inventory carries those quoted obligations through `criterion_coverage`.
+
+The run pauses at `waiting_for_planning_approval`. Business Owner and Technical Owner
+approve the exact plan with `decide_planning`; request changes with feedback before
+`revise_planning`. Approved plans advance to `solution_design`. Read history at
+`GET /api/v1/systems/{system_id}/implementation-plans` and an immutable bundle at
+`.../{artifact_id}`. Open `/systems/SYSTEM_UUID/planning` in the frontend.
+
+Prototype generation requires that approved plan and verifies its source manifest still
+matches current requirements/data design. Each planned screen cites task IDs as well as
+requirement IDs; a UI task may have several screens and related tasks may share a view.
+
+Exercise task planning and optional HTML generation on explicitly unapproved local
+fixtures with `uv run python -m scripts.preview_planned_prototype REQUIREMENTS.md
+--test-cases TEST_CASES.md --output OUTPUT_DIR --prototype`. This smoke test records
+no approvals and does not advance any project stage.
+Use `--no-cache` for independent provider evaluations rather than cached draft repeats.
+
+## HTML Prototype
+
+`prototype_agent.md` owns the dynamic screen and HTML generation instructions. The
+HTML-specific contract is in `prototype_application.md`; the shared prompt includes
+actual CSS excerpts rather than implying the model can see an unsupplied reference.
+Backend-only briefs may return zero screens, with an explicit review notice instead
+of an invented product interface.
+The backend requires the current approved Context Package, requirement baseline, mapping,
+data flow, ER design, test cases and implementation plan. It generates an inventory first, then one
+connected HTML application with shared navigation, design and in-memory drafts.
+The Markdown prompt derives the layout and views for each domain; CRM components
+are not defaults. Completed reviewed drafts are cached by exact
+prompt/model/evidence/feedback identity; fresh authority is checked again when saving.
+The primary visual reference is `docs/aiae/india_prototype/MetLife-India-Lead-Nurturing.html`:
+a self-contained application with a shared blue/white shell, task-based navigation,
+compact controls and working local interactions. The lead-nurturing React UI is a
+secondary reference. Sample business rules and fixtures are not scope authority.
+Project design evidence takes priority. Screen inventory, fields and behavior still
+come from the project's evidence. Requirements and screens map many-to-many, with
+the minimum useful task views and secondary detail behind dialogs or expandable areas.
+Older saved bundles containing separate screen documents remain readable.
+
+Submit `start_prototype` through `agent-runs` (with the separate worker running) or
+`agent-stream`. The run pauses at `waiting_for_prototype_approval`. Read versions at
+`GET /api/v1/systems/{system_id}/prototypes`, a bundle at `.../{artifact_id}` and the
+standalone preview at `.../{artifact_id}/preview`. The frontend's Prototype view uses
+these saved records; its demonstration projects need a real backend system UUID.
+Open `/systems/SYSTEM_UUID/prototype` in the frontend to use a backend project directly.
+`VITE_API_BASE_URL` defaults to `http://127.0.0.1:8000/api/v1`.
+
+`decide_prototype` takes `conversation_id`, `artifact_id`, `decision` and optional
+`comment`. Business Owner and Technical Owner decisions apply to the exact artifact
+and inputs. `request_changes` requires feedback; `revise_prototype` creates another
+immutable version using that feedback and the prior preview. Only complete approvals
+advance to Build. A retry after persistence reuses the saved artifact instead of
+creating another version. Generated screens run in a sandbox without platform
+credentials, network calls or persistent browser storage.
+The preview iframe allows local form events (including nested legacy previews).
+The generated document's CSP
+still sets `form-action 'none'` and `connect-src 'none'`, so native form submissions
+and network calls stay blocked. Same-origin privileges remain disabled.
+
+For an explicitly unapproved local provider smoke test, use
+`uv run python -m scripts.preview_prototype REQUIREMENTS.md --support CONTEXT.md --output OUTPUT_DIR`.
+Add `--previous OUTPUT_DIR/prototype.json --feedback FEEDBACK.txt` to exercise revision.
+`generation-report.json` records the model, prompt version, token usage, elapsed
+generation seconds and progress milestones. These are measurements of that run,
+not a latency percentile or a business-accuracy score.
+Failed smoke tests write `generation-failure-report.json`; include failed attempts
+when assessing end-to-end latency rather than reporting only a cached retry.
+This tool does not record approvals or change project stages. Run browser checks on a
+connected export with `node ../../scripts/check_connected_prototype.cjs OUTPUT_DIR`
+using an existing Playwright installation (`PLAYWRIGHT_MODULE` may point to it) and
+Google Chrome. This checks view navigation, seven review states, draft preservation,
+390px layout and runtime errors. Inspection probes are implemented by the trusted
+preview host, preserve the draft and report when a probe is not applicable to the
+view. They are separate from the model-derived product states. Form-submit navigation
+gates need requirement-specific fixture checks in addition to the generic audit.
+Review controls are hidden during normal use;
+Alt+Shift+P exposes them for inspection. The older `check_prototype_browser.cjs`
+checks legacy bundles. `check_prototype_forms.cjs OUTPUT_DIR/index.html` verifies
+local form handlers and CSP containment inside the production sandbox.
 
 ## Gemini and Context Workflow
 
@@ -265,3 +374,10 @@ with scan status `clean`; rejected files are not stored. Extraction remains
 The optional Azure configuration helper is present but unused by the API. Its
 dependency can be installed with `uv sync --extra azure`; Azure credentials are
 not required to run this scaffold.
+
+## GitHub connection
+
+The optional [GitHub App connection backend](docs/github-integration.md) verifies
+installation/user access, lists granted repositories, binds `development`, and
+receives signed webhooks. It is disabled by default. The guide includes App setup,
+UI contracts, configuration and the remaining branch/PR/merge Build milestone.

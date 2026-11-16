@@ -27,12 +27,15 @@ from model.api.v1.context import (
     ContextPackageDecisionRequest,
 )
 from model.api.v1.data_design import DecideDataDesignAction, StartDataDesignAction
+from model.api.v1.planning import DecidePlanningAction
+from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import DecideRequirementsAction, DecideTestCasesAction
 from utils.v1.errors import ConflictError
 
 
 class AgentGraphStreaming:
     """Prepare and stream new runs, decisions, answers, and retries."""
+
     _graph: CompiledStateGraph | None
 
     async def prepare_stream(
@@ -53,6 +56,8 @@ class AgentGraphStreaming:
             "data_mapping_revision": "data_mapping_revision",
             "data_flow_revision": "data_flow_revision",
             "data_model_revision": "data_model_revision",
+            "planning_revision": "planning_revision",
+            "prototype_revision": "prototype_revision",
         }
         if state["operation"] in revision_phases:
             snapshot = await graph.aget_state(config)
@@ -118,7 +123,10 @@ class AgentGraphStreaming:
     async def prepare_requirements_decision_stream(
         self,
         expected_state: ContextAgentState,
-        request: DecideRequirementsAction | DecideTestCasesAction,
+        request: DecideRequirementsAction
+        | DecideTestCasesAction
+        | DecidePrototypeAction
+        | DecidePlanningAction,
         runtime_context: AgentRuntimeContext,
     ) -> AsyncIterator[dict[str, object]]:
         """Prepare requirements decision stream for the next backend operation."""
@@ -158,38 +166,6 @@ class AgentGraphStreaming:
             return self._updates(graph, command, config, runtime_context)
         require_initial_scope(expected_state, runtime_context)
         return self._updates(graph, expected_state, config, runtime_context)
-
-    async def stream_answers(
-        self,
-        expected_state: ContextAgentState,
-        request: ClarificationAnswersRequest,
-        runtime_context: AgentRuntimeContext,
-    ) -> AsyncIterator[dict[str, object]]:
-        """Stream the governed work triggered by one complete answer batch."""
-
-        updates = await self.prepare_answers_stream(
-            expected_state,
-            request,
-            runtime_context,
-        )
-        async for update in updates:
-            yield update
-
-    async def stream_decision(
-        self,
-        expected_state: ContextAgentState,
-        request: ContextPackageDecisionRequest,
-        runtime_context: AgentRuntimeContext,
-    ) -> AsyncIterator[dict[str, object]]:
-        """Stream the result of the same user's exact-package decision."""
-
-        updates = await self.prepare_decision_stream(
-            expected_state,
-            request,
-            runtime_context,
-        )
-        async for update in updates:
-            yield update
 
     @staticmethod
     def _updates(

@@ -14,8 +14,13 @@ from core.v1.services.agents.workflow.data_design_events import (
     data_design_interrupt,
     data_design_update_events,
 )
+from core.v1.services.agents.workflow.planning_events import planning_update_events
 from core.v1.services.agents.workflow.progress_events import progress_event
-from core.v1.services.agents.workflow.types import AgentStreamEvent
+from core.v1.services.agents.workflow.prototype_events import prototype_update_events
+from core.v1.services.agents.workflow.types import (
+    WORKFLOW_STARTED_EVENTS,
+    AgentStreamEvent,
+)
 
 _SAFE_UPDATE_KEYS = {
     "question_batch_id",
@@ -26,6 +31,8 @@ _SAFE_UPDATE_KEYS = {
     "remaining_roles",
     "requirement_baseline_artifact_id",
     "test_case_baseline_artifact_id",
+    "prototype_artifact_id",
+    "implementation_plan_artifact_id",
     "data_design_artifact_id",
     "data_design_step",
     "chat_message_id",
@@ -36,6 +43,7 @@ _SAFE_UPDATE_KEYS = {
 
 class AgentEventFormatter:
     """Define the data and behavior for agent event formatter."""
+
     @classmethod
     async def _events(
         cls,
@@ -51,11 +59,7 @@ class AgentEventFormatter:
         if conversation_created:
             yield AgentStreamEvent(
                 name="conversation_started",
-                data=cls._safe_data(
-                    {},
-                    system_id,
-                    conversation_id,
-                ),
+                data=cls._safe_data({}, system_id, conversation_id),
             )
         if accepted_message_id is not None:
             yield AgentStreamEvent(
@@ -66,24 +70,11 @@ class AgentEventFormatter:
                     conversation_id,
                 ),
             )
-        started = {
-            "start_context": "clarification_started",
-            "submit_answers": "understanding_started",
-            "revise_context_package": "revision_started",
-            "start_requirements": "requirements_started",
-            "revise_requirements": "requirements_revision_started",
-            "revise_test_cases": "test_cases_revision_started",
-            "start_data_design": "data_sources_started",
-            "revise_data_design": "data_design_revision_started",
-        }.get(action)
+        started = WORKFLOW_STARTED_EVENTS.get(action)
         if started is not None:
             yield AgentStreamEvent(
                 name=started,
-                data=cls._safe_data(
-                    {},
-                    system_id,
-                    conversation_id,
-                ),
+                data=cls._safe_data({}, system_id, conversation_id),
             )
         async for update in updates:
             for event in cls._events_for_update(
@@ -137,6 +128,10 @@ class AgentEventFormatter:
                 names.append("requirements_completed")
             elif node == "test_cases_agent":
                 names.append("test_cases_completed")
+            elif (planning_events := planning_update_events(node, value)) is not None:
+                names.extend(planning_events)
+            elif (prototype_events := prototype_update_events(node, value)) is not None:
+                names.extend(prototype_events)
             elif (data_events := data_design_update_events(node, value)) is not None:
                 names.extend(data_events)
             elif node in {
@@ -164,6 +159,7 @@ class AgentEventFormatter:
                     )
                 )
         return events
+
     @classmethod
     def _interrupt_event(cls, update: Mapping[str, object]) -> str | None:
         """Build the workflow interruption event for event."""
@@ -182,6 +178,10 @@ class AgentEventFormatter:
                 return "waiting_for_requirements_approval"
             if value.get("kind") == "test_cases_decision":
                 return "waiting_for_test_case_approval"
+            if value.get("kind") == "planning_decision":
+                return "waiting_for_planning_approval"
+            if value.get("kind") == "prototype_decision":
+                return "waiting_for_prototype_approval"
             if event := data_design_interrupt(value):
                 return event
         return None

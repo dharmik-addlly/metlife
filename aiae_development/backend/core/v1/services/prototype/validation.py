@@ -1,0 +1,309 @@
+"""Validate prototype traceability and preview containment before persistence.
+
+Business screen choices remain model judgments. Python enforces complete requirement
+accounting, valid links and self-contained documents; sandbox/CSP enforce isolation.
+"""
+
+import re
+from html.parser import HTMLParser
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from core.v1.services.planning.schemas import TaskPlan
+
+from core.v1.services.prototype.schemas import (
+    PrototypeApplication,
+    PrototypePlan,
+    PrototypeScreen,
+)
+from utils.v1.errors import ProviderUnavailableError
+
+STATES = {"normal", "empty", "loading", "invalid", "success", "error", "denied"}
+PREVIEW_CSP = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; "
+    "object-src 'none'; base-uri 'none'; form-action 'none'"
+)
+
+
+def invalid(detail: str) -> None:
+    """Return actionable validation feedback to the bounded generation repair loop."""
+    error = ProviderUnavailableError("provider_invalid_response")
+    error.detail = detail
+    raise error
+
+
+def bind_criterion_tasks(plan: PrototypePlan, tasks: TaskPlan | None) -> None:
+    """Derive additive UI-task links from the model's explicit criterion/view edges."""
+    if tasks is None:
+        return
+    by_id = {task.task_id: task for task in tasks.tasks}
+    for item in plan.criterion_coverage:
+        linked = {
+            key
+            for key in item.task_ids
+            if key in by_id
+            and by_id[key].ui_impact == "screens"
+            and item.requirement_id in by_id[key].requirement_ids
+        }
+        for screen in plan.screens:
+            if (
+                screen.screen_id in item.screen_ids
+                and item.requirement_id in screen.requirement_ids
+            ):
+                screen.task_ids = sorted(set(screen.task_ids) | linked)
+
+
+def validate_plan(
+    plan: PrototypePlan, requirement_ids: set[str], tasks: TaskPlan | None = None
+) -> None:
+    """Reject missing, duplicate, invented or inconsistently mapped requirements."""
+    screen_ids = {item.screen_id for item in plan.screens}
+    if len(screen_ids) != len(plan.screens) or len(
+        {s.route for s in plan.screens}
+    ) != len(plan.screens):
+        invalid("Screen IDs and routes must be unique.")
+    covered = [item.requirement_id for item in plan.coverage]
+    if len(covered) != len(set(covered)) or set(covered) != requirement_ids:
+        invalid(
+            f"Account for every requirement exactly once: {sorted(requirement_ids)}"
+        )
+    for screen in plan.screens:
+        if not set(screen.requirement_ids) <= requirement_ids:
+            invalid(f"{screen.screen_id} contains unknown requirement IDs.")
+        if "normal" not in screen.states or len(screen.states) != len(
+            set(screen.states)
+        ):
+            invalid(f"{screen.screen_id}: include normal and unique applicable states.")
+        for action in screen.interactions:
+            if action.target_screen_id and action.target_screen_id not in screen_ids:
+                invalid(f"{screen.screen_id} links to an unknown screen.")
+    for item in plan.coverage:
+        mapped = {
+            s.screen_id
+            for s in plan.screens
+            if item.requirement_id in s.requirement_ids
+        }
+        if item.disposition == "screens":
+            if not item.screen_ids or set(item.screen_ids) != mapped:
+                invalid(
+                    f"{item.requirement_id}: coverage.screen_ids must equal "
+                    f"the inventory's actual links: {sorted(mapped)}. "
+                    "Correct coverage or the incorrect screen requirement links."
+                )
+        elif item.screen_ids or mapped:
+            invalid(
+                f"{item.requirement_id}: disposition={item.disposition} conflicts "
+                f"with inventory screen links {sorted(mapped)}. Required disabled "
+                "controls still constitute UI: use screens with matching IDs. "
+                "Only genuinely nonvisual requirements use no_ui/blocked."
+            )
+    if tasks is not None:
+        validate_criterion_coverage(plan, tasks)
+        by_id = {task.task_id: task for task in tasks.tasks}
+        linked = set()
+        for screen in plan.screens:
+            if not screen.task_ids or not set(screen.task_ids) <= by_id.keys():
+                invalid(
+                    f"{screen.screen_id} must cite approved implementation task IDs."
+                )
+            for task_id in screen.task_ids:
+                if not set(by_id[task_id].requirement_ids) & set(
+                    screen.requirement_ids
+                ):
+                    invalid(
+                        f"{screen.screen_id} has inconsistent task/requirement links."
+                    )
+            covered_requirements = {
+                r for key in screen.task_ids for r in by_id[key].requirement_ids
+            }
+            if not set(screen.requirement_ids) <= covered_requirements:
+                invalid(f"{screen.screen_id} requirements lack approved task links.")
+            linked.update(screen.task_ids)
+        required = {t.task_id for t in tasks.tasks if t.ui_impact == "screens"}
+        if not required <= linked:
+            invalid(f"Missing UI implementation tasks: {sorted(required - linked)}")
+
+
+def validate_criterion_coverage(plan: PrototypePlan, tasks: TaskPlan) -> None:
+    """Carry every quoted planning obligation into explicit screen or no-UI coverage."""
+    expected = {}
+    for task in tasks.tasks:
+        for criterion in task.source_criteria:
+            expected.setdefault(
+                (criterion.requirement_id, criterion.source_quote), set()
+            ).add(task.task_id)
+    if not expected:  # Previously saved planning versions remain readable.
+        return
+    actual = [(c.requirement_id, c.source_quote) for c in plan.criterion_coverage]
+    if len(actual) != len(set(actual)) or set(actual) != expected.keys():
+        invalid(
+            "Account for every exact planning source criterion once "
+            "in criterion_coverage."
+        )
+    screens = {screen.screen_id: screen for screen in plan.screens}
+    for item in plan.criterion_coverage:
+        if set(item.task_ids) != expected[(item.requirement_id, item.source_quote)]:
+            invalid("Criterion task links must match the approved plan.")
+        if not set(item.screen_ids) <= screens.keys():
+            invalid("Criterion coverage references an unknown screen.")
+        if item.disposition == "screens":
+            if not item.screen_ids:
+                invalid(f"{item.requirement_id}: visual criterion needs screen_ids.")
+            for key in item.screen_ids:
+                if item.requirement_id not in screens[key].requirement_ids or not set(
+                    item.task_ids
+                ) & set(screens[key].task_ids):
+                    invalid(
+                        f"Criterion for {item.requirement_id}, tasks {item.task_ids}, "
+                        f"cites {key}, whose requirements are "
+                        f"{screens[key].requirement_ids} "
+                        f"and task_ids are {screens[key].task_ids}. Correct the exact "
+                        "view links or remove that view from this criterion."
+                    )
+        elif item.screen_ids:
+            invalid("Nonvisual or blocked criterion coverage cannot cite screens.")
+
+
+class PreviewDocument(HTMLParser):
+    """Inspect generated markup without interpreting or executing its JavaScript."""
+
+    def __init__(self) -> None:
+        """Initialize document structure, preview state and navigation observations."""
+        super().__init__()
+        self.tags: set[str] = set()
+        self.states: set[str] = set()
+        self.targets: set[str] = set()
+        self.screen_ids: list[str] = []
+        self.review_hidden = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Reject embeds and external resources while collecting preview links."""
+        self.tags.add(tag)
+        values = dict(attrs)
+        if tag in {"iframe", "frame", "frameset", "object", "embed", "base", "link"}:
+            invalid(f"Preview cannot contain {tag}.")
+        if tag == "meta" and (values.get("http-equiv") or "").lower() in {
+            "refresh",
+            "content-security-policy",
+        }:
+            invalid("The preview host owns navigation and security policy.")
+        for key, value in attrs:
+            if key.startswith("on"):
+                invalid(
+                    "Use addEventListener inside the application IIFE, not inline "
+                    "event attributes that depend on unavailable global handlers."
+                )
+            if (
+                key
+                in {
+                    "src",
+                    "href",
+                    "action",
+                    "formaction",
+                    "poster",
+                    "srcset",
+                    "xlink:href",
+                }
+                and value
+                and not value.startswith("#")
+                and not (
+                    tag == "img" and key == "src" and value.startswith("data:image/")
+                )
+            ):
+                invalid("Preview resources and links must be self-contained.")
+        if "data-preview-tools" in values and "hidden" in values:
+            self.review_hidden = True
+        if value := values.get("data-screen-id"):
+            self.screen_ids.append(value)
+        if value := values.get("data-preview-state"):
+            self.states.add(value)
+        if value := values.get("data-screen-target"):
+            if tag not in {"button", "a"} or (tag == "a" and not values.get("href")):
+                invalid(
+                    "Navigation must use native buttons or anchors with href='#' "
+                    "so it is keyboard-operable; do not use bare links or divs."
+                )
+            self.targets.add(value)
+
+
+def validate_document(
+    html: str, *, require_review_controls: bool = True
+) -> PreviewDocument:
+    """Validate self-contained markup and return its declared UI controls."""
+    parser = PreviewDocument()
+    parser.feed(html)
+    if not {"html", "head", "body", "style", "title"} <= parser.tags:
+        invalid("Return a complete styled HTML document with a title.")
+    if not re.match(r"\s*<!doctype\s+html\b", html, re.I):
+        invalid("Start with the HTML doctype; no preceding markup or commentary.")
+    if not re.search(r"</html\s*>\s*\Z", html, re.I):
+        invalid(
+            "End at the closing html tag; no trailing commentary or JSON. "
+            f"The current document ends with: {html[-120:]!r}"
+        )
+    if re.search(r"\b(?:alert|confirm|prompt)\s*\(", html):
+        invalid(
+            "Browser alert/confirm/prompt calls are unavailable in the sandbox. "
+            "Implement inline feedback or an accessible HTML dialog instead."
+        )
+    if require_review_controls and parser.states != STATES:
+        invalid(
+            "Initial HTML must contain literal data-preview-state controls for "
+            f"all seven states. Missing: {sorted(STATES - parser.states)}. "
+            "Do not create these controls only in JavaScript."
+        )
+    if len(html.encode()) > 500_000:
+        invalid("The HTML document exceeds the 500 KB preview limit.")
+    return parser
+
+
+def validate_screen(screen: PrototypeScreen, plan: PrototypePlan) -> None:
+    """Check complete documents, state controls and valid cross-screen targets."""
+    known = {item.screen_id for item in plan.screens}
+    if screen.screen_id not in known:
+        invalid("HTML screen ID does not belong to the inventory.")
+    parser = validate_document(screen.html)
+    if not parser.targets <= known:
+        invalid(
+            f"Unknown screen links: {sorted(parser.targets - known)}. "
+            f"Valid targets: {sorted(known)}"
+        )
+    required_targets = {
+        action.target_screen_id
+        for spec in plan.screens
+        if spec.screen_id == screen.screen_id
+        for action in spec.interactions
+        if action.target_screen_id
+    }
+    if not required_targets <= parser.targets:
+        invalid("Implement every planned cross-screen navigation control.")
+
+
+def validate_application(
+    application: PrototypeApplication, plan: PrototypePlan
+) -> None:
+    """Bind the connected document to every planned view without fixing its layout."""
+    parser = validate_document(application.html, require_review_controls=False)
+    known = {item.screen_id for item in plan.screens}
+    if set(parser.screen_ids) != known or len(parser.screen_ids) != len(known):
+        invalid(
+            "Include exactly one data-screen-id content element for every planned "
+            f"screen, and no other screen IDs: {sorted(known)}"
+        )
+    if not parser.targets <= known:
+        invalid("Application navigation points to an unknown screen.")
+    required = {
+        action.target_screen_id
+        for spec in plan.screens
+        for action in spec.interactions
+        if action.target_screen_id
+    }
+    if not required <= parser.targets:
+        invalid(
+            "Implement every planned cross-screen navigation control with literal "
+            "data-screen-target attributes in the initial HTML. Missing targets: "
+            f"{sorted(required - parser.targets)}; present: {sorted(parser.targets)}"
+        )
+    if "prototypePreview" not in application.html:
+        invalid("Expose the prototypePreview navigate, setState and currentScreen API.")

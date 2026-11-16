@@ -20,6 +20,7 @@ from core.v1.services.requirements.decision_records import (
     require_fresh,
     set_item_status,
 )
+from core.v1.services.requirements.evidence_queries import deliverable_stage
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import (
@@ -90,11 +91,7 @@ class RequirementsDecisionService:
             )
             if system is None or conversation is None:
                 raise NotFoundError("Requirements approval not found.")
-            expected_stage = (
-                LifecycleStage.REQUIREMENTS
-                if artifact_kind == "requirement_baseline"
-                else LifecycleStage.DATA_DESIGN
-            )
+            expected_stage = deliverable_stage(artifact_kind)
             require_current(system, conversation, expected_stage)
             artifact = await latest_artifact(
                 session, system_id, version_id, artifact_kind
@@ -135,6 +132,8 @@ class RequirementsDecisionService:
             item_type = (
                 "requirement"
                 if artifact_kind == "requirement_baseline"
+                else "implementation_task"
+                if artifact_kind == "implementation_plan"
                 else "test_scenario"
             )
             remaining = [
@@ -144,24 +143,26 @@ class RequirementsDecisionService:
                 and ApprovalStatus(item.status) is ApprovalStatus.PENDING
             ]
             if request.decision is ContextDecision.REQUEST_CHANGES:
-                await set_item_status(
-                    session,
-                    version_id,
-                    item_type,
-                    artifact.artifact_revision,
-                    "changes_requested",
-                )
+                if artifact_kind != "html_prototype":
+                    await set_item_status(
+                        session,
+                        version_id,
+                        item_type,
+                        artifact.artifact_revision,
+                        "changes_requested",
+                    )
                 await add_feedback(
                     session, conversation_id, principal.user_id, request.comment or ""
                 )
             elif not remaining:
-                await set_item_status(
-                    session,
-                    version_id,
-                    item_type,
-                    artifact.artifact_revision,
-                    "approved",
-                )
+                if artifact_kind != "html_prototype":
+                    await set_item_status(
+                        session,
+                        version_id,
+                        item_type,
+                        artifact.artifact_revision,
+                        "approved",
+                    )
                 if artifact_kind == "requirement_baseline":
                     system.current_stage = LifecycleStage.DATA_DESIGN
                     conversation.stage_key = LifecycleStage.DATA_DESIGN
@@ -169,12 +170,19 @@ class RequirementsDecisionService:
                     conversation.resolution_summary = None
                     conversation.resolved_at = None
                 else:
-                    system.current_stage = LifecycleStage.SOLUTION_DESIGN
-                    conversation.stage_key = LifecycleStage.SOLUTION_DESIGN
+                    next_stage = {
+                        "test_case_baseline": LifecycleStage.PLANNING,
+                        "implementation_plan": LifecycleStage.SOLUTION_DESIGN,
+                        "html_prototype": LifecycleStage.BUILD,
+                    }[artifact_kind]
+                    system.current_stage = next_stage
+                    conversation.stage_key = next_stage
                     conversation.status = ConversationStatus.RESOLVED
-                    conversation.resolution_summary = (
-                        "Data Design and detailed test cases approved."
-                    )
+                    conversation.resolution_summary = {
+                        "test_case_baseline": "Design/tests approved for planning.",
+                        "implementation_plan": "Task plan approved for prototype.",
+                        "html_prototype": "HTML prototype approved for build.",
+                    }[artifact_kind]
                     conversation.resolved_at = now
                     session.add(
                         AuditEvent(

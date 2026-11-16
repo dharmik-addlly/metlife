@@ -36,6 +36,8 @@ _WAITING_EVENTS = {
     "waiting_for_approval",
     "waiting_for_requirements_approval",
     "waiting_for_test_case_approval",
+    "waiting_for_planning_approval",
+    "waiting_for_prototype_approval",
     "waiting_for_data_mapping_approval",
     "waiting_for_data_flow_approval",
     "waiting_for_data_model_approval",
@@ -140,6 +142,7 @@ class AgentRunWorker(AgentRunWorkerState):
         provider: AIProvider,
     ) -> None:
         """Execute one claimed command and persist its complete public event stream."""
+
         def bind_conversation(conversation_id: UUID) -> None:
             """Bind conversation creation to the workflow transaction."""
             if run.conversation_id not in {None, conversation_id}:

@@ -538,7 +538,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         await self.session.refresh(self.system)
         conversation = await self.session.get(Conversation, conversation_id)
         assert conversation is not None
-        self.assertEqual(self.system.current_stage, LifecycleStage.SOLUTION_DESIGN)
+        self.assertEqual(self.system.current_stage, LifecycleStage.PLANNING)
         self.assertEqual(conversation.status, ConversationStatus.RESOLVED)
         artifacts = list(
             await self.session.scalars(

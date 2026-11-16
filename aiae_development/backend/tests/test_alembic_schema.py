@@ -16,6 +16,7 @@ from model.database.v1 import (
     AIAE_TABLE_NAMES,
     CODE_CHANGE_TABLE_NAMES,
     DELIVERY_CONTROL_TABLE_NAMES,
+    GITHUB_TABLE_NAMES,
     LANGGRAPH_TABLE_NAMES,
     Base,
 )
@@ -25,7 +26,7 @@ INITIAL_REVISION = "20261014_01"
 CONTEXT_REVISION = "20261015_01"
 CONVERSATION_CREATED_AT_REVISION = "20261015_02"
 EXECUTION_SOURCE_SELECTION_REVISION = "20261015_03"
-HEAD_REVISION = "20261111_17"
+HEAD_REVISION = "20261116_18"
 CONSOLIDATED_TABLES = {"tool_invocations", "code_run_workspaces", "execution_budgets"}
 
 
@@ -187,6 +188,7 @@ class AlembicSchemaTests(unittest.TestCase):
             for table in Base.metadata.tables.values()
         }
         for name in (
+            *GITHUB_TABLE_NAMES,
             *CODE_CHANGE_TABLE_NAMES,
             *DELIVERY_CONTROL_TABLE_NAMES,
             *AGENT_RUN_TABLE_NAMES,
@@ -256,7 +258,11 @@ class AlembicSchemaTests(unittest.TestCase):
         }
         model_constraints -= {
             constraint.name
-            for name in (*CODE_CHANGE_TABLE_NAMES, *AGENT_RUN_TABLE_NAMES)
+            for name in (
+                *GITHUB_TABLE_NAMES,
+                *CODE_CHANGE_TABLE_NAMES,
+                *AGENT_RUN_TABLE_NAMES,
+            )
             for constraint in Base.metadata.tables[name].constraints
             if constraint.name is not None
         }
@@ -275,7 +281,11 @@ class AlembicSchemaTests(unittest.TestCase):
         }
         model_indexes -= {
             index.name
-            for name in (*CODE_CHANGE_TABLE_NAMES, *AGENT_RUN_TABLE_NAMES)
+            for name in (
+                *GITHUB_TABLE_NAMES,
+                *CODE_CHANGE_TABLE_NAMES,
+                *AGENT_RUN_TABLE_NAMES,
+            )
             for index in Base.metadata.tables[name].indexes
         }
         recorder.indexes.discard("ix_tool_invocations_execution_status")

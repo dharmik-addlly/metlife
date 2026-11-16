@@ -13,9 +13,9 @@ explicit repository grant. Configure absolute `AIAE_CODE_REPO_ROOT` and
 `{"<system-uuid>":["pilot-repository"]}`. The repository name is relative to
 `AIAE_CODE_REPO_ROOT`; it must identify a Git root. Worktrees are retained for
 review until an operator cleans them up manually. Enable the route only in
-development with `AIAE_CODE_PILOT_ENABLED=true`; Requirements and design gates
-are not yet implemented in this backend, so the pilot must not be used as a
-production delivery gate.
+development with `AIAE_CODE_PILOT_ENABLED=true`; The pilot remains a separate development tool grounded in the Context Package;
+it does not yet consume the governed implementation-plan/prototype approvals. It
+must not be used as a production delivery gate.
 
 Use `POST /api/v1/systems/{system_id}/agent-stream` for all code-run commands.
 Start with `{"action":"start_code", ...}` and supply `system_version_id`,

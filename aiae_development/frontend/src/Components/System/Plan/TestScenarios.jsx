@@ -126,7 +126,7 @@ export default function TestScenarios({
   onRequestChanges,
   onApprove,
   onReopen,
-  onStartBuild,
+  onContinueToDesign,
 }) {
   const { running, steps, stop } = usePlanRun(system.id);
   const {
@@ -157,10 +157,10 @@ export default function TestScenarios({
           </div>
           <button
             type="button"
-            onClick={onStartBuild}
+            onClick={onContinueToDesign}
             className="btn btn--primary btn--sm shrink-0"
           >
-            Start build
+            Continue to Design
           </button>
         </div>
       )}

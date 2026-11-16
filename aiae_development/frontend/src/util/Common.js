@@ -41,25 +41,12 @@ export const lifecycleModules = [
     ],
   },
   {
-    id: "design",
-    stageId: "04",
-    gateQuestion: "Architecture and design accepted?",
-    label: "Design",
-    /** What has to be approved before this module opens. */
-    gate: "Data",
-    description: null,
-    views: [
-      { id: "architecture", label: "Architecture" },
-      { id: "prototype", label: "Prototype & versions" },
-    ],
-  },
-  {
     id: "plan",
-    stageId: "05",
+    stageId: "04",
     gateQuestion: "Build plan and estimate approved?",
     label: "Plan",
     /** What has to be approved before this module opens. */
-    gate: "Design",
+    gate: "Data",
     description: null,
     views: [
       { id: "plan", label: "Build plan" },
@@ -69,12 +56,25 @@ export const lifecycleModules = [
     ],
   },
   {
+    id: "design",
+    stageId: "05",
+    gateQuestion: "Architecture and design accepted?",
+    label: "Design",
+    /** What has to be approved before this module opens. */
+    gate: "Plan",
+    description: null,
+    views: [
+      { id: "architecture", label: "Architecture" },
+      { id: "prototype", label: "Prototype & versions" },
+    ],
+  },
+  {
     id: "build",
     stageId: "06",
     gateQuestion: "Candidate built, checked and merged into development?",
     label: "Build",
     /** What has to be approved before this module opens. */
-    gate: "Plan",
+    gate: "Design",
     description: null,
     views: [
       { id: "coding", label: "Coding" },

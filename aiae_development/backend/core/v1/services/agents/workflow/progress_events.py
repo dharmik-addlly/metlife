@@ -37,7 +37,5 @@ def progress_event(
         "system_id": str(system_id),
         "conversation_id": str(conversation_id),
     }
-    data.update(
-        {key: progress[key] for key in _SAFE_PROGRESS_KEYS if key in progress}
-    )
+    data.update({key: progress[key] for key in _SAFE_PROGRESS_KEYS if key in progress})
     return AgentStreamEvent(name="workflow_progress", data=data)

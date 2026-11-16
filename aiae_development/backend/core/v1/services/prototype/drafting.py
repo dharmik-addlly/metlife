@@ -1,0 +1,189 @@
+"""Generate an evidence-derived inventory and one coherent HTML application.
+
+The model owns layout, screen content and shared in-memory behavior. Both inventory
+and application use the existing bounded review/cache pipeline before persistence.
+"""
+
+import hashlib
+import re
+from collections.abc import Callable
+from dataclasses import replace
+
+from pydantic import BaseModel
+
+from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AIResult,
+)
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.prototype.schemas import (
+    PrototypeApplication,
+    PrototypeBundle,
+    PrototypeInput,
+    PrototypePlan,
+)
+from core.v1.services.prototype.validation import (
+    bind_criterion_tasks,
+    invalid,
+    validate_application,
+    validate_plan,
+)
+from core.v1.services.requirements.evidence_service import ApprovedEvidence
+from core.v1.storage.artifact_storage import ArtifactStorage
+from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+
+
+async def draft_prototype(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    progress: ProgressReporter | None = None,
+    *,
+    storage: ArtifactStorage | None = None,
+) -> AIResult:
+    """Return a reviewed prototype bound to the exact approved input identities."""
+    sources = (evidence.source, *(item.source for item in evidence.additional))
+    task_source = next(
+        (s for s in sources if s.category == "implementation_plan"), None
+    )
+    tasks = (
+        PlanningBundle.model_validate_json(task_source.content).plan
+        if task_source
+        else None
+    )
+    requirements = sources[0].content
+    if not isinstance(requirements, str):
+        invalid("The requirement baseline must be UTF-8 text.")
+    requirement_ids = set(re.findall(r"\bREQ-[0-9]{3,}\b", requirements))
+    if not requirement_ids:
+        invalid("The requirement baseline has no stable requirement IDs.")
+    request = AIRequest(
+        system_instruction=load_agent_prompt(AgentPromptName.PROTOTYPE),
+        messages=(
+            AIMessage(
+                role="user",
+                text="Design the complete screen inventory. "
+                "Account for every requirement.",
+            ),
+            *evidence.review_messages,
+        ),
+        sources=(*sources, *((evidence.prior.source,) if evidence.prior else ())),
+        response_schema=PrototypePlan,
+        model=gemini_config.GEMINI_MODEL,
+        prompt_version=gemini_config.GEMINI_PROTOTYPE_PROMPT_VERSION,
+        max_output_tokens=None,
+        thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+    )
+    usage: list[AIResult] = []
+
+    async def generate(current: AIRequest, check: Callable, focus: str) -> BaseModel:
+        """Reuse one reviewed draft or generate and validate its replacement."""
+        return await reviewed_draft(
+            provider,
+            current,
+            check,
+            focus + " Product states must be task-appropriate. The trusted host "
+            "adds inspection probes; require real task behavior in generated HTML, "
+            "not simulated probe banners or invented features.",
+            usage,
+            progress,
+            storage,
+        )
+
+    report_progress(
+        progress,
+        stage="prototype",
+        step="inventory",
+        message="Designing every screen and user journey",
+    )
+
+    def check_inventory(value: PrototypePlan) -> None:
+        """Derive task links, then verify model-owned inventory and coverage."""
+        bind_criterion_tasks(value, tasks)
+        validate_plan(value, requirement_ids, tasks)
+
+    plan = await generate(
+        request,
+        check_inventory,
+        "Review the complete UI inventory against every approved requirement. "
+        "Reject missing user journeys, invented policy or UI requirements "
+        "incorrectly marked no_ui. Visual design choices may be proposed. "
+        "Check every acceptance criterion and named data attribute, not only IDs. "
+        "Reject omitted required fields and invented schema references when "
+        "approved mappings are unavailable. "
+        "Open decisions must remain blocked or conditional.",
+    )
+    assert isinstance(plan, PrototypePlan)
+    report_progress(
+        progress,
+        stage="prototype",
+        step="application",
+        message=f"Building one connected application with {len(plan.screens)} screens",
+    )
+    application = None
+    if plan.screens:
+        application = await generate(
+            replace(
+                request,
+                system_instruction=request.system_instruction
+                + "\n\n"
+                + load_agent_prompt(AgentPromptName.PROTOTYPE_APPLICATION),
+                response_schema=PrototypeApplication,
+                messages=(
+                    *request.messages,
+                    AIMessage(
+                        role="user",
+                        text="Implement this agreed inventory as one connected HTML "
+                        "application. Inspect every real action, "
+                        "not only probe banners.\n" + plan.model_dump_json(),
+                    ),
+                ),
+            ),
+            lambda value: validate_application(value, plan),
+            "Check every planned field, actual action and acceptance criterion. "
+            "Trace handlers for undefined variables and state loss. Check required "
+            "action gates, cancellation, dialog hiding/focus, injection-safe user "
+            "text and mobile fit. Reject fake business results, invented scope "
+            "and metadata clutter. Inspection banners do not prove functionality.",
+        )
+        assert isinstance(application, PrototypeApplication)
+    identities = [
+        (
+            evidence.artifact_id,
+            evidence.object_id,
+            evidence.source.category,
+            evidence.checksum_sha256,
+        )
+    ]
+    identities.extend(
+        (item.artifact_id, item.object_id, item.source.category, item.checksum_sha256)
+        for item in evidence.additional
+    )
+    bundle = PrototypeBundle(
+        prompt_version=request.prompt_version,
+        inputs=[
+            PrototypeInput(artifact_id=a, object_id=o, kind=k, checksum_sha256=h)
+            for a, o, k, h in identities
+        ],
+        plan=plan,
+        application=application,
+    )
+    if len(bundle.model_dump_json().encode()) > DEFAULT_MAX_ARTIFACT_SIZE_BYTES:
+        invalid("The prototype bundle exceeds the artifact storage limit.")
+    return AIResult(
+        output=bundle,
+        provider=usage[0].provider if usage else "reviewed-cache",
+        model=request.model,
+        input_token_count=sum(item.input_token_count or 0 for item in usage),
+        output_token_count=sum(item.output_token_count or 0 for item in usage),
+        cached_input_token_count=sum(
+            item.cached_input_token_count or 0 for item in usage
+        ),
+        latency_ms=sum(item.latency_ms for item in usage),
+        response_hash=hashlib.sha256(bundle.model_dump_json().encode()).hexdigest(),
+    )

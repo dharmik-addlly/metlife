@@ -35,6 +35,16 @@ from model.api.v1.data_design import (
     ReviseDataDesignAction,
     StartDataDesignAction,
 )
+from model.api.v1.planning import (
+    DecidePlanningAction,
+    RevisePlanningAction,
+    StartPlanningAction,
+)
+from model.api.v1.prototype import (
+    DecidePrototypeAction,
+    RevisePrototypeAction,
+    StartPrototypeAction,
+)
 from model.api.v1.requirements import (
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -240,6 +250,12 @@ AgentStreamRequest = Annotated[
     | StartDataDesignAction
     | DecideDataDesignAction
     | ReviseDataDesignAction
+    | StartPlanningAction
+    | DecidePlanningAction
+    | RevisePlanningAction
+    | StartPrototypeAction
+    | DecidePrototypeAction
+    | RevisePrototypeAction
     | StartCodeAction
     | BuildCodeAction
     | DecideCodePlanAction

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from model.database.v1 import Approval, Artifact, ArtifactObject, Message
 from utils.v1.enum import (
     ApprovalStatus,
+    LifecycleStage,
     MessageKind,
     MessageSenderType,
     RoleKey,
@@ -117,6 +118,8 @@ def required_roles(artifact_kind: str) -> tuple[RoleKey, ...]:
         return (RoleKey.DATA_OWNER,)
     if artifact_kind == "requirement_baseline":
         return (RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER)
+    if artifact_kind in {"html_prototype", "implementation_plan"}:
+        return (RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER)
     if artifact_kind == "test_case_baseline":
         return (RoleKey.QA_LEAD, RoleKey.BUSINESS_OWNER)
     if artifact_kind == "data_mapping_feasibility":
@@ -124,3 +127,31 @@ def required_roles(artifact_kind: str) -> tuple[RoleKey, ...]:
     if artifact_kind in {"data_flow_design", "entity_relationship_design"}:
         return (RoleKey.DATA_OWNER, RoleKey.TECHNICAL_OWNER)
     raise ValueError("Unsupported Requirements evidence kind.")
+
+
+def deliverable_inputs(artifact_kind: str) -> tuple[str, ...]:
+    """Return the exact supplemental evidence required by each reviewed deliverable."""
+    design = (
+        "data_mapping_feasibility",
+        "data_flow_design",
+        "entity_relationship_design",
+    )
+    if artifact_kind == "test_case_baseline":
+        return design
+    if artifact_kind in {"implementation_plan", "html_prototype"}:
+        return (
+            "context_package",
+            *design,
+            "test_case_baseline",
+            *(("implementation_plan",) if artifact_kind == "html_prototype" else ()),
+        )
+    return ()
+
+
+def deliverable_stage(artifact_kind: str) -> LifecycleStage:
+    """Select the owning stage for a generated baseline, plan or prototype."""
+    return {
+        "requirement_baseline": LifecycleStage.REQUIREMENTS,
+        "implementation_plan": LifecycleStage.PLANNING,
+        "html_prototype": LifecycleStage.SOLUTION_DESIGN,
+    }.get(artifact_kind, LifecycleStage.DATA_DESIGN)

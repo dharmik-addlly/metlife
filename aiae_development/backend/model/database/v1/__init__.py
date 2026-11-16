@@ -24,6 +24,11 @@ from model.database.v1.delivery_candidate import DeliveryCandidate
 from model.database.v1.evidence_link import EvidenceLink
 from model.database.v1.execution import Execution
 from model.database.v1.execution_operation import ExecutionOperation
+from model.database.v1.github import (
+    GitHubAuthFlow,
+    GitHubConnection,
+    GitHubWebhookDelivery,
+)
 from model.database.v1.governance import DataRetentionPolicy, ManagedResource
 from model.database.v1.integration import Integration
 from model.database.v1.message import Message
@@ -65,7 +70,14 @@ DELIVERY_CONTROL_TABLE_NAMES = (
     "managed_resources",
 )
 
+GITHUB_TABLE_NAMES = (
+    "github_connections",
+    "github_auth_flows",
+    "github_webhook_deliveries",
+)
+
 AIAE_TABLE_NAMES = (
+    *GITHUB_TABLE_NAMES,
     "users",
     "workspaces",
     "access_assignments",
@@ -108,6 +120,10 @@ LANGGRAPH_TABLE_NAMES = (
 EXTERNAL_STORAGE_BOUNDARIES = ("blob_storage",)
 
 __all__ = [
+    "GITHUB_TABLE_NAMES",
+    "GitHubConnection",
+    "GitHubAuthFlow",
+    "GitHubWebhookDelivery",
     "AIAE_TABLE_NAMES",
     "AGENT_RUN_TABLE_NAMES",
     "CODE_CHANGE_TABLE_NAMES",

@@ -15,6 +15,8 @@ from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
 from core.v1.services.agents.graph.data_design import attach_data_design_workflow
+from core.v1.services.agents.graph.planning import attach_planning_workflow
+from core.v1.services.agents.graph.prototype import attach_prototype_workflow
 from core.v1.services.agents.graph.requirements import attach_requirements_workflow
 from core.v1.services.agents.nodes import (
     clarification_agent,
@@ -51,7 +53,6 @@ async def _answer_gate(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Pause for answers, then persist them through the governed service."""
-
     payload = interrupt(
         {
             "kind": "clarification_answers",
@@ -80,7 +81,6 @@ async def _decision_gate(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Pause for the same user's approval or request-for-changes decision."""
-
     payload = interrupt(
         {
             "kind": "data_owner_decision",
@@ -141,7 +141,6 @@ def build_graph(
     checkpointer: BaseCheckpointSaver[Any],
 ) -> CompiledStateGraph:
     """Compile the Context-stage workflow with durable checkpoints."""
-
     builder = StateGraph(
         ContextAgentState,
         context_schema=AgentRuntimeContext,
@@ -170,6 +169,10 @@ def build_graph(
             "data_mapping_revision": "data_mapping_agent",
             "data_flow_revision": "data_flow_agent",
             "data_model_revision": "data_model_agent",
+            "planning": "planning_agent",
+            "planning_revision": "planning_agent",
+            "prototype": "prototype_agent",
+            "prototype_revision": "prototype_agent",
         },
     )
     builder.add_edge("clarification_agent", "answer_gate")
@@ -192,4 +195,6 @@ def build_graph(
     builder.add_edge("context_chat_agent", END)
     attach_requirements_workflow(builder)
     attach_data_design_workflow(builder)
+    attach_planning_workflow(builder)
+    attach_prototype_workflow(builder)
     return builder.compile(checkpointer=checkpointer, name="aiae-context")

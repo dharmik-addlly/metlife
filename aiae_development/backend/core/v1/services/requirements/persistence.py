@@ -18,6 +18,10 @@ from core.v1.services.context.generated_artifact_service import (
     StagedGeneratedArtifact,
 )
 from core.v1.services.requirements.decision_records import require_current
+from core.v1.services.requirements.evidence_queries import (
+    deliverable_stage,
+    latest_artifact_object,
+)
 from core.v1.services.requirements.evidence_service import (
     ApprovedEvidence,
     RequirementsEvidenceService,
@@ -39,7 +43,6 @@ from model.api.v1.conversation import MessageResponse
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import AuditEvent, Conversation, Execution, Message, System
 from utils.v1.enum import (
-    LifecycleStage,
     MessageKind,
     MessageSenderType,
     RoleKey,
@@ -69,6 +72,8 @@ class RequirementsPersistence:
         event_type: str,
         correlation_id: UUID,
         result: AIResult,
+        media_type: str = "text/markdown",
+        file_extension: str = ".md",
     ) -> RequirementsArtifactResponse:
         """Persist requirements persistence and its evidence atomically."""
         try:
@@ -94,12 +99,15 @@ class RequirementsPersistence:
             )
             if system is None or conversation is None:
                 raise ConflictError("Requirements scope is no longer current.")
-            expected_stage = (
-                LifecycleStage.REQUIREMENTS
-                if artifact_kind == "requirement_baseline"
-                else LifecycleStage.DATA_DESIGN
-            )
+            expected_stage = deliverable_stage(artifact_kind)
             require_current(system, conversation, expected_stage)
+            if artifact_kind in {"html_prototype", "implementation_plan"}:
+                latest = await latest_artifact_object(
+                    session, system_id, evidence.system_version_id, artifact_kind
+                )
+                expected_id = evidence.prior.artifact_id if evidence.prior else None
+                if (latest[0].id if latest else None) != expected_id:
+                    raise ConflictError("The prototype changed during generation.")
             current = await RequirementsEvidenceService.current_fingerprint(
                 session,
                 system_id,
@@ -120,6 +128,8 @@ class RequirementsPersistence:
                     kind=artifact_kind,
                     filename=filename,
                     classification=evidence.classification,
+                    media_type=media_type,
+                    file_extension=file_extension,
                 ),
             )
             await session.flush()

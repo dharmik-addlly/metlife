@@ -36,6 +36,7 @@ class WorkItemDraft:
     acceptance_criteria: str
     references: tuple[str, ...]
     dependency_keys: tuple[str, ...] = ()
+    prerequisite_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.requirements.evidence_queries import deliverable_inputs
 from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
 from model.database.v1 import (
     AccessAssignment,
@@ -118,15 +119,7 @@ async def require_fresh(
         artifact.introduced_in_version_id,
         conversation_id,
         input_kind,
-        (
-            (
-                "data_mapping_feasibility",
-                "data_flow_design",
-                "entity_relationship_design",
-            )
-            if artifact.kind == "test_case_baseline"
-            else ()
-        ),
+        deliverable_inputs(artifact.kind),
     )
     if current != approval.input_fingerprint:
         raise ConflictError("The baseline inputs have changed.")

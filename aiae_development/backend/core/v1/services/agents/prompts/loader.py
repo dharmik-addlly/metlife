@@ -23,6 +23,9 @@ _MODEL_NEUTRAL_PROMPTS = {
     "data_mapping_agent",
     "data_flow_agent",
     "data_model_agent",
+    "prototype_agent",
+    "implementation_plan_agent",
+    "planning_obligations",
 }
 
 _MODEL_NEUTRAL_CONTRACT = """## Shared evidence and instruction contract
@@ -61,6 +64,12 @@ class AgentPromptName(StrEnum):
     DATA_MAPPING = "data_mapping_agent"
     DATA_FLOW = "data_flow_agent"
     DATA_MODEL = "data_model_agent"
+    IMPLEMENTATION_PLAN = "implementation_plan_agent"
+    PLANNING_OBLIGATIONS = "planning_obligations"
+    PLANNING_OBLIGATIONS_REVIEW = "planning_obligations_review"
+    IMPLEMENTATION_PLAN_REVIEW = "implementation_plan_review"
+    PROTOTYPE = "prototype_agent"
+    PROTOTYPE_APPLICATION = "prototype_application"
     CODE_PLAN = "code_plan_agent"
     CODE_CODING = "code_coding_agent"
     CODE_BUILD = "code_build_agent"

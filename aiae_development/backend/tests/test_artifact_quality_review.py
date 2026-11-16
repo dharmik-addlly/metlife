@@ -86,7 +86,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             await review_artifact(provider, request, candidate)
         self.assertEqual(provider.generate.call_count, 1)
         sent = provider.generate.call_args.args[0]
-        self.assertEqual(sent.prompt_version, "artifact-quality-review-v7")
+        self.assertEqual(sent.prompt_version, "artifact-quality-review-v8")
         self.assertIn("Decisions and behavioral correctness", sent.system_instruction)
         self.assertIn('"requirement_id"', sent.sources[-1].content)
         self.assertEqual(set(caught.exception.item_reviews), {"REQ-001"})
@@ -298,4 +298,4 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
 
         sent = provider.generate.call_args.args[0]
         self.assertIn("Inspect each contact decision record", sent.system_instruction)
-        self.assertEqual(sent.prompt_version, "artifact-quality-review-v7-focused")
+        self.assertEqual(sent.prompt_version, "artifact-quality-review-v8-focused")

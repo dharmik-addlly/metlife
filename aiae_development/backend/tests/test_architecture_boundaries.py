@@ -6,6 +6,7 @@ from pathlib import Path
 
 BACKEND = Path(__file__).parents[1]
 PUBLIC_SERVICE_PACKAGES = {
+    "github",
     "auth",
     "code_change",
     "conversation",
@@ -19,6 +20,8 @@ DOCUMENTED_SERVICE_PACKAGES = PUBLIC_SERVICE_PACKAGES | {
     "data_design",
     "foundation",
     "requirements",
+    "prototype",
+    "planning",
 }
 
 

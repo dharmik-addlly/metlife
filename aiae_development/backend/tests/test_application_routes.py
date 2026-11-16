@@ -14,6 +14,16 @@ class ApplicationRouteTests(FoundationApplicationCase):
             for method, details in methods.items()
         ]
         expected = {
+            ("/api/v1/systems/{system_id}/github", "GET"),
+            ("/api/v1/systems/{system_id}/github", "DELETE"),
+            ("/api/v1/systems/{system_id}/github/connect", "POST"),
+            ("/api/v1/systems/{system_id}/github/complete", "POST"),
+            ("/api/v1/systems/{system_id}/github/flows/{flow_id}", "GET"),
+            ("/api/v1/systems/{system_id}/github/repositories", "GET"),
+            ("/api/v1/systems/{system_id}/github/repository", "PUT"),
+            ("/api/v1/integrations/github/setup", "GET"),
+            ("/api/v1/integrations/github/callback", "GET"),
+            ("/api/v1/integrations/github/webhook", "POST"),
             ("/api/v1/auth/me", "GET"),
             ("/api/v1/workspace", "GET"),
             ("/api/v1/workspace/members", "GET"),
@@ -60,6 +70,11 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/systems/{system_id}/code-runs/{run_id}", "GET"),
             ("/api/v1/systems/{system_id}/code-runs/{run_id}/events/stream", "GET"),
             ("/api/v1/systems/{system_id}/code-runs/{run_id}/review", "GET"),
+            ("/api/v1/systems/{system_id}/prototypes", "GET"),
+            ("/api/v1/systems/{system_id}/implementation-plans", "GET"),
+            ("/api/v1/systems/{system_id}/implementation-plans/{artifact_id}", "GET"),
+            ("/api/v1/systems/{system_id}/prototypes/{artifact_id}", "GET"),
+            ("/api/v1/systems/{system_id}/prototypes/{artifact_id}/preview", "GET"),
         }
 
         self.assertEqual({(path, method) for path, method, _ in operations}, expected)

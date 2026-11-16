@@ -26,6 +26,8 @@ from model.api.v1.data_design import (
     DecideDataDesignAction,
     StartDataDesignAction,
 )
+from model.api.v1.planning import DecidePlanningAction
+from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import (
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -77,14 +79,30 @@ async def prepare_decision_resume(
 async def prepare_requirements_decision_resume(
     graph: CompiledStateGraph,
     expected_state: ContextAgentState,
-    request: DecideRequirementsAction | DecideTestCasesAction,
+    request: DecideRequirementsAction
+    | DecideTestCasesAction
+    | DecidePrototypeAction
+    | DecidePlanningAction,
     runtime_context: AgentRuntimeContext,
 ) -> tuple[dict[str, object], Command]:
     """Prepare requirements decision resume for the next backend operation."""
-    config, checkpoint = await _load_checkpoint(graph, expected_state, runtime_context)
+    config, checkpoint = await _load_checkpoint(
+        graph,
+        expected_state,
+        runtime_context,
+        allow_actor_change=isinstance(
+            request, (DecidePrototypeAction, DecidePlanningAction)
+        ),
+    )
     if isinstance(request, DecideRequirementsAction):
         require_phase(checkpoint, "waiting_for_requirements_approval")
         field = "requirement_baseline_artifact_id"
+    elif isinstance(request, DecidePlanningAction):
+        require_phase(checkpoint, "waiting_for_planning_approval")
+        field = "implementation_plan_artifact_id"
+    elif isinstance(request, DecidePrototypeAction):
+        require_phase(checkpoint, "waiting_for_prototype_approval")
+        field = "prototype_artifact_id"
     else:
         require_phase(checkpoint, "waiting_for_test_case_approval")
         field = "test_case_baseline_artifact_id"
@@ -125,6 +143,8 @@ async def _load_checkpoint(
     graph: CompiledStateGraph,
     expected_state: ContextAgentState,
     runtime_context: AgentRuntimeContext,
+    *,
+    allow_actor_change: bool = False,
 ) -> tuple[dict[str, object], Mapping[str, object]]:
     """Load checkpoint from its authoritative source."""
     require_initial_scope(expected_state, runtime_context)
@@ -134,6 +154,7 @@ async def _load_checkpoint(
         snapshot.values,
         expected_state,
         runtime_context,
+        allow_actor_change=allow_actor_change,
     )
     return config, snapshot.values
 

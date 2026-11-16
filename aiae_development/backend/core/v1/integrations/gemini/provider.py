@@ -317,6 +317,7 @@ class GeminiAIProvider:
                         schema.__name__,
                         [(error["loc"], error["type"]) for error in exc.errors()],
                     )
+                    raise GeminiAIProvider._schema_error(schema, exc) from exc
             raise ProviderUnavailableError("provider_invalid_response")
         if isinstance(parsed, schema):
             return parsed
@@ -324,8 +325,29 @@ class GeminiAIProvider:
             parsed = parsed.model_dump(mode="json")
         try:
             return schema.model_validate(parsed)
-        except (TypeError, ValidationError) as exc:
+        except ValidationError as exc:
+            raise GeminiAIProvider._schema_error(schema, exc) from exc
+        except TypeError as exc:
             raise ProviderUnavailableError("provider_invalid_response") from exc
+
+    @staticmethod
+    def _schema_error(
+        schema: type[BaseModel], cause: ValidationError
+    ) -> ProviderUnavailableError:
+        """Give repair loops actionable schema paths without rejected source values."""
+        error = ProviderUnavailableError("provider_invalid_response")
+        error.detail = (
+            "Correct the "
+            + schema.__name__
+            + " schema errors: "
+            + json.dumps(
+                [
+                    {"path": item["loc"], "issue": item["type"]}
+                    for item in cause.errors()
+                ]
+            )
+        )
+        return error
 
     @staticmethod
     def _is_safety_blocked(response: GeminiResponse) -> bool:

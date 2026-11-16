@@ -8,10 +8,14 @@ from core import connect_router
 from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.api.agents.agent_stream_api import router as agent_stream_router
 from core.v1.api.agents.code_change_api import router as code_change_router
+from core.v1.api.agents.planning_api import router as planning_router
+from core.v1.api.agents.prototype_api import router as prototype_router
 from core.v1.api.auth.auth_api import router as auth_router
 from core.v1.api.conversation.conversation_api import router as conversation_router
 from core.v1.api.source.artifact_api import router as artifact_router
 from core.v1.api.source.source_category_api import router as source_category_router
+from core.v1.api.system.github_api import router as github_router
+from core.v1.api.system.github_callback_api import router as github_callback_router
 from core.v1.api.system.system_api import router as system_router
 from core.v1.api.system.system_member_api import router as system_member_router
 from core.v1.api.system.system_version_api import router as system_version_router
@@ -81,6 +85,10 @@ connect_router.include_router(
 )
 
 # Lists controlled source categories available for document uploads.
+connect_router.include_router(prototype_router, prefix="/systems", tags=["Prototypes"])
+connect_router.include_router(planning_router, prefix="/systems", tags=["Planning"])
+
+# Lists controlled source categories available for document uploads.
 connect_router.include_router(
     source_category_router,
     prefix="/source-categories",
@@ -92,6 +100,11 @@ connect_router.include_router(
     artifact_router,
     prefix="/systems",
     tags=["Sources"],
+)
+
+connect_router.include_router(github_router, prefix="/systems", tags=["GitHub"])
+connect_router.include_router(
+    github_callback_router, prefix="/integrations/github", tags=["GitHub"]
 )
 
 __all__ = ["connect_router"]

@@ -2,6 +2,12 @@
 
 Review the complete candidate against the supplied evidence and generation contract.
 A review is evidence-backed quality control, not business approval.
+Judge the current candidate independently. Earlier validation errors, repair feedback
+and prior reviews describe earlier drafts or claims to verify; they are not proof
+that the current candidate has the same defect. This candidate has already parsed
+against its response schema. Do not invent a schema constraint, cite an old failure
+as a newly executed check, or reject supported formatting permitted by the generation
+contract. Schema validity alone does not establish semantic correctness.
 
 ## Coverage and traceability
 
@@ -46,6 +52,13 @@ A review is evidence-backed quality control, not business approval.
 
 ## Artifact-specific checks
 
+- Implementation plans: each task outcome is observable, each source quote actually
+  supports its linked criteria, all individual obligations are covered, dependencies
+  are genuine and readiness/blockers are independent of UI classification.
+- Prototype inventories/HTML: trace every quoted plan criterion to actual controls or
+  justified no-UI coverage. Inspect real handlers, transitions, draft preservation,
+  disabled effects and accessible dialogs. Review probes and self-reported checklists
+  do not establish executed behavior or justify inventing product features.
 - Stories: independently deliverable scope, actionable implementation detail, stable
   traceability, and observable scenarios without invented thresholds.
 - Tests: every story and scenario, concrete steps and results, and supported negative,

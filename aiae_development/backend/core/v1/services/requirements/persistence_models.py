@@ -16,6 +16,7 @@ from core.v1.services.requirements.rendering import RenderedDeliverable
 from model.database.v1 import (
     Approval,
     ApprovalInput,
+    Artifact,
     EvidenceLink,
     WorkItem,
     WorkItemDependency,
@@ -140,11 +141,13 @@ async def add_traceability(
     """Record traceability in the authoritative store."""
     by_key: dict[str, UUID] = {item.item_key: item.id for item in records}
     if any(draft.dependency_keys for draft in rendered.work_items):
+        baseline = await session.get(Artifact, evidence.artifact_id)
         requirements = await session.execute(
             select(WorkItem.item_key, WorkItem.id).where(
                 WorkItem.system_version_id == evidence.system_version_id,
                 WorkItem.item_type == "requirement",
                 WorkItem.status == "approved",
+                WorkItem.item_revision == baseline.artifact_revision,
             )
         )
         by_key.update({key: item_id for key, item_id in requirements})
@@ -174,14 +177,30 @@ async def add_traceability(
             target_id = by_key.get(key)
             if target_id is None:
                 raise ConflictError(
-                    "A test case references an unavailable requirement."
+                    "A work item references an unavailable requirement."
                 )
             dependencies.append(
                 WorkItemDependency(
                     system_version_id=evidence.system_version_id,
                     work_item_id=item.id,
                     depends_on_work_item_id=target_id,
-                    dependency_type="validates",
+                    dependency_type=(
+                        "requires"
+                        if draft.item_type == "implementation_task"
+                        else "validates"
+                    ),
+                )
+            )
+        for key in draft.prerequisite_keys:
+            target_id = by_key.get(key)
+            if target_id is None:
+                raise ConflictError("A task prerequisite is unavailable.")
+            dependencies.append(
+                WorkItemDependency(
+                    system_version_id=evidence.system_version_id,
+                    work_item_id=item.id,
+                    depends_on_work_item_id=target_id,
+                    dependency_type="requires",
                 )
             )
     session.add_all([*links, *dependencies])

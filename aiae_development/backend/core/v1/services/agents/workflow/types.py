@@ -11,6 +11,21 @@ from uuid import UUID
 
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 
+WORKFLOW_STARTED_EVENTS = {
+    "start_context": "clarification_started",
+    "submit_answers": "understanding_started",
+    "revise_context_package": "revision_started",
+    "start_requirements": "requirements_started",
+    "revise_requirements": "requirements_revision_started",
+    "revise_test_cases": "test_cases_revision_started",
+    "start_data_design": "data_sources_started",
+    "revise_data_design": "data_design_revision_started",
+    "start_planning": "planning_started",
+    "revise_planning": "planning_revision_started",
+    "start_prototype": "prototype_started",
+    "revise_prototype": "prototype_revision_started",
+}
+
 
 @dataclass(frozen=True, slots=True)
 class AgentStreamEvent:

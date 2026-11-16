@@ -27,6 +27,20 @@ class LifecycleProvider:
         self.planned_result = None
 
     async def generate(self, request: AIRequest) -> AIResult:
+        from core.v1.services.planning.schemas import PlanningObligations
+
+        if request.response_schema is PlanningObligations:
+            self.requests.append(request)
+            return _agent_result(
+                PlanningObligations(
+                    criteria=[
+                        source
+                        for task in self.results[0].output.tasks
+                        for source in task.source_criteria
+                    ]
+                ),
+                "o",
+            )
         from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
 
         if request.response_schema is ArtifactQualityReview:

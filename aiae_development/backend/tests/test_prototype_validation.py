@@ -1,0 +1,114 @@
+"""Reject incomplete requirements, broken navigation and unsafe generated resources."""
+
+import unittest
+
+from core.v1.services.prototype.preview import render_preview
+from core.v1.services.prototype.schemas import PrototypeBundle
+from core.v1.services.prototype.validation import (
+    validate_application,
+    validate_plan,
+    validate_screen,
+)
+from tests.prototype_fixture import application_output, prototype_plan, screen_output
+from utils.v1.errors import ProviderUnavailableError
+
+
+class PrototypeValidationTests(unittest.TestCase):
+    def test_connected_application_requires_exact_views_while_host_owns_tools(self):
+        application = application_output()
+        validate_application(application, prototype_plan())
+        for before, after in [
+            ('data-screen-id="SCR-002"', 'data-screen-id="SCR-999"'),
+            ('data-screen-id="SCR-002"', 'data-screen-id="SCR-001"'),
+            ('data-screen-target="SCR-002"', 'data-screen-target="SCR-999"'),
+        ]:
+            changed = application.model_copy(
+                update={"html": application.html.replace(before, after)}
+            )
+            with (
+                self.subTest(before=before, after=after),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                validate_application(changed, prototype_plan())
+
+    def test_connected_export_keeps_one_document_and_shared_state(self):
+        bundle = PrototypeBundle(
+            prompt_version="test",
+            inputs=[],
+            plan=prototype_plan(),
+            application=application_output(),
+        )
+        html = render_preview(bundle)
+        self.assertNotIn("<iframe", html)
+        self.assertIn("window.prototypePreview", html)
+        self.assertIn("form-action &#x27;none&#x27;", html)
+        self.assertIn('data-preview-tools hidden', html)
+        self.assertIn('name="aiae-preview-notice"', html)
+        self.assertIn('[data-preview-tools]:not([hidden])', html)
+        self.assertIn("'submit',event=>event.preventDefault()", html)
+
+    def test_complete_project_specific_inventory_and_documents_pass(self):
+        plan = prototype_plan("Different project journey")
+        validate_plan(plan, {"REQ-001"})
+        validate_screen(screen_output(), plan)
+        self.assertEqual(plan.screens[0].title, "Different project journey")
+
+    def test_missing_requirement_and_inconsistent_screen_coverage_are_rejected(self):
+        with self.assertRaises(ProviderUnavailableError):
+            validate_plan(prototype_plan(), {"REQ-001", "REQ-002"})
+        plan = prototype_plan()
+        plan.coverage[0].screen_ids = ["SCR-001"]
+        with self.assertRaises(ProviderUnavailableError):
+            validate_plan(plan, {"REQ-001"})
+
+    def test_remote_content_embeds_missing_states_and_unknown_links_are_rejected(self):
+        for markup in [
+            '<script src="https://example.com/x.js"></script>',
+            '<iframe srcdoc="anything"></iframe>',
+            '<meta http-equiv="refresh" content="0;url=https://example.com">',
+            '<img src="https://example.com/track">',
+            '<form action="/api/submit">',
+            '<script>alert("Preview action")</script>',
+            '<script>window.confirm("Preview action")</script>',
+            '<button onclick="prompt(\'Preview action\')">Action</button>',
+            '<button onclick="localHandler()">Unavailable global handler</button>',
+            '<button data-screen-target="SCR-999">Bad target</button>',
+            '<a data-screen-target="SCR-002">Unfocusable link</a>',
+        ]:
+            screen = screen_output()
+            screen.html = screen.html.replace("</body>", markup + "</body>")
+            with (
+                self.subTest(markup=markup),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                validate_screen(screen, prototype_plan())
+        screen = screen_output()
+        screen.html = screen.html.replace(
+            'data-preview-state="denied"', 'data-preview-state="normal"'
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            validate_screen(screen, prototype_plan())
+
+    def test_markup_and_commentary_outside_the_document_are_rejected(self):
+        for prefix, suffix in [("<", ""), ("", " model reasoning")]:
+            screen = screen_output()
+            screen.html = prefix + screen.html + suffix
+            with (
+                self.subTest(prefix=prefix, suffix=suffix),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                validate_screen(screen, prototype_plan())
+
+    def test_export_escapes_script_payload_and_keeps_generated_documents_isolated(self):
+        bundle = PrototypeBundle(
+            prompt_version="test",
+            inputs=[],
+            plan=prototype_plan(),
+            screens=[screen_output(), screen_output("SCR-002")],
+        )
+        html = render_preview(bundle)
+        self.assertIn('sandbox="allow-scripts allow-forms"', html)
+        self.assertIn("form-action &#x27;none&#x27;", html)
+        self.assertNotIn("allow-same-origin", html)
+        self.assertIn("\\u003c", html)
+        self.assertIn("event.source===frame.contentWindow", html)

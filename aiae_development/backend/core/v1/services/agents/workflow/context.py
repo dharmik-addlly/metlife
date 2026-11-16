@@ -34,6 +34,8 @@ from model.api.v1.data_design import (
     ReviseDataDesignAction,
     StartDataDesignAction,
 )
+from model.api.v1.planning import RevisePlanningAction, StartPlanningAction
+from model.api.v1.prototype import RevisePrototypeAction, StartPrototypeAction
 from model.api.v1.requirements import (
     ReviseRequirementsAction,
     ReviseTestCasesAction,
@@ -72,6 +74,10 @@ class ContextInvocation:
             stage_key = LifecycleStage.REQUIREMENTS
         elif isinstance(payload, StartDataDesignAction):
             stage_key = LifecycleStage.DATA_DESIGN
+        elif isinstance(payload, StartPlanningAction):
+            stage_key = LifecycleStage.PLANNING
+        elif isinstance(payload, StartPrototypeAction):
+            stage_key = LifecycleStage.SOLUTION_DESIGN
         else:
             stage_key = LifecycleStage.CONTEXT
         view_key = (
@@ -83,6 +89,8 @@ class ContextInvocation:
                     StartContextAction,
                     StartRequirementsAction,
                     StartDataDesignAction,
+                    StartPrototypeAction,
+                    StartPlanningAction,
                 ),
             )
             else None
@@ -155,6 +163,14 @@ class ContextInvocation:
             return "revision", payload.artifact_ids
         if isinstance(payload, StartRequirementsAction):
             return "requirements", None
+        if isinstance(payload, StartPlanningAction):
+            return "planning", None
+        if isinstance(payload, RevisePlanningAction):
+            return "planning_revision", None
+        if isinstance(payload, StartPrototypeAction):
+            return "prototype", None
+        if isinstance(payload, RevisePrototypeAction):
+            return "prototype_revision", None
         if isinstance(payload, ReviseRequirementsAction):
             return "requirements_revision", None
         if isinstance(payload, ReviseTestCasesAction):

@@ -717,11 +717,11 @@ export default function SystemLayout() {
               setToast({
                 tone: "success",
                 title: "Synthetic dataset accepted!",
-                text: "Data is signed off. Building the architecture now.",
+                text: "Data is signed off. Preparing implementation planning.",
               });
               setTimeout(() => setToast(null), 6000);
-              navigate(`/systems/${system.id}/design/architecture`, {
-                state: { startArchitecture: true },
+              navigate(`/systems/${system.id}/plan/plan`, {
+                state: { startPlan: true },
               });
               return;
             }
@@ -749,8 +749,8 @@ export default function SystemLayout() {
               return;
             }
 
-            navigate(`/systems/${system.id}/design/architecture`, {
-              state: { startArchitecture: true },
+            navigate(`/systems/${system.id}/plan/plan`, {
+              state: { startPlan: true },
             });
           }}
         />
@@ -782,18 +782,11 @@ export default function SystemLayout() {
             setToast({
               tone: "success",
               title: "Prototype approved!",
-              text: "Design is signed off. Creating the build plan now.",
+              text: "Prototype is signed off. Ready to build.",
             });
             setTimeout(() => setToast(null), 6000);
-            navigate(`/systems/${system.id}/plan/plan`, {
-              state: { startPlan: true },
-            });
-          }}
-          /* Architecture -> Prototype, Prototype -> Plan. */
-          onContinueToPlan={() => {
-            finishView(viewId);
-            navigate(`/systems/${system.id}/plan/plan`, {
-              state: { startPlan: true },
+            navigate(`/systems/${system.id}/build/coding`, {
+              state: { startCoding: true },
             });
           }}
           onContinue={() => {
@@ -886,10 +879,10 @@ export default function SystemLayout() {
             });
             setTimeout(() => setToast(null), 6000);
           }}
-          onStartBuild={() =>
+          onContinueToDesign={() =>
             plan.budgetApproved
-              ? navigate(`/systems/${system.id}/build/coding`, {
-                  state: { startCoding: true },
+              ? navigate(`/systems/${system.id}/design/architecture`, {
+                  state: { startArchitecture: true },
                 })
               : navigate(`/systems/${system.id}/plan/budget`)
           }

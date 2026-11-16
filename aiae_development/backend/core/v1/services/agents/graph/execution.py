@@ -5,7 +5,7 @@ stable results. It keeps execution behavior separate from graph construction and
 streaming event formatting.
 """
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 
 from langgraph.graph.state import CompiledStateGraph
@@ -61,6 +61,8 @@ class AgentGraphExecution(AgentGraphStreaming):
             "revision": "revision_discussion",
             "requirements_revision": "requirements_revision",
             "test_cases_revision": "test_cases_revision",
+            "planning_revision": "planning_revision",
+            "prototype_revision": "prototype_revision",
         }
         if state["operation"] in revision_phases:
             checkpoint = await graph.aget_state(config)
@@ -91,6 +93,22 @@ class AgentGraphExecution(AgentGraphStreaming):
         )
         return self._run_result(output, runtime_context.results)
 
+    async def stream_answers(
+        self,
+        expected_state: ContextAgentState,
+        request: ClarificationAnswersRequest,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Stream the governed work triggered by one complete answer batch."""
+
+        updates = await self.prepare_answers_stream(
+            expected_state,
+            request,
+            runtime_context,
+        )
+        async for update in updates:
+            yield update
+
     async def resume_decision(
         self,
         expected_state: ContextAgentState,
@@ -112,6 +130,22 @@ class AgentGraphExecution(AgentGraphStreaming):
             context=runtime_context,
         )
         return self._run_result(output, runtime_context.results)
+
+    async def stream_decision(
+        self,
+        expected_state: ContextAgentState,
+        request: ContextPackageDecisionRequest,
+        runtime_context: AgentRuntimeContext,
+    ) -> AsyncIterator[dict[str, object]]:
+        """Stream the result of the same user's exact-package decision."""
+
+        updates = await self.prepare_decision_stream(
+            expected_state,
+            request,
+            runtime_context,
+        )
+        async for update in updates:
+            yield update
 
     def _require_graph(self) -> CompiledStateGraph:
         """Require graph before allowing the operation to continue."""

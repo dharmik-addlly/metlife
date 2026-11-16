@@ -82,7 +82,7 @@ async def review_artifact(
                 ),
             ),
             response_schema=ArtifactQualityReview,
-            prompt_version="artifact-quality-review-v7" + ("-focused" if focus else ""),
+            prompt_version="artifact-quality-review-v8" + ("-focused" if focus else ""),
         )
     )
     review = ArtifactQualityReview.model_validate(result.output)

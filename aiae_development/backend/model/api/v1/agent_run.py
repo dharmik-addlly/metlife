@@ -24,6 +24,16 @@ from model.api.v1.data_design import (
     ReviseDataDesignAction,
     StartDataDesignAction,
 )
+from model.api.v1.planning import (
+    DecidePlanningAction,
+    RevisePlanningAction,
+    StartPlanningAction,
+)
+from model.api.v1.prototype import (
+    DecidePrototypeAction,
+    RevisePrototypeAction,
+    StartPrototypeAction,
+)
 from model.api.v1.requirements import (
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -46,7 +56,13 @@ DurableAgentRequest = Annotated[
     | ReviseTestCasesAction
     | StartDataDesignAction
     | DecideDataDesignAction
-    | ReviseDataDesignAction,
+    | ReviseDataDesignAction
+    | StartPlanningAction
+    | DecidePlanningAction
+    | RevisePlanningAction
+    | StartPrototypeAction
+    | DecidePrototypeAction
+    | RevisePrototypeAction,
     Field(discriminator="action"),
 ]
 

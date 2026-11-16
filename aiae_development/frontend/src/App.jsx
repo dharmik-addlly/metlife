@@ -9,6 +9,8 @@ const Monitoring = lazy(() => import("./Components/Monitoring"));
 const BoardsHub = lazy(() => import("./Components/AzureBoards/BoardsHub"));
 const NewSystem = lazy(() => import("./Components/NewSystem/NewSystem"));
 const SystemLayout = lazy(() => import("./Components/Layout/SystemLayout"));
+const PlanningPage = lazy(() => import("./Components/System/Plan/PlanningPage"));
+const PrototypePage = lazy(() => import("./Components/System/Design/PrototypePage"));
 const WorkspaceSettings = lazy(
   () => import("./Components/settings/WorkspaceSettings"),
 );
@@ -29,6 +31,8 @@ function App() {
           }
         />
         <Route path="/systems/:systemId" element={<SystemLayout />} />
+        <Route path="/systems/:systemId/planning" element={<DashboardLayout><PlanningPage /></DashboardLayout>} />
+        <Route path="/systems/:systemId/prototype" element={<DashboardLayout><PrototypePage /></DashboardLayout>} />
         <Route path="/systems/:systemId/:moduleId" element={<SystemLayout />} />
         <Route
           path="/systems/:systemId/:moduleId/:viewId"

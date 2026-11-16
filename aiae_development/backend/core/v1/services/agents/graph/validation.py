@@ -41,11 +41,15 @@ def require_checkpoint_scope(
     checkpoint: Mapping[str, object],
     expected_state: ContextAgentState,
     runtime_context: AgentRuntimeContext,
+    *,
+    allow_actor_change: bool = False,
 ) -> None:
     """Reject a checkpoint that belongs to another workflow scope."""
 
     if not checkpoint or any(
-        checkpoint.get(field) != expected_state.get(field) for field in _SCOPE_FIELDS
+        checkpoint.get(field) != expected_state.get(field)
+        for field in _SCOPE_FIELDS
+        if not (allow_actor_change and field == "actor_id")
     ):
         raise ConflictError("Agent checkpoint scope does not match this request.")
     require_initial_scope(expected_state, runtime_context)

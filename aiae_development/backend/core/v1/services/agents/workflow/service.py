@@ -34,6 +34,8 @@ from model.api.v1.context import (
 )
 from model.api.v1.conversation import MessageCreateRequest
 from model.api.v1.data_design import DecideDataDesignAction, StartDataDesignAction
+from model.api.v1.planning import DecidePlanningAction
+from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import (
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -140,46 +142,39 @@ class AgentWorkflowService(
             )
             if isinstance(payload, SubmitAnswersAction):
                 updates = await graph.prepare_answers_stream(
-                    invocation.state,
-                    payload,
-                    invocation.runtime,
+                    invocation.state, payload, invocation.runtime
                 )
             elif isinstance(payload, DecideContextPackageAction):
                 updates = await graph.prepare_decision_stream(
-                    invocation.state,
-                    payload,
-                    invocation.runtime,
+                    invocation.state, payload, invocation.runtime
                 )
             elif isinstance(
                 payload,
-                (DecideRequirementsAction, DecideTestCasesAction),
+                (
+                    DecideRequirementsAction,
+                    DecideTestCasesAction,
+                    DecidePrototypeAction,
+                    DecidePlanningAction,
+                ),
             ):
                 updates = await graph.prepare_requirements_decision_stream(
-                    invocation.state,
-                    payload,
-                    invocation.runtime,
+                    invocation.state, payload, invocation.runtime
                 )
             elif isinstance(payload, DecideDataDesignAction):
                 updates = await graph.prepare_data_design_decision_stream(
-                    invocation.state,
-                    payload,
-                    invocation.runtime,
+                    invocation.state, payload, invocation.runtime
                 )
             elif isinstance(payload, StartDataDesignAction) and payload.conversation_id:
                 updates = await graph.prepare_data_sources_stream(
-                    invocation.state,
-                    payload,
-                    invocation.runtime,
+                    invocation.state, payload, invocation.runtime
                 )
             elif isinstance(payload, RetryCurrentStepAction):
                 updates = await graph.prepare_retry_stream(
-                    invocation.state,
-                    invocation.runtime,
+                    invocation.state, invocation.runtime
                 )
             else:
                 updates = await graph.prepare_stream(
-                    invocation.state,
-                    invocation.runtime,
+                    invocation.state, invocation.runtime
                 )
             if conversation_created or accepted_message_id is not None:
                 await session.commit()

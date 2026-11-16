@@ -1,0 +1,163 @@
+"""Exercise generation, stored previews, authorization, revision and stale reviews."""
+
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from model.database.v1 import Approval
+from tests.agent_stream_fakes import parse_sse
+from tests.prototype_fixture import PrototypeLifecycleCase
+from utils.v1.enum import LifecycleStage
+
+
+class PrototypeLifecycleTests(PrototypeLifecycleCase):
+    async def test_generate_reload_two_role_approval_advances_to_build(self):
+        response, artifact_id = await self.start_prototype()
+        self.assertIn(
+            "waiting_for_prototype_approval",
+            [name for name, _ in parse_sse(response.text)],
+        )
+        path = f"/systems/{self.system.id}/prototypes"
+        history = await self.client.get(path)
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual(history.json()[0]["artifact_id"], artifact_id)
+        self.assertEqual(
+            history.json()[0]["conversation_id"], str(self.conversation.id)
+        )
+        bundle = await self.client.get(f"{path}/{artifact_id}")
+        self.assertEqual(bundle.status_code, 200, bundle.text)
+        self.assertEqual(len(bundle.json()["plan"]["screens"]), 2)
+        self.assertIn("prototypePreview", bundle.json()["application"]["html"])
+        self.assertEqual(len(bundle.json()["inputs"]), 7)
+        preview = await self.client.get(f"{path}/{artifact_id}/preview")
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertNotIn('<iframe id="preview"', preview.text)
+        self.assertNotIn("allow-same-origin", preview.text)
+        self.assertIn(
+            "frame-ancestors 'none'", preview.headers["content-security-policy"]
+        )
+        for _ in range(2):
+            decision = await self._stream(
+                {
+                    "action": "decide_prototype",
+                    "artifact_id": artifact_id,
+                    "decision": "approve",
+                }
+            )
+            self.assertEqual(decision.status_code, 200, decision.text)
+            self.assertNotIn(
+                "workflow_failed", [name for name, _ in parse_sse(decision.text)]
+            )
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, LifecycleStage.BUILD)
+        self.assertIn(
+            "workflow_completed", [name for name, _ in parse_sse(decision.text)]
+        )
+        replay = await self._stream(
+            {
+                "action": "decide_prototype",
+                "artifact_id": artifact_id,
+                "decision": "approve",
+            }
+        )
+        self.assertEqual(replay.status_code, 409)
+
+    async def test_feedback_creates_new_revision_and_preserves_old_preview(self):
+        _, artifact_id = await self.start_prototype()
+        feedback = await self._stream(
+            {
+                "action": "decide_prototype",
+                "artifact_id": artifact_id,
+                "decision": "request_changes",
+                "comment": "Make the contact permission explanation clearer.",
+            }
+        )
+        self.assertEqual(feedback.status_code, 200, feedback.text)
+        self.assertIn(
+            "prototype_revision_requested",
+            [name for name, _ in parse_sse(feedback.text)],
+        )
+        self.set_outputs("Revised contact permission")
+        revised = await self._stream({"action": "revise_prototype"})
+        self.assertEqual(revised.status_code, 200, revised.text)
+        new_id = self._event_data(revised, "prototype_completed")[
+            "prototype_artifact_id"
+        ]
+        self.assertNotEqual(new_id, artifact_id)
+        rows = (await self.client.get(f"/systems/{self.system.id}/prototypes")).json()
+        self.assertEqual([row["revision"] for row in rows], [2, 1])
+        self.assertTrue(
+            any(
+                "Make the contact" in message.text
+                for request in self.provider.requests
+                for message in request.messages
+            )
+        )
+        self.assertTrue(
+            any(
+                source.category == "prior_html_prototype"
+                for request in self.provider.requests
+                for source in request.sources
+            )
+        )
+        stale = await self._stream(
+            {
+                "action": "decide_prototype",
+                "artifact_id": artifact_id,
+                "decision": "approve",
+            }
+        )
+        self.assertEqual(stale.status_code, 409)
+
+    async def test_changed_inputs_block_review_without_recording_approval(self):
+        _, artifact_id = await self.start_prototype()
+        await self.add_input("entity_relationship_design")
+        await self.session.commit()
+        response = await self._stream(
+            {
+                "action": "decide_prototype",
+                "artifact_id": artifact_id,
+                "decision": "approve",
+            }
+        )
+        self.assertIn("workflow_failed", [name for name, _ in parse_sse(response.text)])
+        rows = list(
+            await self.session.scalars(
+                select(Approval).where(Approval.subject_id == artifact_id)
+            )
+        )
+        self.assertTrue(all(row.status == "pending" for row in rows))
+
+    async def test_unapproved_inputs_and_cross_system_reads_are_denied(
+        self,
+    ):
+        # An unknown system and an unknown artifact disclose no prototype data.
+        denied = await self.client.get(f"/systems/{uuid4()}/prototypes/{uuid4()}")
+        self.assertEqual(denied.status_code, 404)
+        self.assertEqual(self.provider.requests, [])
+        # A newer unapproved input supersedes the approved revision.
+        from core.v1.services.context.generated_artifact_service import (
+            GeneratedArtifactMetadata,
+            GeneratedArtifactService,
+        )
+        from utils.v1.enum import ArtifactClassification
+
+        staged = await GeneratedArtifactService.stage_markdown(
+            self.storage, "# REQ-001\nUnapproved replacement"
+        )
+        await GeneratedArtifactService.add_models(
+            self.session,
+            staged,
+            GeneratedArtifactMetadata(
+                system_id=self.system.id,
+                system_version_id=self.system.working_version_id,
+                created_by_id=self.principal.user_id,
+                kind="requirement_baseline",
+                filename="replacement.md",
+                classification=ArtifactClassification.INTERNAL,
+            ),
+        )
+        await self.session.commit()
+        response = await self._stream({"action": "start_prototype"})
+        self.assertIn("workflow_failed", [name for name, _ in parse_sse(response.text)])
+        self.assertEqual(self.provider.requests, [])
