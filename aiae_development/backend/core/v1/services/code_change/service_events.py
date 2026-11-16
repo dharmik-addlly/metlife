@@ -1,4 +1,8 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This component appends and reads ordered code-run events. Events provide the durable
+history used by streaming, recovery, review and audit responses.
+"""
 
 from uuid import UUID
 
@@ -17,6 +21,8 @@ from model.database.v1 import (
 
 
 class _CodeChangeEvents:
+    """Define the data and behavior for code change events."""
+
     @classmethod
     async def read(
         cls,
@@ -25,6 +31,7 @@ class _CodeChangeEvents:
         system_id: UUID,
         run_id: UUID,
     ) -> CodeRunResponse:
+        """Read and return code change events."""
         return _response(await cls._load(session, principal, system_id, run_id))
 
     @classmethod
@@ -36,6 +43,7 @@ class _CodeChangeEvents:
         run_id: UUID,
         after: int,
     ) -> list[CodeEventResponse]:
+        """Load and return ordered events for code change events."""
         await cls._load(session, principal, system_id, run_id)
         rows = (
             await session.scalars(

@@ -1,4 +1,8 @@
-"""Enterprise identities authorized to use AIAE."""
+"""Enterprise identities authorized to use AIAE.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -9,6 +13,17 @@ from model.database.v1.base import GUID, Base
 
 
 class User(Base):
+    """Represent an enterprise identity authorized to use AIAE.
+
+    Attributes:
+        id: Unique identifier for this record.
+        tenant_id: Enterprise identity-provider tenant identifier.
+        object_id: Enterprise identity-provider object identifier.
+        email: User's enterprise email address.
+        status: Current lifecycle state of the record.
+        last_login_at: Timestamp of the most recent successful login.
+    """
+
     __tablename__ = "users"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

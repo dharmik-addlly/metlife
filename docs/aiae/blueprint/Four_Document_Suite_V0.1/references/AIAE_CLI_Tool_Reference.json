@@ -1,0 +1,95 @@
+{
+  "source": "User-supplied required CLI tools table; current selection of ten entries.",
+  "tools": [
+    {
+      "id": "CLI-01",
+      "command": "git",
+      "requirement": "P0 · Required",
+      "capability": "Repository operations",
+      "execution_location": "AIAE analysis worker and Azure pipeline",
+      "purpose": "Creates isolated worktrees and branches, calculates diffs, records commits and prepares pull-request branches.",
+      "official_source": "https://git-scm.com/docs"
+    },
+    {
+      "id": "CLI-02",
+      "command": "rg (Ripgrep)",
+      "requirement": "P0 · Required",
+      "capability": "Repository search",
+      "execution_location": "AIAE analysis worker and Azure pipeline",
+      "purpose": "Searches code, configuration and documentation quickly while respecting repository ignore rules.",
+      "official_source": "https://github.com/BurntSushi/ripgrep"
+    },
+    {
+      "id": "CLI-03",
+      "command": "python3.14",
+      "requirement": "P0 · Required",
+      "capability": "Backend runtime",
+      "execution_location": "AIAE backend and Azure pipeline",
+      "purpose": "Runs the AIAE backend, migrations, utilities and backend verification commands.",
+      "official_source": "https://www.python.org/"
+    },
+    {
+      "id": "CLI-04",
+      "command": "uv",
+      "requirement": "P0 · Required",
+      "capability": "Python dependency management",
+      "execution_location": "AIAE backend and Azure pipeline",
+      "purpose": "Installs the locked Python environment and runs reproducible backend commands.",
+      "official_source": "https://docs.astral.sh/uv/"
+    },
+    {
+      "id": "CLI-05",
+      "command": "node",
+      "requirement": "P0 · Required",
+      "capability": "Frontend runtime and build",
+      "execution_location": "Frontend build stage",
+      "purpose": "Runs the Vite frontend toolchain and frontend verification commands.",
+      "official_source": "https://nodejs.org/docs/latest/api/"
+    },
+    {
+      "id": "CLI-06",
+      "command": "npm",
+      "requirement": "P0 · Required",
+      "capability": "Frontend dependency management",
+      "execution_location": "Frontend build stage",
+      "purpose": "Installs the locked frontend dependencies and runs build, lint and test scripts.",
+      "official_source": "https://docs.npmjs.com/cli/"
+    },
+    {
+      "id": "CLI-07",
+      "command": "docker / buildx",
+      "requirement": "P0 · Required for container build",
+      "capability": "Candidate build",
+      "execution_location": "Azure pipeline build stage",
+      "purpose": "Builds the exact backend and frontend candidate into repeatable container images.",
+      "official_source": "https://docs.docker.com/build/"
+    },
+    {
+      "id": "CLI-12",
+      "command": "terraform",
+      "requirement": "P1 · Required for infrastructure repository",
+      "capability": "Infrastructure as code",
+      "execution_location": "Dedicated infrastructure pipeline",
+      "purpose": "Formats, validates, plans and applies approved Terraform configuration.",
+      "official_source": "https://developer.hashicorp.com/terraform/cli"
+    },
+    {
+      "id": "CLI-13",
+      "command": "az",
+      "requirement": "P1 · Required for Azure pipeline tasks",
+      "capability": "Azure platform access",
+      "execution_location": "Dedicated Azure and infrastructure pipeline stages",
+      "purpose": "Performs approved Azure operations using workload identity federation.",
+      "official_source": "https://learn.microsoft.com/cli/azure/"
+    },
+    {
+      "id": "CLI-14",
+      "command": "Repository-declared toolchain",
+      "requirement": "Conditional · Required per target",
+      "capability": "Project build and test",
+      "execution_location": "Isolated target-project job",
+      "purpose": "Runs the compiler, package manager, formatter, linter and tests declared by the target repository.",
+      "official_source": null
+    }
+  ]
+}

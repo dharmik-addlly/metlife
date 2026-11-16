@@ -1,0 +1,1748 @@
+{
+  "revision": "2026-11-12 pre-development technical design",
+  "development_status": "Not started",
+  "authority": "BRD and PRD govern scope. SAD and historical Blueprint cannot expand it. Conflicts within business/product requirements require owner clarification.",
+  "decisions": [
+    {
+      "id": "TD-01",
+      "proposal": "Versioned stage outputs",
+      "section": "TDD-STAGE-CONTRACT",
+      "dependency": "DEP-08",
+      "owner": "AIAE Engineering",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-02",
+      "proposal": "SQLite limits for generated POCs",
+      "section": "TDD-DATA",
+      "dependency": "DEP-10",
+      "owner": "AIAE + MetLife Data",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-03",
+      "proposal": "Controlled database migrations",
+      "section": "TDD-05",
+      "dependency": "DEP-12",
+      "owner": "AIAE + database owner",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-04",
+      "proposal": "Reliable publication of files to Blob",
+      "section": "TDD-FILES",
+      "dependency": "DEP-02",
+      "owner": "AIAE + MetLife Platform",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-05",
+      "proposal": "Prevent actions by an expired worker",
+      "section": "TDD-07",
+      "dependency": "DEP-05",
+      "owner": "AIAE Engineering",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-06",
+      "proposal": "Recover after uncertain service calls",
+      "section": "TDD-07",
+      "dependency": "DEP-05",
+      "owner": "AIAE + destination owner",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-07",
+      "proposal": "Record generated files and code changes",
+      "section": "TDD-GENERATION",
+      "dependency": "DEP-03",
+      "owner": "AIAE Engineering",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-08",
+      "proposal": "Configurable reviews and returned decisions",
+      "section": "TDD-REVIEWS",
+      "dependency": "DEP-04",
+      "owner": "AIAE + project owner",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-09",
+      "proposal": "Rules for candidate readiness",
+      "section": "TDD-EVALUATION",
+      "dependency": "DEP-18",
+      "owner": "AIAE + QA",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-10",
+      "proposal": "MetIQ connection and output validation",
+      "section": "TDD-MODEL",
+      "dependency": "DEP-01",
+      "owner": "AIAE + MetIQ owner",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-11",
+      "proposal": "Separate platform and POC handover packages",
+      "section": "TDD-09",
+      "dependency": "DEP-20",
+      "owner": "AIAE + receiving team",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-12",
+      "proposal": "Saved workspace state and progress",
+      "section": "TDD-UI",
+      "dependency": "DEP-15",
+      "owner": "AIAE frontend/API",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-13",
+      "proposal": "Permitted Git and pipeline operations",
+      "section": "TDD-DELIVERY-ADAPTERS",
+      "dependency": "DEP-09",
+      "owner": "AIAE + repository/process owners",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-14",
+      "proposal": "Validated tool requests and policy checks",
+      "section": "TDD-TOOL-CONTRACT",
+      "dependency": "DEP-06",
+      "owner": "AIAE + Security",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-15",
+      "proposal": "Agreed runtime limits",
+      "section": "TDD-PROFILE",
+      "dependency": "DEP-13",
+      "owner": "AIAE + Platform/MetIQ",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-16",
+      "proposal": "Compatible releases and rollback",
+      "section": "TDD-RELEASE",
+      "dependency": "DEP-11",
+      "owner": "MetLife DevSecOps + AIAE",
+      "status": "Proposed; owner decision pending"
+    },
+    {
+      "id": "TD-18",
+      "proposal": "Source withdrawal and authorised deletion",
+      "section": "TDD-RETENTION",
+      "dependency": "DEP-14",
+      "owner": "MetLife Data/Records + AIAE",
+      "status": "Proposed; owner decision pending"
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "A-01",
+      "assumption": "Japan baseline is available",
+      "resolution": "Japan Business/QA: supply the official reference, selected cases and allowed differences before comparing POC behaviour.",
+      "status": "Unconfirmed"
+    },
+    {
+      "id": "A-02",
+      "assumption": "Approved toolchain can run",
+      "resolution": "MetLife Engineering: confirm available and approved runtimes, packages and images. Resolve incompatible version pins before freezing the build.",
+      "status": "Unconfirmed"
+    },
+    {
+      "id": "A-03",
+      "assumption": "Review results can be returned",
+      "resolution": "Project owner: name the submitter and receiving team, agree the returned-result format and confirm how it reaches AIAE.",
+      "status": "Unconfirmed"
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "DEP-01",
+      "title": "MetIQ",
+      "status": "Open",
+      "owner": "AIAE + MetIQ owner",
+      "closure": "Confirm the API contract, approved model routes, deployment names and credential mechanism. Demonstrate successful and failed model calls.",
+      "section": "TDD-DEPENDENCIES",
+      "evidence": null
+    },
+    {
+      "id": "DEP-02",
+      "title": "Azure Blob",
+      "status": "Open",
+      "owner": "AIAE + Platform",
+      "closure": "Implement the storage adapter and access controls. Verify upload, download, interrupted-write recovery and restored objects.",
+      "section": "TDD-DEPENDENCIES",
+      "evidence": null
+    },
+    {
+      "id": "DEP-03",
+      "title": "Application generation",
+      "status": "Open",
+      "owner": "AIAE Engineering",
+      "closure": "Agree the task and file contracts, templates and toolchain. Generate, start and check a complete POC build.",
+      "section": "TDD-DEPENDENCIES",
+      "evidence": null
+    },
+    {
+      "id": "DEP-04",
+      "title": "Configurable reviews",
+      "status": "Open",
+      "owner": "AIAE + project owner",
+      "closure": "Agree review records, assigned reviewers and returned-result formats. Demonstrate different POC review settings and stale-result handling.",
+      "section": "TDD-DEPENDENCIES",
+      "evidence": null
+    },
+    {
+      "id": "DEP-05",
+      "title": "Queue and retries",
+      "status": "Open",
+      "owner": "AIAE + Platform",
+      "closure": "Select the queue design and limits. Prove that retries, duplicate messages and expired worker claims cannot repeat an action.",
+      "section": "TDD-DEPENDENCIES",
+      "evidence": null
+    },
+    {
+      "id": "DEP-06",
+      "title": "Tool/policy boundary",
+      "status": "Open",
+      "owner": "AIAE + Security",
+      "closure": "Agree the tool gateway and policy integration. Verify permitted actions succeed and denied or unknown actions cannot run.",
+      "section": "TDD-DEPENDENCIES",
+      "evidence": null
+    },
+    {
+      "id": "DEP-07",
+      "title": "Isolated execution",
+      "status": "Open",
+      "owner": "AIAE + Platform/Security",
+      "closure": "Demonstrate runtime isolation, network restrictions, secret separation and complete job cancellation.",
+      "section": "TDD-DEPENDENCIES",
+      "evidence": null
+    },
+    {
+      "id": "DEP-08",
+      "title": "Stage saved outputs",
+      "status": "Open",
+      "owner": "AIAE Engineering",
+      "closure": "Map stage contracts to the proposed platform entities. Verify schema validation and rejection of stale or cross-project outputs.",
+      "section": "TDD-DEPENDENCIES",
+      "evidence": null
+    },
+    {
+      "id": "DEP-09",
+      "title": "Git / delivery adapters",
+      "status": "Open",
+      "owner": "AIAE + repo/process owners",
+      "closure": "Agree automated operations and manual handoffs. Verify the approved routes, revision conflicts and recovery after an uncertain write.",
+      "section": "TDD-DEPENDENCIES-DELIVERY",
+      "evidence": null
+    },
+    {
+      "id": "DEP-10",
+      "title": "POC database",
+      "status": "Open",
+      "owner": "AIAE + data owner",
+      "closure": "Approve the database engine, persistence, concurrency and field mapping. Verify schema, restart and invalid-data behaviour.",
+      "section": "TDD-DEPENDENCIES-DELIVERY",
+      "evidence": null
+    },
+    {
+      "id": "DEP-11",
+      "title": "Hosting / release",
+      "status": "Open",
+      "owner": "MetLife Platform/DevSecOps",
+      "closure": "Confirm hosting, network and deployment controls. Demonstrate installation, compatible rollback and recovery.",
+      "section": "TDD-DEPENDENCIES-DELIVERY",
+      "evidence": null
+    },
+    {
+      "id": "DEP-12",
+      "title": "Database migration",
+      "status": "Open",
+      "owner": "AIAE + database owner",
+      "closure": "Compatibility, checkpoint upgrade, migration identity and tested recovery.",
+      "section": "TDD-DEPENDENCIES-DELIVERY",
+      "evidence": null
+    },
+    {
+      "id": "DEP-13",
+      "title": "Execution profile",
+      "status": "Open",
+      "owner": "AIAE + Platform/MetIQ",
+      "closure": "Agree numeric limits and quotas. Test that all workers enforce them, including after retry and restart.",
+      "section": "TDD-DEPENDENCIES-DELIVERY",
+      "evidence": null
+    },
+    {
+      "id": "DEP-14",
+      "title": "Records / recovery",
+      "status": "Open",
+      "owner": "MetLife Records/Data/Operations",
+      "closure": "Agree retention, holds, backups, acceptable data loss and restore time. Demonstrate recovery and authorised deletion.",
+      "section": "TDD-DEPENDENCIES-DELIVERY",
+      "evidence": null
+    },
+    {
+      "id": "DEP-15",
+      "title": "Workspace transport",
+      "status": "Open",
+      "owner": "AIAE + Security/project owner",
+      "closure": "Agree access boundaries, allowed origins, TLS, preview isolation and supported browsers. Verify denied access and reconnect behaviour.",
+      "section": "TDD-DEPENDENCIES-DELIVERY",
+      "evidence": null
+    },
+    {
+      "id": "DEP-16",
+      "title": "Sensitive-data handling",
+      "status": "Open",
+      "owner": "Named owner pending; see closure",
+      "closure": "Data/Privacy: select the detector and test pack, allowed fields and error route. No unapproved sample is sent to a provider.",
+      "section": "TDD-DEPENDENCIES-INPUTS",
+      "evidence": null
+    },
+    {
+      "id": "DEP-17",
+      "title": "Japan data and language",
+      "status": "Open",
+      "owner": "Named owner pending; see closure",
+      "closure": "Business/Data/QA: approve rule and test data versions, glossary, reviewer and timezone/format cases.",
+      "section": "TDD-DEPENDENCIES-INPUTS",
+      "evidence": null
+    },
+    {
+      "id": "DEP-18",
+      "title": "Evaluation applicability",
+      "status": "Open",
+      "owner": "Named owner pending; see closure",
+      "closure": "QA + Business/Security: select mandatory cases and thresholds; establish protected expectations and judge calibration.",
+      "section": "TDD-DEPENDENCIES-INPUTS",
+      "evidence": null
+    },
+    {
+      "id": "DEP-20",
+      "title": "Receipt and correction",
+      "status": "Open",
+      "owner": "Named owner pending; see closure",
+      "closure": "MetLife receiving team: name actual owner, evidence format, acceptance conditions and agreed correction scope.",
+      "section": "TDD-DEPENDENCIES-INPUTS",
+      "evidence": null
+    },
+    {
+      "id": "DEP-21",
+      "title": "Version compatibility",
+      "status": "Open",
+      "owner": "Named owner pending; see closure",
+      "closure": "AIAE + MetLife Engineering: resolve runtime pins, locks, parsers and proposed libraries; record build and applicable check results.",
+      "section": "TDD-DEPENDENCIES-INPUTS",
+      "evidence": null
+    }
+  ],
+  "checks": [
+    {
+      "id": "V-01",
+      "name": "Access isolation",
+      "section": "TDD-08",
+      "dependency": "DEP-15",
+      "expected_result": "Forged project/version/object IDs and revoked grants are denied on read, stream, download and execution; no side effects.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-02",
+      "name": "Artifact contracts",
+      "section": "TDD-STAGE-CONTRACT",
+      "dependency": "DEP-08",
+      "expected_result": "Reject malformed, extra, unsupported-major-version, stale and cross-project inputs; valid current artifacts proceed.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-03",
+      "name": "Schema and mapping",
+      "section": "TDD-DATA",
+      "dependency": "DEP-10",
+      "expected_result": "Fresh/upgrade schema agree, invalid FK and mapping inputs fail, restart persists data, reset uses the named fixtures.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-04",
+      "name": "Queue and replay",
+      "section": "TDD-07",
+      "dependency": "DEP-05",
+      "expected_result": "Concurrent identical submit produces one run; only one claim acts; duplicate/reordered replay does not repeat business work.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-05",
+      "name": "Uncertain effects",
+      "section": "TDD-DELIVERY-ADAPTERS",
+      "dependency": "DEP-05",
+      "expected_result": "Timeout after a successful destination write reconciles to one result; stale claim and revision conflict cannot overwrite it.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-06",
+      "name": "Blob publication",
+      "section": "TDD-FILES",
+      "dependency": "DEP-02",
+      "expected_result": "Faults at every DB/Blob boundary expose no partial-ready artifact; retries reconcile hashes and scope once.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-07",
+      "name": "New application",
+      "section": "TDD-GENERATION",
+      "dependency": "DEP-03",
+      "expected_result": "Generate new permitted files from an approved template, migrate, start and pass valid/invalid mapped input cases from a clean environment.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-08",
+      "name": "Human edits",
+      "section": "TDD-06",
+      "dependency": "DEP-03",
+      "expected_result": "A changed human-owned or hash-mismatched file stops generation without losing data; approved rebaseline affects only permitted files.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-09",
+      "name": "Reviews",
+      "section": "TDD-REVIEWS",
+      "dependency": "DEP-04",
+      "expected_result": "Different POC plans, disabled optional review, reassignment, stale decision and missing MetLife outcome all follow configured dependency rules.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-10",
+      "name": "Workspace",
+      "section": "TDD-UI",
+      "dependency": "DEP-15",
+      "expected_result": "Reload/reconnect recovers state without duplicate submit; stale forms and unsafe HTML are rejected; keyboard/error flows are usable.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-11",
+      "name": "Tool and runtime denial",
+      "section": "TDD-SANDBOX",
+      "dependency": "DEP-06",
+      "expected_result": "Injection, unknown commands, path escapes, unavailable policy and unlisted destinations are denied; permitted commands still work.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-12",
+      "name": "Secrets and cancellation",
+      "section": "TDD-SANDBOX",
+      "dependency": "DEP-07",
+      "expected_result": "Generated process cannot read platform secrets; errors/traces redact data; revocation applies; cancellation stops descendants and remote jobs.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-13",
+      "name": "Evaluation",
+      "section": "TDD-EVALUATION",
+      "dependency": "DEP-18",
+      "expected_result": "Failed/not-run mandatory cases hold readiness despite a positive judge. Changed candidate makes prior checks stale.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-14",
+      "name": "Japan reference",
+      "section": "TDD-BUSINESS-CHECKS",
+      "dependency": "DEP-17",
+      "expected_result": "Selected business/language cases match locked expectations; compare fixture groups against owner-agreed fairness rules. Supplied scores stay unchanged and all contact remains simulated.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-15",
+      "name": "MetIQ",
+      "section": "TDD-MODEL",
+      "dependency": "DEP-01",
+      "expected_result": "Qualified route handles valid/invalid output, schema/tool requests, expiry, denial, quota, interruption and timeout; no provider bypass.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-16",
+      "name": "Deployment",
+      "section": "TDD-INFRA",
+      "dependency": "DEP-11",
+      "expected_result": "Installed digests/config/schema agree; dependency readiness, permitted routes and worker synthetic smoke pass.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-17",
+      "name": "Rollback",
+      "section": "TDD-RELEASE",
+      "dependency": "DEP-12",
+      "expected_result": "Drift and incompatible migration stop activation; compatible restore/forward-fix is repeatable; no stale writer publishes.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-19",
+      "name": "Restore",
+      "section": "TDD-RECOVERY",
+      "dependency": "DEP-14",
+      "expected_result": "Restore DB/checkpoint/Blob together; verify hashes, pending effects, permissions and deleted-source handling; measure against agreed RPO/RTO.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-20",
+      "name": "Retention",
+      "section": "TDD-RETENTION",
+      "dependency": "DEP-14",
+      "expected_result": "Withdrawal denies derived reads, legal hold prevents purge, authorised purge is recorded and backup restore cannot resurrect access.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-21",
+      "name": "Handover",
+      "section": "TDD-09",
+      "dependency": "DEP-20",
+      "expected_result": "Independent recipient verifies all file digests and clean setup, repeats agreed cases and records missing/blocked parts distinctly.",
+      "status": "Not run in target environment",
+      "evidence": null
+    },
+    {
+      "id": "V-22",
+      "name": "Limits and capacity",
+      "section": "TDD-PROFILE",
+      "dependency": "DEP-13",
+      "expected_result": "Boundary/load cases prove distributed caps, bounded output, durable attempts/deadlines and no automatic limit increase.",
+      "status": "Not run in target environment",
+      "evidence": null
+    }
+  ],
+  "blueprint_coverage": [
+    {
+      "source_page": 1,
+      "source_id": "baseline-1",
+      "title": "AIAE Lead Management Platform",
+      "area": "Historical navigation / terminology",
+      "technical_section": "TDD-01",
+      "disposition": "Preserve reference; no implementation feature."
+    },
+    {
+      "source_page": 2,
+      "source_id": "document-version-record",
+      "title": "Document version record",
+      "area": "Historical navigation / terminology",
+      "technical_section": "TDD-01",
+      "disposition": "Preserve reference; no implementation feature."
+    },
+    {
+      "source_page": 3,
+      "source_id": "baseline-2",
+      "title": "Contents",
+      "area": "Historical navigation / terminology",
+      "technical_section": "TDD-01",
+      "disposition": "Preserve reference; no implementation feature."
+    },
+    {
+      "source_page": 4,
+      "source_id": "appendix-navigation",
+      "title": "Contents · Controls and delivery",
+      "area": "Historical navigation / terminology",
+      "technical_section": "TDD-01",
+      "disposition": "Preserve reference; no implementation feature."
+    },
+    {
+      "source_page": 5,
+      "source_id": "appendix-contents",
+      "title": "Contents · Appendices",
+      "area": "Historical navigation / terminology",
+      "technical_section": "TDD-01",
+      "disposition": "Preserve reference; no implementation feature."
+    },
+    {
+      "source_page": 6,
+      "source_id": "baseline-3",
+      "title": "1 Executive Summary",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 7,
+      "source_id": "regional-business-process",
+      "title": "1.2 MetLife’s lead management process",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 8,
+      "source_id": "regional-context-package",
+      "title": "1.2.1 Business requirements uploaded to AIAE",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 9,
+      "source_id": "regional-worked-example",
+      "title": "1.2.2 Re-engage an eligible prospect",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 10,
+      "source_id": "regional-worked-proof",
+      "title": "1.2.3 Testing the Japan POC before MetLife review",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 11,
+      "source_id": "v22-readiness",
+      "title": "1.3 Who delivers, who accepts",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 12,
+      "source_id": "human-gates-early",
+      "title": "1.4 Human decisions and governance",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 13,
+      "source_id": "human-gates-delivery",
+      "title": "1.4.1 POC review checkpoints",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 14,
+      "source_id": "baseline-70",
+      "title": "1.5 How AIAE works with coding tools",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 15,
+      "source_id": "scope-catalogue",
+      "title": "2.1 AIAE platform · In scope",
+      "area": "Scope reconciliation",
+      "technical_section": "TDD-NEW",
+      "disposition": "Current PRD overrides historical exclusions/inclusions: dynamic forms, campaign drafts and agent-led intake/routing allowed; chatbots, conversational AI, D2C intake/routing and automated architecture generation excluded."
+    },
+    {
+      "source_page": 16,
+      "source_id": "scope-aiae-limited-page",
+      "title": "2.2 In scope with limits",
+      "area": "Scope reconciliation",
+      "technical_section": "TDD-NEW",
+      "disposition": "Current PRD overrides historical exclusions/inclusions: dynamic forms, campaign drafts and agent-led intake/routing allowed; chatbots, conversational AI, D2C intake/routing and automated architecture generation excluded."
+    },
+    {
+      "source_page": 17,
+      "source_id": "scope-aiae-out-page",
+      "title": "2.3 AIAE platform · Out of scope",
+      "area": "Scope reconciliation",
+      "technical_section": "TDD-NEW",
+      "disposition": "Current PRD overrides historical exclusions/inclusions: dynamic forms, campaign drafts and agent-led intake/routing allowed; chatbots, conversational AI, D2C intake/routing and automated architecture generation excluded."
+    },
+    {
+      "source_page": 18,
+      "source_id": "scope-business-out-page",
+      "title": "2.3 AIAE platform · Out of scope",
+      "area": "Scope reconciliation",
+      "technical_section": "TDD-NEW",
+      "disposition": "Current PRD overrides historical exclusions/inclusions: dynamic forms, campaign drafts and agent-led intake/routing allowed; chatbots, conversational AI, D2C intake/routing and automated architecture generation excluded."
+    },
+    {
+      "source_page": 19,
+      "source_id": "target-app-capabilities",
+      "title": "2.4 Generated POC capabilities",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 20,
+      "source_id": "baseline-4",
+      "title": "2.5 How AIAE handles change",
+      "area": "Human changes and failure recovery",
+      "technical_section": "TDD-06",
+      "disposition": "Apply only authorised changes; recovery needs destination reconciliation and evidence."
+    },
+    {
+      "source_page": 21,
+      "source_id": "baseline-5",
+      "title": "2.5.2 When results suggest a change",
+      "area": "Future monitoring / improvement",
+      "technical_section": "TDD-NEW",
+      "disposition": "No platform self-improvement, live-market monitoring or proven outcome-uplift claim. A separate PRD demonstration may simulate business-process improvement using approved Japan test data, human review and baseline/candidate comparison."
+    },
+    {
+      "source_page": 22,
+      "source_id": "baseline-6",
+      "title": "2.6 Platform components",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 23,
+      "source_id": "baseline-8",
+      "title": "2.7 Lock the Japan reference",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 24,
+      "source_id": "japan-acceptance-evidence",
+      "title": "2.8 Demonstrate the agreed behavior",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 25,
+      "source_id": "baseline-9",
+      "title": "3 Regional AIAE architecture",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 26,
+      "source_id": "baseline-10",
+      "title": "3.1.1 Read the architecture views",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 27,
+      "source_id": "baseline-11",
+      "title": "3.2 Regional AIAE deployment",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 28,
+      "source_id": "regional-rollout-page",
+      "title": "3.3 Deploying AIAE in a new region",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 29,
+      "source_id": "regional-isolation-proof",
+      "title": "3.3.1 Regional isolation and activation evidence",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 30,
+      "source_id": "v22-market-handover",
+      "title": "3.3.2 Regional system and JV handover",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 31,
+      "source_id": "solution-extension",
+      "title": "3.4 Future reuse and extension",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 32,
+      "source_id": "v22-reuse1",
+      "title": "3.4.1 Reuse demonstration catalogue",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 33,
+      "source_id": "baseline-12",
+      "title": "4 Platform workflow and controls",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 34,
+      "source_id": "baseline-13",
+      "title": "4.2.1 Task handling",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 35,
+      "source_id": "agent-handoffs-detail",
+      "title": "4.3.2 Complete POC generation and handoff lifecycle",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 36,
+      "source_id": "lifecycle-define-design",
+      "title": "4.3.2a Define the POC",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 37,
+      "source_id": "lifecycle-build-handoff",
+      "title": "4.3.2b Data Package, design and readiness",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 38,
+      "source_id": "lifecycle-execution-handoff",
+      "title": "4.3.2c Coding, environment and candidate handoff",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 39,
+      "source_id": "lifecycle-metlife-validation",
+      "title": "4.3.2d MetLife testing and final POC acceptance",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 40,
+      "source_id": "code-engine",
+      "title": "4.4 Task delivery and failure recovery",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 41,
+      "source_id": "code-evidence-proof",
+      "title": "4.4.1 Coding proof: trace the rule to its tests",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 42,
+      "source_id": "controlled-execution-environments",
+      "title": "4.4.2 Two controlled execution environments",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 43,
+      "source_id": "regional-coding-approach",
+      "title": "4.4.3 Coding execution and recovery",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 44,
+      "source_id": "baseline-15",
+      "title": "4.5 Human decisions and automatic checks",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 45,
+      "source_id": "saved-progress-memory",
+      "title": "4.6 Saved progress and trusted project context",
+      "area": "Context, platform data and saved state",
+      "technical_section": "TDD-05",
+      "disposition": "Design the platform records, migrations, scoped artifacts and durable events; historical table counts are not build requirements."
+    },
+    {
+      "source_page": 46,
+      "source_id": "aiae-development-environment-lifecycle",
+      "title": "4.7 Development testing and resource lifecycle",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 47,
+      "source_id": "baseline-16",
+      "title": "4.8 Monitoring and improvement",
+      "area": "Future monitoring / improvement",
+      "technical_section": "TDD-NEW",
+      "disposition": "No platform self-improvement, live-market monitoring or proven outcome-uplift claim. A separate PRD demonstration may simulate business-process improvement using approved Japan test data, human review and baseline/candidate comparison."
+    },
+    {
+      "source_page": 48,
+      "source_id": "v22-monitoring",
+      "title": "4.8.3 Market monitoring and evidence",
+      "area": "Future monitoring / improvement",
+      "technical_section": "TDD-NEW",
+      "disposition": "No platform self-improvement, live-market monitoring or proven outcome-uplift claim. A separate PRD demonstration may simulate business-process improvement using approved Japan test data, human review and baseline/candidate comparison."
+    },
+    {
+      "source_page": 49,
+      "source_id": "v22-agentops",
+      "title": "4.8.4 Operate AI safely · AgentOps and LLMOps",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 50,
+      "source_id": "platform-success-detail",
+      "title": "4.9 What successful delivery proves",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 51,
+      "source_id": "regional-metric-catalogue",
+      "title": "4.9.1 Measures, baselines and targets",
+      "area": "Business reference and selected POC validation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "BRD gives journey context; PRD selects scope. Japan inputs and results remain unconfirmed."
+    },
+    {
+      "source_page": 52,
+      "source_id": "baseline-17",
+      "title": "4.10 Platform data",
+      "area": "Context, platform data and saved state",
+      "technical_section": "TDD-05",
+      "disposition": "Design the platform records, migrations, scoped artifacts and durable events; historical table counts are not build requirements."
+    },
+    {
+      "source_page": 53,
+      "source_id": "azure-boards",
+      "title": "4.11.1 Azure Boards · automated work tracking",
+      "area": "Delivery-tool automation",
+      "technical_section": "TDD-DELIVERY-ADAPTERS",
+      "disposition": "Adapter applicability and routes remain open. No assumed two-way sync, auto-merge or automated ITSM."
+    },
+    {
+      "source_page": 54,
+      "source_id": "v22-developer",
+      "title": "4.11.3 GitHub, Azure DevOps and human developers",
+      "area": "Delivery-tool automation",
+      "technical_section": "TDD-DELIVERY-ADAPTERS",
+      "disposition": "Adapter applicability and routes remain open. No assumed two-way sync, auto-merge or automated ITSM."
+    },
+    {
+      "source_page": 55,
+      "source_id": "delivery-readiness",
+      "title": "4.12 Hand over the tested candidate",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 56,
+      "source_id": "workflow-boundaries-page",
+      "title": "4.13 Integration dependencies",
+      "area": "Enterprise dependencies",
+      "technical_section": "TDD-TOOL-CONTRACT",
+      "disposition": "MetLife supplies required routes and process outcomes. Excluded identity/provisioning/process product features are not added to AIAE."
+    },
+    {
+      "source_page": 57,
+      "source_id": "metlife-identity-boundary",
+      "title": "4.14 Identity, API and privileged access",
+      "area": "Enterprise dependencies",
+      "technical_section": "TDD-TOOL-CONTRACT",
+      "disposition": "MetLife supplies required routes and process outcomes. Excluded identity/provisioning/process product features are not added to AIAE."
+    },
+    {
+      "source_page": 58,
+      "source_id": "enterprise-environment-readiness",
+      "title": "4.14.1 Access model and readiness",
+      "area": "Enterprise dependencies",
+      "technical_section": "TDD-TOOL-CONTRACT",
+      "disposition": "MetLife supplies required routes and process outcomes. Excluded identity/provisioning/process product features are not added to AIAE."
+    },
+    {
+      "source_page": 59,
+      "source_id": "runtime-controls",
+      "title": "4.16 Guardrails for the generated POC",
+      "area": "Generated POC safeguards",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "Apply R01–R08 only to selected mock/test behaviour; rules and expected cases come from MetLife."
+    },
+    {
+      "source_page": 60,
+      "source_id": "regional-evaluation",
+      "title": "4.17 How agent quality is evaluated",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 61,
+      "source_id": "regional-evaluation-stages",
+      "title": "4.18 Fit evaluation to each delivery stage",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 62,
+      "source_id": "generated-stack",
+      "title": "5 Technology stack",
+      "area": "Architecture and regional deployment",
+      "technical_section": "TDD-INFRA",
+      "disposition": "Architecture is owned by SAD. Reuse only approved data-free patterns; each additional installation requires separate scope."
+    },
+    {
+      "source_page": 63,
+      "source_id": "v22-metiq",
+      "title": "5.1.2 MetIQ access and test credentials",
+      "area": "Enterprise dependencies",
+      "technical_section": "TDD-TOOL-CONTRACT",
+      "disposition": "MetLife supplies required routes and process outcomes. Excluded identity/provisioning/process product features are not added to AIAE."
+    },
+    {
+      "source_page": 64,
+      "source_id": "agent-lifecycle-detail",
+      "title": "5.2 AI and agent change lifecycle",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 65,
+      "source_id": "metlife-uat-kt-page",
+      "title": "6 Deliverables",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 66,
+      "source_id": "baseline-28",
+      "title": "6.2 Japan POC candidate and evidence",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 67,
+      "source_id": "handoff-acceptance",
+      "title": "6.3 What must pass at handoff",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 68,
+      "source_id": "baseline-22",
+      "title": "7 Roles and responsibilities",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 69,
+      "source_id": "approval-operations",
+      "title": "7.1 Approval timing and escalation",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 70,
+      "source_id": "role-permission-page",
+      "title": "7.2 Role and approval matrix",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 71,
+      "source_id": "role-permission-matrix-detail",
+      "title": "7.2.1 Workspace role and permission matrix",
+      "area": "Access, privacy and records",
+      "technical_section": "TDD-RETENTION",
+      "disposition": "Implement scoped engineering records and permitted data; enterprise audit module excluded. Retention and detector choice remain open."
+    },
+    {
+      "source_page": 72,
+      "source_id": "baseline-23",
+      "title": "8 Formal validation and support",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 73,
+      "source_id": "operational-activation",
+      "title": "8.3 Future production activation · MetLife evidence",
+      "area": "Future production activation",
+      "technical_section": "TDD-09",
+      "disposition": "MetLife responsibility after handover; not AIAE current delivery."
+    },
+    {
+      "source_page": 74,
+      "source_id": "ownership-policy",
+      "title": "8.4 Code ownership and AIAE boundaries",
+      "area": "Human changes and failure recovery",
+      "technical_section": "TDD-06",
+      "disposition": "Apply only authorised changes; recovery needs destination reconciliation and evidence."
+    },
+    {
+      "source_page": 75,
+      "source_id": "blended-applications",
+      "title": "8.4.1 Adapting AIAE code around human-owned components",
+      "area": "Human changes and failure recovery",
+      "technical_section": "TDD-06",
+      "disposition": "Apply only authorised changes; recovery needs destination reconciliation and evidence."
+    },
+    {
+      "source_page": 76,
+      "source_id": "human-code-resume-detail",
+      "title": "8.4.2 Resuming after people change the code",
+      "area": "Human changes and failure recovery",
+      "technical_section": "TDD-06",
+      "disposition": "Apply only authorised changes; recovery needs destination reconciliation and evidence."
+    },
+    {
+      "source_page": 77,
+      "source_id": "baseline-24",
+      "title": "9 Decisions needed to commit delivery",
+      "area": "Readiness, schedules and risks",
+      "technical_section": "TDD-DEPENDENCIES",
+      "disposition": "Use current open dependency register. Historical dates, budgets and acceptance targets are not confirmed commitments."
+    },
+    {
+      "source_page": 78,
+      "source_id": "platform-readiness-register",
+      "title": "9.1 Capability and evidence status",
+      "area": "Readiness, schedules and risks",
+      "technical_section": "TDD-DEPENDENCIES",
+      "disposition": "Use current open dependency register. Historical dates, budgets and acceptance targets are not confirmed commitments."
+    },
+    {
+      "source_page": 79,
+      "source_id": "enterprise-integration-decisions",
+      "title": "9.2 Identity, API, audit and PAM decisions",
+      "area": "Enterprise dependencies",
+      "technical_section": "TDD-TOOL-CONTRACT",
+      "disposition": "MetLife supplies required routes and process outcomes. Excluded identity/provisioning/process product features are not added to AIAE."
+    },
+    {
+      "source_page": 80,
+      "source_id": "baseline-25",
+      "title": "10 Milestones",
+      "area": "Readiness, schedules and risks",
+      "technical_section": "TDD-DEPENDENCIES",
+      "disposition": "Use current open dependency register. Historical dates, budgets and acceptance targets are not confirmed commitments."
+    },
+    {
+      "source_page": 81,
+      "source_id": "v22-schedule",
+      "title": "10.1.1 Conditions behind the target",
+      "area": "Readiness, schedules and risks",
+      "technical_section": "TDD-DEPENDENCIES",
+      "disposition": "Use current open dependency register. Historical dates, budgets and acceptance targets are not confirmed commitments."
+    },
+    {
+      "source_page": 82,
+      "source_id": "baseline-26",
+      "title": "10.2 Scope, readiness and engineering",
+      "area": "Readiness, schedules and risks",
+      "technical_section": "TDD-DEPENDENCIES",
+      "disposition": "Use current open dependency register. Historical dates, budgets and acceptance targets are not confirmed commitments."
+    },
+    {
+      "source_page": 83,
+      "source_id": "baseline-27",
+      "title": "10.3 Validation and handoff",
+      "area": "Readiness, schedules and risks",
+      "technical_section": "TDD-DEPENDENCIES",
+      "disposition": "Use current open dependency register. Historical dates, budgets and acceptance targets are not confirmed commitments."
+    },
+    {
+      "source_page": 84,
+      "source_id": "baseline-29",
+      "title": "A Agent specifications",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 85,
+      "source_id": "baseline-30",
+      "title": "Source Intake Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 86,
+      "source_id": "baseline-31",
+      "title": "Discovery Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 87,
+      "source_id": "baseline-32",
+      "title": "Data Mapping & Feasibility Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 88,
+      "source_id": "baseline-33",
+      "title": "Planning Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 89,
+      "source_id": "baseline-34",
+      "title": "Change Impact & Traceability Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 90,
+      "source_id": "baseline-35",
+      "title": "Test Design Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 91,
+      "source_id": "baseline-36",
+      "title": "HTML Prototype Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 92,
+      "source_id": "baseline-37",
+      "title": "Architecture Agent",
+      "area": "Architecture generation agents",
+      "technical_section": "TDD-NEW",
+      "disposition": "Automated system/enterprise architecture generation and its dedicated review workflow are excluded. POC data design and component notes remain permitted."
+    },
+    {
+      "source_page": 93,
+      "source_id": "baseline-38",
+      "title": "Database / Schema Design Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 94,
+      "source_id": "baseline-39",
+      "title": "Architecture Review Agent",
+      "area": "Architecture generation agents",
+      "technical_section": "TDD-NEW",
+      "disposition": "Automated system/enterprise architecture generation and its dedicated review workflow are excluded. POC data design and component notes remain permitted."
+    },
+    {
+      "source_page": 95,
+      "source_id": "baseline-40",
+      "title": "Coding Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 96,
+      "source_id": "baseline-41",
+      "title": "Frontend Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 97,
+      "source_id": "baseline-42",
+      "title": "Backend / API Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 98,
+      "source_id": "baseline-43",
+      "title": "Data / Integration Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 99,
+      "source_id": "baseline-44",
+      "title": "AI / LLM Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 100,
+      "source_id": "baseline-45",
+      "title": "DevOps Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 101,
+      "source_id": "baseline-46",
+      "title": "Code Review Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 102,
+      "source_id": "baseline-47",
+      "title": "Security Review Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 103,
+      "source_id": "baseline-48",
+      "title": "Vulnerability Review Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 104,
+      "source_id": "baseline-49",
+      "title": "Code Quality Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 105,
+      "source_id": "baseline-50",
+      "title": "Correctness Review Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 106,
+      "source_id": "baseline-51",
+      "title": "Dependency Review Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 107,
+      "source_id": "baseline-52",
+      "title": "IaC Review Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 108,
+      "source_id": "baseline-53",
+      "title": "Dev Environment Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 109,
+      "source_id": "baseline-54",
+      "title": "Testing & Evidence Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 110,
+      "source_id": "baseline-55",
+      "title": "Documentation Agent",
+      "area": "Agent responsibilities",
+      "technical_section": "TDD-AGENT-MAP",
+      "disposition": "Use only task-required roles and typed outputs. Templates/checks do not grant enterprise provisioning; roles are not separate services."
+    },
+    {
+      "source_page": 111,
+      "source_id": "baseline-56",
+      "title": "Technical Monitoring Agent",
+      "area": "Future monitoring / improvement",
+      "technical_section": "TDD-NEW",
+      "disposition": "No platform self-improvement, live-market monitoring or proven outcome-uplift claim. A separate PRD demonstration may simulate business-process improvement using approved Japan test data, human review and baseline/candidate comparison."
+    },
+    {
+      "source_page": 112,
+      "source_id": "baseline-57",
+      "title": "Business Performance Agent",
+      "area": "Future monitoring / improvement",
+      "technical_section": "TDD-NEW",
+      "disposition": "No platform self-improvement, live-market monitoring or proven outcome-uplift claim. A separate PRD demonstration may simulate business-process improvement using approved Japan test data, human review and baseline/candidate comparison."
+    },
+    {
+      "source_page": 113,
+      "source_id": "baseline-58",
+      "title": "B Guardrails",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 114,
+      "source_id": "baseline-59",
+      "title": "B.1 Guardrail list · continued",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 115,
+      "source_id": "guardrail-profile",
+      "title": "B.3 Guardrail requirements · inputs and authority",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 116,
+      "source_id": "guardrail-profile-execution",
+      "title": "B.3 Guardrail requirements · execution and evidence",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 117,
+      "source_id": "baseline-60",
+      "title": "C Change scenarios",
+      "area": "Human changes and failure recovery",
+      "technical_section": "TDD-06",
+      "disposition": "Apply only authorised changes; recovery needs destination reconciliation and evidence."
+    },
+    {
+      "source_page": 118,
+      "source_id": "baseline-61",
+      "title": "C.3 Scenario diagrams",
+      "area": "Human changes and failure recovery",
+      "technical_section": "TDD-06",
+      "disposition": "Apply only authorised changes; recovery needs destination reconciliation and evidence."
+    },
+    {
+      "source_page": 119,
+      "source_id": "baseline-62",
+      "title": "C.3 Change scenario diagrams · continued",
+      "area": "Human changes and failure recovery",
+      "technical_section": "TDD-06",
+      "disposition": "Apply only authorised changes; recovery needs destination reconciliation and evidence."
+    },
+    {
+      "source_page": 120,
+      "source_id": "edge-scenarios",
+      "title": "C.4 Extended scenarios · continued",
+      "area": "Human changes and failure recovery",
+      "technical_section": "TDD-06",
+      "disposition": "Apply only authorised changes; recovery needs destination reconciliation and evidence."
+    },
+    {
+      "source_page": 121,
+      "source_id": "edge-recovery-scenarios",
+      "title": "C.6 Failure and recovery cases",
+      "area": "Human changes and failure recovery",
+      "technical_section": "TDD-06",
+      "disposition": "Apply only authorised changes; recovery needs destination reconciliation and evidence."
+    },
+    {
+      "source_page": 122,
+      "source_id": "baseline-63",
+      "title": "D POC validation and draft downstream cases",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 123,
+      "source_id": "poc-review-checkpoint-cases",
+      "title": "POC review checkpoint validation",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 124,
+      "source_id": "baseline-64",
+      "title": "D.2 Change cases",
+      "area": "Engineering delivery",
+      "technical_section": "TDD-GENERATION",
+      "disposition": "Implement selected request with exact-candidate checks. Enterprise merges/deployment remain MetLife-owned."
+    },
+    {
+      "source_page": 125,
+      "source_id": "baseline-65",
+      "title": "D.2 Monitoring change cases · continued",
+      "area": "Future monitoring / improvement",
+      "technical_section": "TDD-NEW",
+      "disposition": "No platform self-improvement, live-market monitoring or proven outcome-uplift claim. A separate PRD demonstration may simulate business-process improvement using approved Japan test data, human review and baseline/candidate comparison."
+    },
+    {
+      "source_page": 126,
+      "source_id": "baseline-67",
+      "title": "E Evidence and sign-off",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 127,
+      "source_id": "baseline-68",
+      "title": "E.3 Responsible AI",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 128,
+      "source_id": "baseline-69",
+      "title": "E.5 Technical readiness",
+      "area": "Toolchain and technical readiness",
+      "technical_section": "TDD-CHECKS",
+      "disposition": "Qualify actual versions and selected checks; package presence and written targets are not passing evidence."
+    },
+    {
+      "source_page": 129,
+      "source_id": "readiness-outcomes",
+      "title": "E.7 Measuring a future business-outcome study",
+      "area": "Future monitoring / improvement",
+      "technical_section": "TDD-NEW",
+      "disposition": "No platform self-improvement, live-market monitoring or proven outcome-uplift claim. A separate PRD demonstration may simulate business-process improvement using approved Japan test data, human review and baseline/candidate comparison."
+    },
+    {
+      "source_page": 130,
+      "source_id": "readiness-agentops",
+      "title": "E.8 Operating controls for agents and tools",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 131,
+      "source_id": "reference-toolchain-detail",
+      "title": "E.8.1 Toolchain · models and engineering",
+      "area": "Toolchain and technical readiness",
+      "technical_section": "TDD-CHECKS",
+      "disposition": "Qualify actual versions and selected checks; package presence and written targets are not passing evidence."
+    },
+    {
+      "source_page": 132,
+      "source_id": "reference-toolchain-operations",
+      "title": "E.8.1 Toolchain · security and operations",
+      "area": "Toolchain and technical readiness",
+      "technical_section": "TDD-CHECKS",
+      "disposition": "Qualify actual versions and selected checks; package presence and written targets are not passing evidence."
+    },
+    {
+      "source_page": 133,
+      "source_id": "gap-language",
+      "title": "E.9 Market languages and synthetic POC packs",
+      "area": "Language activation",
+      "technical_section": "TDD-BUSINESS-CHECKS",
+      "disposition": "English workspace / Japan validation baseline; owner-approved glossary, native review and fixture cases remain necessary."
+    },
+    {
+      "source_page": 134,
+      "source_id": "gap-data",
+      "title": "E.10 Market data, privacy and retention",
+      "area": "Access, privacy and records",
+      "technical_section": "TDD-RETENTION",
+      "disposition": "Implement scoped engineering records and permitted data; enterprise audit module excluded. Retention and detector choice remain open."
+    },
+    {
+      "source_page": 135,
+      "source_id": "audit-log-governance",
+      "title": "E.10.1 Audit logs and approval records",
+      "area": "Access, privacy and records",
+      "technical_section": "TDD-RETENTION",
+      "disposition": "Implement scoped engineering records and permitted data; enterprise audit module excluded. Retention and detector choice remain open."
+    },
+    {
+      "source_page": 136,
+      "source_id": "enterprise-audit-chain",
+      "title": "E.10.1a Enterprise action audit chain",
+      "area": "Access, privacy and records",
+      "technical_section": "TDD-RETENTION",
+      "disposition": "Implement scoped engineering records and permitted data; enterprise audit module excluded. Retention and detector choice remain open."
+    },
+    {
+      "source_page": 137,
+      "source_id": "audit-storage-retention",
+      "title": "E.10.2 Audit storage, retention and evidence",
+      "area": "Access, privacy and records",
+      "technical_section": "TDD-RETENTION",
+      "disposition": "Implement scoped engineering records and permitted data; enterprise audit module excluded. Retention and detector choice remain open."
+    },
+    {
+      "source_page": 138,
+      "source_id": "artifact-retention-schedule",
+      "title": "E.10.3 Artifact retention and deletion authority",
+      "area": "Access, privacy and records",
+      "technical_section": "TDD-RETENTION",
+      "disposition": "Implement scoped engineering records and permitted data; enterprise audit module excluded. Retention and detector choice remain open."
+    },
+    {
+      "source_page": 139,
+      "source_id": "gap-engineering",
+      "title": "E.11 Development resources and budget evidence",
+      "area": "Readiness, schedules and risks",
+      "technical_section": "TDD-DEPENDENCIES",
+      "disposition": "Use current open dependency register. Historical dates, budgets and acceptance targets are not confirmed commitments."
+    },
+    {
+      "source_page": 140,
+      "source_id": "gap-success",
+      "title": "E.12 Acceptance evidence index",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 141,
+      "source_id": "gap-people",
+      "title": "E.13 People and handoffs in a market",
+      "area": "Reviews and handover",
+      "technical_section": "TDD-REVIEWS",
+      "disposition": "Use configurable checkpoints and actual MetLife process results; no fixed mandatory roster or new approval module."
+    },
+    {
+      "source_page": 142,
+      "source_id": "gap-raid",
+      "title": "E.14 Delivery risks: trigger and response",
+      "area": "Readiness, schedules and risks",
+      "technical_section": "TDD-DEPENDENCIES",
+      "disposition": "Use current open dependency register. Historical dates, budgets and acceptance targets are not confirmed commitments."
+    },
+    {
+      "source_page": 143,
+      "source_id": "gap-agent-register1",
+      "title": "E.15 Agent approval register · design and build",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 144,
+      "source_id": "gap-agent-register2",
+      "title": "E.15 Agent approval register · review and operations",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 145,
+      "source_id": "agent-task-budgets",
+      "title": "E.15.1 Agent ceilings · design and build",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 146,
+      "source_id": "agent-task-budgets-operations",
+      "title": "E.15.1 Agent ceilings · review and operations",
+      "area": "Controls and evaluation",
+      "technical_section": "TDD-EVALUATION",
+      "disposition": "Retain applicable controls; qualify selected checks/roles. Historical evaluator counts, routes and numeric caps are proposals, not verified features."
+    },
+    {
+      "source_page": 147,
+      "source_id": "v23-checklist1",
+      "title": "E.16 Enterprise readiness applicability · actions 01–31",
+      "area": "Enterprise dependencies",
+      "technical_section": "TDD-TOOL-CONTRACT",
+      "disposition": "MetLife supplies required routes and process outcomes. Excluded identity/provisioning/process product features are not added to AIAE."
+    },
+    {
+      "source_page": 148,
+      "source_id": "v23-checklist-summary-2",
+      "title": "E.16 Enterprise readiness applicability · actions 32–56",
+      "area": "Enterprise dependencies",
+      "technical_section": "TDD-TOOL-CONTRACT",
+      "disposition": "MetLife supplies required routes and process outcomes. Excluded identity/provisioning/process product features are not added to AIAE."
+    },
+    {
+      "source_page": 149,
+      "source_id": "v22-terms",
+      "title": "G.1 Governance, AI and business terms",
+      "area": "Historical navigation / terminology",
+      "technical_section": "TDD-01",
+      "disposition": "Preserve reference; no implementation feature."
+    },
+    {
+      "source_page": 150,
+      "source_id": "v22-terms-8",
+      "title": "G.2 Engineering and enterprise terms",
+      "area": "Historical navigation / terminology",
+      "technical_section": "TDD-01",
+      "disposition": "Preserve reference; no implementation feature."
+    },
+    {
+      "source_page": 151,
+      "source_id": "baseline-71",
+      "title": "H Glossary",
+      "area": "Historical navigation / terminology",
+      "technical_section": "TDD-01",
+      "disposition": "Preserve reference; no implementation feature."
+    }
+  ],
+  "code_evidence": [],
+  "runtime_verification": "Not performed; document/schema checks are not application acceptance."
+}

@@ -1,4 +1,8 @@
-"""Pydantic contracts for governed Context-stage generation and decisions."""
+"""Pydantic contracts for governed Context-stage generation and decisions.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from typing import Annotated, Literal
 from uuid import UUID
@@ -26,6 +30,11 @@ from model.api.v1.context_source import (
     SourceUseResponse,
 )
 from model.api.v1.conversation import MessageResponse, StrictRequest, StrictResponse
+from model.api.v1.data_design import (
+    DecideDataDesignAction,
+    ReviseDataDesignAction,
+    StartDataDesignAction,
+)
 from model.api.v1.requirements import (
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -47,6 +56,8 @@ from utils.v1.enum import (
 
 
 class ClarificationBatchResponse(StrictResponse):
+    """Return clarification batch data through the API."""
+
     question_batch_id: UUID
     questions: list[ClarificationQuestionResponse]
     sources_used: list[SourceUseResponse] = Field(default_factory=list)
@@ -54,6 +65,8 @@ class ClarificationBatchResponse(StrictResponse):
 
 
 class ClarificationAnswerItem(StrictRequest):
+    """Define the data and behavior for clarification answer item."""
+
     question_id: UUID
     selected_answers: list[str] = Field(
         default_factory=list,
@@ -69,6 +82,7 @@ class ClarificationAnswerItem(StrictRequest):
 
     @model_validator(mode="after")
     def require_one_answer_mechanism(self) -> ClarificationAnswerItem:
+        """Validate require one answer mechanism before accepting the model."""
         mechanism_count = sum(
             (
                 bool(self.selected_answers),
@@ -83,20 +97,28 @@ class ClarificationAnswerItem(StrictRequest):
 
 
 class ClarificationAnswersRequest(StrictRequest):
+    """Validate the API input for clarification answers."""
+
     question_batch_id: UUID
     answers: list[ClarificationAnswerItem]
 
 
 class ClarificationAnswerBatchResponse(StrictResponse):
+    """Return clarification answer batch data through the API."""
+
     question_batch_id: UUID
     answers: list[MessageResponse]
 
 
 class UnderstandingGenerateRequest(SourceSelectionRequest):
+    """Validate the API input for understanding generate."""
+
     pass
 
 
 class GeneratedDocumentResponse(StrictResponse):
+    """Return generated document data through the API."""
+
     message: MessageResponse
     artifact_id: UUID
     sources_used: list[SourceUseResponse] = Field(default_factory=list)
@@ -104,18 +126,26 @@ class GeneratedDocumentResponse(StrictResponse):
 
 
 class ContextPackageGenerateRequest(SourceSelectionRequest):
+    """Validate the API input for context package generate."""
+
     pass
 
 
 class ContextRevisionRequest(SourceSelectionRequest):
+    """Validate the API input for context revision."""
+
     pass
 
 
 class ContextPackageResponse(GeneratedDocumentResponse):
+    """Return context package data through the API."""
+
     approval_id: UUID
 
 
 class ContextPackageDecisionRequest(StrictRequest):
+    """Validate the API input for context package decision."""
+
     package_artifact_id: UUID
     decision: ContextDecision
     comment: str | None = Field(
@@ -126,12 +156,15 @@ class ContextPackageDecisionRequest(StrictRequest):
 
     @model_validator(mode="after")
     def require_change_comment(self) -> ContextPackageDecisionRequest:
+        """Validate require change comment before accepting the model."""
         if self.decision == ContextDecision.REQUEST_CHANGES and not self.comment:
             raise ValueError("Requesting changes requires a comment.")
         return self
 
 
 class ContextDecisionResponse(StrictResponse):
+    """Return context decision data through the API."""
+
     approval_id: UUID
     status: ApprovalStatus
     current_stage: LifecycleStage
@@ -139,6 +172,8 @@ class ContextDecisionResponse(StrictResponse):
 
 
 class StartContextAction(SourceSelectionRequest):
+    """Select the start context workflow action."""
+
     action: Literal["start_context"]
     conversation_id: UUID | None = None
     view_key: str | None = Field(
@@ -149,26 +184,36 @@ class StartContextAction(SourceSelectionRequest):
 
 
 class SubmitAnswersAction(ClarificationAnswersRequest):
+    """Select the submit answers workflow action."""
+
     action: Literal["submit_answers"]
     conversation_id: UUID
 
 
 class DecideContextPackageAction(ContextPackageDecisionRequest):
+    """Select the decide context package workflow action."""
+
     action: Literal["decide_context_package"]
     conversation_id: UUID
 
 
 class ReviseContextPackageAction(SourceSelectionRequest):
+    """Select the revise context package workflow action."""
+
     action: Literal["revise_context_package"]
     conversation_id: UUID
 
 
 class RetryCurrentStepAction(StrictRequest):
+    """Select the retry current step workflow action."""
+
     action: Literal["retry_current_step"]
     conversation_id: UUID
 
 
 class ChatAction(SourceSelectionRequest):
+    """Select the chat workflow action."""
+
     action: Literal["chat"]
     conversation_id: UUID | None = None
     stage_key: LifecycleStage | None = None
@@ -192,6 +237,9 @@ AgentStreamRequest = Annotated[
     | DecideTestCasesAction
     | ReviseRequirementsAction
     | ReviseTestCasesAction
+    | StartDataDesignAction
+    | DecideDataDesignAction
+    | ReviseDataDesignAction
     | StartCodeAction
     | BuildCodeAction
     | DecideCodePlanAction

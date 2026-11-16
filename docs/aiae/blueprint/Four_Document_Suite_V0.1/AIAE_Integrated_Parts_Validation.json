@@ -1,0 +1,207 @@
+{
+  "removed_overview": "RES-START (previous page 202)",
+  "preserved_requirement_tables": true,
+  "feature_records": 73,
+  "japan_capabilities": 18,
+  "moved_sections": [
+    {
+      "id": "RES-JAPAN",
+      "title": "Japan parity and UAT baseline",
+      "part": "Technical Design",
+      "page": "150"
+    },
+    {
+      "id": "RES-CAPABILITIES",
+      "title": "Application capability contracts",
+      "part": "Solution Architecture and Infrastructure",
+      "page": "51"
+    },
+    {
+      "id": "RES-APP-FLOW",
+      "title": "Generated application flow",
+      "part": "Solution Architecture and Infrastructure",
+      "page": "52"
+    },
+    {
+      "id": "RES-ACCEPTANCE",
+      "title": "Platform acceptance measures",
+      "part": "Product Requirements",
+      "page": "22"
+    },
+    {
+      "id": "RES-DISCOVERY",
+      "title": "Market quality and language inputs",
+      "part": "Product Requirements",
+      "page": "35"
+    },
+    {
+      "id": "RES-REUSE",
+      "title": "POC source and asset ownership",
+      "part": "Product Requirements",
+      "page": "27"
+    },
+    {
+      "id": "RES-REGIONAL",
+      "title": "POC deployment boundary",
+      "part": "Solution Architecture and Infrastructure",
+      "page": "76"
+    },
+    {
+      "id": "RES-EXTENSION",
+      "title": "Japan POC change boundaries",
+      "part": "Product Requirements",
+      "page": "28"
+    },
+    {
+      "id": "RES-REVIEWS",
+      "title": "Change classes and review timing",
+      "part": "Technical Design",
+      "page": "106"
+    },
+    {
+      "id": "RES-ROLES",
+      "title": "Delivery responsibility matrix",
+      "part": "Technical Design",
+      "page": "143"
+    },
+    {
+      "id": "RES-PERSONAS",
+      "title": "How delivery teams use AIAE",
+      "part": "Technical Design",
+      "page": "95"
+    },
+    {
+      "id": "RES-CONNECTORS",
+      "title": "API and tool extension contract",
+      "part": "Technical Design",
+      "page": "134"
+    },
+    {
+      "id": "RES-MODELS",
+      "title": "Agent cards and model routing",
+      "part": "Technical Design",
+      "page": "130"
+    },
+    {
+      "id": "RES-AI-PLAN",
+      "title": "Mandatory AI-feature plan",
+      "part": "Technical Design",
+      "page": "131"
+    },
+    {
+      "id": "RES-UPGRADES",
+      "title": "Versioned workflow and upgrades",
+      "part": "Technical Design",
+      "page": "110"
+    },
+    {
+      "id": "RES-PAUSE",
+      "title": "Manual pause and safe resume",
+      "part": "Technical Design",
+      "page": "111"
+    },
+    {
+      "id": "RES-TRIGGERS",
+      "title": "Automatic hold catalogue",
+      "part": "Technical Design",
+      "page": "112"
+    },
+    {
+      "id": "RES-DEPENDENCIES",
+      "title": "External tasks and work tracking",
+      "part": "Technical Design",
+      "page": "186"
+    },
+    {
+      "id": "RES-OUTCOMES",
+      "title": "Outcome-event API contract",
+      "part": "Technical Design",
+      "page": "135"
+    },
+    {
+      "id": "RES-METRICS",
+      "title": "Outcome and engineering metrics",
+      "part": "Technical Design",
+      "page": "151"
+    },
+    {
+      "id": "RES-SIMULATION",
+      "title": "Simulation evaluation protocol",
+      "part": "Technical Design",
+      "page": "152"
+    },
+    {
+      "id": "RES-OCASES",
+      "title": "Eight replay acceptance cases",
+      "part": "Technical Design",
+      "page": "153"
+    },
+    {
+      "id": "RES-DATA",
+      "title": "Market compliance and data packs",
+      "part": "Technical Design",
+      "page": "163"
+    },
+    {
+      "id": "RES-STACK",
+      "title": "Stack and observability decisions",
+      "part": "Technical Design",
+      "page": "166"
+    },
+    {
+      "id": "RES-OPERATIONS",
+      "title": "LLMOps and AgentOps practice",
+      "part": "Technical Design",
+      "page": "167"
+    },
+    {
+      "id": "RES-HARNESS",
+      "title": "Reliable agent execution",
+      "part": "Technical Design",
+      "page": "168"
+    },
+    {
+      "id": "RES-SAFETY",
+      "title": "Guardrail verification mapping",
+      "part": "Technical Design",
+      "page": "176"
+    },
+    {
+      "id": "RES-TESTS",
+      "title": "Additional scenario coverage",
+      "part": "Technical Design",
+      "page": "177"
+    },
+    {
+      "id": "RES-DELIVERY",
+      "title": "Deliverables and delivery gates",
+      "part": "Technical Design",
+      "page": "171"
+    },
+    {
+      "id": "RES-DECISIONS",
+      "title": "Verification evidence and acceptance records",
+      "part": "Technical Design",
+      "page": "183"
+    },
+    {
+      "id": "RES-ALTERNATIVES",
+      "title": "Japan reuse and delivery alternatives",
+      "part": "Solution Architecture and Infrastructure",
+      "page": "80"
+    }
+  ],
+  "decisions_distributed_to": [
+    "BRD-JAPAN-VALIDATION",
+    "RES-REGIONAL",
+    "RES-DATA",
+    "RES-DELIVERY",
+    "RES-DECISIONS"
+  ],
+  "versions": [
+    "0.2",
+    "0.2",
+    "0.2",
+    "0.2"
+  ]
+}

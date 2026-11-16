@@ -1,4 +1,8 @@
-"""Persistence helpers for Requirements-stage human decisions."""
+"""Persistence helpers for Requirements-stage human decisions.
+
+These helpers load current artifacts and approval records, verify freshness and record
+reviewer feedback. They are shared by requirement and test-case decision paths.
+"""
 
 from uuid import UUID
 
@@ -34,6 +38,7 @@ async def actor_approval(
     system_id: UUID,
     records: list[Approval],
 ) -> tuple[Approval, AccessAssignment]:
+    """Load the approval assigned to the current actor for approval."""
     assignments = list(
         await session.scalars(
             select(AccessAssignment).where(
@@ -55,8 +60,7 @@ async def actor_approval(
     )
     if approval is None:
         if any(
-            ApprovalStatus(item.status) is ApprovalStatus.PENDING
-            for item in records
+            ApprovalStatus(item.status) is ApprovalStatus.PENDING for item in records
         ):
             raise AuthorizationError("A required approval role is missing.")
         raise ConflictError("This baseline has already been decided.")
@@ -69,6 +73,7 @@ async def latest_artifact(
     version_id: UUID,
     kind: str,
 ) -> Artifact:
+    """Load and return the latest artifact."""
     artifact = await session.scalar(
         select(Artifact)
         .where(
@@ -90,6 +95,7 @@ async def require_fresh(
     approval: Approval,
     conversation_id: UUID,
 ) -> None:
+    """Require fresh before allowing the operation to continue."""
     artifact_object = await session.scalar(
         select(ArtifactObject)
         .where(ArtifactObject.artifact_id == artifact.id)
@@ -112,6 +118,15 @@ async def require_fresh(
         artifact.introduced_in_version_id,
         conversation_id,
         input_kind,
+        (
+            (
+                "data_mapping_feasibility",
+                "data_flow_design",
+                "entity_relationship_design",
+            )
+            if artifact.kind == "test_case_baseline"
+            else ()
+        ),
     )
     if current != approval.input_fingerprint:
         raise ConflictError("The baseline inputs have changed.")
@@ -124,6 +139,7 @@ async def set_item_status(
     revision: int,
     status: str,
 ) -> None:
+    """Update item status using the validated input."""
     await session.execute(
         update(WorkItem)
         .where(
@@ -141,14 +157,18 @@ async def add_feedback(
     user_id: UUID,
     body: str,
 ) -> None:
-    sequence_no = int(
-        await session.scalar(
-            select(func.max(Message.sequence_no)).where(
-                Message.conversation_id == conversation_id
+    """Record feedback in the authoritative store."""
+    sequence_no = (
+        int(
+            await session.scalar(
+                select(func.max(Message.sequence_no)).where(
+                    Message.conversation_id == conversation_id
+                )
             )
+            or 0
         )
-        or 0
-    ) + 1
+        + 1
+    )
     session.add(
         Message(
             conversation_id=conversation_id,
@@ -161,11 +181,16 @@ async def add_feedback(
     )
 
 
-def require_current(system: System, conversation: Conversation) -> None:
+def require_current(
+    system: System,
+    conversation: Conversation,
+    stage: LifecycleStage = LifecycleStage.REQUIREMENTS,
+) -> None:
+    """Require current before allowing the operation to continue."""
     if (
         system.working_version_id != conversation.system_version_id
-        or LifecycleStage(system.current_stage) is not LifecycleStage.REQUIREMENTS
-        or LifecycleStage(conversation.stage_key) is not LifecycleStage.REQUIREMENTS
+        or LifecycleStage(system.current_stage) is not stage
+        or LifecycleStage(conversation.stage_key) is not stage
         or ConversationStatus(conversation.status) is not ConversationStatus.OPEN
     ):
         raise ConflictError("Requirements work is no longer current.")

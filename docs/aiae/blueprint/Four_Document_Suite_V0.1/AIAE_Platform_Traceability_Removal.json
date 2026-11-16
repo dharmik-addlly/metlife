@@ -1,0 +1,10 @@
+{
+  "removed_sections": [
+    "TDD-VERIFICATION-1",
+    "TDD-VERIFICATION-2"
+  ],
+  "master_pages": 240,
+  "technical_pages": 140,
+  "other_page_content_unchanged": true,
+  "product_requirement_records_retained": 39
+}

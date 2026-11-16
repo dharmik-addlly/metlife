@@ -1,7 +1,11 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This component records approval or change decisions for generated code plans. It
+verifies the decision maker, current plan and expected run state before continuing.
+"""
 
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +21,6 @@ from model.api.v1.code_change import (
 from model.database.v1 import (
     AccessAssignment,
     Approval,
-    CodeRunWorkspace,
 )
 from utils.v1.enum import ApprovalStatus, AssignmentStatus, RoleKey
 from utils.v1.errors import (
@@ -27,6 +30,8 @@ from utils.v1.errors import (
 
 
 class _CodeChangeDecision:
+    """Define the data and behavior for code change decision."""
+
     @classmethod
     async def decide(
         cls,
@@ -37,6 +42,7 @@ class _CodeChangeDecision:
         decision: CodeDecision,
         correlation_id: UUID,
     ) -> CodeRunResponse:
+        """Record and apply the decision for code change decision."""
         run = await cls._load(session, principal, system_id, run_id, lock=True)
         if run.state != "awaiting_plan_approval" or run.plan_hash != decision.plan_hash:
             raise ConflictError("Plan state or hash changed.")
@@ -84,15 +90,9 @@ class _CodeChangeDecision:
             worktree = await repo.create_worktree(run.id, run.base_sha)
             run.worktree_path = str(worktree)
             cls._set_state(run, "workspace_ready")
-            session.add(
-                CodeRunWorkspace(
-                    run_id=run.id,
-                    repository_ref=run.repo_path,
-                    worktree_path=run.worktree_path,
-                    base_sha=run.base_sha,
-                    cleanup_state="retained",
-                )
-            )
+            run.worktree_id = uuid4()
+            run.worktree_created_at = datetime.now(UTC)
+            run.cleanup_state = "retained"
             approval.status = ApprovalStatus.APPROVED
         else:
             cls._set_state(

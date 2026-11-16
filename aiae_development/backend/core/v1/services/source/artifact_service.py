@@ -1,4 +1,9 @@
-"""Governed source-artifact operations."""
+"""Governed source-artifact operations.
+
+The service validates upload authority, category, version, filename and optional origin
+message before storing a source artifact. Reads enforce system visibility and return
+only the latest immutable object allowed to the caller.
+"""
 
 import logging
 import re
@@ -66,12 +71,16 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class ArtifactDownload:
+    """Define the data and behavior for artifact download."""
+
     content: AsyncIterator[bytes]
     content_type: str
     filename: str
 
 
 class ArtifactService:
+    """Coordinate artifact business operations."""
+
     @staticmethod
     async def upload(
         session: AsyncSession,
@@ -87,6 +96,7 @@ class ArtifactService:
         origin_message_id: UUID | None = None,
         document_guardrail: DocumentGuardrail | None = None,
     ) -> ArtifactResponse:
+        """Validate and store the uploaded artifact."""
         stored_object = None
         try:
             system, roles = await ArtifactService._upload_scope(
@@ -170,7 +180,7 @@ class ArtifactService:
             artifact_object = ArtifactObject(
                 id=object_id,
                 artifact_id=artifact_id,
-                container_name="local-artifacts",
+                container_name=stored_object.container_name,
                 object_key=stored_object.object_key,
                 blob_version_id=stored_object.blob_version_id,
                 checksum_sha256=stored_object.checksum_sha256,
@@ -236,6 +246,7 @@ class ArtifactService:
         limit: int,
         offset: int,
     ) -> Page[ArtifactResponse]:
+        """Return the visible visible collection."""
         visibility = ArtifactService._visibility_condition(principal)
         common_conditions = (
             Artifact.system_id == system_id,
@@ -283,6 +294,7 @@ class ArtifactService:
         system_id: UUID,
         artifact_id: UUID,
     ) -> ArtifactResponse:
+        """Return visible."""
         row = await ArtifactService._visible_artifact_row(
             session,
             principal,
@@ -301,6 +313,7 @@ class ArtifactService:
         artifact_id: UUID,
         storage: ArtifactStorage,
     ) -> ArtifactDownload:
+        """Return content."""
         row = await ArtifactService._visible_artifact_row(
             session,
             principal,
@@ -325,6 +338,7 @@ class ArtifactService:
         system_id: UUID,
         artifact_id: UUID,
     ) -> tuple[Artifact, SourceCategory | None, ArtifactObject] | None:
+        """Load and return the visible artifact row."""
         statement = (
             select(Artifact, SourceCategory, ArtifactObject)
             .join(System, System.id == Artifact.system_id)
@@ -347,6 +361,7 @@ class ArtifactService:
 
     @staticmethod
     def _latest_object_id() -> ScalarSelect[UUID]:
+        """Load and return the latest object id."""
         return (
             select(ArtifactObject.id)
             .where(ArtifactObject.artifact_id == Artifact.id)
@@ -360,6 +375,7 @@ class ArtifactService:
     def _visibility_condition(
         principal: CurrentPrincipal,
     ) -> ColumnElement[bool]:
+        """Build the access filter for condition."""
         if principal.is_workspace_admin:
             return System.workspace_id == principal.workspace_id
         return exists(
@@ -376,6 +392,7 @@ class ArtifactService:
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> tuple[System, set[RoleKey]]:
+        """Validate and store the uploaded scope."""
         statement = (
             select(System, AccessAssignment.role_key)
             .outerjoin(
@@ -404,6 +421,7 @@ class ArtifactService:
         source_category_key: str,
         system_version_id: UUID | None,
     ) -> tuple[SourceCategory, SystemVersion]:
+        """Validate and return the category and version for and version."""
         target_version_id = system_version_id or system.working_version_id
         statement = (
             select(SourceCategory, SystemVersion)
@@ -436,6 +454,7 @@ class ArtifactService:
         *,
         lock_conversation: bool = False,
     ) -> None:
+        """Validate origin message and raise a clear error when it is invalid."""
         if origin_message_id is None:
             return
         statement = (
@@ -461,6 +480,7 @@ class ArtifactService:
         file: UploadFile,
         category: SourceCategory,
     ) -> tuple[str, str, str]:
+        """Validate filename and raise a clear error when it is invalid."""
         if not file.filename:
             raise BadRequestError("The uploaded file must have a filename.")
         original_filename = file.filename
@@ -482,6 +502,7 @@ class ArtifactService:
         category: SourceCategory | None,
         artifact_object: ArtifactObject,
     ) -> ArtifactResponse:
+        """Build the API response for artifact."""
         return ArtifactResponse(
             id=artifact.id,
             system_id=artifact.system_id,

@@ -1,0 +1,150 @@
+/* One A4 publication system, based on the responsibility / handoff page. */
+:root{--navy:#103f59;--blue:#087abd;--teal:#248567;--amber:#b77913;--ink:#254b60;--muted:#486779;--line:#cbdde7;--wash:#edf6fa}
+html{scroll-behavior:smooth}body{background:#e8eff3!important;font-family:Inter,"Segoe UI",Arial,sans-serif!important;zoom:1!important}
+html body #document>.page{width:210mm!important;height:297mm!important;min-height:297mm!important;max-height:297mm!important;padding:25mm 17mm 20mm!important;margin:8mm auto!important;box-sizing:border-box!important;overflow:hidden!important;page:portrait!important;zoom:1!important;transform:none!important;border-radius:0!important;background:#fff!important;border:0!important}
+html body #document>.page>.ph{position:absolute!important;top:8mm!important;left:17mm!important;right:17mm!important;height:10mm!important;margin:0!important;border-bottom:1px solid var(--line)!important;display:flex!important;align-items:center!important}
+html body #document>.page>.pf{position:absolute!important;bottom:8mm!important;left:17mm!important;right:17mm!important;height:7mm!important;margin:0!important;padding:2mm 0 0!important;border-top:1px solid var(--line)!important;display:flex!important;justify-content:space-between!important;font:7.3pt/1.3 Inter,"Segoe UI",Arial,sans-serif!important;color:var(--muted)!important}
+html body #document>.page>.ph span{font:700 7pt/1.3 Inter,"Segoe UI",Arial,sans-serif!important;letter-spacing:.04em!important;color:var(--muted)!important}
+html body #document>.page>.content{display:block!important;height:auto!important;min-height:0!important;max-height:none!important;padding:0!important;margin:0!important;overflow:visible!important;transform:none!important;zoom:1!important;font:9.1pt/1.42 Inter,"Segoe UI",Arial,sans-serif!important;color:var(--ink)!important}
+html body #document .page .content *{font-family:Inter,"Segoe UI",Arial,sans-serif!important;box-shadow:none!important;background-image:none!important;text-shadow:none!important}
+html body #document .page .content :is(div,article,section,li){min-height:0!important}
+html body #document .page .content :is(h1,h2,h3,h4){color:var(--navy)!important;font-weight:700!important;letter-spacing:-.015em!important;line-height:1.2!important;padding-top:0!important}
+html body #document .page .content h1,
+html body #document .page .content>h2:first-of-type:not(h1~h2){font-size:22pt!important;margin:0 0 4mm!important;padding-bottom:0!important;border:0!important}
+html body #document .page .content h2{font-size:12pt!important;margin:4mm 0 2.4mm!important}
+html body #document .page .content h3{font-size:10.2pt!important;margin:3mm 0 1.8mm!important}
+html body #document .page .content h4{font-size:9.4pt!important;margin:2mm 0 1.5mm!important}
+html body #document .page .content :is(p,li){font-size:9.1pt!important;line-height:1.42!important;margin-top:0!important;margin-bottom:2.5mm!important}
+html body #document .page .content :is(b,strong){font-weight:700!important;line-height:1.32!important}
+html body #document .page .content span{font-size:8.5pt!important;line-height:1.35!important}
+html body #document .page .content small{font-size:7.3pt!important;line-height:1.32!important}
+html body #document .page .content :is(.story-kicker,.stakeholder-kicker,.summary-kicker,.agent-kicker,.edition-label){font-size:7.2pt!important;color:var(--blue)!important;font-weight:700!important;letter-spacing:.07em!important;text-transform:uppercase!important;margin:0 0 2.5mm!important}
+html body #document .page .content :is(.note,.fr-note,.v22-note,.wf-note,.review-note,.boundary-strip,.v-decision,.scope-endline,.gate-rule){padding:3mm 3.5mm!important;margin:3.5mm 0!important;border-left:1mm solid var(--blue)!important;border-radius:0!important;background:var(--wash)!important;font-size:8.5pt!important;line-height:1.4!important;color:var(--ink)!important}
+html body #document .page .content :is(.note,.fr-note,.v22-note,.wf-note,.review-note) p{font-size:8.5pt!important;margin:0!important}
+html body #document .page .content table{width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;border-spacing:0!important;margin:3mm 0 4mm!important;border:0!important;border-radius:0!important;font-size:8.3pt!important;line-height:1.36!important}
+html body #document .page .content :is(td,th){padding:2mm 2.4mm!important;font-size:8.3pt!important;line-height:1.36!important;vertical-align:top!important;overflow-wrap:break-word!important;min-width:0!important;border-bottom:1px solid var(--line)!important}
+html body #document .page .content th{background:#e5f1f7!important;color:var(--navy)!important;font-weight:700!important;text-align:left!important}
+html body #document .page .content td{background:#fff!important;color:var(--ink)!important}
+html body #document .page .content tbody tr:nth-child(even)>td{background:#f4f8fa!important}
+html body #document .page .content td :is(p,li,span,b,small){font-size:inherit!important;line-height:inherit!important}
+html body #document .page .content td p{margin-bottom:1mm!important}
+html body #document .page .content :is(.cards,.fr-cards,.case-cols,.ownership-rules){gap:3mm!important;margin:3.5mm 0!important}
+html body #document .page .content :is(.card,.fr-cards article){border:1px solid var(--line)!important;border-top:1mm solid var(--blue)!important;border-radius:2mm!important;padding:3.5mm!important;background:#fff!important}
+html body #document .page .content :is(.cards,.fr-cards) p{font-size:8.5pt!important}
+html body #document .page .content .metlife-card{border-top-color:var(--amber)!important;background:#fffaf0!important}
+html body #document .page .content .ownership-map{grid-template-columns:1fr 40mm 1fr!important;gap:3mm!important;margin:4mm 0!important}
+html body #document .page .content .ownership-lane{padding:3.5mm!important;border-radius:2mm!important}
+html body #document .page .content .lane-title h3{font-size:12pt!important;margin:1.5mm 0!important}
+html body #document .page .content .ownership-lane li{margin:0!important;grid-template-columns:7mm 1fr!important;gap:2mm!important}
+html body #document .page .content .ownership-lane li span{font-size:8pt!important}
+html body #document .page .content .ownership-lane li b{font-size:8.7pt!important}
+html body #document .page .content .handoff-gate{background:var(--navy)!important;color:white!important;border-radius:2mm!important;padding:3mm!important}
+html body #document .page .content .handoff-gate b{font-size:12pt!important;color:white!important}
+html body #document .page .content .handoff-gate span{font-size:8pt!important;color:white!important}
+html body #document .page .content .handoff-gate em{font-size:7.4pt!important;color:#e5f1f7!important}
+html body #document .page .content .ownership-rules b{font-size:8.8pt!important}
+html body #document .page .content .ownership-rules span{font-size:8pt!important}
+html body #document .page .content .ownership-rules article{padding:3mm!important}
+html body #document .page .content :is(.source-caption,figcaption){font-size:7.7pt!important;line-height:1.35!important;color:var(--muted)!important;margin:2mm 0!important}
+html body #document .page .content figure{margin:3mm 0!important}
+html body #document .page .content figure svg{max-width:100%!important}
+html body #document .page .content .regional-cover{padding-top:10mm!important}
+html body #document .page .content .regional-cover h1{font-size:54pt!important;letter-spacing:-.04em!important;margin:7mm 0 1mm!important}
+html body #document .page .content .regional-cover h2{font-size:20pt!important;margin:0 0 7mm!important}
+html body #document .page .content .regional-cover .cover-explain{font-size:15pt!important;line-height:1.4!important;margin-bottom:9mm!important}
+html body #document .page .content .regional-cover .cards{margin:8mm 0!important}
+html body #document .page .content .regional-toc{grid-template-columns:1fr 1fr!important;gap:0 5mm!important}
+html body #document .page .content .regional-toc a{padding:2.2mm 0!important;line-height:1.3!important}
+html body #document .page .content .regional-toc span{font-size:8pt!important}
+html body #document .page .content .regional-toc .toc-num{font-size:8pt!important}
+html body #document .page .content .narrative-flow,
+html body #document .page .content .state-flow{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:2mm!important;padding:3.5mm!important;margin:4mm 0!important;background:var(--wash)!important;border-left:1mm solid var(--blue)!important}
+.narrative-flow>span,.state-flow>span{font-weight:700;color:var(--navy);flex:1;text-align:center}.narrative-flow>i,.state-flow>i{font-style:normal;color:var(--blue)}
+html body #document .page .content .business-steps{list-style:none!important;display:grid!important;gap:3mm!important;padding:0!important;margin:4mm 0!important}
+html body #document .page .content .business-steps>li{display:grid!important;grid-template-columns:9mm 1fr!important;gap:3mm!important;border:1px solid var(--line)!important;border-left:1mm solid var(--blue)!important;padding:3.5mm!important;margin:0!important;border-radius:2mm!important}
+.business-steps i{display:grid;width:8mm;height:8mm;place-items:center;background:#e5f1f7;border-radius:50%;font-style:normal;color:var(--blue);font-size:8pt;font-weight:700}
+html body #document .page .content .business-steps p{margin:1mm 0 0!important;font-size:8.8pt!important}
+html body #document #regional-business-process :is(td,th):first-child{width:9%!important}
+html body #document #regional-business-process :is(td,th):nth-child(2){width:36%!important}
+html body #document #regional-business-process td{padding-top:1.9mm!important;padding-bottom:1.9mm!important}
+html body #document .page .content .gantt-publication{padding:3mm!important;border:1px solid var(--line)!important;border-radius:2mm!important;margin:4mm 0!important}
+.regional-gantt{width:100%;height:auto;display:block}.regional-gantt .gantt-month{font-size:13px;font-weight:700;fill:#103f59}.regional-gantt .gantt-week{font-size:11px;fill:#486779}.regional-gantt .gantt-label{font-size:12px;font-weight:600;fill:#103f59}
+html body #document #baseline-9 figure.arch{height:auto!important;display:block!important}
+html body #document #baseline-9 figure.arch img{width:100%!important;height:auto!important;max-height:215mm!important}
+html body #document .page .content :is(.platform-terms-table,.glossary-card-page table){display:table!important}
+html body #document .page.term-card-page table,html body #document .page.glossary-card-page table{display:table!important}
+html body #document .page.term-card-page tbody,html body #document .page.glossary-card-page tbody{display:table-row-group!important}
+html body #document .page.term-card-page tr,html body #document .page.glossary-card-page tr{display:table-row!important}
+html body #document .page.term-card-page td,html body #document .page.glossary-card-page td{display:table-cell!important}
+html body #document .page .content .summary-table td:nth-child(3)::before{content:'Evidence gate'!important}
+html body #document .page .content .summary-table tr{grid-template-columns:31mm 1fr 1.25fr!important}
+html body #document .page .content .summary-table td:first-child{background:var(--navy)!important;color:white!important}
+html body #document .page .content .summary-table td:first-child b{color:white!important}
+/* Tables keep one tabular grammar; card presentation is reserved for journeys. */
+html body #document .page .content table:not(.summary-table){display:table!important}
+html body #document .page .content table:not(.summary-table)>thead{display:table-header-group!important}
+html body #document .page .content table:not(.summary-table)>tbody{display:table-row-group!important}
+html body #document .page .content table:not(.summary-table) tr{display:table-row!important;min-height:0!important;border-radius:0!important;border:0!important}
+html body #document .page .content table:not(.summary-table) :is(td,th){display:table-cell!important;width:auto;min-height:0!important;border-left:0!important;border-right:0!important}
+html body #document .page .content table:not(.summary-table) td::before{display:none!important}
+html body #document .page .content :is(p,li){font-size:10pt!important;line-height:1.45!important}
+html body #document .page .content :is(td,th){font-size:8.8pt!important;line-height:1.4!important}
+html body #document .page .content :is(.note,.fr-note,.v22-note,.wf-note,.review-note) p{font-size:9pt!important}
+html body #document .page .content :is(.cards,.fr-cards) p{font-size:9pt!important}
+html body #document .page .content .ownership-lane li span{font-size:8.8pt!important}
+html body #document .page .content .ownership-rules span{font-size:8.6pt!important}
+html body #document .page .content .business-steps p{font-size:9.3pt!important}
+html body #document .page .content .source-caption{font-size:7.7pt!important}
+html body #document #baseline-59 table.gr td:first-child{white-space:normal!important}
+html body #document .page .content :is(td,th){font-size:8.5pt!important;line-height:1.38!important}
+html body #document .page .content :is(div,article,section) p{font-size:9pt!important;line-height:1.42!important}
+html body #document .page .content :is(.target-cap-card,.ext-grid>div,.scope-lanes>div,.change-steps>div,.ce-grid>div,.wf-card-grid>div,.v-steps>div){padding:3.5mm!important}
+html body #document>.page{padding-bottom:16mm!important}
+html body #document .page .content :is(td,th){padding-top:1.7mm!important;padding-bottom:1.7mm!important}
+html body #document #target-app-capabilities table :is(td,th):first-child{width:22%!important}
+html body #document #target-app-capabilities table :is(td,th):nth-child(2){width:38%!important}
+html body #document #solution-extension table:first-of-type :is(td,th):first-child{width:27%!important}
+html body #document #baseline-24 table :is(td,th):first-child{width:25%!important}
+html body #document #reference-toolchain-detail table :is(td,th):first-child{width:32%!important}
+html body #document #guardrail-profile table :is(td,th):first-child{width:27%!important}
+html body #document #agent-task-budgets table :is(td,th){font-size:8.3pt!important;padding:1.15mm 1.5mm!important}
+html body #document #agent-task-budgets table :is(td,th):first-child{width:28%!important}
+html body #document #agent-task-budgets table :is(td,th):nth-child(2){width:21%!important}
+html body #document #agent-task-budgets table :is(td,th):nth-child(3){width:19%!important}
+html body #document #agent-task-budgets table :is(td,th):nth-child(4){width:19%!important}
+html body #document #baseline-71 table{display:block!important}
+html body #document #baseline-71 table thead{display:none!important}
+html body #document #baseline-71 table tbody{display:grid!important;grid-template-columns:1fr 1fr!important;gap:2mm 3mm!important}
+html body #document #baseline-71 table tr{display:grid!important;grid-template-columns:28mm 1fr!important;border:1px solid var(--line)!important;border-radius:2mm!important;overflow:hidden!important}
+html body #document #baseline-71 table td{display:block!important;font-size:8pt!important;padding:2mm!important;border:0!important}
+html body #document #baseline-71 table td:first-child{background:var(--wash)!important;color:var(--blue)!important}
+.architecture-overview{display:grid;gap:3mm}
+.architecture-pair{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
+.architecture-pair article{border:1px solid var(--line);border-top:1mm solid var(--blue);border-radius:2mm;padding:3.5mm}
+.architecture-pair small{color:var(--blue);font-weight:700;letter-spacing:.06em}
+html body #document .page .content .architecture-pair h3{font-size:12pt!important;margin:2mm 0!important}
+.architecture-band{display:grid;gap:1.5mm;padding:4mm;border-radius:2mm;border-left:1mm solid var(--blue);background:var(--wash)}
+.architecture-band b{font-size:11pt;color:var(--navy)}
+.architecture-band.metlife-band{border-color:var(--amber);background:#fffaf0}
+.architecture-band.policy-band{border-color:var(--navy);background:var(--navy);color:white}
+.architecture-band.policy-band b{color:white}
+html body #document .page .content svg text{letter-spacing:0!important}
+html body #document #ownership-policy table :is(td,th):first-child{width:25%!important}
+html body #document #guardrail-profile table :is(td,th){padding-top:.9mm!important;padding-bottom:.9mm!important}
+html body #document #agent-task-budgets table :is(td,th){padding-top:.95mm!important;padding-bottom:.95mm!important}
+html body #document #baseline-71 table tbody{gap:1.5mm 3mm!important}
+html body #document #baseline-71 table td{padding:1.7mm!important}
+html body #document #appendix-navigation .regional-toc{grid-template-columns:1fr!important}
+html body #document #appendix-navigation .regional-toc a{padding:3mm 0!important}
+html body #document #appendix-navigation .regional-toc span{font-size:9pt!important}
+html body #document .page .content .merged-section{margin-top:5mm!important;border-top:1px solid var(--line)!important;padding-top:2mm!important}
+html body #document>.page{padding-bottom:14mm!important}
+html body #document .page .content :is(h1,h2,h3,h4) span{font-size:inherit!important;line-height:inherit!important}
+html body #document #reference-toolchain-detail table :is(td,th){font-size:8.3pt!important;padding-top:1.15mm!important;padding-bottom:1.15mm!important}
+html body #document #ownership-policy .change-bottom{margin-top:2mm!important;padding:2mm!important}
+html body #document #ownership-policy table :is(td,th){padding-top:1.2mm!important;padding-bottom:1.2mm!important}
+html body #document .page .content .continuation-title{font-size:14pt!important;margin:0 0 4mm!important;padding:0 0 3mm!important;border-bottom:1px solid var(--line)!important}
+.continuation-marker{font-size:7pt;color:var(--blue);text-transform:uppercase;letter-spacing:.06em;margin-bottom:2mm}
+@page portrait{size:A4 portrait;margin:0}@page landscape{size:A4 portrait;margin:0}@page{size:A4 portrait;margin:0}
+@media print{html body{background:white!important;padding:0!important}html body #document>.page{margin:0!important;box-shadow:none!important;break-after:page!important}html body #document>.page:last-child{break-after:auto!important}.reader-tools,.skip-link{display:none!important}}
+@media screen and (max-width:820px){html,body{overflow-x:auto!important}html body #document>.page{margin:5mm!important}.reader-tools{max-width:95vw!important}}

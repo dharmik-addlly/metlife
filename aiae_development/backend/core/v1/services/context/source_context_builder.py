@@ -1,4 +1,9 @@
-"""Prepare deterministic exact-version evidence for provider requests."""
+"""Prepare deterministic exact-version evidence for provider requests.
+
+The builder selects eligible exact-version artifacts, reads their immutable objects and
+extracts bounded text for model requests. It also produces source metadata,
+classifications and deterministic fingerprints for traceability.
+"""
 
 import asyncio
 import hashlib
@@ -10,7 +15,8 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import GeminiConfig, gemini_config
-from core.v1.services.agents.provider_contracts import AISource
+from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.source_extractors import (
     SUPPORTED_SOURCE_EXTENSIONS,
     SourceExtractionError,
@@ -33,6 +39,8 @@ from utils.v1.errors import BadRequestError, NotFoundError
 
 @dataclass(frozen=True, slots=True)
 class SourceUse:
+    """Describe whether and why a source was used or skipped."""
+
     artifact_id: UUID
     filename: str
     reason: str | None = None
@@ -40,13 +48,20 @@ class SourceUse:
 
 @dataclass(frozen=True, slots=True)
 class SourceObjectIdentity:
+    """Identify the immutable stored object behind a source artifact."""
+
     artifact_id: UUID
     object_id: UUID
     checksum_sha256: str
+    object_key: str | None = None
+    size_bytes: int | None = None
+    extension: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class SourceContext:
+    """Bundle selected source evidence and its deterministic state."""
+
     system_version_id: UUID
     state_hash: str
     selected_artifact_ids: tuple[UUID, ...]
@@ -59,12 +74,16 @@ class SourceContext:
 
 @dataclass(frozen=True, slots=True)
 class SourceFingerprintState:
+    """Store source state needed to rebuild an input fingerprint."""
+
     state_hash: str
     selected_artifact_ids: tuple[UUID, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class _SourceMetadata:
+    """Hold database metadata used to validate and prepare one source."""
+
     artifact_id: UUID
     filename: str
     category: str
@@ -81,7 +100,10 @@ class _SourceMetadata:
 
 
 class SourceContextBuilder:
+    """Select, validate, and prepare exact-version source evidence."""
+
     def __init__(self, config: GeminiConfig = gemini_config) -> None:
+        """Create a builder with source and prompt-size limits."""
         self._config = config
 
     async def build(
@@ -92,7 +114,13 @@ class SourceContextBuilder:
         version_id: UUID,
         storage: ArtifactStorage,
         artifact_ids: list[UUID] | None = None,
+        *,
+        large_corpus: bool = False,
+        defer_content: bool = False,
+        progress: ProgressReporter | None = None,
+        progress_stage: str = "context",
     ) -> SourceContext:
+        """Build validated provider sources for an exact system version."""
         if artifact_ids is not None and len(artifact_ids) != len(set(artifact_ids)):
             raise BadRequestError("Each selected source artifact may appear once.")
         if session.new or session.dirty or session.deleted:
@@ -116,7 +144,10 @@ class SourceContextBuilder:
             await session.commit()
             raise
 
-        if len(metadata) > self._config.GEMINI_MAX_SOURCE_ARTIFACTS:
+        if (
+            not large_corpus
+            and len(metadata) > self._config.GEMINI_MAX_SOURCE_ARTIFACTS
+        ):
             await session.commit()
             raise BadRequestError(
                 "The selected source count exceeds the allowed limit."
@@ -131,16 +162,21 @@ class SourceContextBuilder:
             storage,
             version_id,
             explicitly_selected=selected_ids,
+            large_corpus=large_corpus,
+            defer_content=defer_content,
+            progress=progress,
+            progress_stage=progress_stage,
         )
-        used_ids = [item.artifact_id for item in context.sources_used]
+        used_ids = (
+            [] if defer_content else [item.artifact_id for item in context.sources_used]
+        )
         if used_ids:
             try:
                 await session.execute(
                     update(Artifact)
                     .where(
                         Artifact.id.in_(used_ids),
-                        Artifact.extraction_status
-                        != ArtifactExtractionStatus.COMPLETE,
+                        Artifact.extraction_status != ArtifactExtractionStatus.COMPLETE,
                     )
                     .values(extraction_status=ArtifactExtractionStatus.COMPLETE)
                 )
@@ -149,25 +185,6 @@ class SourceContextBuilder:
                 await session.rollback()
                 raise
         return context
-
-    async def load_state_hash(
-        self,
-        session: AsyncSession,
-        system_id: UUID,
-        version_id: UUID,
-        artifact_ids: list[UUID] | None = None,
-        *,
-        ignored_origin_message_ids: frozenset[UUID] = frozenset(),
-    ) -> str:
-        """Rebuild the exact source identity while the caller holds its lock."""
-        state = await self.load_fingerprint_state(
-            session,
-            system_id,
-            version_id,
-            artifact_ids,
-            ignored_origin_message_ids=ignored_origin_message_ids,
-        )
-        return state.state_hash
 
     async def load_fingerprint_state(
         self,
@@ -178,7 +195,7 @@ class SourceContextBuilder:
         *,
         ignored_origin_message_ids: frozenset[UUID] = frozenset(),
     ) -> SourceFingerprintState:
-        """Load reconstructible source state while the version row is locked."""
+        """Rebuild source state for stale-input checks without reading content."""
         metadata = await self._load_metadata(session, system_id, version_id)
         if ignored_origin_message_ids:
             metadata = [
@@ -206,6 +223,7 @@ class SourceContextBuilder:
         system_id: UUID,
         version_id: UUID,
     ) -> list[_SourceMetadata]:
+        """Load source artifacts and their latest stored-object metadata."""
         latest_object_id = (
             select(ArtifactObject.id)
             .where(ArtifactObject.artifact_id == Artifact.id)
@@ -270,7 +288,12 @@ class SourceContextBuilder:
         version_id: UUID,
         *,
         explicitly_selected: set[UUID],
+        large_corpus: bool = False,
+        defer_content: bool = False,
+        progress: ProgressReporter | None = None,
+        progress_stage: str = "context",
     ) -> SourceContext:
+        """Validate selected metadata and optionally extract source content."""
         sources: list[AISource] = []
         used: list[SourceUse] = []
         skipped: list[SourceUse] = []
@@ -278,7 +301,17 @@ class SourceContextBuilder:
         total_content = 0
         highest_classification = ArtifactClassification.INTERNAL
 
-        for item in metadata:
+        character_limit = self._config.GEMINI_MAX_SOURCE_CHARACTERS
+        documents_total = len(metadata)
+        for document_index, item in enumerate(metadata, start=1):
+            self._report_document(
+                progress,
+                progress_stage,
+                item,
+                document_index,
+                documents_total,
+                complete=False,
+            )
             is_explicit = item.artifact_id in explicitly_selected
             if item.object_id is not None and item.checksum_sha256 is not None:
                 identities.append(
@@ -286,39 +319,110 @@ class SourceContextBuilder:
                         artifact_id=item.artifact_id,
                         object_id=item.object_id,
                         checksum_sha256=item.checksum_sha256,
+                        object_key=item.object_key,
+                        size_bytes=item.size_bytes,
+                        extension=item.extension,
                     )
                 )
             reason = self._eligibility_reason(item)
             if reason is not None:
                 self._reject_or_skip(item, reason, is_explicit, skipped)
+                self._report_document(
+                    progress,
+                    progress_stage,
+                    item,
+                    document_index,
+                    documents_total,
+                    complete=True,
+                )
                 continue
             assert item.object_id is not None
             assert item.object_key is not None
             assert item.checksum_sha256 is not None
             assert item.size_bytes is not None
+            if defer_content:
+                sources.append(
+                    AISource(
+                        artifact_id=item.artifact_id,
+                        display_name=item.filename,
+                        category=item.category,
+                        media_type=item.media_type,
+                        content="",
+                    )
+                )
+                used.append(SourceUse(item.artifact_id, item.filename))
+                highest_classification = self._most_restrictive(
+                    highest_classification,
+                    item.classification,
+                )
+                self._report_document(
+                    progress,
+                    progress_stage,
+                    item,
+                    document_index,
+                    documents_total,
+                    complete=True,
+                )
+                continue
             try:
                 data = await self._read_source_bytes(
                     storage,
                     item.object_key,
                     item.size_bytes,
                 )
-                extracted = await asyncio.to_thread(
-                    extract_source,
-                    item.filename,
-                    data,
-                    max_output_characters=(self._config.GEMINI_MAX_SOURCE_CHARACTERS),
-                )
+                if hashlib.sha256(data).hexdigest() != item.checksum_sha256:
+                    raise SourceExtractionError(
+                        "The source content does not match its recorded checksum."
+                    )
+                try:
+                    extracted = await asyncio.to_thread(
+                        extract_source,
+                        item.filename,
+                        data,
+                        max_output_characters=(
+                            DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+                            if large_corpus
+                            else character_limit
+                        ),
+                        extract_pdf_text=(
+                            large_corpus
+                            and item.extension == ".pdf"
+                            and len(data)
+                            > self._config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                        ),
+                    )
+                except SourceExtractionError:
+                    if not (
+                        large_corpus
+                        and item.extension == ".pdf"
+                        and len(data) > self._config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                    ):
+                        raise
+                    extracted = data
             except SourceExtractionError, NotFoundError, KeyError, OSError:
+                if large_corpus:
+                    raise BadRequestError(
+                        f"The source {item.filename} could not be read safely."
+                    ) from None
                 reason = "The source could not be read safely."
                 self._reject_or_skip(item, reason, is_explicit, skipped)
+                self._report_document(
+                    progress,
+                    progress_stage,
+                    item,
+                    document_index,
+                    documents_total,
+                    complete=True,
+                )
                 continue
 
             content_length = len(extracted)
-            total_content += content_length
-            if total_content > self._config.GEMINI_MAX_SOURCE_CHARACTERS:
-                raise BadRequestError(
-                    "The selected source content exceeds the allowed limit."
-                )
+            if not large_corpus:
+                total_content += content_length
+                if total_content > character_limit:
+                    raise BadRequestError(
+                        "The selected source content exceeds the allowed limit."
+                    )
             content = (
                 label_untrusted_text(extracted)
                 if isinstance(extracted, str)
@@ -338,6 +442,14 @@ class SourceContextBuilder:
                 highest_classification,
                 item.classification,
             )
+            self._report_document(
+                progress,
+                progress_stage,
+                item,
+                document_index,
+                documents_total,
+                complete=True,
+            )
 
         return SourceContext(
             system_version_id=version_id,
@@ -351,12 +463,38 @@ class SourceContextBuilder:
         )
 
     @staticmethod
+    def _report_document(
+        progress: ProgressReporter | None,
+        stage: str,
+        item: _SourceMetadata,
+        index: int,
+        total: int,
+        *,
+        complete: bool,
+    ) -> None:
+        """Report one document read without exposing storage details."""
+        report_progress(
+            progress,
+            stage=stage,
+            step="reading_documents",
+            message=(
+                f"Read document {index} of {total}"
+                if complete
+                else f"Reading document {index} of {total}"
+            ),
+            current_document=item.filename,
+            documents_completed=index if complete else index - 1,
+            documents_total=total,
+        )
+
+    @staticmethod
     def _select_metadata(
         metadata: list[_SourceMetadata],
         artifact_ids: list[UUID] | None,
         *,
         reject_missing: bool,
     ) -> list[_SourceMetadata]:
+        """Select requested sources while retaining message-origin artifacts."""
         if artifact_ids is None:
             return metadata
         selected_ids = set(artifact_ids)
@@ -375,9 +513,11 @@ class SourceContextBuilder:
 
     @staticmethod
     def _metadata_fingerprint(metadata: tuple[_SourceMetadata, ...]) -> str:
+        """Hash source metadata in stable order for stale-input detection."""
         digest = hashlib.sha256()
 
         def add(value: object) -> None:
+            """Add one length-delimited value to the source-state digest."""
             encoded = str(value).encode("utf-8")
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)
@@ -400,6 +540,7 @@ class SourceContextBuilder:
         return digest.hexdigest()
 
     def _eligibility_reason(self, item: _SourceMetadata) -> str | None:
+        """Return why a source is unsafe or unavailable, if applicable."""
         if item.object_id is None or item.object_key is None:
             return "The source has no stored content."
         if item.size_bytes is None or item.size_bytes <= 0:
@@ -425,6 +566,7 @@ class SourceContextBuilder:
         object_key: str,
         expected_size_bytes: int,
     ) -> bytes:
+        """Read an exact-size source object without exceeding the byte limit."""
         data = bytearray()
         async for chunk in storage.stream(object_key):
             next_size = len(data) + len(chunk)
@@ -443,12 +585,58 @@ class SourceContextBuilder:
         return bytes(data)
 
     @staticmethod
+    async def materialize_deferred_source(
+        source: AISource,
+        identity: SourceObjectIdentity,
+        storage: ArtifactStorage,
+        config: GeminiConfig = gemini_config,
+    ) -> AISource:
+        """Read and extract one deferred source while bounding resident corpus data."""
+        if identity.object_key is None or identity.size_bytes is None:
+            raise SourceExtractionError("Deferred source storage metadata is missing.")
+        data = await SourceContextBuilder._read_source_bytes(
+            storage, identity.object_key, identity.size_bytes
+        )
+        if hashlib.sha256(data).hexdigest() != identity.checksum_sha256:
+            raise SourceExtractionError(
+                "The source content does not match its recorded checksum."
+            )
+        extension = identity.extension or PurePath(source.display_name).suffix.lower()
+        try:
+            extracted = await asyncio.to_thread(
+                extract_source,
+                source.display_name,
+                data,
+                max_output_characters=DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
+                extract_pdf_text=(
+                    extension == ".pdf"
+                    and len(data) > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                ),
+            )
+        except SourceExtractionError:
+            if not (
+                extension == ".pdf"
+                and len(data) > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+            ):
+                raise
+            extracted = data
+        return replace(
+            source,
+            content=(
+                label_untrusted_text(extracted)
+                if isinstance(extracted, str)
+                else extracted
+            ),
+        )
+
+    @staticmethod
     def _reject_or_skip(
         item: _SourceMetadata,
         reason: str,
         is_explicit: bool,
         skipped: list[SourceUse],
     ) -> None:
+        """Reject an invalid explicit source or record an automatic skip."""
         if is_explicit:
             raise BadRequestError(reason)
         skipped.append(SourceUse(item.artifact_id, item.filename, reason))
@@ -458,6 +646,7 @@ class SourceContextBuilder:
         first: ArtifactClassification,
         second: ArtifactClassification,
     ) -> ArtifactClassification:
+        """Return the more restrictive of two artifact classifications."""
         rank = {
             ArtifactClassification.INTERNAL: 0,
             ArtifactClassification.CONFIDENTIAL: 1,

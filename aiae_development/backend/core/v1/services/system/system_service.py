@@ -1,10 +1,17 @@
-"""Transactional system creation and least-privilege system reads."""
+"""Transactional system creation and least-privilege system reads.
+
+The service creates systems, assigns initial owners, starts Context work and returns
+role-filtered system views. Updates validate ownership, lifecycle transitions and
+workspace membership before committing audit events.
+"""
 
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import Subquery
 
 from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
@@ -68,6 +75,8 @@ _STAGE_ORDER = list(LifecycleStage)
 
 
 class SystemService:
+    """Coordinate system business operations."""
+
     @staticmethod
     async def start_context(
         session: AsyncSession,
@@ -110,6 +119,7 @@ class SystemService:
         request: SystemCreateRequest,
         correlation_id: UUID,
     ) -> SystemDetailResponse:
+        """Create and persist system."""
         if not principal.is_workspace_admin:
             raise AuthorizationError("Workspace administrator access is required.")
         SystemService._validate_owner_roles(request)
@@ -230,6 +240,7 @@ class SystemService:
         limit: int,
         offset: int,
     ) -> Page[SystemSummaryResponse]:
+        """Return the visible visible collection."""
         roles = SystemService._roles_subquery(principal.user_id)
         data_statement = (
             select(System, SystemVersion.version_no, roles.c.roles)
@@ -268,6 +279,7 @@ class SystemService:
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> SystemDetailResponse:
+        """Return visible."""
         row = await SystemService._visible_system_row(
             session,
             principal,
@@ -297,6 +309,7 @@ class SystemService:
         request: SystemUpdateRequest,
         correlation_id: UUID,
     ) -> SystemDetailResponse:
+        """Update system and record the change."""
         try:
             row = await SystemService._visible_system_row(
                 session,
@@ -349,6 +362,7 @@ class SystemService:
         system: System,
         creator_id: UUID,
     ) -> SystemVersion:
+        """Create initial version and return the resulting value."""
         version = SystemVersion(
             system_id=system.id,
             version_no=1,
@@ -361,7 +375,8 @@ class SystemService:
         return version
 
     @staticmethod
-    def _roles_subquery(user_id: UUID):
+    def _roles_subquery(user_id: UUID) -> Subquery:
+        """Build the role query for subquery."""
         return (
             select(
                 AccessAssignment.system_id,
@@ -381,7 +396,8 @@ class SystemService:
         session: AsyncSession,
         principal: CurrentPrincipal,
         system_id: UUID,
-    ):
+    ) -> Row[tuple[System, int, list[str] | None]] | None:
+        """Load and return the visible system row."""
         roles = SystemService._roles_subquery(principal.user_id)
         statement = (
             select(System, SystemVersion.version_no, roles.c.roles)
@@ -402,6 +418,7 @@ class SystemService:
         workspace_id: UUID,
         user_ids: set[UUID],
     ) -> dict[UUID, User]:
+        """Load active workspace users from its authoritative source."""
         users = (
             await session.scalars(
                 select(User)
@@ -425,6 +442,7 @@ class SystemService:
         session: AsyncSession,
         system_id: UUID,
     ) -> tuple[list[AccessAssignment], dict[UUID, User]]:
+        """Load system members from its authoritative source."""
         rows = (
             await session.execute(
                 select(AccessAssignment, User)
@@ -444,6 +462,7 @@ class SystemService:
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> None:
+        """Require system manager before allowing the operation to continue."""
         if principal.is_workspace_admin:
             return
         assignment_id = await session.scalar(
@@ -464,6 +483,7 @@ class SystemService:
 
     @staticmethod
     def _validate_owner_roles(request: SystemCreateRequest) -> None:
+        """Validate owner roles and raise a clear error when it is invalid."""
         invalid = [
             owner.role_key
             for owner in request.owners
@@ -477,6 +497,7 @@ class SystemService:
         system: System,
         request: SystemUpdateRequest,
     ) -> None:
+        """Validate transitions and raise a clear error when it is invalid."""
         current_status = SystemStatus(system.status)
         if (
             request.status is not None
@@ -501,6 +522,7 @@ class SystemService:
         version_no: int,
         role_values: list[str] | None,
     ) -> SystemSummaryResponse:
+        """Build the summary response for response."""
         return SystemSummaryResponse(
             id=system.id,
             system_key=system.system_key,
@@ -525,6 +547,7 @@ class SystemService:
         current_user_id: UUID,
         role_values: list[str] | None = None,
     ) -> SystemDetailResponse:
+        """Build the detailed response for response."""
         roles = role_values
         if roles is None:
             roles = [
@@ -559,6 +582,7 @@ class SystemService:
         event_type: str,
         correlation_id: UUID,
     ) -> None:
+        """Record audit in the authoritative store."""
         session.add(
             AuditEvent(
                 workspace_id=principal.workspace_id,

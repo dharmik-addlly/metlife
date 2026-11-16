@@ -1,4 +1,8 @@
-"""Evidence observations supporting a recommendation."""
+"""Evidence observations supporting a recommendation.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 from sqlalchemy import Column, DateTime, ForeignKey, String
 
@@ -6,6 +10,15 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class RecommendationEvidence(Base):
+    """Link a recommendation to a supporting monitoring observation.
+
+    Attributes:
+        recommendation_id: Identifier of the related recommendation.
+        observation_id: Identifier of the related observation.
+        evidence_role: How the linked evidence supports its subject.
+        linked_at: Timestamp when the evidence was linked.
+    """
+
     __tablename__ = "recommendation_evidence"
 
     recommendation_id = Column(

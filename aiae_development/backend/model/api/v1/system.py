@@ -1,4 +1,8 @@
-"""Pydantic contracts for governed systems, members, and versions."""
+"""Pydantic contracts for governed systems, members, and versions.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from datetime import datetime
 from uuid import UUID
@@ -15,16 +19,22 @@ from utils.v1.enum import (
 
 
 class StrictRequest(BaseModel):
+    """Validate the API input used for strict request."""
+
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
 class SystemOwnerInput(StrictRequest):
+    """Define the data and behavior for system owner input."""
+
     user_id: UUID
     role_key: RoleKey
     is_primary: bool = False
 
 
 class SystemCreateRequest(StrictRequest):
+    """Validate the API input for system create."""
+
     system_key: str = Field(
         min_length=2,
         max_length=80,
@@ -36,6 +46,7 @@ class SystemCreateRequest(StrictRequest):
 
     @model_validator(mode="after")
     def reject_duplicate_owner_roles(self) -> SystemCreateRequest:
+        """Validate reject duplicate owner roles before accepting the model."""
         identities = {(owner.user_id, owner.role_key) for owner in self.owners}
         if len(identities) != len(self.owners):
             raise ValueError("An owner role can be assigned only once per user.")
@@ -43,17 +54,22 @@ class SystemCreateRequest(StrictRequest):
 
 
 class SystemUpdateRequest(StrictRequest):
+    """Validate the API input for system update."""
+
     status: SystemStatus | None = None
     current_stage: LifecycleStage | None = None
 
     @model_validator(mode="after")
     def require_change(self) -> SystemUpdateRequest:
+        """Validate require change before accepting the model."""
         if not self.model_fields_set:
             raise ValueError("At least one system field must be supplied.")
         return self
 
 
 class SystemSummaryResponse(BaseModel):
+    """Describe the API response returned for system summary response."""
+
     id: UUID
     system_key: str
     market_code: str
@@ -66,12 +82,16 @@ class SystemSummaryResponse(BaseModel):
 
 
 class SystemMemberCreateRequest(StrictRequest):
+    """Validate the API input for system member create."""
+
     user_id: UUID
     role_key: RoleKey
     is_primary: bool = False
 
 
 class SystemMemberResponse(BaseModel):
+    """Describe the API response returned for system member response."""
+
     assignment_id: UUID
     user_id: UUID
     email: str
@@ -82,14 +102,20 @@ class SystemMemberResponse(BaseModel):
 
 
 class SystemDetailResponse(SystemSummaryResponse):
+    """Return system detail data through the API."""
+
     owners: list[SystemMemberResponse]
 
 
 class SystemVersionCreateRequest(StrictRequest):
+    """Validate the API input for system version create."""
+
     based_on_id: UUID | None = None
 
 
 class SystemVersionResponse(BaseModel):
+    """Describe the API response returned for system version response."""
+
     id: UUID
     system_id: UUID
     version_no: int

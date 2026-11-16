@@ -1,0 +1,75 @@
+{
+  "review_date": "2026-11-12",
+  "reviewer": "Codex assistant",
+  "pdf_sha256": "1c619d7d2f37dd4af9c34035d24cbb51883569c9fed66aad0079e6bd80e0cd04",
+  "current_pdf_pages": 239,
+  "full_visual_review_baseline": {
+    "pdf_sha256": "20c5380ba103ac9e873269c6d6e94dff3c148fbc236ef14abeb2bb799f70b2bd",
+    "pages": 245,
+    "method": "All pages inspected during the full refinement pass; pre-scope revision record retained in the task backup."
+  },
+  "scope_revision": "Removed only the requested reference paragraph and pending business/product approval note from BRD-JAPAN-VALIDATION. Five requirement rows and all other active-master pages unchanged. PDF text, layout geometry, links and pagination checked.",
+  "changed_sections": [
+    "BRD-JAPAN-VALIDATION"
+  ],
+  "all_current_pages_rasterized": true,
+  "all_current_pages_geometry_and_pagination_checked": true,
+  "repeat_export_text_and_pixels_identical": null,
+  "identified_avoidable_critical_or_high_publication_defects_remaining": [],
+  "application_validation_performed": false,
+  "repeat_export_note": "Appearance and pagination intentionally differ from the preceding export. No identical-export claim is made.",
+  "inspection_artifacts": [
+    "contact_sheets",
+    "V24_Final_Spacing_Review.png",
+    "Integrated_Parts_Visual_Review.png",
+    "V24_Contents_Visual_Review.png",
+    "Clean_Tables_Visual_Review.png",
+    "Part_Glossaries_Visual_Review.png",
+    "Contents_and_Overview_Visual_Review.png",
+    "Polished_Contents_Visual_Review.png",
+    "BRD_Clarity_Visual_Review_1.png",
+    "BRD_Clarity_Visual_Review_2.png",
+    "Specific_Overviews_Visual_Review.png",
+    "Business_Journey_Visual_Review.png"
+  ],
+  "active_master_cover_inspected": true,
+  "visual_design_review": {
+    "reference": "Local Blueprint V2.4 HTML and PDF",
+    "method": "All 248 pages of the initial styled export reviewed in 16 contact sheets. Covers, sign-off, requirements table and architecture inspected at larger scale. After compact index/table spacing correction, the six affected pages were re-inspected in V24_Final_Spacing_Review.png; final document has 243 pages.",
+    "final_spacing_sections": [
+      "4-section-index-1",
+      "4-section-index-2",
+      "4-section-index-3",
+      "4-section-index-4",
+      "4-section-index-5",
+      "TDD-06"
+    ],
+    "active_master_cover_and_content_pages_inspected": true,
+    "content_preservation_report": "../../AIAE_V24_Design_Validation.json"
+  },
+  "previous_review_pdf_sha256": "34d0ad1a86b7dc2b228563b93509568a395d8983edeba4acaf9b113e848e8f01",
+  "integration_visual_review": {
+    "method": "Inspected six changed PDF pages in Integrated_Parts_Visual_Review.png; all current pages checked for geometry, pagination, anchors and content retention. Existing V2.4 design retained.",
+    "pages": [
+      3,
+      9,
+      81,
+      172,
+      180,
+      192
+    ]
+  },
+  "contents_visual_review": {
+    "method": "Inspected final PDF contents, two overview pages and part navigation in V24_Contents_Visual_Review.png. Checked every contents heading, linked target and page number, plus complete ordered coverage. Screen, print and responsive geometry passed.",
+    "artifact": "V24_Contents_Visual_Review.png"
+  },
+  "clean_layout_visual_review": {
+    "artifact": "Clean_Tables_Visual_Review.png",
+    "method": "Inspected representative final PDF PRD, architecture, technical-flow and exclusions pages, plus active HTML. All-page geometry, anchors, continuous numbering and feature retention checked.",
+    "feature_requirement_text_preserved": 73
+  },
+  "glossary_visual_review": {
+    "artifact": "Part_Glossaries_Visual_Review.png",
+    "method": "Inspected all four glossary pages in the final PDF and the Product/Technical glossary HTML at full size. Checked placement, links, unique terms, readable spacing and page numbering."
+  }
+}

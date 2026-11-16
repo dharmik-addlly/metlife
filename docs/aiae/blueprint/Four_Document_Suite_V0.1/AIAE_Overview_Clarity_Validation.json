@@ -1,0 +1,22 @@
+{
+  "updated_pages": [
+    4,
+    5
+  ],
+  "sections": [
+    "MASTER-executive-overview",
+    "MASTER-responsibility-overview"
+  ],
+  "other_pages_unchanged": 238,
+  "scope": "Explain existing commitments; no new delivery scope, completed results or approval claims",
+  "coverage": [
+    "MetLife inputs and AIAE-generated outputs",
+    "Development sandbox and mock APIs",
+    "All 58 UAT cases and evidence",
+    "Japan-data simulation and code-difference review",
+    "Time-to-build Yes/No decision before UAT",
+    "Responsibilities at baseline, candidate, UAT and handover",
+    "Named pre-UAT reviewers and outstanding approval record",
+    "Independent operation and separate document/application acceptance"
+  ]
+}

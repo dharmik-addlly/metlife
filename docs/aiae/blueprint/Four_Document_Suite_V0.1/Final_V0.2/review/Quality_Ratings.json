@@ -1,0 +1,73 @@
+{
+  "scale": 10,
+  "initial_overall": 7.0,
+  "final_overall": 8.8,
+  "dimensions": [
+    {
+      "dimension": "Business alignment",
+      "initial": 8.0,
+      "final": 9.0,
+      "rationale": "Full journey retained; the confirmed Japan-only POC boundary is explicit. Japan baseline validation remains an owner decision."
+    },
+    {
+      "dimension": "Scope clarity",
+      "initial": 8.0,
+      "final": 9.2,
+      "rationale": "Factory, generated application, mocked POC and later production boundaries are explicit."
+    },
+    {
+      "dimension": "Functional completeness",
+      "initial": 7.5,
+      "final": 8.7,
+      "rationale": "Discovery, changes, reviews, failure paths and handover are specified. Executed feature evidence remains outstanding."
+    },
+    {
+      "dimension": "Architecture and technical accuracy",
+      "initial": 6.5,
+      "final": 8.8,
+      "rationale": "State, schema, concurrency, storage and sandbox statements corrected; deployment qualification remains pending."
+    },
+    {
+      "dimension": "Integration and data flow",
+      "initial": 7.0,
+      "final": 8.9,
+      "rationale": "Contract fields, mock flows, ownership and failure outcomes clarified; actual endpoints and routes are unconfirmed."
+    },
+    {
+      "dimension": "Security and governance",
+      "initial": 7.0,
+      "final": 8.6,
+      "rationale": "Proposals separated from enforced controls. Named local authorities and control tests remain necessary."
+    },
+    {
+      "dimension": "Explanation clarity",
+      "initial": 7.0,
+      "final": 9.0,
+      "rationale": "Clearer evidence language, component responsibilities and current/target distinctions."
+    },
+    {
+      "dimension": "Redundancy control",
+      "initial": 6.0,
+      "final": 8.5,
+      "rationale": "Seven overlapping sections consolidated and detail relocated; necessary traceability and scope reminders remain."
+    },
+    {
+      "dimension": "Tables and diagrams",
+      "initial": 7.0,
+      "final": 8.8,
+      "rationale": "Readable feature tables, explained data flow and validated links; dense engineering references still require close reading."
+    },
+    {
+      "dimension": "Visual design and consistency",
+      "initial": 7.0,
+      "final": 9.0,
+      "rationale": "Consistent type, colour, covers, contents and footers; complete rendered layout review performed."
+    },
+    {
+      "dimension": "Stakeholder readiness",
+      "initial": 6.5,
+      "final": 8.0,
+      "rationale": "Ready for structured review. Not a signed baseline, implementation certificate or UAT acceptance."
+    }
+  ]
+}

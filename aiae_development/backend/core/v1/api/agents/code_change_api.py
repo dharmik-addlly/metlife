@@ -1,7 +1,12 @@
-"""Read code runs and replay their durable events."""
+"""Read code runs and replay their durable events.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
@@ -10,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.code_change.service import CodeChangeService
+from core.v1.services.code_change import CodeChangeService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import CodeReviewResponse, CodeRunResponse
 from utils.v1.connections import get_db
@@ -51,7 +56,8 @@ async def stream_code_events(
     if header and header.isdecimal():
         after = max(after, int(header))
 
-    async def body():
+    async def body() -> AsyncIterator[bytes]:
+        """Build the response body returned for this operation."""
         cursor = after
         for _ in range(30):
             if await request.is_disconnected():

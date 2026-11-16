@@ -1,13 +1,22 @@
-"""Generate governed requirement and test-case baselines."""
+"""Generate governed requirement and test-case baselines.
 
+The service selects the fixed generation contract, gathers approved evidence and
+validates structured provider output. Rendering and persistence are delegated to focused
+collaborators before returning the new baseline.
+"""
+
+import re
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompt_loader import load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.prompts import load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
 from core.v1.services.requirements.evidence_service import RequirementsEvidenceService
@@ -22,13 +31,23 @@ from core.v1.services.requirements.generation_specs import (
 )
 from core.v1.services.requirements.persistence import RequirementsPersistence
 from core.v1.services.requirements.rendering import RequirementsRenderer
+from core.v1.services.requirements.story_generation import (
+    generate_cases,
+    generate_stories,
+    repair_baseline,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import WorkItem
+from utils.v1.errors import ProviderUnavailableError
+
+_MAX_GENERATION_ATTEMPTS = 5
 
 
 class RequirementsGenerationService:
+    """Coordinate requirements generation business operations."""
+
     @staticmethod
     async def generate_requirements(
         session: AsyncSession,
@@ -38,7 +57,10 @@ class RequirementsGenerationService:
         provider: AIProvider,
         storage: ArtifactStorage,
         correlation_id: UUID,
+        *,
+        progress: ProgressReporter | None = None,
     ) -> RequirementsArtifactResponse:
+        """Generate requirements from the approved inputs."""
         return await RequirementsGenerationService._generate(
             session,
             principal,
@@ -48,6 +70,7 @@ class RequirementsGenerationService:
             storage,
             correlation_id,
             REQUIREMENTS_SPEC,
+            progress,
         )
 
     @staticmethod
@@ -59,7 +82,10 @@ class RequirementsGenerationService:
         provider: AIProvider,
         storage: ArtifactStorage,
         correlation_id: UUID,
+        *,
+        progress: ProgressReporter | None = None,
     ) -> RequirementsArtifactResponse:
+        """Generate test cases from the approved inputs."""
         return await RequirementsGenerationService._generate(
             session,
             principal,
@@ -69,6 +95,7 @@ class RequirementsGenerationService:
             storage,
             correlation_id,
             TEST_CASES_SPEC,
+            progress,
         )
 
     @staticmethod
@@ -81,7 +108,20 @@ class RequirementsGenerationService:
         storage: ArtifactStorage,
         correlation_id: UUID,
         spec: GenerationSpec,
+        progress: ProgressReporter | None = None,
     ) -> RequirementsArtifactResponse:
+        """Generate requirements generation from approved evidence."""
+        stage = "requirements" if spec.kind == "requirement_baseline" else "test_cases"
+        report_progress(
+            progress,
+            stage=stage,
+            step="preparing_sources",
+            message=(
+                "Preparing the approved business context"
+                if stage == "requirements"
+                else "Preparing the approved user stories"
+            ),
+        )
         evidence = await RequirementsEvidenceService.load(
             session,
             principal,
@@ -90,6 +130,7 @@ class RequirementsGenerationService:
             storage,
             artifact_kind=spec.input_kind,
             output_kind=spec.kind,
+            supplemental_kinds=spec.supplemental_input_kinds,
         )
         handle = await ExecutionService.start(
             session,
@@ -99,42 +140,21 @@ class RequirementsGenerationService:
             agent_key=spec.prompt.value,
             step_key="generate",
             input_hash=evidence.fingerprint,
-            source_selection_text=str(evidence.artifact_id),
+            source_selection_text=",".join(
+                str(item)
+                for item in (
+                    evidence.artifact_id,
+                    *(value.artifact_id for value in evidence.additional),
+                )
+            ),
             thread_id=str(conversation_id),
             model_name=gemini_config.GEMINI_MODEL,
             prompt_version=spec.prompt_version,
             correlation_id=correlation_id,
         )
         try:
-            result = await provider.generate(
-                AIRequest(
-                    system_instruction=load_agent_prompt(spec.prompt),
-                    messages=(
-                        AIMessage(
-                            role="user",
-                            text=(
-                                "Generate the governed "
-                                f"{spec.kind.replace('_', ' ')}. "
-                                "Use only the supplied evidence."
-                            ),
-                        ),
-                        *evidence.review_messages,
-                    ),
-                    sources=(
-                        evidence.source,
-                        *((evidence.prior.source,) if evidence.prior else ()),
-                    ),
-                    response_schema=spec.schema,
-                    model=gemini_config.GEMINI_MODEL,
-                    prompt_version=spec.prompt_version,
-                    max_output_tokens=gemini_config.GEMINI_MAX_OUTPUT_TOKENS,
-                    thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
-                )
-            )
-            if spec.kind == "requirement_baseline":
-                rendered = RequirementsRenderer.requirements(result.output, evidence)
-            else:
-                requirement_ids = set(
+            requirement_ids = (
+                set(
                     await session.scalars(
                         select(WorkItem.item_key).where(
                             WorkItem.system_version_id == evidence.system_version_id,
@@ -143,20 +163,183 @@ class RequirementsGenerationService:
                         )
                     )
                 )
+                if spec.kind != "requirement_baseline"
+                else None
+            )
+            if requirement_ids is not None:
                 await session.commit()
-                rendered = RequirementsRenderer.test_cases(
-                    result.output, requirement_ids
+            scenario_ids = (
+                set(
+                    re.findall(
+                        r"\bREQ-[0-9]{3,}-SC-[0-9]{2,}\b", evidence.source.content
+                    )
                 )
+                if requirement_ids is not None
+                else None
+            )
+            if requirement_ids is not None and not scenario_ids:
+                raise ProviderUnavailableError("provider_invalid_response")
+            request = AIRequest(
+                system_instruction=load_agent_prompt(spec.prompt),
+                messages=(
+                    AIMessage(
+                        role="user",
+                        text=(
+                            "Generate the governed "
+                            f"{spec.kind.replace('_', ' ')}. "
+                            "Use only the supplied evidence."
+                        ),
+                    ),
+                    *evidence.review_messages,
+                ),
+                sources=(
+                    evidence.source,
+                    *(item.source for item in evidence.additional),
+                    *((evidence.prior.source,) if evidence.prior else ()),
+                ),
+                response_schema=spec.schema,
+                model=gemini_config.GEMINI_MODEL,
+                prompt_version=spec.prompt_version,
+                max_output_tokens=None,
+                thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+            )
+            report_progress(
+                progress,
+                stage=stage,
+                step="drafting",
+                message=(
+                    "Creating detailed user stories and scenarios"
+                    if stage == "requirements"
+                    else ("Creating positive, negative, boundary, and edge test cases")
+                ),
+            )
+            review_request = request
+            scoped_feedback = {}
+            result = None
+            for attempt in range(_MAX_GENERATION_ATTEMPTS):
+                try:
+                    if scoped_feedback:
+                        result = await repair_baseline(
+                            provider, review_request, result, scoped_feedback
+                        )
+                    elif evidence.prior is not None or result is not None:
+                        result = await provider.generate(request)
+                    elif requirement_ids is None:
+                        result = await generate_stories(provider, request, progress)
+                    else:
+                        result = await generate_cases(
+                            provider, request, requirement_ids, progress
+                        )
+                    report_progress(
+                        progress,
+                        stage=stage,
+                        step="checking",
+                        message=(
+                            "Checking each story for detail and traceability"
+                            if stage == "requirements"
+                            else "Checking test coverage and traceability"
+                        ),
+                    )
+                    rendered = (
+                        RequirementsRenderer.requirements(result.output, evidence)
+                        if requirement_ids is None
+                        else RequirementsRenderer.test_cases(
+                            result.output,
+                            requirement_ids,
+                            scenario_ids or set(),
+                        )
+                    )
+                    review_result = await review_artifact(
+                        provider,
+                        review_request,
+                        result.output,
+                    )
+                    result = replace(
+                        result,
+                        input_token_count=(result.input_token_count or 0)
+                        + (review_result.input_token_count or 0),
+                        output_token_count=(result.output_token_count or 0)
+                        + (review_result.output_token_count or 0),
+                        cached_input_token_count=(result.cached_input_token_count or 0)
+                        + (review_result.cached_input_token_count or 0),
+                        latency_ms=result.latency_ms + review_result.latency_ms,
+                    )
+                    break
+                except ProviderUnavailableError as exc:
+                    if (
+                        exc.error_code != "provider_invalid_response"
+                        or attempt == _MAX_GENERATION_ATTEMPTS - 1
+                    ):
+                        raise
+                    scoped_feedback = getattr(exc, "item_reviews", {})
+                    if (
+                        result is not None
+                        and hasattr(result.output, "cases")
+                        and any(
+                            len(case.requirement_ids) != 1
+                            for case in result.output.cases
+                        )
+                    ):
+                        scoped_feedback = {}
+                    report_progress(
+                        progress,
+                        stage=stage,
+                        step="refining",
+                        message=(
+                            f"Refining {len(scoped_feedback)} stories after review"
+                            if scoped_feedback
+                            else "Refining the draft after reviewing its details"
+                        ),
+                    )
+                    request = replace(
+                        request,
+                        messages=(
+                            *request.messages,
+                            *(
+                                [
+                                    AIMessage(
+                                        role="assistant",
+                                        text=result.output.model_dump_json(),
+                                    )
+                                ]
+                                if result is not None
+                                else []
+                            ),
+                            AIMessage(
+                                role="user",
+                                text=(
+                                    "The previous candidate failed application "
+                                    "validation. Return a complete replacement that "
+                                    "satisfies every format, atomicity, traceability, "
+                                    "and category rule in the system instruction. "
+                                    + getattr(exc, "detail", "")
+                                ),
+                            ),
+                        ),
+                    )
         except BaseException as exc:
             await fail_provider(session, handle, exc)
         try:
+            report_progress(
+                progress,
+                stage=stage,
+                step="saving",
+                message=(
+                    "Saving the completed user stories"
+                    if stage == "requirements"
+                    else "Saving the completed test cases"
+                ),
+            )
             staged = await GeneratedArtifactService.stage_markdown(
-                storage, rendered.markdown
+                storage,
+                rendered.markdown,
+                session=session,
+                handle=handle,
             )
         except BaseException as exc:
             await fail_staging(session, handle)
             raise exc
-        return await RequirementsPersistence.persist(
+        response = await RequirementsPersistence.persist(
             session,
             principal,
             system_id,
@@ -174,3 +357,15 @@ class RequirementsGenerationService:
             correlation_id=correlation_id,
             result=result,
         )
+        report_progress(
+            progress,
+            stage=stage,
+            step="completed",
+            status="completed",
+            message=(
+                "The user stories are ready"
+                if stage == "requirements"
+                else "The test cases are ready"
+            ),
+        )
+        return response

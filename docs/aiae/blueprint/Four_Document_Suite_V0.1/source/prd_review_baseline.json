@@ -1,0 +1,590 @@
+{
+  "source": "AIAE_Master_Sign_Off.html before expert redesign",
+  "date": "2026-11-13",
+  "records": [
+    {
+      "name": "AIAE Lead Management POC",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-aiae-lead-management-poc",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Generate a usable Japan lead-management application; demonstrate the agreed journeys and automated checks.",
+      "check": "Generate a usable Japan lead-management application; demonstrate the agreed journeys and automated checks."
+    },
+    {
+      "name": "Foundation of Proven JP Lead Nurturing",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-foundation-of-proven-jp-lead-nurturing",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Match agreed Japan features, behaviour and governance; record permitted differences. Exact UI replication is not required.",
+      "check": "Match agreed Japan features, behaviour and governance; record permitted differences. Exact UI replication is not required."
+    },
+    {
+      "name": "Japan POC configuration and revision",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-japan-poc-configuration-and-revision",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Change agreed workflows and business rules; verify prior versions and unrelated journeys remain intact.",
+      "check": "Change agreed workflows and business rules; verify prior versions and unrelated journeys remain intact."
+    },
+    {
+      "name": "Project workspace",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-project-workspace",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Keep project files, access, versions and named reviewers together; confirm they are retained when reopened.",
+      "check": "Keep project files, access, versions and named reviewers together; confirm they are retained when reopened."
+    },
+    {
+      "name": "Business understanding",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-business-understanding",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Review the users, business outcome, scope and unanswered questions before generation.",
+      "check": "Review the users, business outcome, scope and unanswered questions before generation."
+    },
+    {
+      "name": "Requirements and journeys",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-requirements-and-journeys",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Record journeys, rules and owners; link them to examples with expected results.",
+      "check": "Record journeys, rules and owners; link them to examples with expected results."
+    },
+    {
+      "name": "Screens and workflow design",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-screens-and-workflow-design",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Review screen flows, input fields and validation against the agreed customer journey.",
+      "check": "Review screen flows, input fields and validation against the agreed customer journey."
+    },
+    {
+      "name": "Data sources and database design",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-data-sources-and-database-design",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Review approved sources, tables, keys/relationships, ER/data flows, typed field mappings and migration before generation.",
+      "check": "Review approved sources, tables, keys/relationships, ER/data flows, typed field mappings and migration before generation."
+    },
+    {
+      "name": "Application generation",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-application-generation",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Generate runnable code and migrations; verify build/start-up and record missing dependencies or tools.",
+      "check": "Generate runnable code and migrations; verify build/start-up and record missing dependencies or tools."
+    },
+    {
+      "name": "Testing and handover",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-testing-and-handover",
+      "page": "PRD-REGIONAL-PLATFORM",
+      "requirement": "Check valid, invalid, denied-access and failure cases; hand over code, designs, setup, results and known limits.",
+      "check": "Check valid, invalid, denied-access and failure cases; hand over code, designs, setup, results and known limits."
+    },
+    {
+      "name": "Campaign publishing and activation",
+      "status": "Out of scope",
+      "anchor": "PRD-feature-campaign-publishing-and-activation",
+      "page": "PRD-SCOPE-EXCLUSIONS",
+      "requirement": "Campaign publishing and activation Live launch/channel operation is excluded. Campaign plans, content drafts and review.",
+      "check": ""
+    },
+    {
+      "name": "Campaign controls",
+      "status": "Out of scope",
+      "anchor": "PRD-feature-campaign-controls",
+      "page": "PRD-SCOPE-EXCLUSIONS",
+      "requirement": "Campaign controls Operating bids, budgets, targeting and publishing schedules is excluded. Audience design and campaign briefs.",
+      "check": ""
+    },
+    {
+      "name": "Traffic routing",
+      "status": "Out of scope",
+      "anchor": "PRD-feature-traffic-routing",
+      "page": "PRD-SCOPE-EXCLUSIONS",
+      "requirement": "Traffic routing Live visitor/acquisition routing is excluded. Mock lead-source records and forms.",
+      "check": ""
+    },
+    {
+      "name": "Campaign optimisation",
+      "status": "Out of scope",
+      "anchor": "PRD-feature-campaign-optimisation",
+      "page": "PRD-SCOPE-EXCLUSIONS",
+      "requirement": "Campaign optimisation Live audience, creative, channel-mix and spend optimisation is excluded. Agreed test-data reporting.",
+      "check": ""
+    },
+    {
+      "name": "Advisor coaching and role-play",
+      "status": "Out of scope",
+      "anchor": "PRD-feature-advisor-coaching-and-role-play",
+      "page": "PRD-SCOPE-EXCLUSIONS",
+      "requirement": "Advisor coaching and role-play Training simulations/practice tools are excluded. Advisor briefs and talking points.",
+      "check": ""
+    },
+    {
+      "name": "Win and loss analysis",
+      "status": "Out of scope",
+      "anchor": "PRD-feature-win-and-loss-analysis",
+      "page": "PRD-SCOPE-EXCLUSIONS",
+      "requirement": "Win and loss analysis Sales-reason analytics and live sales connections are excluded. Mock outcomes; supplied scores stay unchanged.",
+      "check": ""
+    },
+    {
+      "name": "Requirements discovery and interview flow",
+      "status": "New requirement",
+      "anchor": "PRD-feature-requirements-discovery-and-interview-flow",
+      "page": "PRD-DISCOVERY",
+      "requirement": "Guide Japan stakeholders through workflows, products, channels, policies, sources, connectors and constraints. Flag unanswered or conflicting answers; allow summary correction before saving a versioned baseline. This is internal discovery, not a customer chatbot.",
+      "check": "Trace answers to the agreed baseline; correct an answer, resolve conflicts and identify the new version."
+    },
+    {
+      "name": "Market questionnaire support",
+      "status": "New requirement",
+      "anchor": "PRD-feature-market-questionnaire-support",
+      "page": "PRD-DISCOVERY",
+      "requirement": "Version the Japan questionnaire and its channels, customers, process, data, systems, human decisions and measures. Support local questions, draft answers, owners, documents and dates; mark unknown or not applicable.",
+      "check": "Save/reopen two Japan versions. Compare answers, unknowns, review state, owners and evidence."
+    },
+    {
+      "name": "Initial market gap analysis",
+      "status": "New requirement",
+      "anchor": "PRD-feature-initial-market-gap-analysis",
+      "page": "PRD-DISCOVERY",
+      "requirement": "Compare Japan responses/evidence with the agreed business baseline before build. Distinguish facts, assumptions, missing inputs and gaps. Record impact, priority, owner and treatment: common requirement, local configuration, material exception or not ready. Obtain business review.",
+      "check": "Trace one gap to evidence, the business decision and the proposed build requirement."
+    },
+    {
+      "name": "Requirements Discovery",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-requirements-discovery",
+      "page": "PRD-CONTEXT-PACKAGE",
+      "requirement": "Earlier discovery requirement. The interview, questionnaire and gap-assessment specifications are held together in Discovery tools.",
+      "check": "Use the Discovery tools checks and reviewed baseline. Discovery tools →"
+    },
+    {
+      "name": "Context Package & Solution Planning",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-context-package-solution-planning",
+      "page": "PRD-CONTEXT-PACKAGE",
+      "requirement": "Export an editable context package: workflows, agents, rules, controls, integrations and implementation plan. Preserve source-requirement links, assumptions, dependencies and open decisions.",
+      "check": "Edit/export all six areas; verify links, versions and unresolved dependencies."
+    },
+    {
+      "name": "Japan Configuration & Reconfiguration",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-japan-configuration-reconfiguration",
+      "page": "PRD-CONTEXT-PACKAGE",
+      "requirement": "Allow authorised export, edit and re-upload. Validate structure, Japan context and baseline; preview conflicts. Update configurations, workflows, capabilities or solution agents. Keep prior versions and other projects unchanged.",
+      "check": "Change one rule; reject invalid/stale packages without overwriting the baseline."
+    },
+    {
+      "name": "Multiple projects, workflows and versions",
+      "status": "New requirement",
+      "anchor": "PRD-feature-multiple-projects-workflows-and-versions",
+      "page": "PRD-WORKSPACE",
+      "requirement": "Support named projects with multiple discovery, generation and change workflows. Show project, Japan context, workflow and version. Keep requirements, designs, candidates, results and saved state separate.",
+      "check": "Switch two projects and two workflows each; reopen versions with correct files, decisions and results."
+    },
+    {
+      "name": "Frontend code-difference view",
+      "status": "New requirement",
+      "anchor": "PRD-feature-frontend-code-difference-view",
+      "page": "PRD-WORKSPACE",
+      "requirement": "Compare baseline/candidate versions. Show added, edited and deleted files and line differences, linked to requirement/workflow. Accept/reject is separate from merge, release and deployment.",
+      "check": "Review all three change types. A stale baseline requires a fresh comparison."
+    },
+    {
+      "name": "Japan project isolation",
+      "status": "New requirement",
+      "anchor": "PRD-feature-japan-project-isolation",
+      "page": "PRD-WORKSPACE",
+      "requirement": "Keep each Japan project’s requirements, configuration, permissions, versions and results separate, including baseline and candidate projects.",
+      "check": "Change project A; project B’s files, permissions and results stay unchanged."
+    },
+    {
+      "name": "Configurable Human Gates",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-configurable-human-gates",
+      "page": "PRD-PLATFORM-JOURNEYS",
+      "requirement": "Configure review, approval and escalation by workflow/decision in Japan, with named roles and recorded settings. Authorised users may disable optional gates; mandatory controls remain active. Enterprise ARB/approval administration is excluded.",
+      "check": "Enable/disable an optional gate; trigger escalation; verify mandatory gates cannot be bypassed."
+    },
+    {
+      "name": "Expanded Lead Management Workflows",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-expanded-lead-management-workflows",
+      "page": "PRD-PLATFORM-JOURNEYS",
+      "requirement": "Support extra signals, earlier decisions, dynamic routing and revival priority for agent-led, new/existing-customer journeys. Use approved fixtures and supplied scores; each detailed feature retains its own scope status.",
+      "check": "Replay a new signal, early decision, route change and revival-priority change against expected outcomes."
+    },
+    {
+      "name": "Journey Orchestration",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-journey-orchestration",
+      "page": "PRD-PLATFORM-JOURNEYS",
+      "requirement": "Adjust journeys to signals, needs and objectives. Explain transitions; enforce Japan rules, consent, suppression, priorities and human gates. Simulate nurture, hold, revival and agent handoff without live contact.",
+      "check": "Change a signal; verify the transition, permissions, suppression and mandatory gates."
+    },
+    {
+      "name": "Audience segmentation and targeting",
+      "status": "New requirement",
+      "anchor": "PRD-feature-audience-segmentation-and-targeting",
+      "page": "PRD-02",
+      "requirement": "Define audiences from approved customer, market and channel data.",
+      "check": "Review fixture audiences against approved data and selection rules."
+    },
+    {
+      "name": "Campaign planning and briefs",
+      "status": "New requirement",
+      "anchor": "PRD-feature-campaign-planning-and-briefs",
+      "page": "PRD-02",
+      "requirement": "Create briefs with objective, audience, product and expected response.",
+      "check": "Verify all four planning fields."
+    },
+    {
+      "name": "Campaign content creation",
+      "status": "New requirement",
+      "anchor": "PRD-feature-campaign-content-creation",
+      "page": "PRD-02",
+      "requirement": "Draft on-brand content from approved product facts/claims.",
+      "check": "Review brand, facts and claims against approved references."
+    },
+    {
+      "name": "Campaign compliance and privacy review",
+      "status": "New requirement",
+      "anchor": "PRD-feature-campaign-compliance-and-privacy-review",
+      "page": "PRD-02",
+      "requirement": "Flag content, consent and privacy issues against approved rules for MetLife review.",
+      "check": "Replay positive/negative examples; record issues and reviewer action."
+    },
+    {
+      "name": "Dynamic lead-capture forms",
+      "status": "New requirement",
+      "anchor": "PRD-feature-dynamic-lead-capture-forms",
+      "page": "PRD-02",
+      "requirement": "Adapt forms to the enquiry; validate required fields. Test data and mocks only; no chatbots/conversational AI.",
+      "check": "Change enquiry type; check fields, errors and mock submission."
+    },
+    {
+      "name": "Intent detection",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-intent-detection",
+      "page": "PRD-02",
+      "requirement": "Infer intent from approved digital behaviour before/after lead creation.",
+      "check": "Replay signals before/after capture; review intent."
+    },
+    {
+      "name": "Organic, paid and app lead intake",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-organic-paid-and-app-lead-intake",
+      "page": "PRD-03",
+      "requirement": "Read test leads from organic, paid and MetLife app sources; retain each source.",
+      "check": "Load each source; verify source retention."
+    },
+    {
+      "name": "Agent-led channel",
+      "status": "New requirement",
+      "anchor": "PRD-feature-agent-led-channel",
+      "page": "PRD-03",
+      "requirement": "Receive agent test leads; retain sharing agent and consent. Mocks only; no D2C intake.",
+      "check": "Verify agent identity and consent survive intake."
+    },
+    {
+      "name": "Lead data validation",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-lead-data-validation",
+      "page": "PRD-03",
+      "requirement": "Check required fields and quality; hold or return invalid records.",
+      "check": "If included: reject/hold invalid fixtures with reasons."
+    },
+    {
+      "name": "Duplicate handling and identity",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-duplicate-handling-and-identity",
+      "page": "PRD-03",
+      "requirement": "Merge confirmed duplicates, enrich permitted data and hold uncertain matches for review.",
+      "check": "Verify confirmed merge versus uncertain-match review."
+    },
+    {
+      "name": "New or existing customer flag",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-new-or-existing-customer-flag",
+      "page": "PRD-03",
+      "requirement": "Identify prospects and existing customers; keep unresolved identities separate.",
+      "check": "If included: classify fixtures; preserve unresolved cases."
+    },
+    {
+      "name": "Consent capture and history",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-consent-capture-and-history",
+      "page": "PRD-03",
+      "requirement": "Record permission, source, changes and withdrawal.",
+      "check": "If included: replay changes and withdrawal history."
+    },
+    {
+      "name": "Consent checks and preferences",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-consent-checks-and-preferences",
+      "page": "PRD-03",
+      "requirement": "Check permission before simulated contact; enforce preferences, quiet hours and frequency limits.",
+      "check": "Replay permitted, suppressed and out-of-hours contact."
+    },
+    {
+      "name": "Lead segmentation and personas",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-lead-segmentation-and-personas",
+      "page": "PRD-03",
+      "requirement": "Classify from approved profile/behaviour data; show confidence.",
+      "check": "Review approved examples and displayed confidence."
+    },
+    {
+      "name": "Score-based next action",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-score-based-next-action",
+      "page": "PRD-03",
+      "requirement": "Apply agreed action rules to supplied test scores; never calculate or update scores.",
+      "check": "Verify actions; supplied scores remain unchanged."
+    },
+    {
+      "name": "Priority tiers and lead status",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-priority-tiers-and-lead-status",
+      "page": "PRD-03",
+      "requirement": "Apply business-defined priority tiers and status rules.",
+      "check": "If included: test agreed tier/status boundaries."
+    },
+    {
+      "name": "Human review of uncertain decisions",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-human-review-of-uncertain-decisions",
+      "page": "PRD-03",
+      "requirement": "Escalate uncertain persona/score decisions and cases near handoff thresholds.",
+      "check": "If included: trigger uncertainty and threshold review."
+    },
+    {
+      "name": "Dynamic journey routing",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-dynamic-journey-routing",
+      "page": "PRD-04",
+      "requirement": "Route between nurture, hold, suppress, revive and advisor handoff.",
+      "check": "Replay every permitted transition."
+    },
+    {
+      "name": "Agent-led routing",
+      "status": "New requirement",
+      "anchor": "PRD-feature-agent-led-routing",
+      "page": "PRD-04",
+      "requirement": "Return test leads to their sharing agent under agreed rules. Mocks only; no D2C routing.",
+      "check": "Verify the lead returns to its sharing agent."
+    },
+    {
+      "name": "Advisor matching",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-advisor-matching",
+      "page": "PRD-04",
+      "requirement": "Match by location, language, capacity and skills.",
+      "check": "If included: test all four matching constraints."
+    },
+    {
+      "name": "Response deadlines and escalation",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-response-deadlines-and-escalation",
+      "page": "PRD-04",
+      "requirement": "Track assignment/response deadlines; escalate overdue actions.",
+      "check": "If included: simulate overdue response and escalation."
+    },
+    {
+      "name": "Personalised messages",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-personalised-messages",
+      "page": "PRD-04",
+      "requirement": "Draft from permitted context, with required human review.",
+      "check": "Review permitted context and required approvals."
+    },
+    {
+      "name": "Offer and incentive selection",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-offer-and-incentive-selection",
+      "page": "PRD-04",
+      "requirement": "Recommend approved offers/incentives from intent and agreed rules.",
+      "check": "Verify approved offers and rule compliance."
+    },
+    {
+      "name": "Channel and send-time choice",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-channel-and-send-time-choice",
+      "page": "PRD-04",
+      "requirement": "Recommend channel/time within consent, preferences and frequency limits; no live sends.",
+      "check": "Verify permitted recommendations; no live send."
+    },
+    {
+      "name": "Speed to first contact",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-speed-to-first-contact",
+      "page": "PRD-04",
+      "requirement": "Measure simulated first-contact time; flag delays against agreed targets.",
+      "check": "If included: compare fixture timing with target."
+    },
+    {
+      "name": "Advisor briefing",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-advisor-briefing",
+      "page": "PRD-04",
+      "requirement": "Summarise context, previous contact, signals and handoff reason.",
+      "check": "Compare brief with source fixture and handoff."
+    },
+    {
+      "name": "Advisor next action and talking points",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-advisor-next-action-and-talking-points",
+      "page": "PRD-04",
+      "requirement": "Suggest actions/talking points; the advisor owns customer decisions.",
+      "check": "Review suggestions; retain advisor decision authority."
+    },
+    {
+      "name": "Conversion tracking",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-conversion-tracking",
+      "page": "PRD-06",
+      "requirement": "Record mock application/sale outcomes for agreed journeys; never update scores.",
+      "check": "Verify mock outcome and unchanged scores."
+    },
+    {
+      "name": "Stalled application follow-up",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-stalled-application-follow-up",
+      "page": "PRD-06",
+      "requirement": "Detect delays from mock application, identity-check and underwriting status; suggest follow-up.",
+      "check": "If included: replay delays and review follow-up."
+    },
+    {
+      "name": "Non-converted lead nurturing",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-non-converted-lead-nurturing",
+      "page": "PRD-06",
+      "requirement": "Nurture, recycle, revive or retire using permission, engagement and non-conversion reasons.",
+      "check": "Replay each action with permission checks."
+    },
+    {
+      "name": "Existing-customer journeys",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-existing-customer-journeys",
+      "page": "PRD-06",
+      "requirement": "Support retention, renewal, referral, up-sell and cross-sell within agreed purpose and permissions.",
+      "check": "Review fixtures for each permitted journey."
+    },
+    {
+      "name": "Policy and servicing context",
+      "status": "Pending decision",
+      "anchor": "PRD-feature-policy-and-servicing-context",
+      "page": "PRD-06",
+      "requirement": "Use approved test policy/servicing data for agreed Japan journeys.",
+      "check": "If included: verify approved fields only."
+    },
+    {
+      "name": "Source-to-sale reporting",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-source-to-sale-reporting",
+      "page": "PRD-06",
+      "requirement": "Report conversion, contact timing and nurture results from POC test events.",
+      "check": "Reconcile report figures with test events."
+    },
+    {
+      "name": "Source and channel attribution",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-source-and-channel-attribution",
+      "page": "PRD-06",
+      "requirement": "Retain permitted sources/channels through agent-led intake and routing; no D2C.",
+      "check": "Trace agent-led source through routing/reporting."
+    },
+    {
+      "name": "Journey coordination and review",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-journey-coordination-and-review",
+      "page": "PRD-06",
+      "requirement": "Coordinate journeys; propose business-rule changes for human review. AIAE itself stays unchanged.",
+      "check": "Review a proposal; platform remains unchanged."
+    },
+    {
+      "name": "External-system integration through approved APIs",
+      "status": "New requirement",
+      "anchor": "PRD-feature-external-system-integration-through-approved-apis",
+      "page": "PRD-INTEGRATION",
+      "requirement": "Generate adapters for any MetLife-approved API: CRM, scoring/propensity, API-exposed databases or other services. Capture endpoint/method, authentication, request/response formats, field mappings and errors. Missing contract details block dependent work; MetLife owns later live activation.",
+      "check": "Generate lead-status and scoring/propensity adapters. Verify versioned mappings and mock success/errors; no live calls or local score calculation."
+    },
+    {
+      "name": "Generated integration code without live POC connections",
+      "status": "New requirement",
+      "anchor": "PRD-feature-generated-integration-code-without-live-poc-connections",
+      "page": "PRD-INTEGRATION",
+      "requirement": "Deliver client/adapter code, payload validation, configuration placeholders, contract tests, setup guidance and activation prerequisites. Use approved mock endpoints; no production credentials or direct external database access.",
+      "check": "Test success, invalid data/configuration, missing records, denied access, timeouts and errors. Verify no live market-system request."
+    },
+    {
+      "name": "Updates to generated code",
+      "status": "New requirement",
+      "anchor": "PRD-feature-updates-to-generated-code",
+      "page": "PRD-GENERATED-CODE",
+      "requirement": "Revise an existing AIAE-generated version for approved requirements, including minor rules. Update affected code/configuration/tests; preserve prior versions and unrelated behaviour. Show differences and apply configured gates before sandbox deployment.",
+      "check": "Change a reminder interval; verify targeted/regression tests, new candidate, unchanged baseline and unaffected Japan project."
+    },
+    {
+      "name": "Continuous Learning",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-continuous-learning",
+      "page": "PRD-PLATFORM-CHANGE",
+      "requirement": "Earlier learning requirement, addressed only by the separate post-handover Japan simulation. Human approval applies; platform self-improvement stays excluded.",
+      "check": "Use the Japan simulation checks. Japan simulation →"
+    },
+    {
+      "name": "Governed Change & Deployment",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-governed-change-deployment",
+      "page": "PRD-PLATFORM-CHANGE",
+      "requirement": "Show changes across solution agents, workflows and files. Run automated checks and configured human review before sandbox CI/CD. Record exact candidate, gate decision, deployment result and rollback version.",
+      "check": "Review added/edited/deleted files. Test optional review on/off; mandatory gates and failed checks block deployment."
+    },
+    {
+      "name": "Auditability & Transparency",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-auditability-transparency",
+      "page": "PRD-PLATFORM-CHANGE",
+      "requirement": "Link actor/time, Japan project, requirement, input/output versions, rationale and outcome across decisions, runs, approvals, configuration and deployments. Export reviewable history without secrets or unnecessary customer data. Formal audit administration stays with MetLife.",
+      "check": "Trace one requirement through decision, workflow, approval or permitted bypass, revision and sandbox deployment."
+    },
+    {
+      "name": "Handover for independent MetLife operation",
+      "status": "New requirement",
+      "anchor": "PRD-feature-handover-for-independent-metlife-operation",
+      "page": "PRD-HANDOVER",
+      "requirement": "Transfer the versioned platform, Japan POC and operating package. Named owners receive repository/admin access; no embedded credentials or vendor-only dependencies.",
+      "check": "MetLife independently builds, configures, starts/stops, tests and performs an approved change in a clean environment. Record unmet dependencies."
+    },
+    {
+      "name": "Operational Deployment & Validation",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-operational-deployment-validation",
+      "page": "PRD-HANDOVER",
+      "requirement": "Deploy in MetLife’s approved development sandbox; prove usability, maintainability and independent operation. Confirm host/access/services/dependencies. No production release/monitoring.",
+      "check": "Run the interface, checks, diagnostics and recovery; retain results and limits."
+    },
+    {
+      "name": "Platform Ownership & Knowledge Transfer",
+      "status": "Previously planned",
+      "anchor": "PRD-feature-platform-ownership-knowledge-transfer",
+      "page": "PRD-HANDOVER",
+      "requirement": "Earlier ownership requirement; the versioned operating package and independent-operation exercise below are the single handover specification.",
+      "check": "MetLife proves independent operation using that package."
+    },
+    {
+      "name": "Simulated continuous improvement using Japan POC data",
+      "status": "New requirement",
+      "anchor": "PRD-feature-simulated-continuous-improvement-using-japan-poc-data",
+      "page": "PRD-IMPROVEMENT",
+      "requirement": "Use approved, versioned Japan business and technical results after review and handover. Recommend changes to the generated application; MetLife decides.",
+      "check": "Validate packs; review recommendations; replay approved changes on the same fixtures and record regressions."
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+﻿[
+  {
+    "page": "systems.html?returning=1&u=1&coach=0",
+    "errors": [],
+    "warnings": [],
+    "external": [],
+    "title": "Lead nurturing systems · AIAE Lead Nurturing",
+    "h1": "Lead nurturing systems",
+    "overflowX": false,
+    "selftest": {
+      "errors": [],
+      "deadControls": [],
+      "badLinks": [],
+      "missingTourTarget": [],
+      "overflowX": false,
+      "externalRequests": []
+    },
+    "eval": {
+      "noMatches": true,
+      "cleared": 2,
+      "table": true,
+      "layout": "table",
+      "help": "How AIAE works\n\nSeven steps from your documents to a tested lead nurturing system. You approve key gates.\n\nDiscover\n1\nStep 1:\nUpload what you have\nDiscover\n2\nStep 2:\nAIAE confirms what it understood\nDiscover\n3\nStep 3:\nChat to fill the gaps\nDiscover\n4\nStep 4:\nContext package\nYou approve\n: Data Owner approves\nDesign\n5\nStep 5:\nAIAE designs the system\nv1 v2 v3\nDesign\n6\nStep 6:\nClickable HTML prototype\nYou approve\n: You approve the design\nBuild & release\n7\nStep 7:\nBuild, test and release\nYou approve\n: You approve each release\nClose",
+      "links": [
+        {
+          "text": "New lead nurturing system",
+          "href": "new-system.html?step=start"
+        },
+        {
+          "text": "Continue",
+          "href": "data.html?sys=jp-seminar&view=mapping"
+        },
+        {
+          "text": "Waiting for you",
+          "href": "approvals.html"
+        },
+        {
+          "text": "JAPAN BROCHURE & SEMINAR APPLICANT FOLLOW-UP",
+          "href": "system.html?sys=jp-seminar"
+        },
+        {
+          "text": "Check the field mapping",
+          "href": "data.html?sys=jp-seminar&view=mapping"
+        },
+        {
+          "text": "JAPAN CONSULTATION REQUEST FAST-TRACK",
+          "href": "system.html?sys=jp-consult"
+        },
+        {
+          "text": "Check monitoring",
+          "href": "operations.html?sys=jp-consult&view=overview"
+        }
+      ]
+    },
+    "ok": true
+  },
+  {
+    "page": "systems.html?sim=error&coach=0",
+    "errors": [],
+    "warnings": [],
+    "external": [],
+    "title": "Lead nurturing systems · AIAE Lead Nurturing",
+    "h1": "Lead nurturing systems",
+    "overflowX": false,
+    "selftest": {
+      "errors": [],
+      "deadControls": [],
+      "badLinks": [],
+      "missingTourTarget": [],
+      "overflowX": false,
+      "externalRequests": []
+    },
+    "eval": {
+      "retried": true
+    },
+    "ok": true
+  }
+]

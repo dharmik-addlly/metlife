@@ -9,8 +9,8 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.provider_contracts import AIProvider
-from core.v1.services.agents.workflow_service import AgentWorkflowService
+from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -77,20 +77,20 @@ class CodeStreamWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "core.v1.services.agents.code_stream.CodeChangeConfig",
+                "core.v1.services.agents.workflow.code_stream.CodeChangeConfig",
                 return_value=SimpleNamespace(AIAE_CODE_LOCAL_CHECKS_ENABLED=True),
             ),
             patch(
-                "core.v1.services.agents.code_stream.CodeChangeService._load",
+                "core.v1.services.agents.workflow.code_stream.CodeChangeService._load",
                 new_callable=AsyncMock,
                 return_value=SimpleNamespace(state="workspace_ready"),
             ),
             patch(
-                "core.v1.services.agents.code_stream.CodeChangeService._require_operator",
+                "core.v1.services.agents.workflow.code_stream.CodeChangeService._require_operator",
                 new_callable=AsyncMock,
             ),
             patch(
-                "core.v1.services.agents.code_stream.CodeBuildWorkflow.run",
+                "core.v1.services.agents.workflow.code_stream.CodeBuildWorkflow.run",
                 new_callable=AsyncMock,
                 side_effect=execute,
             ) as build,

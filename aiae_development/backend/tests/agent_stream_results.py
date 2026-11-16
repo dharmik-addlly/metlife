@@ -3,13 +3,15 @@
 import re
 from collections.abc import Sequence
 
-from core.v1.services.agents.provider_contracts import AIRequest, AIResult
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
+from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
+    RequirementImplementationDetailOutput,
     RequirementOutput,
     RequirementsBaselineOutput,
+    RequirementScenarioOutput,
     TestCaseBaselineOutput,
     TestCaseOutput,
     UnderstandingOutput,
@@ -22,8 +24,68 @@ class LifecycleProvider:
     def __init__(self, results: Sequence[AIResult]) -> None:
         self.results = list(results)
         self.requests: list[AIRequest] = []
+        self.planned_result = None
 
     async def generate(self, request: AIRequest) -> AIResult:
+        from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
+
+        if request.response_schema is ArtifactQualityReview:
+            return _agent_result(
+                ArtifactQualityReview(
+                    decision_checks=[],
+                    coverage=[
+                        dict(
+                            evidence="Fixture evidence",
+                            candidate_location="fixture",
+                            status="covered",
+                            explanation="Fixture covers its evidence",
+                        )
+                    ],
+                    findings=[],
+                ),
+                "q",
+            )
+        from core.v1.services.requirements.story_generation import (
+            PlannedStory,
+            StoryPlan,
+        )
+
+        if request.response_schema is StoryPlan:
+            if request.prompt_version != "story-plan-review-v1":
+                self.planned_result = self.results.pop(0)
+            baseline = self.planned_result.output
+            return _agent_result(
+                StoryPlan(
+                    stories=[
+                        PlannedStory(
+                            requirement_id=item.requirement_id,
+                            title=item.title,
+                            outcome=item.description,
+                            source_references=item.source_references,
+                            unresolved_decisions=[],
+                        )
+                        for item in baseline.requirements
+                    ],
+                    assumptions=baseline.assumptions,
+                    open_questions=baseline.open_questions,
+                ),
+                "p",
+            )
+        if request.response_schema is RequirementOutput and self.planned_result:
+            self.requests.append(request)
+            planned_id = re.search(
+                r'"requirement_id":"(REQ-[0-9]+)"', request.messages[-1].text
+            ).group(1)
+            from dataclasses import replace
+
+            return replace(
+                self.planned_result,
+                output=next(
+                    item
+                    for item in self.planned_result.output.requirements
+                    if item.requirement_id == planned_id
+                ),
+            )
         self.requests.append(request)
         result = self.results.pop(0)
         if not isinstance(result.output, ContextPackageOutput):
@@ -116,11 +178,7 @@ def _package_result(suffix: str) -> AIResult:
                                 if heading == "Open items"
                                 else "supported"
                             ),
-                            source_references=(
-                                []
-                                if heading in {"Assumptions", "Open items"}
-                                else ["CURRENT_UNDERSTANDING"]
-                            ),
+                            source_references=["CURRENT_UNDERSTANDING"],
                         )
                     ],
                 )
@@ -138,11 +196,34 @@ def requirements_result(context_artifact_id: object) -> AIResult:
                 RequirementOutput(
                     requirement_id="REQ-001",
                     title="Consent-based lead contact",
-                    description="Contact an eligible India lead only with consent.",
+                    description=(
+                        "As an advisor, I want contact to require valid consent, "
+                        "so that only permitted India leads are contacted."
+                    ),
                     requirement_type="control",
                     priority="must",
-                    acceptance_criteria=[
-                        "A lead without valid consent is not contacted."
+                    implementation_details=[
+                        RequirementImplementationDetailOutput(
+                            area="business_rule",
+                            detail="Require valid consent before scheduling contact.",
+                            status="specified",
+                        )
+                    ],
+                    dependencies=[],
+                    acceptance_scenarios=[
+                        RequirementScenarioOutput(
+                            scenario_id=f"REQ-001-SC-{index:02d}",
+                            scenario_type=category,
+                            coverage_status="specified",
+                            coverage_rationale="The approved consent rule covers it.",
+                            title=f"{category.title()} consent handling",
+                            given="A lead and its consent state are available.",
+                            when="An advisor attempts to schedule contact.",
+                            then="The consent rule produces the documented outcome.",
+                        )
+                        for index, category in enumerate(
+                            ("positive", "negative", "boundary", "edge"), 1
+                        )
                     ],
                     exclusions=["Non-India leads"],
                     source_references=[str(context_artifact_id)],
@@ -158,6 +239,7 @@ def test_cases_result() -> AIResult:
         "positive",
         "negative",
         "boundary",
+        "edge",
         "failure",
         "consent",
         "permission",
@@ -169,6 +251,7 @@ def test_cases_result() -> AIResult:
                 TestCaseOutput(
                     case_id=f"TC-{index:03}",
                     requirement_ids=["REQ-001"],
+                    scenario_ids=[f"REQ-001-SC-{min(index, 4):02d}"],
                     title=f"Consent control: {category}",
                     category=category,
                     preconditions=["The lead has no valid consent."],

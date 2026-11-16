@@ -35,6 +35,7 @@ class DatabaseManager:
             ..., async_sessionmaker[AsyncSession]
         ] = async_sessionmaker,
     ) -> None:
+        """Initialize the database manager with its required dependencies."""
         self._config = config
         self._engine_factory = engine_factory
         self._session_factory_builder = session_factory

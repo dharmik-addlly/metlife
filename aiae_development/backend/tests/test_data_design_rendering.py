@@ -1,0 +1,291 @@
+"""Integrity tests for Data Design traceability and graph validation."""
+
+import json
+import unittest
+from uuid import uuid4
+
+from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.data_design.rendering import DataDesignRenderer
+from core.v1.services.data_design.schemas import (
+    DataFlowStep,
+    Entity,
+    EntityField,
+    NonDataRequirement,
+    Relationship,
+)
+from tests.test_data_design_lifecycle import (
+    data_sources_result,
+    flow_result,
+    mapping_result,
+    model_result,
+)
+from utils.v1.errors import ProviderUnavailableError
+
+
+class DataDesignRenderingTests(unittest.TestCase):
+    """Reject structurally valid provider results that break approved references."""
+
+    def test_flow_classifies_requirements_without_data_behavior(self) -> None:
+        output = flow_result().output.model_copy(deep=True)
+        output.non_data_requirements = [
+            NonDataRequirement(
+                requirement_id="REQ-002",
+                reason="This requirement governs static help text only.",
+            )
+        ]
+
+        rendered = DataDesignRenderer.flow(output, {"REQ-001", "REQ-002"})
+
+        self.assertIn("REQ-002", rendered.markdown)
+        output.steps[0].requirement_ids.append("REQ-002")
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.flow(output, {"REQ-001", "REQ-002"})
+
+    def test_unresolved_entity_field_cannot_assert_unique_key(self) -> None:
+        output = model_result().output.model_copy(deep=True)
+        field = output.entities[0].fields[0]
+        field.evidence_status = "unresolved"
+        field.primary_key = True
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.model(output, {"ENT-001"}, {"MAP-001"})
+
+    def test_columns_cannot_be_borrowed_from_another_workbook(self) -> None:
+        output = data_sources_result().output.model_copy(deep=True)
+        source_id = uuid4()
+        profile = AISource(
+            artifact_id=source_id,
+            display_name="consent.xlsx",
+            category="tabular_profile",
+            media_type="application/json",
+            content=json.dumps(
+                {
+                    "worksheets": [
+                        {"worksheet": "lead", "columns": [{"name": "consent_status"}]}
+                    ]
+                }
+            ),
+        )
+        output.sources[0].source_references = ["another.xlsx"]
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.source_profiles(output, (profile,))
+        output.sources[0].source_references = [f"consent.xlsx | {source_id}"]
+        DataDesignRenderer.source_profiles(output, (profile,))
+        output.sources[0].object_name = "consent.xlsx"
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.source_profiles(output, (profile,))
+        output.sources[0].object_name = "lead"
+        output.sources[0].fields.append(
+            output.sources[0]
+            .fields[0]
+            .model_copy(update={"name": "invented_column", "availability": "verified"})
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.source_profiles(output, (profile,))
+
+    def test_citations_cannot_pair_a_filename_with_another_artifact(self) -> None:
+        sources = tuple(
+            AISource(
+                artifact_id=uuid4(),
+                display_name=name,
+                category="document",
+                media_type="text/plain",
+                content="evidence",
+            )
+            for name in ("a.md", "b.md")
+        )
+        output = data_sources_result().output.model_copy(deep=True)
+        output.sources[0].source_references = [f"a.md | {sources[1].artifact_id}"]
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.reference_ids(output, sources)
+        output.sources[0].source_references = [f"a.md | {sources[0].artifact_id}"]
+        DataDesignRenderer.reference_ids(output, sources)
+
+    def test_mapping_requires_one_feasibility_result_per_requirement(self) -> None:
+        """Do not allow a requirement to disappear from feasibility analysis."""
+        output = mapping_result().output.model_copy(deep=True)
+        output.feature_feasibility = []
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.mapping(
+                output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
+            )
+
+    def test_mapping_rejects_unknown_source_field(self) -> None:
+        """Do not allow a mapping to name a field absent from its source catalog."""
+        output = mapping_result().output.model_copy(deep=True)
+        output.mappings[0].source_field = "invented_field"
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.mapping(
+                output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
+            )
+
+    def test_mapping_rejects_unknown_target_field(self) -> None:
+        """Do not allow a mapping to name an undefined canonical field."""
+        output = mapping_result().output.model_copy(deep=True)
+        output.mappings[0].target_field = "invented_field"
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.mapping(
+                output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
+            )
+
+    def test_feasibility_mapping_must_support_its_requirement(self) -> None:
+        """Do not attach an unrelated mapping as feasibility evidence."""
+        output = mapping_result().output.model_copy(deep=True)
+        output.mappings[0].requirement_ids = []
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.mapping(
+                output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
+            )
+
+    def test_fully_feasible_requires_confirmed_mapping(self) -> None:
+        """Do not call a feature fully feasible without confirmed mapped data."""
+        output = mapping_result().output.model_copy(deep=True)
+        feasibility = output.feature_feasibility[0]
+        feasibility.status = "fully_feasible"
+        feasibility.additional_data_needed = []
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.mapping(
+                output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
+            )
+
+    def test_fully_feasible_requires_ready_source(self) -> None:
+        output = mapping_result().output.model_copy(deep=True)
+        output.mappings[0].status = "confirmed"
+        output.feature_feasibility[0].status = "fully_feasible"
+        output.feature_feasibility[0].additional_data_needed = []
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.mapping(
+                output, {"SRC-001": {"consent_status"}}, {"REQ-001"}, set()
+            )
+
+    def test_partially_feasible_requires_supporting_mapping(self) -> None:
+        output = mapping_result().output.model_copy(deep=True)
+        output.feature_feasibility[0].status = "partially_feasible"
+        output.feature_feasibility[0].mapping_ids = []
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.mapping(
+                output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
+            )
+
+    def test_feasibility_feedback_reports_all_unsupported_requirements(self) -> None:
+        output = mapping_result().output.model_copy(deep=True)
+        first = output.feature_feasibility[0]
+        first.status = "partially_feasible"
+        first.mapping_ids = []
+        output.feature_feasibility.append(
+            first.model_copy(update={"requirement_id": "REQ-002"})
+        )
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            DataDesignRenderer.mapping(
+                output, {"SRC-001": {"consent_status"}}, {"REQ-001", "REQ-002"}
+            )
+        self.assertIn("REQ-001", failure.exception.detail)
+        self.assertIn("REQ-002", failure.exception.detail)
+
+    def test_flow_rejects_unreachable_steps(self) -> None:
+        """Do not publish a flow containing a disconnected operation."""
+        output = flow_result().output.model_copy(deep=True)
+        output.steps.append(
+            DataFlowStep(
+                step_id="STEP-003",
+                name="Disconnected operation",
+                description="This step cannot be reached from the declared start.",
+                input_ids=[],
+                output_ids=[],
+                rules=[],
+                failure_handling=[],
+                transitions=[],
+                requirement_ids=["REQ-001"],
+            )
+        )
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.flow(output, {"REQ-001"})
+
+    def test_flow_renders_labeled_transition(self) -> None:
+        output = flow_result().output
+        markdown = DataDesignRenderer.flow(output, {"REQ-001"}).markdown
+        self.assertIn("STEP-001 -->|Permission data is available| STEP-002", markdown)
+
+    def test_model_rejects_unknown_mapping_references(self) -> None:
+        """Do not publish entity fields linked to nonexistent approved mappings."""
+        output = model_result().output.model_copy(deep=True)
+        output.entities[0].fields[0].mapping_ids = ["MAP-999"]
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.model(output, {"ENT-001"}, {"MAP-001"})
+
+    def test_model_rejects_duplicate_relationship_ids(self) -> None:
+        """Do not publish relationships with ambiguous stable identities."""
+        output = self._related_model()
+        output.relationships.append(output.relationships[0].model_copy())
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, {"MAP-001"})
+
+    def test_model_rejects_incompatible_relationship_types(self) -> None:
+        """Do not join identifiers whose logical data types differ."""
+        output = self._related_model()
+        output.entities[1].fields[0].data_type = "integer"
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, {"MAP-001"})
+
+    def test_one_to_many_requires_unique_parent_field(self) -> None:
+        """Do not treat a non-unique value as the parent side of a relationship."""
+        output = self._related_model()
+        output.entities[0].fields[0].primary_key = False
+        output.entities[0].fields[0].unique = False
+
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, {"MAP-001"})
+
+    @staticmethod
+    def _related_model():
+        output = model_result().output.model_copy(deep=True)
+        output.entities[0].fields[0].name = "lead_id"
+        output.entities[0].fields[0].primary_key = True
+        output.entities[0].fields[0].unique = True
+        output.entities.append(
+            Entity(
+                entity_id="ENT-002",
+                name="Status History",
+                purpose="Store repeated status changes.",
+                fields=[
+                    EntityField(
+                        name="lead_id",
+                        data_type="string",
+                        required=True,
+                        primary_key=False,
+                        unique=False,
+                        mapping_ids=[],
+                        data_classification="confidential",
+                        evidence_status="proposed",
+                        rationale="The logical relationship requires this field.",
+                    )
+                ],
+            )
+        )
+        output.relationships = [
+            Relationship(
+                relationship_id="REL-001",
+                from_entity_id="ENT-001",
+                from_field="lead_id",
+                to_entity_id="ENT-002",
+                to_field="lead_id",
+                cardinality="one_to_many",
+                required=False,
+            )
+        ]
+        return output
+
+
+if __name__ == "__main__":
+    unittest.main()

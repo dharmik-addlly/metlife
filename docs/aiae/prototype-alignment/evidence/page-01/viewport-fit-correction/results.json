@@ -1,0 +1,12 @@
+{
+  "checks": [
+    "actual desktop fit/mobile reachability at 1440x900",
+    "actual desktop fit/mobile reachability at 1366x768",
+    "actual desktop fit/mobile reachability at 1280x650",
+    "actual desktop fit/mobile reachability at 390x560",
+    "entry account and guidance dialogs retain keyboard access",
+    "other-page document scrollbar styling is unchanged"
+  ],
+  "errors": [],
+  "external": []
+}

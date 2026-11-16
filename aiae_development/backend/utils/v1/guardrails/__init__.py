@@ -1,4 +1,8 @@
-"""Safety guardrails used at untrusted input boundaries."""
+"""Safety guardrails used at untrusted input boundaries.
+
+This module marks the guardrails package and exposes its supported public interface
+to callers.
+"""
 
 from utils.v1.guardrails.document import (
     DocumentGuardrail,

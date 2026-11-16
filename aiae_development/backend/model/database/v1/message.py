@@ -1,4 +1,8 @@
-"""Ordered user, agent, and system conversation messages."""
+"""Ordered user, agent, and system conversation messages.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -19,6 +23,29 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Message(Base):
+    """Store one ordered conversation message with provenance and answer metadata.
+
+    Attributes:
+        id: Unique identifier for this record.
+        conversation_id: Identifier of the related conversation.
+        sender_id: Identifier of the related sender.
+        reply_to_message_id: Earlier message to which this message replies.
+        generated_by_execution_id: Execution that generated this message.
+        sender_type: Whether the sender is a user, agent, or system.
+        sequence_no: Monotonic message position within the conversation.
+        body: Persisted message text.
+        message_kind: Semantic type of the message.
+        question_batch_id: Identifier grouping clarification questions together.
+        question_topic: Normalized topic addressed by a clarification question.
+        question_reason: Why the clarification question is necessary.
+        question_answer_mode: Allowed mechanism for answering the question.
+        question_source_references_text: Newline-delimited evidence references for
+            the question.
+        suggested_answers_text: Newline-delimited suggested answer choices.
+        is_required: Whether the clarification question must be answered.
+        created_at: Timestamp when the record was created.
+    """
+
     __tablename__ = "messages"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

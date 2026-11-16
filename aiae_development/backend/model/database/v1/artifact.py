@@ -1,4 +1,8 @@
-"""Logical source files and generated evidence records."""
+"""Logical source files and generated evidence records.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -18,6 +22,28 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Artifact(Base):
+    """Represent one logical source or generated artifact in a system version.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        introduced_in_version_id: System version that introduced the artifact.
+        work_item_id: Identifier of the related work item.
+        origin_message_id: Identifier of the related origin message.
+        source_category_id: Identifier of the related source category.
+        created_by_id: User who created the record.
+        kind: Domain type of the artifact.
+        ingestion_method: Method used to create or upload the artifact.
+        original_filename: Original user-visible filename.
+        media_type: Declared MIME type of the artifact.
+        file_extension: Normalized filename extension.
+        scan_status: Result of the document safety scan.
+        extraction_status: Current source-text extraction state.
+        artifact_revision: Revision number within the artifact kind and version.
+        classification: Highest information classification applied to the artifact.
+        uploaded_at: Timestamp when the artifact was accepted.
+    """
+
     __tablename__ = "artifacts"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

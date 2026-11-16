@@ -1,13 +1,14 @@
 """Single governed agent-stream API tests."""
 
+import asyncio
 from collections.abc import AsyncIterator
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from fastapi import HTTPException
 
 from core.v1.api.agents.agent_stream_api import _event_body
-from core.v1.services.agents.workflow_service import (
+from core.v1.services.agents.workflow import (
     AgentStreamEvent,
     PreparedAgentStream,
 )
@@ -23,6 +24,33 @@ from utils.v1.errors import AuthorizationError
 
 
 class AgentStreamResilienceTests(AgentStreamApiCase):
+    async def test_long_step_sends_keepalive_until_next_event(self) -> None:
+        class ConnectedRequest:
+            async def is_disconnected(self) -> bool:
+                return False
+
+        async def events() -> AsyncIterator[AgentStreamEvent]:
+            await asyncio.sleep(0.01)
+            yield AgentStreamEvent(name="clarification_completed", data={})
+
+        prepared = PreparedAgentStream(
+            conversation_id=self.conversation_id,
+            events=events(),
+            updates=_iterator([]),
+        )
+        with patch(
+            "core.v1.api.agents.agent_stream_api._STREAM_HEARTBEAT_SECONDS",
+            0.001,
+        ):
+            chunks = [
+                chunk
+                async for chunk in _event_body(
+                    ConnectedRequest(), prepared, self.system_id
+                )
+            ]
+        self.assertIn(b": keepalive\n\n", chunks)
+        self.assertIn(b"event: clarification_completed", chunks[-1])
+
     async def test_unknown_action_and_cross_action_fields_are_rejected(self) -> None:
         unknown = await self._post({"action": "unknown"}, FakeGraph([]))
         extra = await self._post(

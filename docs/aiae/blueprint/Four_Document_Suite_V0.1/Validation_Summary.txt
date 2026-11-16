@@ -1,0 +1,39 @@
+AIAE Technical Design Document | Pre-development design | 12 November 2026
+
+Development status
+Development has not started. The TDD describes planned components, interfaces, data, agent flows, controls, deployment, verification and handover requirements. It makes no claim of completed implementation.
+
+Changes
+- Embedded every rendered image in the four main HTML documents so they remain visible when the HTML files are shared independently.
+- Retained existing inline diagrams in the PRD and Solution Architecture; the external Solution Architecture SVG is now stored as an image data URI.
+- Removed the code-baseline and remaining-work section.
+- Replaced repository observations in database, queue, storage and deployment text with planned design requirements.
+- Removed declaration/import status from TDD library tables; tools are proposed selections subject to approval and compatibility checks.
+- Removed source-code evidence from the implementation register.
+- Added feature traceability, orchestration states, API and event contracts, physical data design, authentication and authorisation, workload isolation, threat controls, operating limits, release stages, observability, incident ownership and a complete handover manifest.
+- Added a concise technical matrix for every AIAE agent. Detailed agent flows, scenarios and technology catalogues now sit in appendices so the core design remains readable.
+- Simplified stakeholder wording across the TDD while retaining exact API names, security controls, limits and implementation values needed by engineering.
+- Added cost estimation, required MetLife pricing inputs, Budget Owner approval, usage tracking, variance reporting and budget-cap controls without presenting unapproved monetary values.
+- Applied physical “Page X of Y” numbering to every page in all four documents, including the Solution Architecture landscape diagram, and checked the contents-page ranges against the generated PDFs.
+- Replaced the dense stage-artifact explanation with a six-stage handoff table and a separate visual page for ready, draft, stale and blocked dependency handling.
+- Updated milestones and the Gantt to place the AIAE platform prototype before the foundation, target the prototype for 20 November, and retain MetLife access, generated POC, controls, checks, corrections, knowledge transfer and 31 December handover.
+- Removed “question” and “open question” wording from the TDD; pending items are now identified as required confirmations, missing inputs, pending decisions or unresolved items.
+- Reordered the document and contents: purpose and traceability, agent control flow, data design, commands and generation, integrations and security, deployment and operations, milestones, verification and handover, prerequisites, then appendices.
+- Updated the TDD cover date, page numbering, references and PDF.
+
+Coverage
+88 portrait pages: 2 front-matter pages, 57 core design pages and 29 appendix pages.
+The main content now starts with a one-page executive summary covering the delivery boundary, technical approach, readiness requirements and handover target.
+24 applicable agent flows and 6 illustrative scenarios retained as appendices after the implementation contracts.
+17 proposed decisions, 20 dependencies, 3 assumptions and 21 planned verification specifications retained.
+AIAE handover target: 31 December 2026. Formal QA/UAT and subsequent delivery remain with MetLife.
+All 151 historical source sections preserved and mapped in the JSON register.
+
+Validation
+No validation errors, print overflow, clipped text, duplicate IDs, broken links or missing assets.
+All rendered image elements use embedded image data. Document wording is unchanged by the embedding update.
+Responsive checks passed at 320, 390, 700 and 1100 pixels.
+Executive summary, traceability, API, data, security, operations, agent-matrix and proposed-library layouts visually reviewed.
+All four PDFs were regenerated after image embedding; the architecture page was visually checked.
+Localhost matches disk; ZIP integrity and published member bytes checked.
+No application code changes, application runtime tests, deployments or acceptance results are claimed.

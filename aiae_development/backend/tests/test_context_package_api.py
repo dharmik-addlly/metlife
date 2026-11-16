@@ -10,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIRequest, AIResult
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
+from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
@@ -26,7 +26,7 @@ from core.v1.services.context.generated_artifact_service import (
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.context.understanding_service import UnderstandingService
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )
@@ -45,6 +45,7 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Execution,
+    ExecutionOperation,
     Message,
     SourceCategory,
     System,
@@ -93,6 +94,7 @@ class MemoryStorage:
         value = bytes(data)
         self.values[object_key] = value
         return StoredArtifactObject(
+            container_name="memory",
             object_key=object_key,
             blob_version_id=uuid4().hex,
             checksum_sha256=hashlib.sha256(value).hexdigest(),
@@ -123,6 +125,26 @@ class PackageProvider:
     async def generate(self, request: AIRequest) -> AIResult:
         if self.session.in_transaction():
             raise AssertionError("provider call occurred inside a transaction")
+        from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
+
+        if request.response_schema is ArtifactQualityReview:
+            from tests.agent_stream_results import _agent_result
+
+            return _agent_result(
+                ArtifactQualityReview(
+                    decision_checks=[],
+                    coverage=[
+                        dict(
+                            evidence="Fixture evidence",
+                            candidate_location="fixture",
+                            status="covered",
+                            explanation="Fixture covers its evidence",
+                        )
+                    ],
+                    findings=[],
+                ),
+                "q",
+            )
         self.requests.append(request)
         return AIResult(
             output=self.output,
@@ -136,6 +158,16 @@ class PackageProvider:
 
     async def aclose(self) -> None:
         return None
+
+
+class SequencedPackageProvider(PackageProvider):
+    def __init__(self, session, outputs: list[ContextPackageOutput]) -> None:
+        super().__init__(session, outputs[0])
+        self.outputs = outputs
+
+    async def generate(self, request: AIRequest) -> AIResult:
+        self.output = self.outputs[min(len(self.requests), len(self.outputs) - 1)]
+        return await super().generate(request)
 
 
 class ContextPackageTests(
@@ -202,14 +234,16 @@ class ContextPackageTests(
         provider_text = "\n".join(
             message.text for message in provider.requests[0].messages
         )
+        self.assertEqual(len(provider.requests), 1)
         self.assertEqual(
             provider.requests[0].system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
         )
         self.assertEqual(
             provider.requests[0].prompt_version,
-            "context-package-v1",
+            "context-package-v9",
         )
+        self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertIn("FORMAL ANSWER", provider_text)
         self.assertIn("REVIEWED UNDERSTANDING", provider_text)
         self.assertIn(
@@ -223,6 +257,18 @@ class ContextPackageTests(
         )
         assert execution is not None
         self.assertEqual(execution.agent_key, "discovery_agent")
+
+    async def test_package_retries_malformed_model_output(self) -> None:
+        invalid = self._package_output()
+        invalid.sections.pop()
+        provider = SequencedPackageProvider(
+            self.session, [invalid, self._package_output()]
+        )
+
+        response = await self._generate_package(provider)
+
+        self.assertIn("## Open items", response.message.body)
+        self.assertEqual(len(provider.requests), 2)
 
     async def test_package_canonicalizes_all_supported_evidence_types(self) -> None:
         source, _ = await self._add_source(
@@ -260,6 +306,12 @@ class ContextPackageTests(
 
     async def test_package_rejects_malformed_evidence_reference(self) -> None:
         output = self._package_output(goal_references=["not-a-reference"])
+
+        await self._assert_invalid_provider_output(output)
+
+    async def test_package_rejects_uncited_assumption(self) -> None:
+        output = self._package_output()
+        output.sections[-2].statements[0].source_references = []
 
         await self._assert_invalid_provider_output(output)
 
@@ -357,7 +409,8 @@ class ContextPackageTests(
         assert approval is not None
         self.assertEqual(response.status, ApprovalStatus.APPROVED)
         self.assertEqual(self.system.current_stage, LifecycleStage.REQUIREMENTS)
-        self.assertEqual(self.conversation.status, ConversationStatus.RESOLVED)
+        self.assertEqual(self.conversation.stage_key, LifecycleStage.REQUIREMENTS)
+        self.assertEqual(self.conversation.status, ConversationStatus.OPEN)
         self.assertEqual(approval.approver_id, self.principal.user_id)
         self.assertIsNotNone(approval.decided_at)
         events = list(
@@ -371,7 +424,7 @@ class ContextPackageTests(
         )
         self.assertEqual(
             {event.event_type for event in events},
-            {"context.decision_recorded", "conversation.resolved"},
+            {"context.decision_recorded"},
         )
         self.assertEqual({event.correlation_id for event in events}, {correlation_id})
 
@@ -573,7 +626,7 @@ class ContextPackageTests(
                         ContextPackageStatementOutput(
                             text="Channel connection remains pending.",
                             classification="assumption",
-                            source_references=[],
+                            source_references=[supported_reference],
                         )
                     ],
                 ),
@@ -583,7 +636,7 @@ class ContextPackageTests(
                         ContextPackageStatementOutput(
                             text="Confirm the campaign tool.",
                             classification="open_item",
-                            source_references=[],
+                            source_references=[supported_reference],
                         )
                     ],
                 ),
@@ -661,7 +714,7 @@ class ContextPackageTests(
             self.version_id,
             self.storage,
         )
-        grounding = await UnderstandingService._load_grounding(
+        grounding = await UnderstandingService.load_grounding(
             self.session, self.conversation.id
         )
         self.understanding_execution.input_hash = InputFingerprint.build(
@@ -793,7 +846,7 @@ class ContextPackageTests(
         )
         self.session.add_all([clarification, question, answer])
         await self.session.commit()
-        grounding = await UnderstandingService._load_grounding(
+        grounding = await UnderstandingService.load_grounding(
             self.session, self.conversation.id
         )
         understanding_execution = Execution(
@@ -808,7 +861,7 @@ class ContextPackageTests(
             thread_id=str(self.conversation.id),
             provider_key="fake-provider",
             model_name="gemini-test",
-            prompt_version="understanding-v1",
+            prompt_version="understanding-v7",
             correlation_id=uuid4(),
             completed_at=datetime.now(UTC),
         )
@@ -935,6 +988,11 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             )
             await session.execute(
                 delete(Message).where(Message.conversation_id == self.conversation_id)
+            )
+            await session.execute(
+                delete(ExecutionOperation).where(
+                    ExecutionOperation.system_id == self.system_id
+                )
             )
             await session.execute(
                 delete(Execution).where(Execution.system_id == self.system_id)

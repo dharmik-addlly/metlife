@@ -1,4 +1,9 @@
-"""Grounded, advisory-only responses for an open Context conversation."""
+"""Grounded, advisory-only responses for an open Context conversation.
+
+The service builds grounding from exact-version artifacts, formal answers and generated
+Context documents. It records advisory responses with canonical citations while leaving
+formal artifacts and approvals unchanged.
+"""
 
 import asyncio
 from dataclasses import dataclass
@@ -9,20 +14,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import (
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
     AIRequest,
     AIResult,
 )
-from core.v1.services.agents.schemas import GroundedChatOutput
+from core.v1.services.agents.runtime.progress import ProgressReporter
+from core.v1.services.agents.runtime.schemas import GroundedChatOutput
 from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
+from core.v1.services.context.large_source_evidence import LargeSourceEvidence
+from core.v1.services.context.prompt_budget import require_message_budget
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
 )
+from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -52,6 +61,8 @@ _MISSING_EVIDENCE_MESSAGE = (
 
 @dataclass(frozen=True, slots=True)
 class _GroundingRecord:
+    """Store one ordered conversation record used to ground chat."""
+
     id: UUID
     sequence_no: int
     body: str
@@ -60,6 +71,8 @@ class _GroundingRecord:
 
 @dataclass(frozen=True, slots=True)
 class _ChatGrounding:
+    """Group conversation history and authoritative Context records."""
+
     latest_message: Message | None
     history: tuple[_GroundingRecord, ...]
     formal_answers: tuple[_GroundingRecord, ...]
@@ -67,6 +80,7 @@ class _ChatGrounding:
 
     @property
     def records(self) -> tuple[_GroundingRecord, ...]:
+        """Return all grounding records in conversation order."""
         combined = [*self.history, *self.formal_answers]
         if self.current_understanding is not None:
             combined.append(self.current_understanding)
@@ -79,10 +93,13 @@ class _ChatGrounding:
 
     @property
     def has_formal_records(self) -> bool:
+        """Return whether formal answers or an Understanding are available."""
         return bool(self.formal_answers or self.current_understanding)
 
 
 class ContextChatService:
+    """Generate advisory chat responses grounded in current Context evidence."""
+
     @staticmethod
     async def respond(
         session: AsyncSession,
@@ -94,7 +111,10 @@ class ContextChatService:
         provider: AIProvider,
         storage: ArtifactStorage,
         correlation_id: UUID,
+        *,
+        progress: ProgressReporter | None = None,
     ) -> MessageResponse:
+        """Generate and save a response to the latest unanswered human comment."""
         scope = await ConversationScopeService.load_visible(
             session,
             principal,
@@ -123,6 +143,10 @@ class ContextChatService:
             conversation.system_version_id,
             storage,
             request.artifact_ids,
+            large_corpus=True,
+            defer_content=True,
+            progress=progress,
+            progress_stage="context_chat",
         )
         input_hash = InputFingerprint.build(source_context, grounding.records)
         handle = await ExecutionService.start(
@@ -133,7 +157,7 @@ class ContextChatService:
             agent_key=_AGENT_KEY,
             step_key=_STEP_KEY,
             input_hash=input_hash,
-            source_selection_text=ContextChatService._selection_text(
+            source_selection_text=ExecutionService.encode_source_selection(
                 request.artifact_ids
             ),
             thread_id=str(conversation_id),
@@ -142,13 +166,23 @@ class ContextChatService:
             correlation_id=correlation_id,
         )
         try:
+            prepared_sources = await LargeSourceEvidence.prepare(
+                source_context,
+                provider,
+                storage,
+                purpose="context_chat",
+                focus=human_turn.body,
+                progress=progress,
+                progress_stage="context_chat",
+                session=session,
+            )
             result = await provider.generate(
-                ContextChatService._provider_request(source_context, grounding)
+                ContextChatService._provider_request(prepared_sources, grounding)
             )
             output = ContextChatService._chat_output(result)
             response_body = ContextChatService._response_body(
                 output,
-                source_context,
+                prepared_sources,
                 grounding,
             )
             if len(response_body) > MAX_MESSAGE_BODY_LENGTH:
@@ -284,6 +318,7 @@ class ContextChatService:
         session: AsyncSession,
         conversation_id: UUID,
     ) -> _ChatGrounding:
+        """Load recent chat, latest formal answers, and current Understanding."""
         latest_message = await session.scalar(
             select(Message)
             .where(Message.conversation_id == conversation_id)
@@ -369,6 +404,7 @@ class ContextChatService:
 
     @staticmethod
     def _latest_unanswered_human_comment(message: Message | None) -> Message:
+        """Require the latest message to be an unanswered human comment."""
         if message is None:
             raise ConflictError("AIAE needs a new human comment before responding.")
         if (
@@ -383,20 +419,22 @@ class ContextChatService:
         source_context: SourceContext,
         grounding: _ChatGrounding,
     ) -> AIRequest:
+        """Build a bounded provider request from sources and grounding records."""
+        messages = tuple(
+            AIMessage(
+                role=(
+                    "assistant"
+                    if MessageSenderType(message.sender_type) is MessageSenderType.AGENT
+                    else "user"
+                ),
+                text=message.body,
+            )
+            for message in grounding.records
+        )
+        require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
         return AIRequest(
             system_instruction=load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
-            messages=tuple(
-                AIMessage(
-                    role=(
-                        "assistant"
-                        if MessageSenderType(message.sender_type)
-                        is MessageSenderType.AGENT
-                        else "user"
-                    ),
-                    text=message.body,
-                )
-                for message in grounding.records
-            ),
+            messages=messages,
             sources=source_context.sources,
             response_schema=GroundedChatOutput,
             model=gemini_config.GEMINI_MODEL,
@@ -407,6 +445,7 @@ class ContextChatService:
 
     @staticmethod
     def _chat_output(result: AIResult) -> GroundedChatOutput:
+        """Return valid structured chat output within the message size limit."""
         if not isinstance(result.output, GroundedChatOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         if len(result.output.answer) > MAX_MESSAGE_BODY_LENGTH:
@@ -419,6 +458,7 @@ class ContextChatService:
         source_context: SourceContext,
         grounding: _ChatGrounding,
     ) -> str:
+        """Render a grounded answer or the standard missing-evidence response."""
         if output.evidence_basis == "none":
             return _MISSING_EVIDENCE_MESSAGE
         if output.evidence_basis == "formal_records" and not (
@@ -449,6 +489,7 @@ class ContextChatService:
         references: list[str],
         source_context: SourceContext,
     ) -> list[str]:
+        """Match provider references to selected sources and format citations."""
         matched: list[str] = []
         seen: set[UUID] = set()
         for reference in references:
@@ -461,13 +502,14 @@ class ContextChatService:
                     canonical.casefold(),
                 }
                 if normalized in accepted and source.artifact_id not in seen:
-                    matched.append(f"[{canonical}]")
+                    matched.append(markdown_reference(canonical))
                     seen.add(source.artifact_id)
                     break
         return matched
 
     @staticmethod
     def _history_record(message: Message) -> _GroundingRecord:
+        """Convert a conversation message into a grounding record."""
         return _GroundingRecord(
             id=message.id,
             sequence_no=message.sequence_no,
@@ -480,6 +522,7 @@ class ContextChatService:
         answer: Message,
         question_body: str,
     ) -> _GroundingRecord:
+        """Combine a clarification question and answer into one grounding record."""
         return _GroundingRecord(
             id=answer.id,
             sequence_no=answer.sequence_no,
@@ -493,6 +536,7 @@ class ContextChatService:
 
     @staticmethod
     def _understanding_record(message: Message) -> _GroundingRecord:
+        """Label the latest Understanding as an assistant grounding record."""
         return _GroundingRecord(
             id=message.id,
             sequence_no=message.sequence_no,
@@ -508,6 +552,7 @@ class ContextChatService:
         error_code: str,
         result_summary: str,
     ) -> None:
+        """Persist execution failure even when the request is cancelled."""
         await asyncio.shield(
             ExecutionService.fail(
                 session,
@@ -518,16 +563,11 @@ class ContextChatService:
         )
 
     @staticmethod
-    def _selection_text(artifact_ids: list[UUID] | None) -> str | None:
-        if artifact_ids is None:
-            return None
-        return "\n".join(str(artifact_id) for artifact_id in artifact_ids)
-
-    @staticmethod
     def _require_open_context(
         current_stage: str,
         conversation: Conversation,
     ) -> None:
+        """Require an open conversation in the Context stage."""
         if (
             LifecycleStage(current_stage) is not LifecycleStage.CONTEXT
             or LifecycleStage(conversation.stage_key) is not LifecycleStage.CONTEXT

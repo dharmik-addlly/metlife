@@ -14,16 +14,16 @@ from sqlalchemy import func, select, update
 from core.v1.api.agents.agent_stream_api import router as agent_stream_router
 from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
-from core.v1.services.agents.schemas import GroundedChatOutput
-from core.v1.services.agents.workflow_service import AgentWorkflowService
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
+from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.auth import get_current_principal
 from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.services.context.execution_service import ExecutionService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )
@@ -221,7 +221,7 @@ class ContextChatServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
         )
-        self.assertEqual(request.prompt_version, "context-chat-v1")
+        self.assertEqual(request.prompt_version, "context-chat-v3")
         self.assertEqual(
             [item.display_name for item in request.sources],
             ["india-channels.txt"],
@@ -246,7 +246,7 @@ class ContextChatServiceTests(
         self.assertEqual(execution.run_type, "context_chat")
         self.assertEqual(execution.agent_key, "clarification_agent")
         self.assertEqual(execution.step_key, "context.chat")
-        self.assertEqual(execution.prompt_version, "context-chat-v1")
+        self.assertEqual(execution.prompt_version, "context-chat-v3")
         self.assertEqual(execution.thread_id, str(self.conversation_id))
         self.assertEqual(execution.correlation_id, correlation_id)
         self.assertEqual(execution.provider_key, "fake-provider")

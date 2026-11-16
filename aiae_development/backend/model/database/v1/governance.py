@@ -1,4 +1,8 @@
-"""Owner-approved retention policy and governed resource lifecycle records."""
+"""Owner-approved retention policy and governed resource lifecycle records.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -21,6 +25,23 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class DataRetentionPolicy(Base):
+    """Define an approved retention rule for one workspace record type.
+
+    Attributes:
+        id: Unique identifier for this record.
+        workspace_id: Identifier of the related workspace.
+        record_type: Record category governed by the retention policy.
+        version: Revision of the policy or contract.
+        retention_days: Required retention duration in days.
+        disposition: Action required when retention expires.
+        legal_basis: Authority supporting the retention rule.
+        approved_by_id: User who approved the policy.
+        status: Current lifecycle state of the record.
+        effective_from: Time when the policy becomes effective.
+        effective_until: Time when the policy stops applying.
+        created_at: Timestamp when the record was created.
+    """
+
     __tablename__ = "data_retention_policies"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -69,6 +90,29 @@ class DataRetentionPolicy(Base):
 
 
 class ManagedResource(Base):
+    """Track an external resource's retention, review, and deletion lifecycle.
+
+    Attributes:
+        id: Unique identifier for this record.
+        workspace_id: Identifier of the related workspace.
+        system_id: Identifier of the related system.
+        execution_id: Identifier of the related execution.
+        integration_id: Identifier of the related integration.
+        retention_policy_id: Identifier of the related retention policy.
+        resource_type: Kind of external resource being governed.
+        resource_ref: Provider reference for the governed resource.
+        isolation_scope: Security boundary isolating the resource.
+        lifecycle_state: Current governed resource lifecycle state.
+        legal_hold: Whether legal hold prevents deletion.
+        retention_until: Earliest time at which retention permits deletion.
+        review_due_at: Timestamp when governance review is due.
+        deletion_approval_id: Identifier of the related deletion approval.
+        evidence_artifact_id: Identifier of the related evidence artifact.
+        last_verified_at: Timestamp of the most recent verification.
+        created_at: Timestamp when the record was created.
+        updated_at: Timestamp when the record was last updated.
+    """
+
     __tablename__ = "managed_resources"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

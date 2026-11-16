@@ -85,6 +85,31 @@ uv run python -m scripts.seed_foundation
 uv run python -m scripts.seed_source_categories
 ```
 
+The current schema has 37 application tables, plus the four LangGraph-managed
+checkpoint tables. Revision `20261111_17` consolidates tool invocations into
+`execution_operations`, per-execution budgets into `executions`, and each code
+run's single workspace into `code_runs`. It preserves workspace IDs, tool-call
+history, accounting totals, cleanup state, and timestamps. Stop API and worker
+processes before upgrading an existing installation, then restart them together.
+Conflicting workspace baselines or revised legacy approval decisions stop the
+migration for reconciliation rather than discarding evidence.
+
+`last_login_at` remains on `users`. Source categories no longer expose the unused
+`extraction_strategy` field, and immutable approval records no longer have a
+`decision_revision` counter. Code-check output lives in `code_check_results`;
+new progress events carry the result ID and a short status. Historical events
+remain unchanged. Review packages stay separate from delivery candidates because
+a candidate may have multiple review snapshots. Release, testing, retention,
+resource-governance, and future monitoring records remain available for the
+blueprint's remaining flow.
+
+Run the seeded upgrade/rollback checks in disposable databases with a PostgreSQL
+role that can create databases:
+
+```bash
+AIAE_TEST_MIGRATIONS=1 uv run python -m unittest tests.test_schema_consolidation -v
+```
+
 The seed is idempotent. It creates the configured India workspace, one local
 development identity, and its active `workspace_admin` assignment. It stores
 identity references only; it does not create a password, token, or login flow.
@@ -106,14 +131,18 @@ The `/api/v1` foundation includes:
 - governed source upload, listing, detail, and streamed download; and
 - governed Context clarification, side conversation, Understanding, Context
   Package, approval, revision, and safe progress-event endpoints; and
+- durable asynchronous Context and Requirements commands with persisted status,
+  replayable progress, idempotent submission, and crash recovery; and
 - a local code-change pilot with version-bound planning, Technical Owner plan
   approval, isolated Git worktrees, hash-checked edits, local checks, events,
   and diff review through `agent-stream` and code-run read endpoints.
 
 The API intentionally has no workspace creation, registration, password,
-login, token, refresh-token, or logout endpoint. Agents for Requirements and
-later lifecycle stages, lead journeys, timers, and dormant-lead workers remain
-outside the current implementation.
+login, token, refresh-token, or logout endpoint. The governed lifecycle currently
+continues from approved test cases through data-source selection, mapping and
+feasibility, data flow, and entity relationship design. Lead journeys, timers,
+dormant-lead workers, deployment, and production monitoring remain outside the
+current implementation.
 
 ## Local Code Change Pilot
 
@@ -145,6 +174,64 @@ and approves or requests changes for the exact Context Package during the
 current pilot. Side conversation is advisory and cannot approve or advance the
 lifecycle. A request for changes must be followed by the explicit Context
 Package revision action before the revised package can be approved.
+
+### Durable agent runs
+
+Use the durable run API for Context and Requirements work that must survive a lost
+browser connection or API restart. Submission returns `202 Accepted` immediately:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/systems/SYSTEM_ID/agent-runs \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: start-context-001' \
+  -d '{"action":"start_context"}'
+```
+
+Run the worker in a separate process from the API:
+
+```bash
+uv run python -m scripts.run_agent_worker
+```
+
+Read current status at `GET /api/v1/systems/{system_id}/agent-runs/{run_id}`.
+Replay progress at `GET .../{run_id}/events`, or follow it over SSE at
+`GET .../{run_id}/events/stream`. The SSE event ID is a durable sequence cursor;
+clients can reconnect with `Last-Event-ID`. The renewable worker lease only detects
+abandoned work and imposes no overall generation deadline. The existing
+`agent-stream` endpoint remains available for synchronous clients.
+The requester or a workspace admin can cancel a queued or running command with
+`POST .../{run_id}/cancel`. Queued work stops immediately; running work reports a
+cancellation request and becomes `cancelled` after its active transaction has stopped.
+The final event is replayable. A second command for the
+same conversation is rejected while its graph is running, so concurrent requests
+cannot write the same checkpoint.
+`workflow_progress` events include the current stage and step plus document totals,
+completed-document counts, and page or evidence-section counts when source preparation
+is active.
+
+For oversized Context sources, the workflow catalogs metadata first, materializes one
+document at a time, processes it in bounded parallel UTF-8 byte batches, validates
+exact source quotes in structured
+evidence, and caches completed batches, a resumable progress manifest, and the
+document evidence ledger by source checksum. `GEMINI_EVIDENCE_MAX_CONCURRENCY`
+limits simultaneous provider requests for one document.
+Clarification, Understanding, and Context Package requests reuse the prepared
+evidence. The approved Context Package remains the input to requirement generation.
+Searchable PDFs are extracted with page labels. Image-only PDFs are transcribed page
+by page through the multimodal provider and the OCR text is cached by source checksum.
+Each Context stage builds its own bounded evidence view from the complete document
+ledger; chat retrieval also focuses on the current user question. The workflow
+preserves the original source identities. Source evidence preparation can run through
+a durable worker, so a large corpus does not require the original browser connection
+to remain open. Persisted progress can be replayed after reconnecting, and retries
+reuse completed cached batches. Long conversations retain the
+current Understanding as their durable summary, preserve formal clarification answers,
+and include only recent casual turns in model requests.
+Local derived evidence cache files expire after `EVIDENCE_CACHE_RETENTION_DAYS`;
+authoritative uploaded artifacts are outside that cleanup path.
+The large-corpus workflow has no application deadline, document-count ceiling, or
+aggregate character ceiling. Per-upload safety checks and per-request chunk sizes
+remain because stored artifacts and model calls still have finite technical bounds.
 
 Alembic manages only the AIAE application tables. The LangGraph checkpointer
 creates and upgrades its own `checkpoint_migrations`, `checkpoints`,

@@ -1,0 +1,43 @@
+"""Convert internal progress milestones into safe public workflow events.
+
+This module accepts only the documented user-facing progress fields and adds workflow
+scope identifiers before the SSE layer serializes the event for frontend consumers.
+"""
+
+from collections.abc import Mapping
+from uuid import UUID
+
+from core.v1.services.agents.workflow.types import AgentStreamEvent
+
+_SAFE_PROGRESS_KEYS = {
+    "stage",
+    "step",
+    "status",
+    "message",
+    "current_document",
+    "documents_completed",
+    "documents_total",
+    "chunks_completed",
+    "chunks_total",
+}
+
+
+def progress_event(
+    update: Mapping[str, object],
+    system_id: UUID,
+    conversation_id: UUID,
+) -> AgentStreamEvent | None:
+    """Return one sanitized event when an update contains a progress milestone."""
+    progress = update.get("__progress__")
+    if not isinstance(progress, Mapping):
+        return None
+    if progress.get("kind") != "workflow_progress":
+        return None
+    data: dict[str, object] = {
+        "system_id": str(system_id),
+        "conversation_id": str(conversation_id),
+    }
+    data.update(
+        {key: progress[key] for key in _SAFE_PROGRESS_KEYS if key in progress}
+    )
+    return AgentStreamEvent(name="workflow_progress", data=data)

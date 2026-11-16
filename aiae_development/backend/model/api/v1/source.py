@@ -1,4 +1,8 @@
-"""Pydantic response contracts for governed source artifacts."""
+"""Pydantic response contracts for governed source artifacts.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from datetime import datetime
 from uuid import UUID
@@ -14,21 +18,26 @@ from utils.v1.enum import (
 
 
 class SourceResponse(BaseModel):
+    """Describe the API response returned for source response."""
+
     model_config = ConfigDict(from_attributes=True)
 
 
 class SourceCategoryResponse(SourceResponse):
+    """Return source category data through the API."""
+
     id: UUID
     category_key: str
     label: str
     description: str
     allowed_extensions: list[str]
-    extraction_strategy: str
     requires_human_review: bool
     active: bool
 
 
 class ArtifactObjectResponse(SourceResponse):
+    """Return artifact object data through the API."""
+
     id: UUID
     blob_version_id: str
     checksum_sha256: str
@@ -39,6 +48,8 @@ class ArtifactObjectResponse(SourceResponse):
 
 
 class ArtifactResponse(SourceResponse):
+    """Return artifact data through the API."""
+
     id: UUID
     system_id: UUID
     introduced_in_version_id: UUID

@@ -1,0 +1,480 @@
+"""Generate the four governed Data Design deliverables.
+
+This service prepares approved and raw evidence, invokes the configured provider with a
+strict schema, validates cross references, and delegates atomic JSON persistence.
+"""
+
+import json
+from dataclasses import replace
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.quality_review import (
+    QualityReviewError,
+    review_artifact,
+)
+from core.v1.services.context.execution_service import ExecutionService
+from core.v1.services.context.generated_artifact_service import GeneratedArtifactService
+from core.v1.services.context.large_source_evidence import LargeSourceEvidence
+from core.v1.services.data_design.evidence import (
+    DataDesignEvidence,
+    DataDesignEvidenceService,
+)
+from core.v1.services.data_design.persistence import DataDesignPersistence
+from core.v1.services.data_design.rendering import (
+    DataDesignRenderer,
+    RenderedDataDesign,
+)
+from core.v1.services.data_design.source_inventory import DataDesignSourceInventory
+from core.v1.services.data_design.specs import SPECS, DataDesignSpec
+from core.v1.services.data_design.tabular_evidence import prepare_workbooks
+from core.v1.services.requirements.generation_failures import (
+    fail_provider,
+    fail_staging,
+)
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.data_design import DataDesignArtifactResponse, DataDesignStep
+from model.database.v1 import WorkItem
+from utils.v1.errors import ProviderUnavailableError
+
+_MAX_ATTEMPTS = 5
+_FOCUSED_REVIEW = {
+    DataDesignStep.MAPPING: (
+        "Focus on application-created records required by the approved stories. "
+        "For EACH distinct contact decision, content review, communication attempt, "
+        "hold and resume, handoff decision, and status history lifecycle, compare "
+        "identity, state, time, and lead association with target_entities. A single "
+        "Lead or MessageDraft text field is not a complete history. Report material "
+        "missing records with exact story evidence; do not invent unsupported ones. "
+        "Inspect every unmapped_fields reason: a field described as copied, retained, "
+        "stored in raw staging, or used is mapped data, not an exclusion."
+    ),
+    DataDesignStep.FLOW: (
+        "Independently trace EACH required source ingress and EACH permitted, denied, "
+        "unknown, held, rejected, failed, retried, resumed, no-recipient, and handoff "
+        "outcome supported by the evidence. Check that distinct paths have labeled "
+        "transitions to reachable steps and that effects follow permission, timing "
+        "and review checks. Flag a serial success chain that describes failure only "
+        "in prose instead of routing it to a visible outcome. A staff registration, "
+        "login, or logout step must not be a mandatory predecessor of uploaded-data "
+        "ingress unless the source states that dependency. Distinct source files "
+        "must enter as independent alternatives, not as one serial dependency."
+    ),
+    DataDesignStep.MODEL: (
+        "Inspect EACH relationship status against source identifier semantics, "
+        "matching evidence, keys, and cardinality. A source lead_id with the same "
+        "spelling as a proposed application ID does not establish a verified join. "
+        "Check that every distinct persisted decision, hold, attempt, event, and "
+        "history required by the approved mapping and flow has a sufficient entity. "
+        "Report material unsupported supported-links and missing lifecycles."
+    ),
+}
+
+
+class DataDesignGenerationService:
+    """Coordinate generation for one selected Data Design workflow step."""
+
+    @staticmethod
+    async def generate(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        conversation_id: UUID,
+        provider: AIProvider,
+        storage: ArtifactStorage,
+        correlation_id: UUID,
+        step: DataDesignStep,
+        *,
+        progress: ProgressReporter | None = None,
+    ) -> DataDesignArtifactResponse:
+        """Generate, validate and persist one stage from exact approved evidence."""
+        spec = SPECS[step]
+        stage = f"data_{step.value}"
+        report_progress(
+            progress,
+            stage=stage,
+            step="preparing_sources",
+            message=f"Preparing approved information for {spec.progress_name}",
+        )
+        evidence = await DataDesignEvidenceService.load(
+            session,
+            principal,
+            system_id,
+            conversation_id,
+            storage,
+            step=step,
+            input_kinds=spec.input_kinds,
+            output_kind=spec.kind,
+            progress=progress,
+        )
+        raw_context = (
+            await prepare_workbooks(evidence.raw_context, session, storage, provider)
+            if evidence.raw_context is not None
+            else None
+        )
+        tabular_profiles = (
+            tuple(
+                source
+                for source in raw_context.sources
+                if source.category == "tabular_profile"
+            )
+            if raw_context
+            else ()
+        )
+        source_inventory = None
+        if raw_context is not None:
+            if step is DataDesignStep.SOURCES and (
+                any(
+                    isinstance(item.content, bytes)
+                    or LargeSourceEvidence._bytes(item.content)
+                    > gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                    for item in raw_context.sources
+                )
+            ):
+                source_inventory = await DataDesignSourceInventory.build(
+                    raw_context,
+                    provider,
+                    storage,
+                    progress=progress,
+                    stage=stage,
+                )
+                raw_context = None
+            else:
+                raw_context = await LargeSourceEvidence.prepare(
+                    raw_context,
+                    provider,
+                    storage,
+                    purpose="data_design",
+                    progress=progress,
+                    progress_stage=stage,
+                )
+        handle = await ExecutionService.start(
+            session,
+            system_id=system_id,
+            system_version_id=evidence.system_version_id,
+            run_type=spec.kind,
+            agent_key=spec.prompt.value,
+            step_key="generate",
+            input_hash=evidence.fingerprint,
+            source_selection_text=",".join(
+                [str(item.artifact_id) for item in evidence.inputs]
+                + [
+                    str(item.artifact_id)
+                    for item in evidence.raw_context.object_identities
+                ]
+            ),
+            thread_id=str(conversation_id),
+            model_name=gemini_config.GEMINI_MODEL,
+            prompt_version=spec.prompt_version,
+            correlation_id=correlation_id,
+        )
+        requirement_ids = set(
+            await session.scalars(
+                select(WorkItem.item_key).where(
+                    WorkItem.system_version_id == evidence.system_version_id,
+                    WorkItem.item_type == "requirement",
+                    WorkItem.status == "approved",
+                )
+            )
+        )
+        await session.commit()
+        request = AIRequest(
+            system_instruction=load_agent_prompt(spec.prompt),
+            messages=(
+                AIMessage(
+                    role="user",
+                    text=(
+                        f"Create the governed {spec.progress_name}. Use only supplied "
+                        "evidence and return the complete response schema."
+                        + (
+                            " Preserve every exact field name in the reviewed "
+                            "inventory. Recheck approved context and requirements "
+                            "for separately named systems and keep them distinct. "
+                            if source_inventory is not None
+                            else ""
+                        )
+                    ),
+                ),
+                *evidence.review_messages,
+            ),
+            sources=(
+                *(item.source for item in evidence.inputs),
+                *((evidence.prior.source,) if evidence.prior is not None else ()),
+                *((raw_context.sources) if raw_context is not None else ()),
+                *((source_inventory,) if source_inventory is not None else ()),
+            ),
+            response_schema=spec.schema,
+            model=gemini_config.GEMINI_MODEL,
+            prompt_version=spec.prompt_version,
+            max_output_tokens=None,
+            thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        )
+        try:
+            report_progress(
+                progress,
+                stage=stage,
+                step="drafting",
+                message=f"Creating {spec.progress_name}",
+            )
+            review_request = request
+            result = None
+            for attempt in range(_MAX_ATTEMPTS):
+                missing_fields: set[str] = set()
+                status_issue = ""
+                try:
+                    result = await provider.generate(request)
+                    if source_inventory is not None:
+                        inventory = json.loads(source_inventory.content)
+                        required = {
+                            field["name"].casefold()
+                            for item in inventory["sources"]
+                            for field in item["fields"]
+                            if field["availability"] == "verified"
+                        }
+                        present = {
+                            field.name.casefold()
+                            for item in result.output.sources
+                            for field in item.fields
+                        }
+                        missing_fields = required - present
+                        verified_fields = {
+                            field["name"].casefold()
+                            for item in inventory["sources"]
+                            for field in item["fields"]
+                            if field["availability"] == "verified"
+                        }
+                        if any(
+                            field.availability == "verified"
+                            and field.name.casefold() not in verified_fields
+                            for item in result.output.sources
+                            for field in item.fields
+                        ):
+                            status_issue = (
+                                "Discovery-only fields were marked verified without "
+                                "a verified field record."
+                            )
+                        for label, state in (
+                            ("existence", "verified"),
+                            ("access", "available"),
+                            ("sample_data", "available"),
+                        ):
+                            if any(
+                                getattr(item, label) == state
+                                for item in result.output.sources
+                            ) and not any(
+                                item[label] == state for item in inventory["sources"]
+                            ):
+                                status_issue = (
+                                    f"{label}={state} lacks technical evidence "
+                                    "in the reviewed inventory."
+                                )
+                        if missing_fields or status_issue:
+                            raise ProviderUnavailableError("provider_invalid_response")
+                    report_progress(
+                        progress,
+                        stage=stage,
+                        step="checking",
+                        message=f"Checking {spec.progress_name} and traceability",
+                    )
+                    validation_error = None
+                    try:
+                        if step is DataDesignStep.SOURCES:
+                            DataDesignRenderer.source_profiles(
+                                result.output, tabular_profiles
+                            )
+                        DataDesignRenderer.reference_ids(
+                            result.output,
+                            (
+                                *request.sources,
+                                *(
+                                    evidence.raw_context.sources
+                                    if evidence.raw_context
+                                    else ()
+                                ),
+                            ),
+                        )
+                        rendered = DataDesignGenerationService._render(
+                            spec, result.output, evidence, requirement_ids
+                        )
+                    except ProviderUnavailableError as exc:
+                        if exc.error_code != "provider_invalid_response":
+                            raise
+                        validation_error = exc
+                    try:
+                        review_options = {}
+                        if focus := _FOCUSED_REVIEW.get(step):
+                            review_options["focus"] = focus
+                        review_result = await review_artifact(
+                            provider,
+                            review_request,
+                            result.output,
+                            **review_options,
+                        )
+                    except QualityReviewError as exc:
+                        if validation_error is not None:
+                            exc.detail = (
+                                f"Integrity: {validation_error.detail}\n"
+                                f"Quality: {exc.detail}"
+                            )
+                        raise
+                    if validation_error is not None:
+                        raise validation_error
+                    result = replace(
+                        result,
+                        input_token_count=(result.input_token_count or 0)
+                        + (review_result.input_token_count or 0),
+                        output_token_count=(result.output_token_count or 0)
+                        + (review_result.output_token_count or 0),
+                        cached_input_token_count=(result.cached_input_token_count or 0)
+                        + (review_result.cached_input_token_count or 0),
+                        latency_ms=result.latency_ms + review_result.latency_ms,
+                    )
+                    break
+                except ProviderUnavailableError as exc:
+                    if (
+                        exc.error_code != "provider_invalid_response"
+                        or attempt == _MAX_ATTEMPTS - 1
+                    ):
+                        raise
+                    correction = (
+                        " Include every approved requirement ID in at least one "
+                        "reachable flow step; represent unavailable behavior as a "
+                        "decision or stop step rather than as operational."
+                        if spec.step is DataDesignStep.FLOW
+                        else ""
+                    )
+                    if missing_fields:
+                        correction += (
+                            " Preserve these exact source field names: "
+                            + json.dumps(sorted(missing_fields), ensure_ascii=False)
+                            + "."
+                        )
+                    if status_issue:
+                        correction += f" {status_issue}"
+                    if detail := getattr(exc, "detail", None):
+                        correction += f" Fix this validation issue: {detail}"
+                    request = replace(
+                        request,
+                        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+                        messages=(
+                            *review_request.messages,
+                            *(
+                                [
+                                    AIMessage(
+                                        role="assistant",
+                                        text=result.output.model_dump_json(),
+                                    )
+                                ]
+                                if result is not None
+                                else []
+                            ),
+                            AIMessage(
+                                role="user",
+                                text=(
+                                    "The previous candidate had invalid or incomplete "
+                                    "references. Return a complete corrected "
+                                    f"replacement.{correction}"
+                                ),
+                            ),
+                        ),
+                    )
+        except BaseException as exc:
+            await fail_provider(session, handle, exc)
+        try:
+            report_progress(
+                progress,
+                stage=stage,
+                step="saving",
+                message=f"Saving {spec.progress_name}",
+            )
+            staged = await GeneratedArtifactService.stage_json(
+                storage,
+                rendered.structured_json,
+                session=session,
+                handle=handle,
+            )
+        except BaseException:
+            await fail_staging(session, handle)
+            raise
+        response = await DataDesignPersistence.persist(
+            session,
+            principal,
+            system_id,
+            conversation_id,
+            evidence,
+            rendered,
+            staged,
+            storage,
+            handle,
+            spec,
+            correlation_id,
+            result,
+        )
+        report_progress(
+            progress,
+            stage=stage,
+            step="completed",
+            status="completed",
+            message=(
+                "Data sources reviewed; assessing field mapping and feasibility"
+                if step is DataDesignStep.SOURCES
+                else f"{spec.progress_name.title()} is ready for review"
+            ),
+        )
+        return response
+
+    @staticmethod
+    def _render(
+        spec: DataDesignSpec,
+        output: object,
+        evidence: DataDesignEvidence,
+        requirement_ids: set[str],
+    ) -> RenderedDataDesign:
+        """Select the integrity checks for the active Data Design step."""
+        if spec.step is DataDesignStep.SOURCES:
+            return DataDesignRenderer.sources(output)
+        inputs = {
+            item.source.category: json.loads(item.source.content)
+            for item in evidence.inputs
+            if isinstance(item.source.content, str)
+            and item.source.category
+            in {"data_source_catalog", "data_mapping_feasibility", "data_flow_design"}
+        }
+        if spec.step is DataDesignStep.MAPPING:
+            catalog_sources = inputs["data_source_catalog"]["sources"]
+            source_fields = {
+                item["source_id"]: {field["name"] for field in item["fields"]}
+                for item in catalog_sources
+            }
+            ready_sources = {
+                item["source_id"]
+                for item in catalog_sources
+                if item["existence"] == "verified"
+                and item["access"] == "available"
+                and item["sample_data"] in {"available", "not_applicable"}
+            }
+            return DataDesignRenderer.mapping(
+                output, source_fields, requirement_ids, ready_sources
+            )
+        if spec.step is DataDesignStep.FLOW:
+            return DataDesignRenderer.flow(output, requirement_ids)
+        mapping = inputs["data_mapping_feasibility"]
+        return DataDesignRenderer.model(
+            output,
+            {item["entity_id"] for item in mapping["target_entities"]},
+            {item["mapping_id"] for item in mapping["mappings"]},
+            {
+                item["entity_id"]: {field["name"] for field in item["fields"]}
+                for item in mapping["target_entities"]
+            },
+        )
+
+
+__all__ = ["DataDesignGenerationService"]

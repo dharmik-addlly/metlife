@@ -1,0 +1,17 @@
+{
+  "checks": [
+    "desktop retained roles and exact responsibility boundary",
+    "reviewer edit persists, reset changes visible keys only",
+    "unknown and missing reviewer values display no invented person",
+    "empty simulation is visibly unassigned and never changes saved assignments",
+    "loading error and retry preserve assignments",
+    "mobile grouped form and keyboard-focus reachability",
+    "Back and Continue retain destinations without approving or creating",
+    "T10 Japan context and protected source boundaries",
+    "prior Inputs and Page01 title fit regression plus India workspace",
+    "no runtime errors or external requests"
+  ],
+  "errors": [],
+  "external": [],
+  "note": "Initial successful ten-group run; final empty-state usability correction is verified separately in ../empty-state-correction/results.json."
+}

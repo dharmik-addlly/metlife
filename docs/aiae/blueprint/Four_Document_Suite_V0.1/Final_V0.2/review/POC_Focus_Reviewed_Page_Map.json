@@ -1,0 +1,214 @@
+[
+  {
+    "id": "MASTER-cover",
+    "page": 1
+  },
+  {
+    "id": "MASTER-contents",
+    "page": 3
+  },
+  {
+    "id": "MASTER-reading-guide",
+    "page": 4
+  },
+  {
+    "id": "BRD-cover",
+    "page": 5
+  },
+  {
+    "id": "BRD-contents",
+    "page": 6
+  },
+  {
+    "id": "1-section-index-1",
+    "page": 7
+  },
+  {
+    "id": "BRD-01",
+    "page": 8
+  },
+  {
+    "id": "BRD-CHANNELS",
+    "page": 11
+  },
+  {
+    "id": "BRD-REGIONAL",
+    "page": 14
+  },
+  {
+    "id": "BRD-03",
+    "page": 15
+  },
+  {
+    "id": "BRD-IMPROVEMENT",
+    "page": 16
+  },
+  {
+    "id": "PRD-cover",
+    "page": 20
+  },
+  {
+    "id": "2-section-index-1",
+    "page": 22
+  },
+  {
+    "id": "PRD-summary",
+    "page": 23
+  },
+  {
+    "id": "PRD-SUCCESS",
+    "page": 24
+  },
+  {
+    "id": "PRD-01",
+    "page": 27
+  },
+  {
+    "id": "PRD-REGIONAL-PLATFORM",
+    "page": 29
+  },
+  {
+    "id": "RES-REUSE",
+    "page": 30
+  },
+  {
+    "id": "RES-EXTENSION",
+    "page": 31
+  },
+  {
+    "id": "PRD-CONTEXT-PACKAGE",
+    "page": 32
+  },
+  {
+    "id": "PRD-PLATFORM-CHANGE",
+    "page": 34
+  },
+  {
+    "id": "PRD-GENERATED-CODE",
+    "page": 36
+  },
+  {
+    "id": "PRD-LANGUAGE-ACCESS",
+    "page": 37
+  },
+  {
+    "id": "PRD-DISCOVERY",
+    "page": 40
+  },
+  {
+    "id": "PRD-WORKSPACE",
+    "page": 41
+  },
+  {
+    "id": "SAD-cover",
+    "page": 49
+  },
+  {
+    "id": "SAD-contents",
+    "page": 50
+  },
+  {
+    "id": "3-section-index-2",
+    "page": 52
+  },
+  {
+    "id": "SAD-01",
+    "page": 53
+  },
+  {
+    "id": "SAD-REGIONAL",
+    "page": 78
+  },
+  {
+    "id": "RES-REGIONAL",
+    "page": 79
+  },
+  {
+    "id": "TDD-cover",
+    "page": 90
+  },
+  {
+    "id": "TDD-contents",
+    "page": 91
+  },
+  {
+    "id": "4-section-index-1",
+    "page": 92
+  },
+  {
+    "id": "4-section-index-2",
+    "page": 93
+  },
+  {
+    "id": "4-section-index-3",
+    "page": 94
+  },
+  {
+    "id": "4-section-index-4",
+    "page": 95
+  },
+  {
+    "id": "4-section-index-5",
+    "page": 96
+  },
+  {
+    "id": "TDD-01",
+    "page": 97
+  },
+  {
+    "id": "TDD-TRACE-PLATFORM-2",
+    "page": 102
+  },
+  {
+    "id": "TDD-TRACE-PLATFORM-3",
+    "page": 103
+  },
+  {
+    "id": "TDD-TRACE-PLATFORM-4",
+    "page": 104
+  },
+  {
+    "id": "TDD-TRACE-PLATFORM-5",
+    "page": 105
+  },
+  {
+    "id": "RES-ROLES",
+    "page": 148
+  },
+  {
+    "id": "RES-METRICS",
+    "page": 156
+  },
+  {
+    "id": "TDD-RETENTION-CLASSES-continued-4",
+    "page": 168
+  },
+  {
+    "id": "RES-TESTS",
+    "page": 182
+  },
+  {
+    "id": "TDD-REGIONAL-HANDOVER",
+    "page": 186
+  },
+  {
+    "id": "TDD-CHANGE-CASES",
+    "page": 213
+  },
+  {
+    "id": "INFRA-AIAE-continued-5",
+    "page": 226
+  },
+  {
+    "id": "OOS-PRD-platform-scope-continued-6",
+    "page": 230
+  },
+  {
+    "id": "OOS-PRD-scope-continued-7",
+    "page": 232
+  },
+  {
+    "id": "RES-START",
+    "page": 239
+  }
+]

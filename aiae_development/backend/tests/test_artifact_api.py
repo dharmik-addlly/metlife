@@ -1,4 +1,5 @@
 import unittest
+import zipfile
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -16,7 +17,7 @@ from core.v1.services.context.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
 )
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
@@ -308,6 +309,24 @@ class ArtifactUploadServiceTests(
 
         self.assertEqual(self._stored_files(), [])
 
+    async def test_business_requirements_accepts_requested_document_formats(
+        self,
+    ) -> None:
+        formats = {
+            "requirements.pdf": b"%PDF-1.7\nApproved requirement",
+            "requirements.docx": self._minimal_docx(),
+            "requirements.md": b"# Approved requirement",
+            "requirements.html": b"<h1>Approved requirement</h1>",
+        }
+
+        for filename, content in formats.items():
+            with self.subTest(filename=filename):
+                uploaded = await self._upload(filename=filename, content=content)
+                self.assertEqual(
+                    uploaded.file_extension,
+                    Path(filename).suffix,
+                )
+
     async def test_upload_rejects_version_from_another_system(self) -> None:
         other_system = await self._create_system()
 
@@ -495,6 +514,14 @@ class ArtifactUploadServiceTests(
             filename=filename,
             headers=Headers({"content-type": "application/pdf"}),
         )
+
+    @staticmethod
+    def _minimal_docx() -> bytes:
+        output = BytesIO()
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("[Content_Types].xml", "<Types />")
+            archive.writestr("word/document.xml", "<document />")
+        return output.getvalue()
 
     def _stored_files(self) -> list[Path]:
         return [path for path in self.storage_root.rglob("*") if path.is_file()]

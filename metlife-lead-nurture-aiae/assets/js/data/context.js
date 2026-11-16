@@ -450,7 +450,7 @@
     content = content || AIAE.content(sys, 'context') || {};
     var setup = content.setup || {};
     var names = sources.map(function (s) { return s.name; });
-    var sourceOptions = sources.slice(0, 3).map(function (s) { return { value: s.id, label: s.name }; });
+    var sourceOptions = sources.map(function (s) { var held = s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; return { value: s.id, label: s.name + (held ? ' · unavailable (' + (s.status === 'quarantined' ? 'quarantined' : 'unreadable') + ')' : ''), disabled: held }; });
     sourceOptions.push({ value: 'ask-on-conflict', label: 'Ask me whenever sources conflict' });
     var typed = sources.filter(function (s) { return /\.(csv|xls|xlsx)$/i.test(s.name); }).length;
     function options(list, idKey, labelKey) {
@@ -478,7 +478,7 @@
       },
       {
         id: 'clarify-workflows', status: 'pending', topic: 'Workflows and segments',
-        text: 'Which workflows or lead segments should this system cover?',
+        text: 'Which workflows or lead segments should this project cover?',
         why: 'This defines the journeys included in the first version.', required: true, multiple: true,
         options: options(setup.scenarios)
       },
@@ -497,7 +497,7 @@
       {
         id: 'clarify-goal', status: 'pending', topic: 'Goal and measures',
         text: 'What is the main goal and how will success be measured?',
-        why: 'AIAE traces requirements and monitoring back to this outcome.', required: true,
+        why: 'AIAE traces requirements and expected business outcomes to this goal.', required: true,
         options: options(setup.goals),
         secondary: { label: 'Success measures', required: true, multiple: true, options: options(setup.kpis) }
       },
@@ -713,13 +713,13 @@
       var srcs = sys.context.sources;
       if (step.id.indexOf('read:') === 0) {
         var s = H.findSource(sys, step.id.slice(5));
-        if (s && s.status !== 'quarantined') s.status = s.unreadable ? 'unreadable' : 'read';
-        var next = srcs.filter(function (x) { return x.status === 'queued'; })[0];
+        if (s && s.status !== 'quarantined') s.status = s.unreadable || s.status === 'unreadable' ? 'unreadable' : 'read';
+        var next = srcs.filter(function (x) { return x.status === 'queued' && !x.unreadable; })[0];
         if (next) next.status = 'reading';
-      } else if (step.id === 'check' && srcs[0]) srcs[0].status = 'reading';
+      } else if (step.id === 'check') { var first = srcs.filter(function (s) { return s.status === 'queued' && !s.unreadable; })[0]; if (first) first.status = 'reading'; }
     },
     complete: function (sys, content) {
-      sys.context.sources.forEach(function (s) { if (s.status !== 'quarantined') s.status = s.unreadable ? 'unreadable' : 'read'; });
+      sys.context.sources.forEach(function (s) { if (s.status !== 'quarantined') s.status = s.unreadable ? 'unreadable' : s.status === 'unreadable' ? 'unreadable' : 'read'; });
       L().setMilestone(sys, 'context', 'requiredCovered', 1);
       L().setMilestone(sys, 'context', 'analysisDone', 1);
       if (!sys.checkpoint || AIAE.CHECKPOINTS.indexOf(sys.checkpoint) < AIAE.CHECKPOINTS.indexOf('context.ready')) sys.checkpoint = 'context.ready';

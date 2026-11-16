@@ -1,0 +1,69 @@
+{
+  "architecture_pages_before": 57,
+  "architecture_pages_after": 52,
+  "content_words_before": 11183,
+  "content_words_after": 10105,
+  "merged_pages": {
+    "SAD-GOVERNANCE": "SAD-GUARDRAILS-INPUT",
+    "SAD-COMMAND-LIFECYCLE": "SAD-04",
+    "SAD-INFRA": "SAD-REGIONAL",
+    "RES-REGIONAL": "SAD-REGIONAL",
+    "SAD-OPERATING-BOUNDARY": "SAD-08"
+  },
+  "consolidations": {
+    "deployment": "SAD-REGIONAL",
+    "database_prerequisites": "SAD-04",
+    "governance_accountability_and_fair_treatment": "SAD-GUARDRAILS-INPUT",
+    "result_and_change_explanations": "SAD-CHECK-EXAMPLE",
+    "human_edit_recovery": "SAD-POC-REVIEW",
+    "retention_authority": "SAD-CONTROLS",
+    "restoration": "SAD-OPS",
+    "independent_handover": "SAD-08"
+  },
+  "retained": {
+    "technology_entries": 97,
+    "platform_guardrails": 19,
+    "generated_application_guardrails": 8,
+    "api_contracts": true,
+    "version_and_schema_reference": true,
+    "scope_and_owner_boundaries": true
+  },
+  "architecture_layout": {
+    "screen": {
+      "pages": 52,
+      "duplicates": [],
+      "broken": [],
+      "numbering": true,
+      "overflow": []
+    },
+    "print": {
+      "pages": 52,
+      "duplicates": [],
+      "broken": [],
+      "numbering": true,
+      "overflow": []
+    }
+  },
+  "master_layout": {
+    "screen": {
+      "pages": 258,
+      "broken": [],
+      "duplicates": [],
+      "numbering": true,
+      "overflow": []
+    },
+    "print": {
+      "pages": 258,
+      "broken": [],
+      "duplicates": [],
+      "numbering": true,
+      "overflow": []
+    }
+  },
+  "pdf_pages": 52,
+  "pdf_footers_checked": true,
+  "old_bookmark_ids_preserved": true,
+  "current_architecture_pages": 53,
+  "current_master_pages": 259,
+  "subsequent_addition": "One regional isolation diagram page, explicitly labelled a future deployment pattern."
+}

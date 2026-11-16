@@ -1,0 +1,166 @@
+[
+  {
+    "id": "MASTER-contents",
+    "page": 3,
+    "part": "Front matter",
+    "title": "Contents"
+  },
+  {
+    "id": "MASTER-reading-guide",
+    "page": 4,
+    "part": "Front matter",
+    "title": "Blueprint purpose and evidence"
+  },
+  {
+    "id": "1-section-index-1",
+    "page": 7,
+    "part": "Business Requirements",
+    "title": "Business Requirements \u00b7 section index"
+  },
+  {
+    "id": "BRD-REGIONAL",
+    "page": 14,
+    "section": "1.07",
+    "part": "Business Requirements",
+    "title": "Regional MetLife comparison"
+  },
+  {
+    "id": "PRD-contents",
+    "page": 21,
+    "part": "Product Requirements",
+    "title": "Contents"
+  },
+  {
+    "id": "PRD-summary",
+    "page": 23,
+    "section": "2.01",
+    "part": "Product Requirements",
+    "title": "Executive summary"
+  },
+  {
+    "id": "PRD-REGIONAL-PLATFORM",
+    "page": 29,
+    "section": "2.06",
+    "part": "Product Requirements",
+    "title": "Regional platform foundation"
+  },
+  {
+    "id": "RES-EXTENSION",
+    "page": 31,
+    "section": "2.08",
+    "part": "Product Requirements",
+    "title": "New market and solution extension"
+  },
+  {
+    "id": "PRD-PLATFORM-OPERATIONS",
+    "page": 35,
+    "section": "2.12",
+    "part": "Product Requirements",
+    "title": "Deployment, ownership and knowledge transfer"
+  },
+  {
+    "id": "PRD-LANGUAGE-ACCESS",
+    "page": 37,
+    "section": "2.14",
+    "part": "Product Requirements",
+    "title": "Market languages and workspace permissions"
+  },
+  {
+    "id": "RES-DISCOVERY",
+    "page": 38,
+    "section": "2.15",
+    "part": "Product Requirements",
+    "title": "Market quality and language inputs"
+  },
+  {
+    "id": "PRD-WORKSPACE",
+    "page": 41,
+    "section": "2.18",
+    "part": "Product Requirements",
+    "title": "Workspace, code review and markets"
+  },
+  {
+    "id": "SAD-SCOPE",
+    "page": 75,
+    "section": "3.22",
+    "part": "Solution Architecture and Infrastructure",
+    "title": "Lead-management scope in the design"
+  },
+  {
+    "id": "TDD-TRACE-PLATFORM-1",
+    "page": 102,
+    "section": "4.05",
+    "part": "Technical Design",
+    "title": "Platform requirement traceability \u00b7 1 of 5"
+  },
+  {
+    "id": "TDD-TRACE-PLATFORM-2",
+    "page": 103,
+    "section": "4.06",
+    "part": "Technical Design",
+    "title": "Platform requirement traceability \u00b7 2 of 5"
+  },
+  {
+    "id": "TDD-TRACE-PLATFORM-3",
+    "page": 104,
+    "section": "4.07",
+    "part": "Technical Design",
+    "title": "Platform requirement traceability \u00b7 3 of 5"
+  },
+  {
+    "id": "TDD-TRACE-PLATFORM-5",
+    "page": 106,
+    "section": "4.09",
+    "part": "Technical Design",
+    "title": "Platform requirement traceability \u00b7 5 of 5"
+  },
+  {
+    "id": "RES-MODELS",
+    "page": 136,
+    "section": "4.39",
+    "part": "Technical Design",
+    "title": "Agent cards and model routing"
+  },
+  {
+    "id": "TDD-PRIVACY-PACKS",
+    "page": 167,
+    "section": "4.70",
+    "part": "Technical Design",
+    "title": "Market-sensitive data test packs"
+  },
+  {
+    "id": "RES-DATA",
+    "page": 170,
+    "section": "4.72",
+    "part": "Technical Design",
+    "title": "Market compliance and data packs"
+  },
+  {
+    "id": "OOS-PRD-scope",
+    "page": 232,
+    "section": "B.02",
+    "part": "Out-of-Scope Register",
+    "title": "Out of scope: delivery boundaries"
+  },
+  {
+    "id": "OOS-PRD-scope-continued-8",
+    "page": 233,
+    "section": "B.02",
+    "part": "Out-of-Scope Register",
+    "title": "Out of scope: delivery boundaries \u00b7 continued"
+  },
+  {
+    "id": "RES-ACCEPTANCE",
+    "page": 241,
+    "section": "D.02",
+    "part": "Acceptance and Decisions",
+    "title": "Platform acceptance measures"
+  },
+  {
+    "id": "RES-DELIVERY",
+    "page": 242,
+    "section": "D.03",
+    "part": "Acceptance and Decisions",
+    "title": "Deliverables and delivery gates"
+  }
+]

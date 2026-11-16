@@ -1,0 +1,1622 @@
+[
+  {
+    "width": 1440,
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\nInputs\n, completed\n2\nApprovers\n, current step\n3\nRepository\n, not started\nApprovers\n\nWorkspace defaults are already selected. Change only the people who are different for this system.\n\nReset defaults\nBusiness Owner\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves business scope, requirements and expected results\n\nTechnical Lead\nYM\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves requirement feasibility and the repository baseline\n\nData Owner\nKS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves how your inputs and data are used\n\nAdvanced roles\n10\nDesign Reviewer 1\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\nDesign Reviewer 2\nYM\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nReview the design and the build plan\n\nSecurity Owner\nHI\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nChecks security in the design\n\nBudget Owner\nHO\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves delivery time and budget\n\nCode Reviewer\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nReviews code changes\n\nQA Lead\nDS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves the test and UAT cases and their expected results\n\nGovernance Owner (ARB)\nEN\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nRecords MetLife registration and the ARB decision on the design\n\nTechnical UAT Approver\nDS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nSigns off technical user testing\n\nBusiness UAT Approver\nMK\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nSigns off business user testing\n\nDeployment Owner\nRT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves the hand-over or release\n\nOperations Owner\nSW\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nRuns the system after release\n\nAIAE prepares evidence. Named people make and record every approval.\n\nBack\nAutosave on\nContinue\nDemo tour",
+    "overflow": false,
+    "title": "Approvers · AIAE Lead Nurturing",
+    "pickers": [
+      {
+        "tag": "SELECT",
+        "name": "ap-businessOwner-0",
+        "value": "u-aiko",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-techLead-0",
+        "value": "p-yuki",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-dataOwner-0",
+        "value": "p-kenji",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-designReviewers-0",
+        "value": "u-aiko",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-designReviewers-1",
+        "value": "p-yuki",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-securityOwner-0",
+        "value": "p-haruto",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-budgetOwner-0",
+        "value": "p-hana",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-prReviewer-0",
+        "value": "u-aiko",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-qaLead-0",
+        "value": "p-daichi",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-governanceOwner-0",
+        "value": "p-emi",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-uatTech-0",
+        "value": "p-daichi",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-uatBiz-0",
+        "value": "p-mei",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-deploymentOwner-0",
+        "value": "p-ren",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-opsOwner-0",
+        "value": "p-sora",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "state": "changed",
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\nInputs\n, completed\n2\nApprovers\n, current step\n3\nRepository\n, not started\nApprovers\n\nWorkspace defaults are already selected. Change only the people who are different for this system.\n\nReset defaults\nBusiness Owner\nKS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\nChanged from default\n\nApproves business scope, requirements and expected results\n\nTechnical Lead\nYM\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves requirement feasibility and the repository baseline\n\nData Owner\nKS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves how your inputs and data are used\n\nAdvanced roles\n10\nDesign Reviewer 1\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\nDesign Reviewer 2\nYM\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nReview the design and the build plan\n\nSecurity Owner\nHI\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nChecks security in the design\n\nBudget Owner\nHO\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves delivery time and budget\n\nCode Reviewer\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nReviews code changes\n\nQA Lead\nDS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves the test and UAT cases and their expected results\n\nGovernance Owner (ARB)\nEN\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nRecords MetLife registration and the ARB decision on the design\n\nTechnical UAT Approver\nDS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nSigns off technical user testing\n\nBusiness UAT Approver\nMK\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nSigns off business user testing\n\nDeployment Owner\nRT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves the hand-over or release\n\nOperations Owner\nSW\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nRuns the system after release\n\nAIAE prepares evidence. Named people make and record every approval.\n\nBack\nDraft saved\nContinue\nDemo tour",
+    "approvers": {
+      "businessOwner": "p-kenji",
+      "dataOwner": "p-kenji",
+      "designReviewers": [
+        "u-aiko",
+        "p-yuki"
+      ],
+      "securityOwner": "p-haruto",
+      "budgetOwner": "p-hana",
+      "prReviewer": "u-aiko",
+      "techLead": "p-yuki",
+      "qaLead": "p-daichi",
+      "governanceOwner": "p-emi",
+      "uatTech": "p-daichi",
+      "uatBiz": "p-mei",
+      "deploymentOwner": "p-ren",
+      "opsOwner": "p-sora",
+      "compliance": "p-emi"
+    }
+  },
+  {
+    "state": "reloaded",
+    "approvers": {
+      "businessOwner": "p-kenji",
+      "dataOwner": "p-kenji",
+      "designReviewers": [
+        "u-aiko",
+        "p-yuki"
+      ],
+      "securityOwner": "p-haruto",
+      "budgetOwner": "p-hana",
+      "prReviewer": "u-aiko",
+      "techLead": "p-yuki",
+      "qaLead": "p-daichi",
+      "governanceOwner": "p-emi",
+      "uatTech": "p-daichi",
+      "uatBiz": "p-mei",
+      "deploymentOwner": "p-ren",
+      "opsOwner": "p-sora",
+      "compliance": "p-emi"
+    }
+  },
+  {
+    "state": "next",
+    "url": "file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/new-system.html?step=repository&freeze=1&coach=0"
+  },
+  {
+    "width": 390,
+    "text": "Skip to content\nJP\nAll projects\nAT\nNew system\n, completed\n2\nApprovers\n, current step\n3\n, not started\nApprovers\n\nWorkspace defaults are already selected. Change only the people who are different for this system.\n\nReset defaults\nBusiness Owner\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves business scope, requirements and expected results\n\nTechnical Lead\nYM\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves requirement feasibility and the repository baseline\n\nData Owner\nKS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves how your inputs and data are used\n\nAdvanced roles\n10\nDesign Reviewer 1\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\nDesign Reviewer 2\nYM\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nReview the design and the build plan\n\nSecurity Owner\nHI\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nChecks security in the design\n\nBudget Owner\nHO\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves delivery time and budget\n\nCode Reviewer\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nReviews code changes\n\nQA Lead\nDS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves the test and UAT cases and their expected results\n\nGovernance Owner (ARB)\nEN\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nRecords MetLife registration and the ARB decision on the design\n\nTechnical UAT Approver\nDS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nSigns off technical user testing\n\nBusiness UAT Approver\nMK\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nSigns off business user testing\n\nDeployment Owner\nRT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves the hand-over or release\n\nOperations Owner\nSW\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nRuns the system after release\n\nAIAE prepares evidence. Named people make and record every approval.\n\nBack\nContinue",
+    "overflow": false,
+    "title": "Approvers · AIAE Lead Nurturing",
+    "pickers": [
+      {
+        "tag": "SELECT",
+        "name": "ap-businessOwner-0",
+        "value": "u-aiko",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-techLead-0",
+        "value": "p-yuki",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-dataOwner-0",
+        "value": "p-kenji",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-designReviewers-0",
+        "value": "u-aiko",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-designReviewers-1",
+        "value": "p-yuki",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-securityOwner-0",
+        "value": "p-haruto",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-budgetOwner-0",
+        "value": "p-hana",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-prReviewer-0",
+        "value": "u-aiko",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-qaLead-0",
+        "value": "p-daichi",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-governanceOwner-0",
+        "value": "p-emi",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-uatTech-0",
+        "value": "p-daichi",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-uatBiz-0",
+        "value": "p-mei",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-deploymentOwner-0",
+        "value": "p-ren",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      },
+      {
+        "tag": "SELECT",
+        "name": "ap-opsOwner-0",
+        "value": "p-sora",
+        "options": [
+          {
+            "value": "u-aiko",
+            "text": "Aiko Tanaka"
+          },
+          {
+            "value": "p-kenji",
+            "text": "Kenji Sato"
+          },
+          {
+            "value": "p-yuki",
+            "text": "Yuki Mori"
+          },
+          {
+            "value": "p-haruto",
+            "text": "Haruto Ito"
+          },
+          {
+            "value": "p-daichi",
+            "text": "Daichi Suzuki"
+          },
+          {
+            "value": "p-mei",
+            "text": "Mei Kobayashi"
+          },
+          {
+            "value": "p-ren",
+            "text": "Ren Takahashi"
+          },
+          {
+            "value": "p-sora",
+            "text": "Sora Watanabe"
+          },
+          {
+            "value": "p-hana",
+            "text": "Hana Ogawa"
+          },
+          {
+            "value": "p-emi",
+            "text": "Emi Nakamura"
+          },
+          {
+            "value": "p-priya",
+            "text": "Priya Sharma"
+          },
+          {
+            "value": "p-admin",
+            "text": "Ishaan Verma"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "state": "loading",
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\nInputs\n, completed\n2\nApprovers\n, current step\n3\nRepository\n, not started\nLoading…\nLoading…\nLoading…\nDemo tour",
+    "overflow": false
+  },
+  {
+    "state": "error",
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\nInputs\n, completed\n2\nApprovers\n, current step\n3\nRepository\n, not started\nYour draft didn't load\n\nAIAE could not open this step. Your draft is saved in this browser. Try again.\n\nTry again\nDemo tour",
+    "overflow": false
+  },
+  {
+    "state": "empty",
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nAll projects\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nProjects\nApprovals\nRECENT PROJECTS\nBrochure & Seminar Follow-up\n19%\nConsultation Fast-Track\nBusiness outcomes\nWorkspace settings\nNew system\nInputs\n, completed\n2\nApprovers\n, current step\n3\nRepository\n, not started\nApprovers\n\nWorkspace defaults are already selected. Change only the people who are different for this system.\n\nReset defaults\nBusiness Owner\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves business scope, requirements and expected results\n\nTechnical Lead\nYM\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves requirement feasibility and the repository baseline\n\nData Owner\nKS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves how your inputs and data are used\n\nAdvanced roles\n10\nDesign Reviewer 1\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\nDesign Reviewer 2\nYM\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nReview the design and the build plan\n\nSecurity Owner\nHI\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nChecks security in the design\n\nBudget Owner\nHO\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves delivery time and budget\n\nCode Reviewer\nAT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nReviews code changes\n\nQA Lead\nDS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves the test and UAT cases and their expected results\n\nGovernance Owner (ARB)\nEN\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nRecords MetLife registration and the ARB decision on the design\n\nTechnical UAT Approver\nDS\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nSigns off technical user testing\n\nBusiness UAT Approver\nMK\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nSigns off business user testing\n\nDeployment Owner\nRT\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nApproves the hand-over or release\n\nOperations Owner\nSW\nAiko Tanaka\nKenji Sato\nYuki Mori\nHaruto Ito\nDaichi Suzuki\nMei Kobayashi\nRen Takahashi\nSora Watanabe\nHana Ogawa\nEmi Nakamura\nPriya Sharma\nIshaan Verma\n\nRuns the system after release\n\nAIAE prepares evidence. Named people make and record every approval.\n\nBack\nAutosave on\nContinue\nDemo tour",
+    "overflow": false
+  }
+]

@@ -1,0 +1,56 @@
+/* Shared publication rules use the established BRD/PRD palette. */
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-page .content > h1,
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow-page .content > h1 {
+  color:#103f59!important; font-size:23pt!important; line-height:1.14!important; margin:0 0 5mm!important; letter-spacing:-.45px!important;
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-page .content,
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow-page .content {
+  font-size:10.5pt!important;line-height:1.45!important;color:#35586b!important;
+}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-page .content > p {margin:0 0 4mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-table {width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;margin:4mm 0!important;color:#35586b!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-table th,
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-table td {font-size:10pt!important;line-height:1.4!important;padding:2mm 3mm!important;vertical-align:top!important;overflow-wrap:anywhere!important;border:0!important;border-bottom:1px solid #d6e3eb!important;background:#fff!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-table thead th {background:#103f59!important;color:#fff!important;font-weight:700!important;text-align:left!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-table th:first-child {width:29%!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-table tbody th {color:#103f59!important;background:#f0f7fb!important;font-weight:700!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-table tbody tr:nth-child(even) td {background:#f8fbfc!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-note {display:block!important;background:#f0f7fb!important;border:1px solid #cddfe9!important;border-left:4px solid #0780c8!important;border-radius:0 7px 7px 0!important;padding:3mm 4mm!important;margin:4mm 0!important;color:#35586b!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-note strong {display:block!important;color:#103f59!important;font-size:10.5pt!important;margin-bottom:1.2mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-note p {margin:0!important;color:#35586b!important;font-size:10pt!important;line-height:1.4!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-amber {border-left-color:#bb7d13!important;background:#fff7e9!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow {list-style:none!important;margin:1.5mm 0!important;padding:0!important;display:grid!important;gap:2.8mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow > li {position:relative!important;display:grid!important;grid-template-columns:10mm 1fr!important;gap:3mm!important;align-items:start!important;padding:2.5mm!important;background:#f0f7fb!important;border:1px solid #cddfe9!important;border-left:4px solid #0780c8!important;border-radius:6px!important;break-inside:avoid!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow > li:nth-child(even) {background:#f0f8f5!important;border-left-color:#258166!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow b {font-size:18pt!important;line-height:1.1!important;color:#0780c8!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow h2 {font-size:12pt!important;line-height:1.25!important;margin:0 0 1.4mm!important;color:#103f59!important;border:0!important;padding:0!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow p {font-size:10pt!important;line-height:1.4!important;margin:0!important;color:#35586b!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow-page .layout-topic-title {font-size:13pt!important;line-height:1.25!important;color:#103f59!important;border-top:3px solid #258166!important;padding-top:3mm!important;margin:5mm 0 3mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow-page .layout-topic:first-of-type > .layout-topic-title {display:none!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow-page .layout-topic {margin:0!important;padding:0!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow-page .layout-topic > p {margin:0 0 3mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow-page .content code,
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-page .content code {font-size:.91em!important;color:#164d68!important;overflow-wrap:anywhere!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-lanes {display:grid!important;gap:3mm!important;margin:4mm 0!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-lanes > div {display:grid!important;grid-template-columns:29mm 1fr!important;border:1px solid #cddfe9!important;border-left:4px solid #0780c8!important;border-radius:6px!important;padding:3mm!important;gap:4mm!important;background:#f0f7fb!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-lanes > div:nth-child(2) {border-left-color:#258166!important;background:#f0f8f5!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-lanes strong {font-size:11pt!important;color:#103f59!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-lanes p {margin:0!important;font-size:10pt!important;line-height:1.4!important;color:#35586b!important;}
+
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow > li[data-flow-even="true"] {border-left-color:#258166!important;background:#f0f8f5!important;}
+
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-flow {border:0!important;background:none!important;box-shadow:none!important;min-height:0!important;}
+
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-agent-grid {display:grid!important;grid-template-columns:1fr 1fr!important;gap:4mm!important;margin:4mm 0!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-agent {background:#f7fbfd!important;border-top:4px solid #0780c8!important;padding:3mm!important;border-radius:5px!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-agent:nth-child(2) {border-top-color:#258166!important;background:#f2f8f5!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-agent > h2 {font-size:15pt!important;line-height:1.2!important;color:#103f59!important;margin:2mm 0!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-agent > small {display:block!important;font-size:9pt!important;color:#0780c8!important;font-weight:700!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-agent > p {font-size:10pt!important;line-height:1.4!important;margin:0 0 3mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-agent .enterprise-flow > li {grid-template-columns:6mm 1fr!important;gap:2mm!important;padding:2mm!important;background:transparent!important;border:0!important;border-top:1px solid #cddfe9!important;border-radius:0!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-agent .enterprise-flow b {font-size:12pt!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-agent .enterprise-flow h2 {font-size:11pt!important;}
+
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-orphan-merge .content table :is(td,th) {padding-top:1.4mm!important;padding-bottom:1.4mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-orphan-merge .layout-topic + .layout-topic {margin-top:2.5mm!important;padding-top:2mm!important;}
+html body #document:not(#er1):not(#er2):not(#er3):not(#er4):not(#er5):not(#er6):not(#er7) .enterprise-orphan-merge .content > h1 {margin-bottom:3mm!important;}

@@ -1,6 +1,11 @@
-"""Central AIAE model registry used by application code and Alembic."""
+"""Central AIAE model registry used by application code and Alembic.
+
+This module marks the v1 package and exposes its supported public interface to
+callers.
+"""
 
 from model.database.v1.access_assignment import AccessAssignment
+from model.database.v1.agent_run import AgentRun, AgentRunEvent
 from model.database.v1.approval import Approval
 from model.database.v1.approval_input import ApprovalInput
 from model.database.v1.artifact import Artifact
@@ -14,12 +19,10 @@ from model.database.v1.code_file_change import (
 )
 from model.database.v1.code_review_package import CodeReviewPackage
 from model.database.v1.code_run import CodeRun, CodeRunEvent
-from model.database.v1.code_run_workspace import CodeRunWorkspace
 from model.database.v1.conversation import Conversation
 from model.database.v1.delivery_candidate import DeliveryCandidate
 from model.database.v1.evidence_link import EvidenceLink
 from model.database.v1.execution import Execution
-from model.database.v1.execution_budget import ExecutionBudget
 from model.database.v1.execution_operation import ExecutionOperation
 from model.database.v1.governance import DataRetentionPolicy, ManagedResource
 from model.database.v1.integration import Integration
@@ -33,7 +36,6 @@ from model.database.v1.system import System
 from model.database.v1.system_version import SystemVersion
 from model.database.v1.test_result import TestResult
 from model.database.v1.test_run import TestRun
-from model.database.v1.tool_invocation import ToolInvocation
 from model.database.v1.user import User
 from model.database.v1.work_item import WorkItem
 from model.database.v1.work_item_dependency import WorkItemDependency
@@ -42,7 +44,6 @@ from model.database.v1.workspace import Workspace
 CODE_CHANGE_TABLE_NAMES = (
     "code_runs",
     "code_run_events",
-    "code_run_workspaces",
     "code_file_changes",
     "code_file_change_requirements",
     "code_check_results",
@@ -50,12 +51,16 @@ CODE_CHANGE_TABLE_NAMES = (
     "code_review_packages",
 )
 
+AGENT_RUN_TABLE_NAMES = (
+    "agent_runs",
+    "agent_run_events",
+)
+
 DELIVERY_CONTROL_TABLE_NAMES = (
     "work_item_dependencies",
     "approval_inputs",
     "delivery_candidates",
     "execution_operations",
-    "execution_budgets",
     "data_retention_policies",
     "managed_resources",
 )
@@ -67,6 +72,7 @@ AIAE_TABLE_NAMES = (
     "systems",
     "system_versions",
     "conversations",
+    *AGENT_RUN_TABLE_NAMES,
     *CODE_CHANGE_TABLE_NAMES,
     "messages",
     "work_items",
@@ -80,8 +86,6 @@ AIAE_TABLE_NAMES = (
     "integrations",
     "executions",
     "execution_operations",
-    "execution_budgets",
-    "tool_invocations",
     "test_runs",
     "test_results",
     "delivery_candidates",
@@ -105,11 +109,14 @@ EXTERNAL_STORAGE_BOUNDARIES = ("blob_storage",)
 
 __all__ = [
     "AIAE_TABLE_NAMES",
+    "AGENT_RUN_TABLE_NAMES",
     "CODE_CHANGE_TABLE_NAMES",
     "DELIVERY_CONTROL_TABLE_NAMES",
     "EXTERNAL_STORAGE_BOUNDARIES",
     "LANGGRAPH_TABLE_NAMES",
     "AccessAssignment",
+    "AgentRun",
+    "AgentRunEvent",
     "Approval",
     "ApprovalInput",
     "Artifact",
@@ -121,7 +128,6 @@ __all__ = [
     "DeliveryCandidate",
     "CodeRun",
     "CodeRunEvent",
-    "CodeRunWorkspace",
     "CodeFileChange",
     "CodeFileChangeRequirement",
     "CodeCheckResult",
@@ -129,7 +135,6 @@ __all__ = [
     "CodeReviewPackage",
     "EvidenceLink",
     "Execution",
-    "ExecutionBudget",
     "ExecutionOperation",
     "GUID",
     "Integration",
@@ -144,7 +149,6 @@ __all__ = [
     "SystemVersion",
     "TestResult",
     "TestRun",
-    "ToolInvocation",
     "User",
     "WorkItem",
     "WorkItemDependency",

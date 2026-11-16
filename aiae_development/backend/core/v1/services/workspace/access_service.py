@@ -1,4 +1,9 @@
-"""Workspace membership administration and authorization."""
+"""Workspace membership administration and authorization.
+
+The service lists, grants, updates and revokes workspace or system membership. It
+validates administrator authority, protects the final active administrator and records
+every access change for audit.
+"""
 
 from uuid import UUID
 
@@ -35,6 +40,8 @@ from utils.v1.permissions import can_manage_workspace_members
 
 
 class AccessService:
+    """Coordinate access business operations."""
+
     @staticmethod
     async def list_workspace_members(
         session: AsyncSession,
@@ -43,6 +50,7 @@ class AccessService:
         limit: int,
         offset: int,
     ) -> Page[WorkspaceMemberResponse]:
+        """Return the visible workspace members collection."""
         count_statement = select(func.count(AccessAssignment.id)).where(
             AccessAssignment.workspace_id == principal.workspace_id
         )
@@ -69,6 +77,7 @@ class AccessService:
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> list[SystemMemberResponse]:
+        """Return the visible system members collection."""
         viewer_assignment = aliased(AccessAssignment)
         statement = (
             select(AccessAssignment, User)
@@ -111,6 +120,7 @@ class AccessService:
         request: SystemMemberCreateRequest,
         correlation_id: UUID,
     ) -> SystemMemberResponse:
+        """Record system member in the authoritative store."""
         if request.role_key is RoleKey.WORKSPACE_ADMIN:
             raise BadRequestError(
                 "A workspace administrator role cannot be assigned to a system."
@@ -201,6 +211,7 @@ class AccessService:
         request: WorkspaceMemberCreateRequest,
         correlation_id: UUID,
     ) -> WorkspaceMemberResponse:
+        """Record workspace member in the authoritative store."""
         AccessService._require_admin(principal)
         try:
             user = await AccessService._resolve_identity(session, request)
@@ -258,6 +269,7 @@ class AccessService:
         request: WorkspaceMemberUpdateRequest,
         correlation_id: UUID,
     ) -> WorkspaceMemberResponse:
+        """Update workspace member using the validated input."""
         AccessService._require_admin(principal)
         try:
             assignment, user = await AccessService._get_member(
@@ -306,6 +318,7 @@ class AccessService:
         assignment_id: UUID,
         correlation_id: UUID,
     ) -> WorkspaceMemberResponse:
+        """Remove workspace member and clean up related state."""
         AccessService._require_admin(principal)
         try:
             assignment, user = await AccessService._get_member(
@@ -340,6 +353,7 @@ class AccessService:
         session: AsyncSession,
         request: WorkspaceMemberCreateRequest,
     ) -> User:
+        """Resolve identity to the exact value required by the caller."""
         statement = select(User).where(
             User.tenant_id == request.tenant_id,
             or_(
@@ -378,6 +392,7 @@ class AccessService:
         user_id: UUID,
         workspace_id: UUID,
     ) -> AccessAssignment | None:
+        """Load and return the existing workspace assignment."""
         assignments = list(
             (
                 await session.scalars(
@@ -398,6 +413,7 @@ class AccessService:
         workspace_id: UUID,
         assignment_id: UUID,
     ) -> tuple[AccessAssignment, User]:
+        """Return member."""
         row = (
             await session.execute(
                 select(AccessAssignment, User)
@@ -420,6 +436,7 @@ class AccessService:
         next_role: RoleKey,
         next_status: AssignmentStatus,
     ) -> None:
+        """Protect the final administrator assignment for last self admin."""
         removes_admin = (
             assignment.user_id == principal.user_id
             and assignment.role_key == RoleKey.WORKSPACE_ADMIN
@@ -446,6 +463,7 @@ class AccessService:
 
     @staticmethod
     def _require_admin(principal: CurrentPrincipal) -> None:
+        """Require admin before allowing the operation to continue."""
         if not can_manage_workspace_members(principal.workspace_role):
             raise AuthorizationError("Workspace administrator access is required.")
 
@@ -457,6 +475,7 @@ class AccessService:
         event_type: str,
         correlation_id: UUID,
     ) -> None:
+        """Record audit event in the authoritative store."""
         session.add(
             AuditEvent(
                 workspace_id=principal.workspace_id,
@@ -478,6 +497,7 @@ class AccessService:
         event_type: str,
         correlation_id: UUID,
     ) -> None:
+        """Record system audit event in the authoritative store."""
         session.add(
             AuditEvent(
                 workspace_id=principal.workspace_id,
@@ -495,6 +515,7 @@ class AccessService:
         assignment: AccessAssignment,
         user: User,
     ) -> WorkspaceMemberResponse:
+        """Convert response into the representation required by the caller."""
         return WorkspaceMemberResponse(
             assignment_id=assignment.id,
             user_id=user.id,
@@ -512,6 +533,7 @@ class AccessService:
         assignment: AccessAssignment,
         user: User,
     ) -> SystemMemberResponse:
+        """Convert system response into the representation required by the caller."""
         return SystemMemberResponse(
             assignment_id=assignment.id,
             user_id=user.id,

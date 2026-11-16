@@ -1,4 +1,9 @@
-"""Stable interface for the bounded code-change services."""
+"""Stable interface for the bounded code-change services.
+
+CodeChangeService composes the smaller planning, editing, checking, control, review and
+persistence components. Existing callers keep one stable interface while implementation
+responsibilities remain separated.
+"""
 
 from core.v1.services.code_change.service_check import _CodeChangeCheck
 from core.v1.services.code_change.service_context import _CodeChangeContext

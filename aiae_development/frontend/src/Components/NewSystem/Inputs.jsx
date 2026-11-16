@@ -35,7 +35,8 @@ import PersonPicker from "../../util/PersonPicker";
 
 const ACCEPT = ACCEPT_ATTR;
 
-const ICON = { strokeWidth: 1.75 };
+const ACCEPT =
+  ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.html,.htm";
 
 const groupIcons = {
   doc: DocumentTextIcon,

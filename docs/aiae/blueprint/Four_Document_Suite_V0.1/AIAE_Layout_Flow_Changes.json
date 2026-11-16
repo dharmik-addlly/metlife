@@ -1,0 +1,170 @@
+{
+  "groups": [
+    {
+      "sources": [
+        "SAD-GUARDRAILS-INPUT",
+        "SAD-GUARDRAILS-DECISIONS",
+        "SAD-GUARDRAILS-BUILD",
+        "SAD-GUARDRAILS-HANDOVER",
+        "SAD-POC-GUARDS",
+        "SAD-POC-GUARDS-REVIEW",
+        "SAD-EVALUATORS",
+        "SAD-EVALUATOR-STAGES",
+        "SAD-CHECK-EXAMPLE"
+      ],
+      "pages": [
+        "SAD-layout-04-SAD-GUARDRAILS-INPUT-1",
+        "SAD-layout-04-SAD-GUARDRAILS-INPUT-2",
+        "SAD-layout-04-SAD-GUARDRAILS-INPUT-3",
+        "SAD-layout-04-SAD-GUARDRAILS-INPUT-4",
+        "SAD-layout-04-SAD-GUARDRAILS-INPUT-5",
+        "SAD-layout-04-SAD-GUARDRAILS-INPUT-6",
+        "SAD-layout-04-SAD-GUARDRAILS-INPUT-7"
+      ],
+      "saved": 2
+    },
+    {
+      "sources": [
+        "TDD-07",
+        "TDD-API",
+        "TDD-API-SCHEMA",
+        "TDD-UI",
+        "TDD-EVENTS",
+        "TDD-ERRORS"
+      ],
+      "pages": [
+        "TDD-layout-04-TDD-07-1",
+        "TDD-layout-04-TDD-07-2",
+        "TDD-layout-04-TDD-07-3",
+        "TDD-layout-04-TDD-07-4",
+        "TDD-layout-04-TDD-07-5"
+      ],
+      "saved": 1
+    },
+    {
+      "sources": [
+        "TDD-MODEL",
+        "TDD-MODEL-QUALIFICATION",
+        "RES-MODELS",
+        "RES-AI-PLAN",
+        "TDD-DELIVERY-ADAPTERS",
+        "TDD-EXTERNAL-CONTRACT",
+        "TDD-API-BOUNDARIES",
+        "RES-CONNECTORS",
+        "RES-OUTCOMES",
+        "TDD-MOCK-APIS",
+        "TDD-MOCK-API-RESULTS",
+        "TDD-TOOL-CONTRACT",
+        "TDD-SANDBOX",
+        "TDD-EXECUTION-LIFECYCLE"
+      ],
+      "pages": [
+        "TDD-layout-06-TDD-MODEL-1",
+        "TDD-layout-06-TDD-MODEL-2",
+        "TDD-layout-06-TDD-MODEL-3",
+        "TDD-layout-06-TDD-MODEL-4",
+        "TDD-layout-06-TDD-MODEL-5",
+        "TDD-layout-06-TDD-MODEL-6",
+        "TDD-layout-06-TDD-MODEL-7",
+        "TDD-layout-06-TDD-MODEL-8",
+        "TDD-layout-06-TDD-MODEL-9",
+        "TDD-layout-06-TDD-MODEL-10",
+        "TDD-layout-06-TDD-MODEL-11",
+        "TDD-layout-06-TDD-MODEL-12"
+      ],
+      "saved": 2
+    },
+    {
+      "sources": [
+        "TDD-08",
+        "TDD-AUTHZ",
+        "TDD-PERMISSIONS",
+        "TDD-ENGINEERING-PERMISSIONS",
+        "TDD-PERMISSIONS-2",
+        "RES-ROLES",
+        "TDD-THREATS",
+        "TDD-THREATS-EXECUTION"
+      ],
+      "pages": [
+        "TDD-layout-07-TDD-08-1",
+        "TDD-layout-07-TDD-08-2",
+        "TDD-layout-07-TDD-08-3",
+        "TDD-layout-07-TDD-08-4",
+        "TDD-layout-07-TDD-08-5",
+        "TDD-layout-07-TDD-08-6",
+        "TDD-layout-07-TDD-08-7"
+      ],
+      "saved": 1
+    },
+    {
+      "sources": [
+        "TDD-EVALUATION",
+        "TDD-BUSINESS-CHECKS",
+        "JAPAN-capabilities-1",
+        "JAPAN-capabilities-2",
+        "JAPAN-capabilities-3",
+        "RES-JAPAN",
+        "TDD-JAPAN-UAT",
+        "RES-METRICS",
+        "TDD-CHECKS",
+        "TDD-CHECKS-2",
+        "TDD-CHECKS-3",
+        "RES-SAFETY",
+        "RES-TESTS",
+        "TDD-BENCHMARK",
+        "TDD-BENCHMARK-RECOVERY"
+      ],
+      "pages": [
+        "TDD-layout-08-TDD-EVALUATION-1",
+        "TDD-layout-08-TDD-EVALUATION-2",
+        "TDD-layout-08-TDD-EVALUATION-3",
+        "TDD-layout-08-TDD-EVALUATION-4",
+        "TDD-layout-08-TDD-EVALUATION-5",
+        "TDD-layout-08-TDD-EVALUATION-6",
+        "TDD-layout-08-TDD-EVALUATION-7",
+        "TDD-layout-08-TDD-EVALUATION-8",
+        "TDD-layout-08-TDD-EVALUATION-9",
+        "TDD-layout-08-TDD-EVALUATION-10",
+        "TDD-layout-08-TDD-EVALUATION-11",
+        "TDD-layout-08-TDD-EVALUATION-12",
+        "TDD-layout-08-TDD-EVALUATION-13"
+      ],
+      "saved": 2
+    },
+    {
+      "sources": [
+        "TDD-DECISIONS",
+        "RES-DECISIONS",
+        "TDD-DEPENDENCIES",
+        "TDD-DEPENDENCIES-RUNTIME",
+        "TDD-DEPENDENCIES-DELIVERY",
+        "TDD-DEPENDENCIES-OPERATING",
+        "RES-DEPENDENCIES",
+        "TDD-DEPENDENCIES-INPUTS",
+        "TDD-PENDING",
+        "TDD-RISKS-1",
+        "TDD-RISKS-2",
+        "TDD-09",
+        "TDD-SUPPORT",
+        "TDD-REGIONAL-HANDOVER"
+      ],
+      "pages": [
+        "TDD-layout-10-TDD-DECISIONS-1",
+        "TDD-layout-10-TDD-DECISIONS-2",
+        "TDD-layout-10-TDD-DECISIONS-3",
+        "TDD-layout-10-TDD-DECISIONS-4",
+        "TDD-layout-10-TDD-DECISIONS-5",
+        "TDD-layout-10-TDD-DECISIONS-6",
+        "TDD-layout-10-TDD-DECISIONS-7",
+        "TDD-layout-10-TDD-DECISIONS-8",
+        "TDD-layout-10-TDD-DECISIONS-9",
+        "TDD-layout-10-TDD-DECISIONS-10",
+        "TDD-layout-10-TDD-DECISIONS-11",
+        "TDD-layout-10-TDD-DECISIONS-12",
+        "TDD-layout-10-TDD-DECISIONS-13"
+      ],
+      "saved": 1
+    }
+  ],
+  "pages": 244
+}

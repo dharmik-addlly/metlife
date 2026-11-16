@@ -1,0 +1,51 @@
+{
+  "AIAE_Master_Sign_Off": {
+    "html_pages": 238,
+    "pdf_pages": 238,
+    "count_matches": true,
+    "incorrect_pdf_footers": [],
+    "empty_pdf_pages": []
+  },
+  "01_AIAE_Product_Requirements": {
+    "html_pages": 20,
+    "pdf_pages": 20,
+    "count_matches": true,
+    "incorrect_pdf_footers": [],
+    "empty_pdf_pages": []
+  },
+  "02_AIAE_Business_Requirements": {
+    "html_pages": 15,
+    "pdf_pages": 15,
+    "count_matches": true,
+    "incorrect_pdf_footers": [],
+    "empty_pdf_pages": []
+  },
+  "03_AIAE_Solution_Architecture": {
+    "html_pages": 49,
+    "pdf_pages": 49,
+    "count_matches": true,
+    "incorrect_pdf_footers": [],
+    "empty_pdf_pages": []
+  },
+  "04_AIAE_Technical_Details": {
+    "html_pages": 138,
+    "pdf_pages": 138,
+    "count_matches": true,
+    "incorrect_pdf_footers": [],
+    "empty_pdf_pages": []
+  },
+  "AIAE_Infrastructure_Requirements": {
+    "html_pages": 5,
+    "pdf_pages": 5,
+    "count_matches": true,
+    "incorrect_pdf_footers": [],
+    "empty_pdf_pages": []
+  },
+  "AIAE_Out_of_Scope": {
+    "html_pages": 6,
+    "pdf_pages": 6,
+    "count_matches": true,
+    "incorrect_pdf_footers": [],
+    "empty_pdf_pages": []
+  }
+}

@@ -13,7 +13,7 @@ test('dynamic clarifications come before the Context Package', () => {
   assert.match(core, /key: 'conversation', label: 'Clarification questions'[\s\S]*key: 'analysis', label: 'Understanding'[\s\S]*key: 'package', label: 'Context package'/);
   assert.doesNotMatch(core, /key: 'clarify', label: 'Clarifications'|key: 'questions', label: 'Resolve gaps'/);
   assert.match(create, /view: 'conversation'/);
-  assert.match(tour, /id: 'T77'[\s\S]*hero\('conversation', 'setup\.created'\)[\s\S]*highlight: 'clarification-form'/);
+  assert.match(tour, /id: 'T77'[\s\S]*hero\('conversation', 'setup\.created', \{ sys: 'jp-newsletter', ws: JP \}\)[\s\S]*highlight: 'clarification-form'/);
   assert.ok(tour.indexOf("id: 'T77'") < tour.indexOf("id: 'T12'"), 'Clarifications tour step must come before document reading');
 
   const expression = `(() => {
@@ -127,7 +127,7 @@ test('answered clarifications remain a question and selected-option review', () 
   assert.equal(result.selectedLabels.some(Boolean), true);
   assert.equal(result.chatMessages, 0);
   assert.match(result.nextLabel, /Review Understanding/i);
-  assert.match(result.editLabel, /Edit answers/i);
+  assert.match(result.editLabel, /Edit latest answers/i);
   assert.equal(result.editForm, true);
   assert.equal(result.selectedAfter, result.selectedBefore);
 });

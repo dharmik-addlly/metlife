@@ -9,6 +9,7 @@ from model.api.v1.conversation import MessageCreateRequest
 from model.database.v1 import Artifact, Conversation, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_fakes import parse_sse
+from tests.agent_stream_results import LifecycleProvider, requirements_result
 from utils.v1.enum import (
     LifecycleStage,
     MessageKind,
@@ -28,13 +29,27 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
         )
 
         self.assertEqual(response.status_code, 200)
+        progress = [
+            data
+            for name, data in parse_sse(response.text)
+            if name == "workflow_progress"
+        ]
+        self.assertEqual(
+            [item["message"] for item in progress],
+            [
+                "Preparing your documents",
+                "Organizing the information",
+                "Finding questions that need your input",
+                "Checking the questions for accuracy",
+                "Saving the questions",
+                "Your questions are ready",
+            ],
+        )
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.CONTEXT)
         conversation_id = UUID(
             str(
-                self._event_data(response, "clarification_completed")[
-                    "conversation_id"
-                ]
+                self._event_data(response, "clarification_completed")["conversation_id"]
             )
         )
         conversation = await self.session.get(Conversation, conversation_id)
@@ -75,6 +90,21 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
             }
         )
         self.assertEqual(answered.status_code, 200)
+        progress_stages = [
+            data["stage"]
+            for name, data in parse_sse(answered.text)
+            if name == "workflow_progress"
+        ]
+        self.assertIn("understanding", progress_stages)
+        self.assertIn("context_package", progress_stages)
+        self.assertIn(
+            "Building a clear understanding of your request",
+            [
+                data["message"]
+                for name, data in parse_sse(answered.text)
+                if name == "workflow_progress"
+            ],
+        )
         first_package_id = UUID(
             str(
                 self._event_data(answered, "context_package_completed")[
@@ -140,6 +170,7 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
             }
         )
         self.assertEqual(stale_approval.status_code, 409)
+        self.provider = LifecycleProvider([requirements_result(revised_package_id)])
         approved = await self._stream(
             {
                 "action": "decide_context_package",
@@ -148,7 +179,11 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
             }
         )
         self.assertEqual(approved.status_code, 200)
-        self.assertEqual(parse_sse(approved.text)[-1][0], "workflow_completed")
+        self.assertIsNotNone(self._event_data(approved, "requirements_completed"))
+        self.assertEqual(
+            parse_sse(approved.text)[-1][0],
+            "waiting_for_requirements_approval",
+        )
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.REQUIREMENTS)
-        self.assertEqual(len(self.provider.requests), 5)
+        self.assertEqual(len(self.provider.requests), 1)

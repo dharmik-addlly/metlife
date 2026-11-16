@@ -1,0 +1,22 @@
+{
+  "status": "passed",
+  "source_hashes": {
+    "docs/aiae/platform-reference/techstack_agent_summary/AIAE Lead Nurturing Questions Techstack v2.xlsx": "a6dd6bd4c4ce5124b3959099570e3cdb5f1aab4268a188f7d1b9381cdcaa79c8",
+    "AIAE_Blueprint_v2_Gap_Tracker_v4.xlsx": "539b7e9c4f1c6bd351f476f3a70c30b3e09a5e71f96268dc5315830bccd17eec"
+  },
+  "question_count": 30,
+  "question_classifications": {
+    "Regional / applicable / in-scope": 30,
+    "Market-dependent / deferred to a later phase": 0
+  },
+  "gap_count": 70,
+  "gap_classifications": {
+    "AIAE": 54,
+    "Regional Dependency": 16
+  },
+  "original_cells_compared": 1001,
+  "question_wording_and_order_preserved": true,
+  "gap_values_and_formulas_preserved": true,
+  "dropdowns": "Native list validation, stop on invalid entry, existing rows through row 1001; XML/configuration verified by reopening, not an Excel UI interaction.",
+  "limitation": "Separate original approximately 70-question review source not located; 30 available platform questions classified without creating substitutes."
+}

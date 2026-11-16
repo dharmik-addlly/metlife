@@ -1,4 +1,9 @@
-"""Build Requirements-stage persistence records without side effects."""
+"""Build Requirements-stage persistence records without side effects.
+
+These builders convert validated drafts into database work items, approvals, inputs and
+traceability links. They construct records only; transaction control remains with
+RequirementsPersistence.
+"""
 
 import hashlib
 from uuid import UUID, uuid4
@@ -24,6 +29,7 @@ def work_items(
     revision: int,
     rendered: RenderedDeliverable,
 ) -> list[WorkItem]:
+    """Build the work-item records for items."""
     return [
         WorkItem(
             id=uuid4(),
@@ -50,6 +56,7 @@ def approvals(
     gate_key: str,
     roles: tuple[RoleKey, ...],
 ) -> list[Approval]:
+    """Build the approval records for module."""
     group_id = uuid4()
     return [
         Approval(
@@ -77,16 +84,35 @@ def approval_inputs(
     evidence: ApprovedEvidence,
     records: list[Approval],
 ) -> list[ApprovalInput]:
+    """Build the approval input records for inputs."""
+    evidence_items = (
+        (
+            evidence.artifact_id,
+            evidence.object_id,
+            evidence.source.category,
+            evidence.checksum_sha256,
+        ),
+        *(
+            (
+                item.artifact_id,
+                item.object_id,
+                item.source.category,
+                item.checksum_sha256,
+            )
+            for item in evidence.additional
+        ),
+    )
     records_by_approval = [
         ApprovalInput(
             system_id=system_id,
             approval_id=approval.id,
-            artifact_id=evidence.artifact_id,
-            artifact_object_id=evidence.object_id,
-            input_role=evidence.source.category,
-            input_hash=evidence.checksum_sha256,
+            artifact_id=artifact_id,
+            artifact_object_id=object_id,
+            input_role=category,
+            input_hash=checksum,
         )
         for approval in records
+        for artifact_id, object_id, category, checksum in evidence_items
     ]
     if evidence.prior is None:
         return records_by_approval
@@ -111,6 +137,7 @@ async def add_traceability(
     rendered: RenderedDeliverable,
     records: list[WorkItem],
 ) -> None:
+    """Record traceability in the authoritative store."""
     by_key: dict[str, UUID] = {item.item_key: item.id for item in records}
     if any(draft.dependency_keys for draft in rendered.work_items):
         requirements = await session.execute(
@@ -125,18 +152,24 @@ async def add_traceability(
     dependencies: list[WorkItemDependency] = []
     for draft, item in zip(rendered.work_items, records, strict=True):
         locator = ", ".join(draft.references)
-        links.append(
-            EvidenceLink(
-                system_id=system_id,
-                work_item_id=item.id,
-                artifact_id=evidence.artifact_id,
-                artifact_object_id=evidence.object_id,
-                locator_type="artifact_reference",
-                locator_value=locator,
-                evidence_role="supports",
-                excerpt_hash=hashlib.sha256(locator.encode()).hexdigest(),
+        for artifact_id, object_id in (
+            (evidence.artifact_id, evidence.object_id),
+            *((value.artifact_id, value.object_id) for value in evidence.additional),
+        ):
+            links.append(
+                EvidenceLink(
+                    system_id=system_id,
+                    work_item_id=item.id,
+                    artifact_id=artifact_id,
+                    artifact_object_id=object_id,
+                    locator_type="artifact_reference",
+                    locator_value=locator,
+                    evidence_role="supports",
+                    excerpt_hash=hashlib.sha256(
+                        f"{artifact_id}:{locator}".encode()
+                    ).hexdigest(),
+                )
             )
-        )
         for key in draft.dependency_keys:
             target_id = by_key.get(key)
             if target_id is None:

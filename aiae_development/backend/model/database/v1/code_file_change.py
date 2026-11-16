@@ -1,4 +1,8 @@
-"""Hash-bound file changes and their approved requirement links."""
+"""Hash-bound file changes and their approved requirement links.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -19,6 +23,21 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeFileChange(Base):
+    """Track one hash-bound file modification produced by a code run.
+
+    Attributes:
+        id: Unique identifier for this record.
+        run_id: Run to which this record belongs.
+        path: Repository-relative path of the changed file.
+        change_no: Order of the file change within the run.
+        expected_hash: File hash expected before applying the change.
+        before_hash: File hash immediately before modification.
+        after_hash: File hash after modification.
+        patch_artifact_id: Identifier of the related patch artifact.
+        status: Current lifecycle state of the record.
+        created_at: Timestamp when the record was created.
+    """
+
     __tablename__ = "code_file_changes"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -48,6 +67,13 @@ class CodeFileChange(Base):
 
 
 class CodeFileChangeRequirement(Base):
+    """Link a changed file to a requirement it implements.
+
+    Attributes:
+        file_change_id: Identifier of the related file change.
+        work_item_id: Identifier of the related work item.
+    """
+
     __tablename__ = "code_file_change_requirements"
 
     file_change_id = Column(

@@ -1,4 +1,8 @@
-"""Human decisions for exact versions and lifecycle gates."""
+"""Human decisions for exact versions and lifecycle gates.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -10,7 +14,6 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
-    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -21,6 +24,35 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Approval(Base):
+    """Capture one version-bound human gate decision and its authority.
+
+    Attributes:
+        id: Unique identifier for this record.
+        approval_group_id: Identifier of the related approval group.
+        system_id: Identifier of the related system.
+        system_version_id: Identifier of the related system version.
+        gate_key: Lifecycle gate controlled by the approval.
+        subject_type: Type of record governed by the decision.
+        subject_id: Identifier of the record governed by the decision.
+        required_role_key: Role required to make the decision.
+        approver_id: Identifier of the related approver.
+        evidence_artifact_id: Identifier of the related evidence artifact.
+        authority_assignment_id: Identifier of the related authority assignment.
+        requested_by_id: User who requested the approval.
+        status: Current state of the approval request or decision.
+        subject_hash: Hash of the exact subject presented for approval.
+        input_fingerprint: Hash of the complete input set covered by approval.
+        scope_text: Human-readable boundary of the approval authority.
+        conditions_text: Conditions attached to the approval decision.
+        comment: Human comment supplied with the decision.
+        requested_at: Timestamp when approval was requested.
+        valid_from: Time from which the decision is valid.
+        valid_until: Time after which the decision is no longer valid.
+        decided_at: Timestamp when the approver made the decision.
+        invalidated_at: Timestamp when the decision became invalid.
+        superseded_by_id: Newer approval that replaced this decision.
+    """
+
     __tablename__ = "approvals"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -68,7 +100,6 @@ class Approval(Base):
     input_fingerprint = Column(CHAR(64), nullable=True)
     scope_text = Column(Text, nullable=True)
     conditions_text = Column(Text, nullable=True)
-    decision_revision = Column(Integer, nullable=False, default=1)
     comment = Column(Text, nullable=True)
     requested_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     valid_from = Column(DateTime(timezone=True), nullable=True)
@@ -110,9 +141,6 @@ class Approval(Base):
             "status IN "
             "('pending','approved','changes_requested','rejected','invalidated')",
             name="ck_approvals_status",
-        ),
-        CheckConstraint(
-            "decision_revision >= 1", name="ck_approvals_decision_revision"
         ),
         CheckConstraint(
             "valid_until IS NULL OR valid_from IS NULL OR valid_until > valid_from",

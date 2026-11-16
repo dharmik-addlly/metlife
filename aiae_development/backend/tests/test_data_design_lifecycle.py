@@ -1,0 +1,696 @@
+"""End to end coverage for the Data Design review gates."""
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from unittest.mock import patch
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    QualityReviewError,
+    review_artifact,
+)
+from core.v1.services.data_design.schemas import (
+    DataFlowDesign,
+    DataFlowStep,
+    DataFlowTransition,
+    DataSource,
+    DataSourceCatalog,
+    Entity,
+    EntityField,
+    EntityRelationshipDesign,
+    FeatureFeasibility,
+    FieldMapping,
+    MappingFeasibilityDesign,
+    SourceField,
+    TargetEntity,
+    TargetField,
+)
+from model.database.v1 import (
+    Approval,
+    ApprovalInput,
+    Artifact,
+    ArtifactObject,
+    Conversation,
+    Message,
+    SourceCategory,
+)
+from tests.agent_stream_fakes import parse_sse
+from tests.agent_stream_results import (
+    LifecycleProvider,
+    _agent_result,
+    requirements_result,
+    test_cases_result,
+)
+from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
+from utils.v1.enum import (
+    ArtifactClassification,
+    ArtifactExtractionStatus,
+    ArtifactScanStatus,
+    ArtifactStorageStatus,
+    ConversationStatus,
+    LifecycleStage,
+    RoleKey,
+)
+
+
+def data_sources_result():
+    """Return a grounded candidate source catalog."""
+    return _agent_result(
+        DataSourceCatalog(
+            sources=[
+                DataSource(
+                    source_id="SRC-001",
+                    name="Lead consent source",
+                    source_type="database",
+                    system_name="Lead platform",
+                    object_name="lead",
+                    direction="inbound",
+                    owner="Data owner",
+                    existence="described",
+                    access="unknown",
+                    sample_data="unknown",
+                    fields=[
+                        SourceField(
+                            name="consent_status",
+                            business_meaning="Current permission to contact the lead.",
+                            data_type="string",
+                            availability="described",
+                            source_references=["REQ-001"],
+                        )
+                    ],
+                    gaps=["Confirm access and obtain a representative sample."],
+                    source_references=["REQ-001"],
+                )
+            ],
+            unresolved_questions=["Which team grants source access?"],
+        ),
+        "s",
+    )
+
+
+def mapping_result():
+    """Return a complete mapping and one feasibility decision per requirement."""
+    return _agent_result(
+        MappingFeasibilityDesign(
+            target_entities=[
+                TargetEntity(
+                    entity_id="ENT-001",
+                    name="Lead",
+                    purpose="Store the contact permission used by the journey.",
+                    fields=[
+                        TargetField(
+                            name="consent_status",
+                            business_meaning="Current contact permission.",
+                            data_type="string",
+                            required=True,
+                        )
+                    ],
+                )
+            ],
+            mappings=[
+                FieldMapping(
+                    mapping_id="MAP-001",
+                    source_id="SRC-001",
+                    source_field="consent_status",
+                    target_entity_id="ENT-001",
+                    target_field="consent_status",
+                    transformation="Copy the stated consent value without conversion.",
+                    null_handling="Do not allow contact when consent is missing.",
+                    status="suggested",
+                    requirement_ids=["REQ-001"],
+                    source_references=["REQ-001"],
+                )
+            ],
+            feature_feasibility=[
+                FeatureFeasibility(
+                    requirement_id="REQ-001",
+                    feature="Consent based contact",
+                    status="partially_feasible",
+                    feasible_scope=(
+                        "The consent check can be designed from described data."
+                    ),
+                    limitations=["Source access and values have not been verified."],
+                    additional_data_needed=[
+                        "Source access and a representative consent value sample."
+                    ],
+                    mapping_ids=["MAP-001"],
+                )
+            ],
+            unresolved_questions=["Which values mean consent is active?"],
+        ),
+        "m",
+    )
+
+
+def flow_result():
+    """Return a connected start to finish flow covering the requirement."""
+    return _agent_result(
+        DataFlowDesign(
+            start_step_id="STEP-001",
+            steps=[
+                DataFlowStep(
+                    step_id="STEP-001",
+                    name="Read consent",
+                    description="Read the mapped consent state for the lead.",
+                    input_ids=["MAP-001"],
+                    output_ids=["ENT-001"],
+                    rules=["Treat missing consent as no permission to contact."],
+                    failure_handling=["Stop contact and record the failed read."],
+                    transitions=[
+                        DataFlowTransition(
+                            to_step_id="STEP-002",
+                            condition="Permission data is available",
+                        )
+                    ],
+                    requirement_ids=["REQ-001"],
+                ),
+                DataFlowStep(
+                    step_id="STEP-002",
+                    name="Apply contact decision",
+                    description="Allow contact only when active consent is available.",
+                    input_ids=["ENT-001"],
+                    output_ids=[],
+                    rules=["Apply the approved consent rule."],
+                    failure_handling=["Do not schedule contact when evaluation fails."],
+                    transitions=[],
+                    requirement_ids=["REQ-001"],
+                ),
+            ],
+            unresolved_questions=["Confirm the active consent values."],
+        ),
+        "f",
+    )
+
+
+def model_result():
+    """Return the final logical entity relationship model."""
+    return _agent_result(
+        EntityRelationshipDesign(
+            entities=[
+                Entity(
+                    entity_id="ENT-001",
+                    name="Lead",
+                    purpose="Store lead contact permission.",
+                    fields=[
+                        EntityField(
+                            name="consent_status",
+                            data_type="string",
+                            required=True,
+                            primary_key=False,
+                            unique=False,
+                            mapping_ids=["MAP-001"],
+                            data_classification="confidential",
+                            evidence_status="approved",
+                            rationale="Approved mapping MAP-001 supplies this field.",
+                        )
+                    ],
+                )
+            ],
+            relationships=[],
+            data_controls=["Limit consent access to authorized journey processing."],
+            unresolved_questions=[
+                "Confirm the lead identifier before physical design."
+            ],
+        ),
+        "e",
+    )
+
+
+class DataDesignLifecycleTests(RequirementsLifecycleCase):
+    """Exercise the actual agent graph, persistence and role based decisions."""
+
+    async def test_repair_receives_integrity_and_quality_findings_together(self):
+        await self._complete_requirements()
+        invalid = data_sources_result()
+        invalid.output.sources.append(invalid.output.sources[0].model_copy(deep=True))
+        self.provider = LifecycleProvider(
+            [invalid, data_sources_result(), mapping_result()]
+        )
+        rejected = False
+
+        async def review(provider, request, output, **kwargs):
+            nonlocal rejected
+            if isinstance(output, DataSourceCatalog) and not rejected:
+                rejected = True
+                raise QualityReviewError(
+                    ArtifactQualityReview(
+                        coverage=[
+                            dict(
+                                evidence="Owner not confirmed",
+                                candidate_location="SRC-001",
+                                status="unsupported",
+                                explanation="Ownership is unverified",
+                            )
+                        ],
+                        decision_checks=[],
+                        findings=[],
+                    )
+                )
+            return await review_artifact(provider, request, output, **kwargs)
+
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=review,
+        ):
+            response = await self.client.post(
+                f"/systems/{self.system.id}/agent-stream",
+                json={"action": "start_data_design"},
+            )
+        self.assertEqual(
+            parse_sse(response.text)[-1][0], "waiting_for_data_mapping_approval"
+        )
+        repairs = [
+            r
+            for r in self.provider.requests
+            if r.response_schema is DataSourceCatalog and len(r.messages) > 1
+        ]
+        self.assertEqual(len(repairs), 1)
+        feedback = repairs[0].messages[-1].text
+        self.assertIn("Integrity:", feedback)
+        self.assertIn("Quality:", feedback)
+        self.assertIn("Owner not confirmed", feedback)
+
+    async def test_focused_mapping_review_blocks_and_repairs_missing_history(self):
+        await self._complete_requirements()
+        self.provider = LifecycleProvider(
+            [data_sources_result(), mapping_result(), mapping_result()]
+        )
+        blocked = False
+
+        async def review(provider, request, output, **kwargs):
+            nonlocal blocked
+            focused = "For EACH distinct contact decision" in kwargs.get("focus", "")
+            if isinstance(output, MappingFeasibilityDesign) and focused and not blocked:
+                blocked = True
+                raise QualityReviewError(
+                    ArtifactQualityReview(
+                        coverage=[
+                            dict(
+                                evidence="Persist review history",
+                                candidate_location="target_entities",
+                                status="missing",
+                                explanation="Review decision history is absent",
+                            )
+                        ],
+                        decision_checks=[],
+                        findings=[],
+                    )
+                )
+            return await review_artifact(provider, request, output, **kwargs)
+
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=review,
+        ):
+            response = await self.client.post(
+                f"/systems/{self.system.id}/agent-stream",
+                json={"action": "start_data_design"},
+            )
+        self.assertEqual(
+            parse_sse(response.text)[-1][0], "waiting_for_data_mapping_approval"
+        )
+        repairs = [
+            r
+            for r in self.provider.requests
+            if r.response_schema is MappingFeasibilityDesign and len(r.messages) > 1
+        ]
+        self.assertEqual(len(repairs), 1)
+        self.assertIn("Review decision history is absent", repairs[0].messages[-1].text)
+
+    async def _complete_requirements(self) -> UUID:
+        await self.approve_context(
+            lambda package_id: [requirements_result(package_id)]
+        )
+        self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)
+        await self.session.commit()
+        started = self.requirements_started_response
+        requirement = self._event_data(started, "requirements_completed")
+        conversation_id = UUID(str(requirement["conversation_id"]))
+        requirement_id = UUID(str(requirement["requirement_baseline_artifact_id"]))
+        first = await self.decide(
+            conversation_id, "decide_requirements", requirement_id
+        )
+        completed = await self.decide(
+            conversation_id, "decide_requirements", requirement_id
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(completed.status_code, 200, completed.text)
+        self.assertEqual(
+            parse_sse(completed.text)[-1][0],
+            "waiting_for_data_sources",
+        )
+        await self._upload_source_document(
+            "data-readiness.md",
+            "Lead and application source fields are available for assessment.",
+        )
+        return conversation_id
+
+    async def test_uploaded_data_resumes_same_lifecycle_into_mapping(self) -> None:
+        conversation_id = await self._complete_requirements()
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+
+        resumed = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "start_data_design",
+                "conversation_id": str(conversation_id),
+            },
+        )
+
+        self.assertEqual(resumed.status_code, 200, resumed.text)
+        source = self._event_data(resumed, "data_sources_completed")
+        mapping = self._event_data(resumed, "data_mapping_completed")
+        self.assertEqual(source["conversation_id"], str(conversation_id))
+        self.assertEqual(mapping["conversation_id"], str(conversation_id))
+        self.assertEqual(
+            parse_sse(resumed.text)[-1][0],
+            "waiting_for_data_mapping_approval",
+        )
+
+    async def _upload_source_document(self, filename: str, content: str) -> UUID:
+        category = await self.session.scalar(
+            select(SourceCategory).where(
+                SourceCategory.category_key == "general_document"
+            )
+        )
+        assert category is not None
+        artifact = Artifact(
+            system_id=self.system.id,
+            introduced_in_version_id=self.system.working_version_id,
+            source_category_id=category.id,
+            created_by_id=self.principal.user_id,
+            kind="source_document",
+            ingestion_method="upload",
+            original_filename=filename,
+            media_type="text/markdown",
+            file_extension=".md",
+            scan_status=ArtifactScanStatus.CLEAN,
+            extraction_status=ArtifactExtractionStatus.PENDING,
+            artifact_revision=1,
+            classification=ArtifactClassification.INTERNAL,
+            uploaded_at=datetime.now(UTC),
+        )
+        self.session.add(artifact)
+        await self.session.flush()
+        data = content.encode()
+        object_id = uuid4()
+        object_key = f"memory/{object_id}"
+        self.storage.values[object_key] = data
+        self.session.add(
+            ArtifactObject(
+                id=object_id,
+                artifact_id=artifact.id,
+                container_name="memory",
+                object_key=object_key,
+                blob_version_id=uuid4().hex,
+                checksum_sha256=hashlib.sha256(data).hexdigest(),
+                content_type="text/markdown",
+                size_bytes=len(data),
+                storage_status=ArtifactStorageStatus.AVAILABLE,
+                created_at=datetime.now(UTC),
+            )
+        )
+        await self.session.commit()
+        return artifact.id
+
+    async def _decide_data(self, conversation_id, step, artifact_id):
+        return await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "decide_data_design",
+                "conversation_id": str(conversation_id),
+                "step": step,
+                "artifact_id": str(artifact_id),
+                "decision": "approve",
+            },
+        )
+
+    async def test_source_inventory_advances_to_three_review_gates(self) -> None:
+        await self._complete_requirements()
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(),
+                model_result(),
+                test_cases_result(),
+            ]
+        )
+        started = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={"action": "start_data_design"},
+        )
+        self.assertEqual(started.status_code, 200, started.text)
+        source_event = self._event_data(started, "data_sources_completed")
+        conversation_id = UUID(str(source_event["conversation_id"]))
+        source_id = UUID(str(source_event["data_design_artifact_id"]))
+        mapping_id = UUID(
+            str(
+                self._event_data(started, "data_mapping_completed")[
+                    "data_design_artifact_id"
+                ]
+            )
+        )
+        self.assertEqual(
+            parse_sse(started.text)[-1][0], "waiting_for_data_mapping_approval"
+        )
+        self.assertNotIn(
+            "data_design_approval_recorded",
+            [name for name, _ in parse_sse(started.text)],
+        )
+        self.assertEqual(source_event["approval_ids"], [])
+        rejected = await self._decide_data(conversation_id, "sources", source_id)
+        self.assertEqual(rejected.status_code, 409, rejected.text)
+        first_mapping = await self._decide_data(conversation_id, "mapping", mapping_id)
+        self.assertEqual(
+            parse_sse(first_mapping.text)[-1][0], "waiting_for_data_mapping_approval"
+        )
+        flowed = await self._decide_data(conversation_id, "mapping", mapping_id)
+        flow_id = UUID(
+            str(
+                self._event_data(flowed, "data_flow_completed")[
+                    "data_design_artifact_id"
+                ]
+            )
+        )
+        await self._decide_data(conversation_id, "flow", flow_id)
+        modeled = await self._decide_data(conversation_id, "flow", flow_id)
+        model_id = UUID(
+            str(
+                self._event_data(modeled, "data_model_completed")[
+                    "data_design_artifact_id"
+                ]
+            )
+        )
+        await self._decide_data(conversation_id, "model", model_id)
+        cases = await self._decide_data(conversation_id, "model", model_id)
+        case_event = self._event_data(cases, "test_cases_completed")
+        test_id = UUID(str(case_event["test_case_baseline_artifact_id"]))
+        test_inputs = set(
+            await self.session.scalars(
+                select(ApprovalInput.input_role)
+                .join(Approval, Approval.id == ApprovalInput.approval_id)
+                .where(Approval.subject_id == test_id)
+            )
+        )
+        self.assertEqual(
+            test_inputs,
+            {
+                "requirement_baseline",
+                "data_mapping_feasibility",
+                "data_flow_design",
+                "entity_relationship_design",
+            },
+        )
+        self.assertEqual(
+            parse_sse(cases.text)[-1][0], "waiting_for_test_case_approval"
+        )
+        await self.decide(conversation_id, "decide_test_cases", test_id)
+        completed = await self.decide(
+            conversation_id, "decide_test_cases", test_id
+        )
+        self.assertEqual(parse_sse(completed.text)[-1][0], "workflow_completed")
+        self.assertTrue(
+            all(request.max_output_tokens is None for request in self.provider.requests)
+        )
+        for request in self.provider.requests[1:4]:
+            categories = {source.category for source in request.sources}
+            self.assertIn("data_source_catalog", categories)
+            self.assertIn("context_package", categories)
+            self.assertIn("requirement_baseline", categories)
+        test_categories = {
+            source.category for source in self.provider.requests[-1].sources
+        }
+        self.assertEqual(
+            test_categories,
+            {
+                "requirement_baseline",
+                "data_mapping_feasibility",
+                "data_flow_design",
+                "entity_relationship_design",
+            },
+        )
+
+        await self.session.refresh(self.system)
+        conversation = await self.session.get(Conversation, conversation_id)
+        assert conversation is not None
+        self.assertEqual(self.system.current_stage, LifecycleStage.SOLUTION_DESIGN)
+        self.assertEqual(conversation.status, ConversationStatus.RESOLVED)
+        artifacts = list(
+            await self.session.scalars(
+                select(Artifact).where(
+                    Artifact.id.in_((source_id, mapping_id, flow_id, model_id))
+                )
+            )
+        )
+        self.assertEqual({item.media_type for item in artifacts}, {"application/json"})
+        objects = list(
+            await self.session.scalars(
+                select(ArtifactObject).where(
+                    ArtifactObject.artifact_id.in_(
+                        (source_id, mapping_id, flow_id, model_id)
+                    )
+                )
+            )
+        )
+        for item in objects:
+            json.loads(self.storage.values[item.object_key])
+        messages = list(
+            await self.session.scalars(
+                select(Message).where(Message.conversation_id == conversation_id)
+            )
+        )
+        self.assertTrue(any("flowchart TD" in item.body for item in messages))
+        self.assertTrue(any("erDiagram" in item.body for item in messages))
+
+    async def test_original_uploads_reach_mapping_and_stale_review_is_rejected(
+        self,
+    ) -> None:
+        await self._complete_requirements()
+        source_id = await self._upload_source_document(
+            "field-notes.md", "Application number joins APPLICATION_NO to LEAD_ID."
+        )
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        started = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={"action": "start_data_design"},
+        )
+        self.assertEqual(started.status_code, 200, started.text)
+        mapped = self._event_data(started, "data_mapping_completed")
+        conversation_id = UUID(str(mapped["conversation_id"]))
+        mapping_id = UUID(str(mapped["data_design_artifact_id"]))
+        self.assertTrue(
+            all(
+                any(item.artifact_id == source_id for item in request.sources)
+                for request in self.provider.requests
+            )
+        )
+        await self._upload_source_document(
+            "later-notes.md", "A new source arrived after the mapping draft."
+        )
+        stale = await self._decide_data(conversation_id, "mapping", mapping_id)
+        self.assertEqual(parse_sse(stale.text)[-1][0], "workflow_failed")
+        self.assertNotIn(
+            "data_design_approval_recorded",
+            [name for name, _ in parse_sse(stale.text)],
+        )
+        approvals = list(
+            await self.session.scalars(
+                select(Approval).where(Approval.subject_id == mapping_id)
+            )
+        )
+        for approval in approvals:
+            await self.session.refresh(approval)
+        self.assertEqual({item.status for item in approvals}, {"pending"})
+
+    async def test_requested_mapping_changes_create_a_new_bound_revision(self) -> None:
+        await self._complete_requirements()
+        self.provider = LifecycleProvider(
+            [data_sources_result(), mapping_result(), mapping_result()]
+        )
+        started = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={"action": "start_data_design"},
+        )
+        mapping_event = self._event_data(started, "data_mapping_completed")
+        conversation_id = UUID(str(mapping_event["conversation_id"]))
+        mapping_id = UUID(str(mapping_event["data_design_artifact_id"]))
+        changes = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "decide_data_design",
+                "conversation_id": str(conversation_id),
+                "step": "mapping",
+                "artifact_id": str(mapping_id),
+                "decision": "request_changes",
+                "comment": "Explain the lead to application mapping.",
+            },
+        )
+        self.assertEqual(changes.status_code, 200, changes.text)
+        self.assertIsNotNone(
+            self._event_data(changes, "data_design_revision_requested")
+        )
+        revised = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "revise_data_design",
+                "conversation_id": str(conversation_id),
+                "step": "mapping",
+            },
+        )
+        self.assertEqual(revised.status_code, 200, revised.text)
+        revised_id = UUID(
+            str(
+                self._event_data(revised, "data_mapping_completed")[
+                    "data_design_artifact_id"
+                ]
+            )
+        )
+        self.assertNotEqual(mapping_id, revised_id)
+        old_approval = await self.session.scalar(
+            select(Approval).where(Approval.subject_id == mapping_id)
+        )
+        revised_artifact = await self.session.get(Artifact, revised_id)
+        assert old_approval is not None and revised_artifact is not None
+        self.assertEqual(old_approval.status, "changes_requested")
+        self.assertEqual(revised_artifact.artifact_revision, 2)
+        self.assertIn(
+            "Explain the lead to application mapping.",
+            self.provider.requests[-1].messages[-1].text,
+        )
+
+    async def test_sources_cannot_be_revised_during_mapping_review(self) -> None:
+        await self._complete_requirements()
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        started = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={"action": "start_data_design"},
+        )
+        source_event = self._event_data(started, "data_sources_completed")
+        conversation_id = UUID(str(source_event["conversation_id"]))
+        mapping_id = UUID(
+            str(
+                self._event_data(started, "data_mapping_completed")[
+                    "data_design_artifact_id"
+                ]
+            )
+        )
+        revised = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "revise_data_design",
+                "conversation_id": str(conversation_id),
+                "step": "sources",
+            },
+        )
+        self.assertEqual(revised.status_code, 409, revised.text)
+        mapping_approvals = list(
+            await self.session.scalars(
+                select(Approval).where(Approval.subject_id == mapping_id)
+            )
+        )
+        self.assertEqual({item.status for item in mapping_approvals}, {"pending"})

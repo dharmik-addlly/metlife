@@ -1,0 +1,154 @@
+/* Technical Details only: readable portrait pages, restrained colour and short flows. */
+html body #document>.tdd-page .suite-copy>h1{font-size:23pt!important;line-height:1.2!important;margin-bottom:4mm!important;padding-bottom:2.5mm!important;border-bottom:1mm solid #168a87}
+html body #document>.tdd-page .suite-copy p{font-size:10.5pt!important;line-height:1.43!important;margin:0 0 3mm!important}
+html body #document>.tdd-page .suite-copy table{margin:3.5mm 0 4mm!important}
+html body #document>.tdd-page .suite-copy :is(th,td){font-size:10pt!important;line-height:1.43!important;padding:2.8mm!important}
+html body #document>.tdd-page .suite-copy th{background:#103f59!important;color:white!important}
+html body #document>.tdd-page .suite-copy th:first-child{width:29%}
+html body #document>.tdd-page .suite-copy td:first-child{font-weight:600!important}
+html body #document>.tdd-page .suite-copy code{font-size:.9em;overflow-wrap:anywhere;color:inherit}
+html body #document>#TDD-SUMMARY .suite-copy>h1{margin-bottom:2.5mm!important}
+.tech-summary-lead{font-size:12pt!important;line-height:1.4!important;color:#103f59;margin:0 0 2.5mm!important}
+.tech-summary-boundary{padding:2.5mm 4mm;background:#103f59;color:white;border-radius:1.5mm;margin:0 0 2.5mm}
+.tech-summary-boundary>span{display:block;text-transform:uppercase;font-size:8pt;letter-spacing:.08em;color:#b8e3ef;margin-bottom:1mm}
+.tech-summary-boundary>b{display:block;font-size:13.5pt}.tech-summary-boundary p{color:white!important;font-size:9.5pt!important;margin:1.5mm 0 0!important}
+.tech-summary-flow{display:grid;grid-template-columns:repeat(3,1fr);gap:3.5mm;margin:0 0 2.5mm}
+.tech-summary-flow article{position:relative;padding:2.5mm 3mm;border:1px solid #c4dce4;border-top:3px solid #168a87;border-radius:1.5mm;background:#f3f9f6}
+.tech-summary-flow article:nth-child(2){background:#edf6fb;border-top-color:#087abd}
+.tech-summary-flow article:not(:last-child):after{content:'→';position:absolute;right:-3.5mm;top:10mm;width:3.5mm;text-align:center;color:#087abd;font-weight:700}
+.tech-summary-flow span{font-size:8pt;font-weight:700;letter-spacing:.03em;color:#168a87}.tech-summary-flow article:nth-child(2) span{color:#087abd}
+html body #document .tech-summary-flow h2{font-size:11.5pt!important;line-height:1.25!important;margin:1.5mm 0!important}
+html body #document .tech-summary-flow p{font-size:9.2pt!important;line-height:1.4!important;margin:0!important}
+.tech-summary-strip{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #cddfe6;border-radius:1.5mm;margin:1.5mm 0 2.5mm}
+.tech-summary-strip span{padding:2.5mm;font-size:8.5pt;line-height:1.4;color:#345a70}.tech-summary-strip span+span{border-left:1px solid #cddfe6}.tech-summary-strip b{color:#103f59;font-size:8.7pt}
+.tech-summary-deployment{display:grid;grid-template-columns:1fr 1fr;gap:3mm;margin:1.5mm 0 2mm}
+.tech-summary-deployment article{padding:2.5mm 3mm;border:1px solid #c4dce4;border-left:3px solid #087abd;border-radius:1.5mm;background:#f5fafc}
+.tech-summary-deployment article:nth-child(2){border-left-color:#168a87;background:#f3f9f6}
+html body #document .tech-summary-deployment h2{font-size:10.5pt!important;line-height:1.25!important;margin:0 0 1.2mm!important}
+html body #document .tech-summary-deployment p{font-size:8.6pt!important;line-height:1.34!important;margin:0!important}
+.tech-summary-prereq-title{font-size:10.8pt!important;margin:2.5mm 0 1.5mm!important}
+.tech-summary-prereqs{display:grid;grid-template-columns:repeat(3,1fr);gap:2.5mm;margin:0 0 1mm}
+.tech-summary-prereqs span{padding:2mm 2.5mm;border-top:2px solid #b48340;background:#fffbf3;color:#345a70;font-size:8.5pt;line-height:1.32}
+.tech-summary-prereqs b{display:block;color:#103f59;font-size:8.8pt;margin-bottom:.8mm}
+html body #document .tech-summary-status{padding:2.5mm 3mm!important;border-left:1mm solid #168a87;background:#eaf4f7;border-radius:1mm;font-size:8.8pt!important;line-height:1.35!important;margin:0!important}
+.tech-summary-status b{display:block;color:#103f59;font-size:9.4pt;margin-bottom:1mm}
+.tech-cards{display:grid;grid-template-columns:1fr 1fr;gap:3.5mm;margin:3.5mm 0 4mm}
+.tech-cards article{border:1px solid #c4dce4;border-top:3px solid #087abd;background:#f5fafc;padding:3.5mm;border-radius:1.5mm;break-inside:avoid}
+.tech-cards article:nth-child(even){border-top-color:#168a87;background:#f2f9f6}
+html body #document .tech-cards h2{font-size:12pt!important;line-height:1.3!important;margin:0 0 2mm!important}
+html body #document .tech-cards p{font-size:10pt!important;line-height:1.45!important;margin:0!important}
+html body #document .tech-band{padding:3.5mm 5mm;border-radius:1.5mm;background:#eaf4f7;border-left:1mm solid #168a87;margin:3.5mm 0 4mm}
+.tech-band>span{display:block;font-size:8.5pt;font-weight:700;letter-spacing:.05em;color:#226b63;text-transform:uppercase;margin-bottom:2mm}
+html body #document .tech-band h2{font-size:13pt!important;margin:0 0 2mm!important;line-height:1.3!important}
+html body #document .tech-band p{font-size:10pt!important;line-height:1.45!important;margin:0!important}
+html body #document .tech-path{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm;list-style:none!important;padding:0!important;margin:5mm 0 6mm!important}
+html body #document .tech-path.tech-path-six{grid-template-columns:repeat(6,1fr);gap:2.5mm}
+html body #document .tech-path.tech-path-six li{padding:3mm 2mm!important}
+html body #document .tech-path.tech-path-six b{font-size:9pt;line-height:1.2;margin:0}
+.tech-path.tech-path-six li:not(:last-child):after{right:-2.5mm;width:2.5mm;top:10mm}
+html body #document .tech-path li{list-style:none!important;position:relative;margin:0!important;padding:3.5mm 3mm!important;background:#edf6fb;border:1px solid #c0dbe7;border-top:3px solid #087abd;border-radius:1.5mm;line-height:1.35!important;min-width:0}
+.tech-path li:not(:last-child):after{content:'→';position:absolute;right:-4mm;top:12mm;width:4mm;text-align:center;font-size:12pt;font-weight:bold;color:#087abd}
+.tech-path span{display:block;font-size:8pt;font-weight:bold;color:#087abd;margin-bottom:1.5mm}
+.tech-path b{display:block;font-size:11.5pt;line-height:1.3;color:#103f59;margin-bottom:2mm}
+.tech-path small{display:block;font-size:9pt;line-height:1.4;color:#345a70}
+html body #document .tech-steps{padding:0!important;list-style:none!important;margin:3.5mm 0 4mm!important}
+html body #document .tech-steps>li{position:relative;display:grid;grid-template-columns:9mm 1fr;gap:3mm;list-style:none!important;padding:0 0 2.5mm!important;margin:0!important;break-inside:avoid}
+.tech-steps>li>span{z-index:1;align-self:start;display:grid;place-items:center;width:8mm;height:8mm;border-radius:50%;background:#087abd;color:white;font-size:9pt;font-weight:700}
+.tech-steps>li:not(:last-child):before{content:'';position:absolute;left:4mm;top:8mm;bottom:0;border-left:1px solid #bcd6e0}
+html body #document .tech-steps h2{font-size:12pt!important;margin:0 0 1.5mm!important;line-height:1.3!important}
+html body #document .tech-steps p{font-size:10.5pt!important;line-height:1.45!important;margin:0!important}
+html body #document .tech-evidence{font-size:8.5pt!important;line-height:1.4!important;color:#4a6878;border-top:1px solid #d4e4ea;padding-top:3mm;margin-top:4mm!important}
+html body #document>.tdd-page .suite-note{padding:3.5mm 4mm!important;margin:4mm 0!important;background:#fff8eb;border-color:#bb8637}
+html body #document>.tdd-page .suite-note p{font-size:10pt!important;line-height:1.45!important;margin:1.5mm 0 0!important}
+html body #document>.tdd-contents .suite-toc{display:grid!important;grid-template-columns:1fr 1fr!important;gap:4mm!important}
+html body #document>.tdd-contents .suite-toc a{display:flex!important;align-items:flex-start;gap:3mm;padding:4mm!important;border:1px solid #c4dce4!important;border-left:3px solid #087abd!important;background:#f5fafc!important;min-height:31mm!important}
+html body #document>.tdd-contents .suite-toc a:nth-child(even){border-left-color:#168a87!important;background:#f3f9f6!important}
+html body #document>.tdd-contents .suite-toc h2{font-size:12pt!important;line-height:1.3!important;margin:0 0 2mm!important}
+html body #document>.tdd-contents .suite-toc p{font-size:9.3pt!important;line-height:1.4!important;margin:0 0 2mm!important}
+html body #document>.tdd-contents .suite-toc b{font-size:9pt!important}
+html body #document>.tdd-contents .suite-toc .brd-toc-number{font-size:13pt!important;flex:0 0 7mm;font-weight:700;color:#087abd}
+html body #document>.tdd-contents .brd-toc-intro{margin-bottom:6mm!important}
+html body #document>.tdd-page .library-register :is(th,td){font-size:9.4pt!important;line-height:1.4!important;padding:2.2mm!important}
+html body #document>.tdd-page .cli-register :is(th,td){font-size:9.4pt!important;line-height:1.4!important;padding:2.2mm!important}
+html body #document>#TDD-03 table th:nth-child(1){width:22%!important}
+html body #document>#TDD-03 table th:nth-child(2){width:35%!important}
+html body #document>#TDD-03 table th:nth-child(3){width:43%!important}
+html body #document>#TDD-DEPENDENCIES table th:nth-child(1){width:25%!important}
+html body #document>#TDD-DEPENDENCIES table th:nth-child(2){width:23%!important}
+html body #document>#TDD-DEPENDENCIES table th:nth-child(3){width:52%!important}
+html body #document>#TDD-DEPENDENCIES-DELIVERY table th:nth-child(1){width:25%!important}
+html body #document>#TDD-DEPENDENCIES-DELIVERY table th:nth-child(2){width:23%!important}
+html body #document>#TDD-DEPENDENCIES-DELIVERY table th:nth-child(3){width:52%!important}
+html body #document>#TDD-EVALUATION table th:nth-child(1){width:23%!important}
+html body #document>#TDD-EVALUATION table th:nth-child(2){width:45%!important}
+html body #document>#TDD-EVALUATION table th:nth-child(3){width:32%!important}
+/* Delivery chart uses real table headings so the schedule remains readable without colour. */
+html body #document .tech-gantt table{table-layout:fixed;width:100%;border-collapse:separate;border-spacing:2px}
+html body #document .tech-gantt :is(th,td){text-align:center;padding:1.5mm 1mm!important;border:0!important}
+html body #document>#TDD-GANTT .tech-gantt th:first-child{width:40%!important;text-align:left;padding-left:3mm!important}
+html body #document>#TDD-GANTT .tech-gantt tbody th{background:#edf4f8!important;color:#103f59!important;font-size:8.5pt!important;line-height:1.2!important}
+html body #document>#TDD-GANTT .tech-gantt td.engineering{background:#087abd!important;color:white!important}
+html body #document>#TDD-GANTT .tech-gantt td.metlife{background:#168a87!important;color:white!important}
+html body #document>#TDD-GANTT .tech-gantt td.idle{background:#f0f4f6!important;color:#667e8b!important}
+.tech-gantt-key{display:flex;gap:6mm;flex-wrap:wrap;font-size:9pt;color:#345a70;margin:3mm 0 5mm}
+.tech-gantt-key span{display:flex;align-items:center;gap:2mm}
+.tech-gantt-key i{width:3mm;height:3mm;background:#087abd;border-radius:1px}
+.tech-gantt-key i.metlife{background:#168a87}
+.tech-gantt-caption{font-size:8.5pt!important;line-height:1.35!important;margin:2mm 0 0!important;color:#345a70}
+html body #document>:is(#TDD-MILESTONES,#TDD-MILESTONES-2) table td:first-child{white-space:pre-line}
+html body #document>:is(#TDD-MILESTONES,#TDD-MILESTONES-2) table th:first-child{width:29%!important}
+html body #document .pf{justify-content:flex-end!important}
+html body #document .tech-gantt thead small{display:block;font-size:8pt;font-weight:400;line-height:1.35;margin-top:1.5mm;white-space:normal}
+html body #document .tech-pending{margin:4mm 0;padding:3mm 4mm;background:#edf6f7;border-left:1mm solid #168a87}
+html body #document .tech-pending h2{font-size:12pt!important;line-height:1.3!important;margin:0 0 2mm!important}
+html body #document .tech-pending p{font-size:10pt!important;margin:0 0 2mm!important}
+html body #document .tech-pending ul{padding-left:4.5mm!important;margin:0!important}
+html body #document .tech-pending li{font-size:10pt!important;line-height:1.4!important;margin:0 0 1.5mm!important}
+/* Two self-contained flows per page; labels and ordered steps work without colour. */
+html body #document .tech-flow-intro{font-size:9.5pt!important;color:#476575;margin-bottom:4mm!important}
+.tech-flow-card{border:1px solid #c2d9e2;border-radius:2mm;margin:0 0 5mm;overflow:visible;break-inside:avoid;background:#fff}
+.tech-flow-card>header{display:flex;align-items:center;gap:3mm;padding:3mm 4mm;background:#edf5fa;border-bottom:1px solid #d4e4ec;border-radius:2mm 2mm 0 0}
+.tech-flow-card:nth-of-type(even)>header{background:#edf7f3}
+.tech-flow-badge{display:grid;place-items:center;flex:0 0 9mm;height:9mm;border-radius:50%;font-size:11pt;font-weight:700;background:#087abd;color:white}
+.tech-flow-card:nth-of-type(even) .tech-flow-badge{background:#16776f}
+.tech-flow-card>header small{display:block;font-size:8.5pt;color:#406174;margin-bottom:1mm}
+html body #document .tech-flow-card h2{font-size:12pt!important;line-height:1.25!important;margin:0!important}
+html body #document .tech-flow-card .tech-flow-start{padding:3mm 4mm 0;font-size:10pt!important;line-height:1.4!important;margin:0 0 3mm!important}
+.tech-flow-start>b{color:#103f59;margin-right:1.5mm}
+html body #document .tech-flow-sequence{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3mm;list-style:none!important;margin:0 4mm 3mm!important;padding:0!important}
+html body #document .tech-flow-sequence>li{position:relative;list-style:none!important;border-top:2px solid #168a87;padding:2mm 0 0!important;margin:0!important;min-width:0}
+.tech-flow-sequence>li:not(:last-child):after{content:'→';position:absolute;right:-2.5mm;top:2mm;color:#168a87;font-size:10pt;font-weight:700}
+.tech-flow-sequence>li>span{display:block;font-size:8pt;font-weight:700;color:#13726d;margin-bottom:1mm}
+.tech-flow-sequence>li>b{display:block;font-size:10pt;line-height:1.3;color:#103f59;margin-bottom:1.5mm}
+html body #document .tech-flow-sequence>li>p{font-size:9.5pt!important;line-height:1.4!important;margin:0!important}
+.tech-flow-result{padding:2.5mm 4mm;background:#f7fafb;border-top:1px solid #d8e6eb;border-radius:0 0 2mm 2mm}
+html body #document .tech-flow-result>p{font-size:9.5pt!important;line-height:1.4!important;margin:0 0 1.5mm!important}
+html body #document .tech-flow-result>p:last-child{margin-bottom:0!important}
+.tech-flow-result b{color:#103f59;margin-right:1mm}
+html body #document>:is(#TDD-DECISIONS,#TDD-DECISIONS-2) table th:first-child{width:53%!important}
+@media screen{
+ html body #document>.page{max-height:none!important;height:auto!important;min-height:0!important;overflow:visible!important}
+ html body #document>.page .pf{position:static!important;margin-top:7mm!important}
+}
+@media screen and (max-width:850px){
+ html,body{margin:0!important;padding:0!important}
+ html body #document{width:100%!important;margin:0!important;padding:0!important;min-width:0!important}
+ html body #document>.page{width:calc(100% - 24px)!important;max-width:none!important;margin:12px!important;padding:72px 20px 24px!important;box-sizing:border-box!important}
+ html body #document>.page .ph{left:20px!important;right:20px!important;gap:8px!important;font-size:9px!important}
+ html body #document>.page .pf{position:static!important;margin-top:24px!important;white-space:normal!important}
+ html body #document>.page .content{min-width:0!important;max-width:100%!important}
+ html body #document>.page .suite-copy>h1{font-size:25px!important}
+ html body #document>.page .suite-copy :is(p,a,code,th,td){overflow-wrap:anywhere!important}
+}
+@media screen and (max-width:600px){
+ html body #document .tech-flow-sequence{grid-template-columns:1fr 1fr;gap:4mm}
+ .tech-flow-sequence>li:after{display:none}
+ .tech-cards{grid-template-columns:1fr}.tech-path{grid-template-columns:1fr 1fr!important}.tech-path li:after{display:none}
+ .tech-summary-flow,.tech-summary-strip,.tech-summary-deployment,.tech-summary-prereqs{grid-template-columns:1fr!important}.tech-summary-flow article:after{display:none}.tech-summary-strip span+span{border-left:0;border-top:1px solid #cddfe6}
+ html body #document>.tdd-contents .suite-toc{grid-template-columns:1fr!important}
+ html body #document>.tdd-page .suite-copy :is(th,td){font-size:12px!important;padding:7px 5px!important;line-height:1.4!important}
+ html body #document>.tdd-page .library-register table{table-layout:auto!important}
+ .publication-path ol{grid-template-columns:1fr!important}.publication-path li{min-width:0!important}
+ .publication-meta{grid-template-columns:1fr 1fr!important;gap:16px!important}
+ .publication-meta>div{min-width:0!important;overflow-wrap:anywhere}
+}

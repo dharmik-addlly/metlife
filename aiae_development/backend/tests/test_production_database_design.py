@@ -14,7 +14,7 @@ from model.database.v1 import (
     Base,
     DataRetentionPolicy,
     DeliveryCandidate,
-    ExecutionBudget,
+    Execution,
     ExecutionOperation,
     ManagedResource,
     WorkItemDependency,
@@ -38,7 +38,6 @@ class ProductionDatabaseDesignTests(unittest.TestCase):
             ApprovalInput,
             DeliveryCandidate,
             ExecutionOperation,
-            ExecutionBudget,
             DataRetentionPolicy,
             ManagedResource,
         )
@@ -101,13 +100,14 @@ class ProductionDatabaseDesignTests(unittest.TestCase):
             )
 
     def test_budget_and_deletion_rules_are_constraints(self) -> None:
-        budget = constraint_names(ExecutionBudget.__table__, CheckConstraint)
+        budget = constraint_names(Execution.__table__, CheckConstraint)
         resource = constraint_names(ManagedResource.__table__, CheckConstraint)
         self.assertTrue(
             {
-                "ck_execution_budgets_cap",
-                "ck_execution_budgets_tokens",
-                "ck_execution_budgets_timeout",
+                "ck_executions_budget_complete",
+                "ck_executions_budget_cap",
+                "ck_executions_budget_tokens",
+                "ck_executions_budget_timeout",
             }.issubset(budget)
         )
         self.assertTrue(

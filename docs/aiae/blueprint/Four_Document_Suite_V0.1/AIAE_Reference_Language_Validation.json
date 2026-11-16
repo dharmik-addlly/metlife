@@ -1,0 +1,67 @@
+{
+  "master_pages": 259,
+  "architecture_pages": 53,
+  "technical_pages": 156,
+  "catalogue_text_removed": true,
+  "opaque_control_and_document_references_removed_from_visible_content": true,
+  "descriptive_requirements_and_checks_retained": true,
+  "platform_controls": 19,
+  "generated_application_controls": 8,
+  "technology_entries": 97,
+  "architecture_layout": {
+    "screen": {
+      "pages": 53,
+      "duplicates": [],
+      "broken": [],
+      "numbering": true,
+      "overflow": []
+    },
+    "print": {
+      "pages": 53,
+      "duplicates": [],
+      "broken": [],
+      "numbering": true,
+      "overflow": []
+    }
+  },
+  "master_and_technical_layout": {
+    "technical": {
+      "screen": {
+        "pages": 156,
+        "broken": [],
+        "duplicates": [],
+        "numbering": true,
+        "overflow": []
+      },
+      "print": {
+        "pages": 156,
+        "broken": [],
+        "duplicates": [],
+        "numbering": true,
+        "overflow": []
+      }
+    },
+    "master": {
+      "screen": {
+        "pages": 259,
+        "broken": [],
+        "duplicates": [],
+        "numbering": true,
+        "overflow": []
+      },
+      "print": {
+        "pages": 259,
+        "broken": [],
+        "duplicates": [],
+        "numbering": true,
+        "overflow": []
+      }
+    }
+  },
+  "pdf_pages": {
+    "architecture": 53,
+    "technical": 156
+  },
+  "pdf_footers_checked": true,
+  "publisher_rule": "blueprint_reference_language.py is applied by the PRD, architecture and Technical Design publishers."
+}

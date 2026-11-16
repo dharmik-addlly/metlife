@@ -1,4 +1,8 @@
-"""Versioned requirements, designs, tasks, and test scenarios."""
+"""Versioned requirements, designs, tasks, and test scenarios.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,21 @@ from model.database.v1.base import GUID, Base
 
 
 class WorkItem(Base):
+    """Store a versioned requirement, design, task, or test scenario.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_version_id: Identifier of the related system version.
+        parent_id: Identifier of the related parent.
+        item_revision: Revision number of the work item within its version.
+        item_type: Whether the item is a requirement, design, task, or test.
+        item_key: Stable business key for the work item.
+        title: Short human-readable title.
+        description: Human-readable explanation of the record.
+        acceptance_criteria: Conditions required for the work item to be accepted.
+        status: Current lifecycle state of the record.
+    """
+
     __tablename__ = "work_items"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

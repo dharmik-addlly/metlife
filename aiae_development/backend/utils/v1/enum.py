@@ -1,32 +1,46 @@
-"""Shared string enums for the AIAE foundation APIs."""
+"""Shared string enums for the AIAE foundation APIs.
+
+This module provides a focused technical helper shared by backend components without
+owning business workflow decisions.
+"""
 
 from enum import StrEnum
 
 
 class AuthMode(StrEnum):
+    """List the supported values for auth mode."""
+
     DEVELOPMENT = "development"
     ENTRA = "entra"
 
 
 class UserStatus(StrEnum):
+    """List the supported values for user status."""
+
     ACTIVE = "active"
     SUSPENDED = "suspended"
     DISABLED = "disabled"
 
 
 class WorkspaceStatus(StrEnum):
+    """List the supported values for workspace status."""
+
     ACTIVE = "active"
     SUSPENDED = "suspended"
     ARCHIVED = "archived"
 
 
 class AssignmentStatus(StrEnum):
+    """List the supported values for assignment status."""
+
     PENDING = "pending"
     ACTIVE = "active"
     REVOKED = "revoked"
 
 
 class RoleKey(StrEnum):
+    """List the supported values for role key."""
+
     WORKSPACE_ADMIN = "workspace_admin"
     BUSINESS_OWNER = "business_owner"
     DATA_OWNER = "data_owner"
@@ -37,12 +51,16 @@ class RoleKey(StrEnum):
 
 
 class SystemStatus(StrEnum):
+    """List the supported values for system status."""
+
     ACTIVE = "active"
     PAUSED = "paused"
     ARCHIVED = "archived"
 
 
 class LifecycleStage(StrEnum):
+    """List the supported values for lifecycle stage."""
+
     INTAKE = "intake"
     CONTEXT = "context"
     REQUIREMENTS = "requirements"
@@ -58,6 +76,8 @@ class LifecycleStage(StrEnum):
 
 
 class SystemVersionStatus(StrEnum):
+    """List the supported values for system version status."""
+
     DRAFT = "draft"
     REVIEW = "review"
     APPROVED = "approved"
@@ -66,17 +86,23 @@ class SystemVersionStatus(StrEnum):
 
 
 class ConversationStatus(StrEnum):
+    """List the supported values for conversation status."""
+
     OPEN = "open"
     RESOLVED = "resolved"
 
 
 class MessageSenderType(StrEnum):
+    """List the supported values for message sender type."""
+
     USER = "user"
     AGENT = "agent"
     SYSTEM = "system"
 
 
 class MessageKind(StrEnum):
+    """List the supported values for message kind."""
+
     COMMENT = "comment"
     CLARIFICATION_QUESTION = "clarification_question"
     CLARIFICATION_ANSWER = "clarification_answer"
@@ -85,12 +111,16 @@ class MessageKind(StrEnum):
 
 
 class QuestionAnswerMode(StrEnum):
+    """List the supported values for question answer mode."""
+
     SINGLE_CHOICE = "single_choice"
     MULTIPLE_CHOICE = "multiple_choice"
     FREE_TEXT = "free_text"
 
 
 class ApprovalStatus(StrEnum):
+    """List the supported values for approval status."""
+
     PENDING = "pending"
     APPROVED = "approved"
     CHANGES_REQUESTED = "changes_requested"
@@ -99,23 +129,31 @@ class ApprovalStatus(StrEnum):
 
 
 class ContextDecision(StrEnum):
+    """List the supported values for context decision."""
+
     APPROVE = "approve"
     REQUEST_CHANGES = "request_changes"
 
 
 class ArtifactClassification(StrEnum):
+    """List the supported values for artifact classification."""
+
     INTERNAL = "internal"
     CONFIDENTIAL = "confidential"
     RESTRICTED = "restricted"
 
 
 class ArtifactScanStatus(StrEnum):
+    """List the supported values for artifact scan status."""
+
     NOT_SCANNED = "not_scanned"
     CLEAN = "clean"
     REJECTED = "rejected"
 
 
 class ArtifactExtractionStatus(StrEnum):
+    """List the supported values for artifact extraction status."""
+
     PENDING = "pending"
     PROCESSING = "processing"
     COMPLETE = "complete"
@@ -123,6 +161,8 @@ class ArtifactExtractionStatus(StrEnum):
 
 
 class ArtifactStorageStatus(StrEnum):
+    """List the supported values for artifact storage status."""
+
     AVAILABLE = "available"
     QUARANTINED = "quarantined"
     DELETED = "deleted"

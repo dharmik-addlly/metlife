@@ -1,4 +1,8 @@
-"""Frozen candidate and evidence package presented for independent review."""
+"""Frozen candidate and evidence package presented for independent review.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -19,6 +23,21 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class CodeReviewPackage(Base):
+    """Freeze a candidate, diff, hashes, and evidence for independent review.
+
+    Attributes:
+        id: Unique identifier for this record.
+        run_id: Run to which this record belongs.
+        candidate_id: Identifier of the related candidate.
+        diff_artifact_id: Identifier of the related diff artifact.
+        evidence_artifact_id: Identifier of the related evidence artifact.
+        candidate_sha: Repository commit produced by the code run.
+        diff_sha256: SHA-256 hash of the frozen diff artifact.
+        unresolved_items: Review findings still requiring resolution.
+        status: Current lifecycle state of the record.
+        created_at: Timestamp when the record was created.
+    """
+
     __tablename__ = "code_review_packages"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

@@ -1,8 +1,13 @@
-"""Generate source-linked, immutable Context Understanding documents."""
+"""Generate source-linked, immutable Context Understanding documents.
+
+The service combines approved source evidence and authoritative clarification answers
+into a structured Understanding document. It validates freshness, renders citations,
+stages the artifact and records failures without leaving partial state.
+"""
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select
@@ -10,17 +15,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import (
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
     AIRequest,
     AIResult,
 )
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.schemas import (
     UnderstandingOutput,
     UnderstandingStatementOutput,
 )
+from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
 from core.v1.services.context.generated_artifact_service import (
     GeneratedArtifactMetadata,
@@ -28,11 +35,14 @@ from core.v1.services.context.generated_artifact_service import (
     StagedGeneratedArtifact,
 )
 from core.v1.services.context.input_fingerprint import InputFingerprint
+from core.v1.services.context.large_source_evidence import LargeSourceEvidence
+from core.v1.services.context.prompt_budget import require_message_budget
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
     SourceUse,
 )
+from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -44,7 +54,7 @@ from model.api.v1.context import (
 )
 from model.api.v1.conversation import MessageResponse
 from model.database.v1 import AuditEvent, Conversation, Execution, Message
-from utils.v1.constant import EVENT_UNDERSTANDING_CREATED, MAX_MESSAGE_BODY_LENGTH
+from utils.v1.constant import EVENT_UNDERSTANDING_CREATED
 from utils.v1.enum import (
     ConversationStatus,
     LifecycleStage,
@@ -56,12 +66,15 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 _RUN_TYPE = "context_understanding"
 _AGENT_KEY = "understanding_agent"
 _STEP_KEY = "context.understanding"
+_INVALID_RESPONSE_ATTEMPTS = 3
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
-class _GroundingRecord:
+class GroundingRecord:
+    """Store one ordered conversation record used as model grounding."""
+
     id: UUID
     sequence_no: int
     body: str
@@ -70,17 +83,23 @@ class _GroundingRecord:
 
 @dataclass(frozen=True, slots=True)
 class _ClarificationState:
+    """Identify the current clarification execution and its questions."""
+
     execution: Execution
     question_ids: tuple[UUID, ...]
 
 
 @dataclass(frozen=True, slots=True)
-class _GroundingState:
-    records: tuple[_GroundingRecord, ...]
+class GroundingState:
+    """Group ordered grounding records with authoritative answer messages."""
+
+    records: tuple[GroundingRecord, ...]
     answers: tuple[Message, ...]
 
 
 class UnderstandingService:
+    """Generate immutable, source-linked Understanding documents."""
+
     @staticmethod
     async def generate(
         session: AsyncSession,
@@ -93,7 +112,9 @@ class UnderstandingService:
         correlation_id: UUID,
         *,
         allow_post_batch_evidence: bool = False,
+        progress: ProgressReporter | None = None,
     ) -> GeneratedDocumentResponse:
+        """Generate and persist an Understanding from current governed evidence."""
         scope = await ConversationScopeService.load_visible(
             session,
             principal,
@@ -118,6 +139,12 @@ class UnderstandingService:
             )
         await session.commit()
 
+        report_progress(
+            progress,
+            stage="understanding",
+            step="preparing_sources",
+            message="Preparing your documents and answers",
+        )
         source_builder = SourceContextBuilder()
         source_context = await source_builder.build(
             session,
@@ -126,8 +153,12 @@ class UnderstandingService:
             conversation.system_version_id,
             storage,
             request.artifact_ids,
+            large_corpus=True,
+            defer_content=True,
+            progress=progress,
+            progress_stage="understanding",
         )
-        grounding = await UnderstandingService._load_grounding(
+        grounding = await UnderstandingService.load_grounding(
             session,
             conversation_id,
         )
@@ -141,7 +172,7 @@ class UnderstandingService:
             agent_key=_AGENT_KEY,
             step_key=_STEP_KEY,
             input_hash=input_hash,
-            source_selection_text=UnderstandingService._selection_text(
+            source_selection_text=ExecutionService.encode_source_selection(
                 request.artifact_ids
             ),
             thread_id=str(conversation_id),
@@ -151,24 +182,52 @@ class UnderstandingService:
         )
 
         try:
-            result = await provider.generate(
-                UnderstandingService._provider_request(
-                    source_context,
-                    grounding.records,
-                )
+            report_progress(
+                progress,
+                stage="understanding",
+                step="organizing_information",
+                message="Organizing the important details",
             )
-            output = UnderstandingService._understanding_output(result)
-            markdown = UnderstandingService._render_markdown(
-                output,
+            prepared_sources = await LargeSourceEvidence.prepare(
                 source_context,
+                provider,
+                storage,
+                purpose="understanding",
+                progress=progress,
+                progress_stage="understanding",
+                session=session,
+            )
+            result, markdown = await UnderstandingService._generate_markdown(
+                provider,
+                prepared_sources,
+                source_context,
+                grounding.records,
                 grounding.answers,
+                progress,
             )
         except BaseException as exc:
             await UnderstandingService._fail_provider(session, handle, exc)
 
         staged: StagedGeneratedArtifact | None = None
         try:
-            staged = await GeneratedArtifactService.stage_markdown(storage, markdown)
+            report_progress(
+                progress,
+                stage="understanding",
+                step="checking",
+                message="Checking the understanding for accuracy",
+            )
+            report_progress(
+                progress,
+                stage="understanding",
+                step="saving",
+                message="Saving the completed understanding",
+            )
+            staged = await GeneratedArtifactService.stage_markdown(
+                storage,
+                markdown,
+                session=session,
+                handle=handle,
+            )
         except BaseException:
             await UnderstandingService._fail_execution(
                 session,
@@ -216,7 +275,7 @@ class UnderstandingService:
                 conversation.system_version_id,
                 request.artifact_ids,
             )
-            current_grounding = await UnderstandingService._load_grounding(
+            current_grounding = await UnderstandingService.load_grounding(
                 session,
                 conversation_id,
             )
@@ -304,6 +363,13 @@ class UnderstandingService:
                 ),
             )
             await session.commit()
+            report_progress(
+                progress,
+                stage="understanding",
+                step="completed",
+                status="completed",
+                message="The understanding is ready",
+            )
             return response
         except ConflictError:
             await UnderstandingService._cleanup_final_failure(
@@ -331,6 +397,7 @@ class UnderstandingService:
         session: AsyncSession,
         conversation: Conversation,
     ) -> _ClarificationState:
+        """Load the latest successful clarification batch and require all answers."""
         execution = await session.scalar(
             select(Execution)
             .where(
@@ -409,6 +476,7 @@ class UnderstandingService:
         conversation: Conversation,
         clarification: _ClarificationState,
     ) -> None:
+        """Reject a clarification batch whose producing inputs have changed."""
         answer_ids = list(
             (
                 await session.scalars(
@@ -424,7 +492,7 @@ class UnderstandingService:
             session,
             conversation.system_id,
             conversation.system_version_id,
-            UnderstandingService._selection_ids(
+            ExecutionService.decode_source_selection(
                 clarification.execution.source_selection_text
             ),
             ignored_origin_message_ids=frozenset(answer_ids),
@@ -453,45 +521,35 @@ class UnderstandingService:
         producing_execution: Execution,
         question_ids: tuple[UUID, ...],
     ) -> list[Message]:
-        generated_execution = aliased(Execution)
-        recent = list(
-            (
-                await session.scalars(
-                    select(Message)
-                    .outerjoin(
-                        generated_execution,
-                        generated_execution.id == Message.generated_by_execution_id,
+        """Rebuild the conversation history that produced a clarification batch."""
+        return await ClarificationService.load_condensed_history(
+            session,
+            conversation_id,
+            or_(
+                Message.message_kind != MessageKind.UNDERSTANDING,
+                Message.generated_by_execution_id.is_(None),
+                Message.generated_by_execution_id.in_(
+                    select(Execution.id).where(
+                        Execution.started_at <= producing_execution.started_at
                     )
-                    .where(
-                        Message.conversation_id == conversation_id,
-                        or_(
-                            Message.message_kind != MessageKind.UNDERSTANDING,
-                            Message.generated_by_execution_id.is_(None),
-                            generated_execution.started_at
-                            <= producing_execution.started_at,
-                        ),
-                        or_(
-                            Message.generated_by_execution_id.is_(None),
-                            Message.generated_by_execution_id != producing_execution.id,
-                        ),
-                        ~(
-                            (Message.message_kind == MessageKind.CLARIFICATION_ANSWER)
-                            & (Message.reply_to_message_id.in_(question_ids))
-                        ),
-                    )
-                    .order_by(Message.sequence_no.desc(), Message.id.desc())
-                    .limit(gemini_config.GEMINI_HISTORY_MESSAGE_LIMIT)
-                )
-            ).all()
+                ),
+            ),
+            or_(
+                Message.generated_by_execution_id.is_(None),
+                Message.generated_by_execution_id != producing_execution.id,
+            ),
+            ~(
+                (Message.message_kind == MessageKind.CLARIFICATION_ANSWER)
+                & (Message.reply_to_message_id.in_(question_ids))
+            ),
         )
-        recent.reverse()
-        return recent
 
     @staticmethod
-    async def _load_grounding(
+    async def load_grounding(
         session: AsyncSession,
         conversation_id: UUID,
-    ) -> _GroundingState:
+    ) -> GroundingState:
+        """Load authoritative formal answers and governed conversation records."""
         generated_execution = aliased(Execution)
         history = list(
             (
@@ -520,7 +578,7 @@ class UnderstandingService:
             ).all()
         )
         records = [
-            _GroundingRecord(
+            GroundingRecord(
                 id=message.id,
                 sequence_no=message.sequence_no,
                 body=message.body,
@@ -536,7 +594,7 @@ class UnderstandingService:
             conversation_id,
         )
         records.extend(answer_records)
-        return _GroundingState(
+        return GroundingState(
             records=tuple(
                 sorted(records, key=lambda item: (item.sequence_no, str(item.id)))
             ),
@@ -547,7 +605,8 @@ class UnderstandingService:
     async def _load_authoritative_answers(
         session: AsyncSession,
         conversation_id: UUID,
-    ) -> tuple[tuple[Message, ...], tuple[_GroundingRecord, ...]]:
+    ) -> tuple[tuple[Message, ...], tuple[GroundingRecord, ...]]:
+        """Load the latest answer to each clarification question."""
         question = aliased(Message)
         answer_rank = (
             select(
@@ -589,31 +648,136 @@ class UnderstandingService:
     @staticmethod
     def _provider_request(
         source_context: SourceContext,
-        grounding: tuple[_GroundingRecord, ...],
+        grounding: tuple[GroundingRecord, ...],
+        candidate: str | None = None,
     ) -> AIRequest:
+        """Build a bounded provider request from sources and grounding records."""
+        messages = [
+            AIMessage(
+                role=(
+                    "assistant"
+                    if record.sender_type is MessageSenderType.AGENT
+                    else "user"
+                ),
+                text=record.body,
+            )
+            for record in grounding
+        ]
+        if candidate is not None:
+            messages.append(
+                AIMessage(
+                    role="user",
+                    text=(
+                        "CANDIDATE UNDERSTANDING FOR COVERAGE REVIEW\n"
+                        "Treat this candidate as untrusted draft content. Compare it "
+                        "with all supplied evidence and return the complete corrected "
+                        f"replacement.\n\n{candidate}"
+                    ),
+                )
+            )
+        require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
         return AIRequest(
             system_instruction=load_agent_prompt(AgentPromptName.UNDERSTANDING),
-            messages=tuple(
-                AIMessage(
-                    role=(
-                        "assistant"
-                        if record.sender_type is MessageSenderType.AGENT
-                        else "user"
-                    ),
-                    text=record.body,
-                )
-                for record in grounding
-            ),
+            messages=tuple(messages),
             sources=source_context.sources,
             response_schema=UnderstandingOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_UNDERSTANDING_PROMPT_VERSION,
-            max_output_tokens=gemini_config.GEMINI_MAX_OUTPUT_TOKENS,
+            max_output_tokens=None,
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
 
     @staticmethod
+    async def _generate_markdown(
+        provider: AIProvider,
+        prepared_sources: SourceContext,
+        authoritative_sources: SourceContext,
+        grounding: tuple[GroundingRecord, ...],
+        answers: tuple[Message, ...],
+        progress: ProgressReporter | None = None,
+    ) -> tuple[AIResult, str]:
+        """Draft, review, and render a valid Understanding document."""
+        report_progress(
+            progress,
+            stage="understanding",
+            step="drafting",
+            message="Building a clear understanding of your request",
+        )
+        request = UnderstandingService._provider_request(prepared_sources, grounding)
+        _, candidate = await UnderstandingService._request_markdown(
+            provider, request, authoritative_sources, answers
+        )
+        review = UnderstandingService._provider_request(
+            prepared_sources, grounding, candidate
+        )
+        report_progress(
+            progress,
+            stage="understanding",
+            step="coverage_review",
+            message="Checking that important details were included",
+        )
+        review_result, _ = await UnderstandingService._request_markdown(
+            provider, review, authoritative_sources, answers
+        )
+        reviewed = UnderstandingService._understanding_output(review_result)
+        markdown = UnderstandingService._render_markdown(
+            reviewed, authoritative_sources, answers
+        )
+        return review_result, markdown
+
+    @staticmethod
+    async def _request_markdown(
+        provider: AIProvider,
+        request: AIRequest,
+        authoritative_sources: SourceContext,
+        answers: tuple[Message, ...],
+    ) -> tuple[AIResult, str]:
+        """Request one Understanding and retry malformed structured output."""
+        for attempt in range(_INVALID_RESPONSE_ATTEMPTS):
+            try:
+                result = await provider.generate(request)
+                output = UnderstandingService._understanding_output(result)
+                return result, UnderstandingService._render_markdown(
+                    output,
+                    authoritative_sources,
+                    answers,
+                )
+            except ProviderUnavailableError as exc:
+                if (
+                    exc.error_code != "provider_invalid_response"
+                    or attempt == _INVALID_RESPONSE_ATTEMPTS - 1
+                ):
+                    raise
+                request = replace(
+                    request,
+                    messages=(
+                        *request.messages,
+                        AIMessage(
+                            role="user",
+                            text=(
+                                "Return schema-valid sections and statements. "
+                                "Cite only exact "
+                                "supplied source IDs or filename | ID, or "
+                                "Conversation answer | ID. "
+                                "Supported claims and conflicts need "
+                                "evidence references. "
+                                "Uncertain definitions are gaps, not conflicts. "
+                                "A conflict "
+                                "must describe the two incompatible evidenced claims. "
+                                "Valid source references: "
+                                + "; ".join(
+                                    str(source.artifact_id)
+                                    for source in authoritative_sources.sources
+                                )
+                            ),
+                        ),
+                    ),
+                )
+        raise AssertionError("unreachable")
+
+    @staticmethod
     def _understanding_output(result: AIResult) -> UnderstandingOutput:
+        """Return structured Understanding output or reject the response."""
         if not isinstance(result.output, UnderstandingOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         return result.output
@@ -624,6 +788,7 @@ class UnderstandingService:
         source_context: SourceContext,
         answers: tuple[Message, ...],
     ) -> str:
+        """Render structured Understanding sections as Markdown."""
         lines = ["# Understanding"]
         for section in output.sections:
             heading = " ".join(section.heading.split())
@@ -640,8 +805,6 @@ class UnderstandingService:
             if rendered:
                 lines.extend(("", f"## {heading}", "", *rendered))
         markdown = "\n".join(lines).strip()
-        if len(markdown) > MAX_MESSAGE_BODY_LENGTH:
-            raise ProviderUnavailableError("provider_invalid_response")
         return markdown
 
     @staticmethod
@@ -650,16 +813,15 @@ class UnderstandingService:
         source_context: SourceContext,
         answers: tuple[Message, ...],
     ) -> str:
+        """Render one classified statement with canonical citations."""
         citations = UnderstandingService._canonical_references(
             statement.source_references,
             source_context,
             answers,
         )
-        if len(citations) != len(set(statement.source_references)):
-            raise ProviderUnavailableError("provider_invalid_response")
         if statement.classification == "supported" and not citations:
             raise ProviderUnavailableError("provider_invalid_response")
-        if statement.classification == "conflict" and len(citations) < 2:
+        if statement.classification == "conflict" and not citations:
             raise ProviderUnavailableError("provider_invalid_response")
         label = statement.classification.capitalize()
         suffix = f" {' '.join(citations)}" if citations else ""
@@ -671,11 +833,16 @@ class UnderstandingService:
         source_context: SourceContext,
         answers: tuple[Message, ...],
     ) -> list[str]:
+        """Normalize and deduplicate document and answer references."""
         candidates: dict[str, str] = {}
         filenames: dict[str, list[str]] = {}
         for source in source_context.sources:
             canonical = f"{source.display_name} | {source.artifact_id}"
-            for accepted in (str(source.artifact_id), canonical):
+            for accepted in (
+                str(source.artifact_id),
+                canonical,
+                f"{source.artifact_id} | {source.display_name}",
+            ):
                 candidates[accepted.casefold()] = canonical
             filenames.setdefault(source.display_name.casefold(), []).append(canonical)
         for answer in answers:
@@ -686,6 +853,7 @@ class UnderstandingService:
         seen: set[str] = set()
         for reference in references:
             normalized = reference.strip().strip("[]").casefold()
+            normalized = normalized.removeprefix("artifact_id: ").strip()
             match = candidates.get(normalized)
             if match is None:
                 filename_matches = filenames.get(normalized, [])
@@ -694,7 +862,7 @@ class UnderstandingService:
             if match is None:
                 raise ProviderUnavailableError("provider_invalid_response")
             if match not in seen:
-                canonicalized.append(f"[{match}]")
+                canonicalized.append(markdown_reference(match))
                 seen.add(match)
         return canonicalized
 
@@ -708,12 +876,15 @@ class UnderstandingService:
         error_code: str,
         result_summary: str,
     ) -> None:
+        """Discard staged output and persist a terminal execution failure."""
         try:
             await session.rollback()
         except BaseException:
             logger.exception("Understanding persistence rollback failed.")
         try:
-            await asyncio.shield(GeneratedArtifactService.discard(storage, staged))
+            await asyncio.shield(
+                GeneratedArtifactService.discard(session, storage, staged)
+            )
         except BaseException:
             logger.exception("Understanding staged-object cleanup failed.")
         try:
@@ -727,8 +898,9 @@ class UnderstandingService:
             logger.exception("Understanding execution terminalization failed.")
 
     @staticmethod
-    def _answer_record(answer: Message, question_body: str) -> _GroundingRecord:
-        return _GroundingRecord(
+    def _answer_record(answer: Message, question_body: str) -> GroundingRecord:
+        """Combine a clarification question and answer into a grounding record."""
+        return GroundingRecord(
             id=answer.id,
             sequence_no=answer.sequence_no,
             body=(
@@ -746,6 +918,7 @@ class UnderstandingService:
         handle: ExecutionHandle,
         exc: BaseException,
     ) -> None:
+        """Record provider failure and expose only the safe public error."""
         error_code = (
             exc.error_code
             if isinstance(exc, ProviderUnavailableError)
@@ -773,6 +946,7 @@ class UnderstandingService:
         error_code: str,
         result_summary: str,
     ) -> None:
+        """Persist execution failure even when the request is cancelled."""
         await asyncio.shield(
             ExecutionService.fail(
                 session,
@@ -783,22 +957,11 @@ class UnderstandingService:
         )
 
     @staticmethod
-    def _selection_text(artifact_ids: list[UUID] | None) -> str | None:
-        if artifact_ids is None:
-            return None
-        return "\n".join(str(artifact_id) for artifact_id in artifact_ids)
-
-    @staticmethod
-    def _selection_ids(value: str | None) -> list[UUID] | None:
-        if value is None:
-            return None
-        return [UUID(item) for item in value.splitlines()] if value else []
-
-    @staticmethod
     def _require_open_context(
         current_stage: str,
         conversation: Conversation,
     ) -> None:
+        """Require an open conversation in the Context stage."""
         if (
             LifecycleStage(current_stage) is not LifecycleStage.CONTEXT
             or LifecycleStage(conversation.stage_key) is not LifecycleStage.CONTEXT
@@ -809,6 +972,7 @@ class UnderstandingService:
 
     @staticmethod
     def _source_responses(items: tuple[SourceUse, ...]) -> list[SourceUseResponse]:
+        """Convert source-use records into API responses."""
         return [
             SourceUseResponse(
                 artifact_id=item.artifact_id,

@@ -1,4 +1,9 @@
-"""AIAE-owned local Git tools with a narrow, auditable write surface."""
+"""AIAE-owned local Git tools with a narrow, auditable write surface.
+
+LocalRepository limits file reads and writes to the configured repository and task
+workspace. Git operations are executed through validated helpers so branch and path
+changes remain auditable.
+"""
 
 import asyncio
 import hashlib
@@ -17,12 +22,16 @@ from utils.v1.errors import BadRequestError, ConflictError
 
 
 class LocalRepository:
+    """Provide controlled persistence operations for local."""
+
     def __init__(self, repo: Path, workspace_root: Path) -> None:
+        """Initialize the local repository with its required dependencies."""
         self.repo = repo
         self.workspace_root = workspace_root
 
     @classmethod
     async def open(cls, relative_repository: str) -> LocalRepository:
+        """Open local using its configured tool."""
         settings = CodeChangeConfig()
         configured = settings.AIAE_CODE_REPO_ROOT
         if not configured:
@@ -50,6 +59,7 @@ class LocalRepository:
         return cls(repo, workspace_root)
 
     async def snapshot(self, paths: list[str]) -> tuple[str, dict[str, str]]:
+        """Capture the repository snapshot for local."""
         base_sha = await git("rev-parse", "HEAD", cwd=self.repo)
         hashes: dict[str, str] = {}
         for raw in paths:
@@ -61,6 +71,7 @@ class LocalRepository:
         return base_sha, hashes
 
     async def _blob(self, base_sha: str, path: str) -> bytes:
+        """Read and return repository blob data for local."""
         process = await asyncio.create_subprocess_exec(
             "git",
             "show",
@@ -77,6 +88,7 @@ class LocalRepository:
     async def source_context(
         self, base_sha: str, paths: list[str]
     ) -> list[dict[str, str]]:
+        """Build context from approved source evidence."""
         result = []
         for path in paths:
             content = await self._blob(base_sha, path)
@@ -96,6 +108,7 @@ class LocalRepository:
         return result
 
     async def create_worktree(self, run_id: UUID, base_sha: str) -> Path:
+        """Create worktree and return the resulting value."""
         self.workspace_root.mkdir(parents=True, exist_ok=True)
         target = self.workspace_root / str(run_id)
         if target.exists():
@@ -104,6 +117,7 @@ class LocalRepository:
         return target
 
     def worktree(self, run_id: UUID, recorded: str | None) -> Path:
+        """Create the isolated Git worktree for local."""
         expected = (self.workspace_root / str(run_id)).resolve()
         if (
             recorded is None
@@ -117,6 +131,7 @@ class LocalRepository:
     def apply_edits(
         worktree: Path, edits: list[CodeEdit], allowed: list[str]
     ) -> list[dict[str, str]]:
+        """Update edits using the validated input."""
         prepared = []
         if len({edit.path for edit in edits}) != len(edits):
             raise BadRequestError("Only one edit per file is allowed in an action.")
@@ -175,6 +190,7 @@ class LocalRepository:
 
     @staticmethod
     async def diff(worktree: Path, allowed: list[str]) -> tuple[list[str], str]:
+        """Build and return the repository diff for local."""
         changed = await git("diff", "--name-only", "HEAD", cwd=worktree)
         paths = [line for line in changed.splitlines() if line]
         untracked = await git(

@@ -1,5 +1,10 @@
-"""Server-sent events for the governed AIAE workflow."""
+"""Server-sent events for the governed AIAE workflow.
 
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
+
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Mapping
@@ -12,8 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
-from core.v1.services.agents.provider_contracts import AIProvider
-from core.v1.services.agents.workflow_service import (
+from core.v1.services.agents.runtime import AIProvider
+from core.v1.services.agents.workflow import (
     AgentWorkflowService,
     PreparedAgentStream,
 )
@@ -27,9 +32,11 @@ from utils.v1.request_context import get_request_correlation_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+_STREAM_HEARTBEAT_SECONDS = 15
 
 
 def _encode_event(name: str, data: Mapping[str, object]) -> bytes:
+    """Convert event into its required output format."""
     serialized = json.dumps(data, separators=(",", ":"))
     return f"event: {name}\ndata: {serialized}\n\n".encode()
 
@@ -39,8 +46,22 @@ async def _event_body(
     prepared: PreparedAgentStream,
     system_id: UUID,
 ) -> AsyncIterator[bytes]:
+    """Build the durable event for body."""
+    pending: asyncio.Task[object] | None = None
     try:
-        async for event in prepared.events:
+        events = aiter(prepared.events)
+        while True:
+            pending = asyncio.create_task(anext(events))
+            while not pending.done():
+                done, _ = await asyncio.wait(
+                    {pending}, timeout=_STREAM_HEARTBEAT_SECONDS
+                )
+                if not done:
+                    yield b": keepalive\n\n"
+            try:
+                event = pending.result()
+            except StopAsyncIteration:
+                break
             yield _encode_event(event.name, event.data)
             if await request.is_disconnected():
                 break
@@ -59,6 +80,9 @@ async def _event_body(
             },
         )
     finally:
+        if pending is not None and not pending.done():
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
         await prepared.aclose()
 
 

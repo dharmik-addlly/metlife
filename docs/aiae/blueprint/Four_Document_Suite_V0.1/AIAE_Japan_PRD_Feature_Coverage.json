@@ -1,0 +1,677 @@
+{
+  "reviewDate": "2026-11-13",
+  "includedReviewGates": [
+    "G1",
+    "G2",
+    "G3",
+    "G4"
+  ],
+  "retiredRequirements": [
+    {
+      "id": "JP-28",
+      "reason": "Reference-settings page removed at the user’s request."
+    }
+  ],
+  "excludedReferenceFeatures": [
+    {
+      "feature": "Near-threshold review gate",
+      "reason": "Removed from POC scope at the user’s request; source application code is unchanged."
+    }
+  ],
+  "basis": "Inspected local source; no application tests executed by this document review.",
+  "sourceSnapshot": [
+    {
+      "key": "rules",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/rules/scenario_rules.py",
+      "sha256": "043ad37ab5ce3e5dd9f1c9dde3bf7026e2b422990fb2167ece61a289b5d84635"
+    },
+    {
+      "key": "config",
+      "file": "lead_nurturing/metlife_agents_backend/config/v1/api_config.py",
+      "sha256": "61bb35c73aa706c90d5644fd67f60a2413d8ea0c6ee4ba1992b1f86d3f33bfa8"
+    },
+    {
+      "key": "graph",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+      "sha256": "314c6d791dd28cec7a59c451065c0a2a88285b5ce2e37dc552f09fd10db414b3"
+    },
+    {
+      "key": "identity",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/identity_unifier.py",
+      "sha256": "c40ec8850cbaa0bd24f5284a964de92f551d9246009bbe5d49ef772e00d5a225"
+    },
+    {
+      "key": "persona",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/persona_classifier.py",
+      "sha256": "acc817dbd7f4554edc49296a3c847db93faa5a3cb9020e12fc1987db0d191cc0"
+    },
+    {
+      "key": "intent",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/intent_analyser.py",
+      "sha256": "e6c45b95f19ba4c5e9ce0f16e59a9be350ef6693f6e69667703185125cb42d08"
+    },
+    {
+      "key": "content",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/content_strategist.py",
+      "sha256": "7fe466becf8eaf02398cf59366d4c2c76dc0203e29f4228b4224b80dbb9bb864"
+    },
+    {
+      "key": "writer",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/generative_writer.py",
+      "sha256": "1880df567ce3f4d7201e29db1828881cc8df116c6c32bde0448c4ddfffac48f5"
+    },
+    {
+      "key": "gates",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/hitl_gates.py",
+      "sha256": "25f032a0308e5148acece1bf434bf63f5d65dcfbf8b61be86675374318fee733"
+    },
+    {
+      "key": "send",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/send_engine.py",
+      "sha256": "db11d45674584df0a4c81bf86f85cab300ad652f0d8f56f2c01d4f4c0d1b83d3"
+    },
+    {
+      "key": "dormant",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/dormancy_agent.py",
+      "sha256": "efd6c1033ec3360d1aac1593c5c6736fbd586d6e4f35df215141d5dcb91cec97"
+    },
+    {
+      "key": "score",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/propensity_scorer.py",
+      "sha256": "f70a73d45349717aca147c3c035e3eeea66e96e1029d35172ff92e1c32e74de4"
+    },
+    {
+      "key": "handoff",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/sales_handoff.py",
+      "sha256": "3b265c7337cdae4188880e2e6b977ba904ab473223a2305fcab043019281979e"
+    },
+    {
+      "key": "workflowAPI",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py",
+      "sha256": "286300ab5a76d2c40b7b75051136751974dcd4102ce5c0bf6801dc6cd5495327"
+    },
+    {
+      "key": "reviewAPI",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/api/agents/hitl_api.py",
+      "sha256": "875c46cb8f9b8adca66f8341097503546dabf5b3dd23ab3be467e6e6770d2bda"
+    },
+    {
+      "key": "adminAPI",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/api/admin/admin_api.py",
+      "sha256": "847a4e28222796424e18459eaafe22e90d930c2433188dab00a8e03083948fb7"
+    },
+    {
+      "key": "templateAPI",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/api/templates/email_templates_api.py",
+      "sha256": "12ef35799c62471123cb91343c79be18ae5192167ceb9cc61abe3e72d3711990"
+    },
+    {
+      "key": "authAPI",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/api/authentication/authentication.py",
+      "sha256": "a202a8869bfda55f658d47d8ba7473a6c1058c5ed9d46e1ec8a81e32b2c863c3"
+    },
+    {
+      "key": "leadsAPI",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/api/leads/leads_api.py",
+      "sha256": "94b7365bbc91cf722b04344f57a64e1ea8aa48da69b5723833366d2ed679ebe2"
+    },
+    {
+      "key": "dashboardAPI",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/api/dashboard/dashboard_api.py",
+      "sha256": "04469bf99ccf6039b4def470c5f9d8fd9e43c6398efd2fb16a73d45a06c47a13"
+    },
+    {
+      "key": "analyticsAPI",
+      "file": "lead_nurturing/metlife_agents_backend/core/v1/api/analytics/analytics_api.py",
+      "sha256": "d7e8d0eae43655c668a037e130877aaf4685ebb537f0f8717beb97dc045f4f46"
+    },
+    {
+      "key": "permissions",
+      "file": "lead_nurturing/metlife_agents_backend/utils/v1/permissions.py",
+      "sha256": "77f46e1ab4574f455aaafc00f48daeca980ddb8a7bdff24e639ed57805540bbe"
+    },
+    {
+      "key": "seed",
+      "file": "lead_nurturing/metlife_agents_backend/scripts/seed_database.py",
+      "sha256": "f25f1c2d8b8e761293a4463fec979508a70d9c7453bd8e75d129449226bbdf63"
+    },
+    {
+      "key": "routes",
+      "file": "lead_nurturing/metlife-frontend/routes/AppRoutes.jsx",
+      "sha256": "bc965fe3fc6986dd5d861fb97ff01d6fb7e5c6ef306aa738d67f96b09d82a2a3"
+    },
+    {
+      "key": "settings",
+      "file": "lead_nurturing/metlife-frontend/pages/Settings.jsx",
+      "sha256": "f0afe60d5ffe1c919ea07755a786fdb25114deaf68b233a9ead7ed98ee608a2e"
+    },
+    {
+      "key": "batches",
+      "file": "lead_nurturing/metlife-frontend/pages/Campaigns.jsx",
+      "sha256": "b1cbc13e95c7ece4a1ddf2313f3be2dbaeb69bb6dab6e2c0dacb2d251afd0c80"
+    },
+    {
+      "key": "notes",
+      "file": "lead_nurturing/BRD_CONTEXT_PACKAGE.md",
+      "sha256": "cdf2a21b24445b89607f2b47891fa9881f032110bf1e3f19b7c238405f2367c3"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "JP-01",
+      "title": "Source-record intake",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/identity_unifier.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py",
+        "lead_nurturing/metlife_agents_backend/scripts/seed_database.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-02",
+      "title": "Identity and shared context",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/identity_unifier.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/leads/leads_api.py",
+        "lead_nurturing/metlife_agents_backend/scripts/seed_database.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-03",
+      "title": "Intake modes and synthetic demonstration fixtures",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py",
+        "lead_nurturing/metlife-frontend/pages/Settings.jsx"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-04",
+      "title": "S1/S2/S3/S5 rules and precedence",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/rules/scenario_rules.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/persona_classifier.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-05",
+      "title": "S6 consultation branches",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/rules/scenario_rules.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/intent_analyser.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/sales_handoff.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-06",
+      "title": "S7 callback branches",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/rules/scenario_rules.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/intent_analyser.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/sales_handoff.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-07",
+      "title": "S4 revival route and lock",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/dormancy_agent.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/persona_classifier.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-08",
+      "title": "Persona, confidence and intent",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/persona_classifier.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/intent_analyser.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/rules/scenario_rules.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-09",
+      "title": "Japanese formality",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/rules/scenario_rules.py",
+        "lead_nurturing/metlife_agents_backend/config/v1/api_config.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/generative_writer.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-10",
+      "title": "Template selection and drafting",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/content_strategist.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/generative_writer.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/templates/email_templates_api.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-11",
+      "title": "G1–G4 trigger and decision evidence",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/hitl_gates.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/hitl_api.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-12",
+      "title": "Review outcomes and redraft/hold/rejection",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/hitl_api.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/content_strategist.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-13",
+      "title": "Consent and suppression",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/persona_classifier.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/send_engine.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/dormancy_agent.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-14",
+      "title": "Cadence, quiet window and caps",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/config/v1/api_config.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/rules/scenario_rules.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/send_engine.py",
+        "lead_nurturing/metlife-frontend/pages/Settings.jsx"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-15",
+      "title": "Outbox, timers and simulated delivery",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/send_engine.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-16",
+      "title": "Dormancy eligibility and P1/P2/P3 segments",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/dormancy_agent.py",
+        "lead_nurturing/metlife_agents_backend/config/v1/api_config.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-17",
+      "title": "Supplied-score routing; calculation excluded",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/propensity_scorer.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/rules/scenario_rules.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-18",
+      "title": "Journey progression and stopping",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-19",
+      "title": "Brief, G4, assignment and handoff completion",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/sales_handoff.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/hitl_api.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-20",
+      "title": "Event and outcome history; handoff is not sale",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/send_engine.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/hitl_api.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-21",
+      "title": "Lead, review and workflow screens",
+      "sources": [
+        "lead_nurturing/metlife-frontend/routes/AppRoutes.jsx",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/leads/leads_api.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/hitl_api.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-22",
+      "title": "Progress, saved history and reconnect",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-23",
+      "title": "Dashboard and analytics definitions",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/api/dashboard/dashboard_api.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/analytics/analytics_api.py",
+        "lead_nurturing/metlife-frontend/pages/Campaigns.jsx"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-24",
+      "title": "Approved POC users and permissions",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/api/authentication/authentication.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/admin/admin_api.py",
+        "lead_nurturing/metlife_agents_backend/utils/v1/permissions.py",
+        "lead_nurturing/metlife-frontend/pages/Settings.jsx"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-25",
+      "title": "Scenario and runtime settings",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py",
+        "lead_nurturing/metlife-frontend/pages/Settings.jsx",
+        "lead_nurturing/metlife_agents_backend/config/v1/api_config.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-26",
+      "title": "Templates and eligible batch operation",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/api/templates/email_templates_api.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py",
+        "lead_nurturing/metlife-frontend/pages/Campaigns.jsx"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-27",
+      "title": "Authorised start/resume/retry without duplicates",
+      "sources": [
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/api/agents/agent_api.py",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/nodes/send_engine.py"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-29",
+      "title": "Reference, scope and executed-evidence separation",
+      "sources": [
+        "lead_nurturing/BRD_CONTEXT_PACKAGE.md",
+        "lead_nurturing/metlife_agents_backend/core/v1/services/agents/graph.py",
+        "lead_nurturing/metlife-frontend/routes/AppRoutes.jsx"
+      ],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    },
+    {
+      "id": "JP-30",
+      "title": "Original 58-case mapping and excluded differences",
+      "sources": [],
+      "deliveryStatus": "Not demonstrated by this review",
+      "originalUATCaseIDs": [],
+      "mappingStatus": "Original 58-case pack required; case IDs must not be invented"
+    }
+  ],
+  "referenceInventoryCoverage": [
+    {
+      "feature": "Source-record intake",
+      "requirements": [
+        "JP-01",
+        "JP-03"
+      ]
+    },
+    {
+      "feature": "Identity and signal context",
+      "requirements": [
+        "JP-02"
+      ]
+    },
+    {
+      "feature": "Seven journey routes",
+      "requirements": [
+        "JP-04",
+        "JP-05",
+        "JP-06",
+        "JP-07"
+      ]
+    },
+    {
+      "feature": "Persona classification",
+      "requirements": [
+        "JP-08",
+        "JP-11"
+      ]
+    },
+    {
+      "feature": "Japanese formality",
+      "requirements": [
+        "JP-09"
+      ]
+    },
+    {
+      "feature": "Intent and memo interpretation",
+      "requirements": [
+        "JP-08"
+      ]
+    },
+    {
+      "feature": "Content strategy and templates",
+      "requirements": [
+        "JP-10",
+        "JP-26"
+      ]
+    },
+    {
+      "feature": "Japanese message drafting",
+      "requirements": [
+        "JP-09",
+        "JP-10",
+        "JP-12"
+      ]
+    },
+    {
+      "feature": "Human review queues",
+      "requirements": [
+        "JP-11",
+        "JP-12",
+        "JP-21"
+      ]
+    },
+    {
+      "feature": "Consent and suppression checks",
+      "requirements": [
+        "JP-13"
+      ]
+    },
+    {
+      "feature": "Cadence, quiet hours and contact caps",
+      "requirements": [
+        "JP-14",
+        "JP-15"
+      ]
+    },
+    {
+      "feature": "Dormant-lead revival",
+      "requirements": [
+        "JP-07",
+        "JP-16"
+      ]
+    },
+    {
+      "feature": "Engagement scoring and next action",
+      "requirements": [
+        "JP-17",
+        "JP-18"
+      ]
+    },
+    {
+      "feature": "Advisor briefing and handoff",
+      "requirements": [
+        "JP-19"
+      ]
+    },
+    {
+      "feature": "Internal delivery and engagement records",
+      "requirements": [
+        "JP-15",
+        "JP-20"
+      ]
+    },
+    {
+      "feature": "Lead and workflow views",
+      "requirements": [
+        "JP-21",
+        "JP-22"
+      ]
+    },
+    {
+      "feature": "Dashboards and analytics",
+      "requirements": [
+        "JP-23"
+      ]
+    },
+    {
+      "feature": "User and scenario administration",
+      "requirements": [
+        "JP-24",
+        "JP-25",
+        "JP-26",
+        "JP-27"
+      ]
+    }
+  ],
+  "referenceDifferences": [
+    {
+      "item": "Engagement score calculation and base-score updates",
+      "scope": "Excluded; consume approved supplied scores unchanged."
+    },
+    {
+      "item": "Live messaging / acquisition / public signup / enterprise SSO",
+      "scope": "Not included by the Japan feature inventory; existing PRD exclusions apply."
+    },
+    {
+      "item": "Converted / is_converted",
+      "meaning": "Reference marks accepted sales handoff; not a policy sale."
+    }
+  ],
+  "openReferenceIssues": [
+    {
+      "item": "Engagement import",
+      "evidence": "Seed script requests AdobeCampaignHistory.xlsx; supplied filename is AdobeAnalytics.xlsx.",
+      "closure": "Data owner confirms filename, schema and identity join; actual import checks required."
+    },
+    {
+      "item": "G2 confidence threshold",
+      "evidence": "Persona node uses configured threshold; should_fire_g2 hard-codes 0.60.",
+      "closure": "Confirm rule and align trigger checks before claiming consistent behaviour."
+    },
+    {
+      "item": "Quiet start",
+      "evidence": "Backend config defaults to 21; Settings UI fallback is 23.",
+      "closure": "Record approved effective runtime setting and test both boundaries."
+    },
+    {
+      "item": "Consent semantics",
+      "evidence": "Reference opt_in=True suppresses.",
+      "closure": "Business/Data confirms the mapping and missing-value treatment."
+    },
+    {
+      "item": "Original UAT cases",
+      "evidence": "Original pack not located in supplied workspace material.",
+      "closure": "Import original 58 IDs and expected results before UAT mapping/acceptance."
+    }
+  ],
+  "privacy": "Only application source and interface definitions were read for this register. No customer workbook rows were copied into the PRD."
+}

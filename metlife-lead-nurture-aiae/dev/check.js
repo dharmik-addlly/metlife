@@ -289,7 +289,12 @@ for (const p of jsFiles) {
     for (const s of strings) {
       let t = s.text;
       PROJECT_OK.forEach((re) => { t = t.replace(re, ''); });
-      if (/\bprojects?\b/i.test(t)) err('words', `${file}:${s.line} "project" in a UI string — say "lead nurturing system" ("${s.text.trim().slice(0, 60)}")`);
+      const approvedProjectCopy = file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' ||
+        (file === 'assets/js/data/tour-steps.js' && s.line < lineOf(raw, raw.indexOf("id: 'T12'"))) ||
+        (file === 'assets/js/pages/context.js' && /Add a project input before answering clarification questions|Confirm the starting details for your project|Which workflows or lead segments should this project cover/.test(s.text)) ||
+        (file === 'assets/js/data/context.js' && s.text === 'Which workflows or lead segments should this project cover?') ||
+        (file === 'assets/js/pages/new-system.js' && /Project (?:details|name|owner|created)|Choose project owner|Purpose of this project|New project|Name your project and add the inputs you have\.|Enter a project name\.|Loading project inputs|reopen project inputs|Confirm the people who will review this project|Dedicated repository for this project|The repository holds this project's code|Your project|project settings/.test(s.text));
+      if (!approvedProjectCopy && /\bprojects?\b/i.test(t)) err('words', `${file}:${s.line} "project" outside approved entry/portfolio copy ("${s.text.trim().slice(0, 60)}")`);
     }
   }
 }

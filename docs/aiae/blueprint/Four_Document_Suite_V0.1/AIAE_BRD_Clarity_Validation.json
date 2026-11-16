@@ -1,0 +1,120 @@
+{
+  "changed_pages": [
+    {
+      "section": "BRD-CHANNELS",
+      "page": "12",
+      "words_before": 278,
+      "words_after": 231
+    },
+    {
+      "section": "BRD-REVIEWS",
+      "page": "13",
+      "words_before": 262,
+      "words_after": 227
+    },
+    {
+      "section": "BRD-ASSESSMENT",
+      "page": "14",
+      "words_before": 270,
+      "words_after": 224
+    },
+    {
+      "section": "BRD-REGIONAL",
+      "page": "15",
+      "words_before": 205,
+      "words_after": 184
+    },
+    {
+      "section": "BRD-03",
+      "page": "16",
+      "words_before": 276,
+      "words_after": 225
+    },
+    {
+      "section": "BRD-IMPROVEMENT",
+      "page": "17",
+      "words_before": 290,
+      "words_after": 228
+    },
+    {
+      "section": "BRD-05",
+      "page": "18",
+      "words_before": 274,
+      "words_after": 242
+    },
+    {
+      "section": "BRD-MEASUREMENT",
+      "page": "19",
+      "words_before": 292,
+      "words_after": 248
+    }
+  ],
+  "words_before": 2147,
+  "words_after": 1809,
+  "word_reduction_percent": 15.7,
+  "unchanged_pages": 232,
+  "requirements_review": {
+    "BRD-CHANNELS": [
+      "Five entry-route categories and ownership",
+      "Acquisition source versus contact channel",
+      "Agent-led in scope; D2C excluded",
+      "Traffic/lead/sale, service, quality and channel-cost measures",
+      "Definition, denominator, attribution, owner, baseline and missing data",
+      "Mock-data limits"
+    ],
+    "BRD-REVIEWS": [
+      "Seven human decision points with responsible roles",
+      "Mandatory controls versus configurable checkpoints",
+      "Hold/escalate, reason/evidence/date, resume/stop",
+      "No response is not approval",
+      "Existing MetLife approval processes"
+    ],
+    "BRD-ASSESSMENT": [
+      "Six assessment dimensions",
+      "All 11 stages and customer variants",
+      "Evidence type, date and validating owner",
+      "Confirmation states and unresolved readiness",
+      "MetLife validation; no inferred market facts"
+    ],
+    "BRD-REGIONAL": [
+      "Japan baseline and reference comparison",
+      "Retain, approve or resolve differences",
+      "Scope owned by PRD; capabilities in TDD",
+      "All 58 original UAT IDs and three outcomes",
+      "Initial assessment versus simulated improvement",
+      "Other markets excluded"
+    ],
+    "BRD-03": [
+      "Collect, compare, prioritise and agree",
+      "Journey, information/control, Japan difference and readiness gaps",
+      "Finding, impact, treatment and acceptance records",
+      "Missing evidence is not absence",
+      "Business validation before build; retained agent ownership example"
+    ],
+    "BRD-IMPROVEMENT": [
+      "Before-build trigger/evidence/output/owner",
+      "In-POC Japan simulation and reviewed change",
+      "Post-rollout live improvement outside POC",
+      "Live traffic-to-sale, response, continued engagement and cohort comparison",
+      "Platform self-improvement excluded; MetLife ownership"
+    ],
+    "BRD-05": [
+      "AIAE deliverables and MetLife responsibility",
+      "Business, technical and named approver checks",
+      "All 58 outcomes, evidence and repeatability",
+      "Pre-UAT agreement and timing decision",
+      "Only Approved / Not approved, owner/date and correction",
+      "Sandbox/application/checks criteria; no claimed approval or live uplift"
+    ],
+    "BRD-MEASUREMENT": [
+      "Six measures with accountable owners and evidence definitions",
+      "Mandatory-case and first-pass denominators",
+      "Effort, elapsed waits/rework and full cost",
+      "Independent operation, restore and duplicate prevention",
+      "Comparable baseline/method/targets before results; missing evidence",
+      "Continue/narrow/revise/stop decision; no live uplift claim"
+    ]
+  },
+  "intentional_scope_alignment": "Removed conditional handover acceptance; retained Approved and Not approved as previously requested. No acceptance decisions or results invented.",
+  "layout_checks": "AIAE_POC_Focus_Validation.json"
+}

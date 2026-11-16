@@ -4,9 +4,7 @@ from uuid import UUID
 
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import (
-    LifecycleProvider,
     requirements_result,
-    test_cases_result,
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.enum import RoleKey
@@ -16,20 +14,15 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
     async def test_revision_uses_prior_baseline_and_replaces_decision_target(
         self,
     ) -> None:
-        context_id = await self.approve_context()
-        self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)
-        await self.session.commit()
-        self.provider = LifecycleProvider(
-            [
-                requirements_result(context_id),
-                requirements_result(context_id),
-                test_cases_result(),
+        context_id = await self.approve_context(
+            lambda package_id: [
+                requirements_result(package_id),
+                requirements_result(package_id),
             ]
         )
-        started = await self.client.post(
-            f"/systems/{self.system.id}/agent-stream",
-            json={"action": "start_requirements"},
-        )
+        self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)
+        await self.session.commit()
+        started = self.requirements_started_response
         event = self._event_data(started, "requirements_completed")
         conversation_id = UUID(str(event["conversation_id"]))
         first_id = UUID(str(event["requirement_baseline_artifact_id"]))
@@ -81,4 +74,4 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
                 second_id,
             )
             self.assertEqual(approved.status_code, 200, approved.text)
-        self.assertIn("test_cases_completed", approved.text)
+        self.assertEqual(parse_sse(approved.text)[-1][0], "waiting_for_data_sources")

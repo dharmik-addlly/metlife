@@ -1,0 +1,9 @@
+{
+  "appendix_pages": 6,
+  "consistent_tables": 6,
+  "exclusion_items_retained": 15,
+  "other_parts_unchanged": true,
+  "master_pages": 240,
+  "approved_api_and_generated_code_boundaries_retained": true,
+  "platform_self_improvement_excluded_with_japan_simulation_separate": true
+}

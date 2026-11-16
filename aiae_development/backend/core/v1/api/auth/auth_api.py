@@ -1,4 +1,8 @@
-"""Development identity endpoints."""
+"""Development identity endpoints.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from typing import Annotated
 

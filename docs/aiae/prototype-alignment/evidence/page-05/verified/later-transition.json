@@ -1,0 +1,14 @@
+{
+  "url": "file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/context.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=conversation",
+  "repo": {
+    "provider": "azure-repos",
+    "org": "metlife-jp-aiae",
+    "project": "Lead Nurturing",
+    "name": "aiae-japan-newsletter-subscriber-nurture-",
+    "defaultBranch": "main",
+    "workBranch": "aiae/japan-newsletter-subscriber-nurture-",
+    "status": "not-connected",
+    "connectedAt": null
+  },
+  "checkpoint": "setup.created"
+}

@@ -1,3 +1,9 @@
+"""Api config support for the AIAE backend.
+
+This module defines validated configuration loaded from environment variables and
+fails early when settings are unsafe.
+"""
+
 from config.v1 import BaseSettingsWrapper
 
 

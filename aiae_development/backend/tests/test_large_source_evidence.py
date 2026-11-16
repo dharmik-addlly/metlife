@@ -1,0 +1,788 @@
+"""Bounded, cached, quote-backed preparation of oversized source documents."""
+
+import asyncio
+import hashlib
+import json
+import re
+import unittest
+from dataclasses import replace
+from io import BytesIO
+from unittest.mock import patch
+from uuid import uuid4
+
+from pypdf import PdfReader, PdfWriter
+
+from config.v1.metiq_config import GeminiConfig
+from core.v1.services.agents.runtime.contracts import AIResult, AISource
+from core.v1.services.context.large_source_evidence import (
+    EvidenceFact,
+    EvidenceFacts,
+    LargeSourceEvidence,
+)
+from core.v1.services.context.pdf_evidence import OcrPageOutput, _page_batch
+from core.v1.services.context.source_context_builder import (
+    SourceContext,
+    SourceContextBuilder,
+    SourceObjectIdentity,
+    SourceUse,
+)
+from tests.agent_stream_fakes import MemoryArtifactStorage
+from utils.v1.enum import ArtifactClassification
+from utils.v1.errors import ProviderUnavailableError
+
+
+class EvidenceProvider:
+    def __init__(
+        self,
+        *,
+        invalid_quote: bool = False,
+        invalid_reduction_only: bool = False,
+        empty_reduction_only: bool = False,
+        fail_after: int | None = None,
+    ) -> None:
+        self.invalid_quote = invalid_quote
+        self.invalid_reduction_only = invalid_reduction_only
+        self.empty_reduction_only = empty_reduction_only
+        self.fail_after = fail_after
+        self.requests = []
+
+    async def generate(self, request):
+        self.requests.append(request)
+        if self.fail_after == len(self.requests):
+            raise ProviderUnavailableError("provider_timeout")
+        if request.system_instruction.startswith("Transcribe the visible text"):
+            return AIResult(
+                output=OcrPageOutput(
+                    readable=True,
+                    complete=True,
+                    text="Consent required.",
+                ),
+                provider="fake",
+                model="fake",
+                input_token_count=1,
+                output_token_count=1,
+                latency_ms=1,
+                response_hash="b" * 64,
+            )
+        text = request.sources[0].content
+        assert isinstance(text, str)
+        bad_quote = self.invalid_quote or (
+            self.invalid_reduction_only
+            and request.system_instruction.startswith("Condense verified facts")
+        )
+        quote = "invented evidence" if bad_quote else "Consent required."
+        facts = (
+            []
+            if self.empty_reduction_only
+            and request.system_instruction.startswith("Condense verified facts")
+            else [EvidenceFact(topic="Rules", claim="Consent required.", quote=quote)]
+        )
+        return AIResult(
+            output=EvidenceFacts(
+                facts=facts,
+                complete=True,
+            ),
+            provider="fake",
+            model="fake",
+            input_token_count=1,
+            output_token_count=1,
+            latency_ms=1,
+            response_hash="a" * 64,
+        )
+
+
+class ConcurrentEvidenceProvider(EvidenceProvider):
+    def __init__(self) -> None:
+        super().__init__()
+        self.active = 0
+        self.max_active = 0
+
+    async def generate(self, request):
+        if request.system_instruction.startswith("Extract project facts"):
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+            await asyncio.sleep(0.01)
+            try:
+                return await super().generate(request)
+            finally:
+                self.active -= 1
+        return await super().generate(request)
+
+
+class InvalidResponseOnceProvider(EvidenceProvider):
+    async def generate(self, request):
+        if not self.requests:
+            self.requests.append(request)
+            raise ProviderUnavailableError("provider_invalid_response")
+        return await super().generate(request)
+
+
+class EmptyFactsOnceProvider(EvidenceProvider):
+    async def generate(self, request):
+        if not self.requests:
+            self.requests.append(request)
+            return AIResult(
+                output=EvidenceFacts(facts=[], complete=True),
+                provider="fake",
+                model="fake",
+                input_token_count=1,
+                output_token_count=1,
+                latency_ms=1,
+                response_hash="d" * 64,
+            )
+        return await super().generate(request)
+
+
+class MarkerEvidenceProvider(EvidenceProvider):
+    async def generate(self, request):
+        if request.system_instruction.startswith("Extract project facts"):
+            self.requests.append(request)
+            text = request.sources[0].content
+            assert isinstance(text, str)
+            markers = sorted(set(re.findall(r"FACT-[0-9]{3}", text)))
+            return AIResult(
+                output=EvidenceFacts(
+                    facts=[
+                        EvidenceFact(topic="Coverage", claim=marker, quote=marker)
+                        for marker in markers
+                    ],
+                    complete=True,
+                ),
+                provider="fake",
+                model="fake",
+                input_token_count=1,
+                output_token_count=1,
+                latency_ms=1,
+                response_hash="c" * 64,
+            )
+        return await super().generate(request)
+
+
+class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.artifact_id = uuid4()
+        self.content = "Consent required. 😀\n" * 5_000
+        self.context = SourceContext(
+            system_version_id=uuid4(),
+            state_hash="state",
+            selected_artifact_ids=(self.artifact_id,),
+            sources=(
+                AISource(
+                    artifact_id=self.artifact_id,
+                    display_name="rules.txt",
+                    category="general_document",
+                    media_type="text/plain",
+                    content=self.content,
+                ),
+            ),
+            sources_used=(SourceUse(self.artifact_id, "rules.txt"),),
+            sources_skipped=(),
+            classification=ArtifactClassification.INTERNAL,
+            object_identities=(
+                SourceObjectIdentity(
+                    artifact_id=self.artifact_id,
+                    object_id=uuid4(),
+                    checksum_sha256=hashlib.sha256(self.content.encode()).hexdigest(),
+                ),
+            ),
+        )
+        self.config = GeminiConfig(
+            _env_file=None,
+            GEMINI_MAX_PREPARED_SOURCE_BYTES=1_000,
+            GEMINI_EVIDENCE_CHUNK_BYTES=4_096,
+            GEMINI_EVIDENCE_SOURCE_BYTES=1_000,
+            GEMINI_EVIDENCE_MAX_CONCURRENCY=1,
+        )
+        self.storage = MemoryArtifactStorage()
+
+    async def test_prepares_every_chunk_and_reuses_checksum_cache(self) -> None:
+        provider = EvidenceProvider()
+        prepared = await LargeSourceEvidence.prepare(
+            self.context, provider, self.storage, self.config
+        )
+
+        self.assertGreater(len(provider.requests), 2)
+        self.assertTrue(all(r.max_output_tokens is None for r in provider.requests))
+        self.assertTrue(
+            all(
+                len(request.sources[0].content.encode()) <= 4_096
+                for request in provider.requests
+            )
+        )
+        self.assertIn("Consent required.", prepared.sources[0].content)
+        self.assertLessEqual(len(prepared.sources[0].content.encode()), 1_000)
+        self.assertEqual(prepared.state_hash, self.context.state_hash)
+        self.assertEqual(prepared.sources_used, self.context.sources_used)
+
+        request_count = len(provider.requests)
+        again = await LargeSourceEvidence.prepare(
+            self.context, provider, self.storage, self.config
+        )
+        self.assertEqual(again.sources, prepared.sources)
+        self.assertEqual(len(provider.requests), request_count)
+        manifest_key = next(
+            key for key in self.storage.values if key.endswith(".manifest.json")
+        )
+        manifest = json.loads(self.storage.values[manifest_key])
+        self.assertEqual(manifest["status"], "complete")
+        self.assertEqual(len(manifest["completed_chunks"]), manifest["chunks_total"])
+
+    async def test_materializes_deferred_sources_one_document_at_a_time(self) -> None:
+        second_id = uuid4()
+        first = b"Consent required.\n" * 2_000
+        second = b"Consent required.\n" * 2_000
+        first_key = "sources/first.txt"
+        second_key = "sources/second.txt"
+        self.storage.values[first_key] = first
+        self.storage.values[second_key] = second
+        context = replace(
+            self.context,
+            selected_artifact_ids=(self.artifact_id, second_id),
+            sources=(
+                replace(self.context.sources[0], content=""),
+                AISource(
+                    artifact_id=second_id,
+                    display_name="second.txt",
+                    category="general_document",
+                    media_type="text/plain",
+                    content="",
+                ),
+            ),
+            sources_used=(
+                SourceUse(self.artifact_id, "rules.txt"),
+                SourceUse(second_id, "second.txt"),
+            ),
+            object_identities=(
+                SourceObjectIdentity(
+                    artifact_id=self.artifact_id,
+                    object_id=uuid4(),
+                    checksum_sha256=hashlib.sha256(first).hexdigest(),
+                    object_key=first_key,
+                    size_bytes=len(first),
+                    extension=".txt",
+                ),
+                SourceObjectIdentity(
+                    artifact_id=second_id,
+                    object_id=uuid4(),
+                    checksum_sha256=hashlib.sha256(second).hexdigest(),
+                    object_key=second_key,
+                    size_bytes=len(second),
+                    extension=".txt",
+                ),
+            ),
+        )
+
+        prepared = await LargeSourceEvidence.prepare(
+            context,
+            EvidenceProvider(),
+            self.storage,
+            self.config,
+        )
+
+        self.assertEqual(len(prepared.sources), 2)
+        self.assertTrue(all(source.content for source in prepared.sources))
+        prepared_bytes = sum(
+            len(source.content.encode())
+            for source in prepared.sources
+            if isinstance(source.content, str)
+        )
+        self.assertLessEqual(
+            prepared_bytes,
+            self.config.GEMINI_MAX_PREPARED_SOURCE_BYTES,
+        )
+
+    async def test_digests_underreported_source_before_expanding_next(self) -> None:
+        second_id = uuid4()
+        context = replace(
+            self.context,
+            selected_artifact_ids=(self.artifact_id, second_id),
+            sources=(
+                replace(self.context.sources[0], content=""),
+                AISource(
+                    artifact_id=second_id,
+                    display_name="second.txt",
+                    category="general_document",
+                    media_type="text/plain",
+                    content="",
+                ),
+            ),
+            object_identities=(
+                replace(
+                    self.context.object_identities[0],
+                    object_key="first.txt",
+                    size_bytes=1,
+                    extension=".txt",
+                ),
+                SourceObjectIdentity(
+                    artifact_id=second_id,
+                    object_id=uuid4(),
+                    checksum_sha256="b" * 64,
+                    object_key="second.txt",
+                    size_bytes=1,
+                    extension=".txt",
+                ),
+            ),
+        )
+        events: list[str] = []
+
+        async def materialize(source, identity, storage, config):
+            del identity, storage, config
+            events.append(f"materialize:{source.display_name}")
+            content = "A" * 2_000 if source.artifact_id == self.artifact_id else "small"
+            return replace(source, content=content)
+
+        async def digest(source, *args):
+            del args
+            events.append(f"digest:{source.display_name}")
+            return "bounded digest"
+
+        with (
+            patch.object(
+                SourceContextBuilder,
+                "materialize_deferred_source",
+                new=materialize,
+            ),
+            patch.object(LargeSourceEvidence, "_cached_digest", new=digest),
+        ):
+            prepared = await LargeSourceEvidence.prepare(
+                context,
+                EvidenceProvider(),
+                self.storage,
+                self.config,
+            )
+
+        self.assertEqual(
+            events,
+            [
+                "materialize:rules.txt",
+                "digest:rules.txt",
+                "materialize:second.txt",
+            ],
+        )
+        self.assertEqual(prepared.sources[0].content, "bounded digest")
+        self.assertEqual(prepared.sources[1].content, "small")
+
+    async def test_keeps_deferred_corpus_lossless_when_total_fits(self) -> None:
+        content = ("Material requirement.\n" * 60 + "FINAL-MATERIAL-FACT").encode()
+        object_key = "sources/material.txt"
+        self.storage.values[object_key] = content
+        context = replace(
+            self.context,
+            sources=(replace(self.context.sources[0], content=""),),
+            object_identities=(
+                SourceObjectIdentity(
+                    artifact_id=self.artifact_id,
+                    object_id=uuid4(),
+                    checksum_sha256=hashlib.sha256(content).hexdigest(),
+                    object_key=object_key,
+                    size_bytes=len(content),
+                    extension=".txt",
+                ),
+            ),
+        )
+        config = self.config.model_copy(
+            update={"GEMINI_MAX_PREPARED_SOURCE_BYTES": 2_000}
+        )
+        provider = EvidenceProvider()
+
+        prepared = await LargeSourceEvidence.prepare(
+            context, provider, self.storage, config
+        )
+
+        self.assertIn("FINAL-MATERIAL-FACT", prepared.sources[0].content)
+        self.assertEqual(provider.requests, [])
+
+    def test_data_design_preserves_long_spreadsheet_field_row(self) -> None:
+        line = (
+            "Row 20\t19\tData and Field Dictionary\tWhich fields?\tPSF: "
+            + ", ".join(f"FIELD-{index:03}" for index in range(80))
+        )
+        text = f"Worksheet: Responses\n{line}"
+
+        facts = LargeSourceEvidence._listed_source_rows(text)
+
+        self.assertGreater(len(facts), 1)
+        self.assertTrue(all(fact.quote in text for fact in facts))
+        self.assertTrue(all("Responses, Row 20" in fact.claim for fact in facts))
+        self.assertIn("FIELD-079", " ".join(fact.quote for fact in facts))
+
+    async def test_bounds_parallel_chunk_requests(self) -> None:
+        provider = ConcurrentEvidenceProvider()
+        config = self.config.model_copy(update={"GEMINI_EVIDENCE_MAX_CONCURRENCY": 3})
+
+        await LargeSourceEvidence.prepare(self.context, provider, self.storage, config)
+
+        self.assertEqual(provider.max_active, 3)
+
+    async def test_reports_document_and_chunk_progress(self) -> None:
+        progress = []
+
+        await LargeSourceEvidence.prepare(
+            self.context,
+            EvidenceProvider(),
+            self.storage,
+            self.config,
+            progress=progress.append,
+            progress_stage="clarification",
+        )
+
+        chunk_events = [
+            item for item in progress if item["step"] == "reviewing_document_sections"
+        ]
+        self.assertTrue(chunk_events)
+        self.assertEqual(chunk_events[0]["chunks_completed"], 0)
+        self.assertEqual(
+            chunk_events[-1]["chunks_completed"],
+            chunk_events[-1]["chunks_total"],
+        )
+        self.assertTrue(
+            all(item["current_document"] == "rules.txt" for item in chunk_events)
+        )
+        completed = progress[-1]
+        self.assertEqual(completed["stage"], "clarification")
+        self.assertEqual(completed["documents_completed"], 1)
+        self.assertEqual(completed["documents_total"], 1)
+
+    async def test_retries_a_transient_invalid_structured_response(self) -> None:
+        provider = InvalidResponseOnceProvider()
+
+        prepared = await LargeSourceEvidence.prepare(
+            self.context, provider, self.storage, self.config
+        )
+
+        self.assertIn("Consent required.", prepared.sources[0].content)
+        self.assertGreaterEqual(len(provider.requests), 2)
+        self.assertEqual(
+            provider.requests[0].sources[0].content,
+            provider.requests[1].sources[0].content,
+        )
+
+    async def test_rechecks_an_empty_fact_extraction_once(self) -> None:
+        provider = EmptyFactsOnceProvider()
+
+        prepared = await LargeSourceEvidence.prepare(
+            self.context, provider, self.storage, self.config
+        )
+
+        self.assertIn("Consent required.", prepared.sources[0].content)
+        self.assertGreaterEqual(len(provider.requests), 2)
+        self.assertEqual(
+            provider.requests[0].sources[0].content,
+            provider.requests[1].sources[0].content,
+        )
+
+    async def test_rejects_a_quote_absent_from_the_source(self) -> None:
+        with self.assertRaises(ProviderUnavailableError) as raised:
+            await LargeSourceEvidence.prepare(
+                self.context,
+                EvidenceProvider(invalid_quote=True),
+                self.storage,
+                self.config,
+            )
+        self.assertEqual(raised.exception.error_code, "source_evidence_invalid_quote")
+        self.assertFalse(
+            [key for key in self.storage.values if not key.endswith(".manifest.json")]
+        )
+        manifest = json.loads(next(iter(self.storage.values.values())))
+        self.assertEqual(manifest["status"], "extracting")
+        self.assertEqual(manifest["completed_chunks"], [])
+
+    async def test_reuses_ledger_after_reduction_failure(self) -> None:
+        with self.assertRaises(ProviderUnavailableError):
+            await LargeSourceEvidence.prepare(
+                self.context,
+                EvidenceProvider(invalid_reduction_only=True),
+                self.storage,
+                self.config,
+            )
+        self.assertEqual(
+            len([key for key in self.storage.values if key.endswith(".ledger.json")]),
+            1,
+        )
+
+        provider = EvidenceProvider()
+        await LargeSourceEvidence.prepare(
+            self.context, provider, self.storage, self.config
+        )
+        self.assertTrue(provider.requests)
+        self.assertTrue(
+            all(
+                request.system_instruction.startswith("Condense verified facts")
+                for request in provider.requests
+            )
+        )
+
+    async def test_reduction_cannot_discard_all_verified_facts(self) -> None:
+        with self.assertRaises(ProviderUnavailableError) as raised:
+            await LargeSourceEvidence.prepare(
+                self.context,
+                EvidenceProvider(empty_reduction_only=True),
+                self.storage,
+                self.config,
+            )
+        self.assertEqual(raised.exception.error_code, "source_evidence_incomplete")
+
+    async def test_reuses_completed_chunks_after_a_provider_failure(self) -> None:
+        with self.assertRaises(ProviderUnavailableError):
+            await LargeSourceEvidence.prepare(
+                self.context,
+                EvidenceProvider(fail_after=2),
+                self.storage,
+                self.config,
+            )
+        self.assertEqual(
+            len([key for key in self.storage.values if ".part-" in key]),
+            1,
+        )
+        manifest_key = next(
+            key for key in self.storage.values if key.endswith(".manifest.json")
+        )
+        manifest = json.loads(self.storage.values[manifest_key])
+        self.assertEqual(manifest["status"], "extracting")
+        self.assertEqual(manifest["completed_chunks"], [1])
+
+        first_chunk = next(
+            LargeSourceEvidence._chunks(
+                self.content, self.config.GEMINI_EVIDENCE_CHUNK_BYTES
+            )
+        )
+        provider = EvidenceProvider()
+        await LargeSourceEvidence.prepare(
+            self.context, provider, self.storage, self.config
+        )
+        self.assertNotEqual(provider.requests[0].sources[0].content, first_chunk)
+
+    async def test_pdf_is_converted_when_prompt_input_is_large(
+        self,
+    ) -> None:
+        pdf_source = replace(
+            self.context.sources[0],
+            display_name="rules.pdf",
+            media_type="application/pdf",
+            content=b"%PDF" + b"x" * 2_000,
+        )
+        context = replace(self.context, sources=(pdf_source,))
+        with patch(
+            "core.v1.services.context.pdf_evidence.extract_pdf_pages",
+            return_value=("Consent required.\n" * 500,),
+        ) as extractor:
+            prepared = await LargeSourceEvidence.prepare(
+                context, EvidenceProvider(), self.storage, self.config
+            )
+        self.assertTrue(extractor.called)
+        self.assertIsInstance(prepared.sources[0].content, str)
+
+    async def test_scanned_pdf_uses_cached_page_ocr(self) -> None:
+        output = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.write(output)
+        content = output.getvalue() + b"padding" * 200
+        pdf_source = replace(
+            self.context.sources[0],
+            display_name="scan.pdf",
+            media_type="application/pdf",
+            content=content,
+        )
+        identity = replace(
+            self.context.object_identities[0],
+            checksum_sha256=hashlib.sha256(content).hexdigest(),
+        )
+        context = replace(
+            self.context,
+            sources=(pdf_source,),
+            object_identities=(identity,),
+        )
+        provider = EvidenceProvider()
+
+        with patch(
+            "core.v1.services.context.pdf_evidence.extract_pdf_pages",
+            return_value=("",),
+        ):
+            prepared = await LargeSourceEvidence.prepare(
+                context, provider, self.storage, self.config
+            )
+            request_count = len(provider.requests)
+            again = await LargeSourceEvidence.prepare(
+                context, provider, self.storage, self.config
+            )
+
+        self.assertIn("Page 1\nConsent required.", prepared.sources[0].content)
+        self.assertEqual(again.sources, prepared.sources)
+        self.assertEqual(len(provider.requests), request_count)
+        self.assertTrue(
+            any(
+                request.system_instruction.startswith("Transcribe the visible text")
+                for request in provider.requests
+            )
+        )
+
+    async def test_hybrid_pdf_ocrs_only_missing_pages(self) -> None:
+        output = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_blank_page(width=100, height=100)
+        writer.write(output)
+        content = output.getvalue()
+        source = replace(
+            self.context.sources[0],
+            display_name="hybrid.pdf",
+            media_type="application/pdf",
+            content=content,
+        )
+        provider = EvidenceProvider()
+
+        with patch(
+            "core.v1.services.context.pdf_evidence.extract_pdf_pages",
+            return_value=("Searchable first page.", ""),
+        ):
+            prepared = await LargeSourceEvidence.as_text(
+                source,
+                hashlib.sha256(content).hexdigest(),
+                provider,
+                self.storage,
+                self.config,
+            )
+
+        self.assertIn("Page 1\nSearchable first page.", prepared.content)
+        self.assertIn("Page 2\nConsent required.", prepared.content)
+        self.assertEqual(len(provider.requests), 1)
+
+    async def test_pdf_ocr_rejects_excess_scanned_pages_before_provider(self) -> None:
+        output = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_blank_page(width=100, height=100)
+        writer.write(output)
+        content = output.getvalue()
+        source = replace(
+            self.context.sources[0],
+            display_name="scan.pdf",
+            media_type="application/pdf",
+            content=content,
+        )
+        provider = EvidenceProvider()
+        config = self.config.model_copy(update={"GEMINI_OCR_MAX_PAGES": 1})
+
+        with (
+            patch(
+                "core.v1.services.context.pdf_evidence.extract_pdf_pages",
+                return_value=("", ""),
+            ),
+            self.assertRaises(ProviderUnavailableError) as raised,
+        ):
+            await LargeSourceEvidence.as_text(
+                source,
+                hashlib.sha256(content).hexdigest(),
+                provider,
+                self.storage,
+                config,
+            )
+
+        self.assertEqual(raised.exception.error_code, "source_evidence_too_dense")
+        self.assertEqual(provider.requests, [])
+
+    def test_scanned_pdf_materializes_only_the_requested_page_batch(self) -> None:
+        """Keep page-level PDF buffers bounded by OCR concurrency."""
+        output = BytesIO()
+        writer = PdfWriter()
+        for _ in range(5):
+            writer.add_blank_page(width=100, height=100)
+        writer.write(output)
+        reader = PdfReader(BytesIO(output.getvalue()))
+
+        first = _page_batch(reader, 0, 2)
+        final = _page_batch(reader, 4, 2)
+
+        self.assertEqual([page_no for page_no, _ in first], [1, 2])
+        self.assertEqual([page_no for page_no, _ in final], [5])
+
+    async def test_task_focus_builds_a_new_view_and_reuses_full_ledger(self) -> None:
+        provider = EvidenceProvider()
+        await LargeSourceEvidence.prepare(
+            self.context,
+            provider,
+            self.storage,
+            self.config,
+            purpose="understanding",
+        )
+        provider.requests.clear()
+
+        await LargeSourceEvidence.prepare(
+            self.context,
+            provider,
+            self.storage,
+            self.config,
+            purpose="context_chat",
+            focus="Which consent exception applies?",
+        )
+
+        self.assertTrue(provider.requests)
+        self.assertTrue(
+            all(
+                request.system_instruction.startswith("Condense verified facts")
+                for request in provider.requests
+            )
+        )
+        self.assertTrue(
+            all(
+                "Which consent exception applies?" in request.system_instruction
+                for request in provider.requests
+            )
+        )
+
+    async def test_coverage_eval_retains_facts_across_the_entire_document(self) -> None:
+        markers = [f"FACT-{index:03}" for index in range(12)]
+        content = "\n".join(f"{'context ' * 500}{marker}" for marker in markers)
+        source = replace(self.context.sources[0], content=content)
+        identity = replace(
+            self.context.object_identities[0],
+            checksum_sha256=hashlib.sha256(content.encode()).hexdigest(),
+        )
+        context = replace(
+            self.context,
+            sources=(source,),
+            object_identities=(identity,),
+        )
+        config = self.config.model_copy(
+            update={
+                "GEMINI_MAX_PREPARED_SOURCE_BYTES": 20_000,
+                "GEMINI_EVIDENCE_SOURCE_BYTES": 20_000,
+            }
+        )
+
+        prepared = await LargeSourceEvidence.prepare(
+            context,
+            MarkerEvidenceProvider(),
+            self.storage,
+            config,
+            purpose="context_package",
+        )
+
+        digest = prepared.sources[0].content
+        assert isinstance(digest, str)
+        self.assertEqual(
+            {marker for marker in markers if marker in digest},
+            set(markers),
+        )
+
+    def test_quote_anchor_restores_exact_markdown_and_line_wrapping(self) -> None:
+        source = (
+            "**AIAE platform** validates the Japan baseline and then\n"
+            "generates the India POC."
+        )
+        normalized = (
+            "AIAE platform validates the Japan baseline and then generates the "
+            "India POC."
+        )
+
+        anchored = LargeSourceEvidence._anchor_quote(source, normalized)
+
+        self.assertIsNotNone(anchored)
+        assert anchored is not None
+        self.assertIn(anchored, source)
+        self.assertIn("**", anchored)
+        self.assertIn("\n", anchored)
+        self.assertIsNone(
+            LargeSourceEvidence._anchor_quote(source, "Invented unsupported claim")
+        )

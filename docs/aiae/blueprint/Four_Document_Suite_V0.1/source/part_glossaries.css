@@ -1,0 +1,11 @@
+/* A short, consistent vocabulary page within each document part. */
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .content>h1{font-size:25pt!important;margin-bottom:3mm!important}
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .part-glossary-intro{font-size:10.5pt!important;color:#587284!important;margin:0 0 7mm!important}
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .content .part-glossary-table{width:100%;table-layout:fixed;border:0!important;border-collapse:collapse!important;box-shadow:none!important;border-radius:0!important;margin:0!important}
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .content .part-glossary-table :is(th,td){padding:3mm 3mm!important;text-align:left;vertical-align:top;border:0!important;border-bottom:1px solid #deE8ef!important;background:#fff!important;line-height:1.45!important;font-size:10.5pt!important;overflow-wrap:normal!important}
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .content .part-glossary-table thead th{font-size:9pt!important;color:#587284!important;background:#edf5f9!important;padding:2.5mm 3mm!important;font-weight:600!important;letter-spacing:0!important;text-transform:none!important}
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .content .part-glossary-table thead th:first-child{width:30%!important}
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .content .part-glossary-table thead th:last-child{width:70%!important}
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .content .part-glossary-table tbody th{font-weight:600!important;color:#103f59!important}
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .content .part-glossary-table tbody td{font-weight:400!important;color:#36586c!important}
+html body #document.blueprint-v24>:is(.part-glossary-page,#glossary-priority) .part-glossary-link{margin:5mm 0!important;font-size:9.5pt!important}

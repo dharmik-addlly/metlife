@@ -11,6 +11,7 @@
   var AIAE = window.AIAE;
   var HERO = 'in-lead-nurturing';
   var IN = 'ws-in-digital-marketing';
+  var JP = 'ws-jp-digital-sales';
   var FULL = ['full'];
   function hero(view, at, extra) {
     var p = { sys: HERO, view: view };
@@ -24,77 +25,77 @@
     {
       id: 'T01', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'index', params: { view: 'sign-in', firstrun: '1' },
       highlight: 'sso-button', title: 'Sign in with MetLife SSO',
-      narration: 'Priya is a fictional Business Owner persona. This screen simulates Microsoft SSO; it does not authenticate with MetLife.',
-      notes: ['States to show: signing in, no access yet (Request access), session expired.', 'After sign-in Priya goes straight into the India workspace; there is no workspace picker in the main flow.'],
-      feedback: ['P2 SSO sign-in', 'R3 Go straight into the India workspace']
+      narration: 'Enter AIAE Lead Management as Aiko, a fictional Japan Business Owner, to build the Japan lead-management POC. This screen simulates sign-in; it does not authenticate with MetLife.',
+      notes: ['States to show: signing in, simulated missing access, session expired.', 'The standard sample sign-in selects the Japan workspace. Other market workspaces remain available.'],
+      feedback: ['P2 SSO sign-in', 'R3 Go straight into a sample workspace']
     },
     {
-      id: 'T02', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'systems', params: { ws: IN, firstrun: '1', u: '1' },
-      highlight: 'region-indicator', title: 'Straight into India · Lead Nurturing',
-      narration: 'Sign-in lands Priya directly in India · Lead Nurturing. The region is fixed for this deployment and shown as locked in the app bar.',
-      notes: ['Priya is Business Owner, requester, design reviewer and code reviewer in India.', 'India data, rules and approvers never mix with other workspaces.'],
+      id: 'T02', chapter: 'Sign in', track: FULL, oldScreens: [1], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
+      highlight: 'region-indicator', title: 'Japan sample workspace',
+      narration: 'Aiko enters the Japan sample workspace in AIAE Lead Management. AIAE builds the Japan lead-management POC project.',
+      notes: ['Aiko is Business Owner, requester, design reviewer and code reviewer in Japan.', 'The Japan workspace supplies project context; the platform can support other markets.'],
       feedback: ['R3 Drop the workspace picker from the main flow', 'M1 Workspaces per department']
     },
 
     /* ---------------------------------------------------------------- 2. Start here */
     {
-      id: 'T03', chapter: 'Start here', track: FULL, oldScreens: [1, 2], page: 'systems', params: { ws: IN, firstrun: '1', u: '1' },
-      highlight: 'how-it-works', title: 'Start here: there is no system yet',
-      narration: 'The India portfolio is empty, so Priya sees the Start here page. It shows, as a picture, what happens next: upload what you have, AIAE confirms what it understood, a chat fills the gaps, the context package is approved, AIAE designs and prototypes, then build, test and release.',
-      notes: ['Seven illustrated steps grouped as Discover · Design · Build & release, with a "You approve" marker at each gate.'],
+      id: 'T03', chapter: 'Start here', track: FULL, oldScreens: [1, 2], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
+      highlight: 'how-it-works', title: 'How AIAE builds a project',
+      narration: 'Aiko sees the six stages for the Japan lead-management POC: Context, Requirements, Design & plan, Build, Development checks and Handover. Named people review required stages; MetLife owns formal QA, UAT and acceptance after handover.',
+      notes: ['The six illustrated stages explain the platform; the Japan POC is the project AIAE builds.'],
       feedback: ['R3 First screen explains how to create the system', 'R2 Visual first screen when there are no systems']
     },
     {
-      id: 'T04', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: IN, firstrun: '1', u: '1' },
+      id: 'T04', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: JP, firstrun: '1', u: '1' },
       highlight: 'prepare-checklist', title: 'Start with your own context',
-      narration: 'Priya brings her documents and notes. A new system starts without preset scenarios; workflow scope comes from her inputs and the context conversation. Sample documents are optional demo content.',
-      notes: ['Missing inputs can be added later.', '"Download checklist" saves a plain text file to share with the team.'],
+      narration: 'Aiko brings permitted requirements, workflows, test data and field mappings, consent rules and supplied API contracts where relevant. A project can start with partial inputs; unresolved required information holds the affected work.',
+      notes: ['Missing inputs can be added later; required gaps hold affected work.'],
       feedback: ['Start without inherited demo scenarios']
     },
     {
-      id: 'T05', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: IN, returning: '1', at: 'context.questions' },
+      id: 'T05', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: JP, returning: '1', at: 'context.questions' },
       highlight: 'continue-row', title: 'Welcome back: continue where you left off',
-      narration: 'Once the system exists, Priya lands on her portfolio with a "Continue where you left off" row that opens the exact step she was on.',
-      notes: ['Only this workspace\'s systems appear.'],
+      narration: 'Aiko returns to the Japan projects. Continue opens the saved project stage; a project with outcome data opens its overview.',
+      notes: ['Only projects in the selected workspace appear.'],
       feedback: ['M10 First-time and returning users differ']
     },
     {
-      id: 'T06', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: IN, at: 'context.questions' },
-      highlight: 'system-card', title: 'The India Lead Nurturing System card',
-      narration: 'The card shows the system name, its workflows and channels, the lead flow, overall progress and Priya\'s next step.',
-      notes: ['Channels: Email (Adobe Campaign), SMS and WhatsApp template messages.'],
+      id: 'T06', chapter: 'Start here', track: FULL, oldScreens: [2], page: 'systems', params: { ws: JP, at: 'context.questions' },
+      highlight: 'system-card', title: 'Japan lead-management POC project card',
+      narration: 'The project card shows the current stage, sample progress or business outcomes, and the next action. Aiko can open the project for details.',
+      notes: ['Outcome figures and illustrative trends are sample data.'],
       feedback: ['P3 Lead nurturing systems with descriptive names']
     },
 
     /* ---------------------------------------------------------------- 3. Create the system */
     {
-      id: 'T07', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'start', template: HERO },
-      highlight: 'start-checklist', title: 'What do you have?',
-      narration: 'Priya names the system and uploads multiple files under Requirements and notes, Workflows and messages, Data and rules, or Other. Her signed-in name is shown as system owner; the India workspace is already fixed.',
-      notes: ['Files can be previewed or removed individually.', '"Use samples" adds the India sample documents to the appropriate sections.'],
+      id: 'T07', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'start', ws: JP },
+      highlight: 'start-checklist', title: 'Create a project',
+      narration: 'Aiko names the Japan lead-management POC project, confirms the project owner and adds permitted requirements, workflows, approved test data, rules or supplied API contracts. The selected workspace is Japan.',
+      notes: ['Files can be previewed or removed individually.', '"Use samples" adds Japan sample documents to the appropriate sections.'],
       feedback: ['R3 Remove system-type cards and the market selector', 'R3 Simpler, less busy checklist', 'R3 No warnings after uploading']
     },
     {
-      id: 'T10', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'people' },
-      highlight: 'approvers', title: 'People and approvals',
-      narration: 'Fictional sample personas illustrate the approval roles at key gates: Priya as Business Owner, Arjun Mehta for data, Neha Iyer for architecture, Rohan Gupta and Kavya Reddy for user testing, Vikram Singh for the pilot release.',
-      notes: ['An AI never approves. Every decision records the person, role and version.'],
+      id: 'T10', chapter: 'Create the system', track: FULL, oldScreens: [3], page: 'new-system', params: { step: 'people', ws: JP },
+      highlight: 'approvers', title: 'Reviewers and contacts',
+      narration: 'Aiko confirms named reviewers for the Japan lead-management POC project, including business, data, design, security and development checks, plus a handover contact. MetLife coordinates formal UAT and acceptance after handover.',
+      notes: ['Selecting a person assigns responsibility; it does not record approval.', 'Required reviews hold affected work until the named person decides.'],
       feedback: ['P5 Named approvers']
     },
     {
-      id: 'T11', chapter: 'Create the system', track: FULL, oldScreens: [4], page: 'new-system', params: { step: 'repository' },
+      id: 'T11', chapter: 'Create the system', track: FULL, oldScreens: [4], page: 'new-system', params: { step: 'repository', ws: JP },
       highlight: 'repo-card', title: 'Connect the code repository',
-      narration: 'This sample shows a proposed Azure Repos connection. No Azure request is made. In the delivered system, approved access enables feature branches and human code review.',
-      notes: ['The regional instance uses a dedicated Azure Repos repository.'],
+      narration: 'Aiko reviews the proposed Azure Repos settings for the Japan lead-management POC project. Authorization and connection are simulated; no Azure request is made. Assigned people review the repository baseline and code changes.',
+      notes: ['The selected Japan workspace has dedicated repository settings.', 'Aiko can connect later; required baseline review remains pending.'],
       feedback: ['R3 Keep the code repository step']
     },
 
     /* ---------------------------------------------------------------- 4. Build the context */
     {
-      id: 'T77', chapter: 'Build the context', track: FULL, oldScreens: [3], page: 'context', params: hero('conversation', 'setup.created'),
+      id: 'T77', chapter: 'Build the context', track: FULL, oldScreens: [3], page: 'context', params: hero('conversation', 'setup.created', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'clarification-form', title: 'Clarification questions',
-      narration: 'Priya answers nine questions together: source priority, lead sources, channels, workflows, products, qualified-lead handoff, the goal and measures, document status and data-field interpretation. Other and Not sure are available before she continues to Understanding.',
-      notes: ['The questions are generated from the uploaded files and the regional lead-nurturing options.', 'Continue to Understanding saves all answers and starts document reading.'],
+      narration: 'Aiko confirms nine starting questions for the Japan project: source priority, lead sources, channels, workflows, products, handoff, goal and measures, document status and candidate data fields. Not sure records an Input owner and Next action before she continues.',
+      notes: ['Questions use the supplied inputs and selected workspace options; they do not prove file contents were extracted.', 'Continue to Understanding saves a questionnaire version and starts reading eligible inputs.'],
       feedback: ['Discovery questions moved from Setup to Clarifications', 'Clarifications come before Understanding']
     },
     {
@@ -119,10 +120,10 @@
       feedback: ['R3 Neutral "add later" wording']
     },
     {
-      id: 'T15', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions'),
+      id: 'T15', chapter: 'Build the context', track: FULL, oldScreens: [6], page: 'context', params: hero('conversation', 'context.questions', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'clarification-review', title: 'Review the clarification answers',
-      narration: 'Every original question and option stays visible after submission. Priya can see each selected answer, edit it, or continue to Understanding. The shared Conversation drawer keeps discussion and history separate.',
-      notes: ['Selected options are clearly marked with a check.', 'Editing keeps every saved choice until Priya saves a change.'],
+      narration: 'Aiko can reopen saved questionnaire versions, review each answer and its source, and edit the latest answers. Unresolved inputs retain their owner and next action for follow-up.',
+      notes: ['Older questionnaire versions are read-only.', 'Saving changes creates a new version without approving the Context Package.'],
       feedback: ['Keep clarification answers reviewable', 'Use one shared conversation path']
     },
     {

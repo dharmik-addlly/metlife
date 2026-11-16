@@ -1,0 +1,130 @@
+{
+  "before_pages": 240,
+  "edited_topics_and_phrases": [
+    {
+      "replacement": "business-system connections remain mocked in this POC.",
+      "instances": 1
+    },
+    {
+      "replacement": "Mocks and synthetic test data only",
+      "instances": 1
+    },
+    {
+      "replacement": "mapping + mock contract \u2192 data patch",
+      "instances": 1
+    },
+    {
+      "replacement": "migrations or mock adapters against a versioned mapping.",
+      "instances": 1
+    },
+    {
+      "replacement": "source fields, target fields and mock interface contract.",
+      "instances": 1
+    },
+    {
+      "replacement": "data changes and mock contract results",
+      "instances": 1
+    },
+    {
+      "replacement": "Use approved test data and mock market interfaces.",
+      "instances": 1
+    },
+    {
+      "replacement": "Block host metadata and live market endpoints.",
+      "instances": 1
+    },
+    {
+      "replacement": "Implementation baseline: the development environment is the development environment.",
+      "instances": 2
+    },
+    {
+      "replacement": "AKS Job control \u00b7 rule-based",
+      "instances": 1
+    },
+    {
+      "replacement": "Launch the permitted isolated job with its own database, approved test data and mock endpoints.",
+      "instances": 1
+    },
+    {
+      "replacement": "platform services, isolated POC jobs and diagnostics.",
+      "instances": 1
+    },
+    {
+      "replacement": "Extend planned Japan checks with one minor end-to-end generated-code change, simulation, ten-task benchmark and selected security/load/restore cases.",
+      "instances": 1
+    },
+    {
+      "replacement": "Run unit/automated checks; MetLife logs pass/fail/untested across 58 cases and decides.",
+      "instances": 1
+    },
+    {
+      "rewritten": "BRD-REGIONAL",
+      "title": "Agree the Japan POC reference"
+    },
+    {
+      "replacement": "Use the findings as evidence for the build decision.",
+      "instances": 1
+    },
+    {
+      "rewritten": "TDD-UI",
+      "title": "Run status and workspace behaviour"
+    },
+    {
+      "rewritten": "TDD-06",
+      "title": "Repository ownership and stale changes"
+    },
+    {
+      "rewritten": "TDD-SCHEMA",
+      "title": "Platform data \u00b7 current physical records"
+    },
+    {
+      "rewritten": "TDD-SCHEMA-EXECUTION",
+      "title": "Execution and evidence \u00b7 physical mapping"
+    },
+    {
+      "rewritten": "TDD-DECISIONS",
+      "title": "Technical choices to qualify"
+    },
+    {
+      "rewritten": "RES-DECISIONS",
+      "title": "Decisions needed from MetLife"
+    },
+    {
+      "rewritten": "TDD-DEPENDENCIES",
+      "title": "Engineering prerequisites and proof"
+    },
+    {
+      "rewritten": "TDD-PENDING",
+      "title": "Readiness, receipt and acceptance"
+    },
+    {
+      "replacement": "For an approved replay, keep the proposed 70% exploration / 30% protected evaluation split and 30 eligible examples per selected case.",
+      "instances": 1
+    },
+    {
+      "replacement": "Propose queue/routing repair; compare overdue count and median/p95 wait.",
+      "instances": 1
+    },
+    {
+      "replacement": "Compare replies, unsubscribe counts and contact caps.",
+      "instances": 1
+    },
+    {
+      "replacement": "Use an approved synthetic business report and permitted content alternatives.",
+      "instances": 1
+    },
+    {
+      "rewritten": "TDD-SIMULATION-INPUTS",
+      "title": "Business and technical result uploads"
+    },
+    {
+      "rewritten": "RES-APP-FLOW",
+      "title": "Generated Japan application flow"
+    },
+    {
+      "replacement": "Development has not started.",
+      "instances": 2
+    }
+  ],
+  "external_decisions": "Unrecorded; no approvals or execution results manufactured."
+}

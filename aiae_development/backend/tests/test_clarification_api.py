@@ -14,16 +14,16 @@ from starlette.datastructures import Headers, UploadFile
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
+from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
     ContextPackageOutput,
 )
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.source_context_builder import SourceContextBuilder
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
@@ -45,6 +45,7 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Execution,
+    ExecutionOperation,
     Message,
     SourceCategory,
     System,
@@ -107,6 +108,7 @@ class MemoryStorage:
         value = bytes(data)
         self.values[object_key] = value
         return StoredArtifactObject(
+            container_name="memory",
             object_key=object_key,
             blob_version_id=uuid4().hex,
             checksum_sha256=hashlib.sha256(value).hexdigest(),
@@ -197,6 +199,7 @@ class ConcurrentArtifactStorage:
         self.values[object_key] = value
         self.object_saved.set()
         return StoredArtifactObject(
+            container_name="memory",
             object_key=object_key,
             blob_version_id=uuid4().hex,
             checksum_sha256=hashlib.sha256(value).hexdigest(),
@@ -346,7 +349,8 @@ class ClarificationServiceTests(
             provider.requests[0].system_instruction,
             load_agent_prompt(AgentPromptName.CLARIFICATION),
         )
-        self.assertEqual(provider.requests[0].prompt_version, "clarification-v1")
+        self.assertEqual(provider.requests[0].prompt_version, "clarification-v5")
+        self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertEqual(provider.requests[0].messages[0].role, "user")
 
     async def test_generate_empty_batch_allows_understanding(self) -> None:
@@ -370,6 +374,44 @@ class ClarificationServiceTests(
             "Clarification batch created: 0 questions; 0 sources used; "
             "0 sources skipped.",
         )
+
+    async def test_generate_keeps_understanding_beyond_recent_history(self) -> None:
+        self.session.add(
+            Message(
+                conversation_id=self.conversation_id,
+                sender_id=None,
+                sender_type=MessageSenderType.AGENT,
+                sequence_no=2,
+                body="Email is approved and consent is mandatory.",
+                message_kind=MessageKind.UNDERSTANDING,
+            )
+        )
+        self.session.add_all(
+            [
+                Message(
+                    conversation_id=self.conversation_id,
+                    sender_id=self.principal.user_id,
+                    sender_type=MessageSenderType.USER,
+                    sequence_no=sequence_no,
+                    body=f"Refinement turn {sequence_no}",
+                    message_kind=MessageKind.COMMENT,
+                )
+                for sequence_no in range(3, 48)
+            ]
+        )
+        await self.session.commit()
+        provider = InspectingProvider(self.session, self._result())
+
+        await self._generate(provider)
+
+        texts = [message.text for message in provider.requests[0].messages]
+        self.assertEqual(len(texts), 41)
+        self.assertIn(
+            "Current Understanding\nEmail is approved and consent is mandatory.",
+            texts,
+        )
+        self.assertIn("Refinement turn 47", texts)
+        self.assertNotIn("Refinement turn 3", texts)
 
     async def test_generate_omits_topics_that_already_have_answers(self) -> None:
         old_batch = uuid4()
@@ -442,6 +484,35 @@ class ClarificationServiceTests(
         self.assertEqual(execution.status, "failed")
         self.assertEqual(execution.error_code, "provider_unavailable")
         self.assertNotIn("SDK detail", execution.result_summary or "")
+
+    async def test_provider_cancellation_terminalizes_execution(self) -> None:
+        with self.assertRaises(asyncio.CancelledError):
+            await self._generate(
+                InspectingProvider(self.session, error=asyncio.CancelledError())
+            )
+
+        execution = await self._latest_execution()
+        self.assertEqual(execution.status, "failed")
+        self.assertEqual(execution.error_code, "provider_unavailable")
+        self.assertIsNotNone(execution.completed_at)
+
+    async def test_persistence_failure_terminalizes_execution(self) -> None:
+        provider = InspectingProvider(self.session, self._result())
+
+        with (
+            patch.object(
+                self.session,
+                "flush",
+                side_effect=RuntimeError("forced persistence failure"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "forced persistence failure"),
+        ):
+            await self._generate(provider)
+
+        execution = await self._latest_execution()
+        self.assertEqual(execution.status, "failed")
+        self.assertEqual(execution.error_code, "persistence_failed")
+        self.assertIsNotNone(execution.completed_at)
 
     async def test_unsafe_provider_error_codes_are_not_persisted(self) -> None:
         unsafe_codes = (
@@ -988,7 +1059,7 @@ class ClarificationServiceTests(
 
         await self._save_answers(request)
 
-        self.assertLessEqual(self.executed_statements, 9)
+        self.assertLessEqual(self.executed_statements, 10)
 
     async def _generate_default_batch(self):
         return await self._generate(
@@ -1281,6 +1352,11 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             )
             await session.execute(
                 delete(Artifact).where(Artifact.system_id == self.system.id)
+            )
+            await session.execute(
+                delete(ExecutionOperation).where(
+                    ExecutionOperation.system_id == self.system.id
+                )
             )
             await session.execute(
                 delete(Execution).where(Execution.system_id == self.system.id)

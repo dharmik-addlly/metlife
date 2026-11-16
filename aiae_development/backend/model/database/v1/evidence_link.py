@@ -1,4 +1,8 @@
-"""Exact source locations supporting governed work."""
+"""Exact source locations supporting governed work.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,21 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class EvidenceLink(Base):
+    """Anchor a work item to an exact artifact location and excerpt hash.
+
+    Attributes:
+        id: Unique identifier for this record.
+        system_id: Identifier of the related system.
+        work_item_id: Identifier of the related work item.
+        artifact_id: Identifier of the related artifact.
+        artifact_object_id: Identifier of the related artifact object.
+        locator_type: Type of source locator, such as page or row.
+        locator_value: Exact location within the evidence artifact.
+        evidence_role: How the linked evidence supports its subject.
+        excerpt_hash: Hash of the exact supporting excerpt.
+        created_at: Timestamp when the record was created.
+    """
+
     __tablename__ = "evidence_links"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

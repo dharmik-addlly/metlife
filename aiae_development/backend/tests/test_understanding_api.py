@@ -8,17 +8,18 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
 
-from core.v1.services.agents.prompt_loader import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.provider_contracts import AIProvider, AIRequest, AIResult
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
+from core.v1.services.agents.runtime.schemas import (
     UnderstandingOutput,
     UnderstandingSectionOutput,
     UnderstandingStatementOutput,
 )
+from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.context.understanding_service import UnderstandingService
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )
@@ -33,6 +34,7 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Execution,
+    ExecutionOperation,
     Message,
     SourceCategory,
     System,
@@ -74,6 +76,7 @@ class MemoryStorage:
         value = bytes(data)
         self.values[object_key] = value
         return StoredArtifactObject(
+            container_name="memory",
             object_key=object_key,
             blob_version_id=uuid4().hex,
             checksum_sha256=hashlib.sha256(value).hexdigest(),
@@ -114,7 +117,7 @@ class InspectingProvider:
         if self.session.in_transaction():
             raise AssertionError("provider was called inside a transaction")
         self.requests.append(request)
-        if self.during_generate is not None:
+        if self.during_generate is not None and len(self.requests) == 1:
             await self.during_generate()
         if self.error is not None:
             raise self.error
@@ -124,6 +127,16 @@ class InspectingProvider:
 
     async def aclose(self) -> None:
         return None
+
+
+class SequencedUnderstandingProvider(InspectingProvider):
+    def __init__(self, session, results: list[AIResult]) -> None:
+        super().__init__(session)
+        self.results = results
+
+    async def generate(self, request: AIRequest) -> AIResult:
+        self.result = self.results[min(len(self.requests), len(self.results) - 1)]
+        return await super().generate(request)
 
 
 class UnderstandingServiceTests(
@@ -242,6 +255,12 @@ class UnderstandingServiceTests(
         response = await self._generate(provider)
 
         grounding = "\n".join(message.text for message in provider.requests[0].messages)
+        self.assertEqual(len(provider.requests), 2)
+        self.assertTrue(all(r.max_output_tokens is None for r in provider.requests))
+        self.assertIn(
+            "CANDIDATE UNDERSTANDING FOR COVERAGE REVIEW",
+            provider.requests[1].messages[-1].text,
+        )
         self.assertIn(journey_reference, grounding)
         self.assertIn(f"Conversation answer | {channel_answer.id}", grounding)
         self.assertIn(f"[{journey_reference}]", response.message.body)
@@ -275,6 +294,29 @@ class UnderstandingServiceTests(
         grounding = "\n".join(message.text for message in provider.requests[0].messages)
         self.assertIn(answer_reference, grounding)
         self.assertIn(f"[{answer_reference}]", response.message.body)
+
+    async def test_understanding_retries_malformed_model_output(self) -> None:
+        await self._add_current_batch(answer="Email")
+        invalid = self._result(
+            UnderstandingSectionOutput(
+                heading="Open items",
+                statements=[
+                    UnderstandingStatementOutput(
+                        text="Two sources disagree.",
+                        classification="conflict",
+                        source_references=[],
+                    )
+                ],
+            )
+        )
+        provider = SequencedUnderstandingProvider(
+            self.session, [invalid, self._result()]
+        )
+
+        response = await self._generate(provider)
+
+        self.assertIn("Dormant revival", response.message.body)
+        self.assertEqual(len(provider.requests), 3)
 
     async def test_understanding_uses_corrected_answer_from_earlier_batch(self) -> None:
         question, old_answer = await self._add_current_batch(
@@ -396,7 +438,7 @@ class UnderstandingServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.UNDERSTANDING),
         )
-        self.assertEqual(request.prompt_version, "understanding-v1")
+        self.assertEqual(request.prompt_version, "understanding-v10")
         self.assertIn(
             conversation_reference,
             "\n".join(message.text for message in request.messages),
@@ -458,6 +500,18 @@ class UnderstandingServiceTests(
             ).all()
         )
         execution = await self._latest_understanding_execution()
+        operations = list(
+            (
+                await self.session.scalars(
+                    select(ExecutionOperation)
+                    .where(
+                        ExecutionOperation.system_id == self.system_id,
+                        ExecutionOperation.operation_type == "artifact_storage_write",
+                    )
+                    .order_by(ExecutionOperation.created_at, ExecutionOperation.id)
+                )
+            ).all()
+        )
         audit = await self.session.scalar(
             select(AuditEvent).where(
                 AuditEvent.event_type == EVENT_UNDERSTANDING_CREATED,
@@ -491,7 +545,20 @@ class UnderstandingServiceTests(
         self.assertEqual(execution.run_type, "context_understanding")
         self.assertEqual(execution.agent_key, "understanding_agent")
         self.assertEqual(execution.step_key, "context.understanding")
-        self.assertEqual(execution.prompt_version, "understanding-v1")
+        self.assertEqual(execution.prompt_version, "understanding-v10")
+        self.assertEqual(len(operations), 2)
+        self.assertEqual(
+            [operation.status for operation in operations],
+            ["succeeded", "succeeded"],
+        )
+        self.assertTrue(
+            all(
+                operation.reconciliation_state == "verified"
+                and operation.last_verified_at is not None
+                and operation.evidence_artifact_id is not None
+                for operation in operations
+            )
+        )
         self.assertIsNotNone(audit)
         assert audit is not None
         self.assertEqual(audit.correlation_id, correlation_id)
@@ -505,6 +572,33 @@ class UnderstandingServiceTests(
             sender_type=MessageSenderType.AGENT,
             kind=MessageKind.UNDERSTANDING,
         )
+        await self._add_current_batch(answer="Dormant revival")
+
+        response = await self._generate(
+            InspectingProvider(self.session, self._result())
+        )
+
+        self.assertEqual(response.message.message_kind, MessageKind.UNDERSTANDING)
+        self.assertEqual(await self._understanding_count(), 2)
+
+    async def test_prior_understanding_remains_current_beyond_recent_history(
+        self,
+    ) -> None:
+        await self._add_message(
+            sequence_no=2,
+            body="Previous reviewed understanding.",
+            sender_type=MessageSenderType.AGENT,
+            kind=MessageKind.UNDERSTANDING,
+        )
+        for sequence_no in range(3, 48):
+            await self._add_message(
+                sequence_no=sequence_no,
+                body=f"Refinement turn {sequence_no}",
+                sender_type=MessageSenderType.USER,
+                kind=MessageKind.COMMENT,
+                commit=False,
+            )
+        await self.session.commit()
         await self._add_current_batch(answer="Dormant revival")
 
         response = await self._generate(
@@ -552,7 +646,7 @@ class UnderstandingServiceTests(
         async def fail_final_commit() -> None:
             nonlocal commit_count
             commit_count += 1
-            if commit_count == 5:
+            if commit_count == 7:
                 raise RuntimeError("forced database failure")
             await original_commit()
 
@@ -587,7 +681,7 @@ class UnderstandingServiceTests(
         async def fail_final_commit() -> None:
             nonlocal commit_count
             commit_count += 1
-            if commit_count == 5:
+            if commit_count == 7:
                 raise RuntimeError("original commit failure")
             await original_commit()
 
@@ -703,9 +797,9 @@ class UnderstandingServiceTests(
         self.assertIsNotNone(execution.completed_at)
         self.assertEqual(await self._understanding_count(), 0)
 
-    async def test_understanding_rejects_invalid_conflict_evidence(self) -> None:
+    async def test_understanding_accepts_conflict_within_one_document(self) -> None:
         source, _ = await self._add_source(
-            b"Email is approved.",
+            b"Email is approved. Email is prohibited.",
             filename="rules.txt",
         )
         await self._add_current_batch(answer="Email")
@@ -716,7 +810,7 @@ class UnderstandingServiceTests(
                     heading="Channels",
                     statements=[
                         UnderstandingStatementOutput(
-                            text="The sources conflict.",
+                            text="The document both approves and prohibits email.",
                             classification="conflict",
                             source_references=[f"rules.txt | {source.id}"],
                         )
@@ -725,13 +819,9 @@ class UnderstandingServiceTests(
             ),
         )
 
-        with self.assertRaises(ProviderUnavailableError):
-            await self._generate(provider)
-
-        execution = await self._latest_understanding_execution()
-        self.assertEqual(execution.status, "failed")
-        self.assertEqual(execution.error_code, "provider_invalid_response")
-        self.assertEqual(await self._understanding_count(), 0)
+        response = await self._generate(provider)
+        self.assertIn("Conflict", response.message.body)
+        self.assertIn("both approves and prohibits email", response.message.body)
 
     async def test_understanding_rejects_ambiguous_bare_filename_reference(
         self,
@@ -851,7 +941,9 @@ class UnderstandingServiceTests(
             self.version_id,
             self.storage,
         )
-        messages = await self._messages()
+        messages = await ClarificationService.load_condensed_history(
+            self.session, self.conversation_id
+        )
         batch_id = uuid4()
         execution = Execution(
             id=uuid4(),
@@ -877,7 +969,7 @@ class UnderstandingServiceTests(
             sender_id=None,
             generated_by_execution_id=execution.id,
             sender_type=MessageSenderType.AGENT,
-            sequence_no=len(messages) + 1,
+            sequence_no=messages[-1].sequence_no + 1 if messages else 1,
             body=question_body,
             message_kind=MessageKind.CLARIFICATION_QUESTION,
             question_batch_id=batch_id,
@@ -920,7 +1012,12 @@ class UnderstandingServiceTests(
             agent_key="clarification_agent",
             step_key="context.clarification",
             status="succeeded",
-            input_hash=InputFingerprint.build(source_context, await self._messages()),
+            input_hash=InputFingerprint.build(
+                source_context,
+                await ClarificationService.load_condensed_history(
+                    self.session, self.conversation_id
+                ),
+            ),
             source_selection_text=None,
             thread_id=str(self.conversation_id),
             checkpoint_id=str(uuid4()),
@@ -954,13 +1051,12 @@ class UnderstandingServiceTests(
                 )
             ).all()
         )
-        messages = [
-            message
-            for message in await self._messages()
-            if message.id not in questions
-            and message.reply_to_message_id not in questions
-            and message.message_kind != MessageKind.UNDERSTANDING
-        ][-40:]
+        messages = await UnderstandingService._load_batch_producing_history(
+            self.session,
+            self.conversation_id,
+            execution,
+            tuple(questions),
+        )
         source_context = await SourceContextBuilder().build(
             self.session,
             self.principal,

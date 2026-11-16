@@ -1,0 +1,50 @@
+{
+  "product_requirements": {
+    "before": 39,
+    "after": 39,
+    "count_preserved": true
+  },
+  "architecture_stack": {
+    "before": 97,
+    "after": 97,
+    "count_preserved": true
+  },
+  "controls": {
+    "before": 27,
+    "after": 27,
+    "count_preserved": true
+  },
+  "agent_records": {
+    "before": 24,
+    "after": 24,
+    "count_preserved": true
+  },
+  "technical_library_rows": {
+    "before": 73,
+    "after": 73,
+    "count_preserved": true
+  },
+  "requirement_text_unchanged": true,
+  "stack_text_unchanged": true,
+  "missing_original_bookmarks": [],
+  "glossaries": {
+    "BRD-glossary": 9,
+    "PRD-glossary": 12,
+    "SAD-glossary": 9,
+    "TDD-glossary": 17
+  },
+  "page_count": 238,
+  "part_page_counts": {
+    "0": 5,
+    "1": 15,
+    "2": 20,
+    "3": 49,
+    "4": 138,
+    "A": 5,
+    "B": 6
+  },
+  "external_styles_and_scripts": 0,
+  "non_embedded_images": 0,
+  "signoff_unrecorded": true,
+  "removed_platform_traceability_remains_absent": true
+}

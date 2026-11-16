@@ -1,4 +1,8 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This component applies allowed pause, resume, cancel and retry controls to a code run.
+It validates current status before recording the control event.
+"""
 
 from datetime import UTC, datetime
 from uuid import UUID
@@ -23,6 +27,8 @@ from utils.v1.errors import (
 
 
 class _CodeChangeControl:
+    """Define the data and behavior for code change control."""
+
     @classmethod
     async def pause(
         cls,
@@ -32,6 +38,7 @@ class _CodeChangeControl:
         run_id: UUID,
         correlation_id: UUID,
     ) -> CodeRunResponse:
+        """Pause code change control and save its checkpoint."""
         run = await cls._load(session, principal, system_id, run_id, lock=True)
         if run.state in {"paused", "cancelled", "blocked"}:
             raise ConflictError("Run cannot be paused in its current state.")
@@ -59,6 +66,7 @@ class _CodeChangeControl:
         run_id: UUID,
         correlation_id: UUID,
     ) -> CodeRunResponse:
+        """Resume code change control from its saved checkpoint."""
         run = await cls._load(session, principal, system_id, run_id, lock=True)
         if run.state != "paused":
             raise ConflictError("Run is not paused.")
@@ -103,6 +111,7 @@ class _CodeChangeControl:
         run_id: UUID,
         correlation_id: UUID,
     ) -> CodeRunResponse:
+        """Cancel code change control and record its final state."""
         run = await cls._load(session, principal, system_id, run_id, lock=True)
         if run.state in {"cancelled", "blocked"}:
             return _response(run)

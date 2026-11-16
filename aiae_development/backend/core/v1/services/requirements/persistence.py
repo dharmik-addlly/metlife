@@ -1,10 +1,16 @@
-"""Atomically persist a generated Requirements-stage baseline."""
+"""Atomically persist a generated Requirements-stage baseline.
+
+This service writes the generated artifact, work items, traceability and approval inputs
+in one transaction. It checks the expected lifecycle version and cleans up staged
+storage if the database operation fails.
+"""
 
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.runtime.contracts import AIResult
 from core.v1.services.context.execution_service import ExecutionHandle, ExecutionService
 from core.v1.services.context.generated_artifact_service import (
     GeneratedArtifactMetadata,
@@ -33,6 +39,7 @@ from model.api.v1.conversation import MessageResponse
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import AuditEvent, Conversation, Execution, Message, System
 from utils.v1.enum import (
+    LifecycleStage,
     MessageKind,
     MessageSenderType,
     RoleKey,
@@ -41,6 +48,8 @@ from utils.v1.errors import ConflictError
 
 
 class RequirementsPersistence:
+    """Define the data and behavior for requirements persistence."""
+
     @staticmethod
     async def persist(
         session: AsyncSession,
@@ -59,8 +68,9 @@ class RequirementsPersistence:
         approval_roles: tuple[RoleKey, ...],
         event_type: str,
         correlation_id: UUID,
-        result,
+        result: AIResult,
     ) -> RequirementsArtifactResponse:
+        """Persist requirements persistence and its evidence atomically."""
         try:
             await SystemVersionLockService.lock_exact(
                 session, system_id, evidence.system_version_id
@@ -84,13 +94,19 @@ class RequirementsPersistence:
             )
             if system is None or conversation is None:
                 raise ConflictError("Requirements scope is no longer current.")
-            require_current(system, conversation)
+            expected_stage = (
+                LifecycleStage.REQUIREMENTS
+                if artifact_kind == "requirement_baseline"
+                else LifecycleStage.DATA_DESIGN
+            )
+            require_current(system, conversation, expected_stage)
             current = await RequirementsEvidenceService.current_fingerprint(
                 session,
                 system_id,
                 evidence.system_version_id,
                 conversation_id,
                 evidence.source.category,
+                tuple(item.source.category for item in evidence.additional),
             )
             if current != evidence.fingerprint:
                 raise ConflictError("Requirements inputs changed during generation.")
@@ -114,9 +130,7 @@ class RequirementsPersistence:
             )
             session.add_all(item_records)
             await session.flush()
-            await add_traceability(
-                session, system_id, evidence, rendered, item_records
-            )
+            await add_traceability(session, system_id, evidence, rendered, item_records)
             message = Message(
                 id=uuid4(),
                 conversation_id=conversation_id,
@@ -134,7 +148,7 @@ class RequirementsPersistence:
                     )
                     + 1
                 ),
-                body=rendered.markdown,
+                body=rendered.message_body,
                 message_kind=MessageKind.AGENT_RESPONSE,
             )
             approval_records = approvals(
@@ -149,9 +163,7 @@ class RequirementsPersistence:
             )
             session.add_all([message, *approval_records])
             await session.flush()
-            session.add_all(
-                approval_inputs(system_id, evidence, approval_records)
-            )
+            session.add_all(approval_inputs(system_id, evidence, approval_records))
             await ExecutionService.complete(
                 session,
                 handle,

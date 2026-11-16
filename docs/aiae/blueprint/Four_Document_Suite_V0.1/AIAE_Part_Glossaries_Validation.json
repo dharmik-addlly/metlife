@@ -1,0 +1,31 @@
+{
+  "glossaries": [
+    {
+      "section": "BRD-glossary",
+      "terms": 9,
+      "words": 155,
+      "page": "24"
+    },
+    {
+      "section": "PRD-glossary",
+      "terms": 9,
+      "words": 155,
+      "page": "53"
+    },
+    {
+      "section": "SAD-glossary",
+      "terms": 9,
+      "words": 136,
+      "page": "98"
+    },
+    {
+      "section": "TDD-glossary",
+      "terms": 12,
+      "words": 166,
+      "page": "231"
+    }
+  ],
+  "duplicate_terms": 0,
+  "shared_appendix": false,
+  "existing_content_pages_preserved": 227
+}

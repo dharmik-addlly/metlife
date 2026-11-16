@@ -1,0 +1,118 @@
+{
+  "schema_cases": 22,
+  "passed": true,
+  "application_runtime_tested": false,
+  "semantic_checks": "Authorisation, stored hashes, actual approvals and runtime effects require application verification.",
+  "results": [
+    {
+      "contract": "ArtifactEnvelope",
+      "case": "valid illustrative shape",
+      "passed": true
+    },
+    {
+      "contract": "ArtifactEnvelope",
+      "case": "unknown field rejected",
+      "passed": true
+    },
+    {
+      "contract": "ArtifactEnvelope",
+      "case": "missing version rejected",
+      "passed": true
+    },
+    {
+      "contract": "ReviewPlan",
+      "case": "valid illustrative shape",
+      "passed": true
+    },
+    {
+      "contract": "ReviewPlan",
+      "case": "unknown field rejected",
+      "passed": true
+    },
+    {
+      "contract": "ReviewPlan",
+      "case": "missing version rejected",
+      "passed": true
+    },
+    {
+      "contract": "ReviewResult",
+      "case": "valid illustrative shape",
+      "passed": true
+    },
+    {
+      "contract": "ReviewResult",
+      "case": "unknown field rejected",
+      "passed": true
+    },
+    {
+      "contract": "ReviewResult",
+      "case": "missing version rejected",
+      "passed": true
+    },
+    {
+      "contract": "ExecutionProfile",
+      "case": "valid illustrative shape",
+      "passed": true
+    },
+    {
+      "contract": "ExecutionProfile",
+      "case": "unknown field rejected",
+      "passed": true
+    },
+    {
+      "contract": "ExecutionProfile",
+      "case": "missing version rejected",
+      "passed": true
+    },
+    {
+      "contract": "HandoverManifest",
+      "case": "valid illustrative shape",
+      "passed": true
+    },
+    {
+      "contract": "HandoverManifest",
+      "case": "unknown field rejected",
+      "passed": true
+    },
+    {
+      "contract": "HandoverManifest",
+      "case": "missing version rejected",
+      "passed": true
+    },
+    {
+      "contract": "ReviewPlan",
+      "case": "required MetLife checkpoint cannot be disabled",
+      "passed": true
+    },
+    {
+      "contract": "ReviewPlan",
+      "case": "enabled review requires reviewer",
+      "passed": true
+    },
+    {
+      "contract": "HandoverManifest",
+      "case": "platform cannot use SQLite",
+      "passed": true
+    },
+    {
+      "contract": "ArtifactEnvelope",
+      "case": "unsupported version rejected",
+      "passed": true
+    },
+    {
+      "contract": "ArtifactEnvelope",
+      "case": "malformed hash rejected",
+      "passed": true
+    },
+    {
+      "contract": "ArtifactEnvelope",
+      "case": "payload must match artifact kind",
+      "passed": true
+    },
+    {
+      "contract": "ExecutionProfile",
+      "case": "unbounded/zero action timeout rejected",
+      "passed": true
+    }
+  ]
+}

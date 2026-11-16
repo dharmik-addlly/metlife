@@ -1,0 +1,17 @@
+{
+  "checks": [
+    "desktop entry copy, project context and required document gate",
+    "name and workspace owner edits autosave and reopen",
+    "local text file preview, keyboard dialog exit and saved content",
+    "unsupported and empty files rejected, individual removal preserved",
+    "sample documents deduplicate, remove and continue without creating a project",
+    "loading error empty states and retry preserve saved draft",
+    "mobile inputs scroll to all controls with no horizontal overflow",
+    "explicit India workspace link preserved and Cancel returns to Projects",
+    "T07 Japan context and untouched later-step implementation",
+    "Pages01 and02 shared metadata regression",
+    "no runtime errors or external requests"
+  ],
+  "errors": [],
+  "external": []
+}

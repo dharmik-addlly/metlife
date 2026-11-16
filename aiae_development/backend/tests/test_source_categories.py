@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.source_category_seed_service import (
     CANONICAL_SOURCE_CATEGORIES,
     SourceCategorySeedService,
@@ -54,7 +54,6 @@ class SourceCategorySeedTests(
                 actual.allowed_extensions,
                 list(reference["allowed_extensions"]),
             )
-            self.assertEqual(actual.extraction_strategy, "deferred")
             self.assertTrue(actual.requires_human_review)
             self.assertTrue(actual.active)
 
@@ -86,7 +85,7 @@ class SourceCategorySeedTests(
         self.assertEqual(refreshed.label, "Business requirements")
         self.assertEqual(
             refreshed.allowed_extensions,
-            [".pdf", ".docx", ".txt", ".md"],
+            [".pdf", ".docx", ".txt", ".md", ".html", ".htm"],
         )
         self.assertTrue(refreshed.active)
 
@@ -99,7 +98,6 @@ class SourceCategorySeedTests(
                 label="Local market note",
                 description="A locally managed source category.",
                 allowed_extensions=[".txt"],
-                extraction_strategy="manual",
                 requires_human_review=False,
                 active=False,
             )
@@ -112,7 +110,6 @@ class SourceCategorySeedTests(
         self.assertIsNotNone(custom)
         assert custom is not None
         self.assertEqual(custom.label, "Local market note")
-        self.assertEqual(custom.extraction_strategy, "manual")
         self.assertFalse(custom.requires_human_review)
         self.assertFalse(custom.active)
 

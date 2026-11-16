@@ -37,7 +37,7 @@ test('regional scope and repository choices are fixed', () => {
   const system = read('assets/js/pages/system.js');
   assert.doesNotMatch(shell, /Switch workspace/);
   assert.doesNotMatch(shell + approvals, /switch-workspace/);
-  assert.match(shell, /Region fixed by your sign-in/);
+  assert.match(shell, /Selected workspace/);
   assert.doesNotMatch(signIn, /Japan · POC|India · Pilot/);
   assert.doesNotMatch(shell, /Times are shown in Japan \(JST\) or India \(IST\) time/);
   assert.match(workspaces, /name: 'India · Lead Nurturing', shortName: 'Lead Nurturing', department: 'Lead Nurturing'/);

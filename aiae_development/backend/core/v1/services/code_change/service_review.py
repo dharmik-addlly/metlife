@@ -1,4 +1,8 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This component builds the review package and returns review evidence for the current
+code candidate. It keeps reviewed commit and check results linked to the correct run.
+"""
 
 import hashlib
 from uuid import UUID
@@ -6,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.code_change.check_evidence import check_payload, load_checks
 from core.v1.services.code_change.repository import LocalRepository
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import (
@@ -19,6 +24,8 @@ from model.database.v1 import (
 
 
 class _CodeChangeReview:
+    """Define the data and behavior for code change review."""
+
     @classmethod
     async def review(
         cls,
@@ -27,6 +34,7 @@ class _CodeChangeReview:
         system_id: UUID,
         run_id: UUID,
     ) -> CodeReviewResponse:
+        """Review code change review and return its evidence."""
         run = await cls._load(session, principal, system_id, run_id)
         if not run.worktree_path:
             return CodeReviewResponse(
@@ -42,16 +50,7 @@ class _CodeChangeReview:
         paths, diff = await LocalRepository.diff(
             repo.worktree(run.id, run.worktree_path), run.allowed_paths
         )
-        checks = (
-            await session.scalars(
-                select(CodeRunEvent)
-                .where(
-                    CodeRunEvent.run_id == run.id,
-                    CodeRunEvent.event_type == "CheckFinished",
-                )
-                .order_by(CodeRunEvent.sequence)
-            )
-        ).all()
+        checks = await load_checks(session, run.id)
         build_assessed = await session.scalar(
             select(CodeRunEvent)
             .where(
@@ -116,7 +115,7 @@ class _CodeChangeReview:
             base_sha=run.base_sha,
             changed_paths=paths,
             diff=diff,
-            checks=[row.payload for row in checks],
+            checks=[check_payload(row) for row in checks],
             build_assessment=(
                 CodeBuildAssessment.model_validate(build_assessed.payload["assessment"])
                 if build_assessed

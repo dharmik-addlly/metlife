@@ -46,6 +46,17 @@ class ApplicationRouteTests(FoundationApplicationCase):
                 "GET",
             ),
             ("/api/v1/systems/{system_id}/agent-stream", "POST"),
+            ("/api/v1/systems/{system_id}/agent-runs", "POST"),
+            ("/api/v1/systems/{system_id}/agent-runs/{run_id}", "GET"),
+            ("/api/v1/systems/{system_id}/agent-runs/{run_id}/cancel", "POST"),
+            (
+                "/api/v1/systems/{system_id}/agent-runs/{run_id}/events",
+                "GET",
+            ),
+            (
+                "/api/v1/systems/{system_id}/agent-runs/{run_id}/events/stream",
+                "GET",
+            ),
             ("/api/v1/systems/{system_id}/code-runs/{run_id}", "GET"),
             ("/api/v1/systems/{system_id}/code-runs/{run_id}/events/stream", "GET"),
             ("/api/v1/systems/{system_id}/code-runs/{run_id}/review", "GET"),

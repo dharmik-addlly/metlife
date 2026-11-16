@@ -1,0 +1,12 @@
+{
+  "passed": [
+    "desktop render and evidence toggle",
+    "mobile render; viewport390,document width380"
+  ],
+  "screenshots": [
+    "desktop.png",
+    "evidence-open.png",
+    "mobile.png"
+  ],
+  "limitation": "Additional simulated-state capture was interrupted by navigation; no state assertions are claimed. Source reviewed for proposed recovery changes. Separate held-input probe passes."
+}

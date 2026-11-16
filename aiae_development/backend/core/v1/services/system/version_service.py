@@ -1,4 +1,8 @@
-"""Governed system-version lineage and working-version activation."""
+"""Governed system-version lineage and working-version activation.
+
+The service lists version lineage, creates a successor version and activates an approved
+working version. Each operation validates system visibility and records its audit event.
+"""
 
 from uuid import UUID
 
@@ -33,12 +37,15 @@ _ACTIVATABLE_STATUSES = {
 
 
 class VersionService:
+    """Coordinate version business operations."""
+
     @staticmethod
     async def list_versions(
         session: AsyncSession,
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> list[SystemVersionResponse]:
+        """Return the visible versions collection."""
         visible = await SystemService._visible_system_row(
             session,
             principal,
@@ -69,6 +76,7 @@ class VersionService:
         request: SystemVersionCreateRequest,
         correlation_id: UUID,
     ) -> SystemVersionResponse:
+        """Create version and return the resulting value."""
         try:
             system = await VersionService._lock_visible_system(
                 session,
@@ -131,6 +139,7 @@ class VersionService:
         version_id: UUID,
         correlation_id: UUID,
     ) -> SystemVersionResponse:
+        """Activate working version after its required checks pass."""
         try:
             system = await VersionService._lock_visible_system(
                 session,
@@ -176,6 +185,7 @@ class VersionService:
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> System:
+        """Lock visible system for a consistent transaction."""
         statement = (
             select(System)
             .where(
@@ -204,6 +214,7 @@ class VersionService:
         version: SystemVersion,
         working_version_id: UUID,
     ) -> SystemVersionResponse:
+        """Convert response into the representation required by the caller."""
         return SystemVersionResponse(
             id=version.id,
             system_id=version.system_id,
@@ -224,6 +235,7 @@ class VersionService:
         event_type: str,
         correlation_id: UUID,
     ) -> None:
+        """Record audit in the authoritative store."""
         session.add(
             AuditEvent(
                 workspace_id=principal.workspace_id,

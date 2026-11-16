@@ -8,8 +8,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.graph import AgentGraphManager
-from core.v1.services.agents.provider_contracts import AIProvider
-from core.v1.services.agents.state import (
+from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.state import (
     AgentOperation,
     AgentResultSink,
     AgentRuntimeContext,
@@ -21,6 +21,9 @@ from core.v1.services.context.context_approval_service import ContextApprovalSer
 from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.services.context.context_package_service import ContextPackageService
 from core.v1.services.context.understanding_service import UnderstandingService
+from core.v1.services.requirements.generation_service import (
+    RequirementsGenerationService,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -33,6 +36,7 @@ from model.api.v1.context import (
     GeneratedDocumentResponse,
 )
 from model.api.v1.conversation import MessageResponse
+from model.api.v1.requirements import RequirementsArtifactResponse
 from utils.v1.enum import (
     ApprovalStatus,
     ContextDecision,
@@ -155,19 +159,31 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             package,
         )
 
-    async def test_approval_by_same_actor_completes(self) -> None:
+    async def test_approval_by_same_actor_continues_to_requirements(self) -> None:
         package = await self._advance_to_decision()
         decision = ContextDecisionResponse(
             approval_id=package.approval_id,
             status=ApprovalStatus.APPROVED,
             current_stage=LifecycleStage.REQUIREMENTS,
-            conversation_status=ConversationStatus.RESOLVED,
+            conversation_status=ConversationStatus.OPEN,
+        )
+        requirements = RequirementsArtifactResponse(
+            message=self._message(MessageKind.AGENT_RESPONSE),
+            artifact_id=uuid4(),
+            approval_ids=[uuid4()],
         )
         resume_state = self._state("lifecycle")
         runtime = self._runtime()
         decide = AsyncMock(return_value=decision)
 
-        with patch.object(ContextApprovalService, "decide", decide):
+        with (
+            patch.object(ContextApprovalService, "decide", decide),
+            patch.object(
+                RequirementsGenerationService,
+                "generate_requirements",
+                AsyncMock(return_value=requirements),
+            ),
+        ):
             completed = await self.manager.resume_decision(
                 resume_state,
                 ContextPackageDecisionRequest(
@@ -177,8 +193,8 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 runtime,
             )
 
-        self.assertEqual(completed.state["phase"], "completed")
-        self.assertEqual(completed.interrupts, ())
+        self.assertEqual(completed.state["phase"], "waiting_for_requirements_approval")
+        self.assertEqual(completed.interrupts[0]["kind"], "requirements_decision")
         self.assertEqual(decide.await_args.args[1].user_id, self.actor_id)
         self.assertIs(runtime.results.require("decision", type(decision)), decision)
 
@@ -527,7 +543,7 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "core.v1.services.agents.graph_manager.AsyncPostgresSaver.from_conn_string",
+                "core.v1.services.agents.graph.manager.AsyncPostgresSaver.from_conn_string",
                 return_value=checkpoint_context,
             ),
             self.assertRaisesRegex(RuntimeError, "checkpoint setup failed"),

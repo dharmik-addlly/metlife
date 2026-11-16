@@ -1,4 +1,8 @@
-"""Pure helpers used by the synchronous Alembic migration environment."""
+"""Pure helpers used by the synchronous Alembic migration environment.
+
+This module defines validated configuration loaded from environment variables and
+fails early when settings are unsafe.
+"""
 
 from sqlalchemy.engine import URL
 

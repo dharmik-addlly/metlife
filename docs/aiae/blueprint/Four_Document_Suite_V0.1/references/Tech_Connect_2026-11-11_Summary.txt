@@ -1,0 +1,57 @@
+Lead Nurturing AIAE - Weekly Tech Connect summary
+The meeting was transcribed. The discussion focused on tightening the AIAE scope to a six-week MVP, restructuring the blueprint for explicit ownership/sign-off, and getting the architecture prerequisites ready for ARB and deployment. A key unresolved dependency is identifying the EA/application technical owner and associated funding ownership before the regional environment can be fully established.
+Key highlights
+- Reduce to an MVP
+  - [Priscilla Huang](https://www.office.com/search?q=Priscilla+Huang&EntityRepresentationId=27141bd2-3aaf-80a3-a0f9-b8c5e7fb5626) emphasized that the prototype had expanded beyond the original intent.
+  - With roughly six weeks remaining, the team agreed to prioritize only capabilities essential to delivering the regional Lead Management Agentic solution.
+  - ARB workflow, budget/time tracking and similar governance functions should not be built into the AIAE product UI. Governance still has to happen, but through the appropriate MetLife processes.
+- Blueprint will be reorganized for clearer accountability
+  - The revised blueprint is expected to cover four perspectives: Business, Product, Solution and Architecture/Technical.
+  - [Agnisha Ghosh](https://www.office.com/search?q=Agnisha+Ghosh&EntityRepresentationId=65e24d56-703a-8b89-89b2-6dd712701836) is expected to validate the business requirements, [Priscilla Huang](https://www.office.com/search?q=Priscilla+Huang&EntityRepresentationId=27141bd2-3aaf-80a3-a0f9-b8c5e7fb5626) the product portion, [Bhagath Irukulla](https://www.office.com/search?q=Bhagath+Irukulla&EntityRepresentationId=87b428f4-00dd-8fda-a712-81558b0e47ae) the solution/application-delivery perspective, and [Calvin Kan](https://www.office.com/search?q=Calvin+Kan&EntityRepresentationId=dd8bc432-72cf-8b7e-871e-31e2d5a510fb) the architecture portion.
+  - [Bhagath Irukulla](https://www.office.com/search?q=Bhagath+Irukulla&EntityRepresentationId=87b428f4-00dd-8fda-a712-81558b0e47ae) noted that solution and architecture are tightly related and should not be assessed in isolation.
+- Architecture/ARB information is needed in parallel
+  - [Calvin Kan](https://www.office.com/search?q=Calvin+Kan&EntityRepresentationId=dd8bc432-72cf-8b7e-871e-31e2d5a510fb) requested a high-level view of the components to be deployed, Azure/AIAE services, deployment topology, storage, external/browser access, AI-model integration such as OpenAI/GPT, and the functions expected from those models.
+  - The intent is to translate that solution view into MetLife architecture standards and prepare the ARB path rather than waiting for the entire prototype to finish.
+- EA/application ownership is the major open governance dependency
+  - [Calvin Kan](https://www.office.com/search?q=Calvin+Kan&EntityRepresentationId=dd8bc432-72cf-8b7e-871e-31e2d5a510fb) highlighted that the regional deployment needs an identified technical application/EA owner.
+  - That owner is important not only operationally, but also because environment deployment introduces ongoing costs, ownership and funding dependencies.
+  - [Priscilla Huang](https://www.office.com/search?q=Priscilla+Huang&EntityRepresentationId=27141bd2-3aaf-80a3-a0f9-b8c5e7fb5626) and [Bhagath Irukulla](https://www.office.com/search?q=Bhagath+Irukulla&EntityRepresentationId=87b428f4-00dd-8fda-a712-81558b0e47ae) agreed that the ownership question should be taken into the discussion with [Piyush](https://www.office.com/search?q=Piyush&EntityRepresentationId=a9261ff6-660a-860b-90ae-59cabfcdfdc4).
+- Funding/DPC dependency was surfaced
+  - [Bhagath Irukulla](https://www.office.com/search?q=Bhagath+Irukulla&EntityRepresentationId=87b428f4-00dd-8fda-a712-81558b0e47ae) raised the need for a DPC financial code to allocate infrastructure costs.
+  - [Calvin Kan](https://www.office.com/search?q=Calvin+Kan&EntityRepresentationId=dd8bc432-72cf-8b7e-871e-31e2d5a510fb) clarified that even for a POC, funding origin still has to be identified. For a longer-lived solution, this ultimately becomes part of a multi-year application roadmap and funding model.
+  - The team discussed initially treating this as a POC rather than prematurely solving the full long-term operating model.
+- AIAE's intended outcome was reinforced
+  - The core vision remains an agentic capability that can consume requirements and produce a deployable market package with minimal market-specific modification, while remaining extensible later.
+  - Database/code generation can form part of that end-to-end build process where required, but the team wants to avoid unnecessary functionality that does not contribute to the MVP outcome.
+Scope direction
+Keep / prioritize
+- Requirements ingestion and agentic development workflow.
+- Capabilities necessary to generate a deployable application/package.
+- Necessary database migrations/code where they form part of application deployment.
+- MetLife-compliant architecture and deployment controls.
+- MVP features that can realistically be completed and tested within six weeks.
+Remove or defer
+- ARB workflow embedded in AIAE.
+- Budget/time management inside the platform.
+- Advisor coaching / simulation / role-play.
+- Conversational chatbot capabilities identified as outside the current scope.
+- Other technical conveniences that are not essential to achieving the MVP outcome.
+Agreed actions
+Owner
+Action
+[Harshit Agarwal](https://www.office.com/search?q=Harshit+Agarwal&EntityRepresentationId=02135a30-b709-85e9-a22f-19735c35a1e9) / team
+Reorganize and circulate the revised blueprint into the agreed sections, including explicit in-scope/out-of-scope items.
+[Harshit Agarwal](https://www.office.com/search?q=Harshit+Agarwal&EntityRepresentationId=02135a30-b709-85e9-a22f-19735c35a1e9)
+Respond to [Agnisha Ghosh](https://www.office.com/search?q=Agnisha+Ghosh&EntityRepresentationId=65e24d56-703a-8b89-89b2-6dd712701836)'s requirements questions and explicitly identify BDD items not covered by the blueprint.
+[Harshit Agarwal](https://www.office.com/search?q=Harshit+Agarwal&EntityRepresentationId=02135a30-b709-85e9-a22f-19735c35a1e9) / [Lovish Malhotra](https://www.office.com/search?q=Lovish+Malhotra&EntityRepresentationId=0495fb07-1f3e-837e-a3a0-ae862af0aa29)
+Provide [Calvin Kan](https://www.office.com/search?q=Calvin+Kan&EntityRepresentationId=dd8bc432-72cf-8b7e-871e-31e2d5a510fb) the architecture/component information needed to progress ARB preparation.
+[Calvin Kan](https://www.office.com/search?q=Calvin+Kan&EntityRepresentationId=dd8bc432-72cf-8b7e-871e-31e2d5a510fb)
+Review the revised architecture section and progress the ARB requirements; also document what is required from the EA/technical owner and related dependencies.
+[Bhagath Irukulla](https://www.office.com/search?q=Bhagath+Irukulla&EntityRepresentationId=87b428f4-00dd-8fda-a712-81558b0e47ae)
+Review the revised blueprint from the solution/application-delivery perspective and align with [Calvin Kan](https://www.office.com/search?q=Calvin+Kan&EntityRepresentationId=dd8bc432-72cf-8b7e-871e-31e2d5a510fb) where architecture and solution overlap.
+Team / [Piyush](https://www.office.com/search?q=Piyush&EntityRepresentationId=a9261ff6-660a-860b-90ae-59cabfcdfdc4) discussion
+Resolve who will act as the technical/EA owner and how the environment/funding/DPC responsibilities will be handled.
+[Priscilla Huang](https://www.office.com/search?q=Priscilla+Huang&EntityRepresentationId=27141bd2-3aaf-80a3-a0f9-b8c5e7fb5626)
+Review the revised product section quickly and raise any remaining scope concerns before sign-off.
+Executive takeaway
+The team is deliberately moving away from an over-expanded AIAE prototype toward a tightly scoped regional MVP. The immediate path is to finalize the revised blueprint, secure clear business/product/solution/architecture accountability, close the information required for ARB, and resolve technical ownership plus funding responsibility for the regional deployment.

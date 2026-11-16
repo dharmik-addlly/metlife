@@ -1,0 +1,84 @@
+{
+  "edition": "0.0",
+  "baseline": "2.4",
+  "sources": [
+    {
+      "file": "docs/aiae/blueprint/V2.4/AIAE Lead Nurturing Pilot \u2013 POC Generation Blueprint v2.4.html",
+      "sha256": "e6d639d98fd8e12e377d6d0049dd57bffdc4d372a619195618f87cbaf0b98e5e",
+      "purpose": "Primary architecture and delivery baseline; regional content retained."
+    },
+    {
+      "file": "AIAE_Agent_Guardrails_and_Evaluation_Guide.html",
+      "sha256": "86d3252a9fdce815eb84a3d49c353e54bdfe5d9aea0f681a1e2ed664edc96b7e",
+      "purpose": "Proposed verification specification, dated 4 November 2026. Not implementation evidence."
+    },
+    {
+      "file": "docs/aiae/AIAE_OpenHands_Aider_REA_Engineering_Approach.md",
+      "sha256": "32abd388664855686f05e426d44ffa4527dada61aa4ea3b91b1eb96dc347dbb2",
+      "purpose": "Research and proposed AIAE-owned coding approach, including a development-only implementation update."
+    },
+    {
+      "file": "docs/aiae/AIAE_OpenHands_REA_Reverse_Engineering.md",
+      "sha256": "c99ae90af02f6b90b23430d401034a1705999034e5a70920d7abb0b7a4b6f53e",
+      "purpose": "Supporting pattern-extraction notes. Design reference only."
+    },
+    {
+      "file": "docs/aiae/D1_Clarification_Evaluators.html",
+      "sha256": "7f87f41d99d93d8364979b23cf8ce2b3fe42ae86e5f2b8b466db9b3557ddb1c2",
+      "purpose": "Focused clarification-check reference; the complete guide supplies the integrated evaluator model."
+    },
+    {
+      "file": "Asia_Lead_Management_BRD_v0.6_5th Nov_AG.docx",
+      "sha256": "c01800da8efa707ac1baac90f398d3933f1eabc76cb4245f96df6c700591f204",
+      "purpose": "Draft regional business context: eleven stages, variants and outcomes; not AIAE delivery scope."
+    },
+    {
+      "file": "Market_Validation_Approach_v0.6_5th Nov_AG.docx",
+      "sha256": "9f0d2e42c985da245993b29336cb82a36d042244f8e174edbd1f62b0b72d55b7",
+      "purpose": "Internal validation guidance; body version Draft v0.3. Relevant gap identification only."
+    },
+    {
+      "file": "Market_Validation_Request_v0.6_5th Nov_AG.docx",
+      "sha256": "f513ba1352d208ac227ea46a7ddfc91e4c98af36898fe4bc91643e1a0aff447e",
+      "purpose": "Market questionnaire; body version Draft v0.3. Empty answer fields establish no facts."
+    }
+  ],
+  "removed_sections": [
+    {
+      "source_id": "india-scope-page",
+      "heading": "2.4 India lead-nurturing system \u00b7 In scope"
+    },
+    {
+      "source_id": "scope-india-limited-page",
+      "heading": "2.5 India rules: decisions before implementation"
+    },
+    {
+      "source_id": "scope-india-out-page",
+      "heading": "2.6 India lead-nurturing system \u00b7 Out of scope"
+    },
+    {
+      "source_id": "app-capabilities",
+      "heading": "2.7.1 India Lead-Nurturing System: What It Will Do"
+    },
+    {
+      "source_id": "india-journeys",
+      "heading": "2.12 India lead-nurturing system journeys"
+    },
+    {
+      "source_id": "baseline-20",
+      "heading": "2.13 Who builds what in an India change"
+    },
+    {
+      "source_id": "india-architecture",
+      "heading": "3.2 India Lead-Nurturing System Architecture"
+    },
+    {
+      "source_id": "india-diagram-key-page",
+      "heading": "3.2.1 India Lead-Nurturing System Architecture Diagram Key"
+    },
+    {
+      "source_id": "india-poc-validation-detail",
+      "heading": "D.4 India lead-nurturing system cases and draft downstream material"
+    }
+  ]
+}

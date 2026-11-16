@@ -1,0 +1,172 @@
+"""Execute durable agent commands through the existing governed workflow.
+
+The worker owns no AI business logic. It revalidates the submitting identity, consumes
+the normal workflow event stream, persists every event, and maintains crash leases.
+"""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, suppress
+from uuid import UUID
+
+from pydantic import TypeAdapter
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.agents.graph import AgentGraphManager
+from core.v1.services.agents.jobs.queue import AgentRunQueue
+from core.v1.services.agents.jobs.worker_state import (
+    AgentRunCancellationRequested,
+    AgentRunWorkerState,
+)
+from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.workflow import AgentWorkflowService
+from core.v1.services.auth.auth_service import AuthService
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.agent_run import DurableAgentRequest
+from model.api.v1.auth import CurrentPrincipal
+from model.database.v1 import AgentRun
+from utils.v1.connections import DatabaseManager
+
+logger = logging.getLogger(__name__)
+_REQUEST_ADAPTER = TypeAdapter(DurableAgentRequest)
+_WAITING_EVENTS = {
+    "waiting_for_answers",
+    "waiting_for_approval",
+    "waiting_for_requirements_approval",
+    "waiting_for_test_case_approval",
+    "waiting_for_data_mapping_approval",
+    "waiting_for_data_flow_approval",
+    "waiting_for_data_model_approval",
+    "revision_discussion",
+}
+
+
+class AgentRunWorker(AgentRunWorkerState):
+    """Claim and execute durable runs with renewable worker ownership."""
+
+    def __init__(
+        self,
+        database: DatabaseManager,
+        graph: AgentGraphManager,
+        provider_factory: Callable[[], AbstractAsyncContextManager[AIProvider]],
+        storage: ArtifactStorage,
+        *,
+        worker_id: str,
+        lease_seconds: int,
+        poll_seconds: float,
+    ) -> None:
+        """Initialize a worker with process-owned infrastructure dependencies."""
+        self._database = database
+        self._graph = graph
+        self._provider_factory = provider_factory
+        self._storage = storage
+        self._worker_id = worker_id
+        self._lease_seconds = lease_seconds
+        self._poll_seconds = poll_seconds
+
+    async def run_forever(self) -> None:
+        """Poll continuously until process cancellation requests shutdown."""
+        while True:
+            try:
+                worked = await self.run_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Durable agent worker iteration failed.")
+                worked = False
+            if not worked:
+                await asyncio.sleep(self._poll_seconds)
+
+    async def run_once(self) -> bool:
+        """Claim and execute at most one durable command."""
+        async with self._database.session() as session:
+            run = await AgentRunQueue.claim(
+                session, self._worker_id, self._lease_seconds
+            )
+        if run is None:
+            return False
+        try:
+            await self._run_owned(run)
+        except asyncio.CancelledError:
+            raise
+        except AgentRunCancellationRequested:
+            await self._cancel(run.id)
+        except BaseException as error:
+            await self._fail(run.id, error)
+        return True
+
+    async def _run_owned(self, run: AgentRun) -> None:
+        """Stop execution immediately when its renewable ownership is lost."""
+        execution = asyncio.create_task(self._execute_owned(run))
+        heartbeat = asyncio.create_task(self._heartbeat(run.id))
+        try:
+            done, _ = await asyncio.wait(
+                {execution, heartbeat}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if execution in done:
+                await execution
+                return
+            await heartbeat
+        finally:
+            for task in (execution, heartbeat):
+                task.cancel()
+            for task in (execution, heartbeat):
+                with suppress(asyncio.CancelledError, Exception):
+                    await task
+
+    async def _execute_owned(self, run: AgentRun) -> None:
+        """Resolve the claimed identity and execute its workflow."""
+        async with (
+            self._provider_factory() as provider,
+            self._database.session() as session,
+        ):
+            claimed = await session.scalar(
+                select(AgentRun).where(AgentRun.id == run.id)
+            )
+            if claimed is None:
+                raise RuntimeError("Claimed agent run disappeared.")
+            principal = await AuthService.resolve_worker_principal(
+                session, claimed.created_by_id, claimed.system_id
+            )
+            await self.execute_claimed(session, claimed, principal, provider)
+
+    async def execute_claimed(
+        self,
+        session: AsyncSession,
+        run: AgentRun,
+        principal: CurrentPrincipal,
+        provider: AIProvider,
+    ) -> None:
+        """Execute one claimed command and persist its complete public event stream."""
+        def bind_conversation(conversation_id: UUID) -> None:
+            """Bind conversation creation to the workflow transaction."""
+            if run.conversation_id not in {None, conversation_id}:
+                raise RuntimeError("Agent run conversation identity changed.")
+            run.conversation_id = conversation_id
+
+        request = _REQUEST_ADAPTER.validate_python(run.request_payload)
+        if run.conversation_id is not None and request.conversation_id is None:
+            request = request.model_copy(
+                update={"conversation_id": run.conversation_id}
+            )
+        prepared = await AgentWorkflowService.prepare_stream(
+            session=session,
+            principal=principal,
+            system_id=run.system_id,
+            payload=request,
+            provider=provider,
+            storage=self._storage,
+            graph=self._graph,
+            correlation_id=run.correlation_id,
+            conversation_resolved=bind_conversation,
+        )
+        waiting = False
+        try:
+            async for event in prepared.events:
+                await self._record_event(run.id, event.name, event.data)
+                waiting = waiting or event.name in _WAITING_EVENTS
+        finally:
+            await prepared.aclose()
+        await self._complete(run.id, waiting=waiting)

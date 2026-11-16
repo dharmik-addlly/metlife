@@ -1,3 +1,9 @@
+"""Init support for the AIAE backend.
+
+This module marks the v1 package and exposes its supported public interface to
+callers.
+"""
+
 from typing import TypeVar
 
 from pydantic import BaseModel, Field
@@ -13,6 +19,8 @@ DataT = TypeVar("DataT")
 
 
 class APIResponse[DataT](BaseModel):
+    """Describe the API response returned for apiresponse."""
+
     success: bool
     message: str | None = None
     data: DataT | None = None
@@ -20,6 +28,8 @@ class APIResponse[DataT](BaseModel):
 
 
 class Page[DataT](BaseModel):
+    """Define the data and behavior for page."""
+
     items: list[DataT]
     total: int = Field(ge=0)
     limit: int = Field(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT)

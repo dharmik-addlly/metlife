@@ -1,0 +1,97 @@
+"""Command evidence stays authoritative while events carry small references."""
+
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid4
+
+from core.v1.services.code_change import service_check
+from core.v1.services.code_change.check_evidence import check_payload
+from core.v1.services.code_change.service import CodeChangeService
+from model.database.v1 import CodeCheckResult, CodeRunEvent
+
+
+class CodeCheckEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    def test_payload_uses_result_status_and_preserves_argument_boundaries(self) -> None:
+        result = CodeCheckResult(
+            command_text="python 'a file.py'",
+            status="failed",
+            exit_code=1,
+            details={
+                "argv": ["python", "a file.py"],
+                "stdout": "bounded output",
+                "status": "passed",
+                "exit_code": 0,
+            },
+        )
+        payload = check_payload(result)
+        self.assertEqual(payload["argv"], ["python", "a file.py"])
+        self.assertEqual(payload["stdout"], "bounded output")
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["exit_code"], 1)
+
+    async def test_check_saves_output_once_and_emits_a_result_reference(self) -> None:
+        run = SimpleNamespace(
+            id=uuid4(),
+            state="edits_ready",
+            state_version=0,
+            event_sequence=4,
+            repo_path="repo",
+            worktree_path="worktree",
+            allowed_paths=["app.py"],
+            check_commands=[["python", "-m", "unittest"]],
+            system_version_id=uuid4(),
+            context_package_id=uuid4(),
+        )
+        session = SimpleNamespace(add=Mock(), commit=AsyncMock(), refresh=AsyncMock())
+        process = SimpleNamespace(
+            returncode=0, communicate=AsyncMock(return_value=(b"x" * 7000, b""))
+        )
+        with (
+            patch.object(
+                service_check,
+                "CodeChangeConfig",
+                return_value=SimpleNamespace(AIAE_CODE_LOCAL_CHECKS_ENABLED=True),
+            ),
+            patch.object(CodeChangeService, "_load", AsyncMock(return_value=run)),
+            patch.object(CodeChangeService, "_require_operator", AsyncMock()),
+            patch.object(CodeChangeService, "_approved_package", AsyncMock()),
+            patch.object(
+                CodeChangeService,
+                "_repository",
+                AsyncMock(return_value=SimpleNamespace(worktree=lambda *_: "worktree")),
+            ),
+            patch.object(
+                service_check.LocalRepository,
+                "diff",
+                AsyncMock(return_value=(["app.py"], "diff")),
+            ),
+            patch.object(
+                service_check.asyncio,
+                "create_subprocess_exec",
+                AsyncMock(return_value=process),
+            ),
+            patch.object(service_check, "_response", side_effect=lambda value: value),
+        ):
+            await CodeChangeService.check(
+                session, SimpleNamespace(user_id=uuid4()), uuid4(), run.id, uuid4()
+            )
+        records = [call.args[0] for call in session.add.call_args_list]
+        check = next(row for row in records if isinstance(row, CodeCheckResult))
+        event = next(
+            row
+            for row in records
+            if isinstance(row, CodeRunEvent) and row.event_type == "CheckFinished"
+        )
+        self.assertEqual(check.sequence, event.sequence)
+        self.assertEqual(check_payload(check)["argv"], ["python", "-m", "unittest"])
+        self.assertEqual(len(check.details["stdout"]), 6000)
+        self.assertTrue(check.details["output_truncated"])
+        self.assertEqual(
+            event.payload, {"check_result_id": str(check.id), "status": "passed"}
+        )
+        self.assertEqual(run.state, "review_ready")
+
+
+if __name__ == "__main__":
+    unittest.main()

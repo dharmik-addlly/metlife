@@ -1,4 +1,9 @@
-"""AIAE build-stage sequence: code, check, repair, and independent review."""
+"""AIAE build-stage sequence: code, check, repair, and independent review.
+
+This component runs the bounded build sequence for an authorized code run. It
+coordinates generation, local checks, repair attempts and review while preserving run
+state.
+"""
 
 from collections.abc import Awaitable, Callable
 from uuid import UUID
@@ -7,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.code_change_config import CodeChangeConfig
-from core.v1.services.agents.provider_contracts import AIProvider
+from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.code_change.service import CodeChangeService
 from core.v1.services.code_change.service_core import _response
 from model.api.v1.auth import CurrentPrincipal
@@ -19,6 +24,8 @@ from utils.v1.errors import ConflictError
 
 
 class _BuildRunner:
+    """Define the data and behavior for build runner."""
+
     @classmethod
     async def run(
         cls,
@@ -30,7 +37,10 @@ class _BuildRunner:
         correlation_id: UUID,
         on_progress: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> CodeRunResponse:
+        """Run build runner and return its result."""
+
         async def report(step: str, state: str) -> None:
+            """Build the validation report for build runner."""
             if on_progress is not None:
                 await on_progress(step, state)
 

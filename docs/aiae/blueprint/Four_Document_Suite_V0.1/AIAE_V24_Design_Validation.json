@@ -1,0 +1,20 @@
+{
+  "reference": "V2.4/AIAE Lead Nurturing Pilot \u2013 POC Generation Blueprint v2.4.html",
+  "document_version": "0.2",
+  "active_master_text_exactly_preserved": true,
+  "refined_content_records_preserved": true,
+  "navigation_page_references_updated": true,
+  "diagrams_and_images_preserved": true,
+  "active_pages": 233,
+  "refined_pages": 243,
+  "source_sha256": "d946e8be6b2ab1115d35ce71f8558c4affe9a96258049b8b49ea6bdbe9609ac6",
+  "backup": "/tmp/aiae-before-v24-design-20261112",
+  "design_changes": [
+    "Navy and blue palette with pale blue table headers",
+    "Rounded cards and numbered flows",
+    "Five redesigned covers with publication control strip",
+    "Simplified sign-off page and linked contents",
+    "Consistent typography, rules and centered page footers"
+  ],
+  "scope_change": false
+}

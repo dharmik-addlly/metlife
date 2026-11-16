@@ -1,0 +1,288 @@
+{
+  "pages": 240,
+  "changes": [
+    {
+      "sources": [
+        "ER-3-02-ER-3-02-ER-3-02-RES-APP-FLOW-1-1-1",
+        "ER-3-02-ER-3-02-ER-3-02-RES-APP-FLOW-1-1-2"
+      ],
+      "result": [
+        "ER-3-02-ER-3-02-ER-3-02-ER-3-02-RES-APP-FLOW-1-1-1-1"
+      ],
+      "topics": [
+        "Generated Japan application flow"
+      ]
+    },
+    {
+      "sources": [
+        "SAD-RUN-STATES"
+      ],
+      "result": [
+        "ER-3-03-SAD-RUN-STATES-1"
+      ],
+      "topics": [
+        "Pause, resume and cancellation"
+      ]
+    },
+    {
+      "sources": [
+        "ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1",
+        "ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-2",
+        "ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-3",
+        "ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-4",
+        "ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-5",
+        "ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-6",
+        "ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-7"
+      ],
+      "result": [
+        "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-1",
+        "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-2",
+        "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-3",
+        "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-4",
+        "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-5",
+        "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-6",
+        "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-7"
+      ],
+      "topics": [
+        "AI guardrails · inputs and sources",
+        "AI guardrails · actions and decisions",
+        "AI guardrails · build and execution",
+        "AI guardrails · limits and handover",
+        "Generated POC · permission and content",
+        "Generated POC · review and safe actions",
+        "Evaluator framework and decisions",
+        "Stage checks and example",
+        "Worked example · checking a nurture request"
+      ]
+    },
+    {
+      "sources": [
+        "ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1",
+        "ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-2"
+      ],
+      "result": [
+        "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
+        "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2"
+      ],
+      "topics": [
+        "Platform data · current physical records",
+        "Execution and evidence · physical mapping"
+      ]
+    },
+    {
+      "sources": [
+        "ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1",
+        "ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-2",
+        "ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-3",
+        "ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-4",
+        "ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-5",
+        "ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-6"
+      ],
+      "result": [
+        "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-1",
+        "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-2",
+        "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-3",
+        "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-4",
+        "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-5",
+        "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-6"
+      ],
+      "topics": [
+        "Run queue and worker flow",
+        "API operations",
+        "API data formats and version rules",
+        "Run status and workspace behaviour",
+        "Saved events and reconnect behaviour",
+        "API errors and retry rules"
+      ]
+    },
+    {
+      "sources": [
+        "ER-4-05-ER-4-05-ER-4-05-TDD-06-1-1-1"
+      ],
+      "result": [
+        "ER-4-05-ER-4-05-ER-4-05-ER-4-05-TDD-06-1-1-1-1"
+      ],
+      "topics": [
+        "Repository ownership and stale changes"
+      ]
+    },
+    {
+      "sources": [
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-2",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-3",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-4",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-5",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-6",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-7",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-8",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-9",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-10",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-11",
+        "ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-12"
+      ],
+      "result": [
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-1",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-2",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-4",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-5",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-6",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-7",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-8",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-9",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-10",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-11",
+        "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-12"
+      ],
+      "topics": [
+        "MetIQ model use and controls",
+        "MetIQ model qualification and checks",
+        "Agent cards and model routing",
+        "Mandatory AI-feature plan",
+        "Git, pipeline and work-item connections",
+        "External API contract requirements",
+        "API integration boundaries and verification",
+        "API and tool extension contract",
+        "Outcome-event API contract",
+        "Mock endpoint and payload examples",
+        "Mock scores, availability and failure checks",
+        "Tool access and safety rules",
+        "Isolated build and test runtime",
+        "Build runtime · resources and cleanup"
+      ]
+    },
+    {
+      "sources": [
+        "ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1",
+        "ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-2",
+        "ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-3",
+        "ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-4",
+        "ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-5",
+        "ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-6",
+        "ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-7"
+      ],
+      "result": [
+        "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-1",
+        "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-2",
+        "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-3",
+        "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-4",
+        "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-5",
+        "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-6",
+        "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-7"
+      ],
+      "topics": [
+        "POC user authentication and session control",
+        "Roles, service access and secure connections",
+        "Business and design workspace permissions",
+        "Engineering and QA workspace permissions",
+        "Service and administration workspace permissions",
+        "Delivery responsibility matrix",
+        "Security risks and controls",
+        "Execution and evidence security controls"
+      ]
+    },
+    {
+      "sources": [
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-2",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-3",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-4",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-5",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-6",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-7",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-8",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-9",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-10",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-11",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-12",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-13",
+        "ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-14"
+      ],
+      "result": [
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-1",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-3",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-4",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-5",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-6",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-7",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-11",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-13",
+        "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-14"
+      ],
+      "topics": [
+        "How checks decide pass or fail",
+        "Lead-management checks",
+        "Japan capabilities · 1 of 3",
+        "Japan capabilities · 2 of 3",
+        "Japan capabilities · 3 of 3",
+        "Japan parity and UAT baseline",
+        "Japan language, comparability and UAT cases",
+        "Outcome and engineering metrics",
+        "Verification · data and generation",
+        "Verification · reviews and model access",
+        "Verification · deployment and handover",
+        "Guardrail verification mapping",
+        "Additional scenario coverage",
+        "Coding qualification benchmark",
+        "Coding qualification · change and recovery"
+      ]
+    },
+    {
+      "sources": [
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-2",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-3",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-4",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-5",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-6",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-7",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-8",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-9",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-10",
+        "ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-11"
+      ],
+      "result": [
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-1",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-2",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-3",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-4",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-6",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-7",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-8",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-9",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-10",
+        "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-11"
+      ],
+      "topics": [
+        "Technical choices to qualify",
+        "Decisions needed from MetLife",
+        "Engineering prerequisites and proof",
+        "External tasks and work tracking",
+        "Readiness, receipt and acceptance",
+        "Delivery risks and responses · 1 of 2",
+        "Delivery risks and responses · 2 of 2",
+        "Handover package and receipt",
+        "Correction period and support responsibilities",
+        "POC isolation and independent handover"
+      ]
+    },
+    {
+      "sources": [
+        "ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1"
+      ],
+      "result": [
+        "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1"
+      ],
+      "topics": [
+        "Business and technical result uploads"
+      ]
+    }
+  ]
+}

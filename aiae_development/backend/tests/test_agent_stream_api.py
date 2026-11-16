@@ -14,6 +14,16 @@ class AgentStreamApiTests(AgentStreamApiCase):
                 {"action": "start_context"},
                 [
                     {
+                        "__progress__": {
+                            "kind": "workflow_progress",
+                            "stage": "clarification",
+                            "step": "preparing_sources",
+                            "status": "running",
+                            "message": "Preparing your documents",
+                            "secret": "hidden",
+                        }
+                    },
+                    {
                         "clarification_agent": {
                             "question_batch_id": str(question_batch_id),
                             "prompt": "do not expose",
@@ -27,6 +37,7 @@ class AgentStreamApiTests(AgentStreamApiCase):
                 ],
                 [
                     "clarification_started",
+                    "workflow_progress",
                     "clarification_completed",
                     "waiting_for_answers",
                 ],
@@ -108,17 +119,60 @@ class AgentStreamApiTests(AgentStreamApiCase):
                 self.assertNotIn("do not expose", serialized)
                 self.assertNotIn("secret", serialized)
 
-    async def test_approve_emits_workflow_completed(self) -> None:
+    async def test_progress_event_has_user_facing_message_and_workflow_scope(
+        self,
+    ) -> None:
+        response = await self._post(
+            {"action": "start_context"},
+            FakeGraph(
+                [
+                    {
+                        "__progress__": {
+                            "kind": "workflow_progress",
+                            "stage": "clarification",
+                            "step": "drafting",
+                            "status": "running",
+                            "message": "Finding questions that need your input",
+                            "current_document": "requirements.pdf",
+                            "documents_completed": 2,
+                            "documents_total": 5,
+                            "chunks_completed": 7,
+                            "chunks_total": 12,
+                            "internal_cache_key": "must-not-leak",
+                        }
+                    }
+                ]
+            ),
+        )
+
+        progress = parse_sse(response.text)[1]
+        self.assertEqual(progress[0], "workflow_progress")
+        self.assertEqual(progress[1]["stage"], "clarification")
+        self.assertEqual(progress[1]["step"], "drafting")
+        self.assertEqual(progress[1]["status"], "running")
+        self.assertEqual(
+            progress[1]["message"], "Finding questions that need your input"
+        )
+        self.assertEqual(progress[1]["system_id"], str(self.system_id))
+        self.assertEqual(progress[1]["conversation_id"], str(self.conversation_id))
+        self.assertEqual(progress[1]["current_document"], "requirements.pdf")
+        self.assertEqual(progress[1]["documents_completed"], 2)
+        self.assertEqual(progress[1]["documents_total"], 5)
+        self.assertEqual(progress[1]["chunks_completed"], 7)
+        self.assertEqual(progress[1]["chunks_total"], 12)
+        self.assertNotIn("internal_cache_key", progress[1])
+
+    async def test_context_approval_emits_continuation_event(self) -> None:
         response = await self._post(
             {
                 "action": "decide_context_package",
                 "package_artifact_id": str(uuid4()),
                 "decision": "approve",
             },
-            FakeGraph([{"decision_gate": {"phase": "completed"}}]),
+            FakeGraph([{"decision_gate": {"phase": "requirements_started"}}]),
         )
 
         self.assertEqual(
             [name for name, _ in parse_sse(response.text)],
-            ["workflow_completed"],
+            ["context_approval_recorded"],
         )

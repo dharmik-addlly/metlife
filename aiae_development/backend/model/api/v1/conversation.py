@@ -1,4 +1,8 @@
-"""Pydantic contracts for exact-version conversations and messages."""
+"""Pydantic contracts for exact-version conversations and messages.
+
+This module validates HTTP inputs, delegates work to services and converts service
+results into versioned API responses.
+"""
 
 from datetime import datetime
 from uuid import UUID
@@ -20,14 +24,20 @@ from utils.v1.enum import (
 
 
 class StrictRequest(BaseModel):
+    """Validate the API input used for strict request."""
+
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
 class StrictResponse(BaseModel):
+    """Describe the API response returned for strict response."""
+
     model_config = ConfigDict(extra="forbid", from_attributes=True)
 
 
 class ConversationCreateRequest(StrictRequest):
+    """Validate the API input for conversation create."""
+
     stage_key: LifecycleStage
     view_key: str | None = Field(
         default=None,
@@ -37,6 +47,8 @@ class ConversationCreateRequest(StrictRequest):
 
 
 class ConversationStatusUpdateRequest(StrictRequest):
+    """Validate the API input for conversation status update."""
+
     status: ConversationStatus
     resolution_summary: str | None = Field(
         default=None,
@@ -46,6 +58,7 @@ class ConversationStatusUpdateRequest(StrictRequest):
 
     @model_validator(mode="after")
     def validate_resolution_summary(self) -> ConversationStatusUpdateRequest:
+        """Validate resolution summary."""
         if self.status == ConversationStatus.RESOLVED and not self.resolution_summary:
             raise ValueError("Resolving a conversation requires a summary.")
         if (
@@ -57,6 +70,8 @@ class ConversationStatusUpdateRequest(StrictRequest):
 
 
 class ConversationResponse(StrictResponse):
+    """Return conversation data through the API."""
+
     id: UUID
     system_id: UUID
     created_by_id: UUID
@@ -68,11 +83,15 @@ class ConversationResponse(StrictResponse):
 
 
 class MessageCreateRequest(StrictRequest):
+    """Validate the API input for message create."""
+
     body: str = Field(min_length=1, max_length=MAX_MESSAGE_BODY_LENGTH)
     artifact_ids: list[UUID] = Field(default_factory=list)
 
 
 class MessageResponse(StrictResponse):
+    """Return message data through the API."""
+
     id: UUID
     conversation_id: UUID
     sender_id: UUID | None
@@ -94,4 +113,6 @@ class MessageResponse(StrictResponse):
 
 
 class ConversationDetailResponse(ConversationResponse):
+    """Return conversation detail data through the API."""
+
     messages: Page[MessageResponse]

@@ -1,0 +1,15 @@
+{
+  "url": "file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/context.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=conversation",
+  "repo": {
+    "provider": "azure-repos",
+    "org": "metlife-jp-aiae",
+    "project": "Lead Nurturing",
+    "name": "aiae-japan-newsletter-subscriber-nurture-",
+    "defaultBranch": "main",
+    "workBranch": "aiae/japan-newsletter-subscriber-nurture-",
+    "status": "connected",
+    "connectedAt": 1794571200273
+  },
+  "checkpoint": "setup.created",
+  "message": "Project created\nReview the starting information and clarify missing inputs. The repository connection is simulated; required baseline review remains pending.\nProject created. Review the starting information and clarify missing inputs. The repository connection is simulated; required baseline review remains pending."
+}

@@ -1,4 +1,8 @@
-"""Expected-versus-actual results for approved test scenarios."""
+"""Expected-versus-actual results for approved test scenarios.
+
+This module defines persistent database records and relationships for one regional
+AIAE deployment.
+"""
 
 import uuid
 
@@ -17,6 +21,20 @@ from model.database.v1.base import GUID, Base
 
 
 class TestResult(Base):
+    """Record the expected and actual outcome for one approved scenario.
+
+    Attributes:
+        id: Unique identifier for this record.
+        test_run_id: Identifier of the related test run.
+        system_version_id: Identifier of the related system version.
+        scenario_work_item_id: Identifier of the related scenario work item.
+        status: Current lifecycle state of the record.
+        expected_summary: Expected scenario outcome.
+        actual_summary: Observed scenario outcome.
+        evidence_artifact_id: Identifier of the related evidence artifact.
+        executed_at: Timestamp when the scenario was executed.
+    """
+
     __tablename__ = "test_results"
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)

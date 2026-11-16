@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "empty simulation is visibly unassigned and never changes saved assignments",
+    "no runtime errors or external requests"
+  ],
+  "errors": [],
+  "external": []
+}

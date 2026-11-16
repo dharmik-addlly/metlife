@@ -1,0 +1,12 @@
+{
+  "checks": [
+    "entry scrollbar hidden, no clipping and keyboard access at 1440x900",
+    "entry scrollbar hidden, no clipping and keyboard access at 1366x768",
+    "entry scrollbar hidden, no clipping and keyboard access at 1280x650",
+    "entry scrollbar hidden, no clipping and keyboard access at 390x560",
+    "entry account and guidance dialogs retain keyboard access",
+    "other-page document scrollbar styling is unchanged"
+  ],
+  "errors": [],
+  "external": []
+}

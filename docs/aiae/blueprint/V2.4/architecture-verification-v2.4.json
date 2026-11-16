@@ -1,0 +1,121 @@
+{
+  "verifiedAt": "2026-10-30T12:42:16.663Z",
+  "scope": "Stakeholder blueprint and lifecycle source, checklist-v3 applicability, navigation, links, images, print layout and terminology. This does not claim implementation, integration, approval or production readiness.",
+  "status": "passed",
+  "counts": {
+    "mainPages": 153,
+    "packagePages": 153,
+    "agentSpecs": 28,
+    "readinessActions": 56,
+    "lifecycleStages": 20
+  },
+  "layout": {
+    "stakeholder-blueprint": {
+      "expectedPages": 153,
+      "pages": 153,
+      "directPages": 153,
+      "duplicateIds": [],
+      "brokenAnchors": [],
+      "tocMismatches": [],
+      "overflows": [],
+      "unloadedImages": [],
+      "lastFooter": "Page 153 of 153",
+      "typography": {
+        "family": true,
+        "hierarchy": true
+      },
+      "valid": true
+    }
+  },
+  "localLinkErrors": [],
+  "browserErrors": [],
+  "navigation": {
+    "pageNumbers": true,
+    "appendixNavigation": true,
+    "executiveSummary": true,
+    "scope": true,
+    "architecture": true,
+    "lifecycleSummary": true,
+    "agentSummary": true,
+    "testSummary": true,
+    "checklistSummary": true,
+    "glossary": true
+  },
+  "policy": {
+    "lifecycleOrder": true,
+    "parallelReadiness": true,
+    "intakeHasNoApproval": true,
+    "contextAcceptedBeforeBrd": true,
+    "formalBrdApproval": true,
+    "platformBaseline": true,
+    "exactEnablers": true,
+    "verifiedBuildAccess": true,
+    "handoffPr": true,
+    "noMainMerge": true,
+    "metlifeMerge": true,
+    "metlifeSitQa": true,
+    "metlifeUat": true,
+    "draftCasesOnly": true,
+    "correctionLoop": true,
+    "acceptanceAfterUat": true,
+    "governance": true,
+    "actionRanges": true,
+    "excludedChecklistWork": true,
+    "pocChecklistCoverage": true,
+    "pipelineAgent": true,
+    "separateRuntime": true,
+    "federatedIdentity": true,
+    "separatedIdentities": true,
+    "terraformApproval": true,
+    "executionEvidence": true,
+    "architectureComplementary": true,
+    "solutionArchitectOwnsArb": true,
+    "separateApplicationAndInfraRepos": true,
+    "cafRepositoryMapping": true
+  },
+  "terminology": {
+    "aiaeDefinition": true,
+    "regionalPilot": true,
+    "noSandbox": true,
+    "noOldChecklist": true,
+    "noProductionClaim": true
+  },
+  "conflictAudit": {
+    "indiaSystemNaming": true,
+    "developmentRunTerminology": true,
+    "strictUatAcceptance": true,
+    "metlifeUatAuthority": true,
+    "metlifeQaCaseApproval": true,
+    "mainMergeAuthority": true,
+    "intakeApprovalBoundary": true,
+    "verifiedAccessBoundary": true,
+    "mandatoryCasesCannotBeWaived": true,
+    "enablementBeforeDependentWork": true,
+    "pocExclusionsInReadiness": true,
+    "handoffDecisionOwners": true,
+    "reviewerRoleDefined": true,
+    "correctionApprovalRequired": true
+  },
+  "gapEvidence": {
+    "outcomeCharter": true,
+    "language": true,
+    "modelRoutes": true,
+    "approvals": true,
+    "kpis": true,
+    "goldenPath": true,
+    "observability": true,
+    "schedule": true,
+    "agentEvidence": true,
+    "marketIds": true
+  },
+  "checklist": {
+    "sourceActions": 56,
+    "blueprintSummaryRanges": 7,
+    "exact": true
+  },
+  "hashes": {
+    "stakeholder-blueprint": "e6d639d98fd8e12e377d6d0049dd57bffdc4d372a619195618f87cbaf0b98e5e",
+    "lifecycle-source": "967cb5f30262852b398d8aad27c81ae1a98bcbc8bdc7a527f533f4613c247046",
+    "sourceChecklist": "b494d77e4e39e576f26c6eb66256d18bb1b1eda5a331c4deba03c9e3555de8fe"
+  }
+}

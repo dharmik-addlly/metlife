@@ -1,0 +1,229 @@
+{
+  "before": 259,
+  "merged": [
+    {
+      "into": "TDD-SIMULATION-CASES",
+      "from": "TDD-SIMULATION-CASES-2",
+      "tableCombined": true
+    },
+    {
+      "into": "TDD-CHANGE-CASES",
+      "from": "TDD-CHANGE-CASES-2",
+      "tableCombined": true
+    }
+  ],
+  "retainedSeparate": [
+    {
+      "ids": [
+        "TDD-SUMMARY",
+        "TDD-SETUP-READINESS"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-ORCHESTRATION",
+        "TDD-HOLD-ROUTING"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-STAGE-CONTRACT",
+        "TDD-STAGE-BUILD-HANDOVER"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-SCHEMA",
+        "TDD-SCHEMA-EXECUTION"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-MODEL",
+        "TDD-MODEL-QUALIFICATION"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-EXTERNAL-CONTRACT",
+        "TDD-API-BOUNDARIES"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-MOCK-APIS",
+        "TDD-MOCK-API-RESULTS"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-SANDBOX",
+        "TDD-EXECUTION-LIFECYCLE"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-PERMISSIONS",
+        "TDD-ENGINEERING-PERMISSIONS"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-THREATS",
+        "TDD-THREATS-EXECUTION"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "RES-JAPAN",
+        "TDD-JAPAN-UAT"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-BENCHMARK",
+        "TDD-BENCHMARK-RECOVERY"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-PROFILE",
+        "TDD-PROFILE-RECOVERY"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-RETENTION-CLASSES",
+        "TDD-RETENTION-EVIDENCE"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "RES-DATA",
+        "TDD-DATA-LIFECYCLE"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "RES-DELIVERY",
+        "TDD-DELIVERY-EXIT"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-DEPENDENCIES",
+        "TDD-DEPENDENCIES-RUNTIME"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-DEPENDENCIES-DELIVERY",
+        "TDD-DEPENDENCIES-OPERATING"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "RES-OCASES",
+        "TDD-REPLAY-CASES-2"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-CLI1",
+        "TDD-CLI-BUILD"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-TRACE-PLATFORM-1",
+        "TDD-TRACE-PLATFORM-2"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "TDD-TRACE-PLATFORM-3",
+        "TDD-TRACE-PLATFORM-4"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "SAD-GUARDRAILS-BUILD",
+        "SAD-GUARDRAILS-HANDOVER"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "SAD-POC-GUARDS",
+        "SAD-POC-GUARDS-REVIEW"
+      ],
+      "reason": "Combined content would crowd the page"
+    },
+    {
+      "ids": [
+        "SAD-EVALUATOR-STAGES",
+        "SAD-CHECK-EXAMPLE"
+      ],
+      "reason": "Combined content would crowd the page"
+    }
+  ],
+  "tableReflows": [
+    {
+      "from": [
+        "SAD-CLI",
+        "SAD-STACK",
+        "SAD-STACK-CODE"
+      ],
+      "to": [
+        "SAD-CLI",
+        "SAD-STACK-CONTINUED"
+      ],
+      "rows": 36
+    },
+    {
+      "from": [
+        "SAD-FRONTEND",
+        "SAD-FRONTEND-DATA",
+        "SAD-FRONTEND-TESTS"
+      ],
+      "to": [
+        "SAD-FRONTEND",
+        "SAD-FRONTEND-CONTINUED"
+      ],
+      "rows": 37
+    }
+  ],
+  "appendixIndexes": [
+    {
+      "cover": "INFRA-appendix",
+      "contents": "INFRA-contents"
+    },
+    {
+      "cover": "OOS-appendix",
+      "contents": "OOS-contents"
+    }
+  ],
+  "after": 253
+}

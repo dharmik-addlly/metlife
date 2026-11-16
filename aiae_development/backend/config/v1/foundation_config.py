@@ -1,4 +1,8 @@
-"""Fixed workspace and identity settings for the foundation API."""
+"""Fixed workspace and identity settings for the foundation API.
+
+This module defines validated configuration loaded from environment variables and
+fails early when settings are unsafe.
+"""
 
 from pydantic import EmailStr, model_validator
 
@@ -12,6 +16,8 @@ from utils.v1.enum import AuthMode, WorkspaceStatus
 
 
 class FoundationConfig(BaseSettingsWrapper):
+    """Hold validated foundation settings loaded from the environment."""
+
     AUTH_MODE: AuthMode = AuthMode.DEVELOPMENT
     APP_ENVIRONMENT: str = DEFAULT_ENVIRONMENT
     AIAE_WORKSPACE_KEY: str = DEFAULT_WORKSPACE_KEY
@@ -24,6 +30,7 @@ class FoundationConfig(BaseSettingsWrapper):
 
     @model_validator(mode="after")
     def validate_development_identity_boundary(self) -> FoundationConfig:
+        """Validate development identity boundary."""
         if (
             self.AUTH_MODE is AuthMode.DEVELOPMENT
             and self.APP_ENVIRONMENT != DEFAULT_ENVIRONMENT

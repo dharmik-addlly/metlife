@@ -1,4 +1,9 @@
-"""Governed local planning, editing, checking, and review for AIAE code runs."""
+"""Governed local planning, editing, checking, and review for AIAE code runs.
+
+This component loads the authorized repository, run, workspace and conversation context
+required by code operations. It centralizes scope checks so other components work from
+verified state.
+"""
 
 import hashlib
 from uuid import UUID
@@ -21,6 +26,8 @@ from utils.v1.errors import (
 
 
 class _CodeChangeContext:
+    """Define the data and behavior for code change context."""
+
     @classmethod
     async def _approved_package(
         cls,
@@ -29,6 +36,7 @@ class _CodeChangeContext:
         version_id: UUID,
         artifact_id: UUID,
     ) -> ArtifactObject:
+        """Load and return the approved package."""
         package = await session.scalar(
             select(Artifact).where(
                 Artifact.id == artifact_id,
@@ -77,6 +85,7 @@ class _CodeChangeContext:
 
     @classmethod
     async def _package_text(cls, storage: ArtifactStorage, obj: ArtifactObject) -> str:
+        """Load and return the Context Package text for text."""
         chunks = []
         size = 0
         digest = hashlib.sha256()

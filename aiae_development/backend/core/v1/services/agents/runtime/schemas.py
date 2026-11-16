@@ -1,0 +1,179 @@
+"""Strict structured outputs returned by AI providers.
+
+These Pydantic models validate clarification, Context, requirements and test-case
+responses before persistence. Extra fields are rejected so malformed or unexpected model
+output cannot silently enter the lifecycle.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from utils.v1.enum import QuestionAnswerMode
+
+
+class StructuredOutput(BaseModel):
+    """Validate the model output for structured."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class ClarificationQuestionOutput(StructuredOutput):
+    """Validate the model output for clarification question."""
+
+    topic: str = Field(min_length=1)
+    question: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    required: bool
+    source_references: list[str] = Field(default_factory=list)
+    answer_mode: QuestionAnswerMode
+    suggested_answers: list[str] = Field(default_factory=list, max_length=7)
+
+
+class ClarificationBatchOutput(StructuredOutput):
+    """Validate the model output for clarification batch."""
+
+    questions: list[ClarificationQuestionOutput] = Field(default_factory=list)
+
+
+class GroundedChatOutput(StructuredOutput):
+    """Validate the model output for grounded chat."""
+
+    answer: str = Field(min_length=1)
+    evidence_basis: Literal["documents", "formal_records", "mixed", "none"]
+    source_references: list[str] = Field(default_factory=list)
+
+
+class UnderstandingStatementOutput(StructuredOutput):
+    """Validate the model output for understanding statement."""
+
+    text: str = Field(min_length=1)
+    classification: Literal["supported", "assumption", "conflict", "gap"]
+    source_references: list[str] = Field(default_factory=list)
+
+
+class UnderstandingSectionOutput(StructuredOutput):
+    """Validate the model output for understanding section."""
+
+    heading: str = Field(min_length=1)
+    statements: list[UnderstandingStatementOutput] = Field(min_length=1)
+
+
+class UnderstandingOutput(StructuredOutput):
+    """Validate the model output for understanding."""
+
+    sections: list[UnderstandingSectionOutput] = Field(min_length=1)
+
+
+class ContextPackageStatementOutput(StructuredOutput):
+    """Validate the model output for context package statement."""
+
+    text: str = Field(min_length=1)
+    classification: Literal["supported", "assumption", "open_item"]
+    source_references: list[str] = Field(default_factory=list)
+
+
+class ContextPackageSectionOutput(StructuredOutput):
+    """Validate the model output for context package section."""
+
+    heading: str = Field(min_length=1)
+    statements: list[ContextPackageStatementOutput] = Field(default_factory=list)
+
+
+class ContextPackageOutput(StructuredOutput):
+    """Validate the model output for context package."""
+
+    sections: list[ContextPackageSectionOutput] = Field(min_length=1)
+
+
+class RequirementImplementationDetailOutput(StructuredOutput):
+    """Describe one implementation concern without hiding unresolved decisions."""
+
+    area: Literal[
+        "user_experience",
+        "business_rule",
+        "integration",
+        "identity_security",
+        "data",
+        "observability",
+        "operations",
+        "other",
+    ]
+    detail: str = Field(min_length=1)
+    status: Literal["specified", "decision_required"]
+
+
+class RequirementScenarioOutput(StructuredOutput):
+    """Describe one observable scenario belonging to a requirement story."""
+
+    scenario_id: str = Field(pattern=r"^REQ-[0-9]{3,}-SC-[0-9]{2,}$")
+    scenario_type: Literal[
+        "positive",
+        "negative",
+        "boundary",
+        "edge",
+        "failure",
+        "consent",
+        "permission",
+        "recovery",
+    ]
+    coverage_status: Literal["specified", "decision_required"]
+    coverage_rationale: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    given: str = Field(min_length=1)
+    when: str = Field(min_length=1)
+    then: str = Field(min_length=1)
+
+
+class RequirementOutput(StructuredOutput):
+    """Validate the model output for requirement."""
+
+    requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    requirement_type: Literal["business", "functional", "non_functional", "control"]
+    priority: Literal["must", "should", "could", "decision_required"]
+    implementation_details: list[RequirementImplementationDetailOutput] = Field(
+        min_length=1
+    )
+    dependencies: list[str] = Field(default_factory=list)
+    acceptance_scenarios: list[RequirementScenarioOutput] = Field(min_length=4)
+    exclusions: list[str] = Field(default_factory=list)
+    source_references: list[str] = Field(min_length=1)
+
+
+class RequirementsBaselineOutput(StructuredOutput):
+    """Validate the model output for requirements baseline."""
+
+    requirements: list[RequirementOutput] = Field(min_length=1)
+    assumptions: list[str] = Field(default_factory=list)
+    open_questions: list[str] = Field(default_factory=list)
+
+
+class TestCaseOutput(StructuredOutput):
+    """Validate the model output for test case."""
+
+    case_id: str = Field(pattern=r"^TC-[0-9]{3,}$")
+    requirement_ids: list[str] = Field(min_length=1)
+    scenario_ids: list[str] = Field(min_length=1)
+    title: str = Field(min_length=1)
+    category: Literal[
+        "positive",
+        "negative",
+        "boundary",
+        "edge",
+        "failure",
+        "consent",
+        "permission",
+        "recovery",
+    ]
+    preconditions: list[str] = Field(default_factory=list)
+    steps: list[str] = Field(min_length=1)
+    expected_result: str = Field(min_length=1)
+    mandatory: bool
+
+
+class TestCaseBaselineOutput(StructuredOutput):
+    """Validate the model output for test case baseline."""
+
+    cases: list[TestCaseOutput] = Field(min_length=1)

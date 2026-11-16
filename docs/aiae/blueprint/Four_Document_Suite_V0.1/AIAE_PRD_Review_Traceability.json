@@ -1,0 +1,579 @@
+{
+  "review_date": "2026-11-13",
+  "source_records": 73,
+  "presentation_reference": "BRD design system; concise content from the user-supplied PRD",
+  "functional_requirements": 39,
+  "new_business_requirements": 10,
+  "pending_features": 0,
+  "standalone_pages": 32,
+  "master_pages": 239,
+  "scope_clarification": "AIAE features are planned/in scope; P01–P10 are new/in scope. Supplied approved APIs and existing legacy ML batch/live routes are in scope when contracts/access are available. Mocks cover unavailable services. AIAE can adapt its generated applications after human edits; unrelated code import/maintenance and new model creation are excluded. Completion and formal sign-off are not inferred.",
+  "mapping": [
+    {
+      "source": "AIAE Lead Management POC",
+      "original_status": "Previously planned",
+      "destination": "F07",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Foundation of Proven JP Lead Nurturing",
+      "original_status": "Previously planned",
+      "destination": "F07",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Japan POC configuration and revision",
+      "original_status": "Previously planned",
+      "destination": "F11",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Project workspace",
+      "original_status": "Previously planned",
+      "destination": "F05",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Business understanding",
+      "original_status": "Previously planned",
+      "destination": "F01",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Requirements and journeys",
+      "original_status": "Previously planned",
+      "destination": "F01",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Screens and workflow design",
+      "original_status": "Previously planned",
+      "destination": "F07",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Data sources and database design",
+      "original_status": "Previously planned",
+      "destination": "F07",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Application generation",
+      "original_status": "Previously planned",
+      "destination": "F07",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Testing and handover",
+      "original_status": "Previously planned",
+      "destination": "F13",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Campaign publishing and activation",
+      "original_status": "Out of scope",
+      "destination": "X01",
+      "current_status": "Out of scope",
+      "scope": "out-of-scope"
+    },
+    {
+      "source": "Campaign controls",
+      "original_status": "Out of scope",
+      "destination": "X01",
+      "current_status": "Out of scope",
+      "scope": "out-of-scope"
+    },
+    {
+      "source": "Traffic routing",
+      "original_status": "Out of scope",
+      "destination": "X01",
+      "current_status": "Out of scope",
+      "scope": "out-of-scope"
+    },
+    {
+      "source": "Campaign optimisation",
+      "original_status": "Out of scope",
+      "destination": "X01",
+      "current_status": "Out of scope",
+      "scope": "out-of-scope"
+    },
+    {
+      "source": "Advisor coaching and role-play",
+      "original_status": "Out of scope",
+      "destination": "X03",
+      "current_status": "Out of scope",
+      "scope": "out-of-scope"
+    },
+    {
+      "source": "Win and loss analysis",
+      "original_status": "Out of scope",
+      "destination": "X10",
+      "current_status": "Out of scope",
+      "scope": "out-of-scope"
+    },
+    {
+      "source": "Requirements discovery and interview flow",
+      "original_status": "New requirement",
+      "destination": "F01",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Market questionnaire support",
+      "original_status": "New requirement",
+      "destination": "F01",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Initial market gap analysis",
+      "original_status": "New requirement",
+      "destination": "F02",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Requirements Discovery",
+      "original_status": "Previously planned",
+      "destination": "F01",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Context Package & Solution Planning",
+      "original_status": "Previously planned",
+      "destination": "F03",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Japan Configuration & Reconfiguration",
+      "original_status": "Previously planned",
+      "destination": "F04",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Multiple projects, workflows and versions",
+      "original_status": "New requirement",
+      "destination": "F05",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Frontend code-difference view",
+      "original_status": "New requirement",
+      "destination": "F06",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Japan project isolation",
+      "original_status": "New requirement",
+      "destination": "F05",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Configurable Human Gates",
+      "original_status": "Previously planned",
+      "destination": "F08",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Expanded Lead Management Workflows",
+      "original_status": "Previously planned",
+      "destination": "J10",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Journey Orchestration",
+      "original_status": "Previously planned",
+      "destination": "J10",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Audience segmentation and targeting",
+      "original_status": "New requirement",
+      "destination": "J01",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Campaign planning and briefs",
+      "original_status": "New requirement",
+      "destination": "J01",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Campaign content creation",
+      "original_status": "New requirement",
+      "destination": "J02",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Campaign compliance and privacy review",
+      "original_status": "New requirement",
+      "destination": "J02",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Dynamic lead-capture forms",
+      "original_status": "New requirement",
+      "destination": "J03",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Intent detection",
+      "original_status": "Previously planned",
+      "destination": "J04",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Organic, paid and app lead intake",
+      "original_status": "Previously planned",
+      "destination": "J05",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Agent-led channel",
+      "original_status": "New requirement",
+      "destination": "J06",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Lead data validation",
+      "original_status": "Pending decision",
+      "destination": "P01",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Duplicate handling and identity",
+      "original_status": "Previously planned",
+      "destination": "J07",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "New or existing customer flag",
+      "original_status": "Pending decision",
+      "destination": "P02",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Consent capture and history",
+      "original_status": "Pending decision",
+      "destination": "P03",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Consent checks and preferences",
+      "original_status": "Previously planned",
+      "destination": "J08",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Lead segmentation and personas",
+      "original_status": "Previously planned",
+      "destination": "J09",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Score-based next action",
+      "original_status": "Previously planned",
+      "destination": "J09",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Priority tiers and lead status",
+      "original_status": "Pending decision",
+      "destination": "P04",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Human review of uncertain decisions",
+      "original_status": "Pending decision",
+      "destination": "P05",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Dynamic journey routing",
+      "original_status": "Previously planned",
+      "destination": "J10",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Agent-led routing",
+      "original_status": "New requirement",
+      "destination": "J06",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Advisor matching",
+      "original_status": "Pending decision",
+      "destination": "P06",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Response deadlines and escalation",
+      "original_status": "Pending decision",
+      "destination": "P07",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Personalised messages",
+      "original_status": "Previously planned",
+      "destination": "J11",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Offer and incentive selection",
+      "original_status": "Previously planned",
+      "destination": "J11",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Channel and send-time choice",
+      "original_status": "Previously planned",
+      "destination": "J11",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Speed to first contact",
+      "original_status": "Pending decision",
+      "destination": "P08",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Advisor briefing",
+      "original_status": "Previously planned",
+      "destination": "J12",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Advisor next action and talking points",
+      "original_status": "Previously planned",
+      "destination": "J12",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Conversion tracking",
+      "original_status": "Previously planned",
+      "destination": "J13",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Stalled application follow-up",
+      "original_status": "Pending decision",
+      "destination": "P09",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Non-converted lead nurturing",
+      "original_status": "Previously planned",
+      "destination": "J13",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Existing-customer journeys",
+      "original_status": "Previously planned",
+      "destination": "J14",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Policy and servicing context",
+      "original_status": "Pending decision",
+      "destination": "P10",
+      "current_status": "New requirement",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Source-to-sale reporting",
+      "original_status": "Previously planned",
+      "destination": "J15",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Source and channel attribution",
+      "original_status": "Previously planned",
+      "destination": "J05",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Journey coordination and review",
+      "original_status": "Previously planned",
+      "destination": "F14",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "External-system integration through approved APIs",
+      "original_status": "New requirement",
+      "destination": "F12",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Generated integration code without live POC connections",
+      "original_status": "New requirement",
+      "destination": "F12",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Updates to generated code",
+      "original_status": "New requirement",
+      "destination": "F11",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Continuous Learning",
+      "original_status": "Previously planned",
+      "destination": "F14",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Governed Change & Deployment",
+      "original_status": "Previously planned",
+      "destination": "F09",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Auditability & Transparency",
+      "original_status": "Previously planned",
+      "destination": "F10",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Handover for independent MetLife operation",
+      "original_status": "New requirement",
+      "destination": "F13",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Operational Deployment & Validation",
+      "original_status": "Previously planned",
+      "destination": "F09",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Platform Ownership & Knowledge Transfer",
+      "original_status": "Previously planned",
+      "destination": "F13",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    },
+    {
+      "source": "Simulated continuous improvement using Japan POC data",
+      "original_status": "New requirement",
+      "destination": "F14",
+      "current_status": "Previously planned",
+      "scope": "in-scope"
+    }
+  ],
+  "reviewed_master_pages": 245,
+  "japan_prd_detail": {
+    "section_pages": [
+      12,
+      23
+    ],
+    "requirements": [
+      "JP-01",
+      "JP-02",
+      "JP-03",
+      "JP-04",
+      "JP-05",
+      "JP-06",
+      "JP-07",
+      "JP-08",
+      "JP-09",
+      "JP-10",
+      "JP-11",
+      "JP-12",
+      "JP-13",
+      "JP-14",
+      "JP-15",
+      "JP-16",
+      "JP-17",
+      "JP-18",
+      "JP-19",
+      "JP-20",
+      "JP-21",
+      "JP-22",
+      "JP-23",
+      "JP-24",
+      "JP-25",
+      "JP-26",
+      "JP-27",
+      "JP-29",
+      "JP-30"
+    ],
+    "coverage_register": "AIAE_Japan_PRD_Feature_Coverage.json",
+    "relationship": "Detailed Japan capabilities supplement the existing 39 functional requirements; original IDs and Planned/New scope labels remain unchanged.",
+    "original_uat_mapping": "Pending original 58-case pack; no original case IDs invented.",
+    "included_review_gates": [
+      "G1",
+      "G2",
+      "G3",
+      "G4"
+    ],
+    "retired_requirements": [
+      {
+        "id": "JP-28",
+        "reason": "Reference-settings page removed by user request."
+      }
+    ]
+  },
+  "scope_adjustment": "Remove the near-threshold review gate and the reference-settings page.",
+  "redundancy_review": "AIAE_Document_Redundancy_Review.json"
+}

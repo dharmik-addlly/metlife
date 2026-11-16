@@ -1,4 +1,8 @@
-"""Stable defaults and event names for the foundation lifecycle."""
+"""Stable defaults and event names for the foundation lifecycle.
+
+This module provides a focused technical helper shared by backend components without
+owning business workflow decisions.
+"""
 
 from pathlib import Path
 
@@ -42,3 +46,5 @@ EVENT_CONTEXT_DECISION_RECORDED = "context.decision_recorded"
 EVENT_REQUIREMENTS_BASELINE_CREATED = "requirements.baseline_created"
 EVENT_REQUIREMENTS_CASES_CREATED = "requirements.cases_created"
 EVENT_REQUIREMENTS_DECISION_RECORDED = "requirements.decision_recorded"
+EVENT_DATA_DESIGN_ARTIFACT_CREATED = "data_design.artifact_created"
+EVENT_DATA_DESIGN_DECISION_RECORDED = "data_design.decision_recorded"

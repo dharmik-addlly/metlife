@@ -1,0 +1,16 @@
+/* Product requirements: quieter feature plans and visible delivery decisions. */
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content h1{font-size:25pt!important;line-height:1.12!important;margin-bottom:5mm!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority)[data-prd-group] .content .prd-catalogue-note{margin:0 0 4mm!important;color:#486a7c!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table{border-collapse:collapse!important;box-shadow:none!important;border:0!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table tbody tr[data-feature]{border-bottom:1px solid #d9e6ed!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table tbody tr[data-feature] :is(th,td){border-bottom:1px solid #d9e6ed!important;background:transparent!important;vertical-align:top!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table .clean-status{font-size:8.5pt!important;line-height:1.25!important;color:#315d72!important;font-weight:600!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table .clean-status-label{font-size:8.5pt!important;line-height:1.25!important;font-weight:600!important;color:#315d72!important;margin-top:2mm!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table tr[data-delivery-status="New requirement"] :is(.clean-status,.clean-status-label){color:#117b68!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table tr[data-delivery-status="Pending decision"] :is(.clean-status,.clean-status-label){color:#96631d!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table tr[data-delivery-status="Out of scope"] :is(.clean-status,.clean-status-label){color:#62727c!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table tr.prd-excluded-row :is(th,td){background:#f3f6f8!important;color:#4f6674!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table tr.prd-pending-row :is(th,td){background:#fff9ed!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table tr.clean-stage-row th{background:#e8f2f7!important;color:#164862!important;border-left:3px solid #1398c0!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table .prd-acceptance{border-top:0!important;padding:1mm 0 0!important;margin:1mm 0 0!important;color:#4d6d7e!important}
+html body #document.blueprint-v24 > :is(.prd-clear,#prd-clear-priority) .content .prd-clear-table .prd-acceptance b{color:#1783a2!important}

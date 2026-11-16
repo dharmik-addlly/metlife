@@ -1,0 +1,96 @@
+/* Only the detailed architecture plate is landscape. All other pages retain their layout. */
+@page landscape{size:A4 landscape;margin:0}
+html body #document>#SAD-DIAGRAM{
+ page:landscape!important;width:297mm!important;height:210mm!important;min-height:210mm!important;
+ box-sizing:border-box!important;padding:20mm 14mm 15mm!important;overflow:visible!important
+}
+html body #document>#SAD-DIAGRAM .ph{left:14mm!important;right:14mm!important}
+html body #document>#SAD-DIAGRAM .pf{position:absolute!important;left:14mm!important;right:14mm!important;bottom:7mm!important;margin:0!important}
+/* The full-width diagram has its own title; avoid a duplicate heading above it. */
+html body #document>#SAD-DIAGRAM .suite-copy>h1{display:none!important}
+html body #document>#SAD-DIAGRAM .sad-reference{margin:0!important}
+html body #document>#SAD-DIAGRAM .sad-reference img{display:block;width:100%!important;height:auto!important}
+html body #document>#SAD-DIAGRAM figcaption{margin-top:2mm;font-size:9pt;line-height:1.3}
+/* Introductory architecture pages: short statements and visible boundaries. */
+.sad-page .sad-lead{font-size:13pt;line-height:1.45;color:#103f59;margin:0 0 5mm}
+.sad-scope-band{padding:4mm 5mm;background:#103f59;color:white;border-radius:2mm;margin:0 0 6mm}
+.sad-scope-band>span{display:block;text-transform:uppercase;font-size:8pt;letter-spacing:.08em;color:#b8e3ef;margin-bottom:1mm}
+.sad-scope-band>b{font-size:15pt}.sad-scope-band p{color:white!important;margin:2mm 0 0!important;font-size:10pt!important}
+.sad-delivery-flow{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;margin:0 0 6mm}
+.sad-delivery-flow article{position:relative;padding:4mm 3.5mm;border:1px solid #bcd8e2;border-top:3px solid #168a87;border-radius:1.5mm;background:#f4faf9}
+.sad-delivery-flow article:nth-child(2){background:#edf6fb;border-top-color:#087abd}
+.sad-delivery-flow article:not(:last-child):after{content:'→';position:absolute;right:-4mm;top:9mm;width:4mm;text-align:center;color:#087abd;font-size:13pt;font-weight:bold}
+.sad-stage-label{font-size:8pt;font-weight:700;color:#168a87;letter-spacing:.03em}.sad-delivery-flow article:nth-child(2) .sad-stage-label{color:#087abd}
+.sad-delivery-flow h2{font-size:13pt!important;line-height:1.3!important;margin:2mm 0!important}
+.sad-delivery-flow p{font-size:10pt!important;line-height:1.45!important;margin:2mm 0 3mm!important}
+.sad-delivery-flow small{display:block;border-top:1px solid #cadddf;padding-top:3mm;font-size:9pt;line-height:1.45;color:#345a70}
+.sad-output-strip{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #cddfe6;border-radius:1.5mm;margin:0 0 5mm}
+.sad-output-strip span{padding:3mm;font-size:9pt;color:#345a70;line-height:1.55}.sad-output-strip span+span{border-left:1px solid #cddfe6}.sad-output-strip b{color:#103f59;font-size:9pt}
+.sad-availability{padding:4mm 5mm;border:1px solid #ddc38f;background:#fff9ef;border-radius:2mm;margin-bottom:4mm}
+.sad-availability h2{font-size:12pt!important;margin:0 0 3mm!important}.sad-availability>div{display:grid;grid-template-columns:.85fr 1.15fr;gap:6mm}
+.sad-availability p{margin:0!important;font-size:10pt!important}.sad-availability b{display:block;margin-bottom:1mm;color:#89570a}
+.sad-caption{font-size:9pt!important;line-height:1.45!important;color:#496777!important}
+.sad-boundary-notes{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin:4mm 0}
+.sad-boundary-notes p{border-left:3px solid #168a87;padding-left:3mm;margin:0!important;font-size:10pt!important;line-height:1.45!important}
+.sad-boundary-notes p+p{border-color:#b48340}.sad-boundary-notes b{display:block;font-size:11pt;color:#103f59;margin-bottom:1mm}
+.sad-status-line{font-size:9pt!important;line-height:1.45!important;padding-top:2mm;border-top:1px solid #dce7ec;margin:2mm 0!important}
+/* Field guides pair schema identity with the complete source-derived dictionary. */
+.sad-schema-cards{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin:4mm 0}
+.sad-schema-card{border:1px solid #bfd6df;border-top:3px solid #168a87;border-radius:1.5mm;padding:3mm;break-inside:avoid}
+.sad-schema-card h2{font-size:12pt!important;margin:0 0 1mm!important;overflow-wrap:anywhere}
+.sad-schema-card>p{font-size:9pt!important;line-height:1.4!important;margin:1mm 0 3mm!important}
+.sad-schema-card dl{margin:0}.sad-schema-card dl>div{border-top:1px solid #dce7ec;padding:1.5mm 0}
+.sad-schema-card dt{font-size:8.5pt;font-weight:700;line-height:1.35;color:#103f59;overflow-wrap:anywhere}
+.sad-schema-card dt span{display:block;font-size:8pt;font-weight:400;color:#547082}
+.sad-schema-card dd{margin:1mm 0 0;font-size:9pt;line-height:1.4;color:#345a70}
+.sad-schema-card .sad-schema-rule{background:#f0f7f8;margin:2mm -1mm 0!important;padding:2mm;font-size:8.5pt!important}
+@media screen and (max-width:650px){.sad-delivery-flow,.sad-boundary-notes,.sad-schema-cards{grid-template-columns:1fr}.sad-delivery-flow article:after{display:none}.sad-output-strip{grid-template-columns:1fr 1fr}.sad-availability>div{grid-template-columns:1fr}}
+/* Concise readiness and worked examples, used only by the architecture document. */
+.sad-readiness{border:1px solid #d6bd8e;background:#fffbf3;border-radius:2mm;padding:3mm 4mm;margin:4mm 0}
+html body #document .sad-readiness h2,html body #document .sad-example h2{font-size:12pt!important;margin:0 0 2mm!important}
+.sad-readiness dl{margin:0}.sad-readiness dl>div{display:grid;grid-template-columns:34mm 1fr;gap:3mm;border-top:1px solid #e8dcc7;padding:2mm 0}
+.sad-readiness dt{font-weight:650;color:#103f59;font-size:9.5pt}.sad-readiness dd{margin:0;font-size:9.5pt;line-height:1.4;color:#345a70}
+.sad-example{border:1px solid #bdd7e2;border-left:3px solid #168a87;border-radius:1.5mm;padding:3mm 4mm;margin:3mm 0;background:#f8fbfc}
+html body #document .sad-example p{font-size:9.5pt!important;line-height:1.4!important;margin:2mm 0!important}
+.sad-trace-row{display:flex;align-items:center;gap:2mm;margin:2mm 0}
+.sad-trace-row>span{flex:1;min-width:0;background:white;border:1px solid #cddfe6;border-radius:1mm;padding:2mm;font-size:9pt;line-height:1.4;color:#345a70}
+.sad-trace-row b{color:#103f59}.sad-trace-row small{display:block;font-size:8.5pt;overflow-wrap:anywhere}.sad-trace-row i{font-size:8pt;font-style:normal;color:#345a70}
+html body #document>#SAD-EVALUATOR-STAGES .sad-example table th:nth-child(1){width:25%!important}
+html body #document>#SAD-EVALUATOR-STAGES .sad-example table th:nth-child(2){width:40%!important}
+html body #document>#SAD-EVALUATOR-STAGES .sad-example table th:nth-child(3){width:35%!important}
+html body #document>#SAD-EVALUATOR-STAGES .suite-copy :is(th,td){padding:2mm!important;font-size:9.5pt!important}
+html body #document>#SAD-04 .suite-copy :is(th,td){padding:2mm!important}
+/* Screen pages grow with their contents. Paper dimensions apply only to printing. */
+@media screen{
+ html body #document>.page{max-height:none!important;height:auto!important;min-height:0!important;overflow:visible!important}
+ html body #document>#SAD-DIAGRAM{height:auto!important;min-height:0!important;max-height:none!important;padding-bottom:9mm!important}
+ html body #document>#SAD-DIAGRAM .pf{position:static!important;margin-top:6mm!important}
+}
+@media screen and (max-width:1150px){
+ html body #document>#SAD-DIAGRAM{width:calc(100% - 32px)!important;max-width:1123px!important}
+}
+@media screen and (max-width:850px){
+ html,body{margin:0!important;padding:0!important}
+ html body #document{width:100%!important;margin:0!important;padding:0!important;min-width:0!important}
+ html body #document>.page,html body #document>#SAD-DIAGRAM{width:calc(100% - 24px)!important;max-width:none!important;margin:12px!important;padding:72px 20px 24px!important;box-sizing:border-box!important}
+ html body #document>.page .ph{left:20px!important;right:20px!important}
+ html body #document>.page .pf{position:static!important;margin-top:24px!important;white-space:normal!important}
+ html body #document>.page .content,html body #document>.page .suite-copy{min-width:0!important;max-width:100%!important}
+ html body #document>.page .suite-copy :is(th,td){overflow-wrap:anywhere!important}
+ html body #document>.page .suite-copy table{table-layout:fixed!important;width:100%!important}
+ html body #document>.page .suite-copy h1{font-size:25px!important;line-height:1.2!important}
+ html body #document>.page .suite-copy :is(p,a,code){overflow-wrap:anywhere}
+}
+@media screen and (max-width:600px){
+ html body #document>.page,html body #document>#SAD-DIAGRAM{padding-left:16px!important;padding-right:16px!important}
+ .sad-cards,.sad-schema-cards,.sad-delivery-flow,.sad-boundary-notes{grid-template-columns:1fr!important}
+ .sad-readiness dl>div{grid-template-columns:1fr;gap:4px}
+ html body #document>.sad-contents .suite-toc{grid-template-columns:1fr!important}
+ html body #document>.page .ph{left:16px!important;right:16px!important;font-size:9px!important;gap:8px!important}
+ html body #document>.page .suite-copy :is(th,td){padding:8px 6px!important;font-size:12px!important;line-height:1.4!important}
+ .sad-trace-row{flex-wrap:wrap}.sad-trace-row>span{min-width:110px}
+ .sad-reference{overflow:auto}.sad-reference img{min-width:900px}
+ .publication-path ol{grid-template-columns:1fr!important}.publication-path li{min-width:0!important}
+ .publication-meta{grid-template-columns:1fr 1fr!important;gap:16px!important}
+ .publication-meta>div{min-width:0!important;overflow-wrap:anywhere}
+}

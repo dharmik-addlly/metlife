@@ -1,0 +1,3201 @@
+{
+  "date": "2026-11-11",
+  "issues": [],
+  "documents": {
+    "PRD": {
+      "pages": 11,
+      "sha256": "0361b6a5267464bce4e59ba7a86a38ed250c2f278de6bc9c83ff2a97b2a929db",
+      "issues": [],
+      "portable_links_rewritten": 0,
+      "embedded_images": 0,
+      "contact_sheets": 1
+    },
+    "BRD": {
+      "pages": 6,
+      "sha256": "5ee676cb86597c6d0dfc3982fb8326cb74f09d97e27f26cccf8e59ac5fa6b411",
+      "issues": [],
+      "portable_links_rewritten": 0,
+      "embedded_images": 0,
+      "contact_sheets": 1
+    },
+    "SAD": {
+      "pages": 38,
+      "sha256": "c0fdb439b5ebe912d2801e1ca3802d1f8426a5c17ee1c6a0df01ed28e887fa55",
+      "issues": [],
+      "portable_links_rewritten": 0,
+      "embedded_images": 1,
+      "contact_sheets": 4
+    },
+    "TDD": {
+      "pages": 88,
+      "sha256": "a89f1e65c44d2fa06da07c1652f31b66b1a4f453a019843b9b7fbc7d7e810cf9",
+      "issues": [],
+      "portable_links_rewritten": 2,
+      "embedded_images": 0,
+      "contact_sheets": 8
+    }
+  },
+  "source_coverage": [
+    {
+      "source_page": 1,
+      "id": "baseline-1",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 2,
+      "id": "document-version-record",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 3,
+      "id": "baseline-2",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 4,
+      "id": "appendix-navigation",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 5,
+      "id": "appendix-contents",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 6,
+      "id": "baseline-3",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        4,
+        4
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 7,
+      "id": "regional-business-process",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 8,
+      "id": "regional-context-package",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 9,
+      "id": "regional-worked-example",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 10,
+      "id": "regional-worked-proof",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 11,
+      "id": "v22-readiness",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 12,
+      "id": "human-gates-early",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 13,
+      "id": "human-gates-delivery",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 14,
+      "id": "baseline-70",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 15,
+      "id": "scope-catalogue",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 16,
+      "id": "scope-aiae-limited-page",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 17,
+      "id": "scope-aiae-out-page",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 18,
+      "id": "scope-business-out-page",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 19,
+      "id": "target-app-capabilities",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 20,
+      "id": "baseline-4",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 21,
+      "id": "baseline-5",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 22,
+      "id": "baseline-6",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 23,
+      "id": "baseline-8",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 24,
+      "id": "japan-acceptance-evidence",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 25,
+      "id": "baseline-9",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 26,
+      "id": "baseline-10",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 27,
+      "id": "baseline-11",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 28,
+      "id": "regional-rollout-page",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 29,
+      "id": "regional-isolation-proof",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 30,
+      "id": "v22-market-handover",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 31,
+      "id": "solution-extension",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 32,
+      "id": "v22-reuse1",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 33,
+      "id": "baseline-12",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 34,
+      "id": "baseline-13",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 35,
+      "id": "agent-handoffs-detail",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 36,
+      "id": "lifecycle-define-design",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 37,
+      "id": "lifecycle-build-handoff",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 38,
+      "id": "lifecycle-execution-handoff",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 39,
+      "id": "lifecycle-metlife-validation",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 40,
+      "id": "code-engine",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 41,
+      "id": "code-evidence-proof",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 42,
+      "id": "controlled-execution-environments",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 43,
+      "id": "regional-coding-approach",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 44,
+      "id": "baseline-15",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 45,
+      "id": "saved-progress-memory",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 46,
+      "id": "aiae-development-environment-lifecycle",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 47,
+      "id": "baseline-16",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 48,
+      "id": "v22-monitoring",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 49,
+      "id": "v22-agentops",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 50,
+      "id": "platform-success-detail",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 51,
+      "id": "regional-metric-catalogue",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 52,
+      "id": "baseline-17",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 53,
+      "id": "azure-boards",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 54,
+      "id": "v22-developer",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 55,
+      "id": "delivery-readiness",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 56,
+      "id": "workflow-boundaries-page",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 57,
+      "id": "metlife-identity-boundary",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 58,
+      "id": "enterprise-environment-readiness",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 59,
+      "id": "runtime-controls",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 60,
+      "id": "regional-evaluation",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 61,
+      "id": "regional-evaluation-stages",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 62,
+      "id": "generated-stack",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 63,
+      "id": "v22-metiq",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 64,
+      "id": "agent-lifecycle-detail",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 65,
+      "id": "metlife-uat-kt-page",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 66,
+      "id": "baseline-28",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 67,
+      "id": "handoff-acceptance",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 68,
+      "id": "baseline-22",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 69,
+      "id": "approval-operations",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 70,
+      "id": "role-permission-page",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 71,
+      "id": "role-permission-matrix-detail",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 72,
+      "id": "baseline-23",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 73,
+      "id": "operational-activation",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 74,
+      "id": "ownership-policy",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 75,
+      "id": "blended-applications",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 76,
+      "id": "human-code-resume-detail",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 77,
+      "id": "baseline-24",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 78,
+      "id": "platform-readiness-register",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 79,
+      "id": "enterprise-integration-decisions",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 80,
+      "id": "baseline-25",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        1,
+        1
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 81,
+      "id": "v22-schedule",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 82,
+      "id": "baseline-26",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 83,
+      "id": "baseline-27",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 84,
+      "id": "baseline-29",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        1,
+        1
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 85,
+      "id": "baseline-30",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 86,
+      "id": "baseline-31",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 87,
+      "id": "baseline-32",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 88,
+      "id": "baseline-33",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        1,
+        1
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 89,
+      "id": "baseline-34",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 90,
+      "id": "baseline-35",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 91,
+      "id": "baseline-36",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 92,
+      "id": "baseline-37",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 93,
+      "id": "baseline-38",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 94,
+      "id": "baseline-39",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 95,
+      "id": "baseline-40",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        1,
+        1
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 96,
+      "id": "baseline-41",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 97,
+      "id": "baseline-42",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 98,
+      "id": "baseline-43",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 99,
+      "id": "baseline-44",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 100,
+      "id": "baseline-45",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 101,
+      "id": "baseline-46",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        1,
+        1
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 102,
+      "id": "baseline-47",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 103,
+      "id": "baseline-48",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 104,
+      "id": "baseline-49",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 105,
+      "id": "baseline-50",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 106,
+      "id": "baseline-51",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 107,
+      "id": "baseline-52",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 108,
+      "id": "baseline-53",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 109,
+      "id": "baseline-54",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        1,
+        1
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 110,
+      "id": "baseline-55",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 111,
+      "id": "baseline-56",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 112,
+      "id": "baseline-57",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 113,
+      "id": "baseline-58",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 114,
+      "id": "baseline-59",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 115,
+      "id": "guardrail-profile",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 116,
+      "id": "guardrail-profile-execution",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 117,
+      "id": "baseline-60",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 118,
+      "id": "baseline-61",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        4,
+        4
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 119,
+      "id": "baseline-62",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        2,
+        2
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 120,
+      "id": "edge-scenarios",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 121,
+      "id": "edge-recovery-scenarios",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 122,
+      "id": "baseline-63",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 123,
+      "id": "poc-review-checkpoint-cases",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 124,
+      "id": "baseline-64",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 125,
+      "id": "baseline-65",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 126,
+      "id": "baseline-67",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 127,
+      "id": "baseline-68",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        4,
+        4
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 128,
+      "id": "baseline-69",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        4,
+        4
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 129,
+      "id": "readiness-outcomes",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 130,
+      "id": "readiness-agentops",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 131,
+      "id": "reference-toolchain-detail",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 132,
+      "id": "reference-toolchain-operations",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 133,
+      "id": "gap-language",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 134,
+      "id": "gap-data",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 135,
+      "id": "audit-log-governance",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 136,
+      "id": "enterprise-audit-chain",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 137,
+      "id": "audit-storage-retention",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 138,
+      "id": "artifact-retention-schedule",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 139,
+      "id": "gap-engineering",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 140,
+      "id": "gap-success",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        2,
+        2
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 141,
+      "id": "gap-people",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 142,
+      "id": "gap-raid",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        0,
+        0
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 143,
+      "id": "gap-agent-register1",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 144,
+      "id": "gap-agent-register2",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 145,
+      "id": "agent-task-budgets",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 146,
+      "id": "agent-task-budgets-operations",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 147,
+      "id": "v23-checklist1",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 148,
+      "id": "v23-checklist-summary-2",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 149,
+      "id": "v22-terms",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 150,
+      "id": "v22-terms-8",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    },
+    {
+      "source_page": 151,
+      "id": "baseline-71",
+      "document": "REF",
+      "identical_body_text": true,
+      "table_counts": [
+        1,
+        1
+      ],
+      "svg_counts": [
+        0,
+        0
+      ],
+      "img_counts": [
+        0,
+        0
+      ],
+      "svg_unchanged": true,
+      "img_unchanged": true
+    }
+  ],
+  "visual_review": "Contact sheets and detailed pages generated for review.",
+  "product_features": {
+    "count": 48,
+    "labels": {
+      "Planned": 25,
+      "New": 23
+    },
+    "comparison_rows": 34,
+    "metlife_stages": 11,
+    "unique_features": 48
+  },
+  "preservation_counts": {
+    "source_pages": 151,
+    "main_document_source_pages": 0,
+    "identical_source_bodies": 151,
+    "agent_profiles": 28,
+    "agent_steps": 112,
+    "evaluator_ids": 317,
+    "guardrails": 19,
+    "recovery_control_ids": 8
+  },
+  "preservation_basis": "Historical source archive; main documents contain current-scope guidance. Agent/evaluator/control counts describe preserved reference material, not active features.",
+  "source_integrity": [
+    {
+      "file": "AIAE_Blueprint_V0.1_Executive_Summary.pdf",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Agent_Guardrails_and_Evaluation_Guide.html",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Regional_Platform_Blueprint_V0.1.pdf",
+      "unchanged": true
+    },
+    {
+      "file": "register_validation.json",
+      "unchanged": true
+    },
+    {
+      "file": "source_manifest.json",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Blueprint_V0.1_Change_Summary.md",
+      "unchanged": true
+    },
+    {
+      "file": "layout_balance.json",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Review_Questions_Classification.xlsx",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Gap_Tracker_V0.1.xlsx",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Regional_Platform_Blueprint_V0.1.html",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Blueprint_V0.1_Validation_Report.md",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Blueprint_V0.1_Executive_Summary.pdf-validation.json",
+      "unchanged": true
+    },
+    {
+      "file": "publication_validation.json",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Regional_Platform_Blueprint_V0.1.pdf-validation.json",
+      "unchanged": true
+    },
+    {
+      "file": "AIAE_Blueprint_V0.1_Executive_Summary.html",
+      "unchanged": true
+    },
+    {
+      "file": "references/AIAE_OpenHands_REA_Reverse_Engineering.md",
+      "unchanged": true
+    },
+    {
+      "file": "references/MetLife_New_Use_Case_E2E_Checklist_v3.html",
+      "unchanged": true
+    },
+    {
+      "file": "references/Asia_Lead_Management_BRD_v0.6_5th Nov_AG.docx",
+      "unchanged": true
+    },
+    {
+      "file": "references/AIAE_OpenHands_Aider_REA_Engineering_Approach.md",
+      "unchanged": true
+    },
+    {
+      "file": "references/MetLife_Identity_API_Privileged_Access_Boundary.txt",
+      "unchanged": true
+    },
+    {
+      "file": "references/Market_Validation_Request_v0.6_5th Nov_AG.docx",
+      "unchanged": true
+    },
+    {
+      "file": "references/Market_Validation_Approach_v0.6_5th Nov_AG.docx",
+      "unchanged": true
+    },
+    {
+      "file": "references/D1_Clarification_Evaluators.html",
+      "unchanged": true
+    },
+    {
+      "file": "assets/AIAE_Regional_Architecture_Detail.svg",
+      "unchanged": true
+    },
+    {
+      "file": "assets/Inter-LICENSE.txt",
+      "unchanged": true
+    },
+    {
+      "file": "assets/InterVariable.woff2",
+      "unchanged": true
+    }
+  ],
+  "technical_completion_review": {
+    "tdd_pages": 88,
+    "blueprint_update_pages": 1,
+    "proposed_decisions": 17,
+    "open_dependencies": 20,
+    "verification_specs": 21,
+    "historical_sections_dispositioned": 151,
+    "substantial_copied_SAD_blocks": 0,
+    "runtime_verification": "Not performed",
+    "agent_flows": 24,
+    "worked_scenarios": 6,
+    "editorial_assessment_removed": true
+  }
+}

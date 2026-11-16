@@ -10,12 +10,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 from core.v1.api.agents.agent_stream_api import router
 from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
-from core.v1.services.agents.schemas import (
+from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
 )
 from core.v1.services.auth import AuthService, get_current_principal
-from core.v1.services.foundation_seed_service import FoundationSeedService
+from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.source_category_seed_service import (
     SourceCategorySeedService,
 )
@@ -99,6 +99,12 @@ class AgentLifecycleCase(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTes
         )
         await self.session.commit()
         self.storage = MemoryArtifactStorage()
+        first_understanding = _understanding_result("India lead nurturing is in scope.")
+        first_package = _package_result("before review")
+        revised_understanding = _understanding_result(
+            "India lead nurturing uses the revised channel rule."
+        )
+        revised_package = _package_result("after review")
         self.provider = LifecycleProvider(
             [
                 _agent_result(
@@ -117,12 +123,12 @@ class AgentLifecycleCase(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTes
                     ),
                     "c",
                 ),
-                _understanding_result("India lead nurturing is in scope."),
-                _package_result("before review"),
-                _understanding_result(
-                    "India lead nurturing uses the revised channel rule."
-                ),
-                _package_result("after review"),
+                first_understanding,
+                first_understanding,
+                first_package,
+                revised_understanding,
+                revised_understanding,
+                revised_package,
             ]
         )
         self.graph = AgentGraphManager(checkpointer=InMemorySaver())

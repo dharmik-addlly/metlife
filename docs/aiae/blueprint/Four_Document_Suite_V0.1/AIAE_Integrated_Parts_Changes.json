@@ -1,0 +1,83 @@
+{
+  "removed": [
+    "RES-START"
+  ],
+  "new": [
+    "BRD-JAPAN-VALIDATION"
+  ],
+  "moves": {
+    "BRD-01": [
+      "BRD-JAPAN-VALIDATION"
+    ],
+    "PRD-SUCCESS": [
+      "RES-ACCEPTANCE"
+    ],
+    "PRD-REGIONAL-PLATFORM": [
+      "RES-REUSE",
+      "RES-EXTENSION"
+    ],
+    "PRD-LANGUAGE-ACCESS": [
+      "RES-DISCOVERY"
+    ],
+    "SAD-POC": [
+      "RES-CAPABILITIES",
+      "RES-APP-FLOW"
+    ],
+    "SAD-REGIONAL": [
+      "RES-REGIONAL"
+    ],
+    "SAD-STACK": [
+      "RES-ALTERNATIVES"
+    ],
+    "TDD-NEW": [
+      "RES-PERSONAS"
+    ],
+    "TDD-REVIEWS": [
+      "RES-REVIEWS"
+    ],
+    "TDD-STAGE-RULES": [
+      "RES-UPGRADES",
+      "RES-PAUSE",
+      "RES-TRIGGERS"
+    ],
+    "TDD-EXTERNAL-CONTRACT": [
+      "RES-CONNECTORS",
+      "RES-OUTCOMES"
+    ],
+    "TDD-MODEL": [
+      "RES-MODELS",
+      "RES-AI-PLAN"
+    ],
+    "TDD-PERMISSIONS-2": [
+      "RES-ROLES"
+    ],
+    "JAPAN-capabilities-3": [
+      "RES-JAPAN",
+      "RES-METRICS",
+      "RES-SIMULATION",
+      "RES-OCASES"
+    ],
+    "TDD-RETENTION-CLASSES": [
+      "RES-DATA"
+    ],
+    "TDD-OPS": [
+      "RES-STACK",
+      "RES-OPERATIONS",
+      "RES-HARNESS"
+    ],
+    "TDD-CHECKS-3": [
+      "RES-SAFETY",
+      "RES-TESTS"
+    ],
+    "TDD-DEPENDENCIES-DELIVERY": [
+      "RES-DEPENDENCIES"
+    ],
+    "TDD-MILESTONES-2": [
+      "RES-DELIVERY"
+    ],
+    "TDD-DECISIONS": [
+      "RES-DECISIONS"
+    ]
+  },
+  "decisions_distributed": true
+}

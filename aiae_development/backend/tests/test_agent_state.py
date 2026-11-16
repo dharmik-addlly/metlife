@@ -6,8 +6,8 @@ from uuid import uuid4
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.provider_contracts import AIProvider
-from core.v1.services.agents.state import (
+from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.state import (
     AgentResultSink,
     AgentRuntimeContext,
     chat_thread_id,

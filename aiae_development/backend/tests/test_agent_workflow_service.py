@@ -9,8 +9,8 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.provider_contracts import AIProvider
-from core.v1.services.agents.workflow_service import AgentWorkflowService
+from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -20,6 +20,7 @@ from model.api.v1.context import (
     StartContextAction,
     SubmitAnswersAction,
 )
+from model.api.v1.data_design import StartDataDesignAction
 from utils.v1.enum import ContextDecision, RoleKey
 from utils.v1.errors import ConflictError
 
@@ -49,6 +50,10 @@ class RecordingGraph:
         self.calls.append(("retry", state, None))
         return _updates()
 
+    async def prepare_data_sources_stream(self, state, payload, runtime):
+        self.calls.append(("data_sources", state, payload))
+        return _updates()
+
 
 class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
@@ -72,6 +77,13 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
         self.scope = SimpleNamespace(
             conversation=SimpleNamespace(system_version_id=self.version_id)
         )
+        lock = SimpleNamespace(acquire=AsyncMock(), release=AsyncMock())
+        lock_patch = patch(
+            "core.v1.services.agents.workflow.service.ConversationExecutionLock",
+            return_value=lock,
+        )
+        lock_patch.start()
+        self.addCleanup(lock_patch.stop)
 
     async def test_each_action_dispatches_through_one_exact_scope(self) -> None:
         actions = (
@@ -99,11 +111,22 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
                 action="retry_current_step",
                 conversation_id=self.conversation_id,
             ),
+            StartDataDesignAction(
+                action="start_data_design",
+                conversation_id=self.conversation_id,
+            ),
         )
-        expected_calls = ("start", "answers", "decision", "start", "retry")
+        expected_calls = (
+            "start",
+            "answers",
+            "decision",
+            "start",
+            "retry",
+            "data_sources",
+        )
 
         with patch(
-            "core.v1.services.agents.context_invocation."
+            "core.v1.services.agents.workflow.context."
             "ConversationScopeService.load_visible",
             AsyncMock(return_value=self.scope),
         ) as load_visible:
@@ -141,7 +164,7 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             patch(
-                "core.v1.services.agents.context_invocation."
+                "core.v1.services.agents.workflow.context."
                 "ConversationScopeService.load_visible",
                 AsyncMock(return_value=self.scope),
             ),
@@ -177,7 +200,7 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with patch(
-            "core.v1.services.agents.context_invocation."
+            "core.v1.services.agents.workflow.context."
             "ConversationScopeService.load_visible",
             AsyncMock(return_value=self.scope),
         ):

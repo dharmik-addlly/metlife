@@ -1,9 +1,16 @@
-"""Bounded in-memory extraction for supported Context evidence formats."""
+"""Bounded in-memory extraction for supported Context evidence formats.
+
+Extractors support controlled text, CSV, JSON, Office, spreadsheet and diagram formats.
+Archive size, entry count and output limits protect memory while extracted content
+remains labelled as untrusted evidence.
+"""
 
 import csv
 import json
+import re
 import zipfile
 from datetime import date, datetime, time
+from html.parser import HTMLParser
 from io import BytesIO, StringIO
 from pathlib import PurePath
 
@@ -12,6 +19,7 @@ from defusedxml import ElementTree
 from docx import Document
 from openpyxl import load_workbook
 from pptx import Presentation
+from pypdf import PdfReader
 
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 
@@ -19,6 +27,8 @@ SUPPORTED_SOURCE_EXTENSIONS = frozenset(
     {
         ".csv",
         ".docx",
+        ".htm",
+        ".html",
         ".json",
         ".md",
         ".pdf",
@@ -49,12 +59,16 @@ class SourceExtractionError(ValueError):
 
 
 class _BoundedTextBuilder:
+    """Collect extracted text without exceeding a character limit."""
+
     def __init__(self, max_characters: int) -> None:
+        """Create an empty builder with a maximum output length."""
         self._max_characters = max_characters
         self._length = 0
         self._parts: list[str] = []
 
     def append(self, value: str, *, separator: str = "\n") -> None:
+        """Append non-empty text or reject output that exceeds the limit."""
         if not value:
             return
         prefix = separator if self._parts else ""
@@ -65,6 +79,7 @@ class _BoundedTextBuilder:
         self._length = next_length
 
     def build(self) -> str:
+        """Join and normalize the collected text."""
         return _normalize("".join(self._parts))
 
 
@@ -73,7 +88,9 @@ def extract_source(
     data: bytes,
     *,
     max_output_characters: int,
+    extract_pdf_text: bool = False,
 ) -> str | bytes:
+    """Extract bounded content using the parser for the file extension."""
     extension = PurePath(filename).suffix.lower()
     try:
         if extension in _ZIP_SOURCE_EXTENSIONS:
@@ -81,6 +98,11 @@ def extract_source(
         if extension == ".pdf":
             if not data:
                 raise SourceExtractionError("The PDF source is empty.")
+            if extract_pdf_text:
+                return _render_pdf_pages(
+                    extract_pdf_pages(data, max_output_characters),
+                    max_output_characters,
+                )
             if len(data) > max_output_characters:
                 raise SourceExtractionError(
                     "The source content exceeds the allowed limit."
@@ -88,6 +110,8 @@ def extract_source(
             return data
         if extension in {".txt", ".md", ".vtt", ".srt"}:
             return _text(data, max_output_characters)
+        if extension in {".htm", ".html"}:
+            return _html(data, max_output_characters)
         if extension == ".csv":
             return _csv(data, max_output_characters)
         if extension == ".json":
@@ -109,11 +133,47 @@ def extract_source(
     raise SourceExtractionError("The source format is not supported.")
 
 
+def extract_pdf_pages(data: bytes, max_output_characters: int) -> tuple[str, ...]:
+    """Extract each searchable PDF page while retaining empty-page positions."""
+    try:
+        reader = PdfReader(BytesIO(data))
+        pages: list[str] = []
+        total = 0
+        for page_no, page in enumerate(reader.pages, start=1):
+            try:
+                text = (page.extract_text() or "").strip()
+            except Exception:
+                text = ""
+            if text:
+                total += len(f"Page {page_no}\n{text}") + (2 if pages else 0)
+            if total > max_output_characters:
+                raise SourceExtractionError(
+                    "The source content exceeds the allowed limit."
+                )
+            pages.append(text)
+        return tuple(pages)
+    except SourceExtractionError:
+        raise
+    except Exception as exc:
+        raise SourceExtractionError("The source could not be read safely.") from exc
+
+
+def _render_pdf_pages(pages: tuple[str, ...], max_characters: int) -> str:
+    """Render searchable PDF pages without losing their original page numbers."""
+    output = _BoundedTextBuilder(max_characters)
+    for page_no, text in enumerate(pages, start=1):
+        if text:
+            output.append(f"Page {page_no}\n{text}", separator="\n\n")
+    return output.build()
+
+
 def label_untrusted_text(text: str) -> str:
+    """Wrap extracted text with an explicit untrusted-data warning."""
     return f"{UNTRUSTED_SOURCE_NOTICE}\n\nBEGIN SOURCE DATA\n{text}\nEND SOURCE DATA"
 
 
 def _validate_zip_archive(data: bytes) -> None:
+    """Reject invalid, encrypted, oversized, or suspicious ZIP archives."""
     try:
         with zipfile.ZipFile(BytesIO(data)) as archive:
             members = archive.infolist()
@@ -142,6 +202,7 @@ def _validate_zip_archive(data: bytes) -> None:
 
 
 def _decode(data: bytes) -> str:
+    """Decode UTF-8 text while accepting an optional byte-order mark."""
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -149,6 +210,7 @@ def _decode(data: bytes) -> str:
 
 
 def _normalize(text: str) -> str:
+    """Normalize line endings and reject empty readable content."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
     normalized = "\n".join(line.rstrip() for line in normalized.split("\n")).strip()
     if not normalized:
@@ -157,16 +219,124 @@ def _normalize(text: str) -> str:
 
 
 def _bounded_normalize(text: str, max_characters: int) -> str:
+    """Enforce a character limit before normalizing text."""
     if len(text) > max_characters:
         raise SourceExtractionError("The source content exceeds the allowed limit.")
     return _normalize(text)
 
 
 def _text(data: bytes, max_characters: int) -> str:
+    """Decode and normalize a bounded plain-text source."""
     return _bounded_normalize(_decode(data), max_characters)
 
 
+_HTML_BLOCK_TAGS = frozenset(
+    {
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "br",
+        "dd",
+        "div",
+        "dl",
+        "dt",
+        "figcaption",
+        "figure",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "li",
+        "main",
+        "nav",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "tr",
+        "ul",
+    }
+)
+_HTML_IGNORED_TAGS = frozenset({"noscript", "script", "style", "svg", "template"})
+
+
+class _HTMLTextExtractor(HTMLParser):
+    """Collect visible HTML text without executing or retaining active content."""
+
+    def __init__(self, max_characters: int) -> None:
+        """Initialize a bounded visible-text collector."""
+        super().__init__(convert_charrefs=True)
+        self._output = _BoundedTextBuilder(max_characters)
+        self._ignored_depth = 0
+        self._block_boundary = False
+
+    def handle_starttag(
+        self,
+        tag: str,
+        attrs: list[tuple[str, str | None]],
+    ) -> None:
+        """Track ignored regions and visible block boundaries."""
+        del attrs
+        if tag in _HTML_IGNORED_TAGS:
+            self._ignored_depth += 1
+            return
+        if not self._ignored_depth and tag in _HTML_BLOCK_TAGS:
+            self._block_boundary = True
+
+    def handle_startendtag(
+        self,
+        tag: str,
+        attrs: list[tuple[str, str | None]],
+    ) -> None:
+        """Process a self-closing tag without leaving ignored state active."""
+        self.handle_starttag(tag, attrs)
+        if tag in _HTML_IGNORED_TAGS:
+            self._ignored_depth -= 1
+
+    def handle_endtag(self, tag: str) -> None:
+        """Close ignored regions and visible block boundaries."""
+        if tag in _HTML_IGNORED_TAGS:
+            self._ignored_depth = max(0, self._ignored_depth - 1)
+            return
+        if not self._ignored_depth and tag in _HTML_BLOCK_TAGS:
+            self._block_boundary = True
+
+    def handle_data(self, data: str) -> None:
+        """Append normalized visible character data within the output bound."""
+        if self._ignored_depth:
+            return
+        visible = re.sub(r"\s+", " ", data).strip()
+        if not visible:
+            return
+        self._output.append(
+            visible,
+            separator="\n" if self._block_boundary else " ",
+        )
+        self._block_boundary = False
+
+    def build(self) -> str:
+        """Return normalized visible text or reject an empty document."""
+        return self._output.build()
+
+
+def _html(data: bytes, max_characters: int) -> str:
+    """Extract bounded visible text from an HTML source."""
+    parser = _HTMLTextExtractor(max_characters)
+    parser.feed(_decode(data))
+    parser.close()
+    return parser.build()
+
+
 def _csv(data: bytes, max_characters: int) -> str:
+    """Parse and re-render bounded CSV content row by row."""
     decoded = _bounded_normalize(_decode(data), max_characters)
     source = StringIO(decoded, newline="")
     output = _BoundedTextBuilder(max_characters)
@@ -178,6 +348,7 @@ def _csv(data: bytes, max_characters: int) -> str:
 
 
 def _json(data: bytes, max_characters: int) -> str:
+    """Parse and pretty-print bounded JSON content."""
     decoded = _bounded_normalize(_decode(data), max_characters)
     try:
         value = json.loads(decoded)
@@ -191,6 +362,7 @@ def _json(data: bytes, max_characters: int) -> str:
 
 
 def _docx(data: bytes, max_characters: int) -> str:
+    """Extract bounded paragraphs and tables from a DOCX document."""
     document = Document(BytesIO(data))
     output = _BoundedTextBuilder(max_characters)
     for paragraph in document.paragraphs:
@@ -208,6 +380,7 @@ def _docx(data: bytes, max_characters: int) -> str:
 
 
 def _xlsx(data: bytes, max_characters: int) -> str:
+    """Extract visible worksheets and stable row numbers from XLSX data."""
     workbook = load_workbook(BytesIO(data), read_only=True, data_only=False)
     try:
         output = _BoundedTextBuilder(max_characters)
@@ -215,9 +388,10 @@ def _xlsx(data: bytes, max_characters: int) -> str:
             if sheet.sheet_state != "visible":
                 continue
             sheet_output = _BoundedTextBuilder(max_characters)
-            for row in sheet.iter_rows():
+            for row_number, row in enumerate(sheet.iter_rows(), start=1):
                 value = "\t".join(_display_value(cell.value) for cell in row).rstrip()
-                sheet_output.append(value)
+                if value:
+                    sheet_output.append(f"Row {row_number}\t{value}")
             try:
                 body = sheet_output.build()
             except SourceExtractionError:
@@ -229,6 +403,7 @@ def _xlsx(data: bytes, max_characters: int) -> str:
 
 
 def _xls(data: bytes, max_characters: int) -> str:
+    """Extract visible worksheets from binary or XML XLS data."""
     if data.lstrip().startswith(b"<"):
         return _spreadsheet_xml(data, max_characters)
     workbook = xlrd.open_workbook(file_contents=data, on_demand=True)
@@ -255,6 +430,7 @@ def _xls(data: bytes, max_characters: int) -> str:
 
 
 def _spreadsheet_xml(data: bytes, max_characters: int) -> str:
+    """Extract visible worksheets from legacy Spreadsheet XML."""
     root = ElementTree.fromstring(data)
     output = _BoundedTextBuilder(max_characters)
     for worksheet in root.iter():
@@ -290,6 +466,7 @@ def _spreadsheet_xml(data: bytes, max_characters: int) -> str:
 
 
 def _spreadsheet_xml_sheet_is_visible(worksheet: object) -> bool:
+    """Return whether a legacy XML worksheet is marked visible."""
     attributes = getattr(worksheet, "attrib", {})
     for key, value in attributes.items():
         if _local_name(key) == "Visible" and str(value).lower() != "sheetvisible":
@@ -303,6 +480,7 @@ def _spreadsheet_xml_sheet_is_visible(worksheet: object) -> bool:
 
 
 def _pptx(data: bytes, max_characters: int) -> str:
+    """Extract bounded slide text and table cells from a presentation."""
     presentation = Presentation(BytesIO(data))
     output = _BoundedTextBuilder(max_characters)
     for slide_no, slide in enumerate(presentation.slides, start=1):
@@ -324,6 +502,7 @@ def _pptx(data: bytes, max_characters: int) -> str:
 
 
 def _vsdx(data: bytes, max_characters: int) -> str:
+    """Extract bounded text labels from Visio page XML."""
     output = _BoundedTextBuilder(max_characters)
     output.append(
         "VSDX boundary: text labels were extracted; diagram geometry and visual "
@@ -345,10 +524,12 @@ def _vsdx(data: bytes, max_characters: int) -> str:
 
 
 def _local_name(value: str) -> str:
+    """Remove an XML namespace from a tag or attribute name."""
     return value.rsplit("}", 1)[-1]
 
 
 def _display_value(value: object) -> str:
+    """Convert value into a safe display value."""
     if value is None:
         return ""
     if isinstance(value, bool):
