@@ -1,0 +1,251 @@
+{
+  "pages": 9,
+  "masterSHA256": "f86c4b16b8edbe8feebf2b3f1ef111ca11886fa3c1a64d7991d8fa19f4f7131e",
+  "sources": [
+    {
+      "section": "IS-HOSTING",
+      "target": "SAD-REGIONAL",
+      "masterPage": 89,
+      "title": "Development topology and deployment boundary"
+    },
+    {
+      "section": "IS-HOSTING",
+      "target": "INFRA-AIAE",
+      "masterPage": 240,
+      "title": "AIAE infrastructure components"
+    },
+    {
+      "section": "IS-HOSTING",
+      "target": "INFRA-POC",
+      "masterPage": 241,
+      "title": "Generated POC infrastructure and provisioning"
+    },
+    {
+      "section": "IS-HOSTING",
+      "target": "TDD-SANDBOX",
+      "masterPage": 147,
+      "title": "Isolated build and test runtime"
+    },
+    {
+      "section": "IS-SERVICES",
+      "target": "INFRA-AIAE",
+      "masterPage": 240,
+      "title": "AIAE infrastructure components"
+    },
+    {
+      "section": "IS-SERVICES",
+      "target": "SAD-STACK-INFRA",
+      "masterPage": 88,
+      "title": "Infrastructure responsibilities"
+    },
+    {
+      "section": "IS-SERVICES",
+      "target": "SAD-METLIFE-DELIVERY",
+      "masterPage": 93,
+      "title": "MetLife-led process \u00b7 environment and delivery"
+    },
+    {
+      "section": "IS-SERVICES",
+      "target": "RES-STACK",
+      "masterPage": 171,
+      "title": "Stack and observability decisions"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "RES-STACK",
+      "masterPage": 171,
+      "title": "Stack and observability decisions"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "SAD-CLI",
+      "masterPage": 87,
+      "title": "Technology stack \u00b7 selection and references"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "TDD-LIB1",
+      "masterPage": 227,
+      "title": "Backend libraries \u00b7 platform core"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "TDD-LIB2",
+      "masterPage": 228,
+      "title": "Backend libraries \u00b7 intake and tools"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "TDD-LIB3",
+      "masterPage": 229,
+      "title": "Backend libraries \u00b7 code understanding"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "TDD-LIB4",
+      "masterPage": 230,
+      "title": "Backend libraries \u00b7 execution and adapters"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "TDD-FE1",
+      "masterPage": 231,
+      "title": "Frontend libraries \u00b7 interface"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "TDD-FE2",
+      "masterPage": 232,
+      "title": "Frontend libraries \u00b7 build and lint"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "TDD-FE3",
+      "masterPage": 233,
+      "title": "Frontend libraries \u00b7 data and content"
+    },
+    {
+      "section": "IS-SOFTWARE",
+      "target": "TDD-FE4",
+      "masterPage": 234,
+      "title": "Frontend libraries \u00b7 testing and types"
+    },
+    {
+      "section": "IS-TOOLS",
+      "target": "TDD-CLI1",
+      "masterPage": 235,
+      "title": "Required CLI tools \u00b7 repository and backend"
+    },
+    {
+      "section": "IS-TOOLS",
+      "target": "TDD-CLI-BUILD",
+      "masterPage": 236,
+      "title": "Frontend and container build tools"
+    },
+    {
+      "section": "IS-TOOLS",
+      "target": "TDD-CLI2",
+      "masterPage": 237,
+      "title": "Required CLI tools \u00b7 pipeline and project tasks"
+    },
+    {
+      "section": "IS-TOOLS",
+      "target": "SAD-METLIFE-SETUP",
+      "masterPage": 92,
+      "title": "MetLife-led process \u00b7 enable development"
+    },
+    {
+      "section": "IS-TOOLS",
+      "target": "SAD-ACCESS",
+      "masterPage": 94,
+      "title": "Enterprise access and open decisions"
+    },
+    {
+      "section": "IS-TOOLS",
+      "target": "TDD-08",
+      "masterPage": 150,
+      "title": "POC user authentication and session control"
+    },
+    {
+      "section": "IS-TOOLS",
+      "target": "PRD-platform-scope",
+      "masterPage": 55,
+      "title": "Platform exclusions and ownership"
+    },
+    {
+      "section": "IS-MODELS",
+      "target": "SAD-MODELS",
+      "masterPage": 86,
+      "title": "MetIQ models and qualification"
+    },
+    {
+      "section": "IS-MODELS",
+      "target": "SAD-ACCESS",
+      "masterPage": 94,
+      "title": "Enterprise access and open decisions"
+    },
+    {
+      "section": "IS-MODELS",
+      "target": "RES-AI-PLAN",
+      "masterPage": 140,
+      "title": "Mandatory AI-feature plan"
+    },
+    {
+      "section": "IS-CAPACITY",
+      "target": "TDD-PROFILE",
+      "masterPage": 158,
+      "title": "Shared development operating profile"
+    },
+    {
+      "section": "IS-CAPACITY",
+      "target": "TDD-PROFILE-RECOVERY",
+      "masterPage": 159,
+      "title": "Operating limits \u00b7 resources and recovery"
+    },
+    {
+      "section": "IS-CAPACITY",
+      "target": "TDD-EXECUTION-LIFECYCLE",
+      "masterPage": 148,
+      "title": "Isolated build and test runtime \u00b7 continued"
+    },
+    {
+      "section": "IS-CAPACITY",
+      "target": "INFRA-POC",
+      "masterPage": 241,
+      "title": "Generated POC infrastructure and provisioning"
+    },
+    {
+      "section": "IS-READINESS",
+      "target": "SAD-METLIFE-SETUP",
+      "masterPage": 92,
+      "title": "MetLife-led process \u00b7 enable development"
+    },
+    {
+      "section": "IS-READINESS",
+      "target": "SAD-METLIFE-DELIVERY",
+      "masterPage": 93,
+      "title": "MetLife-led process \u00b7 environment and delivery"
+    },
+    {
+      "section": "IS-READINESS",
+      "target": "SAD-ACCESS",
+      "masterPage": 94,
+      "title": "Enterprise access and open decisions"
+    },
+    {
+      "section": "IS-READINESS",
+      "target": "SAD-REGIONAL",
+      "masterPage": 89,
+      "title": "Development topology and deployment boundary"
+    },
+    {
+      "section": "IS-READINESS",
+      "target": "TDD-SETUP-READINESS",
+      "masterPage": 186,
+      "title": "Implementation readiness and prerequisites"
+    },
+    {
+      "section": "IS-READINESS",
+      "target": "TDD-09",
+      "masterPage": 198,
+      "title": "Handover package and receipt"
+    }
+  ],
+  "checks": {
+    "screen": {
+      "pages": 9,
+      "errors": [],
+      "duplicateIDs": [],
+      "brokenLinks": [],
+      "badImages": []
+    },
+    "print": {
+      "pages": 9,
+      "errors": [],
+      "duplicateIDs": [],
+      "brokenLinks": [],
+      "badImages": []
+    }
+  },
+  "latestMasterChange": "Dependency IDs renumbered; guide content and page references unchanged."
+}

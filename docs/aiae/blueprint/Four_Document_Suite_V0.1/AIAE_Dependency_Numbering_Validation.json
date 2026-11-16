@@ -1,0 +1,972 @@
+{
+  "date": "2026-11-16",
+  "mapping": {
+    "DEP-05": "DEP-04",
+    "DEP-06": "DEP-05"
+  },
+  "dependencies": [
+    [
+      "DEP-01",
+      "ARB approval"
+    ],
+    [
+      "DEP-02",
+      "PostgreSQL and resource access"
+    ],
+    [
+      "DEP-03",
+      "Development-environment provisioning"
+    ],
+    [
+      "DEP-04",
+      "Development hosting readiness"
+    ],
+    [
+      "DEP-05",
+      "MetIQ access for LLM calls"
+    ]
+  ],
+  "documents": {
+    "repository": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/AIAE_Master_Sign_Off.html",
+      "pages": 242,
+      "changed": [
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-16",
+          "page": 22,
+          "register": false
+        },
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-23",
+          "page": 24,
+          "register": false
+        },
+        {
+          "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+          "page": 193,
+          "register": true
+        }
+      ],
+      "integrity": {
+        "pagesUnchanged": true,
+        "chartGeometryUnchanged": true,
+        "datesUnchanged": true,
+        "obsoleteIDPresent": false,
+        "registerIDs": [
+          "DEP-01",
+          "DEP-02",
+          "DEP-03",
+          "DEP-04",
+          "DEP-05"
+        ],
+        "hostingCorrect": true,
+        "metiqCorrect": true
+      },
+      "checks": {
+        "screen": {
+          "pages": 242,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 21,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 22,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 23,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 24,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 193,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 194,
+              "widthMM": 209.996484375,
+              "heightMM": 236.18610026041665,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 242,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 21,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 22,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 23,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 24,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 193,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 194,
+              "widthMM": 209.996484375,
+              "heightMM": 296.99892578124997,
+              "clearanceMM": 57.81145833333333
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "hashes": {
+        "html": "f86c4b16b8edbe8feebf2b3f1ef111ca11886fa3c1a64d7991d8fa19f4f7131e",
+        "pdf": "8c2957197702dee16959b692f3a0edf90a9d455e2ea2daa597977b1ae04206d7"
+      },
+      "previousHashes": {
+        "html": "a889d7c7ec45f20b635c42574f233b586adf437334c8444a24fd231a0b4358e3",
+        "pdf": "d76fe79397dfa5066e832e4564da8626f3bd6a07b443081d1de71a8788d795fa"
+      },
+      "pdfValidation": {
+        "pages": 242,
+        "errors": []
+      }
+    },
+    "reviewed": {
+      "file": "/Users/sahilsingh/Documents/AIAE_master_signoff_document/AIAE_Master_Sign_Off.html",
+      "pages": 248,
+      "changed": [
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-16",
+          "page": 22,
+          "register": false
+        },
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-23",
+          "page": 24,
+          "register": false
+        },
+        {
+          "id": "ED-44",
+          "page": 198,
+          "register": true
+        }
+      ],
+      "integrity": {
+        "pagesUnchanged": true,
+        "chartGeometryUnchanged": true,
+        "datesUnchanged": true,
+        "obsoleteIDPresent": false,
+        "registerIDs": [
+          "DEP-01",
+          "DEP-02",
+          "DEP-03",
+          "DEP-04",
+          "DEP-05"
+        ],
+        "hostingCorrect": true,
+        "metiqCorrect": true
+      },
+      "checks": {
+        "screen": {
+          "pages": 248,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 21,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 22,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 23,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 24,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            },
+            {
+              "id": "ED-44",
+              "page": 198,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 199,
+              "widthMM": 209.996484375,
+              "heightMM": 218.69466145833334,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 248,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 21,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 22,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 23,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 24,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            },
+            {
+              "id": "ED-44",
+              "page": 198,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 199,
+              "widthMM": 209.996484375,
+              "heightMM": 296.99892578124997,
+              "clearanceMM": 75.30289713541667
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "hashes": {
+        "html": "5686c978d4ec60096210ed78fcf834f4cd768a7a8ba47053b0b7086640308c07",
+        "pdf": "532d92e87a167131b9534b257753713b77f56582759f8e8397af7e9b0a2cd04e"
+      },
+      "previousHashes": {
+        "html": "d7e36ad7771452a997a6320c31f0c265497c8ffd524ca1fea1593b1103ab927a",
+        "pdf": "bb01b837aaa696ddea29e22304db94b3823a7e4f98b013313c02c8c9e1f26b90"
+      },
+      "pdfValidation": {
+        "pages": 248,
+        "errors": []
+      }
+    },
+    "brd": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/02_AIAE_Business_Requirements.html",
+      "pages": 22,
+      "changed": [
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-16",
+          "page": 17,
+          "register": false
+        },
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-23",
+          "page": 19,
+          "register": false
+        }
+      ],
+      "integrity": {
+        "pagesUnchanged": true,
+        "chartGeometryUnchanged": true,
+        "datesUnchanged": true,
+        "obsoleteIDPresent": false,
+        "registerIDs": [],
+        "hostingCorrect": true,
+        "metiqCorrect": true
+      },
+      "checks": {
+        "screen": {
+          "pages": 22,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 16,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 17,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 18,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 19,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 22,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 16,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 17,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 18,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 19,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "hashes": {
+        "html": "6c9e71590d0b9b40e2b7fa02fd3e87c1ace0ad0bfe68899b2539a2fe9335d711",
+        "pdf": "f4f31cb4c004a326929a72a8375f8ecaf6fed89c9f76c8e1b131bdef0f596e52"
+      },
+      "previousHashes": {
+        "html": "9d3795d53a94c8b46d223a37073520a7fda82861a9c4cc8d1aeebe87a3afb875",
+        "pdf": "683b86ec35638d532b5e6638cb1c8f2cfecf5216778dbb8401e8a71b21620030"
+      },
+      "pdfValidation": {
+        "pages": 22,
+        "errors": []
+      }
+    },
+    "tdd": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/04_AIAE_Technical_Details.html",
+      "pages": 134,
+      "changed": [
+        {
+          "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+          "page": 89,
+          "register": true
+        }
+      ],
+      "integrity": {
+        "pagesUnchanged": true,
+        "chartGeometryUnchanged": true,
+        "datesUnchanged": true,
+        "obsoleteIDPresent": false,
+        "registerIDs": [
+          "DEP-01",
+          "DEP-02",
+          "DEP-03",
+          "DEP-04",
+          "DEP-05"
+        ],
+        "hostingCorrect": true,
+        "metiqCorrect": true
+      },
+      "checks": {
+        "screen": {
+          "pages": 134,
+          "errors": [],
+          "layout": [
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 89,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 90,
+              "widthMM": 209.996484375,
+              "heightMM": 236.18610026041665,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 134,
+          "errors": [],
+          "layout": [
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 89,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 90,
+              "widthMM": 209.996484375,
+              "heightMM": 296.99892578124997,
+              "clearanceMM": 57.81145833333333
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "hashes": {
+        "html": "de315fdb31ac973dedf13bebbbe534c73a1113042af6bc73478a83205f3ef0c0",
+        "pdf": "a3af44d46686fe1bfb041190d6bf601a8da184f0e3193f53786f8e6fc78ffb22"
+      },
+      "previousHashes": {
+        "html": "c5a91495e7b2a6634cd2ce94ced4b35d6200a08a1f1b94732ccfb60ed1cc6f49",
+        "pdf": "373dbc6878622c399d2cace4643a8948dfc41167618fbce73b3f37c06d28355c"
+      },
+      "pdfValidation": {
+        "pages": 134,
+        "errors": []
+      }
+    },
+    "standalone-A": {
+      "file": "/Users/sahilsingh/Desktop/metlife/AIAE_Gantt_Start_2026-11-16.html",
+      "pages": 3,
+      "changed": [
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-16",
+          "page": 2,
+          "register": false
+        },
+        {
+          "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+          "page": 3,
+          "register": true
+        }
+      ],
+      "integrity": {
+        "pagesUnchanged": true,
+        "chartGeometryUnchanged": true,
+        "datesUnchanged": true,
+        "obsoleteIDPresent": false,
+        "registerIDs": [
+          "DEP-01",
+          "DEP-02",
+          "DEP-03",
+          "DEP-04",
+          "DEP-05"
+        ],
+        "hostingCorrect": true,
+        "metiqCorrect": true
+      },
+      "checks": {
+        "screen": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "hashes": {
+        "html": "0f5587880e2df92cc81e188f98e6ad579839d456ed0ed370c2f3f55ec4564c7a",
+        "pdf": "deb4ded5e3c799d42768b4a77895b899704963253a848396a586e9218324aaa4"
+      },
+      "previousHashes": {
+        "html": "a90f7dccb06ac9d9b289cb05060180215bc1bd9045e2a4c7f2b4c71970ba0a81",
+        "pdf": "3f8db6f78672fccb398e04ffc739f450cf8a48e41124a21d7d633e1b59b2fbe0"
+      },
+      "pdfValidation": {
+        "pages": 3,
+        "errors": []
+      }
+    },
+    "external-A": {
+      "file": "/Users/sahilsingh/Documents/AIAE_master_signoff_document/AIAE_Gantt_Start_2026-11-16.html",
+      "pages": 3,
+      "changed": [
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-16",
+          "page": 2,
+          "register": false
+        },
+        {
+          "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+          "page": 3,
+          "register": true
+        }
+      ],
+      "integrity": {
+        "pagesUnchanged": true,
+        "chartGeometryUnchanged": true,
+        "datesUnchanged": true,
+        "obsoleteIDPresent": false,
+        "registerIDs": [
+          "DEP-01",
+          "DEP-02",
+          "DEP-03",
+          "DEP-04",
+          "DEP-05"
+        ],
+        "hostingCorrect": true,
+        "metiqCorrect": true
+      },
+      "checks": {
+        "screen": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "hashes": {
+        "html": "0dd9e00980e0a90c53a675aabed87dc33f3213ed2977e81bfe87243258849d84",
+        "pdf": "ef319fcb1998d6f2e65fccf4c55eb0bda6cc8cd0cb59fa5eed3ad8d952e78490"
+      },
+      "previousHashes": {
+        "html": "ea1e9a1e86096770edc532498f0528405e333e366949760ea314ec5920de8719",
+        "pdf": "53f721f3ed031c62497c3173abf8ba1ec506df48d2f08ce73c4b096062e79d06"
+      },
+      "pdfValidation": {
+        "pages": 3,
+        "errors": []
+      }
+    },
+    "standalone-B": {
+      "file": "/Users/sahilsingh/Desktop/metlife/AIAE_Gantt_Start_2026-11-23.html",
+      "pages": 3,
+      "changed": [
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-23",
+          "page": 2,
+          "register": false
+        },
+        {
+          "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+          "page": 3,
+          "register": true
+        }
+      ],
+      "integrity": {
+        "pagesUnchanged": true,
+        "chartGeometryUnchanged": true,
+        "datesUnchanged": true,
+        "obsoleteIDPresent": false,
+        "registerIDs": [
+          "DEP-01",
+          "DEP-02",
+          "DEP-03",
+          "DEP-04",
+          "DEP-05"
+        ],
+        "hostingCorrect": true,
+        "metiqCorrect": true
+      },
+      "checks": {
+        "screen": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "hashes": {
+        "html": "2941d2eb23e2822fd193ead043a45c35b735ce68641d6864a0e2ada04c7af374",
+        "pdf": "9958b5664ec13ac9f42742a219bbd61928be6fc46b5ad5d55aefc6693c3f1e85"
+      },
+      "previousHashes": {
+        "html": "74d26b1873bebc1a95e4d709d5c187fe93de37eca3c8d67dc2205c959d285820",
+        "pdf": "d65e2c3a195f2dffb2bdcff6fc74780f5f2d32d7bc7372d1ffe3d2cb5fac71b1"
+      },
+      "pdfValidation": {
+        "pages": 3,
+        "errors": []
+      }
+    },
+    "external-B": {
+      "file": "/Users/sahilsingh/Documents/AIAE_master_signoff_document/AIAE_Gantt_Start_2026-11-23.html",
+      "pages": 3,
+      "changed": [
+        {
+          "id": "BRD-DEPLOYMENT-2026-11-23",
+          "page": 2,
+          "register": false
+        },
+        {
+          "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+          "page": 3,
+          "register": true
+        }
+      ],
+      "integrity": {
+        "pagesUnchanged": true,
+        "chartGeometryUnchanged": true,
+        "datesUnchanged": true,
+        "obsoleteIDPresent": false,
+        "registerIDs": [
+          "DEP-01",
+          "DEP-02",
+          "DEP-03",
+          "DEP-04",
+          "DEP-05"
+        ],
+        "hostingCorrect": true,
+        "metiqCorrect": true
+      },
+      "checks": {
+        "screen": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "hashes": {
+        "html": "88e5e3f90be632894ef98211aab7533d1f280f663baaf126f7c09812c3a87b7a",
+        "pdf": "2cc070d672f12c26f0c28d6eaae23c3dc825ded819d63fcbb297f1ba7b43331b"
+      },
+      "previousHashes": {
+        "html": "f2642f8477073c7a6c65fcfd1595ac7ce7c3476357ba14adaad174d1044a2ef8",
+        "pdf": "6a5e599a863d38f1963f3b25ef803dc1db2b0c774f22e4001ef5e76c90d01ebf"
+      },
+      "pdfValidation": {
+        "pages": 3,
+        "errors": []
+      }
+    }
+  },
+  "status": "Complete",
+  "datesAndStatusesUnchanged": true
+}
