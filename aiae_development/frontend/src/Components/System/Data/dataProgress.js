@@ -20,10 +20,20 @@ const confirmedUpFront = dataSources.sources
 export const sourcesProgress = createSessionStore(() => ({
   confirmed: [...confirmedUpFront],
   added: [],
+  /** Field sheets accepted for a source, by source id. */
+  sheets: {},
   approved: false,
 }));
 
-export const mappingProgress = createSessionStore(() => ({ approved: false }));
+
+
+export const mappingProgress = createSessionStore(() => ({
+  approved: false,
+  /** Conflict mappings the user settled. */
+  resolved: [],
+  /** The precedence chosen for the consent conflict, if any. */
+  resolution: null,
+}));
 
 export const flowProgress = createSessionStore(() => ({ approved: false }));
 
@@ -31,6 +41,12 @@ export const flowProgress = createSessionStore(() => ({ approved: false }));
 export const modelProgress = createSessionStore(() => ({
   approved: false,
   protection: [],
+}));
+
+/** The synthetic dataset and mock contracts, accepted by two named owners. */
+export const syntheticProgress = createSessionStore(() => ({
+  signoffs: [],
+  accepted: false,
 }));
 
 /** How much of the Data stage is done, as a share of the whole stage. */
@@ -45,12 +61,14 @@ export const dataStagePercent = (systemId) => {
   const mapping = mappingProgress.read(systemId);
   const flow = flowProgress.read(systemId);
   const model = modelProgress.read(systemId);
+  const synthetic = syntheticProgress.read(systemId);
 
   return Math.round(
     (sourcePercent +
       (mapping.approved ? 100 : 0) +
       (flow.approved ? 100 : 0) +
-      (model.approved ? 100 : 0)) /
-      4,
+      (model.approved ? 100 : 0) +
+      (synthetic.accepted ? 100 : 0)) /
+      5,
   );
 };

@@ -30,7 +30,7 @@ export const systems = [
     summary:
       "One system for PNB MetLife India digital leads: captures and de-duplicates web and campaign leads, checks consent per channel and routes qualified enquiries to an advisor.",
     health: "Healthy",
-    stage: "Pilot",
+    stage: "POC",
     /** Which lifecycle module this system is in — the switcher shows it. */
     currentModule: "context",
     contextPercent: 0,
@@ -48,172 +48,8 @@ export const systems = [
   },
 ];
 
-/**
- * The lifecycle a system moves through, in order.
- *
- * Every module is listed from the first day so the rail shows the whole shape of
- * the work up front; only the module you are in is unlocked, and a module unlocks
- * once the one before it is approved. `views` become the header's tabs, which is
- * why a module with a single view shows no tabs at all.
- *
- * `Monitor` is deliberately outside the counted stages — it is the steady state
- * a system settles into once Handover is approved, so the header counts the nine
- * modules that lead up to it.
- */
-export const lifecycleModules = [
-  {
-    id: "context",
-    label: "Context",
-    /** Every module is listed from day one; which are open is decided by the
-        progress each one has actually made, not by this flag. */
-    description: "Confirm the starting details for your system.",
-    views: [
-      { id: "clarification", label: "Clarification questions" },
-      { id: "understanding", label: "Understanding" },
-      { id: "package", label: "Context package" },
-    ],
-  },
-  {
-    id: "requirements",
-    label: "Requirements",
-    /** What has to be approved before this module opens. */
-    gate: "Context package",
-    description: null,
-    views: [{ id: "review", label: "Review & approve" }],
-  },
-  {
-    id: "data",
-    label: "Data",
-    /** What has to be approved before this module opens. */
-    gate: "Requirements",
-    description: null,
-    views: [
-      { id: "sources", label: "Sources" },
-      { id: "mapping", label: "Field mapping" },
-      { id: "flow", label: "Data flow" },
-      { id: "model", label: "ER Diagram" },
-    ],
-  },
-  {
-    id: "design",
-    label: "Design",
-    /** What has to be approved before this module opens. */
-    gate: "Data",
-    description: null,
-    views: [
-      { id: "architecture", label: "Architecture" },
-      { id: "prototype", label: "Prototype & versions" },
-    ],
-  },
-  {
-    id: "plan",
-    label: "Plan",
-    /** What has to be approved before this module opens. */
-    gate: "Design",
-    description: null,
-    views: [
-      { id: "plan", label: "Build plan" },
-      { id: "tests", label: "Test scenarios" },
-    ],
-  },
-  {
-    id: "build",
-    label: "Build",
-    /** What has to be approved before this module opens. */
-    gate: "Plan",
-    description: null,
-    views: [
-      { id: "coding", label: "Coding" },
-      { id: "review", label: "Review & approve" },
-      { id: "sandbox", label: "Build Sandbox" },
-      { id: "test-data", label: "Test data generator" },
-    ],
-  },
-  {
-    id: "test",
-    label: "Test",
-    /** What has to be approved before this module opens. */
-    gate: "Build",
-    description: null,
-    views: [
-      { id: "running", label: "Testing" },
-      { id: "evidence", label: "Evidence report" },
-    ],
-  },
-  {
-    id: "uat",
-    label: "User testing",
-    /** What has to be approved before this module opens. */
-    gate: "Test",
-    description: null,
-    views: [{ id: "testing", label: "User testing" }],
-  },
-  {
-    id: "handover",
-    label: "Handover",
-    /** What has to be approved before this module opens. */
-    gate: "User testing",
-    description: null,
-    views: [{ id: "readiness", label: "Handover" }],
-  },
-  {
-    id: "monitor",
-    label: "Monitor",
-    /** What has to be approved before this module opens. */
-    gate: "Handover",
-    description:
-      "How the system is running and how leads are moving. AIAE suggests improvements; nothing changes until the right person approves.",
-    /** Monitor reads differently in each view, so the stage line follows it. */
-    viewDescriptions: {
-      connections: "The read-only evidence AIAE uses to analyse this system.",
-      overview:
-        "How the system is running and how leads are moving. AIAE suggests improvements; nothing changes until the right person approves.",
-      health:
-        "Is the system running reliably? Sends, delays and safety rules for Version 1, in India time (IST).",
-      campaigns:
-        "Where leads move forward and where they stall, from sign-up to handoff.",
-    },
-    views: [
-      { id: "connections", label: "Connections" },
-      { id: "overview", label: "Overview" },
-      { id: "health", label: "System health" },
-      { id: "campaigns", label: "Campaign performance" },
-    ],
-  },
-  {
-    id: "change",
-    label: "Change",
-    /** Reached from a monitoring suggestion; runs alongside a live system, so
-        it sits outside the counted lifecycle stages like Monitor. */
-    gate: "Handover",
-    description:
-      "A governed change to a running system. Version 1 keeps running while AIAE scopes, builds and tests the next version, and named people approve each gate.",
-    viewDescriptions: {
-      scope:
-        "Agree the scope with AIAE. It asks a few questions, then named approvers sign off before anything is built.",
-      "build-test":
-        "AIAE builds the next version in the test sandbox and runs every scenario, plus the new ones, before a named reviewer checks the code.",
-      "user-check":
-        "Named testers check the changed step in the pilot before the change is signed off.",
-      release:
-        "The Deployment Owner approves the release. Version 1 is kept for roll-back.",
-    },
-    views: [
-      { id: "scope", label: "Scope" },
-      { id: "build-test", label: "Build & test" },
-      { id: "user-check", label: "User check" },
-      { id: "release", label: "Release" },
-    ],
-  },
-];
-
-/** The modules the stage bar counts — Monitor and Change are the ones left out. */
-export const countedLifecycleModules = lifecycleModules.filter(
-  (module) => !["monitor", "change"].includes(module.id),
-);
-
 /** Stages that count as live, for the "In use" tile. */
-const liveStages = ["Pilot", "Live"];
+const liveStages = ["POC", "Live"];
 
 /**
  * The four headline tiles, derived from the list so the numbers can never
@@ -229,7 +65,7 @@ export function summaryStats(items = systems) {
     {
       label: "In use",
       value: items.filter((s) => liveStages.includes(s.stage)).length,
-      foot: "Pilot",
+      foot: "POC",
     },
     {
       label: "Waiting for you",
@@ -312,12 +148,12 @@ export const glossarySections = [
         "Japan or India. Each has its own separate copy of AIAE, so data, rules and approvals never cross.",
       ],
       [
-        "POC / Pilot",
-        "POC: a proof that it works (Japan, no live customers). Pilot: a first real trial (India, after approval).",
+        "POC",
+        "POC: a proof that it works on synthetic data in a development environment. MetLife leads SIT, QA and UAT on the candidate.",
       ],
       ["SSO", "Signing in with your MetLife company account."],
       [
-        "Sandbox data",
+        "Development data",
         "Non-production records used for building and testing. Nothing connects to MetLife systems or customers.",
       ],
       [
@@ -399,7 +235,7 @@ export const glossarySections = [
       ],
       ["Test scenario", "A situation to try, with the result we expect."],
       [
-        "Test sandbox",
+        "Development environment",
         "A safe, separate copy where the system is built and tested with non-production records.",
       ],
       [
@@ -407,7 +243,7 @@ export const glossarySections = [
         "Business users try the tested version and confirm it works as agreed.",
       ],
       [
-        "Evidence report",
+        "Test report",
         "Saved test results linked to the exact version tested.",
       ],
       [
@@ -498,7 +334,7 @@ export const shortcutsNote =
 export const systemFilters = [
   {
     label: "All stages",
-    options: ["All stages", "In progress", "Pilot", "Live"],
+    options: ["All stages", "In progress", "POC", "Live"],
   },
   {
     label: "All journeys",
@@ -693,11 +529,11 @@ export const workspaceRoles = [
   "Data Owner",
   "Design Reviewer",
   "Security Owner",
-  "Code Reviewer",
-  "Technical UAT Approver",
-  "Business UAT Approver",
-  "Deployment Owner",
-  "Operations Owner",
+  "AIAE Technical Reviewer",
+  "Technical Lead",
+  "Repository Owner",
+  "MetLife QA Lead",
+  "MetLife IT / Platform Owner",
   "Compliance",
   "Brand Reviewer",
   "Accessibility Reviewer",
@@ -727,7 +563,7 @@ export const workspacePeople = [
     initials: "PS",
     name: "Priya Sharma",
     title: "Head of Digital Marketing",
-    roles: ["Requester", "Business Owner", "Design Reviewer", "Code Reviewer"],
+    roles: ["Requester", "Business Owner", "Design Reviewer", "AIAE Technical Reviewer"],
     accessGroup: "owners",
     isCurrentUser: true,
   },
@@ -755,7 +591,7 @@ export const workspacePeople = [
     initials: "RG",
     name: "Rohan Gupta",
     title: "QA and Security Lead",
-    roles: ["Technical UAT Approver", "Security Owner"],
+    roles: ["MetLife QA Lead", "Security Owner"],
     accessGroup: "User testing approvers",
   },
   {
@@ -764,7 +600,7 @@ export const workspacePeople = [
     initials: "KR",
     name: "Kavya Reddy",
     title: "Campaign Manager",
-    roles: ["Business UAT Approver"],
+    roles: ["Technical Lead"],
     accessGroup: "User testing approvers",
   },
   {
@@ -773,7 +609,7 @@ export const workspacePeople = [
     initials: "VS",
     name: "Vikram Singh",
     title: "Release Manager",
-    roles: ["Deployment Owner"],
+    roles: ["MetLife IT / Platform Owner"],
     accessGroup: "Release",
   },
   {
@@ -782,7 +618,7 @@ export const workspacePeople = [
     initials: "AD",
     name: "Ananya Das",
     title: "Platform Operations Lead",
-    roles: ["Operations Owner"],
+    roles: ["Repository Owner"],
     accessGroup: "Operations",
   },
   {
@@ -890,7 +726,7 @@ export const workspacePeople = [
     initials: "SG",
     name: "Sameer Gupta",
     title: "Backend Engineer",
-    roles: ["Code Reviewer"],
+    roles: ["AIAE Technical Reviewer"],
     accessGroup: "owners",
   },
   {
@@ -899,7 +735,7 @@ export const workspacePeople = [
     initials: "KP",
     name: "Kiran Patel",
     title: "QA Engineer",
-    roles: ["Technical UAT Approver"],
+    roles: ["MetLife QA Lead"],
     accessGroup: "User testing approvers",
   },
   {
@@ -917,7 +753,7 @@ export const workspacePeople = [
     initials: "MA",
     name: "Manish Agarwal",
     title: "DevOps Engineer",
-    roles: ["Code Reviewer", "Deployment Owner"],
+    roles: ["AIAE Technical Reviewer", "MetLife IT / Platform Owner"],
     accessGroup: "Release",
   },
   {
@@ -966,42 +802,42 @@ export const approverDecisions = [
   {
     id: "dec-004",
     decision: "Security Owner",
-    scope: "Security checks on designs and releases",
+    scope: "Security checks on the design and candidate",
     approverId: "per-004",
     substituteId: null,
   },
   {
     id: "dec-005",
-    decision: "Code Reviewer",
+    decision: "AIAE Technical Reviewer",
     scope: "Code changes",
     approverId: "per-001",
     substituteId: null,
   },
   {
     id: "dec-006",
-    decision: "Technical UAT Approver",
-    scope: "Test release and user testing sign-off",
+    decision: "MetLife QA Lead",
+    scope: "POC test specification",
     approverId: "per-004",
     substituteId: null,
   },
   {
     id: "dec-007",
-    decision: "Business UAT Approver",
-    scope: "User testing sign-off",
+    decision: "Technical Lead",
+    scope: "BRD, build plan and repository baseline",
     approverId: "per-005",
     substituteId: null,
   },
   {
     id: "dec-008",
-    decision: "Deployment Owner",
-    scope: "Hand over / go live",
+    decision: "MetLife IT / Platform Owner",
+    scope: "Access, environment and platform tickets",
     approverId: "per-006",
     substituteId: "per-007",
   },
   {
     id: "dec-009",
-    decision: "Operations Owner",
-    scope: "Monitoring and roll-back",
+    decision: "Repository Owner",
+    scope: "Repository baseline and branch protection",
     approverId: "per-007",
     substituteId: null,
   },
@@ -1091,13 +927,13 @@ export const regionDetails = {
   instanceName: "India AIAE instance (PNB MetLife)",
   lockNote: "Region is fixed. Workspace details can be edited.",
   region: workspace.regionName,
-  phase: "Pilot",
+  phase: "POC",
   phaseNote:
-    "Pilot, Live use only after the pilot decision (11–12 Feb 2027) and release approval.",
+    "Proof of concept. MetLife leads SIT, QA and UAT and decides on any wider use.",
   department: workspace.workspaceName,
   timeZone: "IST",
   channels: ["Email", "SMS", "WhatsApp"],
-  summary: `Lead nurturing systems for PNB MetLife ${workspace.regionName}. Pilot.`,
+  summary: `Lead nurturing systems for PNB MetLife ${workspace.regionName}. POC.`,
 };
 
 /** Why this data never leaves the region, and the rules that enforce it. */
@@ -1117,7 +953,7 @@ export const dataResidency = {
   ],
 };
 
-/** Programme dates. The pilot window is a decision, not a deployment. */
+/** Programme dates. The POC window is a decision, not a deployment. */
 export const keyDates = [
   { id: "date-001", label: "India readiness review", value: "4 Jan 2027" },
   { id: "date-002", label: "India build", value: "4 Jan 2027 – 15 Jan 2027" },
@@ -1128,7 +964,7 @@ export const keyDates = [
   },
   {
     id: "date-004",
-    label: "Pilot decision (not a deployment date)",
+    label: "POC decision point (not a deployment date)",
     value: "11 Feb 2027 – 12 Feb 2027",
   },
 ];
@@ -1172,7 +1008,7 @@ export const referenceDocuments = {
         sections: [
           {
             title: "Purpose",
-            body: "Build one lead nurturing system for PNB MetLife India digital leads. It should move more qualified leads to sales faster, within the contact rules. Pilot in the India AIAE instance; all times in IST.",
+            body: "Build one lead nurturing system for PNB MetLife India digital leads. It should move more qualified leads to sales faster, within the contact rules. Proof of concept in the India AIAE instance; all times in IST.",
           },
           {
             title: "Workflows in scope",
@@ -1321,6 +1157,19 @@ export const documentRules =
   "PDF, Word, Excel, PowerPoint, CSV or text · 20 MB per file";
 
 /**
+ * What intake recorded for each reference document: owner, region, version,
+ * date, provenance and whether it may be processed. Keyed by document id.
+ */
+export const referenceIntake = {
+  "doc-001": { ownerId: "dir-001", region: "India", version: "v1.0", date: "2026-08-21", provenance: "Provided by the business", permission: "permitted" },
+  "doc-002": { ownerId: "dir-001", region: "India", version: "v1", date: "2026-09-04", provenance: "Workshop or meeting notes", permission: "permitted" },
+  "doc-003": { ownerId: "dir-001", region: "India", version: "v3", date: "2026-09-10", provenance: "Provided by the business", permission: "permitted" },
+  "doc-004": { ownerId: "dir-011", region: "India", version: "v2", date: "2026-08-30", provenance: "Internal MetLife repository", permission: "permitted" },
+  "doc-005": { ownerId: "dir-002", region: "India", version: "v4", date: "2026-07-15", provenance: "Regulator or industry body", permission: "permitted" },
+  "doc-006": { ownerId: "dir-002", region: "India", version: "v1", date: "2026-09-12", provenance: "Provided by the business", permission: "permitted" },
+};
+
+/**
  * Who approves what on a new system. These start as the workspace defaults —
  * the wizard only changes the people who differ for this system.
  *
@@ -1338,6 +1187,12 @@ export const systemApproverRoles = [
     role: "Data Owner",
     personId: "dir-002",
     hint: "Approves how your inputs and data are used",
+  },
+  {
+    id: "qa-lead",
+    role: "MetLife QA Lead",
+    personId: "dir-004",
+    hint: "Approves and locks the POC test specification",
   },
   {
     id: "design-reviewer-1",
@@ -1360,37 +1215,29 @@ export const systemApproverRoles = [
   },
   {
     id: "code-reviewer",
-    role: "Code Reviewer",
+    role: "AIAE Technical Reviewer",
     personId: "dir-001",
     hint: "Reviews code changes",
     advanced: true,
   },
   {
-    id: "technical-uat-approver",
-    role: "Technical UAT Approver",
-    personId: "dir-004",
-    hint: "Signs off technical user testing",
-    advanced: true,
-  },
-  {
-    id: "business-uat-approver",
-    role: "Business UAT Approver",
+    id: "technical-lead",
+    role: "Technical Lead",
     personId: "dir-005",
-    hint: "Signs off business user testing",
-    advanced: true,
+    hint: "Approves the BRD, the build plan and the repository baseline",
   },
   {
-    id: "deployment-owner",
-    role: "Deployment Owner",
-    personId: "dir-006",
-    hint: "Approves the hand-over or release",
-    advanced: true,
-  },
-  {
-    id: "operations-owner",
-    role: "Operations Owner",
+    id: "repository-owner",
+    role: "Repository Owner",
     personId: "dir-007",
-    hint: "Runs the system after release",
+    hint: "Confirms the repository baseline and branch protection",
+    advanced: true,
+  },
+  {
+    id: "it-platform-owner",
+    role: "MetLife IT / Platform Owner",
+    personId: "dir-006",
+    hint: "Owns access, environment and platform tickets",
     advanced: true,
   },
 ];
@@ -1413,12 +1260,12 @@ export const newSystemRepository = {
   ],
   repositoryHint: "Dedicated repository for this system.",
   defaultBranch: "main",
-  workingBranch: "aiae/india-lead-nurturing-system",
+  workingBranch: "development",
   branchNote:
-    "Changes go through pull-request review, with no direct writes to main.",
+    "AIAE builds each task on its own feature branch, merges passing work into development, and opens a development → main pull request for MetLife. It never writes to main.",
   permissions: [
     "Read code",
-    "Create branches under aiae/*",
+    "Create feature branches from development",
     "Open pull requests for human review",
     "Read build and test results",
   ],
@@ -1529,7 +1376,7 @@ export const systemOverview = {
       {
         label: "Sales Handoff",
         value: "Salesforce Queue",
-        suffix: "at priority score ≥ 70 or call request",
+        suffix: "at priority score ≥ 80 or call request",
       },
       { label: "Supported Languages", value: "English, Hindi" },
     ],
@@ -1596,32 +1443,24 @@ export const systemSettings = {
       { id: "business-owner", role: "Business Owner", personId: "dir-001" },
       { id: "data-owner", role: "Data Owner", personId: "dir-002" },
       { id: "design-reviewer", role: "Design Reviewer", personId: "dir-003" },
-      { id: "code-reviewer", role: "Code Reviewer", personId: "dir-001" },
-      {
-        id: "technical-uat",
-        role: "Technical UAT Approver",
-        personId: "dir-004",
-      },
-      {
-        id: "business-uat",
-        role: "Business UAT Approver",
-        personId: "dir-005",
-      },
-      { id: "deployment-owner", role: "Deployment Owner", personId: "dir-006" },
-      { id: "operations-owner", role: "Operations Owner", personId: "dir-007" },
+      { id: "code-reviewer", role: "AIAE Technical Reviewer", personId: "dir-001" },
+      { id: "qa-lead", role: "MetLife QA Lead", personId: "dir-004" },
+      { id: "technical-lead", role: "Technical Lead", personId: "dir-005" },
+      { id: "repository-owner", role: "Repository Owner", personId: "dir-007" },
+      { id: "it-platform-owner", role: "MetLife IT / Platform Owner", personId: "dir-006" },
     ],
   },
 
   repository: {
     blurb:
-      "Where AIAE stores this system’s code. It works on its own branch and proposes every change for code review; it never changes the main branch directly.",
+      "Where AIAE stores this system’s code. It builds on feature branches that merge into development, and hands MetLife a development → main pull request; it never changes the main branch.",
     provider: "Azure Repos",
     connectionNote: "Connected",
     organisation: "pnbmetlife-aiae",
     area: "Lead Nurturing",
     repository: "aiae-india-lead-nurturing-system",
     mainBranch: "main",
-    workingBranch: "aiae/india-lead-nurturing-system",
+    workingBranch: "development",
     connectedAt: "14 Oct 2026 · 16:03 IST",
   },
 
@@ -1642,10 +1481,22 @@ export const systemFiles = {
   questionsTotal: 11,
   questionsAnswered: 0,
   createdTotal: 11,
+  /** Sources intake held back and sent back, with the reason given. */
+  returnedSources: [
+    {
+      id: "doc-ret-001",
+      name: "Old_Lead_Export_2024.xlsx",
+      type: "XLSX",
+      size: "6.2 MB",
+      guardrail: "unreadable",
+      reason: "The file is password protected and could not be opened.",
+      returned: true,
+    },
+  ],
   upcoming: [
     {
-      id: "context-summary",
-      title: "Context summary",
+      id: "context-scope",
+      title: "Objective and scope basis",
       module: "Context",
       next: true,
     },
@@ -1662,7 +1513,7 @@ export const systemFiles = {
     { id: "html-prototype", title: "HTML prototype", module: "Design" },
     { id: "build-plan", title: "Build plan", module: "Plan" },
     { id: "test-scenarios", title: "Test scenarios", module: "Plan" },
-    { id: "evidence-report", title: "Evidence report", module: "Test" },
+    { id: "evidence-report", title: "Test report", module: "Test" },
   ],
   decisions: [],
 };
@@ -1697,130 +1548,77 @@ export const systemChat = {
 export const clarificationQuestions = [
   {
     id: "q01",
+    ifSkipped:
+      "No source is treated as the winner, so AIAE asks you at each conflict instead of resolving it.",
     question:
       "If the uploaded documents disagree, which source should AIAE treat as the current source of truth?",
     why: "AIAE records this choice and still shows every conflict it finds.",
     sources: ["doc-001", "doc-003", "doc-005"],
-    options: ["Ask me whenever sources conflict", "Other", "Not sure"],
   },
   {
     id: "q02",
+    ifSkipped:
+      "The data mapping starts from the sources found in the documents only; missing sources are added later at extra cost.",
     question: "Where do your leads and their data come from?",
     why: "Each confirmed source becomes a node in the data mapping.",
-    options: [
-      "Web / campaign lead forms",
-      "Consent & contact preferences",
-      "Adobe Campaign",
-      "SMS / WhatsApp provider",
-      "Salesforce",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q03",
+    ifSkipped:
+      "Channels are taken from the BRD (Email, SMS, WhatsApp) until confirmed, and each is marked as an assumption.",
     question: "Which channels will contact your leads?",
     why: "Every channel needs consent, contact rules and approved wording.",
-    options: [
-      "Email",
-      "SMS",
-      "WhatsApp template messages",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q04",
+    ifSkipped:
+      "All workflows named in the documents are drafted; scope may be wider than the first version needs.",
     question: "Which workflows or lead segments should this system cover?",
     why: "This defines the journeys included in the first version.",
-    options: [
-      "Young professional",
-      "Life event",
-      "Senior customer",
-      "Dormant revival",
-      "Active buyer",
-      "Face-to-face consultation",
-      "Web-to-call",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q05",
+    ifSkipped:
+      "Product wording is limited to what the approved templates already cover.",
     question: "Which products are in scope?",
     why: "Messages may use only approved information for the selected products.",
-    options: [
-      "Term life",
-      "Medical / health insurance",
-      "Retirement",
-      "Savings",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q06",
+    ifSkipped:
+      "Handoff is drafted to the sales destination in the BRD and marked as an assumption.",
     question: "Where should qualified leads go?",
     why: "The destination receives the lead and the advisor summary.",
-    options: [
-      "Sales / consultation destination",
-      "Salesforce",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q07",
+    ifSkipped:
+      "Success measures are not fixed, so requirements and monitoring cannot be traced to an outcome yet.",
     question: "What is the main goal and how will success be measured?",
     why: "AIAE traces requirements and monitoring back to this outcome.",
-    options: [
-      "Higher survey completion",
-      "Faster handoff to advisors / sales",
-      "Re-engage dormant leads",
-      "More completed consultations within the same budget",
-      "Other",
-      "Not sure",
-    ],
     /** A question can carry a second, narrower set under the first. */
     groups: [
       {
         id: "measures",
         label: "Success measures",
-        options: [
-          "Survey completion",
-          "Time to sales",
-          "Reply rate",
-          "Unsubscribe rate",
-          "Other",
-          "Not sure",
-        ],
       },
     ],
   },
   {
     id: "q08",
+    ifSkipped:
+      "Every uploaded item is treated as a working draft, never as approved policy or wording.",
     question:
       "Are the 6 uploaded items approved references, working drafts, or a mix?",
     why: "Working drafts are never presented as approved policy or approved message wording.",
-    options: [
-      "Approved references",
-      "Working drafts",
-      "A mix of both",
-      "Other",
-      "Not sure",
-    ],
   },
   {
     id: "q09",
+    ifSkipped:
+      "Only fields confirmed later are mapped; the first mapping draft will be shorter.",
     question:
       "I found 3 spreadsheet or field-list files. Should AIAE use every column as a candidate field?",
     why: "This controls the first data-mapping draft; every mapped field is still reviewed later.",
-    options: [
-      "Use every column as a candidate",
-      "Use only fields confirmed later",
-      "Other",
-      "Not sure",
-    ],
   },
 ];
 
@@ -1833,7 +1631,7 @@ export const clarificationQuestions = [
  */
 export const understanding = {
   headline:
-    "Combined from 6 files and 9 clarification answers. Every statement remains linked to its source.",
+    "Built from your accepted sources and clarification answers. Every statement remains linked to its source.",
   /** Left as a count so it can only ever describe the topics actually listed. */
   topics: [
     {
@@ -1979,25 +1777,34 @@ export const contextPackage = {
   status: "Draft",
   /** The agent's own account of the work, shown while it is happening. */
   draftSteps: [
-    "Drafting the context summary…",
+    "Drafting the objective and scope basis…",
     "Drafting the source register…",
     "Drafting the lead journey map…",
     "Drafting the assumptions and open questions…",
+    "Drafting the clarification register…",
   ],
   agentNote:
     "Synthesises verified sources, understanding facts, and journey rules into the executive Context Package",
   sections: [
     {
-      id: "summary",
-      title: "Context summary",
+      id: "scope",
+      title: "Objective and scope basis",
       blurb:
-        "What AIAE understood, with a source for every fact and how conflicts were settled.",
-      summary:
-        "Nurtures consented web and campaign leads with approved Email, SMS and WhatsApp template messages in English or Hindi, and passes ready leads to sales. Pilot on non-production records, times in IST.",
-      keyFacts: [
-        "Consent per channel; do-not-contact checked before every message.",
-        "Contact window 09:00–21:00 IST (proposed), at most 3 follow-ups.",
-        "Handoff to sales at a priority score of 80 (rule-based).",
+        "What the system is for, what it covers, what it leaves out, and how success is judged.",
+      objective:
+        "Re-engage consented web and campaign leads with approved messages, and hand ready leads to sales faster.",
+      scopeBasis:
+        "Scope comes from the India BRD v1.0 and the workflows and segments in the uploaded sources. Wording without approval is left out.",
+      constraints: [
+        "Development environment only. This is a proof of concept, not a production system.",
+        "Times in IST; contact window 09:00–21:00 (proposed).",
+        "Only approved templates in English and Hindi; every send checks consent and do-not-contact first.",
+      ],
+      successMeasures: [
+        "Survey completion",
+        "Time to sales",
+        "Reply rate",
+        "Unsubscribe rate",
       ],
     },
     {
@@ -2064,6 +1871,21 @@ export const contextPackage = {
         'Wording without approval is marked "Not approved".',
       ],
     },
+    {
+      id: "register",
+      title: "Clarification register",
+      blurb:
+        "Every question AIAE asked, what was answered or skipped, and what that changes.",
+    },
+  ],
+};
+
+/** The gate that ends Context: who signs, and the question they answer. */
+export const contextGate = {
+  question: "Understanding and scope basis accepted for BRD generation?",
+  signers: [
+    { id: "data", role: "Data Owner", note: "Named source owner", personId: "dir-002" },
+    { id: "business", role: "Business Owner", note: "Business / Product Owner", personId: "dir-001" },
   ],
 };
 
@@ -2081,9 +1903,9 @@ export const requirementDetails = {
   businessOwner: "Priya Sharma",
 
   scope: {
-    body: "A lead nurturing system for PNB MetLife India that captures website and campaign leads, contacts each lead only on channels they consented to, sends approved messages in their preferred language and hands ready leads to sales. It runs as a pilot; live use starts only after the pilot decision and release approval.",
+    body: "A lead nurturing system for PNB MetLife India that captures website and campaign leads, contacts each lead only on channels they consented to, sends approved messages in their preferred language and hands ready leads to sales. It is a proof of concept: MetLife leads validation and any wider use is a separate decision.",
     facts: [
-      { label: "Market", value: "India · pilot · times in IST" },
+      { label: "Market", value: "India · proof of concept · times in IST" },
       {
         label: "Channels",
         value: "Email (Adobe Campaign), SMS, WhatsApp template messages",
@@ -2092,6 +1914,35 @@ export const requirementDetails = {
       { label: "Handoff", value: "Sales destination at a priority score of 80" },
     ],
     cites: ["India BRD · Goals"],
+  },
+
+  /** The POC BRD summary: the baseline later stages trace back to. */
+  brd: {
+    objective:
+      "Re-engage consented web and campaign leads with approved messages, and hand ready leads to sales faster.",
+    inScope: [
+      "Lead capture and de-duplication",
+      "Per-channel consent and do-not-contact checks",
+      "Journey segments, contact window and follow-ups",
+      "Approved templates in English and Hindi",
+      "Priority score and sales handoff",
+    ],
+    dependencies: [
+      "Approved Context Package, Version 1",
+      "SMS and WhatsApp provider access (Enabler readiness)",
+      "Compliance confirmation of the contact window",
+    ],
+    gate: "The Business Owner and the Technical Lead approve the BRD, scope baseline and requirement baseline.",
+  },
+
+  /** Priority and what each requirement leaves out. Kept by requirement id. */
+  itemExtras: {
+    "REQ-01": { priority: "Must", exclusions: "Merging leads across different people with similar details." },
+    "REQ-02": { priority: "Must", exclusions: "Inferring marketing consent from a service interaction." },
+    "REQ-03": { priority: "Should", exclusions: "Product recommendation and open-ended assistants." },
+    "REQ-04": { priority: "Must", exclusions: "Voice bots and automated calls." },
+    "REQ-05": { priority: "Must", exclusions: "Machine-learned scoring; the score is rule-based." },
+    "REQ-06": { priority: "Should", exclusions: "Tamil templates; they come in a later approved version." },
   },
 
   items: [
@@ -2233,7 +2084,7 @@ export const requirementDetails = {
       title: "Keep lead data in India",
       text: "Store and process lead data, uploaded files, backups and operational logs only in the approved India hosting boundary.",
       verification:
-        "Review the deployment, storage, backup and logging locations before release and confirm that customer data is not sent outside the approved boundary.",
+        "Review the deployment, storage, backup and logging locations before handoff and confirm that customer data is not sent outside the approved boundary.",
       status: "Compliance confirmation required",
     },
     {
@@ -2260,7 +2111,7 @@ export const requirementDetails = {
       title: "Survey completion rate",
       text: "Compare the share of eligible nurtured leads who complete the survey with the approved current-campaign baseline.",
       target:
-        "Improve on the approved baseline; the Business Owner confirms the numeric target before the pilot starts.",
+        "Improve on the approved baseline; the Business Owner confirms the numeric target before the POC demonstration.",
       calculation:
         "Completed surveys divided by eligible nurtured leads during the same reporting period.",
     },
@@ -2302,8 +2153,8 @@ export const requirementDetails = {
     {
       id: "AS-03",
       title: "Version 1 supports English and Hindi",
-      text: "Tamil message templates are outside the pilot and will be added in a later approved version.",
-      impact: "The pilot needs an agreed fallback for a lead who requests Tamil.",
+      text: "Tamil message templates are outside this POC and will be added in a later approved version.",
+      impact: "The POC needs an agreed fallback for a lead who requests Tamil.",
       confirmedBy: "Business Owner",
     },
   ],
@@ -2367,7 +2218,7 @@ export const requirementDetails = {
 
   /** What approval hands on to the next stage. */
   approvesUnlock:
-    "Data design unlocks: AIAE maps your lead sources, consent records and channels to the new system.",
+    "Approving locks the requirement baseline and unlocks Data, where the POC test specification is defined.",
 
   /** Shown while AIAE prepares the draft the first time the stage is opened. */
   prepareSteps: [
@@ -3295,7 +3146,7 @@ export const dataModel = {
   ],
 
   complianceNote:
-    "Confirm each item with Compliance (Sanjay Kulkarni) before the pilot.",
+    "Confirm each item with Compliance (Sanjay Kulkarni) before the demonstration.",
 
   prepareSteps: [
     { id: "schema", label: "Compiling canonical entity structures" },
@@ -3727,7 +3578,7 @@ export const architecture = {
     {
       id: "ai",
       title: "AI architecture",
-      blurb: "MeloQ, LangGraph, RAG pipeline, safety, and observability",
+      blurb: "MetIQ, LangGraph, RAG pipeline, safety, and observability",
       summary:
         "How AIAE reasons over the approved work, what it is allowed to see, and how every decision is traced.",
       bands: [
@@ -3948,7 +3799,7 @@ export const componentDetail = {
   "ingest": {
     what: "Receives leads from web and campaign forms and normalises phone numbers to phone_e164.",
     data: ["lead_id", "phone_e164", "email"],
-    controls: ["Sample data only in the sandbox"],
+    controls: ["Synthetic data only in the development environment"],
     questions: [],
   },
   "identity": {
@@ -3991,7 +3842,7 @@ export const componentDetail = {
     what: "Sends ready leads to the sales destination in Salesforce with a summary.",
     data: ["Advisor handoff"],
     controls: ["Threshold 80"],
-    questions: ["Which Salesforce queue receives pilot leads?"],
+    questions: ["Which Salesforce queue receives handed-off leads?"],
   },
   "leaddb": {
     what: "Holds leads, consent per channel and journey assignments.",
@@ -4014,13 +3865,13 @@ export const componentDetail = {
   "campaign": {
     what: "Sends email and returns events.",
     data: ["Message event"],
-    controls: ["Test workspace in the pilot"],
+    controls: ["Test workspace in the development environment"],
     questions: [],
   },
   "salesforce": {
     what: "Receives ready leads.",
     data: ["Advisor handoff"],
-    controls: ["Sandbox in the pilot"],
+    controls: ["Development environment, POC only"],
     questions: [],
   },
   "az-appgw": {
@@ -4351,7 +4202,7 @@ export const buildPlan = {
       id: "tests",
       title: "Test design agent",
       job: "Test scenarios",
-      desc: "Creates scenarios for each requirement, with four case types per scenario",
+      desc: "Creates scenarios for each requirement, with the seven locked case types per scenario",
       steps: [
         "Reading the approved prototype",
         "Drafting contact-window scenario 22:00 IST",
@@ -4365,10 +4216,10 @@ export const buildPlan = {
   phases: [
     {
       n: 1,
-      label: "Prepare sandbox",
+      label: "Prepare development environment",
       days: 0.5,
       owner: "AIAE",
-      summary: "Isolated environment, sample leads, safety rules",
+      summary: "Isolated environment, synthetic leads, safety rules",
     },
     {
       n: 2,
@@ -4386,17 +4237,17 @@ export const buildPlan = {
     },
     {
       n: 4,
-      label: "Test in sandbox",
+      label: "Test in the development environment",
       days: 1,
       owner: "AIAE",
-      summary: "All scenarios on sample data, evidence report",
+      summary: "All scenarios on synthetic data, test report",
     },
     {
       n: 5,
-      label: "Release to user testing",
+      label: "Package for MetLife handoff",
       days: 1,
-      owner: "People",
-      summary: "Test app for the user testers, sign-off",
+      owner: "AIAE",
+      summary: "Candidate, manifest, evidence and the development → main pull request",
     },
   ],
 
@@ -4404,7 +4255,7 @@ export const buildPlan = {
     {
       id: "T-01",
       phase: 1,
-      title: "Create the isolated test sandbox",
+      title: "Create the development environment",
       owner: "AIAE",
       estimate: "2 h",
       reqs: ["REQ-02", "REQ-04"],
@@ -4417,15 +4268,15 @@ export const buildPlan = {
     {
       id: "T-02",
       phase: 1,
-      title: "Load sample Indian leads",
+      title: "Load synthetic Indian leads",
       owner: "AIAE",
       estimate: "1 h",
       reqs: ["REQ-01"],
       scenarios: ["SC-01"],
       deps: ["T-01"],
-      description: "Add realistic sample leads for the build and tests.",
+      description: "Add realistic synthetic leads for the build and tests.",
       detail:
-        "Load sample records shaped like the web and campaign lead forms. No customer data is used.",
+        "Load synthetic records shaped like the web and campaign lead forms. No customer data is used.",
     },
     {
       id: "T-03",
@@ -4560,7 +4411,7 @@ export const buildPlan = {
     {
       id: "T-13",
       phase: 4,
-      title: "Run all scenarios and write the evidence report",
+      title: "Run all scenarios and write the test report",
       owner: "AIAE",
       estimate: "3 h",
       reqs: ["REQ-01", "REQ-02", "REQ-03", "REQ-04", "REQ-05", "REQ-06"],
@@ -4573,21 +4424,53 @@ export const buildPlan = {
     {
       id: "T-14",
       phase: 5,
-      title: "Release to user testing",
-      owner: "Design Reviewer",
+      title: "Package the candidate for handoff",
+      owner: "AIAE",
       estimate: "1 day",
-      reqs: ["REQ-04"],
+      reqs: ["REQ-01", "REQ-02", "REQ-03", "REQ-04", "REQ-05", "REQ-06"],
       scenarios: [],
       deps: ["T-13"],
-      description: "Prepare the approved build for user testing.",
+      description: "Bundle the candidate for MetLife-led validation.",
       detail:
-        "Publish the tested version with sample data so user testers can review and sign off.",
+        "Assemble the candidate version, build manifest, development evidence and limitations, and open the development → main pull request. AIAE does not merge it.",
     },
+  ],
+
+  /** Who does each task and what it waits on. `needs` are Enabler readiness ids. */
+  taskExtras: {
+    "T-01": { lead: "Environment agent", sub: "Provisioning subagent", retries: 1, needs: ["IT-03", "EN-S5"] },
+    "T-02": { lead: "Data agent", sub: "Fixture subagent", retries: 1, needs: [] },
+    "T-03": { lead: "Build lead agent", sub: "Intake subagent", retries: 2, needs: ["IT-01", "IT-02"] },
+    "T-04": { lead: "Build lead agent", sub: "Matching subagent", retries: 2, needs: [] },
+    "T-05": { lead: "Build lead agent", sub: "Consent subagent", retries: 2, needs: ["IT-06"] },
+    "T-06": { lead: "Build lead agent", sub: "Journey subagent", retries: 2, needs: [] },
+    "T-07": { lead: "Build lead agent", sub: "Scheduling subagent", retries: 2, needs: [] },
+    "T-08": { lead: "Build lead agent", sub: "Language subagent", retries: 2, needs: [] },
+    "T-09": { lead: "Build lead agent", sub: "Integration subagent", retries: 2, needs: ["IT-05", "EN-S2"] },
+    "T-10": { lead: "Build lead agent", sub: "Interface subagent", retries: 2, needs: [] },
+    "T-11": { lead: "Delivery agent", sub: "Pull request subagent", retries: 3, needs: ["IT-01", "IT-02"] },
+    "T-12": { lead: "Build lead agent", sub: "Audit subagent", retries: 2, needs: [] },
+    "T-13": { lead: "Test agent", sub: "Evidence subagent", retries: 2, needs: ["EN-S5"] },
+    "T-14": { lead: "Delivery agent", sub: "Packaging subagent", retries: 1, needs: [] },
+  },
+
+  risks: [
+    { id: "RK-1", title: "Access is granted late", detail: "Tasks that wait on Enabler readiness cannot start; the rest carry on.", mitigation: "Track each ticket's target date; re-plan the waiting tasks only." },
+    { id: "RK-2", title: "Contact window not confirmed", detail: "The 09:00–21:00 IST window is an assumption until Compliance confirms.", mitigation: "Keep it as configuration; re-run the window cases when it changes." },
+    { id: "RK-3", title: "Provider sandboxes unavailable", detail: "SMS and WhatsApp integrations use mock contracts if sandboxes are late.", mitigation: "Build to the mock contracts first; swap when access is verified." },
+  ],
+
+  /** Work MetLife leads after handoff. Not part of AIAE's estimate. */
+  external: [
+    "SIT, QA and UAT on the exact candidate, led by MetLife.",
+    "Security, DevOps and cloud onboarding (checklist M2 and M3).",
+    "Merging the development → main pull request.",
   ],
 
   /** Said under the plan, so nobody has to work out what to look at. */
   whatToCheck: [
     "Every approved requirement has at least one task and one scenario behind it.",
+    "Every task that needs access names its Enabler readiness ticket, owner and required-before point.",
     "Consent, opt-out and do-not-contact are enforced before any message is prepared.",
     "The contact window is in IST and stays marked proposed until Compliance confirms.",
     "No task in this plan contacts a real customer.",
@@ -4596,17 +4479,11 @@ export const buildPlan = {
 
 /**
  * The scenarios the plan is checked against, grouped by the requirement each one
- * proves. Four cases per scenario: the expected path, an invalid input, the exact
- * rule limit, and an unusual but valid variation.
+ * proves. The cases for each scenario are the seven types in
+ * `testCasesScreen.caseTypes`, so Plan, Requirements and Test read one set.
  */
 export const testScenarios = {
   version: 1,
-  caseTypes: [
-    { id: "positive", label: "Positive" },
-    { id: "negative", label: "Negative" },
-    { id: "boundary", label: "Boundary" },
-    { id: "edge", label: "Edge" },
-  ],
   scenarios: [
     {
       id: "SC-01",
@@ -5071,60 +4948,35 @@ def test_fourth_follow_up_never_sent(lead_with_three):
 };
 
 /**
- * The test sandbox the approved code is deployed into.
- *
- * It is created isolated from production, which is the whole point of it, and
- * the two steps below are what the environment agent does before any sample
- * data is seeded.
+ * Stage 06: the development environment is created, the schema is applied
+ * and the synthetic data is loaded and validated.
+ * It is created isolated from production, which is the whole point of it.
+ * The steps below are what the environment agent does to set up the complete dev environment.
  */
 export const sandboxBuild = {
   banner: {
-    title: "Sample data only",
-    body: "Only generated sample data is used and production access is blocked. No production systems or production records are accessed.",
+    title: "Synthetic data only",
+    body: "This loads the synthetic dataset accepted in the Data stage. Only made-up records are used and production access is blocked.",
   },
   agent: {
-    title: "Sandbox steps",
+    title: "Development environment steps",
     sub: "Environment agent · isolated from production",
   },
   steps: [
     {
       id: "create",
-      label: "Create sandbox",
-      detail: "Create isolated test sandbox (no production access)",
+      label: "Create the development environment",
+      detail: "Create the development environment (no production access)",
     },
     {
       id: "schema",
       label: "Apply database schema",
       detail: "Apply DDL/migrations to isolated schema",
     },
-  ],
-  ready: {
-    title: "Sandbox created and schema applied",
-    body: "The schema is applied on approved existing capacity. No production systems are touched. Next, generate the sample data.",
-  },
-};
-
-/**
- * The sample data the sandbox is tested with.
- *
- * Everything here is generated: the records are made up, they are never read
- * from a production system, and they exist so the approved test scenarios have
- * something to run against.
- */
-export const sampleDataRun = {
-  banner: {
-    title: "Sample data only",
-    body: "Only generated sample data is used and production access is blocked. No production systems or production records are accessed.",
-  },
-  agent: {
-    title: "Data steps",
-    sub: "Made-up records only \u00b7 production records are never read",
-  },
-  steps: [
     {
       id: "seed",
-      label: "Seed sample data",
-      detail: "Generate and load only made-up records",
+      label: "Load the accepted synthetic dataset",
+      detail: "Loads dataset v1 from the Data stage; nothing is designed here",
     },
     {
       id: "validate",
@@ -5139,40 +4991,161 @@ export const sampleDataRun = {
     {
       id: "ready",
       label: "Ready",
-      detail: "Sandbox ready with sample data",
+      detail: "Development environment ready with synthetic data",
     },
   ],
   ready: {
-    title: "Sample data is seeded, validated and covered",
-    body: "Records passed validation and every approved test scenario has the data it needs. Only sample data is used and production access is blocked.",
+    title: "Development environment ready with synthetic data",
+    body: "Records passed validation and every approved test scenario has the data it needs. Only synthetic data is used and production access is blocked.",
+  },
+};
+;
+
+/**
+ * Stage 03 output: the synthetic dataset and the mock contracts. Nothing here
+ * is read from a real system; it is designed once, versioned and signed off,
+ * and the build only loads it.
+ */
+export const syntheticData = {
+  version: "v1",
+  banner: {
+    title: "Synthetic data only",
+    body: "Every record is made up. No real customer, lead or consent record is read, copied or masked. The source schemas in Sources are reference only.",
+  },
+  entities: [
+    { id: "leads", label: "Leads", count: 400, note: "Web and campaign form submissions" },
+    { id: "consents", label: "Consent records", count: 640, note: "Per channel, with source and timestamp" },
+    { id: "contacts", label: "Contact attempts", count: 1200, note: "Email, SMS and WhatsApp template messages" },
+    { id: "handoffs", label: "Sales handoffs", count: 60, note: "Leads at or above the priority score of 80" },
+  ],
+  charts: {
+    language: [
+      { label: "English", value: 70 },
+      { label: "Hindi", value: 30 },
+    ],
+    channelConsent: [
+      { label: "Email", value: 85 },
+      { label: "SMS", value: 60 },
+      { label: "WhatsApp", value: 45 },
+      { label: "No consent", value: 8 },
+    ],
+    segment: [
+      { label: "Young professional", value: 30 },
+      { label: "Life event", value: 25 },
+      { label: "Senior", value: 20 },
+      { label: "Dormant revival", value: 25 },
+    ],
+    scoreBand: [
+      { label: "0–20", value: 10 },
+      { label: "20–40", value: 25 },
+      { label: "40–60", value: 30 },
+      { label: "60–80", value: 20 },
+      { label: "80+", value: 15 },
+    ],
+  },
+  fixtures: [
+    { id: "fx-1", title: "Lead with SMS opt-out", detail: "Consent withdrawn on one channel only", refs: ["REQ-02 · SC-05"] },
+    { id: "fx-2", title: "Score exactly 80", detail: "At the handoff threshold", refs: ["REQ-05 · SC-13"] },
+    { id: "fx-3", title: "Contact at 21:00 IST", detail: "On the contact-window boundary", refs: ["REQ-04 · SC-12"] },
+    { id: "fx-4", title: "Same phone, two forms", detail: "Duplicate matched on phone_e164", refs: ["REQ-01 · SC-02"] },
+    { id: "fx-5", title: "Lead with no language", detail: "Falls back to English", refs: ["REQ-06 · SC-17"] },
+  ],
+  /** Rows the preview table shows; the full file is generated, never stored. */
+  preview: [
+    { id: "LD-1001", age: 27, language: "English", consent: "email · sms", dnd: false, score: 82, segment: "Young professional", created: "2026-09-12" },
+    { id: "LD-1002", age: 41, language: "Hindi", consent: "email", dnd: false, score: 64, segment: "Life event", created: "2026-09-14" },
+    { id: "LD-1003", age: 58, language: "Hindi", consent: "none", dnd: true, score: 41, segment: "Senior", created: "2026-09-15" },
+    { id: "LD-1004", age: 34, language: "English", consent: "whatsapp · email", dnd: false, score: 91, segment: "Young professional", created: "2026-09-18" },
+    { id: "LD-1005", age: 46, language: "Hindi", consent: "sms", dnd: false, score: 53, segment: "Dormant revival", created: "2026-09-21" },
+    { id: "LD-1006", age: 29, language: "", consent: "email", dnd: false, score: 74, segment: "Life event", created: "2026-09-24" },
+    { id: "LD-1007", age: 63, language: "Hindi", consent: "whatsapp", dnd: false, score: 12, segment: "Dormant revival", created: "2026-09-27" },
+    { id: "LD-1008", age: 38, language: "English", consent: "email · sms · whatsapp", dnd: false, score: 80, segment: "Young professional", created: "2026-09-30" },
+  ],
+  contracts: [
+    { id: "mc-consent", title: "Consent service", kind: "Consent", detail: "Returns the consent decision per lead and channel, with source and time." },
+    { id: "mc-permission", title: "Permission check", kind: "Permission", detail: "Allows or denies an action for a role; denial carries no protected data." },
+    { id: "mc-campaign", title: "Email campaign provider", kind: "Integration stub", detail: "Accepts a template send and returns a delivery status." },
+    { id: "mc-messaging", title: "SMS and WhatsApp provider", kind: "Integration stub", detail: "Accepts an approved template send and returns a delivery status." },
+    { id: "mc-sales", title: "Sales destination", kind: "Integration stub", detail: "Receives the lead and advisor summary and confirms receipt." },
+  ],
+  gate: {
+    question: "Synthetic representation accepted?",
+    signers: [
+      { id: "data", role: "Data Owner", personId: "dir-002" },
+      { id: "business", role: "Business Owner", personId: "dir-001" },
+    ],
   },
 };
 
 /**
- * The test run: what the sandbox does with the approved scenarios, and what it
+ * The synthetic data the development environment is tested with.
+ *
+ * Everything here is generated: the records are made up, they are never read
+ * from a production system, and they exist so the approved test scenarios have
+ * something to run against.
+ */
+export const sampleDataRun = {
+  banner: {
+    title: "Synthetic data only",
+    body: "Only generated synthetic data is used and production access is blocked. No production systems or production records are accessed.",
+  },
+  agent: {
+    title: "Data steps",
+    sub: "Made-up records only \u00b7 production records are never read",
+  },
+  steps: [
+    {
+      id: "seed",
+      label: "Load the accepted synthetic dataset",
+      detail: "Loads dataset v1 from the Data stage; nothing is designed here",
+    },
+    {
+      id: "validate",
+      label: "Validate records",
+      detail: "Referential integrity, constraints, counts",
+    },
+    {
+      id: "coverage",
+      label: "Confirm test coverage",
+      detail: "Smoke checks and required scenario coverage",
+    },
+    {
+      id: "ready",
+      label: "Ready",
+      detail: "Development environment ready with synthetic data",
+    },
+  ],
+  ready: {
+    title: "Synthetic data is loaded, validated and covered",
+    body: "Records passed validation and every approved test scenario has the data it needs. Only synthetic data is used and production access is blocked.",
+  },
+};
+
+/**
+ * The test run: what the development environment does with the approved scenarios, and what it
  * finds. One scenario fails on the first run so the review, the proposed fix
  * and the re-test all have something real to show; the re-test passes.
  *
- * Every scenario carries the result the sandbox observed and the count that
+ * Every scenario carries the result the development environment observed and the count that
  * backs it, so the numbers on screen are never invented by the view.
  */
 export const testingRun = {
   versionLabel: "Version 1 · Build #1",
   leads: 400,
-  datasetLabel: "sample India leads",
+  datasetLabel: "synthetic India leads",
   failingScenario: "SC-04",
 
   /** The steps before any requirement is checked. */
   prepareSteps: [
     {
       id: "sandbox-env",
-      label: "Provisioning isolated test sandbox",
+      label: "Provisioning the development environment",
       detail: "Approved existing capacity · India instance",
     },
     {
       id: "prepare",
-      label: "Loading 400 sample India leads into the sandbox",
-      detail: "Sample data only · no customer data",
+      label: "Loading 400 synthetic India leads into the development environment",
+      detail: "Synthetic data only · no customer data",
     },
     {
       id: "sandbox-health",
@@ -5188,15 +5161,27 @@ export const testingRun = {
     detail: "Traceability linked to approved plan",
   },
 
-  /** What the fix run does, in order, when the failed case is approved. */
+  /** What the repair run does, in order: the same controlled path as the build. */
   fixSteps: [
     {
       id: "apply",
-      label: "Coding agent is applying the fix to src/consent/consent_check.py",
+      label: "Repairing src/consent/consent_check.py on feature/t-05-consent-fix",
+    },
+    {
+      id: "pr",
+      label: "Opening the pull request and running PR checks",
+    },
+    {
+      id: "merge",
+      label: "Merging the passing pull request into development",
+    },
+    {
+      id: "restart",
+      label: "Restarting the candidate (new development commit)",
     },
     {
       id: "targeted",
-      label: "Running 3 targeted cases on the affected leads",
+      label: "Re-running the 3 impacted cases on the affected leads",
     },
     {
       id: "safety",
@@ -5204,12 +5189,21 @@ export const testingRun = {
     },
     {
       id: "all",
-      label: "Re-running all 18 scenarios (72 test cases) on 400 sample leads",
+      label: "Re-running the regression set on 400 synthetic leads",
     },
     {
       id: "record",
       label: "Recording the re-test for Version 1 · Build #1",
     },
+  ],
+
+  /** What this validation does not cover. The limitation register in the report. */
+  limitations: [
+    { id: "L-1", text: "Run in a development environment on synthetic data only. This is not SIT, QA or UAT." },
+    { id: "L-2", text: "SMS and WhatsApp providers are mock contracts; delivery is not tested against real providers." },
+    { id: "L-3", text: "The contact window 09:00–21:00 IST is proposed until Compliance confirms it." },
+    { id: "L-4", text: "No load, performance or penetration testing was run." },
+    { id: "L-5", text: "Accessibility, security and integration testing are part of MetLife's SIT and QA and are not covered here." },
   ],
 
   /** The headline checks a business owner looks at first. */
@@ -5248,8 +5242,8 @@ export const testingRun = {
 
   environment: [
     { label: "Version", value: "Version 1 · Build #1" },
-    { label: "Sandbox", value: "Test sandbox · India (sample data only)" },
-    { label: "Data", value: "400 sample India leads · no customer data" },
+    { label: "Sandbox", value: "Development environment · India (synthetic data only)" },
+    { label: "Data", value: "400 synthetic India leads · no customer data" },
     {
       label: "Messages",
       value: "Email, SMS and WhatsApp simulated · nothing sent",
@@ -5261,13 +5255,13 @@ export const testingRun = {
     "India data protection and contact rules: confirm with Compliance before anything goes live.",
 
   sampleLeads: [
-    { id: "IN-0412", name: "Sample lead IN-0412" },
-    { id: "IN-0588", name: "Sample lead IN-0588" },
-    { id: "IN-0730", name: "Sample lead IN-0730" },
+    { id: "IN-0412", name: "Synthetic lead IN-0412" },
+    { id: "IN-0588", name: "Synthetic lead IN-0588" },
+    { id: "IN-0730", name: "Synthetic lead IN-0730" },
   ],
 
   /**
-   * What the sandbox saw for every scenario, and the count behind it. SC-04
+   * What the development environment saw for every scenario, and the count behind it. SC-04
    * also carries the pair it fails with on the first run.
    */
   results: {
@@ -5358,7 +5352,7 @@ export const testingRun = {
     leads: 3,
     source: "Older web form records",
     happened:
-      "Three sample leads with active consent never received their first message. The consent check treated them as not consented. No message was sent to anyone without consent.",
+      "Three synthetic leads with active consent never received their first message. The consent check treated them as not consented. No message was sent to anyone without consent.",
     why: "Older web form records store consent_active as the text ‘yes’ instead of true, so the check did not recognise it.",
     fix: "Read consent values the same way everywhere: true, 1, ‘yes’ and ‘Y’ mean consented. Opt-out and do-not-contact still block every message. The change is one function in src/consent/consent_check.py.",
     file: "src/consent/consent_check.py",
@@ -5374,11 +5368,11 @@ export const testingRun = {
     safety: [
       "Opt-out and do-not-contact still block every message (SC-05 and SC-06 run again).",
       "Only the consent check changes.",
-      "The fix goes into Version 1 and the evidence report shows the issue and its re-test.",
+      "The fix goes into Version 1 and the test report shows the issue and its re-test.",
     ],
     retest: [
       "3 targeted cases: the leads stored with ‘yes’",
-      "Then every scenario on the same sample leads",
+      "Then every scenario on the same synthetic leads",
     ],
   },
 
@@ -5395,7 +5389,7 @@ export const userTesting = {
   protoVersion: 1,
   liveUrl: "https://uat-leadnurture.metlife.in/systems/sys-001",
   expiryDays: 14,
-  datasetLabel: "400 sample India leads · no customer data",
+  datasetLabel: "400 synthetic India leads · no customer data",
   dateLabel: "Dates are shown as DD/MM/YYYY",
   testers: [
     {
@@ -5413,7 +5407,7 @@ export const userTesting = {
   ],
   deploySteps: [
     { id: "create", label: "Creating the test app (prototype v1)" },
-    { id: "load", label: "Loading 400 sample India leads · no customer data" },
+    { id: "load", label: "Loading 400 synthetic India leads · no customer data" },
     { id: "smoke", label: "Running smoke checks on every screen" },
     { id: "ready", label: "Test app ready for testers" },
   ],
@@ -5562,221 +5556,42 @@ export const userTesting = {
 };
 
 /**
- * Handover: the release documents that are reviewed before the deployment
- * package is signed off, and the live environment connections that monitoring
- * is linked to afterwards.
- *
- * `{placeholders}` in document bodies are filled from `handoverPeople`.
+ * Stage 09 · Candidate handoff. AIAE's initial generation ends here: it hands a
+ * versioned candidate and an open, unmerged development → main pull request to
+ * MetLife. It never merges, never writes to main, never runs MetLife's SIT, QA
+ * or UAT, and never claims final acceptance.
  */
-export const handover = {
-  version: 1,
-  wholeProgramme: "India lead nurturing · production go-live",
-
-  people: [
-    { key: "businessOwner", role: "Business Owner", dir: "dir-001" },
-    { key: "dataOwner", role: "Data Owner", dir: "dir-002" },
-    { key: "compliance", role: "Compliance", dir: "dir-008" },
-    { key: "deploymentOwner", role: "Deployment Owner", dir: "dir-006" },
-    { key: "opsOwner", role: "Operations Owner", dir: "dir-007" },
+export const candidateHandoff = {
+  readiness: [
+    { id: "demo", label: "Demonstration cleared the candidate to package" },
+    { id: "commit", label: "Exact development commit verified" },
+    { id: "trace", label: "Traceability register complete" },
+    { id: "package", label: "Candidate package assembled" },
   ],
-
-  prepSteps: [
-    { id: "handover", label: "Preparing the handover and knowledge-transfer documents" },
-    { id: "operations", label: "Preparing operations and monitoring guides" },
-    { id: "release", label: "Preparing deployment, rollback and support documents" },
-    { id: "ready", label: "Handover documents ready for review" },
+  package: [
+    { id: "candidate", title: "Versioned candidate", detail: "Version and development commit" },
+    { id: "manifest", title: "Build manifest and hashes", detail: "Files, hashes and dependency versions" },
+    { id: "evidence", title: "Development test report", detail: "Evidence tied to this commit" },
+    { id: "spec", title: "Draft SIT, QA and UAT specification", detail: "Draft and unexecuted. MetLife executes and approves." },
+    { id: "limits", title: "Limitation register", detail: "What the development validation does not cover" },
+    { id: "history", title: "Correction history", detail: "Corrections made since the first candidate" },
   ],
-
-  releaseSteps: [
-    { id: "record", label: "Recording Version {v} as the pilot version" },
-    { id: "channels", label: "Preparing channel connection details" },
-    { id: "sales", label: "Preparing the sales destination reference" },
-    { id: "smoke", label: "Collecting approved test evidence" },
-    { id: "monitor", label: "Opening live environment setup" },
+  decisions: [
+    { id: "ready", label: "Ready for MetLife validation", hint: "Hands the candidate and the open pull request to MetLife." },
+    { id: "return", label: "Return for correction", hint: "Sends the candidate back to Build or Test with the reason." },
+    { id: "close", label: "Close", hint: "Ends this candidate. Nothing is handed over." },
   ],
-
-  documents: [
-    {
-      id: "handover",
-      name: "Handover document",
-      ownerKey: "deploymentOwner",
-      lead: "What {system} does, who owns what, and the decisions behind it.",
-      sections: [
-        {
-          title: "What the system does",
-          body: "It captures web and campaign leads, matches the same person by phone_e164 or email, and contacts only people who consented for that channel.\nEach lead is routed into one of four journeys: Young professional, Life event, Senior customer or Dormant revival.\nLeads at priority 80 or more, or who ask for a consultation, go to the sales queue with a complete record.",
-        },
-        {
-          title: "Who owns what",
-          body: "- {businessOwner} (Business Owner): journeys, message content and decisions on AIAE suggestions\n- {opsOwner} (Operations Owner): daily health checks and technical fixes\n- {dataOwner} (Data Owner): lead data sources and field mapping\n- {compliance} (Compliance): consent and contact rules\n- {deploymentOwner} (Deployment Owner): releases and roll-back",
-        },
-        {
-          title: "Decisions and why",
-          body: "- Contact window 09:00–21:00 IST (proposed). Confirm with Compliance.\n- At most 3 follow-ups.\n- Handoff to sales at priority 80. The priority score is rule-based and lists the events behind it.\n- Consultation requests without a phone number are kept for sales follow-up.",
-        },
-        {
-          title: "Where to find things",
-          body: "- The approved requirements and their test scenarios, in AIAE\n- Evidence report · Version {v}, with the results on sample leads\n- The code, on the working branch {branch}",
-        },
-      ],
-    },
-    {
-      id: "kt",
-      name: "Knowledge-transfer guide and session record",
-      ownerKey: "businessOwner",
-      lead: "The session plan and what the receiving team can do unaided afterwards.",
-      sections: [
-        {
-          title: "Session plan (90 minutes)",
-          body: "- 0–15 min: what the system does and the four journeys\n- 15–40 min: walk a lead end to end, from capture to handoff\n- 40–60 min: the guardrails — consent, contact window, follow-up cap, handoff score\n- 60–80 min: reading System health and the open suggestions\n- 80–90 min: questions and the handover checklist",
-        },
-        {
-          title: "What the receiving team can do unaided",
-          body: "- Pause sending and resume it, and see why it was paused\n- Add a lead by hand and find it in the advisor queue\n- Read the decision log for any message and see the rule behind it\n- Change the contact window or the follow-up cap, and re-run the affected tests",
-        },
-        {
-          title: "Session record",
-          body: "- Attendees: {opsOwner}, {businessOwner}, {deploymentOwner}\n- Recording and slides stored with the release record for Version {v}\n- Open questions are tracked as suggestions; nothing changes until a Policy Owner approves it",
-        },
-      ],
-    },
-    {
-      id: "operations",
-      name: "Operations runbook",
-      ownerKey: "opsOwner",
-      lead: "Daily checks, what to do when something looks wrong, and how to roll back.",
-      sections: [
-        {
-          title: "Every morning (09:00 IST)",
-          body: "- Open System health. Every step of the lead flow should be green.\n- Check the guardrails: consent on, no 4th message, contact-window holds released from 09:00 IST.\n- Read any new AIAE suggestions. Nothing changes until the right person approves.",
-        },
-        {
-          title: "Every week",
-          body: "Review the lead funnel with {businessOwner} and decide on open suggestions.",
-        },
-        {
-          title: "If something looks wrong",
-          body: "- Messages stop sending: check the campaign step in System health. AIAE shows the last successful send.\n- A lead was contacted without consent: pause sending in one step, then contact {compliance} the same day.\n- Handoffs stop arriving: check the sales queue connection.",
-        },
-        {
-          title: "Roll back",
-          body: "{deploymentOwner} can return to the previous version at any time. Rolling back pauses sending. No records are deleted.",
-        },
-        {
-          title: "Contacts",
-          body: "- {opsOwner}: first contact for anything technical\n- {deploymentOwner}: releases and roll-back\n- {compliance}: consent and contact questions\n- {businessOwner}: business decisions",
-        },
-      ],
-    },
-    {
-      id: "monitoring",
-      name: "Monitoring and alert guide",
-      ownerKey: "opsOwner",
-      lead: "The checks AIAE runs, what raises an alert, and who is told.",
-      sections: [
-        {
-          title: "What is checked",
-          body: "- Each step of the lead flow, every 15 minutes\n- Connection health for the campaign tool and the sales queue\n- Volume anomalies against the usual range for the day of week",
-        },
-        {
-          title: "What raises an alert",
-          body: "- A step fails twice in a row\n- A connection stops responding for 15 minutes\n- Message volume is outside the usual range for that hour\n- A guardrail check reports a breach",
-        },
-        {
-          title: "Who is told",
-          body: "- Technical alerts go to {opsOwner}\n- Consent or contact-rule alerts also go to {compliance}\n- Release alerts go to {deploymentOwner}",
-        },
-        {
-          title: "What an alert does not do",
-          body: "Monitoring only suggests. It never changes a rule, sends a message, or contacts a lead on its own.",
-        },
-      ],
-    },
-    {
-      id: "deployment",
-      name: "Deployment and rollback guide",
-      ownerKey: "deploymentOwner",
-      lead: "How Version {v} is released, and how to return to the previous version.",
-      sections: [
-        {
-          title: "1. Before you start",
-          body: "- The release is approved and every release document is reviewed\n- The evidence report for this exact version is saved\n- The working branch checks passed",
-        },
-        {
-          title: "2. Release",
-          body: "AIAE releases the approved build of Version {v} from branch {branch} into the production environment. The guardrails are part of the build: consent check on, follow-up cap 3, contact window 09:00–21:00 IST.",
-        },
-        {
-          title: "3. Connect",
-          body: "- Campaign tool: sends the approved messages and returns delivery events\n- Sales queue: receives handoffs. Nothing is written back to the source tables.",
-        },
-        {
-          title: "4. Verify",
-          body: "- Run the agreed cases and compare with the last release\n- Send sample leads end to end\n- Confirm a message due outside the contact window is held until 09:00 IST",
-        },
-        {
-          title: "5. Roll back",
-          body: "Return to the previous version at any time. Rolling back pauses sending; no lead records are deleted. {deploymentOwner} confirms the checks after a roll-back.",
-        },
-      ],
-    },
-    {
-      id: "support",
-      name: "Support contacts and escalation path",
-      ownerKey: "opsOwner",
-      lead: "Who to contact first, and how a problem escalates.",
-      sections: [
-        {
-          title: "First contact",
-          body: "- Anything technical or a lead not appearing as expected: {opsOwner}\n- A message that should not have been sent: {compliance}, the same day\n- A release or roll-back: {deploymentOwner}",
-        },
-        {
-          title: "Escalation",
-          body: "1. Raise it with the first contact above and note the lead ID.\n2. If not resolved within one working day, {businessOwner} decides whether work stops.\n3. Any consent breach is escalated to {compliance} immediately and the sending step stays paused until they confirm.",
-        },
-        {
-          title: "What to include",
-          body: "- The lead ID and the time in IST\n- What was expected and what happened\n- The decision-log rule shown in AIAE, if the screen offers it",
-        },
-        {
-          title: "Out of hours",
-          body: "Pause sending first, then contact {opsOwner}. Never send a message to a lead to check whether the system is working.",
-        },
-      ],
-    },
+  owners: [
+    { id: "business", role: "Business Owner", personId: "dir-001" },
+    { id: "technical", role: "AIAE Technical Reviewer", personId: "dir-004" },
   ],
-
-  connections: [
-    {
-      id: "adobe",
-      label: "Adobe Campaign (Live email)",
-      purpose: "Sends transactional emails and streams delivery events",
-      vault: "in-prod/adobe-campaign-live",
-      channel: "email",
-    },
-    {
-      id: "sms",
-      label: "SMS Gateway (DLT approved)",
-      purpose: "Sends transactional SMS via a registered MetLife DLT header",
-      vault: "in-prod/sms-dlt-gateway",
-      channel: "sms",
-    },
-    {
-      id: "whatsapp",
-      label: "WhatsApp Business API",
-      purpose: "Sends approved template messages with read receipts",
-      vault: "in-prod/whatsapp-bsp-prod",
-      channel: "whatsapp",
-    },
-    {
-      id: "sales",
-      label: "Sales CRM Queue",
-      purpose: "Receives priority 80+ advisor handoffs in Salesforce",
-      vault: "in-prod/salesforce-queue",
-      channel: "sales",
-    },
+  boundary: [
+    "AIAE does not merge the pull request or write to main.",
+    "AIAE does not run SIT, QA or UAT, or claim final acceptance.",
+    "MetLife leads SIT, QA and UAT on this exact candidate.",
   ],
 };
+
 
 /**
  * Monitoring connections: how the live system is wired to the sources AIAE
@@ -5893,7 +5708,7 @@ export const monitoringConnections = {
       analysis: "Failure grouping, recurring errors and reproducible technical findings.",
       impact:
         "Errors, failures, retries and duplicate-event analysis are unavailable.",
-      owner: "Operations Owner",
+      owner: "Repository Owner",
       status: "connected",
       mode: "demo",
     },
@@ -5905,7 +5720,7 @@ export const monitoringConnections = {
       data: "Response time, throughput, dependency timing, resource use and approved traces.",
       analysis: "Latency, throughput, capacity and dependency bottleneck analysis.",
       impact: "Response-time, throughput, resource and trace analysis are unavailable.",
-      owner: "Operations Owner",
+      owner: "Repository Owner",
       status: "connected",
       mode: "demo",
     },
@@ -5956,7 +5771,7 @@ export const monitoringConnections = {
  * are waiting for a decision. Sample evidence only.
  */
 export const monitoringOverview = {
-  trafficNote: "Pilot: only leads with valid consent for a channel are contacted.",
+  trafficNote: "POC: only leads with valid consent for a channel are contacted.",
   healthTitle: "Running normally",
   healthBody:
     "No breach appears in the latest configured sample evidence; one message-language suggestion needs review.",
@@ -6142,7 +5957,7 @@ export const monitoringOverview = {
       evidence:
         "In 30 days, 640 seniors who chose Hindi replied to 4.1% of English revival messages, versus 9.8% for seniors who chose English.",
       sample: "640 leads in 30 days",
-      validation: "Pilot sample · outcome not yet validated",
+      validation: "Development sample · outcome not yet validated by MetLife",
       reqs: ["REQ-06"],
       reqTitle:
         "Messages in the lead’s preferred language (English or Hindi)",
@@ -6288,7 +6103,7 @@ export const changeDefs = [
         { id: "scenarios", label: "Writing scenarios {newFrom} to {newTo}", ms: 1000 },
         {
           id: "sandbox",
-          label: "Building Version {v} in the test sandbox",
+          label: "Building Version {v} in the development environment",
           ms: 1300,
         },
       ],
@@ -6297,7 +6112,7 @@ export const changeDefs = [
       steps: [
         {
           id: "existing",
-          label: "Running the {existing} existing scenarios on {leads} sample leads",
+          label: "Running the {existing} existing scenarios on {leads} synthetic leads",
           ms: 1500,
         },
         { id: "new", label: "Running the new scenarios {newFrom} to {newTo}", ms: 1100 },
@@ -6343,7 +6158,7 @@ export const changeDefs = [
         "Seniors who prefer Hindi get revival messages in Hindi, using templates approved by Compliance.",
         "Everyone else still gets English.",
         "Consent, do-not-contact, the contact window and the follow-up limit do not change.",
-        "{total} of {total} scenarios passed on {leads} sample leads.",
+        "{total} of {total} scenarios passed on {leads} synthetic leads.",
       ],
       rollout: "India pilot",
       approverRole: "deploymentOwner",
@@ -6458,14 +6273,14 @@ export const manualChangeDef = (summary) => {
         { id: "scope", label: "Reading the approved scope", ms: 900 },
         { id: "change", label: "Making the update you asked for", ms: 1300 },
         { id: "scenarios", label: "Writing scenarios {newFrom} to {newTo}", ms: 1000 },
-        { id: "sandbox", label: "Building Version {v} in the test sandbox", ms: 1300 },
+        { id: "sandbox", label: "Building Version {v} in the development environment", ms: 1300 },
       ],
     },
     test: {
       steps: [
         {
           id: "existing",
-          label: "Running the {existing} existing scenarios on {leads} sample leads",
+          label: "Running the {existing} existing scenarios on {leads} synthetic leads",
           ms: 1500,
         },
         { id: "new", label: "Running the new scenarios {newFrom} to {newTo}", ms: 1100 },
@@ -6503,7 +6318,7 @@ export const manualChangeDef = (summary) => {
       notes: [
         `The system is updated: ${lower}.`,
         "Consent, do-not-contact, the contact window and the follow-up limit do not change.",
-        "{total} of {total} scenarios passed on {leads} sample leads.",
+        "{total} of {total} scenarios passed on {leads} synthetic leads.",
       ],
       rollout: "India pilot",
       approverRole: "deploymentOwner",
@@ -6691,7 +6506,7 @@ export const monitoringHealth = {
   rangeLabels: dayLabels,
 };
 
-// AIAE Boards mock data for the India lead nurturing system. The board is
+// Azure Boards mock data for the India lead nurturing system. The board is
 // one project per system: AIAE generates work items automatically as the
 // lifecycle stages progress (aiTasksFor), and anything the team adds by hand
 // is stamped as person-created, so readers can tell the two apart. Keep
@@ -6726,6 +6541,7 @@ export const workItemTypeTone = {
   "User Story": "info",
   Feature: "ai",
   Epic: "warning",
+  Enabler: "warning",
 };
 
 export const boardColumns = [
@@ -6812,7 +6628,7 @@ export const aiWorkItemsByModuleId = {
   ],
   handover: [
     { key: "LNS-801", title: "Prepare the runbook for operations", description: "Run instructions, contact owners and the 09:00 IST contact window for the live system.", priority: "High", assigneeId: "m6", labels: ["Feature"], due: "Nov 11", dueISO: "2026-11-11", activeStatus: "In progress" },
-    { key: "LNS-802", title: "Publish the handover report and next steps", description: "What was built, what was verified and what moves the pilot forward for the India system.", priority: "Normal", assigneeId: "m6", labels: ["Feature"], due: "Nov 11", dueISO: "2026-11-11", activeStatus: "To do" },
+    { key: "LNS-802", title: "Publish the handover report and next steps", description: "What was built, what was verified and what MetLife validates next for the India system.", priority: "Normal", assigneeId: "m6", labels: ["Feature"], due: "Nov 11", dueISO: "2026-11-11", activeStatus: "To do" },
   ],
 };
 
@@ -6945,10 +6761,51 @@ export const boardBacklog = [
       featureNode("feat-capture", "LNS-2", "Capture, de-duplicate and consent-gate every lead"),
       featureNode("feat-journeys", "LNS-3", "Segment leads into journeys and message them"),
       featureNode("feat-scoring", "LNS-4", "Score, route and hand off qualified leads"),
-      featureNode("feat-platform", "LNS-5", "Data platform, UAT and handover for the pilot"),
+      featureNode("feat-platform", "LNS-5", "Data platform, development validation and candidate handoff"),
     ],
   },
 ];
+
+/** Mock estimate for time and budget planning display. */
+export const timeAndBudgetEstimate = {
+  currency: "INR",
+  status: "pending",
+  tasks: [
+    { id: "T-01", title: "Create the development environment", owner: "AIAE", hours: 2, group: "Environment" },
+    { id: "T-02", title: "Load synthetic Indian leads", owner: "AIAE", hours: 1, group: "Data" },
+    { id: "T-03", title: "Lead capture from web and campaign forms", owner: "AIAE", hours: 3, group: "Integrations" },
+    { id: "T-04", title: "Duplicate check by phone_e164 or email", owner: "AIAE", hours: 3, group: "Data" },
+    { id: "T-05", title: "Consent, opt-out and do-not-contact check", owner: "AIAE", hours: 4, group: "Compliance" },
+    { id: "T-06", title: "Journey segments", owner: "AIAE", hours: 3, group: "Journeys" },
+    { id: "T-07", title: "Contact window and follow-up cap", owner: "AIAE", hours: 4, group: "Compliance" },
+    { id: "T-08", title: "Preferred language templates", owner: "AIAE", hours: 3, group: "Journeys" },
+    { id: "T-09", title: "Priority rules and sales handoff", owner: "AIAE", hours: 4, group: "Integrations" },
+    { id: "T-10", title: "Sales screens: lead queue and lead profile", owner: "AIAE", hours: 4, group: "Experience" },
+    { id: "T-11", title: "Review the code changes", owner: "AIAE", hours: 2, group: "Delivery" },
+    { id: "T-12", title: "Decision log for every message and handoff", owner: "AIAE", hours: 2, group: "Governance" },
+    { id: "T-13", title: "Run all scenarios and write the test report", owner: "AIAE", hours: 3, group: "Testing" },
+    { id: "T-14", title: "Package the candidate for MetLife handoff", owner: "AIAE", hours: 2, group: "Handover" },
+  ],
+  workingHours: 40,
+  cautiousHours: 56,
+  containerHours: { min: 46, max: 64.4 },
+  costs: [
+    { id: "compute", name: "Container compute", detail: "46–64.4 dev-container hours × INR 95/hour", min: 4370, max: 6118 },
+    { id: "tokens", name: "Model token use", detail: "Approx. 552k–773k tokens × INR 6 / thousand", min: 3312, max: 4638 },
+    { id: "security", name: "Security tooling", detail: "Code, container and dependency scans across 14 tasks", min: 10250, max: 10250 },
+    { id: "services", name: "Registry and other services", detail: "Registry, build storage and pipeline minutes", min: 12000, max: 12000 },
+    { id: "storage", name: "Paused storage after handover", detail: "Storage retained for 3–6 months, subject to your retention policy", min: 4500, max: 9000 },
+  ],
+  completedTasks: 0,
+  actualHours: 0,
+  actualCost: 0,
+  assumptions: [
+    "Estimates assume the current approved scope and no major integration changes.",
+    "The cautious working-time scenario adds 40% for checks, fixes and retesting.",
+    "Human-led user testing is listed separately and is not included in AIAE working hours.",
+    "Rates and consumption are estimates; actual billing depends on measured use and your commercial terms.",
+  ],
+};
 
 /** The AIAE work items the given lifecycle progress has produced. A stage
     that has started puts its items on the board; a finished stage marks them
@@ -6978,4 +6835,387 @@ export const aiTasksFor = (progressById = {}) => {
     }
   }
   return tasks;
+};
+/**
+ * Enabler readiness (Stage 00a): the one record of every access, registration
+ * and environment MetLife has to provide. MetLife raises and owns each ticket;
+ * AIAE only tracks it here. Each row says what it is needed before, so only
+ * that activity pauses while it is open.
+ *
+ * `needed` is a key of `enablerNeeded`. `preview` marks the rows the deployed
+ * preview waits on. Ticket, owner, scope, target date, escalation, evidence,
+ * verification and expiry start empty — MetLife fills them in.
+ */
+export const enablerNeeded = {
+  metlife: "MetLife onboarding",
+  design: "Stage 04 · Design",
+  build: "Stage 06 · Build",
+  test: "Stage 07 · Test",
+  demo: "Stage 08 · Demonstration",
+};
+
+const enabler = (row) => ({
+  ticket: "", action: "", owner: "", scope: "", targetDate: "", escalation: "",
+  status: "not-raised", evidence: "", verification: "", expiry: "",
+  source: "intake", ...row,
+});
+
+export const enablerRecords = [
+  enabler({ id: "EN-01", action: "01", title: "EAI code", category: "Registration", group: "Governance", needed: "metlife", team: "Enterprise Application Inventory",
+    summary: "Register the application in the Enterprise Application Inventory.",
+    message: "Please raise the EAI registration for this use case and share the EAI code once it is issued." }),
+  enabler({ id: "EN-02", action: "02", title: "DPC code(s)", category: "Registration", group: "Governance", needed: "metlife", team: "Finance and project codes",
+    summary: "Request the Distributed Project Codes that fund and link the application.",
+    message: "Please request the DPC code(s) for this use case and link them to the EAI code." }),
+  enabler({ id: "EN-03", action: "03", title: "PEGA (AI Lifecycle) registration", category: "Registration", group: "Governance", needed: "metlife", team: "AI governance",
+    summary: "Register the use case on the PEGA AI Lifecycle platform before the MetIQ team is engaged.",
+    message: "Please register this use case on PEGA (AI Lifecycle) and share the registration reference." }),
+  enabler({ id: "EN-04", action: "04", title: "RUAI questionnaire", category: "Registration", group: "Governance", needed: "metlife", team: "Responsible Use of AI control partners",
+    summary: "Complete the Responsible Use of AI questionnaire after alignment with the AI Engine.",
+    message: "Please start the RUAI questionnaire for this use case and confirm who the control partner is." }),
+  enabler({ id: "EN-05", action: "05", title: "PRA (Privacy Risk Assessment)", category: "Registration", group: "Governance", needed: "metlife", team: "Privacy office",
+    summary: "Complete the Privacy Risk Assessment for the personal data this system handles.",
+    message: "Please start the Privacy Risk Assessment for this use case and confirm the filing reference." }),
+  enabler({ id: "IT-01", title: "Source and repository baseline", category: "Repository", group: "Code & CI", needed: "build",
+    team: "MetLife source and repository support",
+    summary: "Confirm the approved source repository, access boundaries, and the branch AIAE may use for proposed changes.",
+    message: "Please confirm the approved repository, the correct working branch, and the reviewers for proposed changes. AIAE should work only within the approved scope and use the standard review process." }),
+  enabler({ id: "IT-02", title: "Engineering tools and pipeline", category: "Engineering", group: "Code & CI", needed: "build",
+    team: "MetLife DevOps / engineering support",
+    summary: "Confirm the approved development environment, CI pipeline, code scans and delivery permissions.",
+    message: "Please identify the approved development and pipeline tools and how AIAE can request limited access. Share the relevant policies and the team responsible for reviewing pipeline and security results." }),
+  enabler({ id: "IT-03", title: "India dev runtime, registry and network", category: "Infrastructure", group: "Infrastructure", needed: "build",
+    team: "MetLife cloud and network support",
+    summary: "Confirm the permitted runtime location, network routes, storage and image registry for India development.",
+    message: "Please confirm the approved India development environment, network routes and container registry. Specify access limits, retention rules and any infrastructure approvals required before provisioning." }),
+  enabler({ id: "IT-04", title: "Preview review group", category: "Review", group: "Security", needed: "demo",
+    team: "MetLife business and security reviewers",
+    summary: "Identify the people who can review demonstrations and authorize the limited preview environment.",
+    message: "Please provide the authorized preview reviewers and how approvals should be recorded. Preview access should remain limited to the named audience." }),
+  enabler({ id: "IT-05", title: "System integration prerequisites", category: "Integrations", group: "Infrastructure", needed: "build",
+    team: "MetLife application / integration support",
+    summary: "Confirm integration endpoints, test data and prerequisites without requesting production secrets.",
+    message: "Please confirm the development environment integration endpoints, documented interfaces and approved test data. Do not send production credentials or secrets in this request; use the approved secrets-management process." }),
+  enabler({ id: "IT-06", title: "Runtime security profile", category: "Security", group: "Security", needed: "build",
+    team: "MetLife security operations",
+    summary: "Define the runtime security controls, access boundaries and evidence needed for review.",
+    message: "Please confirm the runtime security baseline, audit logs, access restrictions and evidence required for approval. Specify the security owner for exceptions and periodic access review." }),
+];
+
+/**
+ * The support material Stage 04 prepares for MetLife's registration and review.
+ * AIAE prepares it; it is never approved here.
+ */
+export const governancePack = [
+  { id: "pega", title: "PEGA AI Lifecycle entry", detail: "Use case summary, owners and lifecycle stage for registration." },
+  { id: "ruai", title: "RUAI questionnaire material", detail: "Answers drawn from the architecture's AI limits and guardrails." },
+  { id: "pra", title: "PRA material", detail: "Personal data handled, purpose and retention, from the data design." },
+  { id: "arb", title: "AI ARB submission pack", detail: "System, infrastructure and AI architecture, with the review conditions." },
+];
+
+/** What Stage 04 adds once the architecture is approved: the exact needs. */
+export const enablerStage04Needs = [
+  enabler({ id: "EN-S1", title: "Model access", category: "Model", group: "Infrastructure", needed: "build", source: "stage04",
+    team: "MetIQ onboarding team", summary: "The exact model endpoints and deployments the architecture calls.",
+    message: "Please provision access to the models named in the approved architecture, with the limits it states." }),
+  enabler({ id: "EN-S2", title: "Tool and connector access", category: "Tools", group: "Code & CI", needed: "build", source: "stage04",
+    team: "MetLife application / integration support", summary: "The tools and connectors the architecture needs, with the permission each one holds.",
+    message: "Please confirm access to the tools and connectors listed in the approved architecture, scoped to what each one needs." }),
+  enabler({ id: "EN-S3", title: "Network routes", category: "Network", group: "Infrastructure", needed: "build", source: "stage04",
+    team: "MetLife cloud and network support", summary: "The network routes and allowlists between the components in the architecture.",
+    message: "Please open the network routes in the approved architecture, for the development environment only." }),
+  enabler({ id: "EN-S4", title: "Artifact store", category: "Storage", group: "Infrastructure", needed: "build", source: "stage04",
+    team: "MetLife cloud and network support", summary: "Where build outputs, images and candidate artifacts are held.",
+    message: "Please provide the artifact store for this use case, with the retention rules it must follow." }),
+  enabler({ id: "EN-S5", title: "Development environment", category: "Environment", group: "Infrastructure", needed: "build", source: "stage04",
+    team: "MetLife cloud and network support", summary: "The development environment AIAE runs the build in. It is not SIT, QA or UAT.",
+    message: "Please confirm the development environment for this use case and who owns it." }),
+];
+
+
+/**
+ * The development candidate: the one version Build produces and Test,
+ * Demonstration and Handoff all point at. Its commit is the identity every
+ * piece of evidence is tied to.
+ */
+export const candidate = {
+  version: "v1.0.0-dev.1",
+  commit: "e41c9ab7",
+  branch: "development",
+  builtAt: "2 Nov 2026 · 14:32 IST",
+  environment: "Development environment · India",
+  dataset: "Synthetic dataset v1",
+  pullRequest: {
+    reference: "PR-118",
+    from: "development",
+    to: "main",
+    status: "Open · unmerged",
+  },
+  files: [
+    { path: "src/consent/consent_check.py", kind: "Code", hash: "9c1f0a42" },
+    { path: "src/leads/lead_capture.py", kind: "Code", hash: "b7d3e615" },
+    { path: "src/journeys/journey_segment.py", kind: "Code", hash: "4a88c0de" },
+    { path: "src/handoff/sales_handoff.py", kind: "Code", hash: "f2e19b70" },
+    { path: "tests/test_consent_and_window.py", kind: "Tests", hash: "1d56a3c9" },
+    { path: "db/schema.sql", kind: "Database script", hash: "6be0f2a8" },
+    { path: "config/templates.yaml", kind: "Config", hash: "c93a7d14" },
+  ],
+  dependencies: [
+    { name: "python", version: "3.12.4" },
+    { name: "fastapi", version: "0.115.2" },
+    { name: "sqlalchemy", version: "2.0.36" },
+    { name: "pydantic", version: "2.9.2" },
+    { name: "react", version: "19.0.0" },
+  ],
+};
+
+/**
+ * MetLife validation (M1–M5): MetLife's own work after handoff, keyed to the
+ * E2E checklist v3 action numbers. AIAE records what MetLife reports; it never
+ * approves any of it. Evidence lives in MetLife's systems.
+ */
+export const metlifeValidation = {
+  banner: "MetLife-owned. AIAE records what MetLife reports here and never approves it. Evidence stays in MetLife's systems.",
+  /** M1 actions 06 and 07; 01–05 are read from Enabler readiness. */
+  m1: [
+    { id: "a06", action: "06", title: "Solution Architecture Diagram (SAD)", detail: "Created with the Regional Architect." },
+    { id: "a07", action: "07", title: "AI ARB approval", detail: "Architecture walkthrough and Global ARB approval. It gates MetIQ onboarding and CAF." },
+  ],
+  m2: [
+    { id: "a08-12", action: "08–12", title: "MetIQ onboarding · prerequisites and form", detail: "Prerequisite checklist, AD groups, ServiceNow sync, onboarding form." },
+    { id: "a13-20", action: "13–20", title: "MetIQ onboarding · post-provisioning", detail: "Access, model deployments and handover from the MetIQ team." },
+    { id: "a21-31", action: "21–31", title: "CAF · cloud onboarding and infrastructure", detail: "Cloud team, Terraform Cloud, Azure DevOps, functional ID, PAT, variable group." },
+  ],
+  m3: [
+    { id: "a32-35", action: "32–35", title: "App development and QA planning", detail: "GitHub and QA planning." },
+    { id: "a36-38", action: "36–38", title: "Application security", detail: "Veracode, SonarQube and Prisma Cloud profiles." },
+    { id: "a39-41", action: "39–41", title: "DevOps", detail: "Containers and CI/CD." },
+  ],
+  m4: [
+    { id: "a42-44", action: "42–44", title: "SIT", detail: "System integration testing by MetLife QA and the project team." },
+    { id: "a45", action: "45", title: "Network security", detail: "Firewall and Zscaler." },
+    { id: "a46", action: "46", title: "Network Ansible team", detail: "FQDN (A record, CNAME)." },
+    { id: "a47-52", action: "47–52", title: "SSO integration", detail: "Entra ID and the SSO team." },
+  ],
+  statuses: ["Not started", "In progress", "Done"],
+  severities: ["Critical", "High", "Medium", "Low"],
+  classifications: [
+    { id: "applicable", label: "Applicable POC correction", owner: "AIAE" },
+    { id: "environment", label: "MetLife-owned · environment", owner: "MetLife" },
+    { id: "integration", label: "MetLife-owned · integration", owner: "MetLife" },
+    { id: "access", label: "MetLife-owned · access", owner: "MetLife" },
+  ],
+  /** Action 56: what has to be true before UAT can be signed. */
+  acceptance: {
+    action: "56",
+    title: "UAT sign-off",
+    rule: "All required cases passed, or the remaining limitations are accepted in writing.",
+  },
+};
+
+/** Task pipeline: one row per coding task, each on its own branch. */
+export const pipelineTasks = [
+  ["T-03", "Lead capture from web and campaign forms", "aiae/in-lead-nurturing/t-03", "Lead management"],
+  ["T-04", "Duplicate check by phone, e164 or email", "aiae/in-lead-nurturing/t-04", "Lead management"],
+  ["T-05", "Consent, opt-out and do-not-contact check", "aiae/in-lead-nurturing/t-05", "Compliance"],
+  ["T-06", "Journey segments", "aiae/in-lead-nurturing/t-06", "Nurturing"],
+  ["T-07", "Contact window and follow-up cap", "aiae/in-lead-nurturing/t-07", "Nurturing"],
+  ["T-08", "Preferred language templates", "aiae/in-lead-nurturing/t-08", "Nurturing"],
+  ["T-09", "Priority rules and sales handoff", "aiae/in-lead-nurturing/t-09", "Sales handoff"],
+  ["T-15", "Call-back scheduler for web-to-call and branch requests", "aiae/in-lead-nurturing/t-15", "Sales handoff"],
+  ["T-16", "Quote reminder for active buyers", "aiae/in-lead-nurturing/t-16", "Nurturing"],
+  ["T-17", "Decision log with workflow and version", "aiae/in-lead-nurturing/t-17", "Compliance"],
+  ["T-10", "Sales screens: lead queue and lead profile", "aiae/in-lead-nurturing/t-10", "Lead management"],
+].map(([id, title, branch, group]) => ({
+  id,
+  title,
+  branch: branch.replace("aiae/in-lead-nurturing/", "feature/"),
+  group,
+  /** One pull request fails its first run so the repair path has something real to show. */
+  failure:
+    id === "T-07"
+      ? { check: "Tests", detail: "test_contact_window_boundary failed: a message was allowed at 21:00 IST." }
+      : null,
+}));
+
+/** The checks every task passes before it merges, and those run after the merge. */
+export const pipelineChecks = {
+  pr: ["Checkout", "Secret scan", "Dependency scan", "Tests", "Build", "SonarQube", "Veracode SAST", "Auto-merge"],
+  ci: ["JFrog dependencies", "Tests", "Build", "SonarQube", "Veracode Sandbox", "Docker/BuildKit", "Container scan (CSA)", "Container registry (ACR)"],
+};
+
+/** Stage 08: the demonstration. Feedback is classified and routed by impact. */
+export const demonstration = {
+  scenarios: [
+    { id: "d1", title: "A new web lead is captured once", req: "REQ-01" },
+    { id: "d2", title: "A lead who opted out of SMS gets no SMS", req: "REQ-02" },
+    { id: "d3", title: "A lead at score 80 is handed to sales", req: "REQ-05" },
+    { id: "d4", title: "A Hindi-preferring lead gets the Hindi message", req: "REQ-06" },
+  ],
+  /** Where each kind of feedback goes back to, by impact. */
+  feedbackTypes: [
+    { id: "defect", label: "Defect", route: "06", routeLabel: "Stage 06 · Build" },
+    { id: "correction", label: "Correction", route: "07", routeLabel: "Stage 07 · Development validation" },
+    { id: "scope", label: "Scope", route: "02", routeLabel: "Stage 02 · Requirements" },
+    { id: "design", label: "Design", route: "04", routeLabel: "Stage 04 · Design" },
+    { id: "integration", label: "Integration", route: "04", routeLabel: "Stage 04 · Design" },
+    { id: "downstream", label: "Downstream", route: "M", routeLabel: "MetLife validation" },
+  ],
+  routeLinks: { "06": "build/coding", "07": "test/running", "02": "requirements/review", "04": "design/architecture", "01": "context/clarification" },
+  gate: {
+    question: "Candidate ready to package for MetLife-led validation?",
+    note: "Packaging hands the candidate over; it does not start SIT, QA or UAT.",
+  },
+};
+
+/** The repository baseline: the check between Context and Requirements. A repository
+    that is connected is not yet verified — named people confirm it first. */
+export const repositoryBaseline = {
+  title: "Repository baseline",
+  banner: {
+    title: "Record the baseline as not applicable",
+    body: "Every system in this workspace is created new: AIAE generates the code from the approved BRD, so there is no existing code to baseline. Record the reason and continue. Nothing is read from or written to a repository.",
+  },
+  connectBanner: {
+    title: "Connect the repository AIAE will build in",
+    body: "You chose connect later. AIAE creates the development branch when the build starts; this connection is not a code baseline.",
+    action: "Connect the repository",
+  },
+  gate: {
+    summary: "Recording the baseline as not applicable unlocks requirements",
+    approvingAs: "Recorded by the Technical Lead and Repository Owner",
+    action: "Record not applicable",
+    confirmTitle: "Record the baseline as not applicable?",
+    confirmBody:
+      "This system generates new code from the approved BRD. The reason is kept with the requirements baseline and requirements review unlocks.",
+    startsNext: ["Requirements review unlocks so AIAE can draft requirements."],
+  },
+  notes: {
+    connected: "Sample connection. No Azure request was made — this records the decision only.",
+    pending:
+      "Connect later is allowed. The baseline is not applicable for a new system; AIAE creates the development branch at build time.",
+  },
+  scope: {
+    naLabel: "Why is a baseline not applicable?",
+    naPlaceholder: "For example: new code generated from the BRD; no existing repository.",
+    naAction: "Record not applicable",
+    naConfirmTitle: "Record the baseline as not applicable?",
+    naConfirmBody: "The reason is kept with the requirements baseline. Requirements review unlocks.",
+    naToast: { title: "Baseline recorded as not applicable", text: "Requirements can begin." },
+  },
+  /** Overview row, by state. */
+  overviewStatus: {
+    verified: "Verified",
+    notApplicable: "Not applicable",
+    pending: "Pending verification",
+    notConnected: "Not connected",
+  },
+};
+
+/** How many cases every scenario has: Plan, Requirements and Test all read this. */
+export const CASES_PER_SCENARIO = 7; // equals testCasesScreen.caseTypes.length
+
+/** Test and UAT cases (Requirements stage 02a): drafted with the requirements, approved
+    and locked by the QA Lead. Every scenario gets one case of each type below. */
+export const testCasesScreen = {
+  title: "POC Test Specification",
+  approver: { name: "Rohan Gupta", role: "MetLife QA Lead" },
+  version: 1,
+  /** What each case type has to leave behind, so a reader knows what to look for. */
+  evidence: {
+    positive: "Output record and the rule outcome.",
+    negative: "Rejection message and the audit entry.",
+    boundary: "Value at the limit and the rule outcome.",
+    failure: "Error record showing no partial outcome.",
+    consent: "Blocked-send record with the consent decision.",
+    permission: "Denial record without protected data.",
+    recovery: "Retry log showing no duplicate contact or handoff.",
+  },
+  /** The draft sheets MetLife executes later. AIAE never runs them. */
+  drafts: [
+    { id: "sit", label: "SIT", types: ["positive", "failure", "recovery", "permission"], blurb: "System integration checks across components and mock integrations." },
+    { id: "qa", label: "QA", types: ["negative", "boundary", "consent"], blurb: "Quality checks of rules, limits and consent behaviour." },
+    { id: "uat", label: "UAT", types: [], blurb: "Business acceptance checks run by the business testers." },
+  ],
+  caseTypes: [
+    { id: "positive", label: "Positive", suffix: "P", tone: "success", title: "Expected path" },
+    {
+      id: "negative", label: "Negative", suffix: "N", tone: "danger", title: "Invalid input",
+      setup: "Change a required scenario input so it is missing or invalid.",
+      expected: "The invalid action is blocked safely and the reason is recorded.",
+    },
+    {
+      id: "boundary", label: "Boundary", suffix: "B", tone: "info", title: "Exact rule limit",
+      setup: "Set the relevant time, score, count, or field value exactly at its approved limit.",
+      expected: "The exact limit is handled correctly without an off-by-one error.",
+    },
+    {
+      id: "failure", label: "Failure", suffix: "F", tone: "warning", title: "Dependency failure",
+      setup: "Make a required dependency unavailable or return an error.",
+      expected: "The action fails safely, records the cause and does not create a partial outcome.",
+    },
+    {
+      id: "consent", label: "Consent", suffix: "C", tone: "ai", title: "Consent withdrawn",
+      setup: "Remove or withdraw the relevant channel consent.",
+      expected: "Contact is blocked before sending and the consent decision is recorded.",
+    },
+    {
+      id: "permission", label: "Permission", suffix: "A", tone: "info", title: "Insufficient permission",
+      setup: "Run the action as a user or service without the required permission.",
+      expected: "Access is denied without exposing protected data, and the denial is recorded.",
+    },
+    {
+      id: "recovery", label: "Recovery", suffix: "R", tone: "success", title: "Recovery and retry",
+      setup: "Cause a temporary failure, restore the dependency, then retry once.",
+      expected: "The flow recovers without duplicate contact, duplicate handoff or lost data.",
+    },
+  ],
+  /** What AIAE does the first time the screen opens. */
+  draftSteps: [
+    { label: "Reading the approved requirements" },
+    { label: "Drafting scenarios for each requirement" },
+    { label: "Adding the seven required case types" },
+    { label: "Writing measurable expected results" },
+    { label: "Checking consent, permission, failure and recovery are explicit" },
+  ],
+  agent: {
+    title: "Test design agent",
+    desc: "Seven required case types for every requirement, with measurable expected results",
+  },
+  subtitle: {
+    drafting: "AIAE is drafting seven case types for every requirement, including consent, permission, failure and recovery.",
+    waiting: "Cases drafted from the requirements. The MetLife QA Lead approves them after the requirements are approved.",
+    ready: "The MetLife QA Lead approves the cases and expected results; the Business Owner confirms the outcomes. Approval locks the POC Test Specification.",
+    locked: "The POC Test Specification is approved and locked. Synthetic data is next.",
+  },
+  lock: {
+    lockedTitle: "Expected results are locked.",
+    lockedBody: "A coding agent cannot change them to pass; a changed test needs QA approval and renewed evidence.",
+    openTitle: "Expected results are not locked yet.",
+    openBody: "The MetLife QA Lead approves them and the Business Owner confirms the outcomes. After that, a coding agent cannot change them to pass.",
+  },
+  gate: {
+    summary: {
+      needsRequirements: "Approve the requirements first",
+      ready: "Ready for the MetLife QA Lead and Business Owner",
+    },
+    lockedReason: "Approve the requirements first. The MetLife QA Lead then approves and locks the cases.",
+    action: "Approve and lock the POC Test Specification",
+    confirmTitle: "Lock the POC Test Specification?",
+    startsNext: ["Draft SIT, QA and UAT sheets are created in Files (not executed).", "Synthetic data is next."],
+    approvedToast: {
+      title: "POC Test Specification approved and locked!",
+      text: "Draft SIT, QA and UAT sheets were created. Continue to synthetic data when you are ready.",
+    },
+  },
+  uat: {
+    title: "Draft SIT, QA and UAT sheets",
+    chip: "Draft — not executed",
+    lockedBody:
+      "Created when the specification was locked and kept in Files. MetLife executes SIT, QA and UAT on the exact candidate later; a generated sheet is not an executed test.",
+    pendingBody:
+      "Draft SIT, QA and UAT sheets are created in Files when the MetLife QA Lead locks the cases. They stay labelled “Draft — not executed”.",
+    banner: "MetLife runs SIT, QA and UAT on the exact candidate. Nothing in these sheets has been run.",
+    roleLabels: { business: "Business UAT approver", technical: "Technical UAT approver" },
+  },
 };

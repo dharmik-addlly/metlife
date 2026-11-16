@@ -1,10 +1,7 @@
-import { useEffect, useRef } from "react";
 import {
   ChatBubbleLeftRightIcon,
-  CheckIcon,
   EllipsisHorizontalIcon,
   FolderOpenIcon,
-  LockClosedIcon,
 } from "@heroicons/react/24/outline";
 import Dropdown from "../../util/Dropdown";
 import ProgressRing from "../../util/ProgressRing";
@@ -20,19 +17,7 @@ export default function SystemHeader({
   onMore,
   moreItems,
   status,
-  tabs = [],
-  activeTab,
-  stage,
 }) {
-  const showTabs = tabs.length >= 2;
-  const tabList = useRef(null);
-
-  useEffect(() => {
-    tabList.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [activeTab]);
-
   return (
     <header className="z-20 border-b border-line bg-surface md:sticky md:top-14">
       <div className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
@@ -54,7 +39,6 @@ export default function SystemHeader({
                 label={status.title}
               />
               <span className="whitespace-nowrap">
-                
                 <span className="max-sm:hidden">
                   {status.name}
                   <span aria-hidden="true" className="mx-1 text-ink-3">
@@ -135,79 +119,6 @@ export default function SystemHeader({
           )}
         </div>
       </div>
-
-      {showTabs && (
-        <nav
-          aria-label={`${title} views`}
-          className="border-t border-line px-5"
-        >
-          <ul
-            ref={tabList}
-            className="-mb-px flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {tabs.map((tab) => {
-              const isActive = tab.id === activeTab;
-
-              return (
-                <li key={tab.id} className="shrink-0">
-                  <button
-                    type="button"
-                    onClick={tab.onSelect}
-                    disabled={tab.locked}
-                    aria-current={isActive ? "page" : undefined}
-                    className={`flex h-11 items-center gap-1.5 border-b-2 px-3 text-[13px] leading-5 font-medium whitespace-nowrap transition-colors duration-150 ${
-                      isActive
-                        ? "border-primary font-semibold text-blue-800"
-                        : tab.locked
-                          ? "cursor-not-allowed border-transparent text-ink-disabled"
-                          : "border-transparent text-n-600 hover:border-line-strong hover:text-ink"
-                    }`}
-                  >
-                    {tab.label}
-                    {tab.done && (
-                      <CheckIcon
-                        className="h-3.5 w-3.5 shrink-0 text-success-600"
-                        aria-label="Done"
-                        {...ICON}
-                      />
-                    )}
-                    {!tab.done && tab.locked && (
-                      <LockClosedIcon
-                        className="h-3.5 w-3.5 shrink-0"
-                        aria-hidden="true"
-                        {...ICON}
-                      />
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      )}
-
-      {stage && (
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t border-line bg-n-25 px-5 py-2.5">
-          <p className="text-[13px] leading-5 font-semibold text-ink">
-            {/* A stage outside the numbered lifecycle, such as Monitor, has no
-                place in "of 9", so it is simply named. */}
-            {stage.index >= 1 && (
-              <>
-                Stage {stage.index} of {stage.total}
-                <span aria-hidden="true" className="mx-1 text-ink-3">
-                  ·
-                </span>
-              </>
-            )}
-            {stage.name}
-          </p>
-          {stage.description && (
-            <p className="text-[13px] leading-5 text-ink-3">
-              {stage.description}
-            </p>
-          )}
-        </div>
-      )}
     </header>
   );
 }

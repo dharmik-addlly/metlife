@@ -779,9 +779,11 @@ const groupByRef = (edges) => {
   return byRef;
 };
 
-function MappingInspector({ mapping, onClose, onResolve }) {
+function MappingInspector({ mapping, isResolved, resolution, onClose, onResolve }) {
   const details = fieldMapping.details[mapping.id] ?? {};
   const [choice, setChoice] = useState(null);
+  const chosen =
+    resolution && resolution.mappingId === mapping.id ? resolution : null;
 
   return (
     <aside
@@ -881,6 +883,13 @@ function MappingInspector({ mapping, onClose, onResolve }) {
           </p>
         )}
 
+        {isResolved && (
+          <p className="flex items-center gap-1.5 rounded-ctl border border-success-200 bg-success-50 px-3 py-2 text-[12px] leading-5 font-medium text-success-700">
+            <CheckIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" {...ICON} />
+            Resolved{chosen ? ` — ${chosen.label}` : ""}.
+          </p>
+        )}
+
         {details.codes && (
           <ValueTable
             title="How the values line up"
@@ -891,7 +900,7 @@ function MappingInspector({ mapping, onClose, onResolve }) {
         )}
         {details.samples && (
           <ValueTable
-            title="Sample records"
+            title="Example records"
             rows={details.samples}
             first="Source"
             second="Lands as"
@@ -942,7 +951,7 @@ function MappingInspector({ mapping, onClose, onResolve }) {
         {details.precedence ? (
           <button
             type="button"
-            disabled={!choice}
+            disabled={!choice || isResolved}
             onClick={() => onResolve(mapping.id, choice)}
             className="btn btn--primary w-full"
           >
@@ -951,7 +960,7 @@ function MappingInspector({ mapping, onClose, onResolve }) {
               aria-hidden="true"
               {...ICON}
             />
-            Resolve conflict
+            {isResolved ? "Conflict resolved" : "Resolve conflict"}
           </button>
         ) : (
           <button
@@ -1123,6 +1132,7 @@ export default function FieldMapping({
   onRequestChanges,
   onAskAiae,
   onApprove,
+  onContinueToModel,
 }) {
   const location = useLocation();
 
@@ -1136,8 +1146,13 @@ export default function FieldMapping({
     [byRef],
   );
 
+  const mappingState = mappingProgress.use(system.id);
+  const resolved = useMemo(
+    () => mappingState.resolved ?? [],
+    [mappingState.resolved],
+  );
+  const approved = mappingState.approved;
   const [selected, setSelected] = useState(null);
-  const [resolved, setResolved] = useState([]);
   const [fullScreen, setFullScreen] = useState(false);
 
   const graph = useMemo(
@@ -1186,28 +1201,53 @@ export default function FieldMapping({
     };
   }, [fullScreen]);
 
-  const settle = useCallback((mappingId) => {
-    setResolved((current) =>
-      current.includes(mappingId) ? current : [...current, mappingId],
-    );
-  }, []);
+  const settle = useCallback(
+    (mappingId, choice) => {
+      const conflictIds = fieldMapping.edges
+        .filter((entry) => entry.status === "conflict")
+        .map((entry) => entry.id);
+      const next = [...new Set([...resolved, mappingId])];
+      const finished = conflictIds.every((id) => next.includes(id));
+      const label =
+        choice != null
+          ? fieldMapping.details[mappingId]?.precedence?.find(
+              (option) => option.value === choice,
+            )?.label ?? String(choice)
+          : null;
+
+      mappingProgress.write(system.id, (current) => ({
+        ...current,
+        resolved: next,
+        approved: current.approved || finished,
+        resolution:
+          choice != null
+            ? { mappingId, choice, label, at: Date.now() }
+            : current.resolution ?? null,
+      }));
+
+      if (finished && !mappingState.approved) onApprove?.();
+    },
+    [system.id, resolved, mappingState.approved, onApprove],
+  );
 
   const acceptAll = useCallback(() => {
-    setResolved((current) => [
-      ...new Set([
-        ...current,
-        ...fieldMapping.edges
-          .filter(
-            (edge) =>
-              edge.status === "suggested" && (edge.confidence ?? 0) >= 90,
-          )
-          .map((edge) => edge.id),
-      ]),
-    ]);
-  }, []);
+    const highConfidence = fieldMapping.edges
+      .filter(
+        (edge) => edge.status === "suggested" && (edge.confidence ?? 0) >= 90,
+      )
+      .map((edge) => edge.id);
+
+    mappingProgress.write(system.id, (current) => ({
+      ...current,
+      resolved: [...new Set([...(current.resolved ?? []), ...highConfidence])],
+    }));
+  }, [system.id]);
 
   const approve = useCallback(() => {
-    mappingProgress.write(system.id, { approved: true });
+    mappingProgress.write(system.id, (current) => ({
+      ...current,
+      approved: true,
+    }));
     onApprove?.();
   }, [system.id, onApprove]);
 
@@ -1247,7 +1287,10 @@ export default function FieldMapping({
   const outstanding =
     fieldMapping.tray.unmapped.length + fieldMapping.tray.required.length;
   const mapped = total - outstanding;
-  const remainingConflicts = conflicts - resolved.length;
+  const conflictsSettled = fieldMapping.edges.filter(
+    (edge) => edge.status === "conflict" && resolved.includes(edge.id),
+  ).length;
+  const remainingConflicts = conflicts - conflictsSettled;
   const highConfidence = fieldMapping.edges.filter(
     (edge) => edge.status === "suggested" && (edge.confidence ?? 0) >= 90,
   ).length;
@@ -1282,7 +1325,7 @@ export default function FieldMapping({
               { label: "Mapped", value: `${mapped}/${total}` },
               { label: "Conflicts", value: remainingConflicts },
               { label: "Suggestions", value: suggestions },
-              { label: "Status", value: "In Review" },
+              { label: "Status", value: approved ? "Approved" : "In Review" },
             ].map((stat) => (
               <div
                 key={stat.label}
@@ -1395,6 +1438,8 @@ export default function FieldMapping({
               {activeMapping && (
                 <MappingInspector
                   mapping={activeMapping}
+                  isResolved={resolved.includes(activeMapping.id)}
+                  resolution={mappingState.resolution}
                   onClose={() => setSelected(null)}
                   onResolve={settle}
                 />
@@ -1503,44 +1548,62 @@ export default function FieldMapping({
         <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <p className="text-[13px] leading-5 font-semibold text-ink">
-              Review &amp; sign off
+              {approved ? "Field mapping approved" : "Review & sign off"}
             </p>
             <p className="mt-0.5 max-w-[460px] text-[13px] leading-5 text-ink-3">
-              Confirm field mappings and conversion rules to unlock the Lead
-              Data Flow view.
+              {approved
+                ? "Mappings and conversion rules are locked. Ready for Data Flow."
+                : "Confirm field mappings and conversion rules to unlock the Lead Data Flow view."}
             </p>
           </div>
 
           <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              onClick={onRequestChanges}
-              className="btn btn--secondary"
-            >
-              <ChatBubbleLeftRightIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-              Request changes
-            </button>
-            <button
-              type="button"
-              onClick={approve}
-              className="btn btn--approve"
-            >
-              <CheckIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-              Approve Field Mapping
-              <ArrowRightIcon
-                className="h-4 w-4 shrink-0"
-                aria-hidden="true"
-                {...ICON}
-              />
-            </button>
+            {!approved ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onRequestChanges}
+                  className="btn btn--secondary"
+                >
+                  <ChatBubbleLeftRightIcon
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  Request changes
+                </button>
+                <button
+                  type="button"
+                  onClick={approve}
+                  className="btn btn--approve"
+                >
+                  <CheckIcon
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  Approve Field Mapping
+                  <ArrowRightIcon
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => (onContinueToModel ?? onApprove)?.()}
+                className="btn btn--primary"
+              >
+                Continue to Data flow
+                <ArrowRightIcon
+                  className="h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                  {...ICON}
+                />
+              </button>
+            )}
           </div>
         </footer>
       </article>
@@ -1597,6 +1660,8 @@ export default function FieldMapping({
             {activeMapping && (
               <MappingInspector
                 mapping={activeMapping}
+                isResolved={resolved.includes(activeMapping.id)}
+                resolution={mappingState.resolution}
                 onClose={() => setSelected(null)}
                 onResolve={settle}
               />

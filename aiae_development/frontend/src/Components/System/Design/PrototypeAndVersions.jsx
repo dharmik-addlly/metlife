@@ -363,7 +363,7 @@ export default function PrototypeAndVersions({
               onClick={onContinueToPlan}
               className="btn btn--primary shrink-0 max-sm:w-full"
             >
-              Continue to Build Plan
+              Continue to Plan
               <ArrowRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
             </button>
           ) : (

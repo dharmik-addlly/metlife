@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowRightIcon,
   ArrowUpIcon,
@@ -19,6 +20,16 @@ import ProgressRing from "../../util/ProgressRing";
 import { useExit } from "../../util/useExit";
 import { Spinner } from "../../util/Loader";
 import { systemChat, systemFiles } from "../../data/mockData";
+import {
+  ACCEPT_ATTR,
+  INTAKE_STATUS,
+  statusOf,
+} from "../../util/intake";
+import {
+  addIntakeSources,
+  updateIntakeSource,
+} from "./Intake/intakeProgress";
+import { IntakeStatus, SourceIntakeDrawer } from "./Intake/SourceIntake";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -42,8 +53,11 @@ export default function ConversationPanel({
   const [closing, onClose] = useExit(close);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState(ask);
+  const [attached, setAttached] = useState([]);
+  const [detailsId, setDetailsId] = useState(null);
   const threadRef = useRef(null);
   const inputRef = useRef(null);
+  const attachRef = useRef(null);
 
   const send = (text) => {
     const question = text.trim();
@@ -78,6 +92,74 @@ export default function ConversationPanel({
   }, [draft]);
 
   const openQuestions = systemFiles.questionsTotal - systemFiles.questionsAnswered;
+
+  /* Guardrails run before a file enters the conversation: screen it, record
+     the intake source, then open the Source details drawer so the status and
+     permission are visible and correctable here. */
+  const attach = (event) => {
+    const picked = [...event.target.files];
+    if (!picked.length) {
+      event.target.value = "";
+      return;
+    }
+
+    const added = addIntakeSources(system.id, picked, "dir-001");
+    setAttached((current) => [...current, ...added]);
+
+    const counts = added.reduce((acc, source) => {
+      const status = statusOf(source);
+      acc[status] = (acc[status] ?? 0) + 1;
+      return acc;
+    }, {});
+    const summary = Object.entries(counts)
+      .map(([status, n]) => `${n} ${INTAKE_STATUS[status].label.toLowerCase()}`)
+      .join(" · ");
+
+    setMessages((thread) => [
+      ...thread,
+      {
+        id: `m-${thread.length}`,
+        author: "you",
+        text: `Attached ${added.map((source) => source.name).join(", ")}`,
+      },
+      {
+        id: `m-${thread.length}-aiae`,
+        author: "aiae",
+        text: `Recorded at intake — ${summary}. AIAE reads accepted sources only; the rest waits on a confirmed permission.`,
+        files: added,
+      },
+    ]);
+    setDetailsId(added[0]?.id ?? null);
+    event.target.value = "";
+  };
+
+  const updateAttached = (id, patch) => {
+    updateIntakeSource(
+      system.id,
+      id,
+      patch,
+      attached.find((file) => file.id === id),
+    );
+    setAttached((current) =>
+      current.map((file) => (file.id === id ? { ...file, ...patch } : file)),
+    );
+    setMessages((thread) =>
+      thread.map((message) =>
+        message.files
+          ? {
+              ...message,
+              files: message.files.map((file) =>
+                file.id === id ? { ...file, ...patch } : file,
+              ),
+            }
+          : message,
+      ),
+    );
+  };
+
+  const detailsFile = detailsId
+    ? attached.find((file) => file.id === detailsId) ?? null
+    : null;
 
   return (
     <aside
@@ -293,24 +375,60 @@ export default function ConversationPanel({
           </div>
         )}
 
-        {messages.map((message) => (
-          <Message
-            key={message.id}
-            author={message.author}
-            own={message.author === "you"}
-          >
-            {message.text}
-          </Message>
-        ))}
+        {messages.map((message) =>
+          message.author === "aiae" ? (
+            <Message
+              key={message.id}
+              avatar={<BotIcon className="h-5 w-5" />}
+              label="AIAE"
+              tag="Intake"
+            >
+              <p>{message.text}</p>
+              {message.files?.length ? (
+                <ul className="mt-2 flex list-none flex-wrap gap-2 p-0">
+                  {message.files.map((file) => (
+                    <li key={file.id}>
+                      <button
+                        type="button"
+                        onClick={() => setDetailsId(file.id)}
+                        className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-line bg-surface py-1 pr-2 pl-2.5 text-[12px] leading-4 text-ink-2 transition-colors duration-150 hover:border-line-strong hover:bg-n-50"
+                        title={`Source details for ${file.name}`}
+                        aria-label={`Source details for ${file.name}`}
+                      >
+                        <span className="min-w-0 truncate">{file.name}</span>
+                        <IntakeStatus source={file} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </Message>
+          ) : (
+            <Message key={message.id} own>
+              {message.text}
+            </Message>
+          ),
+        )}
       </div>
 
       <div className="relative shrink-0 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="flex items-end gap-1.5 rounded-3xl border border-line-strong bg-surface p-1.5 shadow-md transition-[border-color,box-shadow] duration-200 focus-within:border-ai-500 focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--ai-500)_18%,transparent),var(--sh-md)]">
+          <input
+            ref={attachRef}
+            type="file"
+            multiple
+            accept={ACCEPT_ATTR}
+            className="sr-only"
+            onChange={attach}
+            aria-label="Attach a file"
+          />
+
           <button
             type="button"
             className="icon-btn shrink-0"
             aria-label="Attach a file"
             title="Attach a file"
+            onClick={() => attachRef.current?.click()}
           >
             <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
           </button>
@@ -362,6 +480,15 @@ export default function ConversationPanel({
           {systemChat.footnote}
         </p>
       </div>
+      {detailsFile &&
+        createPortal(
+          <SourceIntakeDrawer
+            file={detailsFile}
+            onChange={updateAttached}
+            onClose={() => setDetailsId(null)}
+          />,
+          document.body,
+        )}
     </aside>
   );
 }

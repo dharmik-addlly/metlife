@@ -651,7 +651,7 @@ export default function ERDiagram({
             </p>
             <p className="mt-0.5 max-w-[520px] text-[13px] leading-5 text-ink-3">
               Verify ER diagram relationships, schema types, and data protection
-              items to sign off on Phase 3 and unlock Design &amp; Architecture.
+              items to sign off on the data model and continue to the POC test cases.
             </p>
           </div>
 
@@ -680,7 +680,7 @@ export default function ERDiagram({
                     aria-hidden="true"
                     {...ICON}
                   />
-                  Approve Data Model &amp; Unlock Design
+                  Approve Data Model &amp; continue
                   <ArrowRightIcon
                     className="h-4 w-4 shrink-0"
                     aria-hidden="true"
@@ -694,7 +694,7 @@ export default function ERDiagram({
                 onClick={onContinueToDesign}
                 className="btn btn--primary"
               >
-                Continue to Design &amp; Architecture
+                Continue to Test Cases
                 <ArrowRightIcon
                   className="h-4 w-4 shrink-0"
                   aria-hidden="true"

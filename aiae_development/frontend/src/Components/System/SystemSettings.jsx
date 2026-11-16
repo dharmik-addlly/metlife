@@ -6,7 +6,11 @@ import {
   ShareIcon,
   UserGroupIcon,
 } from "@heroicons/react/24/outline";
-import { systemSettings } from "../../data/mockData";
+import { repositoryBaseline, systemSettings } from "../../data/mockData";
+import {
+  connectRepository,
+  repositoryProgress,
+} from "./Requirement/repositoryProgress";
 import PersonPicker from "../../util/PersonPicker";
 
 const ICON = { strokeWidth: 1.75 };
@@ -14,6 +18,7 @@ const ICON = { strokeWidth: 1.75 };
 const sectionId = (id) => `system-settings-${id}`;
 
 export default function SystemSettings({ system }) {
+  const repo = repositoryProgress.use(system.id);
   const [general, setGeneral] = useState({
     name: system.name,
     shortName: systemSettings.general.shortName,
@@ -85,7 +90,11 @@ export default function SystemSettings({ system }) {
               label="Approvers"
               value={systemSettings.people.approvers.length}
             />
-            <Stat label="Repository" value="Connected" tone="approved" />
+            <Stat
+              label="Repository"
+              value={repo.status === "connected" ? "Connected" : "Not connected"}
+              tone={repo.status === "connected" ? "approved" : "warning"}
+            />
           </dl>
         </header>
       </article>
@@ -248,12 +257,17 @@ export default function SystemSettings({ system }) {
                   </p>
                 </div>
 
-                <span className="tag shrink-0">
+                <span
+                  className="tag shrink-0"
+                  data-tone={repo.status === "connected" ? undefined : "warning"}
+                >
                   <span
                     aria-hidden="true"
-                    className="h-1.5 w-1.5 rounded-full bg-success-600"
+                    className={`h-1.5 w-1.5 rounded-full ${repo.status === "connected" ? "bg-success-600" : "bg-n-400"}`}
                   />
-                  {systemSettings.repository.connectionNote}
+                  {repo.status === "connected"
+                    ? systemSettings.repository.connectionNote
+                    : "Not connected"}
                 </span>
               </div>
 
@@ -268,16 +282,30 @@ export default function SystemSettings({ system }) {
                 <Row label="Main branch" mono>
                   {systemSettings.repository.mainBranch}
                 </Row>
-                <Row label="AIAE working branch" mono>
+                <Row label="Development branch" mono>
                   {systemSettings.repository.workingBranch}
                 </Row>
-                <Row label="Connected">
-                  {systemSettings.repository.connectedAt}
+                <Row label="Connected">{repo.connectedAt ?? "Not connected yet"}</Row>
+                <Row label="Baseline">
+                  {repo.baselineVerified
+                    ? repo.scope === "new"
+                      ? `Not applicable · ${repo.naReason}`
+                      : `Verified · ${repo.verifiedAt}`
+                    : repositoryBaseline.overviewStatus.pending}
                 </Row>
               </dl>
             </div>
 
             <div className="flex justify-end border-t border-line bg-n-25 px-5 py-3">
+              {repo.status !== "connected" && (
+                <button
+                  type="button"
+                  className="btn btn--primary mr-2"
+                  onClick={() => connectRepository(system.id)}
+                >
+                  {repositoryBaseline.connectBanner.action}
+                </button>
+              )}
               <button type="button" className="btn btn--secondary">
                 Change repository
               </button>

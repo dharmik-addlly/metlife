@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRightIcon,
   ChatBubbleLeftEllipsisIcon,
@@ -12,6 +12,8 @@ import { understanding } from "../../../data/mockData";
 import Collapse from "../../../util/Collapse";
 
 const ICON = { strokeWidth: 1.75 };
+const READING_LINE_PX = 140;
+const JUMP_SETTLE_MS = 900;
 
 const CATEGORY_TONE = {
   Process: "bg-ai-50 text-ai-700",
@@ -27,28 +29,101 @@ export default function Understanding({
   onEditAnswers,
   onCreatePackage,
 }) {
+  const topics = understanding.topics;
   const [open, setOpen] = useState({});
-  const conflicts = understanding.topics.filter((topic) => topic.conflict);
+  const [active, setActive] = useState(topics[0]?.id);
+  const jumpTimer = useRef(null);
+  const conflicts = topics.filter((topic) => topic.conflict);
+  const reviewCount = topics.filter((topic) => topic.confidence === "review").length;
+  const highCount = topics.length - reviewCount;
+
+  const jumpTo = (id) => {
+    setActive(id);
+
+    clearTimeout(jumpTimer.current);
+    jumpTimer.current = setTimeout(() => {
+      jumpTimer.current = null;
+    }, JUMP_SETTLE_MS);
+
+    document
+      .getElementById(`u-${id}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  useEffect(() => () => clearTimeout(jumpTimer.current), []);
+
+  useEffect(() => {
+    const updateActive = () => {
+      if (jumpTimer.current) return;
+
+      const line = READING_LINE_PX;
+      let seen = topics[0]?.id;
+
+      for (const topic of topics) {
+        const node = document.getElementById(`u-${topic.id}`);
+
+        if (node && node.getBoundingClientRect().top <= line) {
+          seen = topic.id;
+        }
+      }
+
+      const lastTopic = topics.at(-1);
+      const lastNode = lastTopic
+        ? document.getElementById(`u-${lastTopic.id}`)
+        : null;
+
+      if (
+        lastNode &&
+        lastNode.getBoundingClientRect().bottom <= window.innerHeight + 4
+      ) {
+        seen = lastTopic.id;
+      }
+
+      setActive((current) => (current === seen ? current : seen));
+    };
+
+    updateActive();
+
+    document.addEventListener("scroll", updateActive, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("resize", updateActive);
+
+    return () => {
+      document.removeEventListener("scroll", updateActive, {
+        capture: true,
+      });
+      window.removeEventListener("resize", updateActive);
+    };
+  }, [topics]);
 
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
-      <section className="card overflow-hidden">
-        <header className="px-6 py-5">
-          <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-ai-500"
-            />
-            AIAE understanding
-          </p>
+      <section className="card">
+        <header className="flex flex-col gap-5 border-b border-line px-6 py-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[12px] leading-4 font-semibold tracking-[0.06em] text-ai-700 uppercase">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-ai-500"
+              />
+              AIAE understanding
+            </p>
 
-          <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
-            {system.name}
-          </h1>
+            <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
+              {system.name}
+            </h1>
+            <p className="mt-1.5 max-w-[620px] text-[13px] leading-5 text-ink-2">
+              {understanding.headline}
+            </p>
+          </div>
 
-          <p className="mt-1.5 max-w-[620px] text-[13px] leading-5 text-ink-2">
-            {understanding.headline}
-          </p>
+          <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:flex">
+            <HeaderStat label="Topics" value={topics.length} />
+            <HeaderStat label="High confidence" value={highCount} />
+            <HeaderStat label="Needs review" value={reviewCount} tone="review" />
+          </dl>
         </header>
 
         {conflicts.length > 0 && (
@@ -71,32 +146,97 @@ export default function Understanding({
           </p>
         )}
 
-        <ol className="m-0 list-none p-0">
-          {understanding.topics.map((topic) => (
-            <Topic
-              key={topic.id}
-              topic={topic}
-              open={Boolean(open[topic.id])}
-              onToggle={() =>
-                setOpen((current) => ({
-                  ...current,
-                  [topic.id]: !current[topic.id],
-                }))
-              }
-            />
-          ))}
-        </ol>
+        <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)]">
+          <aside
+            aria-label="Understanding contents"
+            className="border-b border-line bg-n-25 lg:rounded-bl-card lg:border-b-0 lg:border-r"
+          >
+            <nav
+              aria-label="Understanding contents"
+              className="px-5 py-5 lg:sticky lg:top-28"
+            >
+              <p className="eyebrow">Contents</p>
 
-        <footer className="flex flex-col gap-3 border-t border-line bg-n-25 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <ol className="mt-3 grid list-none grid-cols-1 gap-0.5 p-0 sm:grid-cols-2 lg:grid-cols-1">
+                {topics.map((topic, index) => {
+                  const isActive = topic.id === active;
+                  const needsReview = topic.confidence === "review";
+
+                  return (
+                    <li key={topic.id}>
+                      <button
+                        type="button"
+                        onClick={() => jumpTo(topic.id)}
+                        aria-current={isActive ? "true" : undefined}
+                        className={`flex w-full items-start gap-2.5 rounded-ctl px-2 py-2 text-left text-[13px] leading-5 transition-colors duration-150 ${
+                          isActive
+                            ? "bg-blue-25 font-semibold text-blue-800"
+                            : "text-ink-2 hover:bg-n-100 hover:text-ink"
+                        }`}
+                      >
+                        <span
+                          className={`grid h-6 w-6 shrink-0 place-items-center rounded-xs text-[12px] leading-none font-semibold tabular-nums ${
+                            isActive
+                              ? "bg-primary text-on-solid"
+                              : "bg-n-100 text-ink-2"
+                          }`}
+                        >
+                          {String(index + 1).padStart(2, "0")}
+                        </span>
+                        <span className="min-w-0 flex-1">{topic.label}</span>
+                        {needsReview && (
+                          <span
+                            className="mt-1 h-2 w-2 shrink-0 rounded-full bg-warning-500"
+                            title="Needs review"
+                            aria-label="Needs review"
+                          />
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              <div className="mt-4 rounded-ctl border border-line bg-surface px-3 py-2.5">
+                <p className="text-[12px] leading-4 font-semibold text-ink">
+                  Evidence stays linked.
+                </p>
+                <p className="mt-1 text-[12px] leading-4 text-ink-3">
+                  Open any topic to see the exact source quotations behind it.
+                </p>
+              </div>
+            </nav>
+          </aside>
+
+          <ol className="m-0 min-w-0 list-none p-0">
+            {topics.map((topic, index) => (
+              <Topic
+                key={topic.id}
+                index={index}
+                topic={topic}
+                onResolveConflict={onRequestChanges}
+                open={Boolean(open[topic.id])}
+                onToggle={() =>
+                  setOpen((current) => ({
+                    ...current,
+                    [topic.id]: !current[topic.id],
+                  }))
+                }
+              />
+            ))}
+          </ol>
+        </div>
+
+        <footer className="flex flex-col gap-3 rounded-b-card border-t border-line bg-n-25 px-6 py-4 sm:flex-row sm:items-center sm:justify-between lg:rounded-bl-none lg:rounded-br-card">
           <div className="min-w-0">
             <p className="text-[13px] leading-5 font-semibold text-ink">
               Review this understanding.
             </p>
             <p className="mt-0.5 max-w-[420px] text-[13px] leading-5 text-ink-3">
-              Create the Context Package to consolidate executive documents,
-              source register, and assumptions.
+              This is AIAE's evidence review. Create the Context Package to
+              freeze the accepted scope, sources, journey and assumptions.
             </p>
-            
+
             {onEditAnswers && (
               <button
                 type="button"
@@ -113,11 +253,11 @@ export default function Understanding({
             )}
           </div>
 
-          <div className="flex shrink-0 gap-2 sm:items-end">
+          <div className="flex shrink-0 gap-2 max-sm:flex-col sm:items-end">
             <button
               type="button"
               onClick={onRequestChanges}
-              className="btn btn--secondary"
+              className="btn btn--secondary max-sm:w-full"
             >
               <ChatBubbleLeftEllipsisIcon
                 className="h-4 w-4 shrink-0"
@@ -130,7 +270,7 @@ export default function Understanding({
             <button
               type="button"
               onClick={onCreatePackage}
-              className="btn btn--primary"
+              className="btn btn--primary max-sm:w-full"
             >
               Create Context Package
               <ArrowRightIcon
@@ -147,72 +287,102 @@ export default function Understanding({
 }
 
 /** One statement, with its sources and the evidence behind them. */
-function Topic({ topic, open, onToggle }) {
+function Topic({ topic, index, open, onToggle, onResolveConflict }) {
   const needsReview = topic.confidence === "review";
+  const id = `u-${topic.id}`;
 
   return (
-    <li className="border-b border-line px-6 py-5 last:border-b-0">
-      <div className="flex flex-col gap-3 sm:flex-row sm:gap-6">
-        <div className="shrink-0 sm:w-[170px]">
-          <span
-            className={`inline-block rounded-xs px-1.5 py-0.5 text-[11px] leading-4 font-semibold tracking-[0.04em] uppercase ${
-              CATEGORY_TONE[topic.category] ?? CATEGORY_TONE.Process
-            }`}
-          >
-            {topic.category}
-          </span>
-          <p className="mt-1.5 text-[13px] leading-5 font-semibold text-ink">
-            {topic.label}
-          </p>
-        </div>
+    <li
+      id={id}
+      className="scroll-mt-28 border-b border-line px-5 py-5 last:border-b-0 sm:px-6"
+    >
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-xs bg-blue-50 text-[12px] leading-none font-semibold text-blue-700 tabular-nums">
+          {String(index + 1).padStart(2, "0")}
+        </span>
 
-        <div className="min-w-0 flex-1">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] leading-4 font-semibold ${
-              needsReview
-                ? "bg-warning-50 text-warning-700"
-                : "bg-success-50 text-success-700"
-            }`}
-          >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+            <div className="min-w-0">
+              <span
+                className={`inline-block rounded-xs px-1.5 py-0.5 text-[11px] leading-4 font-semibold tracking-[0.04em] uppercase ${
+                  CATEGORY_TONE[topic.category] ?? CATEGORY_TONE.Process
+                }`}
+              >
+                {topic.category}
+              </span>
+              <h2
+                id={`${id}-title`}
+                className="mt-1.5 text-[16px] leading-6 font-semibold text-ink"
+              >
+                {topic.label}
+              </h2>
+            </div>
+
             <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 rounded-full ${
-                needsReview ? "bg-warning-500" : "bg-success-600"
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] leading-4 font-semibold ${
+                needsReview
+                  ? "bg-warning-50 text-warning-700"
+                  : "bg-success-50 text-success-700"
               }`}
-            />
-            {needsReview ? "Needs review" : "High confidence"}
-          </span>
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${
+                  needsReview ? "bg-warning-500" : "bg-success-600"
+                }`}
+              />
+              {needsReview ? "Needs review" : "High confidence"}
+            </span>
+          </div>
 
-          <p className="mt-2 text-[14px] leading-6 text-ink-2">
+          <p className="mt-3 max-w-[760px] text-[15px] leading-7 font-medium text-ink">
             {topic.statement}
           </p>
 
           {topic.sources.length > 0 && (
-            <ul className="mt-3 flex flex-wrap gap-2">
-              {topic.sources.map((source) => (
-                <li key={source}>
-                  <SourceChip source={source} />
-                </li>
-              ))}
-            </ul>
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-ctl border border-line bg-n-25 px-2.5 py-2">
+              <span className="eyebrow shrink-0">Sources</span>
+              <ul className="flex min-w-0 flex-wrap gap-2">
+                {topic.sources.map((source) => (
+                  <li key={source}>
+                    <SourceChip source={source} />
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {topic.conflict && (
-            <p className="mt-3 flex items-start gap-2.5 rounded-ctl border border-warning-200 bg-warning-50 px-3.5 py-3">
+            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-ctl border border-warning-200 bg-warning-50 px-3.5 py-3 sm:flex-nowrap">
               <ExclamationTriangleIcon
-                className="mt-0.5 h-4 w-4 shrink-0 text-warning-600"
+                className="h-5 w-5 shrink-0 text-warning-600"
                 aria-hidden="true"
                 {...ICON}
               />
-              <span className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="block text-[13px] leading-5 font-semibold text-warning-700">
                   {topic.conflict.title}
                 </span>
                 <span className="mt-0.5 block text-[13px] leading-5 text-ink-2">
                   {topic.conflict.detail}
                 </span>
-              </span>
-            </p>
+              </div>
+              {onResolveConflict && (
+                <button
+                  type="button"
+                  onClick={onResolveConflict}
+                  className="btn btn--secondary shrink-0 max-sm:w-full"
+                >
+                  <ChatBubbleLeftEllipsisIcon
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                    {...ICON}
+                  />
+                  Resolve Conflict
+                </button>
+              )}
+            </div>
           )}
 
           <button
@@ -232,17 +402,17 @@ function Topic({ topic, open, onToggle }) {
           </button>
 
           <Collapse open={open}>
-            <ul className="mt-3 overflow-hidden rounded-ctl border border-line">
+            <ul className="m-0 mt-3 flex list-none flex-col gap-2 p-0">
               {topic.evidence.map((item) => (
                 <li
                   key={item.quote}
-                  className="border-b border-line px-4 py-3 last:border-b-0"
+                  className="rounded-ctl border border-line bg-n-25 px-4 py-3"
                 >
-                  <p className="text-[13px] leading-5 text-ink-2">
+                  <p className="border-l-2 border-ai-200 pl-3 text-[13px] leading-6 text-ink-2">
                     “{item.quote}”
                   </p>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 pl-3">
                     <SourceChip source={item.source} />
 
                     {item.conflict && (
@@ -258,6 +428,21 @@ function Topic({ topic, open, onToggle }) {
         </div>
       </div>
     </li>
+  );
+}
+
+function HeaderStat({ label, value, tone }) {
+  return (
+    <div className="min-w-0 rounded-ctl border border-line bg-n-25 px-2 py-2 text-center sm:px-3 lg:min-w-[92px]">
+      <dt className="eyebrow">{label}</dt>
+      <dd
+        className={`mt-1 text-[15px] leading-5 font-semibold tabular-nums ${
+          tone === "review" && Number(value) > 0 ? "text-warning-700" : "text-ink"
+        }`}
+      >
+        {value}
+      </dd>
+    </div>
   );
 }
 

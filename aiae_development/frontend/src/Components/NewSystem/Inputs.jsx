@@ -7,6 +7,7 @@ import {
   DocumentTextIcon,
   EyeIcon,
   FolderIcon,
+  PencilSquareIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import {
@@ -14,10 +15,25 @@ import {
   documentRules,
   referenceDocuments,
 } from "../../data/mockData";
+import {
+  ACCEPT_ATTR,
+  asSource,
+  reasonOf,
+  sourceFromUpload,
+  statusOf,
+  uploadIdOf,
+} from "../../util/intake";
+import { EMPTY_FILES } from "./emptyFiles";
+import {
+  IntakeRecord,
+  IntakeStatus,
+  ReturnDrawer,
+  SourceIntakeDrawer,
+} from "../System/Intake/SourceIntake";
 import Drawer from "../../util/Drawer";
 import PersonPicker from "../../util/PersonPicker";
 
-const ICON = { strokeWidth: 1.75 };
+const ACCEPT = ACCEPT_ATTR;
 
 const ACCEPT =
   ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.html,.htm";
@@ -28,23 +44,6 @@ const groupIcons = {
   database: CircleStackIcon,
   folder: FolderIcon,
 };
-
-export const EMPTY_FILES = {
-  requirements: [],
-  workflows: [],
-  data: [],
-  other: [],
-};
-
-const typeOf = (name) => {
-  const ext = name.split(".").pop();
-  return (ext && ext !== name ? ext : "file").toUpperCase();
-};
-
-const sizeOf = (bytes) =>
-  bytes >= 1024 * 1024
-    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
-    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
 function DocumentDrawer({ file, onClose }) {
   const { tags = [], sections = [] } = file.preview ?? {};
@@ -157,7 +156,18 @@ function DocumentDrawer({ file, onClose }) {
   );
 }
 
-function FileRow({ file, onRemove, onPreview }) {
+function FileRow({
+  file,
+  onRemove,
+  onPreview,
+  onDetails,
+  onConfirm,
+  onReturn,
+  onRestore,
+}) {
+  const status = statusOf(file);
+  const reason = reasonOf(file);
+
   return (
     <li className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-0 hover:bg-blue-25">
       <DocumentIcon
@@ -178,11 +188,54 @@ function FileRow({ file, onRemove, onPreview }) {
         <span className="block text-xs leading-4 text-ink-3">
           {file.type} · {file.size}
         </span>
+        {status !== "accepted" && reason && (
+          <span className="mt-0.5 block text-xs leading-4 text-ink-2">
+            {reason}
+          </span>
+        )}
       </button>
 
       {file.reference && <span className="tag shrink-0">Reference</span>}
+      <IntakeStatus source={file} />
 
       <span className="flex shrink-0 items-center gap-0.5">
+        {status === "needs-permission" && (
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => onConfirm(file.id)}
+          >
+            Confirm permission
+          </button>
+        )}
+        {status === "returned" ? (
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => onRestore(file.id)}
+          >
+            Restore
+          </button>
+        ) : (
+          status !== "accepted" && (
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={() => onReturn(file)}
+            >
+              Return
+            </button>
+          )
+        )}
+        <button
+          type="button"
+          aria-label={`Source details for ${file.name}`}
+          title="Source details"
+          className="icon-btn"
+          onClick={() => onDetails(file)}
+        >
+          <PencilSquareIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
+        </button>
         <button
           type="button"
           aria-label={`Preview ${file.name}`}
@@ -204,8 +257,17 @@ function FileRow({ file, onRemove, onPreview }) {
   );
 }
 
-function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
+function DocumentGroups({
+  files,
+  onAdd,
+  onRemove,
+  onUpdate,
+  onAddReferences,
+  footer,
+}) {
   const [preview, setPreview] = useState(null);
+  const [details, setDetails] = useState(null);
+  const [returning, setReturning] = useState(null);
   const [target, setTarget] = useState(null);
   const pickerRef = useRef(null);
 
@@ -213,7 +275,8 @@ function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
     group,
     docs: files[group.id] ?? [],
   }));
-  const total = groups.reduce((n, { docs }) => n + docs.length, 0);
+  const all = groups.flatMap(({ docs }) => docs);
+  const total = all.length;
 
   const choose = (groupId) => {
     setTarget(groupId);
@@ -222,7 +285,11 @@ function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
 
   const picked = (event) => {
     const chosen = [...event.target.files];
-    if (chosen.length) onAdd(target, chosen);
+    if (chosen.length) {
+      onAdd(target, chosen);
+      /* Guardrails ran at add: show the verdict and the intake details. */
+      setDetails(uploadIdOf(chosen[0]));
+    }
     event.target.value = "";
   };
 
@@ -256,6 +323,8 @@ function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
           Add reference documents
         </button>
       </div>
+
+      {total > 0 && <IntakeRecord sources={all} />}
 
       <input
         ref={pickerRef}
@@ -317,6 +386,15 @@ function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
                       file={file}
                       onRemove={onRemove}
                       onPreview={setPreview}
+                      onDetails={(f) => setDetails(f.id)}
+                      onConfirm={(id) => onUpdate(id, { permission: "permitted" })}
+                      onReturn={(f) => setReturning(f)}
+                      onRestore={(id) =>
+                        onUpdate(id, {
+                          returned: false,
+                          permission: "pending",
+                        })
+                      }
                     />
                   ))}
                 </ul>
@@ -333,6 +411,25 @@ function DocumentGroups({ files, onAdd, onRemove, onAddReferences, footer }) {
 
       {preview && (
         <DocumentDrawer file={preview} onClose={() => setPreview(null)} />
+      )}
+
+      {details && all.some((f) => f.id === details) && (
+        <SourceIntakeDrawer
+          file={all.find((f) => f.id === details)}
+          onChange={onUpdate}
+          onClose={() => setDetails(null)}
+        />
+      )}
+
+      {returning && (
+        <ReturnDrawer
+          file={returning}
+          onConfirm={(reason) => {
+            onUpdate(returning.id, { returned: true, returnReason: reason });
+            setReturning(null);
+          }}
+          onClose={() => setReturning(null)}
+        />
       )}
     </section>
   );
@@ -356,9 +453,9 @@ export default function Inputs({
           group,
           [
             ...list,
-            ...referenceDocuments[group].filter(
-              (s) => !list.some((f) => f.id === s.id),
-            ),
+            ...referenceDocuments[group]
+              .filter((s) => !list.some((f) => f.id === s.id))
+              .map(asSource),
           ],
         ]),
       ),
@@ -369,12 +466,7 @@ export default function Inputs({
       ...prev,
       [groupId]: [
         ...(prev[groupId] ?? []),
-        ...picked.map((f) => ({
-          id: `up-${f.name}-${f.size}`,
-          name: f.name,
-          type: typeOf(f.name),
-          size: sizeOf(f.size),
-        })),
+        ...picked.map((f) => sourceFromUpload(f, owner)),
       ],
     }));
 
@@ -384,6 +476,16 @@ export default function Inputs({
         Object.entries(prev).map(([key, list]) => [
           key,
           list.filter((f) => f.id !== id),
+        ]),
+      ),
+    );
+
+  const updateFile = (id, patch) =>
+    onFilesChange((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([key, list]) => [
+          key,
+          list.map((f) => (f.id === id ? { ...f, ...patch } : f)),
         ]),
       ),
     );
@@ -439,6 +541,7 @@ export default function Inputs({
         files={files}
         onAdd={addFiles}
         onRemove={removeFile}
+        onUpdate={updateFile}
         onAddReferences={addReferences}
         footer={footer}
       />

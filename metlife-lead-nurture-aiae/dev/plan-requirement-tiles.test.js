@@ -117,3 +117,16 @@ test('Plan only summarises the locked test cases and links to Requirements', () 
   assert.ok(result.tiles.every(href => /requirements\.html.*view=cases.*req=REQ-\d+/.test(href)));
   assert.match(result.banner, /Approved test cases \(locked\)/);
 });
+
+test('Plan only summarises the locked test cases and links to Requirements', () => {
+  const result = browser(`(() => ({
+    generators: document.querySelectorAll('.p-plan-agent').length,
+    tiles: [...document.querySelectorAll('a.p-plan-testtile')].map(a => a.getAttribute('href')),
+    banner: document.querySelector('main')?.textContent || ''
+  }))()`, 'plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1', 9524);
+
+  assert.equal(result.generators, 0);
+  assert.ok(result.tiles.length > 0);
+  assert.ok(result.tiles.every(href => /requirements\.html.*view=cases.*req=REQ-\d+/.test(href)));
+  assert.match(result.banner, /Approved test cases \(locked\)/);
+});

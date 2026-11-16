@@ -2,7 +2,7 @@
    The coding run is one stage, one screen: the store and the percentage the
    lifecycle rail reads live here beside the view that writes them. */
 import { useEffect } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRightIcon,
   ChatBubbleLeftRightIcon,
@@ -453,6 +453,7 @@ export default function Coding({
   onReCode,
 }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const run = codingRunProgress.use(system.id);
   const started = location.state?.startCoding === true || run.step > 0;
 
@@ -521,6 +522,29 @@ export default function Coding({
 
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-end gap-2 rounded-card border border-dashed border-line bg-n-25 px-4 py-2">
+        <span className="text-[11px] text-ink-3">Temporary navigation</span>
+        <button
+          type="button"
+          onClick={() => navigate(`/systems/${system.id}/plan/enablers`)}
+          className="btn btn--secondary btn--sm"
+        >
+          Open enabler readiness
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            codingRunProgress.write(system.id, (current) => ({
+              ...current,
+              startedAt: current.startedAt || Date.now(),
+            }));
+            navigate(`/systems/${system.id}/build/coding`, { state: { startCoding: true } });
+          }}
+          className="btn btn--primary btn--sm"
+        >
+          Move into build section
+        </button>
+      </div>
       {run.done ? (
         <FinishedCoding
           run={run}

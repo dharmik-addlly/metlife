@@ -65,7 +65,7 @@ function SystemSummary({ name, owner, docCount }) {
       label: "System owner",
       value: directoryUsers.find((u) => u.id === owner)?.name ?? "Not chosen",
     },
-    { label: "Documents", value: docCount },
+    { label: "Usable documents", value: docCount },
   ];
 
   return (
@@ -251,7 +251,7 @@ export default function Repository({
             {...ICON}
           />
           <span>
-            Working branch:{" "}
+            Development branch:{" "}
             <span className="font-medium">{defaults.workingBranch}</span>.{" "}
             {defaults.branchNote}
           </span>

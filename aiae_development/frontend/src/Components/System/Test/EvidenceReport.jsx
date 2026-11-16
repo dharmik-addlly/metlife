@@ -16,11 +16,13 @@ import {
   ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
 import Loader from "../../../util/Loader";
+import { CandidateCard } from "../CandidateCard";
 import { createSessionStore } from "../../../util/sessionStore";
 import {
   requirements,
   testScenarios,
   testingRun,
+  CASES_PER_SCENARIO,
 } from "../../../data/mockData";
 import {
   EvidenceDrawer,
@@ -32,7 +34,7 @@ import {
 
 const ICON = { strokeWidth: 1.75 };
 const TOTAL_SCENARIOS = testScenarios.scenarios.length;
-const TOTAL_CASES = TOTAL_SCENARIOS * 4;
+const TOTAL_CASES = TOTAL_SCENARIOS * CASES_PER_SCENARIO;
 const TOTAL_REQS = requirements.length;
 
 /** What the evidence job does, in order, before the report appears. */
@@ -43,7 +45,7 @@ const EVIDENCE_STEPS = [
   },
   {
     id: "coverage",
-    label: "Writing requirement coverage and recorded sandbox evidence",
+    label: "Writing requirement coverage and recorded development evidence",
   },
   {
     id: "signoff",
@@ -79,7 +81,7 @@ const fmtDate = (ms) =>
 const readinessChecks = [
   { label: "All scenarios passed or accepted" },
   { label: "No unresolved failed scenarios" },
-  { label: "Evidence report created" },
+  { label: "Test report created" },
 ];
 
 function Stat({ label, value, tone = false }) {
@@ -197,7 +199,7 @@ export default function EvidenceReport({
     ? testScenarios.scenarios.filter(scenarioPassed).length
     : 0;
   const passedCases = ready
-    ? passedScenarios * 4 + (sc04Status === "accepted" ? 3 : 0)
+    ? passedScenarios * CASES_PER_SCENARIO + (sc04Status === "accepted" ? CASES_PER_SCENARIO - 1 : 0)
     : 0;
 
   const reqRows = requirements.map((requirement) => {
@@ -217,14 +219,14 @@ export default function EvidenceReport({
   const readiness = readinessChecks.map((check) => {
     if (check.label === "All scenarios passed or accepted") return { ...check, ok: ready };
     if (check.label === "No unresolved failed scenarios") return { ...check, ok: decisionMade };
-    if (check.label === "Evidence report created") return { ...check, ok: Boolean(ev.createdAt) };
+    if (check.label === "Test report created") return { ...check, ok: Boolean(ev.createdAt) };
     return { ...check, ok: false };
   });
   const passedChecks = readiness.filter((r) => r.ok).length;
 
   const downloadSummary = () => {
     const lines = [
-      `Evidence report · Version 1`,
+      `Test report · Version 1`,
       `${system.name}`,
       `${testingRun.versionLabel} · created ${ev.createdAt ? fmtDateTime(ev.createdAt) : "—"}`,
       `Scenarios passed: ${passedScenarios}/${TOTAL_SCENARIOS}`,
@@ -245,19 +247,19 @@ export default function EvidenceReport({
       ``,
       `Sign-off: ${
         ev.businessAt
-          ? `Business Owner ${testingRun.approver} approved ${fmtDate(ev.businessAt)}`
+          ? `Business Owner ${testingRun.approver} acknowledged the limitations ${fmtDate(ev.businessAt)}`
           : "Business Owner not signed"
       } · ${
         ev.technicalAt
-          ? `Technical UAT Approver Rohan Gupta approved ${fmtDate(ev.technicalAt)}`
-          : "Technical UAT Approver not signed"
+          ? `AIAE Technical Reviewer Rohan Gupta approved ${fmtDate(ev.technicalAt)}`
+          : "AIAE Technical Reviewer not signed"
       }`,
     ];
     const blob = new Blob([lines.join("\n")], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `evidence-report-${system.id}-v1.txt`;
+    link.download = `test-report-${system.id}-v1.txt`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -274,13 +276,13 @@ export default function EvidenceReport({
               aria-hidden="true"
               {...ICON}
             />
-            Evidence report
+            Test report
           </span>
           <h1 className="mt-3 mb-0 text-[18px] leading-7 font-semibold text-ink">
             The test run has not finished
           </h1>
           <p className="mt-1 mb-4 text-[13px] leading-5 text-ink-2">
-            The evidence report for {testingRun.versionLabel} is created after
+            The test report for {testingRun.versionLabel} is created after
             the run finishes and every failed scenario has your decision.
           </p>
           <button
@@ -319,7 +321,7 @@ export default function EvidenceReport({
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
               {testingRun.issue.id} · {testingRun.issue.title}. Resolve or
-              accept it on the testing screen before the evidence report is
+              accept it on the testing screen before the test report is
               created.
             </p>
           </div>
@@ -344,12 +346,12 @@ export default function EvidenceReport({
     return (
       <div className="mx-auto flex max-w-[720px] flex-col gap-4">
         <Loader
-          title="Writing the evidence report…"
+          title="Writing the test report…"
           subtitle={`${testingRun.versionLabel} · ${TOTAL_SCENARIOS} scenarios · ${TOTAL_CASES} test cases`}
           agent={{
             title: "Testing agent",
             icon: ShieldCheckIcon,
-            desc: "Collating sandbox results, coverage and sign-off for approvers.",
+            desc: "Collating development results, coverage and sign-off for approvers.",
           }}
           lines={EVIDENCE_STEPS}
           current={ev.step}
@@ -367,7 +369,7 @@ export default function EvidenceReport({
             Ready
           </span>
           <h1 className="mt-3 mb-0 text-[18px] leading-7 font-semibold text-ink">
-            Create the evidence report
+            Create the test report
           </h1>
           <p className="mt-1 mb-4 text-[13px] leading-5 text-ink-2">
             All {TOTAL_SCENARIOS} scenarios and {TOTAL_CASES} test cases are
@@ -384,7 +386,7 @@ export default function EvidenceReport({
               aria-hidden="true"
               {...ICON}
             />
-            Create evidence report
+            Create test report
           </button>
         </article>
       </div>
@@ -407,20 +409,20 @@ export default function EvidenceReport({
           />
           <div className="min-w-0 flex-[1_1_16rem]">
             <p className="text-[14px] leading-6 font-semibold text-ink">
-              Evidence report approved · Version 1 released to User Testing
+              Test report approved · Version 1 ready for demonstration
             </p>
             <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
               Approved by {testingRun.approver} (Business Owner) and Rohan
-              Gupta (Technical UAT Approver). The test application is unlocked
-              for user testing.
+              Gupta (AIAE Technical Reviewer). This is AIAE development
+              validation; it is not SIT, QA or UAT.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => navigate(`/systems/${system.id}/uat/testing`)}
+            onClick={() => navigate(`/systems/${system.id}/test/demo`)}
             className="btn btn--secondary shrink-0"
           >
-            Go to User Testing
+            Go to Demonstration
             <ArrowRightIcon
               className="h-4 w-4 shrink-0"
               aria-hidden="true"
@@ -440,7 +442,7 @@ export default function EvidenceReport({
                 aria-hidden="true"
                 className="h-1.5 w-1.5 rounded-full bg-ai-500"
               />
-              AIAE Test · Evidence report
+              AIAE Test · Test report
             </p>
 
             <h1 className="mt-2 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-ink">
@@ -448,7 +450,7 @@ export default function EvidenceReport({
             </h1>
             <p className="mt-1.5 text-[13px] leading-5 text-ink-2">
               {testingRun.versionLabel} · tested {fmtDateTime(ev.createdAt)}{" "}
-              using {testingRun.leads} sample leads.
+              using {testingRun.leads} synthetic leads.
             </p>
           </div>
 
@@ -483,7 +485,7 @@ export default function EvidenceReport({
           </h2>
           <p className="mt-1.5 mb-0 text-[13px] leading-5 text-ink-2">
             {testingRun.versionLabel} · tested {fmtDateTime(ev.createdAt)}{" "}
-            using {testingRun.leads} sample leads.
+            using {testingRun.leads} synthetic leads.
           </p>
         </div>
 
@@ -637,13 +639,13 @@ export default function EvidenceReport({
             <div className="min-w-0">
               <p className="m-0 text-[14px] leading-6 font-semibold text-ink">
                 {ev.businessAt
-                  ? "Business Owner approved · Technical sign-off pending"
-                  : "Evidence report ready for approval"}
+                  ? "Business Owner acknowledged the limitations · Technical Reviewer sign-off pending"
+                  : "Test report ready for approval"}
               </p>
               <p className="mt-0.5 mb-0 text-[13px] leading-5 text-ink-3">
                 {ev.businessAt
-                  ? "You're approving as Technical UAT Approver · Rohan Gupta"
-                  : "You're approving as Business Owner"}
+                  ? "You're approving as AIAE Technical Reviewer · Rohan Gupta"
+                  : "You're acknowledging the limitations as Business Owner"}
               </p>
             </div>
           </div>
@@ -673,31 +675,48 @@ export default function EvidenceReport({
               />
               {ev.businessAt
                 ? "Technical sign-off · Rohan Gupta"
-                : "Approve evidence report"}
+                : "Approve test report"}
             </button>
           </div>
         </section>
       )}
+
+      <CandidateCard note="Every result in this report was recorded against this candidate and commit." />
+
+      <section className="card px-5 py-4 sm:px-6" aria-label="Limitation register">
+        <h3 className="m-0 text-[14px] leading-5 font-semibold text-ink">Limitation register</h3>
+        <p className="mt-0.5 mb-0 text-[12px] leading-5 text-ink-3">
+          What this development validation does not cover. It is not SIT, QA or UAT.
+        </p>
+        <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0">
+          {testingRun.limitations.map((item) => (
+            <li key={item.id} className="flex gap-2 text-[13px] leading-5 text-ink-2">
+              <span className="font-mono text-[11px] leading-5 text-ink-3">{item.id}</span>
+              {item.text}
+            </li>
+          ))}
+        </ul>
+      </section>
 
       {/* ── Next step bar, in flow at the end of the page ─── */}
       {fullApproved && (
         <section className="card flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="min-w-0">
             <p className="m-0 text-[14px] leading-6 font-semibold text-ink">
-              Next stage · User testing
+              Next stage · Demonstration
             </p>
             <p className="mt-0.5 mb-0 text-[13px] leading-5 text-ink-3">
-              The test application is unlocked. Continue with user testing to
-              complete the release.
+              Show the candidate, its evidence and its limitations, and record
+              feedback. MetLife leads SIT, QA and UAT afterwards.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => navigate(`/systems/${system.id}/uat/testing`)}
+            onClick={() => navigate(`/systems/${system.id}/test/demo`)}
             className="btn btn--primary shrink-0"
           >
-            Go to User Testing
+            Go to Demonstration
             <ArrowRightIcon
               className="h-4 w-4 shrink-0"
               aria-hidden="true"

@@ -6,7 +6,7 @@ import useBoardProgress from "./useBoardProgress";
 import EmptyState from "../../util/EmptyState";
 
 /**
- * The workspace's AIAE Boards.
+ * The workspace's Azure Boards.
  *
  * A project per system, opened from the navigation. Which project is showing
  * follows the system switcher in the top bar — the same switcher every page
@@ -27,7 +27,7 @@ export default function BoardsHub() {
           <EmptyState
             icon={InboxArrowDownIcon}
             title="No boards yet"
-            description="Every system gets its own AIAE Boards project. Create a system to open its board."
+            description="Every system gets its own Azure Boards project. Create a system to open its board."
             action={{ label: "View systems", to: "/systems" }}
           />
         </div>
@@ -40,5 +40,5 @@ export default function BoardsHub() {
     return <Navigate to={`/boards/${activeSystem.id}`} replace />;
   }
 
-  return <Boards project={boardProjectFor(activeSystem)} moduleProgress={progress} />;
+  return <Boards project={boardProjectFor(activeSystem)} moduleProgress={progress} systemId={activeSystem.id} />;
 }

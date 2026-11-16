@@ -29,7 +29,7 @@ const navItems = [
   },
   {
     id: "boards",
-    label: "AIAE Boards",
+    label: "Azure Boards",
     to: "/boards",
     icon: ViewColumnsIcon,
   },
@@ -119,7 +119,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
         id="app-sidebar"
         aria-label="Workspace"
         className={`fixed top-14 bottom-0 left-0 z-50 flex shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-line bg-surface pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${
-          rail ? "w-14" : "w-[264px] max-w-[85vw] lg:max-w-none"
+          rail ? "w-16" : "w-[264px] max-w-[85vw] lg:max-w-none"
         } ${open ? "translate-x-0" : "-translate-x-full"}`}
       >
         {!rail && (
@@ -210,7 +210,7 @@ export function SidebarToggle({ collapsed, onToggle }) {
       aria-label={label}
       title={label}
       aria-expanded={!collapsed}
-      style={{ left: `calc(${collapsed ? "56px" : "264px"} - 13px)` }}
+      style={{ left: `calc(${collapsed ? "64px" : "264px"} - 13px)` }}
       className="sidebar-toggle"
     >
       <Icon className="h-4 w-4" aria-hidden="true" {...ICON} />

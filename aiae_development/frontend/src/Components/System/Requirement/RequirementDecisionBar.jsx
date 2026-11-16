@@ -25,7 +25,7 @@ export default function RequirementDecisionBar({
   approved,
   onApprove,
   onRequestChanges,
-  onContinueToData,
+  onContinue,
 }) {
   const [blockingOpen, setBlockingOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -51,13 +51,13 @@ export default function RequirementDecisionBar({
 
   const summary =
     counts.pending === 0 && counts.open === 0
-      ? "Ready for approval · approving unlocks data design"
+      ? "Ready for approval · approving unlocks Data"
       : `${counts.reviewed} of ${counts.total} requirements reviewed` +
         (counts.open ? ` · ${plural(counts.open, "open question")}` : "");
 
   if (approved) {
     return (
-      <section className="border-t border-line bg-success-50 px-5 py-4 sm:px-8">
+      <section className="mx-5 mb-5 rounded-card border border-success-200 bg-success-50 px-5 py-4 sm:mx-6 sm:mb-6 sm:px-6">
         <div className="flex flex-wrap items-center gap-3">
           <CheckIcon
             className="h-5 w-5 shrink-0 text-success-600"
@@ -75,10 +75,10 @@ export default function RequirementDecisionBar({
 
           <button
             type="button"
-            onClick={onContinueToData}
+            onClick={onContinue}
             className="btn btn--primary btn--sm shrink-0"
           >
-            Continue to data design
+            Continue to data
           </button>
         </div>
       </section>
@@ -87,8 +87,8 @@ export default function RequirementDecisionBar({
 
   return (
     <>
-      <section className="border-t border-line">
-        <div className="flex flex-col gap-3 px-5 py-4 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
+      <section className="mx-5 mb-5 overflow-hidden rounded-card border border-line bg-surface shadow-sm sm:mx-6 sm:mb-6">
+        <div className="flex flex-col gap-3 px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 items-start gap-3">
             <span
               aria-hidden="true"
@@ -106,7 +106,7 @@ export default function RequirementDecisionBar({
                 {summary}
               </p>
               <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
-                You&apos;re approving as Business Owner
+                Approved by the Business Owner and the Technical Lead
               </p>
 
               <button
@@ -157,7 +157,7 @@ export default function RequirementDecisionBar({
                   {...ICON}
                 />
               )}
-              Approve &amp; continue to Data
+              Approve requirements
             </button>
           </div>
         </div>
