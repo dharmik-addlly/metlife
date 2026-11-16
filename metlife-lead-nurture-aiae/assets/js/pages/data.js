@@ -77,12 +77,14 @@
   function preparationJob(ctx) { return AIAE.jobs.get(ctx.sys, 'data.prepare'); }
   function preparationPending(ctx) {
     var job = preparationJob(ctx);
+    if (ctx.sys.dataPreparationHold) return true;
     if (job.status === 'running' || job.status === 'failed') return true;
     var current = AIAE.CHECKPOINTS.indexOf(ctx.sys.checkpoint);
     return current >= AIAE.CHECKPOINTS.indexOf('requirements.approved') && current < AIAE.CHECKPOINTS.indexOf('data.sources') && job.status !== 'done';
   }
   function preparationView(ctx) {
     var job = preparationJob(ctx);
+    if (ctx.sys.dataPreparationHold) return ui().errorState({title:'Data source preparation needs current approvals',body:ctx.sys.dataPreparationHold.reason || 'The approved inputs changed during preparation.',actions:[ui().button({label:'Try preparing again',variant:'primary',action:'data-retry-preparation'})]});
     if (job.status === 'failed') return ui().errorState({
       title: 'Data design could not be prepared',
       body: job.error || 'Your approved requirements are safe. Try preparing the Data stage again.',
@@ -96,13 +98,16 @@
     </section>`;
   }
   function startPreparation(ctx) {
+    if (!AIAE.preview && !upstreamReady(ctx)) return false;
     if (!preparationPending(ctx)) return false;
+    if (ctx.sys.dataPreparationHold) return true;
     var job = preparationJob(ctx);
     if (job.status === 'idle') AIAE.jobs.start(ctx.sys.id, 'data.prepare');
     return true;
   }
   function mountWithPreparation(fn) {
     return function (ctx, el) {
+      if (ctx.sim) return;
       if (startPreparation(ctx)) return;
       if (fn) fn(ctx, el);
     };
@@ -139,13 +144,91 @@
   }
 
   /* ------------------------------------------------------------ sources view */
+  function sourceActor(ctx) {
+    var id=ctx.user && ctx.user.id, p=id && AIAE.person(id), roles=p && p.roles && p.roles[ctx.sys.workspaceId] || [];
+    return !AIAE.preview && p && roles.length && !(roles.length===1 && roles[0]==='viewer') ? id : null;
+  }
+  function sourcePeople(ctx) { return Object.keys(AIAE.registry.people || {}).map(function(id){return AIAE.registry.people[id];}).filter(function(p){var roles=p.roles && p.roles[ctx.sys.workspaceId] || [];return roles.length && !(roles.length===1 && roles[0]==='viewer');}); }
+  function sourceChoices(ctx) { var RM=AIAE.requirementsModel; return RM && RM.sourceChoices ? RM.sourceChoices(ctx.sys) : []; }
+  function sourceItem(ctx,id) { return DM.sourceList(ctx.sys).filter(function(x){return x.id===id;})[0] || null; }
+  function upstreamReady(ctx) { var RM=AIAE.requirementsModel; return !!(RM && RM.currentCasesApproval && RM.currentCasesApproval(ctx.sys)); }
+  function parseCsv(text) {
+    var rows=[],row=[],cell='',quoted=false,closed=false,atStart=true;
+    text=String(text || '').replace(/^\uFEFF/,'');
+    for (var i=0;i<text.length;i++) {
+      var ch=text[i];
+      if (quoted) { if (ch==='"' && text[i+1]==='"') {cell+='"';i++;} else if (ch==='"') {quoted=false;closed=true;} else cell+=ch; continue; }
+      if (ch==='"') { if (!atStart || closed) throw Error('A quote appears outside a quoted CSV value.'); quoted=true;atStart=false;continue; }
+      if (ch===',') {row.push(cell);cell='';closed=false;atStart=true;continue;}
+      if (ch==='\r' || ch==='\n') {row.push(cell);if(row.some(function(v){return v!=='';}))rows.push(row);row=[];cell='';closed=false;atStart=true;if(ch==='\r' && text[i+1]==='\n')i++;continue;}
+      if (closed) throw Error('Unexpected text after a quoted CSV value.');
+      cell+=ch;atStart=false;
+    }
+    if (quoted) throw Error('Quoted CSV value is not closed.');
+    row.push(cell);if(row.some(function(v){return v!=='';}))rows.push(row);
+    if (!rows.length || !rows[0].length || rows[0].some(function(v){return !v.trim();})) throw Error('CSV needs a non-empty header row.');
+    var names=rows.shift().map(function(v){return v.trim();});
+    if (new Set(names.map(function(v){return v.toLowerCase();})).size!==names.length) throw Error('CSV header names must be unique.');
+    rows.forEach(function(r){if(r.length!==names.length)throw Error('A CSV row has a different number of columns.');});
+    return {fields:names.map(function(name){return {name:name,type:'text',meaning:'',evidence:'local CSV header',required:true};}),rows:rows.slice(0,3).map(function(r){var o={};names.forEach(function(name,i){o[name]=r[i];});return o;}),rowCount:rows.length};
+  }
+  async function parseLocalFile(file) {
+    if (!file || !file.name) throw Error('Choose a file.');
+    if (!file.size) throw Error('The file is empty.');
+    if (file.size>2*1024*1024) throw Error('Use a file under 2 MB for local field review.');
+    var ext=(file.name.split('.').pop() || '').toLowerCase();
+    if (ext==='xls' || ext==='xlsx') return {kind:'received',fields:[],rows:[],rowCount:0};
+    if (ext!=='csv' && ext!=='json') throw Error('Choose CSV, JSON, XLS or XLSX.');
+    var text=await file.text(); if (!text.trim()) throw Error('The file is empty.');
+    if (ext==='csv') return Object.assign({kind:'parsed'},parseCsv(text));
+    var json; try {json=JSON.parse(text);} catch(e){throw Error('JSON could not be parsed: '+e.message);}
+    var rows=Array.isArray(json) ? json : json && Array.isArray(json.rows) ? json.rows : json && typeof json==='object' && !Object.prototype.hasOwnProperty.call(json,'rows') ? [json] : null;
+    if (!rows || !rows.length || rows.some(function(row){return !row || Array.isArray(row) || typeof row!=='object';})) throw Error('JSON needs an object record, a non-empty array of records, or a rows array.');
+    var names=[];rows.forEach(function(row){Object.keys(row).forEach(function(name){if(name && names.indexOf(name)===-1)names.push(name);});});
+    if (!names.length) throw Error('JSON records have no fields.');
+    return {kind:'parsed',fields:names.map(function(name){var value=rows.map(function(row){return row[name];}).filter(function(v){return v!==null && v!==undefined;})[0];return {name:name,type:typeof value==='number' ? 'number' : typeof value==='boolean' ? 'boolean' : 'text',meaning:'',evidence:'local JSON key',required:true};}),rows:rows.slice(0,3),rowCount:rows.length};
+  }
+  function parseFieldLines(text, evidence) {
+    var lines=String(text || '').split(/\r?\n/).map(function(line){return line.trim();}).filter(Boolean), seen={};
+    return lines.map(function(line){var parts=line.split('|').map(function(part){return part.trim();});if(parts.length!==3 || !parts[0])throw Error('Use one field per line: name | type | meaning.');var key=parts[0].toLowerCase();if(seen[key])throw Error('Field names must be unique.');seen[key]=true;return {name:parts[0],type:parts[1],meaning:parts[2],evidence:evidence,required:true};});
+  }
+  function openSourceEditor(ctx,id) {
+    if (!sourceActor(ctx) || !upstreamReady(ctx)) return;
+    var projectId=ctx.sys.id, rec=DM.sourceRecord(ctx.sys,id), people=sourcePeople(ctx), choices=sourceChoices(ctx); if(!rec)return;
+    ui().sheet.open({title:'Review source details',description:rec.name+' - Version '+rec.version+'; changes require a new confirmation.',width:620,
+      body:h`<div class="p-data-source-editor" id="p-data-source-editor">
+        <label>Source name<input class="c-input" name="name" value="${rec.name}" required></label>
+        <label>System platform<input class="c-input" name="system" value="${rec.system}" required></label>
+        <label>Table or API name<input class="c-input" name="table" value="${rec.table || ''}"></label>
+        <label>Project owner<select class="c-select" name="owner"><option value="">Not recorded</option>${people.map(function(p){return h`<option value="${p.id}"${raw(rec.ownerId===p.id ? ' selected' : '')}>${p.name}</option>`;})}</select></label>
+        <label>Approved source record<select class="c-select" name="sourceRef"><option value="">Not recorded</option><option value="manual"${raw(rec.sourceRef==='manual' ? ' selected' : '')}>Manually documented source</option>${choices.map(function(c){return h`<option value="${c.id}"${raw(rec.sourceRef===c.id ? ' selected' : '')}>${c.name} - ${c.eligible ? 'current permitted record' : 'held or permission missing'}</option>`;})}</select></label>
+        <label>Source or document version<input class="c-input" name="sourceVersion" value="${rec.sourceVersion || ''}" placeholder="Recorded version, if known"></label>
+        <label>Permitted use<select class="c-select" name="permittedUse"><option value="">Not recorded</option><option value="contract-only"${raw(rec.permittedUse==='contract-only' ? ' selected' : '')}>Documented contract only - no sample access</option><option value="synthetic-sample"${raw(rec.permittedUse==='synthetic-sample' ? ' selected' : '')}>Permitted synthetic/non-production sample</option></select></label>
+        ${ui().input({name:'permissionNote',label:'Permission basis or restriction',value:rec.permissionNote || '',placeholder:'Who approved this use and what it permits'})}
+        <label>Field definitions - one per line: name | type | meaning<textarea class="c-textarea" name="fields" rows="7" placeholder="LEAD_ID | text | Unique lead identifier">${(rec.fields || []).map(function(f){return [f.name,f.type,f.meaning].join(' | ');}).join('\n')}</textarea></label>
+        <p class="u-subtle">Local CSV/JSON keys still need a reviewed type and meaning. Workbooks are received but not parsed here.</p>
+        <label>Pending input owner<select class="c-select" name="pendingOwner"><option value="">Not recorded</option>${people.map(function(p){return h`<option value="${p.id}"${raw(rec.pending && rec.pending.ownerId===p.id ? ' selected' : '')}>${p.name}</option>`;})}</select></label>
+        ${ui().input({name:'pendingAction',label:'Next action for unknown metadata',value:rec.pending && rec.pending.action || ''})}
+      </div>`,primary:'Save source version',secondary:'Cancel',onPrimary:function(){
+        var form=document.getElementById('p-data-source-editor');if(!form)return false;
+        var value=function(name){return form.querySelector('[name='+name+']').value.trim();};
+        if(!value('name') || !value('system'))return false;
+        var fields;try{fields=parseFieldLines(value('fields'),rec.file && rec.file.kind==='parsed' ? 'locally parsed; human reviewed' : rec.file && rec.file.kind==='received' ? 'workbook; manually defined' : value('sourceRef')==='manual' ? 'manually defined' : rec.provenance);}catch(e){ui().toast({tone:'warning',text:e.message});return false;}
+        var ref=value('sourceRef'),choice=choices.filter(function(c){return c.id===ref;})[0],pending=value('pendingOwner') && value('pendingAction') ? {ownerId:value('pendingOwner'),action:value('pendingAction')} : null;
+        var patch={name:value('name'),system:value('system'),table:value('table'),ownerId:value('owner') || null,sourceRef:ref || null,sourceVersion:choice && choice.version || value('sourceVersion') || null,permittedUse:value('permittedUse') || null,permissionNote:value('permissionNote'),provenance:ref==='manual' && !rec.file ? 'manual definition' : rec.provenance,fields:fields,pending:pending};
+        if(!AIAE.ctx().sys || AIAE.ctx().sys.id!==projectId || !upstreamReady(AIAE.ctx()))return false;
+        var result=null;commit(AIAE.ctx(),'Save source details',function(sys){result=DM.saveSource(sys,id,patch,sourceActor(AIAE.ctx()),rec.version,projectId);});
+        if(!result || !result.ok){ui().toast({tone:'warning',text:result && result.reason || 'Source was not saved.'});return false;}
+        ui().toast({tone:'success',text:'Source Version '+result.record.version+' saved. Confirm it after review.'});return true;
+      }});
+  }
   function sourceCard(ctx, src, ro) {
-    var s = slice(ctx).sources[src.id] || {};
-    var conf = s.status === 'confirmed' || src.added;
+    var rec=DM.sourceRecord(ctx.sys,src.id), conf=DM.currentSourceReview(ctx.sys,src.id), reasons=DM.sourceReasons(ctx.sys,src.id);
     var dirLabel = src.direction === 'out' ? 'Destination' : (src.direction === 'ref' ? 'Reference Master' : 'Ingestion Source');
-    var isFileSchema = src.status === 'schema-from-file';
-    var fCount = src.fieldCount || 0;
-    var fLabel = src.fieldLabel || 'fields';
+    var fCount=rec.fields.length;
+    var choice=rec.sourceRef && AIAE.requirementsModel.sourceChoices(ctx.sys).filter(function(c){return c.id===rec.sourceRef;})[0];
+    var reference=rec.sourceRef==='manual' ? 'Manually documented source' : choice ? choice.name+(rec.sourceVersion ? ' - version '+rec.sourceVersion : '') : 'Not recorded';
+    var kind=rec.file && rec.file.kind==='parsed' ? 'locally parsed field list' : rec.file && rec.file.kind==='received' ? (fCount ? 'workbook fields manually defined; file not parsed' : 'workbook received - field review required') : rec.provenance==='documented reference' ? 'documented reference fields' : 'manually defined fields';
 
     return h`<article class="${'p-data-src' + (conf ? ' is-confirmed' : '')}" data-src="${src.id}" aria-labelledby="p-data-src-${src.id}">
       <header class="p-data-src__head">
@@ -153,67 +236,69 @@
         <div class="p-data-src__titles">
           <div class="p-data-src__eyebrow-row">
             <span class="p-data-src__dir">${dirLabel}</span>
-            ${conf ? ui().statusChip({ label: 'Confirmed', tone: 'success', icon: 'check' }) : ui().statusChip({ label: 'AI Discovered', tone: 'ai', icon: 'sparkles' })}
+            ${conf ? ui().statusChip({ label: 'Confirmed', tone: 'success', icon: 'check' }) : ui().statusChip({ label: 'Needs review', tone: 'warning' })}
           </div>
-          <h3 class="p-data-src__title" id="p-data-src-${src.id}">${src.name}</h3>
-          <span class="p-data-src__sys">${src.system}${src.table ? ' · ' + src.table : ''}</span>
+          <h3 class="p-data-src__title" id="p-data-src-${src.id}">${rec.name}</h3>
+          <span class="p-data-src__sys">${rec.system}${rec.table ? ' - ' + rec.table : ''}</span>
         </div>
       </header>
 
       <div class="p-data-src__body">
         <div class="p-data-src__meta-row">
-          <span class="p-data-src__meta-label">${icon('file-text', { size: 13 })}<span>Extracted from:</span></span>
-          ${src.cite ? ui().sourceChip(src.cite.docId && !AIAE.document(src.cite.docId) ? { label: src.cite.label } : src.cite) : h`<span class="p-data-src__prov-txt">Context documents</span>`}
+          <span class="p-data-src__meta-label">${icon('file-text', { size: 13 })}<span>Reference:</span></span>
+          <span class="p-data-src__prov-txt">${reference}</span>
         </div>
 
         <div class="p-data-src__schema-row">
-          <span class="p-data-src__schema-info">${icon(isFileSchema ? 'table' : 'database', { size: 13 })}<span><strong>${fCount + ' ' + fLabel}</strong> extracted</span></span>
+          <span class="p-data-src__schema-info">${icon('table', { size: 13 })}<span><strong>${fCount} ${fCount===1 ? 'field' : 'fields'}</strong> - ${kind}</span></span>
           <div class="p-data-src__schema-btns">
             <button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="data-src-fields" data-src="${src.id}">${icon('list', { size: 13 })}<span>View fields</span></button>
-            ${ro ? '' : h`<button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="data-src-upload" data-src="${src.id}">${icon('upload', { size: 13 })}<span>${isFileSchema ? 'Replace sheet' : 'Upload sheet'}</span></button>`}
+            ${ro ? '' : h`<button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="data-src-upload" data-src="${src.id}">${icon('upload', { size: 13 })}<span>Upload field file</span></button>`}
           </div>
         </div>
 
+        ${rec.file ? h`<p class="p-data-src__file">${rec.file.name} - ${rec.file.kind==='parsed' ? 'local field list; '+rec.file.rowCount+' rows checked' : 'received; fields not parsed'}</p>` : ''}
         ${src.gap ? h`<div class="p-data-src__gap">${icon('alert-triangle', { size: 14 })}<span>${src.gap}</span></div>` : ''}
+        ${reasons.length ? h`<p class="p-data-src__pending">${reasons[0]}${reasons.length>1 ? ' + '+(reasons.length-1)+' more' : ''}</p>` : ''}
       </div>
 
       <footer class="p-data-src__foot">
-        <span class="p-data-src__owner">${src.owner && person(src.owner) ? h`<span>Owner: ${person(src.owner)}</span>` : h`<span class="u-subtle">No assigned owner</span>`}</span>
+        <span class="p-data-src__owner">${rec.ownerId && person(rec.ownerId) ? 'Owner: '+person(rec.ownerId) : 'Owner: Not recorded'}</span>
         <span class="p-data-src__spacer"></span>
-        ${ro ? '' : (conf ? ui().button({ label: 'Undo', variant: 'tertiary', size: 'sm', action: 'data-src-unconfirm', data: { src: src.id } }) : ui().button({ label: 'Confirm source', icon: 'check', variant: 'secondary', size: 'sm', action: 'data-src-confirm', data: { src: src.id } }))}
+        ${ro ? '' : h`${ui().button({label:'Edit details',variant:'tertiary',size:'sm',action:'data-src-edit',data:{src:src.id}})}${conf ? ui().button({ label: 'Undo review', variant: 'tertiary', size: 'sm', action: 'data-src-unconfirm', data: { src: src.id, version:rec.version, project:ctx.sys.id } }) : ui().button({ label: 'Confirm source', icon: 'check', variant: 'secondary', size: 'sm', action: 'data-src-confirm', data: { src: src.id, version: rec.version, project: ctx.sys.id } })}`}
       </footer>
     </article>`;
   }
   function renderSources(ctx) {
-    if (preparationPending(ctx)) return preparationView(ctx);
     var s0 = simState(ctx, 'The data sources'); if (s0) return s0;
-    var c = lib(ctx);
+    if (!AIAE.preview && !upstreamReady(ctx)) return ui().lockedState({title:'Data sources are waiting for approved test cases',reason:'Approve the current Requirements and test cases before preparing Data sources.',href:ctx.nav.href('requirements',{sys:ctx.sys.id,view:'cases'}),hrefLabel:'Review test cases'});
+    if (preparationPending(ctx)) return preparationView(ctx);
     var n = DM.counts(ctx.sys);
-    var ro = approved(ctx);
-    var srcs = arr(c.sources).concat(slice(ctx).added.map(function (a) { return Object.assign({ added: true, system: a.system || a.name }, a); }));
-    var isAllConfirmed = n.sourcesConfirmed >= n.sourcesTotal && n.sourcesTotal > 0;
+    var ro = approved(ctx) || AIAE.preview;
+    var srcs = DM.sourceList(ctx.sys);
+    var blockers=DM.sourceReadiness(ctx.sys), ready=!blockers.length;
 
     return h`<div class="p-data-sources-page">
       <article class="p-context-package-doc p-data-sources-doc" aria-labelledby="p-data-sources-title">
         <header class="p-context-package-doc__cover">
           <div class="u-pkg-cover__left">
-            <span class="p-context-package-doc__eyebrow">AIAE Data Design · Phase 3</span>
-            <h2 id="p-data-sources-title">Data Sources & Systems</h2>
-            <p class="u-pkg-cover__sub">Discovered from your documents · ${srcs.length} business data systems identified</p>
+            <span class="p-context-package-doc__eyebrow">AIAE Data Design - Phase 3</span>
+            <h2 id="p-data-sources-title">Data sources and systems</h2>
+            <p class="u-pkg-cover__sub">Review source definitions, field evidence and permitted test inputs before mapping.</p>
           </div>
           <div class="u-pkg-cover__right">
             <dl class="u-pkg-stats">
               <div><dt>Systems</dt><dd>${srcs.length}</dd></div>
-              <div><dt>Confirmed</dt><dd>${n.sourcesConfirmed}/${n.sourcesTotal}</dd></div>
-              <div><dt>Status</dt><dd><span class="u-badge ${isAllConfirmed ? 'u-badge--high' : 'u-badge--medium'}">${isAllConfirmed ? 'Confirmed' : 'Draft'}</span></dd></div>
+              <div><dt>Reviewed</dt><dd>${n.sourcesConfirmed}/${n.sourcesTotal}</dd></div>
+              <div><dt>Status</dt><dd><span class="u-badge ${ready ? 'u-badge--high' : 'u-badge--medium'}">${ready ? 'Ready' : 'Needs review'}</span></dd></div>
             </dl>
           </div>
         </header>
 
         <div class="p-data-sources-doc__toolbar">
           <div class="p-data-sources-doc__toolbar-title">
-            <h3 id="p-data-src-h">Discovered Systems <span class="p-data-count">${srcs.length}</span></h3>
-            <p>Review schemas extracted from documents, upload missing field sheets (.xlsx/.csv), and confirm each system.</p>
+            <h3 id="p-data-src-h">Source records <span class="p-data-count">${srcs.length}</span></h3>
+            <p>Reference descriptions are documented contracts. Local CSV/JSON files under 2 MB and samples need explicit permission and review. XLS/XLSX fields are entered manually.</p>
           </div>
           <div class="p-data-sources-doc__toolbar-actions">
             ${ro ? '' : h`<button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="data-add-source">${icon('plus', { size: 14 })}<span>Add data source</span></button>`}
@@ -226,12 +311,13 @@
 
         <footer class="p-context-package-doc__review u-pkg-footer" data-tour="decision-bar">
           <div>
-            <strong>${isAllConfirmed ? 'Data Sources confirmed' : 'Review & sign off'}</strong>
-            <span>${isAllConfirmed ? 'All ' + n.sourcesConfirmed + ' data systems verified and locked. Ready for Field Mapping.' : 'Approval locks these data sources and automatically starts the Field Mapping phase.'}</span>
+            <strong>${ready ? 'Sources ready for mapping' : 'Source review is incomplete'}</strong>
+            <span>${ready ? 'Current source versions and upstream decisions are ready.' : 'Review each source individually. This does not approve the full Data stage.'}</span>
+            ${blockers.length ? h`<details class="p-data-src-blockers"><summary>${blockers.length} items need attention</summary><ul>${blockers.map(function(reason){return h`<li>${reason}</li>`;})}</ul></details>` : ''}
           </div>
           <div class="u-pkg-actions">
-            ${!isAllConfirmed && !ro ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-            ${!isAllConfirmed && !ro ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="data-approve-sources">${icon('check', { size: 16 })}<span>Approve Data Sources</span>${icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.href('data', { sys: ctx.sys.id, view: 'mapping' })}"><span>Continue to Field Mapping</span>${icon('arrow-right', { size: 14 })}</a>`}
+            ${ro ? '' : ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}
+            ${ui().button({label:'Continue to Field mapping',iconRight:'arrow-right',variant:'primary',action:'data-continue-sources',disabled:!ready || ro,disabledReason:blockers[0] || (ro ? 'Read-only preview' : null)})}
           </div>
         </footer>
       </article>
@@ -720,25 +806,26 @@
   /* ------------------------------------------------------------ actions */
   function after(ctx, msg) { if (msg) ui().toast({ tone: 'success', text: msg }); }
   var actions = {
-    'data-retry': function (ctx) { window.location.reload(); },
-    'data-src-confirm': function (ctx, el) { commit(ctx, 'Source confirmed', function (sys) { DM.confirmSource(sys, el.dataset.src); }); },
-    'data-src-unconfirm': function (ctx, el) { commit(ctx, 'Source unconfirmed', function (sys) { DM.unconfirmSource(sys, el.dataset.src); }); },
-    'data-src-confirm-all': function (ctx) { commit(ctx, 'All sources confirmed', function (sys) { DM.confirmAll(sys); }); after(ctx, 'All sources confirmed.'); },
-    'data-approve-sources': function (ctx) {
-      commit(ctx, 'All sources confirmed', function (sys) {
-        DM.confirmAll(sys);
-      });
-      if (AIAE.jobs && AIAE.jobs.start) {
-        AIAE.jobs.start(ctx.sys.id, 'data.match');
-      }
-      ui().toast({
-        tone: 'success',
-        title: 'Data Sources approved!',
-        text: 'Proceeding to Field Mapping...'
-      });
+    'data-retry-preparation': function (ctx) { if (!upstreamReady(ctx)) {ui().toast({tone:'warning',text:'Current test cases approval is required.'});return;}ctx.store.commit('Retry Data preparation',function(st){delete st.systems[ctx.sys.id].dataPreparationHold;});ctx.jobs.start(ctx.sys.id,'data.prepare'); },
+    'data-retry': function (ctx) { ctx.nav.setView(ctx.view,{sim:null}); },
+    'data-src-confirm': function (ctx, el) {
+      var result=null, by=sourceActor(ctx), id=el.dataset.src, version=Number(el.dataset.version), project=el.dataset.project;
+      if (!by || !upstreamReady(ctx)) { ui().toast({tone:'warning',text:'Current test cases approval and a known project reviewer are required.'}); return; }
+      commit(ctx,'Review source',function(sys){ result=DM.confirmSource(sys,id,{by:by,version:version,projectId:project}); });
+      ui().toast(result && result.ok ? {tone:'success',text:'Source Version '+version+' confirmed.'} : {tone:'warning',text:result && result.reasons[0] || 'Source review was not recorded.'});
+    },
+    'data-src-unconfirm': function (ctx, el) { if (!sourceActor(ctx)) return; commit(ctx,'Undo source review',function(sys){DM.unconfirmSource(sys,el.dataset.src,{by:sourceActor(ctx),version:el.dataset.version,projectId:el.dataset.project});}); },
+    'data-src-confirm-all': function (ctx) { ui().toast({tone:'warning',text:'Review each source individually.'}); },
+    'data-approve-sources': function (ctx) { actions['data-continue-sources'](ctx); },
+    'data-continue-sources': function (ctx) {
+      var reasons=DM.sourceReadiness(ctx.sys);
+      if (AIAE.preview || !sourceActor(ctx) || reasons.length) { ui().toast({tone:'warning',text:reasons[0] || 'A known project reviewer must continue.'}); return; }
+      if (AIAE.jobs && AIAE.jobs.start) AIAE.jobs.start(ctx.sys.id,'data.match');
       ctx.nav.setView('mapping');
     },
     'data-approve-mapping': function (ctx) {
+      var sourceBlockers=DM.sourceReadiness(ctx.sys);
+      if (sourceBlockers.length) { ui().toast({tone:'warning',text:sourceBlockers[0]}); return; }
       commit(ctx, 'Field mapping confirmed', function (sys) {
         DM.acceptHigh(sys);
         DM.state(sys).done = true;
@@ -849,80 +936,69 @@
       }
       ui().requestChangesSheet(ctx, 'data');
     },
+    'data-src-edit': function (ctx, el) { openSourceEditor(ctx,el.dataset.src); },
     'data-src-fields': function (ctx, el) {
-      var srcId = el.dataset.src;
-      var c = lib(ctx);
-      var srcs = arr(c.sources).concat(slice(ctx).added);
-      var src = srcs.filter(function (x) { return x.id === srcId; })[0];
-      if (!src) return;
-      var node = DM.nodeOf(c, src.node);
-      var fields = (node && node.fields) || [];
-      if (!fields.length && src.node) {
-        var ent = DM.entityOf(c, src.node);
-        if (ent && ent.fields) fields = ent.fields;
-      }
+      var src=sourceItem(ctx,el.dataset.src), rec=DM.sourceRecord(ctx.sys,el.dataset.src); if (!src || !rec) return;
+      var fields=rec.fields || [];
       ui().sheet.open({
-        title: src.name + ' — Extracted Schema',
-        description: src.system + (src.table ? ' · ' + src.table : '') + ' · ' + (src.fieldCount || fields.length) + ' fields',
+        title: rec.name + ' - Field evidence',
+        description: fields.length + ' recorded fields - ' + rec.provenance + ' - source Version ' + rec.version,
         width: 620,
         body: fields.length ? h`<div class="p-data-fields-wrap">
-          <p class="p-data-fields-lead">Fields extracted by AIAE from ${src.cite ? src.cite.label || 'uploaded documents' : 'system specifications'}.</p>
+          <p class="p-data-fields-lead">${rec.file && rec.file.kind==='parsed' ? (DM.currentSourceReview(ctx.sys,src.id) ? 'Locally parsed field names with reviewed meanings.' : 'Locally parsed field names; meanings require your review.') : rec.file && rec.file.kind==='received' ? (DM.currentSourceReview(ctx.sys,src.id) ? 'Workbook received; fields manually defined and reviewed. File not parsed.' : 'Workbook received; fields manually defined. File not parsed; source review pending.') : rec.provenance==='documented reference' ? 'Documented reference definitions, not verified sample rows.' : 'Manually entered field definitions.'}</p>
           <table class="p-data-fields-table">
-            <thead><tr><th scope="col">Field name</th><th scope="col">Business label</th><th scope="col">Type</th><th scope="col">Sample values</th></tr></thead>
+            <thead><tr><th scope="col">Field name</th><th scope="col">Meaning</th><th scope="col">Type</th><th scope="col">Evidence</th></tr></thead>
             <tbody>${fields.map(function (fld) {
               return h`<tr>
-                <td class="p-data-mono">${fld.id}</td>
-                <td>${fld.label}${fld.pii ? h` <span class="c-tag c-tag--warning c-tag--sm">${icon('lock', { size: 10 })} PII</span>` : ''}</td>
-                <td><span class="p-data-map-type">${fld.type || 'text'}</span></td>
-                <td class="p-data-mono p-data-fields-sample">${(fld.samples && fld.samples[0]) || '—'}</td>
+                <td class="p-data-mono">${fld.name}</td><td>${fld.meaning || 'Needs definition'}</td>
+                <td><span class="p-data-map-type">${fld.type || 'Not recorded'}</span></td><td>${fld.evidence || rec.provenance}</td>
               </tr>`;
             })}</tbody>
           </table>
         </div>` : h`<div class="c-empty-box">
-          <p>This system was identified in your documents, but its detailed field list has not been uploaded yet.</p>
-          <p class="u-subtle">Upload a field sheet (.xlsx or .csv) to supply its column definitions and sample payloads.</p>
+          <p>No field definitions are recorded for this source.</p><p class="u-subtle">Upload a local CSV/JSON field file or enter documented fields manually in Edit details. XLS/XLSX files need manual field review.</p>
         </div>`,
-        primary: src.status === 'schema-from-file' ? 'Replace field sheet' : 'Upload field sheet',
+        primary: 'Edit field definitions',
         secondary: 'Close',
-        onPrimary: function () {
-          actions['data-src-upload'](ctx, { dataset: { src: src.id } });
-        }
+        onPrimary: function () { actions['data-src-edit'](AIAE.ctx(),{dataset:{src:src.id}}); }
       });
     },
     'data-src-upload': function (ctx, el) {
-      var srcId = el.dataset.src;
-      var c = lib(ctx);
-      var srcs = arr(c.sources).concat(slice(ctx).added);
-      var src = srcs.filter(function (x) { return x.id === srcId; })[0];
-      if (!src) return;
+      var srcId=el.dataset.src, projectId=ctx.sys.id, rec=DM.sourceRecord(ctx.sys,srcId); if (!rec || !sourceActor(ctx) || !upstreamReady(ctx)) return;
       var input = document.createElement('input');
       input.type = 'file';
-      input.accept = '.xlsx,.xls,.csv,.json';
-      input.onchange = function (e) {
-        var file = e.target.files && e.target.files[0];
-        if (!file) return;
-        ui().toast({ tone: 'ai', text: 'Reading schema from ' + file.name + '…' });
-        setTimeout(function () {
-          commit(ctx, 'Schema uploaded', function (sys) {
-            var s = slice(ctx);
-            s.sources[src.id] = s.sources[src.id] || {};
-            src.status = 'schema-from-file';
-            src.cite = { label: file.name };
-            if (!src.fieldCount || src.fieldCount < 10) src.fieldCount = 10;
-            DM.confirmSource(sys, src.id);
-          });
-          ui().toast({ tone: 'success', title: 'Schema parsed successfully!', text: 'Identified fields from ' + file.name + ' for ' + src.name });
-          ctx.rerender();
-        }, 600);
+      input.accept='.csv,.json,.xls,.xlsx';
+      input.onchange=async function(e){
+        var file=e.target.files && e.target.files[0]; if(!file)return;
+        var parsed;try{parsed=await parseLocalFile(file);}catch(error){ui().sheet.open({title:'File could not be reviewed',description:file.name,body:h`<p role="alert">${error.message}</p><p>No source record changed.</p>`,primary:'Close',onPrimary:function(){return true;}});return;}
+        if(!AIAE.ctx().sys || AIAE.ctx().sys.id!==projectId)return;
+        var workbook=parsed.kind==='received', version=file.name+' ('+file.size+' bytes; modified '+(file.lastModified ? new Date(file.lastModified).toISOString() : 'not recorded')+')';
+        ui().sheet.open({title:workbook ? 'Workbook received - field review required' : 'Review local field preview',description:file.name+' - '+file.size+' bytes - '+(workbook ? 'not parsed' : parsed.fields.length+' actual field names; '+parsed.rowCount+' rows'),width:680,
+          body:h`<div class="p-data-source-upload" id="p-data-source-upload"><p>${workbook ? 'This workbook cannot be parsed locally. Accepting records only its file metadata; enter field definitions manually.' : 'These field names came from the local file. Meanings are still unknown. Only the first three local rows appear below; nothing is sent to a service.'}</p>
+            ${parsed.fields.length ? h`<p><strong>Fields:</strong> ${parsed.fields.map(function(f){return f.name;}).join(', ')}</p>` : ''}
+            ${parsed.rows.length ? h`<div class="p-data-source-upload__preview"><table><thead><tr>${parsed.fields.map(function(f){return h`<th>${f.name}</th>`;})}</tr></thead><tbody>${parsed.rows.map(function(row){return h`<tr>${parsed.fields.map(function(f){return h`<td>${row[f.name]===null || row[f.name]===undefined ? '' : String(row[f.name])}</td>`;})}</tr>`;})}</tbody></table></div>` : ''}
+            ${workbook ? '' : h`<label class="p-data-source-upload__permission"><input type="checkbox" name="confirmed"> I confirm this is permitted synthetic or non-production test data.</label>${ui().input({name:'basis',label:'Permission basis',placeholder:'Record who approved this test use'})}`}
+          </div>`,primary:workbook ? 'Record received workbook' : 'Accept local field list',secondary:'Cancel',onPrimary:function(){
+            var box=document.getElementById('p-data-source-upload');if(!box)return false;
+            var basis=workbook ? '' : box.querySelector('[name=basis]').value.trim();
+            if(!workbook && (!box.querySelector('[name=confirmed]').checked || !basis)){ui().toast({tone:'warning',text:'Confirm permitted synthetic/non-production use and record its basis.'});return false;}
+            if(!AIAE.ctx().sys || AIAE.ctx().sys.id!==projectId || !sourceActor(AIAE.ctx()) || !upstreamReady(AIAE.ctx()))return false;
+            var result=null, patch={file:{kind:parsed.kind,name:file.name,size:file.size,lastModified:file.lastModified,format:file.name.split('.').pop().toLowerCase(),rowCount:parsed.rowCount},sourceRef:'manual',sourceVersion:version,provenance:workbook ? 'workbook received' : 'local parsed schema',fields:parsed.fields,preview:workbook ? [] : parsed.rows,permittedUse:workbook ? null : 'synthetic-sample',permissionNote:basis};
+            commit(AIAE.ctx(),'Review local source file',function(sys){result=DM.saveSource(sys,srcId,patch,sourceActor(AIAE.ctx()),rec.version,projectId);});
+            if(!result || !result.ok){ui().toast({tone:'warning',text:result && result.reason || 'The source changed before the file was accepted.'});return false;}
+            ui().toast({tone:'success',text:workbook ? 'Workbook recorded. Define its fields before confirmation.' : 'Local field list recorded. Define field meanings before confirmation.'});return true;
+          }});
       };
       input.click();
     },
     'data-add-source': function (ctx) {
+      if (!sourceActor(ctx) || !upstreamReady(ctx)) return;
+      var projectId=ctx.sys.id;
       ui().sheet.open({
         title: 'Add business data source',
-        description: 'Add an upstream ingestion source, external service, or downstream destination.',
+        description: 'Describe a source or destination. Its fields, permission and owner will need review.',
         width: 520,
-        body: h`<form class="c-form-stack" id="p-data-add-form">
+        body: h`<div class="c-form-stack" id="p-data-add-form">
           <label class="c-field"><span class="c-field__label">System / Source name</span>
             <input type="text" class="c-input" name="name" required placeholder="e.g. Telephony / IVR Logs" />
           </label>
@@ -939,32 +1015,34 @@
           <label class="c-field"><span class="c-field__label">Table or API endpoint name</span>
             <input type="text" class="c-input" name="table" placeholder="e.g. T_CALL_LOGS or /api/v1/leads" />
           </label>
-        </form>`,
+        </div>`,
         primary: 'Add source',
         secondary: 'Cancel',
         onPrimary: function () {
           var form = document.getElementById('p-data-add-form');
-          if (!form) return;
-          var name = form.querySelector('[name="name"]').value;
-          var system = form.querySelector('[name="system"]').value;
+          if (!form || !AIAE.ctx().sys || AIAE.ctx().sys.id!==projectId || !sourceActor(AIAE.ctx()) || !upstreamReady(AIAE.ctx())) return false;
+          var name = form.querySelector('[name="name"]').value.trim();
+          var system = form.querySelector('[name="system"]').value.trim();
           var direction = form.querySelector('[name="direction"]').value;
-          var table = form.querySelector('[name="table"]').value;
-          if (!name || !system) return;
+          var table = form.querySelector('[name="table"]').value.trim();
+          if (!name || !system) return false;
+          var added=null;
           commit(ctx, 'Source added', function (sys) {
-            DM.addSource(sys, {
+            added=DM.addSource(sys, {
               name: name, system: system, direction: direction, table: table,
-              status: 'described', fieldCount: 5, added: true,
+              by:sourceActor(AIAE.ctx()), status: 'needs-review', fieldCount: 0, added: true,
               icon: direction === 'out' ? 'hand-off' : (direction === 'ref' ? 'table' : 'database'),
-              cite: { label: 'Manually added' },
-              discovery: { exists: { v: 'yes', note: 'Configured' }, access: { v: 'pending', note: 'Pending setup' }, sample: { v: 'no' }, consent: { v: 'na' }, linked: { v: 'yes' } }
+              cite: { label: 'Manually described - field and access review pending' }
             });
           });
-          ui().toast({ tone: 'success', text: 'Data source ' + name + ' added.' });
+          if (!added) return false;
+          ui().toast({ tone: 'success', text: 'Source added as Needs review with no fields recorded.' });
           ctx.rerender();
+          return true;
         }
       });
     },
-    'data-match': function (ctx) { if (AIAE.jobs && AIAE.jobs.start) AIAE.jobs.start(ctx.sys.id, 'data.match'); else commit(ctx, 'Fields matched', function (sys) { DM.state(sys).matched = true; }); },
+    'data-match': function (ctx) { var reasons=DM.sourceReadiness(ctx.sys); if (reasons.length) { ui().toast({tone:'warning',text:reasons[0]}); return; } if (AIAE.jobs && AIAE.jobs.start) AIAE.jobs.start(ctx.sys.id,'data.match'); },
     'data-select': function (ctx, el) { ui$.sel = { kind: el.dataset.kind, id: el.dataset.id }; ctx.rerender(); },
     'data-select-clear': function (ctx) { ui$.sel = null; ctx.rerender(); },
     'data-map-accept': function (ctx, el) { commit(ctx, 'Mapping accepted', function (sys) { DM.accept(sys, el.dataset.map); }); after(ctx, 'Mapping accepted.'); },
@@ -985,7 +1063,7 @@
   function viewStatus(key) {
     return function (ctx) {
       var n = DM.counts(ctx.sys);
-      if (key === 'sources') return n.sourcesConfirmed === n.sourcesTotal ? 'done' : 'current';
+      if (key === 'sources') return DM.sourceReadiness(ctx.sys).length === 0 ? 'done' : 'current';
       if (key === 'mapping') return n.done ? 'done' : 'available';
       if (key === 'model') return n.protectionChecked === n.protectionTotal ? 'done' : 'available';
       return 'available';
@@ -997,7 +1075,7 @@
     title: function (ctx, view) {
       if (ctx.sys && preparationPending(ctx)) return 'Preparing data design';
       return {
-        sources: 'Data Sources & Systems',
+        sources: 'Data sources and systems',
         mapping: 'Field Mapping & Transformation',
         flow: 'End-to-End Lead Data Flow',
         model: 'Entity Relationship Diagram (ERD)'
@@ -1008,7 +1086,7 @@
       if (preparationPending(ctx)) return 'Setting up the Data stage from the approved requirements.';
       if (approved(ctx)) return 'Data Design is approved and locked. Phase 4: Design & Architecture is unlocked.';
       var n = DM.counts(ctx.sys);
-      if (view === 'sources') return 'Review external systems and file schemas discovered by AI from your documents.';
+      if (view === 'sources') return 'Review source definitions, field evidence and permitted test inputs before mapping.';
       if (view === 'mapping') return n.mapped + ' of ' + n.total + ' fields mapped with transformation rules and AI confidence scoring.';
       if (view === 'flow') return 'Follow one lead from intake to sales handoff and verify data contracts at each step.';
       return 'Inspect relational entity schemas, primary and foreign keys, field provenance, and data protection compliance.';
@@ -1027,7 +1105,7 @@
     defaultView: function (ctx) {
       if (!ctx.sys) return 'sources';
       var n = DM.counts(ctx.sys);
-      if (n.sourcesConfirmed < n.sourcesTotal) return 'sources';
+      if (DM.sourceReadiness(ctx.sys).length) return 'sources';
       if (!n.done) return 'mapping';
       return 'model';
     },

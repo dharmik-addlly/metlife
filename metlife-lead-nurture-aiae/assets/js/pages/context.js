@@ -8,7 +8,7 @@
   var U = AIAE.util, h = U.html, raw = U.raw;
   var K = function () { return AIAE.contextKit; };
   function ui() { return AIAE.ui; }
-  var page = { showAllFacts: false, focusQ: null, panelOpen: null, composeMode: 'answer', clarifyDraft: null, clarifyErrors: {}, clarifyEditing: false, clarifyVersion: null, flash: null, flashAt: 0, lastQ: null, timers: [] };
+  var page = { showAllFacts: false, focusQ: null, panelOpen: null, composeMode: 'answer', clarifyDraft: null, clarifyErrors: {}, clarifyEditing: false, clarifyVersion: null, sourceEditing: null, sourceDraft: null, gapEditing: null, sourceError: null, gapError: null, packageVersion: null, packageVersionSys: null, packageEditing: false, packageDraft: null, packageBase: null, packagePreview: null, packageError: null, packageReopened: null, packageReopenError: null, flash: null, flashAt: 0, lastQ: null, timers: [] };
 
   /* ------------------------------------------------------------------ helpers */
   function C(ctx) { return ctx.content('context'); }
@@ -32,19 +32,42 @@
   /* What the intake records for each source: its version, the person accountable for it, and what it may be used for. */
   function sourceVersion(src) { var m = String(src.name || '').match(/v(\d+(?:\.\d+)*)/i); return m ? 'v' + m[1] : 'Not stated'; }
   function sourceUse(src) { return src.permittedUse || 'Design this system only · sample data'; }
+  function understandingOwner(id) { var p = id && AIAE.person(id); return p ? p.name : 'Not recorded'; }
+  function workspaceOwner(ctx, id) { var p = clarificationPeople(ctx).filter(function (person) { return person.id === id; })[0]; return p ? p.name : 'Not recorded'; }
+  function sourceHeld(src) { return !src || src.status === 'quarantined' || src.status === 'unreadable' || !!src.unreadable; }
+  function sourceSnapshot(s) { return { id: s.id, docId: s.docId || null, name: s.name, bytes: s.bytes || null, status: s.status, unreadable: !!s.unreadable, quarantineReason: s.quarantineReason || null, version: s.version || null, ownerId: s.ownerId || null, permittedUse: s.permittedUse || null, metadataPending: s.metadataPending ? { ownerId: s.metadataPending.ownerId || null, action: s.metadataPending.action || null } : null }; }
+  function sourceDetailsFresh(ctx) {
+    var c = ctxSlice(ctx), rec = c.sourceDetails;
+    return !!(rec && Array.isArray(rec.sources) && JSON.stringify(rec.sources) === JSON.stringify((c.sources || []).map(sourceSnapshot)));
+  }
+  function missingSourceDetails(src, ctx) { return !src.version || !src.permittedUse || !clarificationPeople(ctx).some(function (p) { return p.id === src.ownerId; }); }
+  function sourceResponsibilityReady(ctx, src) { var pending = src.metadataPending || {}; return !missingSourceDetails(src, ctx) || !!(pending.action && clarificationPeople(ctx).some(function (p) { return p.id === pending.ownerId; })); }
+  function sourceDetailsEditor(ctx, src) {
+    var ui = ctx.ui, people = clarificationPeople(ctx), pending = src.metadataPending || {}, draft = page.sourceDraft && page.sourceEditing === src.id ? page.sourceDraft : {};
+    return h`<tr class="p-context-srcdetails__edit"><td colspan="5"><form data-form="ctx-source-save" class="p-context-detail-form"><input type="hidden" name="sourceId" value="${src.id}">
+      ${ui.input({ name: 'version', label: 'Recorded version', value: draft.version !== undefined ? draft.version : src.version || '', placeholder: 'Enter supplied version' })}
+      <label class="c-label" for="ctx-source-owner">Accountable owner</label><select class="c-select" id="ctx-source-owner" name="ownerId"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw((draft.ownerId !== undefined ? draft.ownerId : src.ownerId) === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>
+      ${ui.input({ name: 'permittedUse', label: 'Permitted use', value: draft.permittedUse !== undefined ? draft.permittedUse : src.permittedUse || '', placeholder: 'Enter recorded permitted use' })}
+      <p class="u-subtle">If details remain missing, record who will provide them and the next action.</p>
+      <label class="c-label" for="ctx-source-pending-owner">Pending input owner</label><select class="c-select" id="ctx-source-pending-owner" name="pendingOwnerId"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw((draft.pendingOwnerId !== undefined ? draft.pendingOwnerId : pending.ownerId) === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>
+      ${ui.input({ name: 'pendingAction', label: 'Next action', value: draft.pendingAction !== undefined ? draft.pendingAction : pending.action || '', placeholder: 'How will the missing detail be confirmed?' })}
+      ${page.sourceError ? h`<p class="p-context-detail-error" role="alert">${page.sourceError}</p>` : ''}<div class="u-row">${ui.button({ label: 'Save source details', variant: 'primary', size: 'sm', type: 'submit' })}${ui.button({ label: 'Cancel', variant: 'tertiary', size: 'sm', action: 'ctx-source-cancel' })}</div>
+    </form></td></tr>`;
+  }
   function sourceDetailsPanel(ctx) {
     var ui = ctx.ui, sys = ctx.sys, sources = (sys.context && sys.context.sources) || [];
     if (!sources.length) return '';
     var done = sys.context.sourceDetails || null;
     var rows = sources.map(function (src) {
-      var st = src.status === 'quarantined' ? ui.statusChip('quarantined') : src.quarantineCleared ? ui.statusChip({ label: 'Cleared · kept as data', tone: 'success', icon: 'shield-check' }) : src.status === 'read' ? ui.statusChip('read', { label: 'Read' }) : src.status === 'unreadable' ? ui.statusChip('unreadable') : ui.statusChip({ label: 'Reading', tone: 'info' });
-      return h`<tr><th scope="row">${src.name}</th><td>${sourceVersion(src)}</td><td>${dataOwner(ctx)}</td><td>${sourceUse(src)}</td><td>${st}</td></tr>`;
+      var st = src.status === 'quarantined' ? ui.statusChip('quarantined') : sourceHeld(src) ? ui.statusChip('unreadable') : src.status === 'read' ? ui.statusChip('read', { label: 'Read' }) : ui.statusChip({ label: src.status || 'Pending', tone: 'info' });
+      return h`<tr><th scope="row">${src.name}</th><td>${src.version || 'Not recorded'}</td><td>${workspaceOwner(ctx, src.ownerId)}</td><td>${src.permittedUse || 'Not recorded'}</td><td>${st}${ui.button({ label: 'Edit source details', variant: 'tertiary', size: 'sm', action: 'ctx-source-edit', data: { source: src.id } })}</td></tr>${src.metadataPending && missingSourceDetails(src, ctx) ? h`<tr><td colspan="5" class="p-context-srcdetails__pending">Pending: ${workspaceOwner(ctx, src.metadataPending.ownerId)} · ${src.metadataPending.action || 'Next action not recorded'}</td></tr>` : ''}${page.sourceEditing === src.id ? sourceDetailsEditor(ctx, src) : ''}`;
     });
     var gateOpen = !(sys.gates && sys.gates.context && sys.gates.context.status === 'approved');
-    var foot = done
-      ? h`<p class="p-context-srcdetails__done">${ui.statusChip({ label: 'Confirmed by ' + personName(done.by) + ' · ' + U.fmtDate(done.at, sys.market), tone: 'success', icon: 'check' })}</p>`
-      : (gateOpen ? h`<p class="p-context-srcdetails__ask"><span>Check the version, the accountable owner and the permitted use of each file.</span>${ui.button({ label: 'Confirm source details', variant: 'secondary', size: 'sm', icon: 'check', action: 'ctx-confirm-sources' })}</p>` : '');
-    return h`<details class="p-context-srcdetails" data-tour="source-details"${U.raw(done ? '' : ' open')}>
+    var reviewable = sources.every(function (s) { return sourceResponsibilityReady(ctx, s); });
+    var pending = sources.some(function (s) { return missingSourceDetails(s, ctx); });
+    var fresh = sourceDetailsFresh(ctx);
+    var foot = h`<p class="p-context-srcdetails__ask"><span>${fresh ? (pending ? 'Reviewed with pending details by ' : 'Confirmed by ') + understandingOwner(done.by) + ' · ' + U.fmtDate(done.at, sys.market) : done ? 'Source details changed · review is stale.' : reviewable ? 'Review the recorded metadata and pending responsibilities.' : 'Missing details need a workspace owner and Next action before review.'} Data Owner reviewer: ${dataOwner(ctx)}.</span>${gateOpen && !fresh ? ui.button({ label: 'Confirm source details', variant: 'secondary', size: 'sm', icon: 'check', action: 'ctx-confirm-sources', disabled: !reviewable, disabledReason: 'Record an owner and Next action for each missing source detail.' }) : ''}</p>`;
+    return h`<details class="p-context-srcdetails" data-tour="source-details"${U.raw(fresh && !page.sourceEditing ? '' : ' open')}>
       <summary><strong>Source details</strong><span>${U.plural(sources.length, 'file')} · version, owner, permitted use and intake status</span></summary>
       <div class="p-context-srcdetails__body">
         <table class="c-table c-table--compact"><thead><tr><th scope="col">File</th><th scope="col">Version</th><th scope="col">Accountable owner</th><th scope="col">Permitted use</th><th scope="col">Status</th></tr></thead><tbody>${rows}</tbody></table>
@@ -96,20 +119,19 @@
       }
     });
   }
-  /* v2.2 01c: the repository baseline is the human gate between an approved Context Package and Requirements.
-   * The checks and the decision live in one drawer (ui.baselineSheet), shared with the system overview. */
+  /* The repository baseline is reviewed in one shared side sheet. */
   function baselineBlock(ctx) {
     var sys = ctx.sys, ui2 = ui();
     if (!(sys.gates.context && sys.gates.context.status === 'approved')) return '';
-    var g = sys.gates.repoBaseline || {};
-    var approved = g.status === 'approved';
+    var approved = ui2.baselineVerified(sys);
+    var versions = sys.repo && sys.repo.baselineVersions || [], current = versions[versions.length - 1];
     var checks = ui2.baselineChecks(sys);
     var passed = checks.filter(function (c) { return c.ok; }).length;
     return h`<section class="p-context-baseline" id="p-context-baseline" data-tour="repo-baseline" aria-labelledby="p-ctx-baseline-h">
-      <span class="p-context-baseline__step" aria-hidden="true">01c</span>
+      <span class="p-context-baseline__step" aria-hidden="true">Repository review</span>
       <div class="p-context-baseline__text">
-        <h2 class="p-context-baseline__title" id="p-ctx-baseline-h">Verify the repository baseline</h2>
-        <p class="p-context-baseline__sub">${approved ? 'Verified by ' + personName(g.approvedBy) + '. Requirements can begin from this baseline.' : 'Required before requirements. ' + passed + ' of ' + checks.length + ' checks passed · the Repository Owner and Technical Lead verify.'}</p>
+        <h2 class="p-context-baseline__title" id="p-ctx-baseline-h">Repository baseline</h2>
+        <p class="p-context-baseline__sub">${approved ? 'Verified Version ' + current.number + ' by ' + personName(current.verifiedBy) + '. Continue from the current record.' : 'Record the repository reference, check evidence and required reviews. ' + passed + ' of ' + checks.length + ' checks passed.'}</p>
       </div>
       ${ui2.baselineStatus(sys)}
       ${ui2.button({ label: approved ? 'View baseline' : 'Review and verify', variant: approved ? 'secondary' : 'primary', size: 'sm', icon: approved ? 'shield-check' : 'git-branch', action: 'open-repo-baseline' })}
@@ -166,6 +188,41 @@
     if (qid) { answerFromFile(ctx, qid, files[0]); return; }
     files.forEach(function (f) { addExtra(ctx, f, need); });
   });
+  document.addEventListener('change', function (ev) {
+    var input = ev.target;
+    if (!input || !input.matches || !input.matches('input[data-pkg-reopen]')) return;
+    var file = input.files && input.files[0]; input.value = '';
+    if (!file || typeof FileReader === 'undefined') return;
+    var ctx = AIAE.ctx(), projectId = ctx.sys && ctx.sys.id;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var data = JSON.parse(String(reader.result || ''));
+        var version = data && data.schema === 'aiae.context.package.v1' && data.package;
+        if (!validPackageExport(version, projectId)) throw new Error(version && version.projectId !== projectId ? 'This export belongs to a different project.' : 'The file is not a valid Context Package export.');
+        page.packageReopened = U.clone(version); page.packageReopenError = null; page.packageEditing = false; page.packagePreview = null;
+      } catch (error) { page.packageReopened = null; page.packageReopenError = error.message || 'Could not reopen this package file.'; }
+      AIAE.rerender();
+    };
+    reader.onerror = function () { page.packageReopenError = 'Could not read this package file.'; AIAE.rerender(); };
+    reader.readAsText(file);
+  });
+  function validPackageExport(v, projectId) {
+    function record(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+    function nullableString(x) { return x === null || typeof x === 'string'; }
+    function textField(x) { return x === undefined || nullableString(x); }
+    function timeField(x) { return x === null || (typeof x === 'number' && Number.isFinite(x) && x >= 0); }
+    function pending(x) { return x === null || record(x) && textField(x.ownerId) && textField(x.action); }
+    var keys = PACKAGE_MAIN.concat(PACKAGE_OUTLINE);
+    if (!record(v) || v.projectId !== projectId || !Number.isInteger(v.number) || v.number < 0 || !timeField(v.at) || !textField(v.by) || !Array.isArray(v.areas) || v.areas.length !== keys.length || !keys.every(function (key) { return v.areas.filter(function (a) { return record(a) && a.key === key && typeof a.title === 'string' && typeof a.text === 'string' && Array.isArray(a.sourceIds) && a.sourceIds.every(function (id) { return typeof id === 'string'; }) && (a.pending === undefined || pending(a.pending)); }).length === 1; })) return false;
+    if (!Array.isArray(v.sources) || !v.sources.every(function (s) { return record(s) && typeof s.id === 'string' && typeof s.name === 'string' && textField(s.docId) && textField(s.version) && textField(s.ownerId) && textField(s.permittedUse) && textField(s.status) && textField(s.quarantineReason) && timeField(s.addedAt); })) return false;
+    if (!record(v.questionnaire) || !Array.isArray(v.questionnaire.questions) || !v.questionnaire.questions.every(function (q) { return record(q) && textField(q.id) && textField(q.status) && textField(q.text) && textField(q.answerLabel); })) return false;
+    if (!record(v.gaps) || !Object.keys(v.gaps).every(function (key) { var g = v.gaps[key]; return record(g) && textField(g.impact) && textField(g.treatment) && textField(g.ownerId) && textField(g.action); })) return false;
+    if (!record(v.corrections) || !Array.isArray(v.facts) || !v.facts.every(function (f) { return record(f) && typeof f.topic === 'string' && typeof f.current === 'string' && textField(f.original) && textField(f.sourceId) && textField(f.docId) && (f.correction === null || f.correction === undefined || record(f.correction) && textField(f.correction.by)); })) return false;
+    if (!Array.isArray(v.flow) || !v.flow.every(function (step) { return record(step) && textField(step.label); })) return false;
+    if (!Array.isArray(v.unknowns) || !v.unknowns.every(function (q) { return record(q) && typeof q.text === 'string' && textField(q.ownerId) && textField(q.action); }) || !Array.isArray(v.pendingDecisions) || !v.pendingDecisions.every(function (d) { return typeof d === 'string'; })) return false;
+    return record(v.basis) && Array.isArray(v.basis.sources) && record(v.basis.questionnaire) && record(v.basis.gaps) && record(v.basis.corrections) && Array.isArray(v.basis.decisions) && Array.isArray(v.basis.flow);
+  }
   function addExtra(ctx, file, needId) {
     var id = 'src-extra-' + String(file.name).replace(/[^a-z0-9]+/gi, '-').toLowerCase();
     readText(file, function (text) {
@@ -358,14 +415,16 @@
     var ui = ctx.ui, c = ctxSlice(ctx), j = job(ctx, 'context.analysis');
     var started = !!j && j.status === 'running';
     var pct = Math.max(0, Math.min(100, Math.round(j ? Number(j.progress) || 0 : 0)));
-    var total = c.sources.length;
-    var read = started ? Math.min(total, Math.max(1, Math.round(total * pct / 100))) : 0;
+    var eligible = c.sources.filter(function (s) { return !sourceHeld(s); });
+    var read = eligible.filter(function (s) { return s.status === 'read'; }).length;
+    var held = c.sources.length - eligible.length;
+    var reading = eligible.filter(function (s) { return s.status === 'reading'; }).length;
     var content2 = h`
       <section class="p-context-analysis-loader" data-tour="analysis-timeline" aria-labelledby="ctx-read-h" aria-live="polite">
         <span class="p-context-analysis-loader__icon" aria-hidden="true">${started ? h`<span class="p-context-analysis-loader__spinner"></span>` : ui.icon('files', { size: 22 })}</span>
         <div class="p-context-analysis-loader__copy">
-          <h2 class="p-context-h2" id="ctx-read-h">${started ? 'Analysing your files' : 'Ready to analyse your files'}</h2>
-          <p>${started ? read + ' of ' + total + ' files read' : U.plural(total, 'file') + ' ready'}</p>
+          <h2 class="p-context-h2" id="ctx-read-h">${started ? 'Processing eligible inputs · sample state' : 'Ready to process eligible inputs · sample state'}</h2>
+          <p>${read} read · ${reading} reading · ${eligible.length - read - reading} queued · ${held} held</p>
         </div>
         ${started ? h`<strong class="p-context-analysis-loader__percent">${pct}%</strong>` : ui.button({ label: 'Start analysis', variant: 'primary', icon: 'play', action: 'ctx-start-reading' })}
       </section>`;
@@ -397,6 +456,54 @@
       <div class="c-conflict">${ui.citation(cf.a)}${ui.citation(cf.b)}</div>
     </section>`;
   }
+  function understandingGaps(ctx, content) {
+    var ui = ctx.ui, c = ctxSlice(ctx), all = [];
+    (content.topics || []).forEach(function (topic) { (topic.facts || []).forEach(function (f) { if (f.gap || f.conflict) all.push({ topic: topic, fact: f }); }); });
+    var unknowns = [];
+    (c.clarifications || []).forEach(function (q) {
+      if (q.status === 'skipped') unknowns.push({ text: q.text, unknown: q.unknown, sourceRef: q.sourceRef });
+      if (q.secondaryUnknown) unknowns.push({ text: (q.secondary && q.secondary.label || 'Success measure') + ' · ' + q.text, unknown: q.secondaryUnknown, sourceRef: q.sourceRef });
+    });
+    var people = clarificationPeople(ctx);
+    return h`<section class="p-context-pending" data-tour="pending-inputs" aria-labelledby="ctx-pending-heading"><header><h3 id="ctx-pending-heading">Pending inputs and decisions</h3><p>Recorded responsibilities keep draft work visible; they do not approve or release affected work.</p></header>
+      ${unknowns.length ? h`<div class="p-context-pending__group"><h4>Questionnaire unknowns</h4><ul>${unknowns.map(function (item) { return h`<li><strong>${item.text}</strong><span>Input owner: ${understandingOwner(item.unknown && item.unknown.ownerId)} · Next action: ${item.unknown && item.unknown.action || 'Not recorded'}</span><span>Source: ${item.sourceRef ? item.sourceRef.kind === 'file' ? item.sourceRef.name : 'My answer' : 'Not recorded'}</span></li>`; })}</ul>${ui.button({ label: 'Edit latest answers', variant: 'secondary', size: 'sm', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'conversation' }) })}</div>` : ''}
+      <div class="p-context-pending__group"><h4>Topic gaps and decisions</h4>${all.length ? h`<ul>${all.map(function (item) {
+        var f = item.fact, rec = (c.gapDetails || {})[f.id] || {}, src = f.cite && f.cite.docId ? sourceForFact(ctx, f) : null;
+        return h`<li data-gap-id="${f.id}"><strong>${item.topic.title} · ${f.gap ? 'Gap' : 'Decision'}</strong><span>${f.text}</span><span>Source: ${src ? src.name : f.cite && f.cite.docId ? 'Unavailable source' : 'Assumption'}</span>
+          <span>Impact: ${rec.impact || 'Not recorded'} · Priority: ${rec.priority || 'Not recorded'}</span><span>Owner: ${understandingOwner(rec.ownerId)} · Treatment: ${rec.treatment || 'Not recorded'} · Next action: ${rec.action || 'Not recorded'}</span>
+          ${ui.button({ label: 'Edit pending input', variant: 'tertiary', size: 'sm', action: 'ctx-gap-edit', data: { gap: f.id } })}
+          ${page.gapEditing === f.id ? h`<form class="p-context-detail-form" data-form="ctx-gap-save"><input type="hidden" name="gapId" value="${f.id}">${ui.input({ name: 'impact', label: 'Impact', value: rec.impact || '', placeholder: 'What work is affected?' })}
+            <label class="c-label" for="ctx-gap-priority">Priority</label><select class="c-select" id="ctx-gap-priority" name="priority"><option value="">Not recorded</option>${['High', 'Medium', 'Low'].map(function (v) { return h`<option value="${v}"${raw(rec.priority === v ? ' selected' : '')}>${v}</option>`; })}</select>
+            <label class="c-label" for="ctx-gap-owner">Accountable person</label><select class="c-select" id="ctx-gap-owner" name="ownerId"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw(rec.ownerId === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>
+            <label class="c-label" for="ctx-gap-treatment">Treatment</label><select class="c-select" id="ctx-gap-treatment" name="treatment"><option value="">Not recorded</option>${['Follow up', 'Hold'].map(function (v) { return h`<option value="${v}"${raw(rec.treatment === v ? ' selected' : '')}>${v}</option>`; })}</select>
+            ${ui.input({ name: 'action', label: 'Next action', value: rec.action || '', placeholder: 'How will this be resolved?' })}${page.gapError ? h`<p class="p-context-detail-error" role="alert">${page.gapError}</p>` : ''}<div class="u-row">${ui.button({ label: 'Save pending input', variant: 'primary', size: 'sm', type: 'submit' })}${ui.button({ label: 'Cancel', variant: 'tertiary', size: 'sm', action: 'ctx-gap-cancel' })}</div></form>` : ''}
+        </li>`;
+      })}</ul>` : h`<p>No topic gaps or decisions are currently listed.</p>`}</div>
+    </section>`;
+  }
+  function sourceForFact(ctx, f) { var id = f.cite && f.cite.docId; return (ctxSlice(ctx).sources || []).filter(function (s) { return s.id === id || s.docId === id; })[0] || null; }
+  function factEvidenceState(ctx, f) {
+    if (f.cite && f.cite.docId && sourceHeld(sourceForFact(ctx, f))) return 'Held source';
+    if (f.gap || f.conflict && conflictPending(ctx)) return 'Needs review';
+    if (!f.cite || f.cite.kind === 'assumption' || !f.cite.docId) return 'Assumption';
+    return 'Source-linked draft';
+  }
+  function packageBlockers(ctx, content) {
+    var c = ctxSlice(ctx), reasons = [], people = clarificationPeople(ctx);
+    if ((c.sources || []).some(sourceHeld)) reasons.push('Held or unreadable inputs need review, removal or replacement.');
+    if ((content.topics || []).some(function (topic) { return (topic.facts || []).some(function (f) { return f.cite && f.cite.docId && sourceHeld(sourceForFact(ctx, f)); }); })) reasons.push('Unavailable cited evidence needs review or replacement.');
+    if (!sourceDetailsFresh(ctx) || (c.sources || []).some(function (s) { return !sourceResponsibilityReady(ctx, s); })) reasons.push('Source details need a current review and responsibility for missing metadata.');
+    if ((c.sources || []).some(function (s) { return !s.permittedUse; })) reasons.push('Permitted use must be recorded for every source before drafting.');
+    var knownOwner = function (id) { return people.some(function (p) { return p.id === id; }); };
+    var unknowns = (c.clarifications || []).some(function (q) { return q.status === 'skipped' && (!q.unknown || !knownOwner(q.unknown.ownerId) || !q.unknown.action) || q.secondaryUnknown && (!knownOwner(q.secondaryUnknown.ownerId) || !q.secondaryUnknown.action); });
+    if (unknowns) reasons.push('Questionnaire unknowns need an Input owner and Next action.');
+    (content.topics || []).forEach(function (topic) { (topic.facts || []).forEach(function (f) {
+      var rec = (c.gapDetails || {})[f.id];
+      if ((f.gap || f.conflict && conflictPending(ctx)) && (!rec || !knownOwner(rec.ownerId) || !rec.action)) { if (reasons.indexOf('Topic gaps and decisions need an accountable person and Next action.') === -1) reasons.push('Topic gaps and decisions need an accountable person and Next action.'); }
+      if (rec && rec.treatment === 'Hold' && reasons.indexOf('A recorded Hold keeps affected package drafting pending.') === -1) reasons.push('A recorded Hold keeps affected package drafting pending.');
+    }); });
+    return reasons;
+  }
   function stillNeedCard(ctx) {
     var ui = ctx.ui, c = ctxSlice(ctx), content = C(ctx);
     var rows = content.stillNeed.map(function (it) {
@@ -420,7 +527,9 @@
   }
   function combinedUnderstanding(ctx, content) {
     var sys = ctx.sys, c = ctxSlice(ctx), ui = ctx.ui;
-    var answers = (c.clarifications || []).filter(function (q) { return q.status === 'answered' || q.status === 'skipped'; }).length;
+    var answered = (c.clarifications || []).filter(function (q) { return q.status === 'answered'; }).length;
+    var unresolved = (c.clarifications || []).filter(function (q) { return q.status === 'skipped'; }).length + (c.clarifications || []).filter(function (q) { return !!q.secondaryUnknown; }).length;
+    var eligible = (c.sources || []).filter(function (s) { return !sourceHeld(s); }).length, held = (c.sources || []).length - eligible;
     var catMap = { target: 'process', route: 'process', 'hand-off': 'process', database: 'data', table: 'data', mail: 'channel', shield: 'constraint', flask: 'test' };
 
     var sections = (content.topics || []).map(function (topic, idx) {
@@ -428,61 +537,60 @@
       var hasConflict = facts.some(function (f) { return f.conflict && conflictPending(ctx); });
       var hasGap      = facts.some(function (f) { return f.gap; });
       var resolved    = facts.some(function (f) { return f.conflict && conflictAnswer(ctx); });
-      var allSourced  = facts.every(function (f) { return f.cite && (f.cite.docId || f.cite.kind === 'assumption'); });
-      var confidence  = resolved ? 'high' : (hasConflict || hasGap) ? 'medium' : allSourced ? 'high' : 'low';
+      var states = facts.map(function (f) { return factEvidenceState(ctx, f); });
+      var evidenceState = states.indexOf('Held source') !== -1 ? 'Held source' : states.indexOf('Needs review') !== -1 ? 'Needs review' : states.indexOf('Assumption') !== -1 ? 'Assumption' : 'Source-linked draft';
 
-      var stmts = facts.map(function (f) {
+      var stmts = facts.filter(function (f) { return factEvidenceState(ctx, f) !== 'Held source'; }).map(function (f) {
         var saved = c.facts[f.id] || {};
         var dec   = f.conflict && conflictAnswer(ctx);
         return saved.value || (dec && dec.answerLabel) || f.text;
       }).filter(Boolean);
-      if (!stmts.length) return '';
-
       var citeIds = [];
       facts.forEach(function (f) {
-        if (f.cite && f.cite.docId && citeIds.indexOf(f.cite.docId) === -1) citeIds.push(f.cite.docId);
+        if (f.cite && f.cite.docId && !sourceHeld(sourceForFact(ctx, f)) && citeIds.indexOf(f.cite.docId) === -1) citeIds.push(f.cite.docId);
       });
 
       var cat        = catMap[topic.icon] || 'process';
-      var badgeLabel = confidence === 'high' ? 'High confidence' : confidence === 'medium' ? 'Needs review' : 'Low confidence';
-      var synthesis  = stmts.join(' ');
+      var synthesis  = stmts.join(' ') || 'No usable statements from the supplied sources yet.';
 
       var sourcesHtml = citeIds.length
         ? h`<div class="p-context-understanding__sources">${citeIds.map(function (id) { return ui.sourceChip(id); })}</div>`
         : '';
 
-      var calloutHtml = '';
+      var callouts = [];
       if (hasConflict) {
         var cf = content.conflict;
         var cfTitle = cf ? cf.title : 'Sources disagree';
-        calloutHtml = h`<div class="u-callout u-callout--warn"><span class="u-callout__icon">${ui.icon('alert-triangle', { size: 13 })}</span><div><strong>${cfTitle}</strong><p>Answer the clarification question to resolve this.</p></div></div>`;
+        callouts.push(h`<div class="u-callout u-callout--warn"><span class="u-callout__icon">${ui.icon('alert-triangle', { size: 13 })}</span><div><strong>${cfTitle}</strong><p>Record the decision below or review the conversation.</p>${ui.button({ label: 'Review conversation', variant: 'tertiary', size: 'sm', action: 'shell-toggle-ask' })}</div></div>`);
       } else if (resolved) {
         var dec2 = conflictAnswer(ctx);
-        calloutHtml = h`<div class="u-callout u-callout--ok"><span class="u-callout__icon">${ui.icon('check-circle', { size: 13 })}</span><span>Conflict resolved${dec2 ? ' — ' + dec2.answerLabel : ''}</span></div>`;
+        callouts.push(h`<div class="u-callout u-callout--ok"><span class="u-callout__icon">${ui.icon('check-circle', { size: 13 })}</span><span>Business answer recorded${dec2 ? ' — ' + dec2.answerLabel : ''} · approval remains pending.</span></div>`);
       }
       if (hasGap) {
-        calloutHtml += h`<div class="u-callout u-callout--info"><span class="u-callout__icon">${ui.icon('help', { size: 13 })}</span><span>Missing detail — AIAE will ask in the conversation.</span></div>`;
+        callouts.push(h`<div class="u-callout u-callout--info"><span class="u-callout__icon">${ui.icon('help', { size: 13 })}</span><span>Missing detail · record its impact, owner and next action in Pending inputs and decisions.</span></div>`);
       }
 
       var drawerId = 'u-ev-' + idx;
       var evRows = facts.map(function (f) {
-        var src   = f.cite && f.cite.docId ? ui.sourceChip(f.cite.docId) : h`<span class="u-ev-assumption">Assumption</span>`;
+        var source = f.cite && f.cite.docId ? sourceForFact(ctx, f) : null, unavailable = f.cite && f.cite.docId && sourceHeld(source);
+        var src   = f.cite && f.cite.docId ? unavailable ? h`<span class="u-ev-flag u-ev-flag--gap">${source ? source.name + ' · ' + (source.quarantineReason || (source.unreadable || source.status === 'unreadable' ? 'Unreadable' : 'Quarantined')) : 'Source not supplied'} · unavailable</span>` : ui.sourceChip(f.cite.docId) : h`<span class="u-ev-assumption">Assumption</span>`;
         var flags = f.gap ? h`<span class="u-ev-flag u-ev-flag--gap">Gap</span>` : f.conflict ? h`<span class="u-ev-flag u-ev-flag--conflict">Conflict</span>` : '';
-        return h`<li class="u-ev-row"><span class="u-ev-quote">"${f.text}"</span><span class="u-ev-meta">${src}${flags}</span></li>`;
+        var correction = c.facts[f.id] || {};
+        return h`<li class="u-ev-row"><span class="u-ev-quote">Original statement: "${f.text}"</span>${correction.value ? h`<span>Current user correction: "${correction.value}" · ${understandingOwner(correction.by)}${correction.at ? ' · ' + U.fmtDate(correction.at, sys.market) : ''}</span>` : ''}<span class="u-ev-meta">${src}${flags}<span>${factEvidenceState(ctx, f)}</span></span><span class="u-row">${ui.button({ label: 'Correct this', variant: 'tertiary', size: 'sm', icon: 'edit', action: 'ctx-fact-fix', data: { fact: f.id } })}${f.conflict ? ui.button({ label: 'Review conversation', variant: 'tertiary', size: 'sm', action: 'shell-toggle-ask' }) : ''}</span></li>`;
       });
       var drawer = h`<div class="u-drawer" id="${drawerId}" hidden><ul class="u-ev-list">${evRows}</ul></div>`;
       var toggle = h`<button type="button" class="u-drawer-toggle" data-action="ctx-toggle-evidence" data-target="${drawerId}" data-count="${facts.length}" aria-expanded="false"><span class="u-drawer-toggle__icon">${ui.icon('chevron-down', { size: 12 })}</span><span class="u-drawer-toggle__label">Show evidence (${facts.length})</span></button>`;
 
-      return h`<div class="u-topic" data-confidence="${confidence}">
+      return h`<div class="u-topic" data-evidence="${evidenceState}">
         <div class="u-topic__left">
           <span class="u-topic__cat u-topic__cat--${cat}">${cat}</span>
           <span class="u-topic__title">${topic.title}</span>
         </div>
         <div class="u-topic__right">
-          <span class="u-badge u-badge--${confidence}">${badgeLabel}</span>
+          <span class="u-badge">${evidenceState}</span>
           <p class="u-topic__synthesis">${synthesis}</p>
           ${sourcesHtml}
-          ${calloutHtml}
+          ${callouts}
           ${toggle}
           ${drawer}
         </div>
@@ -497,125 +605,121 @@
       : '';
 
     var isApproved = (sys.gates && sys.gates.context && sys.gates.context.status === 'approved');
+    var readiness = packageBlockers(ctx, content);
     var packageAction = isApproved
       ? ui.button({ label: 'Open Context Package', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.href('context', { sys: sys.id, view: 'package' }) })
-      : ui.button({ label: 'Create Context Package', variant: 'primary', icon: 'sparkles', iconRight: 'arrow-right', action: 'ctx-open-package' });
+      : ui.button({ label: 'Create Context Package', variant: 'primary', icon: 'sparkles', iconRight: 'arrow-right', action: 'ctx-open-package', disabled: !!readiness.length, disabledReason: readiness.join(' ') });
     var action = h`<span class="c-btn-group">${ui.button({ label: 'Request changes', variant: 'secondary', icon: 'chat', action: 'shell-toggle-ask' })}${packageAction}</span>`;
 
     return h`<article class="p-context-understanding" data-tour="understanding">
       <header>
         <span class="p-context-package-doc__eyebrow">AIAE understanding</span>
         <h2>${sys.name}</h2>
-        <p>Combined from ${U.plural(filesCount(ctx), 'file')} and ${U.plural(answers, 'clarification answer')}. Every statement remains linked to its source.</p>
+        <p>Draft summary · ${eligible} eligible inputs · ${held} held inputs · ${answered} answered · ${unresolved} unresolved. Evidence and pending items remain reviewable below.</p>
       </header>
       ${sourceDetailsPanel(ctx)}
       ${blockerBanner}
       <div class="p-context-understanding__body u-understanding-body">${sections}</div>
+      ${understandingGaps(ctx, content)}
       <footer>
-        <div><strong>Review this understanding.</strong><span>${isApproved ? 'Context Package is approved and locked.' : 'Create the Context Package to consolidate executive documents, source register, and assumptions.'}</span></div>
+        <div><strong>Review this understanding.</strong><span>${isApproved ? 'Context Package is approved and locked.' : readiness.length ? readiness.join(' ') : 'Eligible evidence and pending responsibilities are ready for a draft Context Package.'}</span></div>
         ${action}
       </footer>
     </article>`;
   }
 
-  function approvalSources(ctx) {
-    var rec = ctx.sys.context && ctx.sys.context.approval;
-    var srcs = (rec && rec.sources) ? rec.sources : (ctxSlice(ctx).sources || []);
-    if (!srcs.length) return '';
-    return h`<details class="u-pkg-approved-banner__sources"><summary>${U.plural(srcs.length, 'source')} in this version</summary><ul>${srcs.map(function (src) {
-      return h`<li><span>${src.name}</span><span class="u-subtle">${src.version || sourceVersion(src)} · ${src.status === 'quarantined' ? 'quarantined, not used' : src.quarantineCleared ? 'cleared as data' : 'read'}</span></li>`;
-    })}</ul></details>`;
-  }
   function packageSectionId(id) { return 'ctx-package-' + String(id || '').replace(/^art-/, ''); }
+  var PACKAGE_MAIN = ['summary', 'source-register', 'lead-journey', 'assumptions'];
+  var PACKAGE_OUTLINE = ['workflows', 'agents', 'rules', 'controls', 'integrations', 'implementation'];
+  function packageVersions(ctx) { return ctxSlice(ctx).packageVersions || []; }
+  function currentPackage(ctx) {
+    if (page.packageReopened && page.packageReopened.projectId === ctx.sys.id) return page.packageReopened;
+    var versions = packageVersions(ctx);
+    if (!versions.length) { var legacy = K().packageDraft(ctx.sys, C(ctx)); legacy.legacy = true; return legacy; }
+    var selected = page.packageVersionSys === ctx.sys.id && page.packageVersion !== null ? page.packageVersion : versions[versions.length - 1].number;
+    return versions.filter(function (v) { return String(v.number) === String(selected); })[0] || versions[versions.length - 1];
+  }
+  function latestPackage(ctx) { var versions = packageVersions(ctx); return versions.length ? versions[versions.length - 1] : null; }
+  function packageIsCurrent(ctx, version) { var latest = latestPackage(ctx); return !page.packageReopened && (!latest ? !!version.legacy : version.number === latest.number); }
+  function packageApprovalBlockers(ctx, version) {
+    var reasons = K().packageReadiness(ctx.sys, C(ctx)), reviews = ctxSlice(ctx).packageReviews || {};
+    if (!version || version.legacy || version.projectId !== ctx.sys.id || !packageIsCurrent(ctx, version)) reasons.push('Select the latest saved package version.');
+    if (version && version.basis && JSON.stringify(version.basis) !== JSON.stringify(K().packageBasis(ctx.sys))) reasons.push('Sources, questionnaire or pending inputs changed after this draft. Create a new version.');
+    if (version && (version.areas || []).some(function (a) { return a.pending && (!a.pending.ownerId || !a.pending.action || !clarificationPeople(ctx).some(function (p) { return p.id === a.pending.ownerId; })); })) reasons.push('Pending solution content needs an accountable owner and Next action.');
+    if (version && (version.pendingDecisions || []).length) reasons.push('Required decisions remain pending.');
+    if (version && !(version.areas || []).every(function (a) { return reviews[a.key] && reviews[a.key].number === version.number; })) reasons.push('Each content area needs a recorded review for this version.');
+    var approver = ctx.sys.approvers && ctx.sys.approvers.dataOwner;
+    var id = Array.isArray(approver) ? approver[0] : approver;
+    if (!ctx.user || ctx.user.id !== id) reasons.push('Only the configured Data Owner can approve this version.');
+    if (AIAE.lifecycle && AIAE.lifecycle.canApprove) reasons = reasons.concat(AIAE.lifecycle.canApprove(ctx.sys, 'context', ctx.user).reasons || []);
+    return reasons;
+  }
+  function packageSource(ctx, version, id) { return (version.sources || []).filter(function (s) { return s.id === id; })[0] || null; }
+  function packageArea(ctx, version, area) {
+    var ui = ctx.ui, body = String(area.text || 'Not recorded').split('\n').filter(Boolean);
+    var links = (area.sourceIds || []).map(function (id) { var s = packageSource(ctx, version, id); return s ? h`<span class="p-context-package-sourcelink">${page.packageReopened ? s.name : s.docId ? ui.sourceChip(s.docId) : s.name}${sourceHeld(s) ? ' · held' : ''}</span>` : h`<span class="p-context-package-sourcelink">Unavailable source · ${id}</span>`; });
+    var extra = '';
+    if (area.key === 'source-register') extra = h`<div class="p-context-regwrap">${ui.table({ compact: true, columns: [{ key: 'name', label: 'Input' }, { key: 'owner', label: 'Owner' }, { key: 'version', label: 'Version' }, { key: 'date', label: 'Added' }, { key: 'perm', label: 'Permitted use' }, { key: 'st', label: 'Status' }], rows: (version.sources || []).map(function (s) { return { name: s.name, owner: s.ownerId && AIAE.person(s.ownerId) ? AIAE.person(s.ownerId).name : 'Not recorded', version: s.version || 'Not recorded', date: s.addedAt ? U.fmtDate(s.addedAt, ctx.sys.market) : 'Not recorded', perm: s.permittedUse || 'Not recorded', st: sourceHeld(s) ? 'Held · ' + (s.quarantineReason || (s.unreadable ? 'Unreadable' : s.status)) : s.status || 'Pending' }; }) })}</div>`;
+    if (area.key === 'lead-journey' && (version.flow || []).length) extra = h`<ol class="p-context-package-flow">${version.flow.map(function (step) { return h`<li>${step.label || 'Not recorded'}</li>`; })}</ol>`;
+    if (area.key === 'summary' && (version.facts || []).length) extra = h`<details class="p-context-package-evidence"><summary>Understanding evidence (${version.facts.length})</summary><ul>${version.facts.map(function (f) { return h`<li><strong>${f.topic}</strong> · ${f.current}${f.correction ? h`<span>Original: ${f.original} · user correction by ${f.correction.by && AIAE.person(f.correction.by) ? AIAE.person(f.correction.by).name : 'Unknown'}</span>` : ''}<span>${f.assumption ? 'Assumption' : f.available ? 'Source-linked draft' : 'Unavailable source · held or not supplied'}${f.sourceId ? ' · ' + f.sourceId : ''}</span></li>`; })}</ul></details>`;
+    if (area.key === 'assumptions') extra = h`<div class="p-context-package-pending"><h4>Open questions and responsibilities</h4>${(version.unknowns || []).length ? h`<ul>${version.unknowns.map(function (q) { return h`<li>${q.text} · ${q.ownerId && AIAE.person(q.ownerId) ? AIAE.person(q.ownerId).name : 'Not recorded'} · ${q.action || 'Next action not recorded'}</li>`; })}</ul>` : h`<p>No questionnaire unknowns recorded.</p>`}${(version.pendingDecisions || []).map(function (d) { return h`<p>Pending decision: ${d}</p>`; })}${Object.keys(version.gaps || {}).map(function (id) { var g = version.gaps[id]; return h`<p>Gap ${id}: ${g.impact || 'Impact not recorded'} · ${g.treatment || 'Treatment not recorded'} · ${g.ownerId && AIAE.person(g.ownerId) ? AIAE.person(g.ownerId).name : 'Owner not recorded'} · ${g.action || 'Next action not recorded'}</p>`; })}</div>`;
+    return h`<div class="p-context-package-area__content">${body.length ? body.map(function (line) { return h`<p>${line}</p>`; }) : h`<p>Not recorded</p>`}${area.pending ? h`<p class="p-context-package-area__pending">Pending · owner: ${area.pending.ownerId && AIAE.person(area.pending.ownerId) ? AIAE.person(area.pending.ownerId).name : 'Not recorded'} · next action: ${area.pending.action || 'Not recorded'}</p>` : ''}${links.length ? h`<p class="p-context-package-area__links">Sources: ${links}</p>` : ''}${extra}</div>`;
+  }
+  function packageEditor(ctx, version) {
+    var ui = ctx.ui, draft = page.packageDraft, people = clarificationPeople(ctx), eligible = (ctxSlice(ctx).sources || []).filter(function (s) { return !sourceHeld(s); });
+    return h`<form class="p-context-package-editor" data-form="ctx-pkg-preview" data-tour="package-editor"><h3>Create draft from Version ${version.number || 'previous'}</h3><p>Changes are previewed before a new package version is saved. The selected version remains unchanged.</p><input type="hidden" name="projectId" value="${ctx.sys.id}"><input type="hidden" name="baseNumber" value="${page.packageBase && page.packageBase.number || 0}">
+      ${draft.areas.map(function (area) { return h`<fieldset data-area="${area.key}"><legend>${area.title}</legend>${ui.textarea({ name: 'text-' + area.key, label: 'Content', rows: 4, value: area.text || '' })}<div class="p-context-package-editor__sources"><span class="c-label">Source links</span>${ui.chipSelect({ name: 'links-' + area.key, label: 'Source links for ' + area.title, hideLabel: true, options: eligible.map(function (s) { return { value: s.id, label: s.name }; }), value: area.sourceIds || [], multiple: true })}</div><label class="c-label" for="pkg-owner-${area.key}">Pending input owner</label><select class="c-select" id="pkg-owner-${area.key}" name="owner-${area.key}"><option value="">Not recorded</option>${people.map(function (p) { return h`<option value="${p.id}"${raw(area.pending && area.pending.ownerId === p.id ? ' selected' : '')}>${p.name}</option>`; })}</select>${ui.input({ name: 'action-' + area.key, label: 'Next action if content is pending', value: area.pending && area.pending.action || '' })}</fieldset>`; })}
+      <div class="u-row">${ui.button({ label: 'Preview changes', variant: 'primary', type: 'submit' })}${ui.button({ label: 'Cancel', variant: 'tertiary', action: 'ctx-pkg-cancel' })}</div></form>`;
+  }
+  function packagePreview(ctx) {
+    var preview = page.packagePreview, before = page.packageBase, changed = preview.areas.filter(function (a) { var old = (before.areas || []).filter(function (x) { return x.key === a.key; })[0] || {}; return JSON.stringify(old) !== JSON.stringify(a); });
+    return h`<section class="p-context-package-preview" role="status"><h3>Review changes before saving</h3><p>${changed.length} content areas changed. Saving creates a new draft version and requires fresh review.</p><ul>${changed.map(function (a) { return h`<li>${a.title}: ${a.text}</li>`; })}</ul><div class="u-row">${ctx.ui.button({ label: 'Save new version', variant: 'primary', action: 'ctx-pkg-apply' })}${ctx.ui.button({ label: 'Back to edit', variant: 'secondary', action: 'ctx-pkg-back-edit' })}${ctx.ui.button({ label: 'Cancel', variant: 'tertiary', action: 'ctx-pkg-cancel' })}</div></section>`;
+  }
   function packageDocument(ctx) {
-    var ui = ctx.ui, c = ctxSlice(ctx), content = C(ctx), sys = ctx.sys;
-    var pj = job(ctx, 'context.package');
-    if (pj && pj.status === 'running') {
-      return h`<div class="p-context-docs-running">
-        ${ui.agentCard({ job: pj, agent: 'discovery', title: 'Drafting Context Package', description: 'Synthesising files and clarification answers into the complete executive context package...' })}
-      </div>`;
-    }
-    var records = c.package || [];
-    var drafted = records.length >= content.package.length;
-    var reviewed = drafted && records.every(function (d) { return d.reviewed; });
-    var approved = (sys.gates && sys.gates.context && sys.gates.context.status === 'approved');
-    var answered = (c.clarifications || []).filter(function (q) { return q.status === 'answered' || q.status === 'skipped'; }).length;
-    var selected = ctx.params.doc ? String(ctx.params.doc).replace(/^art-/, '') : null;
-
-    var toc = content.package.map(function (d, index) {
-      var rec = records.filter(function (x) { return x.id === d.id; })[0] || {};
-      var isDone = approved || rec.reviewed;
-      return h`<li><a href="#${packageSectionId(d.id)}"${raw(selected && d.id.replace(/^art-/, '') === selected ? ' aria-current="location"' : '')}><span class="p-context-package-toc__num">${index + 1}</span><span class="p-context-package-toc__label">${d.title}</span>${isDone ? ui.icon('check', { size: 14 }) : ''}</a></li>`;
-    });
-
-    var sections = content.package.map(function (d, index) {
-      var rec = records.filter(function (x) { return x.id === d.id; })[0] || {};
-      var isDone = approved || rec.reviewed;
-      return h`<section class="p-context-package-section" id="${packageSectionId(d.id)}" aria-labelledby="${packageSectionId(d.id)}-title">
-        <header class="p-context-package-section__head">
-          <span class="p-context-package-section__num">${String(index + 1).padStart(2, '0')}</span>
-          <div>
-            <h2 id="${packageSectionId(d.id)}-title">${d.title}</h2>
-            <p>${d.purpose}</p>
-          </div>
-          ${isDone ? h`<span class="u-badge u-badge--high">${approved ? 'Approved' : 'Reviewed'}</span>` : h`<span class="u-badge u-badge--medium">Draft</span>`}
-        </header>
-        ${rec.diff ? ui.banner({ tone: 'ai', title: 'Updated', body: rec.diff }) : ''}
-        <div class="p-context-package-section__body">${docBody(ctx, d)}</div>
-      </section>`;
-    });
-
-    // Action buttons inside the card footer & header
-    var baseline = baselineBlock(ctx);
-    var actionButtons = h`<div class="u-pkg-actions" data-tour="context-gate">
-      ${!approved ? h`<button type="button" class="c-btn c-btn--secondary" data-action="ctx-pkg-request-changes">${ui.icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-      ${!approved ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="ctx-pkg-approve">${ui.icon('check', { size: 16 })}<span>Approve Context Package</span>${ui.icon('arrow-right', { size: 14 })}</button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.stageHref(sys, 'requirements')}"><span>Continue to Requirements</span>${ui.icon('arrow-right', { size: 14 })}</a>`}
-    </div>`;
-
+    var ui = ctx.ui, c = ctxSlice(ctx), sys = ctx.sys, version = currentPackage(ctx), latest = latestPackage(ctx);
+    var current = packageIsCurrent(ctx, version), reopened = !!page.packageReopened, reviews = c.packageReviews || {};
+    var approval = !reopened && !version.legacy && (c.packageApprovals || {})[version.number] || null;
+    var legacyApproved = !reopened && version.legacy && sys.gates && sys.gates.context && sys.gates.context.status === 'approved';
+    var approved = !!approval || legacyApproved;
+    var approver = sys.approvers && sys.approvers.dataOwner;
+    var approverId = Array.isArray(approver) ? approver[0] : approver;
+    var actorIsReviewer = !!(ctx.user && ctx.user.id && ctx.user.id === approverId);
+    var blockers = packageApprovalBlockers(ctx, version);
+    var allReviewed = (version.areas || []).every(function (a) { return !!reviews[a.key] && reviews[a.key].number === version.number; });
+    var canApprove = current && !reopened && !version.legacy && !approved && !blockers.length;
+    var main = (version.areas || []).filter(function (a) { return PACKAGE_MAIN.indexOf(a.key) !== -1; });
+    var outline = (version.areas || []).filter(function (a) { return PACKAGE_OUTLINE.indexOf(a.key) !== -1; });
+    var toc = main.map(function (a, i) { return h`<li><a href="#ctx-package-${a.key}"><span class="p-context-package-toc__num">${i + 1}</span><span class="p-context-package-toc__label">${a.title}</span></a></li>`; });
+    toc.push(h`<li><a href="#ctx-package-solution"><span class="p-context-package-toc__num">5</span><span class="p-context-package-toc__label">Solution outline</span></a></li>`);
+    function reviewButton(area) { return current && !reopened && !approved && !version.legacy ? reviews[area.key] && reviews[area.key].number === version.number ? h`<span class="p-context-package-reviewed">Reviewed by ${understandingOwner(reviews[area.key].by)}</span>` : ui.button({ label: 'Mark area reviewed', variant: 'tertiary', size: 'sm', action: 'ctx-pkg-review-area', data: { area: area.key } }) : ''; }
+    var sections = main.map(function (a, i) { return h`<section class="p-context-package-section" id="ctx-package-${a.key}"><header class="p-context-package-section__head"><span class="p-context-package-section__num">${String(i + 1).padStart(2, '0')}</span><div><h2>${a.title}</h2></div>${reviewButton(a)}</header><div class="p-context-package-section__body">${packageArea(ctx, version, a)}</div></section>`; });
+    sections.push(h`<section class="p-context-package-section" id="ctx-package-solution"><header class="p-context-package-section__head"><span class="p-context-package-section__num">05</span><div><h2>Solution outline</h2><p>Draft areas for the project; unresolved decisions remain pending.</p></div></header><div class="p-context-package-outline">${outline.map(function (a) { return h`<section class="p-context-package-outline__area" data-outline-area="${a.key}"><h3>${a.title}</h3>${packageArea(ctx, version, a)}${reviewButton(a)}</section>`; })}</div></section>`);
+    var select = packageVersions(ctx).length > 1 ? h`<label class="c-label" for="ctx-pkg-version">Package version</label><select class="c-select" id="ctx-pkg-version" data-action="ctx-pkg-version">${packageVersions(ctx).map(function (v) { return h`<option value="${v.number}"${raw(v.number === version.number && !reopened ? ' selected' : '')}>Version ${v.number}</option>`; })}</select>` : '';
+    var countAnswered = (version.questionnaire && version.questionnaire.questions || []).filter(function (q) { return q.status === 'answered'; }).length;
+    var countUnresolved = (version.unknowns || []).length, countHeld = (version.sources || []).filter(sourceHeld).length;
+    var baselineReady = !!ui.baselineVerified(sys);
+    var signoff = approval ? h`Approved by ${understandingOwner(approval.by)} · ${U.fmtDate(approval.at, sys.market)} · Version ${approval.version}` : legacyApproved ? h`Previous approval record · reviewer ${sys.gates.context.approvedBy ? understandingOwner(sys.gates.context.approvedBy) : 'unknown'} · package content provenance unavailable` : '';
     return h`<div class="p-context-package-page" data-tour="context-package">
-      ${approved ? h`<div class="u-pkg-approved-banner" data-tour="context-approval-record">${ui.icon('check-circle', { size: 18 })}<div class="u-pkg-approved-banner__body"><strong>Context Package approved · Version ${(sys.gates && sys.gates.context && sys.gates.context.version) || 1} locked</strong><p>Approved by ${personName((sys.gates.context && sys.gates.context.approvedBy) || (sys.approvers && sys.approvers.businessOwner))}${sys.gates.context && sys.gates.context.approvedAt ? ' · ' + U.fmtDate(sys.gates.context.approvedAt, sys.market) : ''} · ${U.plural((sys.context.approval && sys.context.approval.sources) ? sys.context.approval.sources.length : filesCount(ctx), 'source')} frozen in this version</p>${approvalSources(ctx)}</div>${baseline ? '' : h`<a class="c-btn c-btn--primary c-btn--sm" href="${ctx.nav.stageHref(sys, 'requirements')}">Open Requirements ${ui.icon('arrow-right', { size: 13 })}</a>`}</div>` : ''}
-
-      <article class="p-context-package-doc" aria-labelledby="ctx-package-title">
-        <header class="p-context-package-doc__cover">
-          <div class="u-pkg-cover__left">
-            <span class="p-context-package-doc__eyebrow">AIAE generated document · Version ${sys.revision.working}</span>
-            <h2 id="ctx-package-title">${sys.name}</h2>
-            <p class="u-pkg-cover__sub">Complete Context Package · Synthesised from ${filesCount(ctx)} files & ${answered} answers</p>
-          </div>
-          <div class="u-pkg-cover__right">
-            <dl class="u-pkg-stats">
-              <div><dt>Sources</dt><dd>${filesCount(ctx)}</dd></div>
-              <div><dt>Answers</dt><dd>${answered}</dd></div>
-              <div><dt>Status</dt><dd><span class="u-badge ${approved ? 'u-badge--high' : reviewed ? 'u-badge--high' : 'u-badge--medium'}">${approved ? 'Approved' : reviewed ? 'Reviewed' : 'Draft'}</span></dd></div>
-            </dl>
-          </div>
-        </header>
-
-        <div class="p-context-package-doc__layout">
-          <nav class="p-context-package-toc" aria-label="Table of contents">
-            <h2>Contents</h2>
-            <ol>${toc}</ol>
-          </nav>
-          <div class="p-context-package-doc__content">${sections}</div>
-        </div>
-
-        <footer class="p-context-package-doc__review u-pkg-footer">
-          <div>
-            <strong>${approved ? 'Approval recorded' : 'Review & sign off'}</strong>
-            <span>${approved ? 'Version ' + sys.revision.working + ' is locked with its sources and decisions.' : 'Approval locks this Context Package and automatically starts the Requirements phase.'}</span>
-          </div>
-          ${actionButtons}
-        </footer>
-      </article>
-      ${baseline}
+      ${reopened ? ui.banner({ tone: 'info', title: 'Reopened export · read-only', body: 'This local copy does not change the project or grant approval. Any approval data in the file is an unverified record.' }) : ''}
+      ${version.legacy ? ui.banner({ tone: 'warning', title: 'Previous package record', body: 'Historical content version and actor are unavailable. This display uses current project records; edit to create a new version.' }) : ''}
+      ${approval || legacyApproved ? h`<div class="u-pkg-approved-banner" data-tour="context-approval-record">${ui.icon('check-circle', { size: 18 })}<div class="u-pkg-approved-banner__body"><strong>${signoff}</strong><p>The signed version remains read-only. New edits require a new draft and review.</p></div></div>` : ''}
+      <div class="p-context-package-toolbar"><div>${select}</div><div class="u-row">${ui.button({ label: 'Export package', variant: 'secondary', action: 'ctx-pkg-export' })}<input type="file" id="ctx-pkg-reopen-file" accept="application/json,.json" hidden data-pkg-reopen>${ui.button({ label: 'Reopen exported package', variant: 'secondary', action: 'ctx-pkg-reopen' })}${reopened ? ui.button({ label: 'Return to saved package', variant: 'tertiary', action: 'ctx-pkg-close-reopen' }) : ''}${current && !reopened ? ui.button({ label: approved ? 'Create new draft' : 'Edit draft', variant: 'primary', action: 'ctx-pkg-edit' }) : ''}</div></div>
+      ${page.packageReopenError ? h`<p class="p-context-detail-error" role="alert">${page.packageReopenError}</p>` : ''}
+      ${page.packageEditing && page.packageBase && page.packageBase.projectId === sys.id && !reopened ? h`${page.packageError ? h`<p role="alert" class="p-context-detail-error">${page.packageError}</p>` : ''}${page.packagePreview ? packagePreview(ctx) : packageEditor(ctx, version)}` : ''}
+      <article class="p-context-package-doc" aria-labelledby="ctx-package-title"><header class="p-context-package-doc__cover"><div class="u-pkg-cover__left"><span class="p-context-package-doc__eyebrow">${version.legacy ? 'Previous package · provenance unknown' : 'Context Package · Version ' + version.number}</span><h2 id="ctx-package-title">${sys.name}</h2><p class="u-pkg-cover__sub">${(version.sources || []).length - countHeld} eligible inputs · ${countHeld} held · ${countAnswered} answered · ${countUnresolved} unresolved</p></div><div class="u-pkg-cover__right"><span class="u-badge">${approved ? 'Approved' : 'Draft'}</span></div></header>
+        <div class="p-context-package-doc__layout"><nav class="p-context-package-toc" aria-label="Table of contents"><h2>Contents</h2><ol>${toc}</ol></nav><div class="p-context-package-doc__content">${sections}</div></div>
+        <footer class="p-context-package-doc__review u-pkg-footer"><div><strong>${approved ? 'Recorded sign-off' : 'Named review required'}</strong><span>${approved ? signoff : 'Configured Data Owner: ' + understandingOwner(approverId) + '. Review each area and confirm this exact version.'}</span>${!approved && blockers.length ? h`<p class="p-context-package-blockers">${blockers.join(' ')}</p>` : ''}</div><div class="u-pkg-actions" data-tour="context-gate">${!approved && current && !reopened ? ui.button({ label: 'Request review', variant: 'secondary', action: 'ctx-pkg-request-review' }) : ''}${!approved && current && !reopened ? ui.button({ label: 'Request changes', variant: 'secondary', action: 'ctx-pkg-request-changes' }) : ''}${!approved && current && !reopened && !version.legacy ? ui.button({ label: 'Approve Context Package', variant: 'primary', action: 'ctx-pkg-approve', disabled: !canApprove, disabledReason: blockers.join(' ') }) : ''}${approved && current && !reopened ? ui.button({ label: 'Review repository baseline', variant: 'primary', href: '#p-context-baseline' }) : ''}${approved && current && !reopened && baselineReady ? ui.button({ label: 'Continue to Requirements', variant: 'secondary', href: ctx.nav.stageHref(sys, 'requirements') }) : ''}</div></footer>
+      </article>${approved && current && !reopened ? baselineBlock(ctx) : ''}
     </div>`;
   }
   function analysisDoneView(ctx) {
     return packageDocument(ctx);
   }
   function viewAnalysis(ctx) {
-    var sim = simView(ctx, 'analysis'); if (sim) return sim;
-    if (!ctxSlice(ctx).sources.length) return simView(Object.assign({}, ctx, { sim: 'empty' }), 'analysis');
+    if (ctx.sim === 'loading') return h`<div class="p-context-clarify"><p role="status">Loading Understanding — simulated state</p>${ctx.ui.skeleton({ kind: 'card', count: 2 })}</div>`;
+    if (ctx.sim === 'error') return ctx.ui.errorState({ title: 'Understanding loading error — simulated state', body: 'Saved answers and sources are unchanged. Try again to return to Understanding.', retryAction: 'ctx-retry-analysis' });
+    if (ctx.sim === 'empty') return ctx.ui.emptyState({ illustration: 'documents', boxed: true, title: 'No Understanding inputs — simulated state', body: 'Saved answers and sources are unchanged.', actions: [ctx.ui.button({ label: 'Return to Understanding', variant: 'primary', action: 'ctx-retry-analysis' })] });
+    if (!ctxSlice(ctx).sources.length) return h`<div class="p-context-clarify">${inputsStrip(ctx)}${ctx.ui.emptyState({ illustration: 'documents', boxed: true, title: 'A project input is needed', body: 'Add an input to this project. Source processing remains pending.', actions: [ctx.ui.button({ label: 'Add file to this project', variant: 'primary', icon: 'upload', action: 'ctx-pick', data: { input: 'ctx-strip-file' } })] })}</div>`;
     var inner = readDone(ctx) ? combinedUnderstanding(ctx, C(ctx)) : analysisRunning(ctx);
     var banner = quarantineBanner(ctx);
     return h`${banner}${inner}`;
@@ -633,6 +737,7 @@
 
   function startPackagePreparation(ctx) {
     if (!ctx.sys) return false;
+    if (K().packageReadiness(ctx.sys, C(ctx)).length) return false;
     var isApproved = (ctx.sys.gates && ctx.sys.gates.context && ctx.sys.gates.context.status === 'approved');
     if (isApproved) return false;
     var j = job(ctx, 'context.package');
@@ -702,10 +807,15 @@
   }
 
   function viewPackage(ctx) {
-    var sim = simView(ctx, 'documents'); if (sim) return sim;
-    if (packagePending(ctx)) return packagePreparationView(ctx);
+    if (ctx.sim === 'loading') return h`<div class="p-context-clarify"><p role="status">Loading Context Package — simulated state</p>${ctx.ui.skeleton({ kind: 'card', count: 2 })}</div>`;
+    if (ctx.sim === 'error') return ctx.ui.errorState({ title: 'Context Package loading error — simulated state', body: 'Saved package versions and approvals are unchanged.', retryAction: 'ctx-retry-package-view' });
+    if (ctx.sim === 'empty') return ctx.ui.emptyState({ illustration: 'documents', boxed: true, title: 'No Context Package — simulated state', body: 'Saved versions remain unchanged.', actions: [ctx.ui.button({ label: 'Return to saved package', variant: 'primary', action: 'ctx-retry-package-view' })] });
     var c = ctxSlice(ctx);
-    if (!(c.package || []).length) return packagePreparationView(ctx);
+    if ((c.package || []).length || packageVersions(ctx).length) return packageDocument(ctx);
+    var reasons = K().packageReadiness(ctx.sys, C(ctx));
+    if (reasons.length) return h`<div class="p-context-clarify" data-tour="context-package">${ctx.ui.banner({ tone: 'warning', title: 'Package drafting is held', body: reasons.join(' ') })}${ctx.ui.button({ label: 'Review Understanding and inputs', variant: 'primary', href: ctx.nav.href('context', { sys: ctx.sys.id, view: 'analysis' }) })}</div>`;
+    if (packagePending(ctx)) return packagePreparationView(ctx);
+    if (!(c.package || []).length) return h`<div class="p-context-clarify" data-tour="context-package">${ctx.ui.emptyState({ illustration: 'documents', boxed: true, title: 'Package not drafted yet', body: 'Eligible inputs are ready for a local draft.', actions: [ctx.ui.button({ label: 'Draft Context Package', variant: 'primary', action: 'ctx-draft' })] })}</div>`;
     return packageDocument(ctx);
   }
 
@@ -944,16 +1054,8 @@
     var n = filesCount(ctx), m = M(ctx), defs = qDefs(ctx);
     var req = defs.filter(function (d) { return d.required; }).length;
     if (view === 'conversation') return 'Confirm the starting details for your project.';
-    if (view === 'analysis') return readDone(ctx) ? 'What AIAE understood from every file and clarification answer.' : 'Analysing your files and clarification answers.';
-    if (view === 'package') {
-      if (packagePending(ctx)) return 'Compiling approved documents and rules into the executive Context Package.';
-      if (ctx.sys.gates && ctx.sys.gates.context && ctx.sys.gates.context.status === 'approved') {
-        return (ctx.sys.gates.repoBaseline && ctx.sys.gates.repoBaseline.status === 'approved')
-          ? 'Version ' + ((ctx.sys.gates.context && ctx.sys.gates.context.version) || 1) + ' locked · baseline verified · continue to requirements.'
-          : 'Version ' + ((ctx.sys.gates.context && ctx.sys.gates.context.version) || 1) + ' locked · verify the repository baseline (01c) to unlock requirements.';
-      }
-      return 'One context-only document, ready to review and approve on this screen.';
-    }
+    if (view === 'analysis') return 'Review the draft understanding, its evidence and pending inputs.';
+    if (view === 'package') return 'Review the versioned context, pending inputs and required sign-off.';
     return 'Version ' + (ctx.sys.gates.context.version || 1) + ' · ' + U.plural(n, 'source file');
   }
   function statusOf(ctx, key) {
@@ -1031,26 +1133,83 @@
       'ctx-compose-mode': function (ctx, el) { page.composeMode = el.getAttribute('data-key') || el.dataset.key || 'answer'; AIAE.rerender(); },
       'ctx-retry': function () { AIAE.nav.setView('', { sim: null }); },
       'ctx-retry-conversation': function () { AIAE.nav.setView('conversation', { sim: null }); },
+      'ctx-retry-analysis': function () { AIAE.nav.setView('analysis', { sim: null }); },
+      'ctx-retry-package-view': function () { AIAE.nav.setView('package', { sim: null }); },
+      'ctx-pkg-version': function (ctx, el) { page.packageVersion = el.value; page.packageVersionSys = ctx.sys.id; page.packageReopened = null; page.packageEditing = false; page.packagePreview = null; ctx.rerender(); },
+      'ctx-pkg-edit': function (ctx) {
+        var version = currentPackage(ctx), latest = latestPackage(ctx);
+        if (page.packageReopened || !packageIsCurrent(ctx, version)) return;
+        var changed = version.basis && JSON.stringify(version.basis) !== JSON.stringify(K().packageBasis(ctx.sys));
+        var draft = changed ? K().packageDraft(ctx.sys, C(ctx)) : U.clone(version);
+        if (changed) draft.areas.forEach(function (area) { var prior = (version.areas || []).filter(function (a) { return a.key === area.key; })[0]; if (prior) { area.text = prior.text; area.pending = U.clone(prior.pending); } });
+        page.packageBase = { number: latest ? latest.number : 0, areas: U.clone(version.areas), basis: U.clone(K().packageBasis(ctx.sys)), projectId: ctx.sys.id };
+        page.packageDraft = draft; page.packagePreview = null; page.packageError = changed ? 'Project inputs changed. Review this new draft against the current Understanding before saving.' : null; page.packageEditing = true; ctx.rerender();
+      },
+      'ctx-pkg-cancel': function (ctx) { page.packageEditing = false; page.packageDraft = null; page.packageBase = null; page.packagePreview = null; page.packageError = null; ctx.rerender(); },
+      'ctx-pkg-back-edit': function (ctx) { page.packagePreview = null; ctx.rerender(); },
+      'ctx-pkg-apply': function (ctx) {
+        var base = page.packageBase, candidate = page.packagePreview, latest = latestPackage(ctx);
+        if (!base || !candidate || base.projectId !== ctx.sys.id || (latest ? latest.number : 0) !== base.number || JSON.stringify(base.basis) !== JSON.stringify(K().packageBasis(ctx.sys))) {
+          page.packageError = 'This draft is stale. Cancel and open Edit draft from the latest project inputs.'; ctx.rerender(); return;
+        }
+        var eligibleIds = (ctxSlice(ctx).sources || []).filter(function (s) { return !sourceHeld(s); }).map(function (s) { return s.id; });
+        if (candidate.areas.some(function (a) { return (a.sourceIds || []).some(function (id) { return eligibleIds.indexOf(id) === -1; }); })) { page.packageError = 'A linked source is no longer eligible. Review source links before saving.'; page.packagePreview = null; ctx.rerender(); return; }
+        commitSys(ctx, 'Save Context Package version', function (sys) {
+          var saved = K().savePackageVersion(sys, candidate);
+          if (sys.gates && sys.gates.context && sys.gates.context.status === 'approved') {
+            var gate = sys.gates.context; gate.status = 'ready'; gate.approvedBy = null; gate.approvedAt = null; gate.role = null; gate.signoffs = {};
+            gate.history = gate.history || []; gate.history.push({ status: 'invalidated', at: Date.now(), version: saved.number, note: 'New Context Package draft needs review.' });
+          }
+          sys.context.approval = null; sys.context.packageReviewRequest = null;
+        });
+        page.packageVersion = null; page.packageVersionSys = ctx.sys.id; page.packageEditing = false; page.packageDraft = null; page.packageBase = null; page.packagePreview = null; page.packageError = null;
+      },
+      'ctx-pkg-review-area': function (ctx, el) {
+        var version = latestPackage(ctx), key = el.dataset.area;
+        if (!version || page.packageReopened || currentPackage(ctx).number !== version.number || !ctx.user || !ctx.user.id || !version.areas.some(function (a) { return a.key === key; }) || (ctxSlice(ctx).packageApprovals || {})[version.number]) return;
+        commitSys(ctx, 'Review Context Package area', function (sys) {
+          if (!(sys.context.packageVersions || []).length || sys.context.packageVersions[sys.context.packageVersions.length - 1].number !== version.number) return;
+          var c = sys.context, reviews = c.packageReviews || (c.packageReviews = {});
+          reviews[key] = { number: version.number, by: ctx.user.id, at: Date.now() };
+          if (version.areas.every(function (a) { return reviews[a.key] && reviews[a.key].number === version.number; })) (c.package || []).forEach(function (d) { d.reviewed = true; d.status = 'reviewed'; });
+          K().syncMilestones(sys);
+        });
+      },
+      'ctx-pkg-request-review': function (ctx) {
+        var version = latestPackage(ctx), approver = ctx.sys.approvers && ctx.sys.approvers.dataOwner;
+        var id = Array.isArray(approver) ? approver[0] : approver;
+        if (!version || currentPackage(ctx).number !== version.number || page.packageReopened || !id || !AIAE.person(id)) return;
+        commitSys(ctx, 'Request Context Package review', function (sys) { sys.context.packageReviewRequest = { version: version.number, by: ctx.user && ctx.user.id || null, to: id, at: Date.now() }; });
+        ctx.ui.toast({ tone: 'info', text: 'Review requested from ' + understandingOwner(id) + '. No sign-off was recorded.' });
+      },
+      'ctx-pkg-export': function (ctx) {
+        var version = currentPackage(ctx), approval = page.packageReopened ? version.approval || null : !version.legacy && (ctxSlice(ctx).packageApprovals || {})[version.number] || null;
+        var exported = U.clone(version); exported.approval = approval ? U.clone(approval) : null;
+        var blob = new Blob([JSON.stringify({ schema: 'aiae.context.package.v1', package: exported }, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = 'aiae-context-' + ctx.sys.id + '-v' + (version.number || 'legacy') + '.json'; document.body.appendChild(link); link.click(); link.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      },
+      'ctx-pkg-reopen': function () { var input = document.getElementById('ctx-pkg-reopen-file'); if (input) input.click(); },
+      'ctx-pkg-close-reopen': function (ctx) { page.packageReopened = null; page.packageReopenError = null; ctx.rerender(); },
       'ctx-pick': function (ctx, el) { var i = document.getElementById(el.dataset.input); if (i) i.click(); },
       'ctx-start-reading': function (ctx) {
         commitSys(ctx, 'Start reading', function (sys) { sys.context.sources.forEach(function (s) { if (s.status === 'quarantined') return; if (s.unreadable) s.status = 'unreadable'; else if (s.status !== 'unreadable') s.status = 'queued'; }); });
         ctx.jobs.start(ctx.sys.id, 'context.analysis');
       },
-      'ctx-fact-ok': function (ctx, el) { commitSys(ctx, 'Looks right', function (sys) { sys.context.facts[el.dataset.fact] = { status: 'confirmed' }; }); },
+      'ctx-fact-ok': function (ctx, el) { commitSys(ctx, 'Looks right', function (sys) { sys.context.facts[el.dataset.fact] = { status: 'confirmed', by: ctx.user && ctx.user.id || null, at: Date.now() }; }); },
       'ctx-fact-fix': function (ctx, el) {
         var id = el.dataset.fact;
         var f = null; C(ctx).topics.forEach(function (t) { t.facts.forEach(function (x) { if (x.id === id) f = x; }); });
         if (!f) return;
         var st = ctxSlice(ctx).facts[id] || {};
         ctx.ui.sheet.open({
-          title: 'Correct this fact', description: 'AIAE keeps the source and records your correction as confirmed by you.', width: 480,
+          title: 'Correct this fact', description: 'AIAE keeps the original statement and source. Your correction is a draft input, not an approval.', width: 480,
           body: h`<div class="c-form-stack">${ctx.ui.citation(f.cite && f.cite.docId ? f.cite : { label: 'Assumption' })}${ctx.ui.textarea({ name: 'value', label: 'What it should say', value: st.value || f.text, rows: 3 })}</div>`,
           primary: { label: 'Save correction', icon: 'check' }, secondary: 'Cancel',
           onPrimary: function (data) {
             var v = String(data.value || '').trim();
             if (!v) return false;
-            commitSys(AIAE.ctx(), 'Correct fact', function (sys) { sys.context.facts[id] = { status: 'confirmed', value: v === f.text ? null : v }; });
-            AIAE.ui.toast({ tone: 'success', text: 'Correction saved as confirmed by you.' });
+            commitSys(AIAE.ctx(), 'Correct fact', function (sys) { sys.context.facts[id] = { status: 'confirmed', value: v === f.text ? null : v, by: ctx.user && ctx.user.id || null, at: Date.now() }; });
+            AIAE.ui.toast({ tone: 'success', text: 'User correction saved for review.' });
             return true;
           }
         });
@@ -1059,11 +1218,13 @@
       'ctx-need-cancel': function (ctx) { page.describing = null; ctx.rerender(); },
       'ctx-need-none': function (ctx, el) { commitSys(ctx, 'Don\'t have this', function (sys) { sys.context.stillNeed[el.dataset.need] = 'none'; }); },
       'ctx-need-undo': function (ctx, el) { commitSys(ctx, 'Undo', function (sys) { sys.context.stillNeed[el.dataset.need] = 'open'; }); },
+      'ctx-gap-edit': function (ctx, el) { page.gapEditing = el.dataset.gap; page.gapError = null; ctx.rerender(); },
+      'ctx-gap-cancel': function (ctx) { page.gapEditing = null; page.gapError = null; ctx.rerender(); },
+      'ctx-source-edit': function (ctx, el) { page.sourceEditing = el.dataset.source; page.sourceDraft = null; page.sourceError = null; ctx.rerender(); },
+      'ctx-source-cancel': function (ctx) { page.sourceEditing = null; page.sourceDraft = null; page.sourceError = null; ctx.rerender(); },
       'ctx-confirm-sources': function (ctx) {
-        ctx.store.commit('Confirm source details', function (st) {
-          var sys = st.systems[ctx.sys.id];
-          if (sys && sys.context) sys.context.sourceDetails = { by: ctx.user.id, at: Date.now() };
-        });
+        if ((ctxSlice(ctx).sources || []).some(function (s) { return !sourceResponsibilityReady(ctx, s); })) { ctx.ui.toast({ tone: 'warning', text: 'Record an owner and Next action for each missing source detail before review.' }); return; }
+        commitSys(ctx, 'Confirm source details', function (sys) { sys.context.sourceDetails = { by: ctx.user && ctx.user.id || null, at: Date.now(), sources: sys.context.sources.map(sourceSnapshot) }; });
         ctx.ui.toast({ tone: 'success', text: 'Source details confirmed.' });
       },
       'ctx-finish': function (ctx) {
@@ -1144,6 +1305,7 @@
       },
       'ctx-open-package': function (ctx) {
         var isApproved = (ctx.sys.gates && ctx.sys.gates.context && ctx.sys.gates.context.status === 'approved');
+        if (!isApproved && packageBlockers(ctx, C(ctx)).length) { ctx.ui.toast({ tone: 'warning', title: 'Context Package is held', text: packageBlockers(ctx, C(ctx)).join(' ') }); return; }
         if (!isApproved) {
           ctx.jobs.start(ctx.sys.id, 'context.package');
           AIAE.ui.toast({
@@ -1155,9 +1317,13 @@
         ctx.nav.setView('package');
       },
       'ctx-retry-package': function (ctx) {
+        var reasons = K().packageReadiness(ctx.sys, C(ctx));
+        if (reasons.length) { ctx.ui.toast({ tone: 'warning', title: 'Package drafting is held', text: reasons.join(' ') }); return; }
         ctx.jobs.start(ctx.sys.id, 'context.package');
       },
       'ctx-draft': function (ctx) {
+        var reasons = K().packageReadiness(ctx.sys, C(ctx));
+        if (reasons.length) { ctx.ui.toast({ tone: 'warning', title: 'Package drafting is held', text: reasons.join(' ') }); return; }
         ctx.jobs.start(ctx.sys.id, 'context.package');
         ctx.nav.setView('package');
       },
@@ -1166,55 +1332,40 @@
       'ctx-review-doc': function (ctx, el) { markReviewed(ctx, el.dataset.doc); ctx.ui.toast({ tone: 'success', text: 'Marked as reviewed.' }); },
       'ctx-pkg-approve': function (ctx) {
         return ui().withApprovalLock(ctx, 'context', function () {
-          var sys = ctx.sys;
-          commitSys(ctx, 'Approve Context Package', function (sys) {
-            if (!sys.context) sys.context = {};
-            (sys.context.package || []).forEach(function (d) {
-              d.reviewed = true;
-              d.status = 'reviewed';
-            });
-            if (AIAE.lifecycle && AIAE.lifecycle.approveAsPersonas) {
-              AIAE.lifecycle.approveAsPersonas(sys, 'context');
-            }
-            if (sys.gates && sys.gates.context) {
-              sys.gates.context.status = 'approved';
-              sys.gates.context.approvedAt = Date.now();
-            }
-            if (AIAE.CHECKPOINTS && sys.checkpoint && AIAE.CHECKPOINTS.indexOf(sys.checkpoint) < AIAE.CHECKPOINTS.indexOf('context.approved')) sys.checkpoint = 'context.approved';
-            sys.context.approval = {
-              version: (sys.gates.context && sys.gates.context.version) || sys.revision.working,
-              by: (sys.gates.context && sys.gates.context.approvedBy) || (sys.approvers && sys.approvers.businessOwner),
-              at: (sys.gates.context && sys.gates.context.approvedAt) || Date.now(),
-              sources: (sys.context.sources || []).map(function (src) {
-                return { id: src.id, name: src.name, version: sourceVersion(src), status: src.status === 'quarantined' ? 'quarantined' : (src.quarantineCleared ? 'cleared' : 'read') };
-              })
-            };
-            K().syncMilestones(sys);
-          });
-
-          if (AIAE.jobs && AIAE.jobs.start) {
-            AIAE.jobs.start(ctx.sys.id, 'requirements.generate');
+          var version = latestPackage(ctx), gate = ctx.sys && ctx.sys.gates && ctx.sys.gates.context;
+          if (ctx.view !== 'package' || !version || !gate || gate.status === 'approved' || page.packageReopened || currentPackage(ctx).number !== version.number || packageApprovalBlockers(ctx, version).length) {
+            ui().toast({ tone: 'warning', title: 'Approval is not ready', text: version ? packageApprovalBlockers(ctx, version).join(' ') || 'This version is already approved.' : 'Create and review a package version first.' });
+            return false;
           }
-
-          ui().toast({
-            tone: 'success',
-            title: 'Context Package approved',
-            text: 'Next: verify the repository baseline (01c) before requirements begin.'
+          var result;
+          commitSys(ctx, 'Approve Context Package version ' + version.number, function (sys) {
+            var latest = (sys.context.packageVersions || [])[sys.context.packageVersions.length - 1];
+            var reviewer = sys.approvers && sys.approvers.dataOwner;
+            var reviewerId = Array.isArray(reviewer) ? reviewer[0] : reviewer;
+            var reviews = sys.context.packageReviews || {};
+            if (!latest || latest.number !== version.number || latest.projectId !== sys.id || !ctx.user || ctx.user.id !== reviewerId || sys.gates.context.status === 'approved' || K().packageReadiness(sys, C(ctx)).length || JSON.stringify(latest.basis) !== JSON.stringify(K().packageBasis(sys)) || !latest.areas.every(function (a) { return reviews[a.key] && reviews[a.key].number === latest.number && (!a.pending || a.pending.ownerId && a.pending.action); }) || (latest.pendingDecisions || []).length) return;
+            if (!AIAE.lifecycle || !AIAE.lifecycle.approve) return;
+            result = AIAE.lifecycle.approve(sys, 'context', { by: ctx.user.id, role: 'dataOwner', packageVersion: version.number, requestOthers: false });
+            if (!result || !result.ok || !result.approved) return;
+            var at = sys.gates.context.approvedAt;
+            if (sys.gates.context.signoffs && sys.gates.context.signoffs.dataOwner) sys.gates.context.signoffs.dataOwner.version = version.number;
+            var record = { version: version.number, by: ctx.user.id, at: at, role: 'dataOwner',
+              content: U.clone(version), sources: U.clone(version.sources), questionnaire: U.clone(version.questionnaire),
+              reviews: U.clone(sys.context.packageReviews || {}) };
+            if (!sys.context.packageApprovals) sys.context.packageApprovals = {};
+            sys.context.packageApprovals[version.number] = record;
+            sys.context.approval = U.clone(record);
+            if (AIAE.CHECKPOINTS && sys.checkpoint && AIAE.CHECKPOINTS.indexOf(sys.checkpoint) < AIAE.CHECKPOINTS.indexOf('context.approved')) sys.checkpoint = 'context.approved';
           });
-
-          setTimeout(function () {
-            var s2 = AIAE.ctx();
-            var el = document.getElementById('p-context-baseline');
-            if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-            else if (s2) s2.rerender();
-          }, 200);
+          if (!result || !result.ok || !result.approved) { ui().toast({ tone: 'warning', text: result && result.reason || 'Only the named Data Owner can approve the ready version.' }); return false; }
+          ui().toast({ tone: 'success', title: 'Context Package version ' + version.number + ' approved', text: 'Next: review the repository baseline before Requirements.' });
           return true;
         });
       },
       'gate-approve': function (ctx, el) {
         var gk = (el && el.getAttribute && el.getAttribute('data-gate')) || 'context';
         if (gk === 'context') {
-          return AIAE.page('context').actions['ctx-pkg-approve'](ctx, el);
+          return AIAE.registry.pages.context.actions['ctx-pkg-approve'](ctx, el);
         }
         return ui().approveGate(ctx, gk);
       },
@@ -1240,30 +1391,58 @@
         ctx.ui.requestChangesSheet(ctx, 'context');
       },
       'ctx-review-package': function (ctx) {
-        commitSys(ctx, 'Review context package', function (sys) {
-          (sys.context.package || []).forEach(function (d) { d.reviewed = true; if (d.status !== 'updated') d.status = 'reviewed'; });
-          K().syncMilestones(sys);
-        });
-        AIAE.ui.toast({ tone: 'success', text: 'The complete Context Package is marked reviewed.' });
+        AIAE.ui.toast({ tone: 'info', text: 'Review each content area in the current package version.' });
       },
       'ctx-change-doc': function (ctx, el) {
-        var id = el.dataset.doc, def = docDef(ctx, id);
-        ctx.ui.sheet.open({
-          title: 'Ask AIAE to change the ' + def.title.toLowerCase(), description: 'AIAE updates the document and shows what changed.', width: 480,
-          body: h`<div class="c-form-stack">${ctx.ui.textarea({ name: 'note', label: 'What should change?', rows: 4, placeholder: 'For example: show quiet hours as an open question for Compliance.' })}</div>`,
-          primary: { label: 'Ask AIAE to change', icon: 'sparkles' }, secondary: 'Cancel',
-          onPrimary: function (data) {
-            var note = String(data.note || '').trim();
-            if (!note) return false;
-            var c2 = AIAE.ctx();
-            commitSys(c2, 'Ask AIAE to change', function (sys) { sys.context.revising = { docId: id, note: note }; var d = (sys.context.package || []).filter(function (x) { return x.id === id; })[0]; if (d) d.status = 'drafting'; });
-            c2.jobs.start(c2.sys.id, 'context.revise');
-            return true;
-          }
-        });
+        AIAE.registry.pages.context.actions['ctx-pkg-edit'](ctx, el);
       }
     },
     forms: {
+      'ctx-pkg-preview': function (ctx, form, data) {
+        var base = page.packageBase, draft = page.packageDraft, latest = latestPackage(ctx);
+        if (!page.packageEditing || !base || !draft || data.projectId !== ctx.sys.id || Number(data.baseNumber) !== base.number || (latest ? latest.number : 0) !== base.number || JSON.stringify(base.basis) !== JSON.stringify(K().packageBasis(ctx.sys))) {
+          page.packageError = 'This draft is stale or belongs to another project. Reopen Edit draft from current inputs.'; ctx.rerender(); return;
+        }
+        var eligible = (ctxSlice(ctx).sources || []).filter(function (s) { return !sourceHeld(s); }).map(function (s) { return s.id; });
+        var people = clarificationPeople(ctx);
+        var areas = draft.areas.map(function (a) {
+          var text = String(data['text-' + a.key] || '').trim(), links = data.getAll ? data.getAll('links-' + a.key) : [], ownerId = String(data['owner-' + a.key] || ''), action = String(data['action-' + a.key] || '').trim();
+          return { key: a.key, title: a.title, text: text || 'Not recorded', sourceIds: links, pending: !text || text === 'Not recorded' ? { ownerId: ownerId || null, action: action || null } : null };
+        });
+        page.packageDraft.areas = areas;
+        if (areas.length !== 10 || areas.some(function (a) { return !a.key || a.sourceIds.some(function (id) { return eligible.indexOf(id) === -1; }) || a.pending && (!a.pending.action || !people.some(function (p) { return p.id === a.pending.ownerId; })); })) {
+          page.packageError = 'Every pending area needs a workspace owner and Next action; source links must be eligible supplied inputs.'; ctx.rerender(); return;
+        }
+        var candidate = U.clone(draft); delete candidate.legacy; candidate.areas = areas; candidate.projectId = ctx.sys.id; candidate.basis = U.clone(base.basis); candidate.by = ctx.user && ctx.user.id || null; candidate.at = Date.now(); candidate.status = 'draft'; candidate.approval = null;
+        page.packagePreview = candidate; page.packageError = null; ctx.rerender();
+      },
+      'ctx-gap-save': function (ctx, form, data) {
+        var id = String(data.gapId || ''), exists = (C(ctx).topics || []).some(function (topic) { return (topic.facts || []).some(function (f) { return f.id === id && (f.gap || f.conflict); }); });
+        if (!exists) return;
+        var ownerId = String(data.ownerId || '');
+        if (ownerId && !clarificationPeople(ctx).some(function (p) { return p.id === ownerId; })) { page.gapError = 'Choose a person in this workspace.'; ctx.rerender(); return; }
+        commitSys(ctx, 'Save pending input', function (sys) {
+          if (!sys.context.gapDetails) sys.context.gapDetails = {};
+          sys.context.gapDetails[id] = { impact: String(data.impact || '').trim(), priority: String(data.priority || ''), ownerId: ownerId || null, treatment: String(data.treatment || ''), action: String(data.action || '').trim(), by: ctx.user && ctx.user.id || null, at: Date.now() };
+        });
+        page.gapEditing = null; page.gapError = null;
+      },
+      'ctx-source-save': function (ctx, form, data) {
+        var src = (ctxSlice(ctx).sources || []).filter(function (s) { return s.id === data.sourceId; })[0];
+        if (!src) return;
+        var version = String(data.version || '').trim(), ownerId = String(data.ownerId || ''), permittedUse = String(data.permittedUse || '').trim();
+        var pendingOwnerId = String(data.pendingOwnerId || ''), action = String(data.pendingAction || '').trim();
+        var people = clarificationPeople(ctx);
+        if ((ownerId && !people.some(function (p) { return p.id === ownerId; })) || ((!version || !ownerId || !permittedUse) && (!people.some(function (p) { return p.id === pendingOwnerId; }) || !action))) {
+          page.sourceDraft = U.clone(data); page.sourceError = 'Choose a workspace person and a Next action for missing details, or complete all source details.'; ctx.rerender(); return;
+        }
+        commitSys(ctx, 'Save source details', function (sys) {
+          var s = (sys.context.sources || []).filter(function (item) { return item.id === data.sourceId; })[0]; if (!s) return;
+          s.version = version || null; s.ownerId = ownerId || null; s.permittedUse = permittedUse || null;
+          s.metadataPending = version && ownerId && permittedUse ? null : { ownerId: pendingOwnerId, action: action };
+        });
+        page.sourceEditing = null; page.sourceDraft = null; page.sourceError = null;
+      },
       'ctx-clarifications': function (ctx, form, data) {
         var all = ctxSlice(ctx).clarifications || [], errors = {}, answers = {};
         var people = clarificationPeople(ctx), sources = clarificationSourceOptions(ctx);

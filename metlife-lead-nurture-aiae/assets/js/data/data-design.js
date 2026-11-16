@@ -467,13 +467,86 @@
   /* ================================================================ model helpers (pure; no DOM) */
   var TYPE_GROUP = { text: 'text', email: 'text', phone: 'text', url: 'text', code: 'text', id: 'text', time: 'time', date: 'time', bool: 'bool', int: 'num' };
   function lib(sys) { return AIAE.content(sys, 'data'); }
-  function freshSlice() { return { sources: {}, added: [], matched: false, map: {}, extra: [], notNeeded: {}, required: {}, protection: {}, revision: null }; }
+  function freshSlice() { return { sources: {}, sourceRecords: {}, added: [], matched: false, map: {}, extra: [], notNeeded: {}, required: {}, protection: {}, revision: null }; }
   function st(sys) {
     if (!sys.data || typeof sys.data !== 'object' || !sys.data.map) sys.data = Object.assign(freshSlice(), sys.data || {});
-    ['sources', 'map', 'notNeeded', 'required', 'protection'].forEach(function (k) { if (!sys.data[k] || typeof sys.data[k] !== 'object') sys.data[k] = {}; });
+    ['sources', 'sourceRecords', 'map', 'notNeeded', 'required', 'protection'].forEach(function (k) { if (!sys.data[k] || typeof sys.data[k] !== 'object') sys.data[k] = {}; });
     if (!Array.isArray(sys.data.added)) sys.data.added = [];
     if (!Array.isArray(sys.data.extra)) sys.data.extra = [];
     return sys.data;
+  }
+  function sourceList(sys) { return (lib(sys).sources || []).concat((sys.data && sys.data.added) || []); }
+  function sourceDef(sys, id) { return sourceList(sys).filter(function (s) { return s.id === id; })[0] || null; }
+  function approvedInput(sys, src) {
+    var RM = AIAE.requirementsModel, list = RM && RM.sourceChoices ? RM.sourceChoices(sys) : [];
+    return list.filter(function (s) { return src && src.cite && s.docId && s.docId === src.cite.docId; })[0] || null;
+  }
+  function documentedFields(sys, src) {
+    var node = src && src.node && nodeOf(lib(sys), src.node);
+    return node ? (node.fields || []).map(function (f) { return { name:f.id, type:f.type || 'text', meaning:f.label || '', evidence:'documented reference', required:true }; }) : [];
+  }
+  function sourceRecord(sys, id) {
+    var src = sourceDef(sys, id); if (!src) return null;
+    var saved = sys.data && sys.data.sourceRecords && sys.data.sourceRecords[id]; if (saved) return saved;
+    var input = approvedInput(sys, src);
+    return { id:id, projectId:sys.id, version:0, name:src.name, system:src.system, table:src.table || '', direction:src.direction || 'in', sourceRef:input && input.id || null, sourceVersion:input && input.version || null,
+      ownerId:null, permittedUse:null, permissionNote:'', provenance:src.added ? 'manual description' : 'documented reference', fields:src.added ? [] : documentedFields(sys,src),
+      preview:[], file:null, pending:null, review:null, history:[] };
+  }
+  function knownActor(sys, id) { var p = id && AIAE.person(id), roles = p && p.roles && p.roles[sys.workspaceId] || []; return !!(p && roles.length && !(roles.length === 1 && roles[0] === 'viewer')); }
+  function validFields(fields, complete) {
+    if (!Array.isArray(fields) || !fields.length) return false;
+    var names = {};
+    return fields.every(function (f) {
+      if (!f || typeof f.name !== 'string' || typeof f.type !== 'string' || typeof f.meaning !== 'string' || !f.name.trim() || !f.type.trim() || (complete && !f.meaning.trim())) return false;
+      var name = f.name.trim().toLowerCase();
+      if (names[name]) return false;
+      names[name] = true;
+      return true;
+    });
+  }
+  function saveSource(sys, id, patch, by, expectedVersion, expectedProject) {
+    if (!knownActor(sys, by)) return { ok:false, reason:'Select a known project reviewer.' };
+    if (expectedProject !== sys.id) return {ok:false,reason:'This source editor belongs to another project.'};
+    var prior = sourceRecord(sys,id); if (!prior || prior.projectId !== sys.id) return { ok:false, reason:'Source is not in this project.' };
+    if (expectedVersion !== undefined && Number(expectedVersion) !== prior.version) return {ok:false,reason:'The source changed. Review its current version before saving.'};
+    var RM=AIAE.requirementsModel, choices=RM && RM.sourceChoices ? RM.sourceChoices(sys) : [];
+    if (patch.sourceRef && patch.sourceRef !== 'manual' && !choices.some(function (choice) { return choice.id===patch.sourceRef && choice.eligible; })) return {ok:false,reason:'Choose a current permitted Context source.'};
+    if (patch.ownerId && !knownActor(sys,patch.ownerId)) return {ok:false,reason:'Choose a known project owner.'};
+    if (patch.pending && patch.pending.ownerId && !knownActor(sys,patch.pending.ownerId)) return {ok:false,reason:'Choose a known pending-input owner.'};
+    if (patch.permittedUse && patch.permittedUse !== 'contract-only' && patch.permittedUse !== 'synthetic-sample') return {ok:false,reason:'Choose a supported permitted use.'};
+    if (Object.prototype.hasOwnProperty.call(patch,'fields') && (!Array.isArray(patch.fields) || (patch.fields.length && !validFields(patch.fields)))) return {ok:false,reason:'Record unique fields with name, type and meaning.'};
+    var s = st(sys), next = U.clone(prior), old = U.clone(prior); delete old.history;
+    next.history = (prior.history || []).concat([old]);
+    ['name','system','table','direction','sourceRef','sourceVersion','ownerId','permittedUse','permissionNote','provenance','fields','preview','file','pending'].forEach(function (key) { if (Object.prototype.hasOwnProperty.call(patch,key)) next[key] = U.clone(patch[key]); });
+    next.version = prior.version + 1; next.updatedAt = Date.now(); next.updatedBy = by; next.review = null;
+    s.sourceRecords[id] = next; s.sources[id] = { status:'found', at:next.updatedAt }; s.matched = false; sync(sys);
+    return { ok:true, record:next };
+  }
+  function sourceReasons(sys, id) {
+    var rec = sourceRecord(sys,id), out = [];
+    if (!rec) return ['Source is not in this project.'];
+    if (rec.sourceRef && rec.sourceRef !== 'manual') {
+      var RM=AIAE.requirementsModel, choice=RM && RM.sourceChoices && RM.sourceChoices(sys).filter(function (s) { return s.id===rec.sourceRef; })[0];
+      if (!choice || !choice.eligible) out.push('Linked Context source is held or no longer permitted.');
+      else if (rec.sourceVersion && choice.version && rec.sourceVersion!==choice.version) out.push('Linked source version changed; review this record again.');
+    }
+    if (!rec.ownerId || !knownActor(sys,rec.ownerId)) out.push('Record a known project owner.');
+    if ((rec.permittedUse !== 'contract-only' && rec.permittedUse !== 'synthetic-sample') || typeof rec.permissionNote !== 'string' || !rec.permissionNote.trim()) out.push('Record permitted use and its basis.');
+    if (rec.file && rec.permittedUse !== 'synthetic-sample') out.push('Supplied local files require explicit permitted synthetic or non-production use.');
+    if (!validFields(rec.fields,true)) out.push('Record unique fields with name, type and meaning.');
+    if (rec.file && rec.file.kind === 'received' && (!Array.isArray(rec.fields) || !rec.fields.length)) out.push('Workbook received; define its fields manually before review.');
+    if (rec.provenance === 'documented reference' && !rec.sourceRef) out.push('Link the approved document source.');
+    if ((!rec.sourceVersion || !rec.sourceRef) && (!rec.pending || !knownActor(sys,rec.pending.ownerId) || !rec.pending.action)) out.push('Record a pending owner and action for missing source metadata.');
+    return out;
+  }
+  function currentSourceReview(sys,id) { var rec=sourceRecord(sys,id); return !!(rec && rec.projectId===sys.id && rec.review && rec.review.version===rec.version && knownActor(sys,rec.review.by) && rec.review.at && !sourceReasons(sys,id).length); }
+  function sourceReadiness(sys) {
+    var out=[], RM=AIAE.requirementsModel;
+    if (!RM || !RM.currentCasesApproval || !RM.currentCasesApproval(sys)) out.push('Approve the current Requirements and test cases before Data sources.');
+    if (!sourceList(sys).length) out.push('Add at least one source record before mapping.');
+    sourceList(sys).forEach(function (src) { var reasons=sourceReasons(sys,src.id); reasons.forEach(function (reason) { out.push(src.name + ': ' + reason); }); if (!reasons.length && !currentSourceReview(sys,src.id)) out.push(src.name + ': review and confirm this version.'); });
+    return out;
   }
   function splitRef(ref) { var i = String(ref).indexOf('.'); return { node: String(ref).slice(0, i), field: String(ref).slice(i + 1) }; }
   function nodeOf(c, id) { return ((c.map && c.map.nodes) || []).filter(function (n) { return n.id === id; })[0] || null; }
@@ -547,8 +620,8 @@
     });
     n.total = n.scope - n.notNeeded;
     n.requiredOpen = requiredOpen(sys, c).length;
-    n.sourcesTotal = (c.sources || []).length + s.added.length;
-    n.sourcesConfirmed = (c.sources || []).filter(function (x) { return (s.sources[x.id] || {}).status === 'confirmed'; }).length + s.added.length;
+    n.sourcesTotal = sourceList(sys).length;
+    n.sourcesConfirmed = sourceList(sys).filter(function (x) { return currentSourceReview(sys,x.id); }).length;
     n.protectionTotal = (c.protection || []).length;
     n.protectionChecked = (c.protection || []).filter(function (p) { return !!s.protection[p.id]; }).length;
     n.matched = !!s.matched;
@@ -633,13 +706,27 @@
   function undoNotNeeded(sys, ref) { var s = st(sys); delete s.notNeeded[ref]; sync(sys); }
   function decideRequired(sys, ref, how, opts) { var s = st(sys); s.required[ref] = { how: how || 'rule', by: (opts && opts.by) || who(), at: (opts && opts.at) || Date.now() }; sync(sys); }
   function undoRequired(sys, ref) { var s = st(sys); delete s.required[ref]; sync(sys); }
-  function confirmSource(sys, id, opts) { var s = st(sys); s.sources[id] = { status: 'confirmed', at: (opts && opts.at) || Date.now(), by: (opts && opts.by) || who() }; sync(sys); }
-  function unconfirmSource(sys, id) { var s = st(sys); s.sources[id] = { status: 'found', at: Date.now() }; sync(sys); }
-  function confirmAll(sys, opts) { (lib(sys).sources || []).forEach(function (x) { confirmSource(sys, x.id, opts); }); }
+  function confirmSource(sys, id, opts) {
+    opts = opts || {}; var by=opts.by, reasons=sourceReasons(sys,id);
+    var rec=sourceRecord(sys,id);
+    if (!rec || rec.projectId!==sys.id || opts.projectId!==sys.id || Number(opts.version)!==rec.version) reasons.unshift('The source changed. Review its current project version.');
+    var RM=AIAE.requirementsModel;
+    if (!RM || !RM.currentCasesApproval || !RM.currentCasesApproval(sys)) reasons.unshift('Approve the current Requirements and test cases first.');
+    if (!knownActor(sys,by)) reasons.unshift('A known project reviewer must confirm this source.');
+    if (reasons.length) return {ok:false,reasons:reasons};
+    var s=st(sys);
+    if (!s.sourceRecords[id]) s.sourceRecords[id]=U.clone(rec);
+    s.sourceRecords[id].review={by:by,at:opts.at || Date.now(),version:rec.version,sourceRef:rec.sourceRef};
+    s.sources[id]={status:'confirmed',at:s.sourceRecords[id].review.at,by:by,version:rec.version}; sync(sys);
+    return {ok:true,review:s.sourceRecords[id].review};
+  }
+  function unconfirmSource(sys, id, opts) { var s=st(sys), rec=s.sourceRecords[id]; opts=opts || {}; if (!rec || !rec.review || opts.projectId!==sys.id || Number(opts.version)!==rec.version || !knownActor(sys,opts.by)) return false; rec.history=rec.history || []; rec.history.push({version:rec.version,review:U.clone(rec.review)}); rec.review=null; s.sources[id]={status:'found',at:Date.now()}; sync(sys); return true; }
+  function confirmAll() { return {ok:false,reasons:['Review each source individually.']}; }
   function addSource(sys, src) {
+    if (!src || !knownActor(sys,src.by)) return null;
     var s = st(sys);
     var id = 'src-added-' + (s.added.length + 1);
-    var rec = Object.assign({ id: id, direction: 'in', icon: 'database', fieldCount: 0, at: Date.now(), by: who() }, src, { id: id });
+    var rec = Object.assign({ id: id, direction: 'in', icon: 'database', fieldCount: 0, at: Date.now(), by: who() }, src, { id: id, status:'needs-review', fieldCount:0, added:true });
     s.added.push(rec);
     sync(sys);
     return rec;
@@ -716,7 +803,8 @@
     requiredOpen: requiredOpen, counts: counts, sync: sync, accept: accept, acceptHigh: acceptHigh, remove: remove, restore: restore,
     changeTransform: changeTransform, resolveConflict: resolveConflict, connect: connect, markNotNeeded: markNotNeeded, undoNotNeeded: undoNotNeeded,
     decideRequired: decideRequired, undoRequired: undoRequired, confirmSource: confirmSource, unconfirmSource: unconfirmSource, confirmAll: confirmAll,
-    addSource: addSource, setProtection: setProtection, provenance: provenance, refLabel: refLabel, href: href, artMapping: artMapping, artModel: artModel, artFlow: artFlow, approveDesign: approveDesign, reopenDesign: reopenDesign, designApproved: designApproved,
+    addSource: addSource, sourceList: sourceList, sourceRecord: sourceRecord, saveSource: saveSource, sourceReasons: sourceReasons, sourceReadiness: sourceReadiness, currentSourceReview: currentSourceReview,
+    setProtection: setProtection, provenance: provenance, refLabel: refLabel, href: href, artMapping: artMapping, artModel: artModel, artFlow: artFlow, approveDesign: approveDesign, reopenDesign: reopenDesign, designApproved: designApproved,
     completeMapping: completeMapping, TYPE_GROUP: TYPE_GROUP
   };
 
@@ -756,6 +844,8 @@
 
   AIAE.defineJob('data.prepare', {
     agent: 'data-mapping', title: 'Preparing data design',
+    canStart: function (sys) { var RM=AIAE.requirementsModel; return !!(RM && RM.currentCasesApproval && RM.currentCasesApproval(sys)); },
+    signature: function (sys) { var r=sys.requirements || {}, g=sys.gates && sys.gates.testCases || {}; return JSON.stringify([sys.id,r.version,r.cases && r.cases.inputVersion,g.version,g.approvedAt,g.approvedBy]); },
     steps: function (sys, c) {
       return [
         { id: 'requirements', label: 'Reading the approved requirements', ms: 850 },
@@ -764,6 +854,9 @@
       ];
     },
     complete: function (sys) {
+      var RM=AIAE.requirementsModel;
+      if (!RM || !RM.currentCasesApproval || !RM.currentCasesApproval(sys)) { sys.dataPreparationHold={at:Date.now(),reason:'Current test cases approval changed during preparation.'}; return; }
+      delete sys.dataPreparationHold;
       st(sys);
       sys.checkpoint = 'data.sources';
       sync(sys);
@@ -773,6 +866,8 @@
 
   AIAE.defineJob('data.match', {
     agent: 'data-mapping', title: 'Matching your fields',
+    canStart: function (sys) { return sourceReadiness(sys).length === 0; },
+    signature: function (sys) { var r=sys.requirements || {}, g=sys.gates && sys.gates.testCases || {}; return JSON.stringify([sys.id,r.version,r.cases && r.cases.inputVersion,g.version,g.approvedAt,sourceList(sys).map(function(src){var rec=sourceRecord(sys,src.id);return [src.id,rec.version,rec.review && rec.review.at];})]); },
     steps: function (sys, c) {
       var n = ((c.map && c.map.nodes) || []).filter(function (x) { return !x.outOfScope; }).length;
       var total = (c.map && c.map.total) || scopeFields(c).length;
@@ -784,7 +879,7 @@
         { id: 'gaps', label: 'Listing fields that still need a source', ms: 900, detail: 'Required fields first' }
       ];
     },
-    complete: function (sys) { st(sys).matched = true; artMapping(sys, { status: 'draft' }); sync(sys); }
+    complete: function (sys) { if (sourceReadiness(sys).length) { sys.dataMatchingHold={at:Date.now(),reasons:sourceReadiness(sys)}; return; } delete sys.dataMatchingHold; st(sys).matched = true; artMapping(sys, { status: 'draft' }); sync(sys); }
   });
   AIAE.defineJob('data.flow', {
     agent: 'data-flow', title: 'Tracing lead data flow',

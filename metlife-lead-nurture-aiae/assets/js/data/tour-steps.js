@@ -99,24 +99,24 @@
       feedback: ['Discovery questions moved from Setup to Clarifications', 'Clarifications come before Understanding']
     },
     {
-      id: 'T12', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.analysing'),
-      highlight: 'analysis-timeline', title: 'AIAE reads every document',
-      narration: 'Progress is shown per file, with the facts AIAE found in each: the BRD, the workflows sheet, the consent and DND rules, the field list, the approved templates and the workshop notes.',
-      notes: ['Macros are not run and restricted data is removed before reading.'],
+      id: 'T12', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.analysing', { sys: 'jp-newsletter', ws: JP }),
+      highlight: 'analysis-timeline', title: 'Review input processing',
+      narration: 'Aiko sees sample processing progress for eligible project inputs. Held or unreadable inputs remain separate and pending review.',
+      notes: ['Progress follows recorded source states; it is not a live extraction claim.'],
       feedback: ['R2 Show the story stage by stage']
     },
     {
-      id: 'T13', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready'),
-      highlight: 'understanding', title: 'Here is the complete understanding',
-      narration: 'AIAE combines every uploaded file and clarification answer into one detailed, source-linked understanding. Requirements and field mapping remain in their own lifecycle stages.',
-      notes: ['Source-linked does not mean approved.', 'Priya checks this understanding before the Context Package is prepared.'],
+      id: 'T13', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready', { sys: 'jp-newsletter', ws: JP }),
+      highlight: 'understanding', title: 'Review the draft Understanding',
+      narration: 'Aiko reviews source-linked draft statements, assumptions and pending decisions for the Japan project. Held evidence remains visible for audit but is excluded from usable synthesis.',
+      notes: ['A source link or user correction is not approval.', 'Aiko checks pending inputs and source details before drafting the Context Package.'],
       feedback: ['R3 Keep the understanding in India content', 'R2 Confirm understanding before approval']
     },
     {
-      id: 'T14', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready'),
-      highlight: 'still-need', title: 'What I still need',
-      narration: 'Missing information is listed with its owner. Optional details can follow later; required rules, consent evidence and acceptance targets must be resolved before their approval gates.',
-      notes: ['The DND list format and the Salesforce queue fields arrived and are ticked off.'],
+      id: 'T14', chapter: 'Build the context', track: FULL, oldScreens: [5], page: 'context', params: hero('analysis', 'context.ready', { sys: 'jp-newsletter', ws: JP }),
+      highlight: 'pending-inputs', title: 'Pending inputs and decisions',
+      narration: 'Questionnaire unknowns retain the named owner and next action. Aiko can record a topic gap’s impact, priority, accountable person and treatment; a deliberate Hold keeps affected drafting pending.',
+      notes: ['Missing details show Not recorded until someone enters them.', 'The draft Understanding remains reviewable while inputs are pending.'],
       feedback: ['R3 Neutral "add later" wording']
     },
     {
@@ -155,26 +155,25 @@
       feedback: ['P8 Chat assistant on every screen']
     },
     {
-      id: 'T20', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents'),
+      id: 'T20', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'context-package', title: 'The Context Package',
-      narration: 'AIAE prepares one context-only document containing the context summary, source register, lead journey and assumptions or open questions.',
-      notes: ['Requirements and data mapping are reviewed in the next two stages.'],
+      narration: 'Aiko reviews one versioned Context Package for the Japan project: context summary, source register, lead journey, assumptions and open questions, plus a six-part solution outline.',
+      notes: ['Held inputs and pending decisions stay visible; no content is treated as approved by drafting it.'],
       feedback: ['R3 Keep the context package, in India content']
     },
     {
-      id: 'T21', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { doc: 'context-summary' }),
+      id: 'T21', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP, doc: 'context-summary' }),
       highlight: 'context-package', title: 'Review the complete document',
-      narration: 'The Context Package is one document with a table of contents. It explains the system in plain words, includes every supporting section and keeps proposed decisions clearly marked.',
-      notes: [],
+      narration: 'The table of contents keeps each area reachable. Editing previews changes before a new immutable draft version; local JSON export and read-only reopen preserve recorded sources and open questions.',
+      notes: ['A reopened export does not update the project or grant approval.'],
       feedback: ['P9 Plain-language documents']
     },
     {
-      id: 'T22', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents'),
+      id: 'T22', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'context-gate', title: 'The Data Owner approves',
-      narration: 'Arjun Mehta, the Data Owner, approves the context package. Use the demo control to approve as Arjun.',
-      notes: [],
-      feedback: ['P5 Named approvers'],
-      actions: [{ label: 'Approve as Arjun Mehta (Data Owner)', run: 'approve-as', data: { gate: 'context', role: 'dataOwner' }, done: 'Approved as the Data Owner. Requirements are next.' }]
+      narration: 'The configured Data Owner reviews the exact package version and records the decision as the selected actor. Aiko can request review; that request is not a sign-off.',
+      notes: ['A valid approval leads to repository baseline review before Requirements.'],
+      feedback: ['P5 Named approvers']
     },
 
     /* v2.2 01 intake honesty and 01b/01c handoff */
@@ -193,10 +192,10 @@
       feedback: ['P9 Plain-language documents']
     },
     {
-      id: 'T22C', chapter: 'Build the context', track: FULL, oldScreens: [], page: 'context', params: hero('package', 'context.approved'),
-      highlight: 'repo-baseline', title: '01c Verify the repository baseline',
-      narration: 'One human gate sits between the approved context and requirements. The Repository Owner and Technical Lead confirm read access, the development branch, main-branch protection and the component owners. A requested change keeps requirements locked.',
-      notes: ['If the repository was connected later, connect it here before verifying.', 'Approving the baseline unlocks requirements; the checks are recorded on the gate.'],
+      id: 'T22C', chapter: 'Build the context', track: FULL, oldScreens: [], page: 'context', params: { sys: 'jp-newsletter', ws: JP, view: 'package', at: 'context.approved' },
+      highlight: 'repo-baseline', title: 'Record the repository baseline',
+      narration: 'For this Japan project, record the exact repository reference and human-reviewed evidence for read access, the working branch, main-branch protection and configured reviewers. The named Repository Owner and Technical Lead each sign the current version.',
+      notes: ['Use sample connection stores local configuration; it does not test remote access.', 'The first sign-off waits for the other reviewer. Continue to Requirements appears after both sign the current baseline.'],
       feedback: ['P23 Code review', 'R2 Card-based system home']
     },
 
@@ -262,50 +261,50 @@
     /* ---------------------------------------------------------------- 6. Requirements */
     {
       id: 'T28', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.review', { req: 'REQ-02' }),
-      highlight: 'req-card', title: 'Requirements Priya can read',
-      narration: 'Ten requirements, each with a check that proves it works: six shared rules (capture, consent per channel, workflow routing, contact window, handoff at 80, preferred language) and four workflow rules such as a proposed 30-minute web-to-call target requiring owner confirmation. AIAE drafts the test and UAT cases from them at the same time.',
+      highlight: 'req-card', title: 'Review the project requirements',
+      narration: 'The Japan project shows the current saved requirements, each with a business rule and an expected result. A named owner, permitted source record and any required business answer must be confirmed before approval. Reference wording remains a proposal until people review it.',
       notes: [],
       feedback: ['P10 Requirements in business words']
     },
     {
       id: 'T29', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.review', { sheet: 'request-changes' }),
       highlight: 'request-sheet', title: 'Ask for changes',
-      narration: 'Priya can ask AIAE to redo any requirement in her own words; the revised version shows what changed.',
+      narration: 'A project reviewer can request a correction in plain words. A saved revision creates a new requirements version, and the earlier wording remains available for comparison.',
       notes: [],
       feedback: ['P11 Change requests in plain words']
     },
     {
       id: 'T30', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.approved'),
       highlight: 'decision-bar', title: 'MetLife approves final requirements',
-      narration: 'The MetLife Business Owner approves the final scope and the Technical Lead approves feasibility. AIAE creates the architecture and clickable prototype only after these requirements are approved. The test and UAT cases are approved and locked next.',
+      narration: 'The named Business Owner and Technical Lead each record a decision on the exact current requirements version. Once both approve it, the team continues to the test and UAT case review. Data design follows that separate case approval.',
       notes: ['This is a human decision, not an AIAE approval.'],
       feedback: ['P5 Named approvers']
     },
     {
-      id: 'T30A', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved'),
-      highlight: 'cases-list', title: 'Test and UAT cases drafted early',
-      narration: 'Test cases are drafted with the requirements. Every scenario includes Positive, Negative, Boundary, Failure, Consent, Permission and Recovery cases with steps and expected results.',
+      id: 'T30A', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-list', title: 'Case proposals linked to requirements',
+      narration: 'AIAE proposes seven case types per scenario. The saved case set links each case to its requirements version. Human reviewers record applicability, expected results, source and test-data responsibility before approval.',
       notes: [],
       feedback: ['v2.2 02a Approve test and UAT cases']
     },
     {
-      id: 'T30B', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved'),
-      highlight: 'cases-decision', title: 'QA Lead decides',
-      narration: 'The QA Lead approves the cases and expected results and the Business Owner confirms the outcomes. Data stays locked until this is done. Chat never approves; only this decision bar does.',
+      id: 'T30B', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved', { sys:'jp-newsletter', ws:JP }),
+      highlight: 'cases-decision', title: 'Two named decisions for one version',
+      narration: 'The assigned QA Lead and Business Owner each sign the exact current case-set version. A request for review is not approval, and the first sign-off waits for the second.',
       notes: [],
       feedback: ['v2.2 02a QA Lead gate']
     },
     {
-      id: 'T30C', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources'),
+      id: 'T30C', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources', { sys:'jp-newsletter', ws:JP }),
       highlight: 'cases-lock', title: 'Expected results are locked',
-      narration: 'After approval the expected results are locked. A coding agent cannot change them to pass; a changed test needs QA approval and renewed evidence.',
+      narration: 'Approved expected results remain in an immutable version. A controlled new draft preserves the earlier record and needs fresh review before it can unlock Data sources.',
       notes: [],
       feedback: ['v2.2 02a Locked expected results']
     },
     {
-      id: 'T30D', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources'),
+      id: 'T30D', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources', { sys:'jp-newsletter', ws:JP }),
       highlight: 'uat-draft', title: 'A draft UAT sheet, not executed UAT',
-      narration: 'Locking the cases also creates a versioned draft UAT sheet in Files. It is labelled Draft — not executed UAT: MetLife runs its own UAT on the exact candidate later.',
+      narration: 'The selected case-set version can be viewed as a draft UAT planning sheet. Rows are not execution results and do not replace MetLife’s separate 58-case UAT pack or formal UAT.',
       notes: [],
       feedback: ['v2.2 02a Draft UAT sheet']
     },

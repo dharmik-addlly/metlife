@@ -1,6 +1,8 @@
 # Page 07 — Understanding
 
-Status: **review complete; awaiting user approval**. No Page07 prototype implementation is authorized or applied.
+Status: **complete - implemented and independently verified**, 16 November 2026.
+
+Approval recorded 16 November 2026: the user said **"approved"** for P07-01-P07-08 and requested a concrete browser route in each completed-page handoff. GPT-6 Sol implements; GPT-6 Astra independently verifies. Current working tree was clean before implementation.
 
 Reviewed 13 November 2026 by GPT-6 Astra after Page06 passed 11 independent browser groups and 3 focused existing tests. Scope: **`context.html?sys=…&view=analysis`** — analysis progress, combined understanding, source details, evidence disclosures, corrections/pending inputs and this view's transition to Context package. Context package contents/approval, general conversation drawer and later routes are separate reviews.
 
@@ -66,6 +68,34 @@ The additional simulated-state baseline attempt was interrupted during navigatio
 ## Approval and verification gate
 
 - User approval: **pending** for P07-01–P07-08 and the explicitly listed shared data/action dependencies.
-- Implementation: **not started**. GPT-6 Sol implements only after approval; GPT-6 Astra independently verifies.
+- Implementation: **complete** by GPT-6 Sol; independently verified by GPT-6 Astra.
 - Verify after implementation: rendered callouts (no literal markup); eligible/held/missing citations and assumptions; current corrections versus original evidence; owner/action and gap persistence/cancel/reload/project isolation; source metadata/stale confirmation; historical questionnaire immutability; actual progress/states/retry/current-project input route; package transition guards without altering approved records; desktop/mobile/keyboard/tours; preserved questionnaire and unchanged package/global boundaries.
 - Next page after this page passes: **Context package**, for a separate approval plan.
+
+## Implementation and verification
+
+P07-01-P07-08 are complete. Six prototype files changed: `assets/js/pages/context.js`, `assets/css/pages/context.css`, `assets/js/core.js`, `assets/js/shell.js`, `assets/js/data/tour-steps.js`, and `dev/check.js`. Changes remain within the approved Understanding view, local source/gap/correction records, title/caption and tour/checker boundaries.
+
+Source metadata stays factual. Missing version/owner remains Not recorded with valid pending responsibility; reviewing that actual nullable record is labelled Reviewed with pending details. This alone does not force invented metadata or block draft work. Missing permitted use, missing valid responsibility, stale review, held/unavailable cited evidence and deliberate Hold still block this view's package-creation action. Source confirmation snapshots include actual metadata and pending responsibility. Current edits do not rewrite questionnaire history.
+
+Independent installed Edge/CDP checks: **14 groups passed**, no runtime errors or external requests. [Runner](evidence/page-07/verify-understanding.cjs), [results](evidence/page-07/verified/results.json). Coverage: safe callouts and evidence states; carried primary/secondary unknowns; source edit/cancel/validation/pending responsibility/confirmation/staleness; gap edits and Hold; held/unreadable/missing cited facts excluded from synthesis; original evidence versus attributed corrections; package guards and successful drafting with responsibly assigned unknowns; nonmutating simulated states/Understanding retry/current-project Add file; actual progress counts; mobile controls/focus and Page06 review/edit; approved package navigation without restarting drafting; concrete Japan route/tour targets; direct project isolation; protected source boundaries.
+
+Passing groups were retained while targeted remaining groups ran after corrections. The initial broad comparison of old fixture records against tour-preview state included existing text normalization and the synthesized preview project; it was replaced with a direct test that edits a loaded cloned project through the real form and verifies the original context remains exactly unchanged. Source hashes independently confirm untouched questionnaire rendering/submit, package rendering/approval, general drawer, shared components, workspace fixtures, wizard and source-job definitions.
+
+Corrections found during verification: imported unknown owners cannot count as valid responsibility; validation errors retain typed source values; stale source review remains visible; and a confirmed source panel stays open while editing so its controls remain reachable by keyboard/mobile. Existing T14's definition now targets Pending inputs and decisions; its pre-existing exclusion from the active tour sequence is preserved. Active T12/T13 targets pass.
+
+Visual evidence: [desktop](evidence/page-07/verified/desktop.png), [stale source review](evidence/page-07/verified/source-stale.png), [held evidence](evidence/page-07/verified/held-evidence.png), [correction](evidence/page-07/verified/correction.png), [mobile](evidence/page-07/verified/mobile.png), [mobile source editor](evidence/page-07/verified/mobile-source-editor.png), [progress](evidence/page-07/verified/progress.png). No horizontal document overflow at 1440 x 900 or 390 x 844; long content and the source table retain appropriate scrolling.
+
+Focused existing Page06 tests pass **3/3** using an invocation-only Edge override and 2000 ms smoke settling; [reproduction and results](evidence/page-07/focused-test-edge.md). The default short-wait smoke invocation was timing-sensitive; no shared test launcher or application source was changed to work around it. Final changed JavaScript syntax checks pass; `node dev/check.js` reports 0 errors and 0 warnings; `git diff --check` passes.
+
+Limits: persistence and processing are local prototype behavior. A reviewed source record is not a permission grant, a correction is not approval, and the local guard does not certify other package-entry paths or downstream gates. Package contents/approval remain for the next review.
+
+### Browser route
+
+From the prototype base, open:
+
+`context.html?sys=jp-newsletter&ws=ws-jp-digital-sales&view=analysis&at=context.ready&u=1`
+
+Full local file URL: `file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/context.html?sys=jp-newsletter&ws=ws-jp-digital-sales&view=analysis&at=context.ready&u=1`.
+
+This tested route is explicitly a **read-only Japan tour preview**, so it is suitable for visual review. [Route evidence](evidence/page-07/verified/browser-route.json), [screenshot](evidence/page-07/verified/browser-route-preview.png). For editable controls, enter through `index.html`, open/create a project, complete its starting inputs and clarification questions, then choose Context > Understanding. Its editable route is `context.html?sys=<that-project-id>&view=analysis`, without `at`; the project ID comes from that user's saved project. No localhost server address is claimed.

@@ -1,0 +1,27 @@
+{
+  "unchangedFiles": {
+    "assets/js/core.js": true,
+    "assets/js/shell.js": true,
+    "assets/js/components.js": true,
+    "assets/js/chat.js": true,
+    "assets/js/data/context.js": true,
+    "assets/js/pages/context.js": true
+  },
+  "dataMappingFlowModelRenderersUnchanged": true,
+  "unrelatedGateCapabilitiesUnchanged": true,
+  "changedFiles": [
+    "assets/js/pages/requirements.js",
+    "assets/js/data/requirements.js",
+    "assets/css/pages/requirements.css",
+    "assets/js/pages/data.js",
+    "assets/js/data/data-design.js",
+    "assets/css/pages/data.css",
+    "assets/js/model.js",
+    "assets/js/data/tour-steps.js",
+    "dev/check.js"
+  ],
+  "requirementsProtectedSpans": {
+    "assets/js/pages/requirements.js": true,
+    "assets/js/data/requirements.js": true
+  }
+}

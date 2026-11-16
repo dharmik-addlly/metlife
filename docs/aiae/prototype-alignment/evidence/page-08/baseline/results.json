@@ -1,0 +1,9 @@
+{
+  "checks": [
+    "package desktop mobile and contents captured",
+    "held input and non-reviewer approval behavior captured",
+    "direct package entry with held inputs captured"
+  ],
+  "errors": [],
+  "external": []
+}

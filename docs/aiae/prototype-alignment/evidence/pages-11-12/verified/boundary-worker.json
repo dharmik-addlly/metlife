@@ -1,0 +1,19 @@
+﻿{
+    "pageReviewBodyUnchanged":  true,
+    "pageReviewFormsUnchanged":  true,
+    "requirementsInputAndReviewDataUnchanged":  true,
+    "protectedFiles":  {
+                           "assets/js/data/context.js":  true,
+                           "assets/js/pages/context.js":  true,
+                           "assets/js/chat.js":  true,
+                           "assets/js/components.js":  true,
+                           "assets/js/core.js":  true,
+                           "assets/js/shell.js":  true
+                       },
+    "allowedSharedDifferences":  [
+                                     "model.js: testCases-only guarded approve/canApprove role, version and current capability branches at current lines 541-545, 555, 565-566, 631-635, 658, 664-667, 673",
+                                     "tour-steps.js: T30A-T30D route/narration only",
+                                     "dev/check.js: narrow approved Page11/Page12 terminology allowances"
+                                 ],
+    "note":  "Worker boundary comparison only; Astra owns final verification."
+}

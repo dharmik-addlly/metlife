@@ -1,0 +1,186 @@
+{
+  "route": "context.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=package",
+  "repository": {
+    "provider": "azure-repos",
+    "org": "metlife-jp-aiae",
+    "project": "Lead Nurturing",
+    "name": "aiae-japan-newsletter-subscriber-nurture-",
+    "defaultBranch": "main",
+    "workBranch": "aiae/japan-newsletter-subscriber-nurture-",
+    "status": "not-connected",
+    "connectedAt": null
+  },
+  "approvers": {
+    "businessOwner": "u-aiko",
+    "dataOwner": "p-kenji",
+    "designReviewers": [
+      "u-aiko",
+      "p-yuki"
+    ],
+    "securityOwner": "p-haruto",
+    "budgetOwner": "p-hana",
+    "prReviewer": "u-aiko",
+    "techLead": "p-yuki",
+    "qaLead": "p-daichi",
+    "governanceOwner": "p-emi",
+    "uatTech": "p-daichi",
+    "uatBiz": "p-mei",
+    "deploymentOwner": "p-ren",
+    "opsOwner": "p-sora",
+    "compliance": "p-emi"
+  },
+  "actor": {
+    "id": "u-aiko",
+    "name": "Aiko Tanaka",
+    "initials": "AT",
+    "title": "Digital Sales Manager, Japan",
+    "roleLabel": "Business Owner",
+    "market": "JP",
+    "demoUser": true,
+    "persona": true,
+    "tone": 1,
+    "roles": {
+      "ws-jp-digital-sales": [
+        "requester",
+        "businessOwner",
+        "designReviewer",
+        "prReviewer"
+      ]
+    }
+  },
+  "desktop": "Verify the repository baseline\n\n01c · Required before requirements\n\nRequired before requirements. The Repository Owner and Technical Lead confirm the checks; reviewers can request changes, which keeps requirements locked.\n\nRepository reachable with read access\nNot connected yet. The Repository Owner connects it, then verifies.\nDevelopment branch named\naiae/japan-newsletter-subscriber-nurture-\nMain branch protected (read-only claim)\nAIAE proposes every change on aiae/japan-newsletter-subscriber-nurture-; it never pushes to main.\nComponent owners listed\nAiko Tanaka · Kenji Sato · Yuki Mori\n\nRepository: metlife-jp-aiae/aiae-japan-newsletter-subscriber-nurture-\nConnect the repository\n\nRepository\nmetlife-jp-aiae/aiae-japan-newsletter-subscriber-nurture-\nMain branch\nmain\nAIAE working branch\naiae/japan-newsletter-subscriber-nurture-\nConnection\nNot connected yet\nApprovers\nAT\nAiko Tanaka\nSample persona · Digital Sales Manager, Japan\nYM\nYuki Mori\nSample persona · Solution Architect\n3/4\n3 of 4 checks passed: 75%\nConnect the repository first\nWhat's blocking?\nYou're approving as Code Reviewer\nRequest changes\nVerify the repository baseline",
+  "checks": [
+    {
+      "label": "Repository reachable with read access",
+      "ok": false,
+      "detail": "Not connected yet. The Repository Owner connects it, then verifies."
+    },
+    {
+      "label": "Development branch named",
+      "ok": true,
+      "detail": "aiae/japan-newsletter-subscriber-nurture-"
+    },
+    {
+      "label": "Main branch protected (read-only claim)",
+      "ok": true,
+      "detail": "AIAE proposes every change on aiae/japan-newsletter-subscriber-nurture-; it never pushes to main."
+    },
+    {
+      "label": "Component owners listed",
+      "ok": true,
+      "detail": "Aiko Tanaka · Kenji Sato · Yuki Mori"
+    }
+  ],
+  "mobileOverflow": false,
+  "missingProtectionChecks": [
+    {
+      "label": "Repository reachable with read access",
+      "ok": false,
+      "detail": "Not connected yet. The Repository Owner connects it, then verifies."
+    },
+    {
+      "label": "Development branch named",
+      "ok": true,
+      "detail": "aiae/japan-newsletter-subscriber-nurture-"
+    },
+    {
+      "label": "Main branch protected (read-only claim)",
+      "ok": true,
+      "detail": "AIAE proposes every change on aiae/japan-newsletter-subscriber-nurture-; it never pushes to main."
+    },
+    {
+      "label": "Component owners listed",
+      "ok": true,
+      "detail": "Aiko Tanaka · Kenji Sato · Yuki Mori"
+    }
+  ],
+  "afterConnect": [
+    {
+      "label": "Repository reachable with read access",
+      "ok": true,
+      "detail": "Read access confirmed · metlife-jp-aiae/aiae-japan-newsletter-subscriber-nurture-"
+    },
+    {
+      "label": "Development branch named",
+      "ok": true,
+      "detail": "aiae/japan-newsletter-subscriber-nurture-"
+    },
+    {
+      "label": "Main branch protected (read-only claim)",
+      "ok": true,
+      "detail": "AIAE proposes every change on aiae/japan-newsletter-subscriber-nurture-; it never pushes to main."
+    },
+    {
+      "label": "Component owners listed",
+      "ok": true,
+      "detail": "Aiko Tanaka · Kenji Sato · Yuki Mori"
+    }
+  ],
+  "beforeGate": {
+    "key": "repoBaseline",
+    "status": "ready",
+    "version": 1,
+    "approvedBy": null,
+    "role": null,
+    "approvedAt": null,
+    "comment": "",
+    "signoffs": {},
+    "history": []
+  },
+  "capability": {
+    "ok": true,
+    "ready": true,
+    "reasons": [],
+    "warnings": [],
+    "roleOk": true,
+    "role": "prReviewer",
+    "needsRole": null,
+    "approverIds": [
+      "u-aiko",
+      "p-yuki"
+    ],
+    "pendingRoles": [
+      "prReviewer",
+      "techLead"
+    ],
+    "waitingFor": [],
+    "approved": false,
+    "roleLabel": "Code Reviewer",
+    "awaiting": false
+  },
+  "afterGate": {
+    "key": "repoBaseline",
+    "status": "awaiting",
+    "version": 1,
+    "approvedBy": null,
+    "role": null,
+    "approvedAt": null,
+    "comment": "",
+    "signoffs": {
+      "prReviewer": {
+        "by": "u-aiko",
+        "at": 1794800891248,
+        "comment": ""
+      }
+    },
+    "history": [
+      {
+        "status": "signed",
+        "by": "u-aiko",
+        "role": "prReviewer",
+        "at": 1794800891248,
+        "version": 1,
+        "note": ""
+      }
+    ]
+  },
+  "afterBaseline": {
+    "verifiedAt": 1794800891297,
+    "verifiedBy": null,
+    "version": 1,
+    "branch": "aiae/japan-newsletter-subscriber-nurture-",
+    "mainProtected": true
+  },
+  "messages": "sletter-subscriber-nurture-\nDevelopment branch named\naiae/japan-newsletter-subscriber-nurture-\nMain branch protected (read-only claim)\nAIAE proposes every change on aiae/japan-newsletter-subscriber-nurture-; it never pushes to main.\nComponent owners listed\nAiko Tanaka · Kenji Sato · Yuki Mori\nRepository\nmetlife-jp-aiae/aiae-japan-newsletter-subscriber-nurture-\nMain branch\nmain\nAIAE working branch\naiae/japan-newsletter-subscriber-nurture-\nConnection\nRead access confirmed\nApprovers\nAT\nAiko Tanaka\nSample persona · Digital Sales Manager, Japan\nYM\nYuki Mori\nSample persona · Solution Architect\n4/4\n4 of 4 checks passed: 100%\nReady for the Repository Owner and Technical Lead\nYou're approving as Code Reviewer\nRequest changes\nVerify the repository baseline\nDemo tour\nRepository connected\nRead access recorded. Verify the baseline next.\nYour sign-off is recorded\nWaiting for .\nRepository baseline verified\nRequirements review is unlocked.\nRepository baseline verified. Requirements review is unlocked.",
+  "afterUrl": "file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/requirements.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=review"
+}

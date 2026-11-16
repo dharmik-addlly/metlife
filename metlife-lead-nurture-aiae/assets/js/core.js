@@ -249,6 +249,8 @@
     if (pageKey === 'new-system' && viewKey === 'people') return 'Reviewers and contacts';
     if (pageKey === 'new-system' && viewKey === 'repository') return 'Repository';
     if (pageKey === 'context' && viewKey === 'conversation') return 'Clarification questions';
+    if (pageKey === 'context' && viewKey === 'analysis') return 'Understanding';
+    if (pageKey === 'context' && viewKey === 'package') return 'Context package';
     var st = AIAE.stageByPage(pageKey);
     var views = st ? st.views : ((AIAE.PAGES[pageKey] || {}).views || (AIAE.PAGES[pageKey] || {}).steps || []);
     var v = views.filter(function (x) { return x.key === viewKey; })[0];
@@ -258,7 +260,7 @@
   AIAE.documentTitle = function (pageKey, viewKey, sys) {
     var parts = [AIAE.routeTitle(pageKey, viewKey, sys)];
     if (sys && sys.shortName) parts.push(sys.shortName);
-    parts.push(pageKey === 'index' || pageKey === 'systems' || pageKey === 'new-system' || (pageKey === 'context' && viewKey === 'conversation') ? 'AIAE Lead Management' : 'AIAE Lead Nurturing');
+    parts.push(pageKey === 'index' || pageKey === 'systems' || pageKey === 'new-system' || (pageKey === 'context' && (viewKey === 'conversation' || viewKey === 'analysis' || viewKey === 'package')) ? 'AIAE Lead Management' : 'AIAE Lead Nurturing');
     return parts.join(' · ');
   };
 

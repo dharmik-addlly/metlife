@@ -1,0 +1,4 @@
+﻿lead_id,email,consent,note
+JP-001,qa1@fixture.invalid,true,"First line
+Second line"
+JP-002,qa2@fixture.invalid,false,"Quoted, comma"

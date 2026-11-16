@@ -1,0 +1,96 @@
+{
+  "url": "file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/data.html?sys=jp-newsletter&ws=ws-jp-digital-sales&view=sources&at=data.sources&u=1&freeze=1&coach=0",
+  "title": "Sources · Newsletter → Consultation · AIAE Lead Nurturing",
+  "heading": "Data Sources & Systems",
+  "body": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nSearch projects, documents, requirements\nCtrl K\nDemo environment\nAT\nAll projects\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nOverall progress\n17%\nLIFECYCLE PREVIEW\n100%\nContext\n100%\nRequirements\n0%\nData\n0%\nSources\nField mapping\nData flow\nER Diagram\nDesign\nUnlocks when data design is approved.\nPlan\nRegistration and ARB approval (Governance Owner) must be recorded before the plan is final.\nTime & budget\nUnlocks when build plan is approved.\nBuild\nThe deployed prototype preview must be accepted (Business Owner) before coding begins.\nTest\nUnlocks when pr and ci checks are approved.\nHand over\nUnlocks when final test evidence is approved.\nAzure Boards\n4\nSettings\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nFiles\n13\nConversation\nSources\nField mapping\nData flow\nER Diagram\nData Sources & Systems\n\nStage 3 of 12 · Data\n\nReview external systems and file schemas discovered by AI from your documents.\n\nRead-only tour preview\nReturn to saved work\n\nAIAE Data Design - Phase 3\nData sources and systems\n\nReview source definitions, field evidence and permitted test inputs before mapping.\n\nSYSTEMS\n7\nREVIEWED\n0/7\nSTATUS\nNeeds review\nSource records\n7\n\nReference descriptions are documented contracts. Local files and samples need explicit permission and review.\n\nINGESTION SOURCE\nNeeds review\nNewsletter / quote registration\nOracle - T_YEC_QUOTE_MST\nReference:\nJP_Lead_Tables_Schema.xlsx\n10 fields - documented reference fields\nView fields\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded\nINGESTION SOURCE\nNeeds review\nConsultation requests\nOracle - T_CONSULT_REQ\nReference:\nJP_Lead_Tables_Schema.xlsx\n5 fields - documented reference fields\nView fields\nNo opt-in field. EMAIL_ADDRESS can be empty for web-to-call.\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded\nINGESTION SOURCE\nNeeds review\nSeminar inquiries\nOracle - T_SEMINAR_CONSULT_REQ\nReference:\nJP_Lead_Tables_Schema.xlsx\n3 fields - documented reference fields\nView fields\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded\nINGESTION SOURCE\nNeeds review\nAdobe Campaign email events\nAdobe Campaign - Delivery and tracking logs\nReference:\nJP_System_Data_Requirements_v1.2.docx\n3 fields - documented reference fields\nView fields\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded\nINGESTION SOURCE\nNeeds review\nWeb activity\nAdobe Analytics - Page events\nReference:\nDiscovery_Workshop_Notes_2026-09.docx\n3 fields - documented reference fields\nView fields\nNot linked to lead IDs: page events only carry SESSION_ID.\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded\nDESTINATION\nNeeds review\nAdvisor queue\nSalesforce - Sales / consultation queue\nReference:\nJP_System_Data_Requirements_v1.2.docx\n0 fields - documented reference fields\nView fields\nHandoff destination only. Not connected back in the POC.\n\nRecord a known project owner. + 4 more\n\nOwner: Not recorded\nREFERENCE MASTER\nNeeds review\nCampaign code master\nReference - BANNER_CODE → form URL\nReference:\nCampaign code master (uploaded)\n0 fields - documented reference fields\nView fields\n\nRecord a known project owner. + 4 more\n\nOwner: Not recorded\nSource review is incomplete\nReview each source individually. This does not approve the full Data stage.\n31 items need attention\nContinue to Field mapping\nApprove the current Requirements and test cases before Data sources.\nDemo tour",
+  "cards": [
+    {
+      "id": "src-quote",
+      "text": "INGESTION SOURCE\nNeeds review\nNewsletter / quote registration\nOracle - T_YEC_QUOTE_MST\nReference:\nJP_Lead_Tables_Schema.xlsx\n10 fields - documented reference fields\nView fields\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded"
+    },
+    {
+      "id": "src-quote",
+      "text": "View fields"
+    },
+    {
+      "id": "src-consult",
+      "text": "INGESTION SOURCE\nNeeds review\nConsultation requests\nOracle - T_CONSULT_REQ\nReference:\nJP_Lead_Tables_Schema.xlsx\n5 fields - documented reference fields\nView fields\nNo opt-in field. EMAIL_ADDRESS can be empty for web-to-call.\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded"
+    },
+    {
+      "id": "src-consult",
+      "text": "View fields"
+    },
+    {
+      "id": "src-seminar",
+      "text": "INGESTION SOURCE\nNeeds review\nSeminar inquiries\nOracle - T_SEMINAR_CONSULT_REQ\nReference:\nJP_Lead_Tables_Schema.xlsx\n3 fields - documented reference fields\nView fields\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded"
+    },
+    {
+      "id": "src-seminar",
+      "text": "View fields"
+    },
+    {
+      "id": "src-campaign",
+      "text": "INGESTION SOURCE\nNeeds review\nAdobe Campaign email events\nAdobe Campaign - Delivery and tracking logs\nReference:\nJP_System_Data_Requirements_v1.2.docx\n3 fields - documented reference fields\nView fields\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded"
+    },
+    {
+      "id": "src-campaign",
+      "text": "View fields"
+    },
+    {
+      "id": "src-analytics",
+      "text": "INGESTION SOURCE\nNeeds review\nWeb activity\nAdobe Analytics - Page events\nReference:\nDiscovery_Workshop_Notes_2026-09.docx\n3 fields - documented reference fields\nView fields\nNot linked to lead IDs: page events only carry SESSION_ID.\n\nRecord a known project owner. + 3 more\n\nOwner: Not recorded"
+    },
+    {
+      "id": "src-analytics",
+      "text": "View fields"
+    },
+    {
+      "id": "src-salesforce",
+      "text": "DESTINATION\nNeeds review\nAdvisor queue\nSalesforce - Sales / consultation queue\nReference:\nJP_System_Data_Requirements_v1.2.docx\n0 fields - documented reference fields\nView fields\nHandoff destination only. Not connected back in the POC.\n\nRecord a known project owner. + 4 more\n\nOwner: Not recorded"
+    },
+    {
+      "id": "src-salesforce",
+      "text": "View fields"
+    },
+    {
+      "id": "src-codes",
+      "text": "REFERENCE MASTER\nNeeds review\nCampaign code master\nReference - BANNER_CODE → form URL\nReference:\nCampaign code master (uploaded)\n0 fields - documented reference fields\nView fields\n\nRecord a known project owner. + 4 more\n\nOwner: Not recorded"
+    },
+    {
+      "id": "src-codes",
+      "text": "View fields"
+    }
+  ],
+  "actions": [
+    {
+      "action": "data-src-fields",
+      "text": "View fields"
+    },
+    {
+      "action": "data-src-fields",
+      "text": "View fields"
+    },
+    {
+      "action": "data-src-fields",
+      "text": "View fields"
+    },
+    {
+      "action": "data-src-fields",
+      "text": "View fields"
+    },
+    {
+      "action": "data-src-fields",
+      "text": "View fields"
+    },
+    {
+      "action": "data-src-fields",
+      "text": "View fields"
+    },
+    {
+      "action": "data-src-fields",
+      "text": "View fields"
+    }
+  ],
+  "overflow": -10,
+  "checkpoint": "data.sources"
+}

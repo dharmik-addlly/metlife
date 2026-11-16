@@ -353,6 +353,45 @@
     if (!v) return [];
     return Array.isArray(v) ? v.slice() : [v];
   }
+  function baselineAssignee(sys, role) {
+    var value = sys && sys.approvers && sys.approvers[role];
+    var id = Array.isArray(value) ? value[0] : value;
+    var person = id && AIAE.person(id);
+    return person && person.roles && person.roles[sys.workspaceId] ? id : null;
+  }
+  function baselineBasis(sys) {
+    var repo = sys.repo || {}, context = sys.gates && sys.gates.context || {};
+    var approved = sys.context && sys.context.packageApprovals && sys.context.packageApprovals[context.version] || null;
+    return {
+      repo: { provider: repo.provider || null, org: repo.org || null, name: repo.name || null, defaultBranch: repo.defaultBranch || null,
+        workBranch: repo.workBranch || null, baseRef: repo.baseRef || null, newRepository: !!repo.newRepository,
+        status: repo.status || null, connectedAt: repo.connectedAt || null, mainProtected: repo.mainProtected === undefined ? null : repo.mainProtected },
+      context: { status: context.status || null, version: context.version || null, by: context.approvedBy || null,
+        at: context.approvedAt || null, package: approved ? JSON.stringify(approved) : null },
+      reviewers: { prReviewer: baselineAssignee(sys, 'prReviewer'), techLead: baselineAssignee(sys, 'techLead') }
+    };
+  }
+  function baselineState(sys, by, role) {
+    var repo = sys && sys.repo || {}, versions = repo.baselineVersions || [], current = versions[versions.length - 1], reasons = [], basis = baselineBasis(sys);
+    var checks = ['readAccess', 'workingBranch', 'mainProtection', 'reviewers'];
+    if (!current) reasons.push('Save baseline details and review evidence first.');
+    else {
+      var d = current.details || {};
+      if (current.projectId !== sys.id) reasons.push('This baseline belongs to another project.');
+      if (!d.org || !d.name || !d.mainBranch || !d.workBranch || (!d.baseRef && !d.newRepository) || d.baseRef && d.newRepository) reasons.push('Record the repository, branches and an exact base reference or an explicit new repository.');
+      if (JSON.stringify(current.basis) !== JSON.stringify(basis)) reasons.push('Repository, Context or reviewer inputs changed. Save a new baseline version.');
+      checks.forEach(function (key) { var e = current.evidence && current.evidence[key], person = e && e.by && AIAE.person(e.by); if (!e || e.status !== 'passed' || !e.note || !person || !person.roles || !person.roles[sys.workspaceId] || !e.at) reasons.push('Record passed evidence for ' + key + '.'); });
+    }
+    if (basis.context.status !== 'approved') reasons.push('Approve the current Context Package first.');
+    if (basis.repo.status !== 'connected') reasons.push('Record the local repository connection before verifying access evidence.');
+    if (!basis.reviewers.prReviewer || !basis.reviewers.techLead) reasons.push('Assign the project Repository Owner and Technical Lead.');
+    if (by) {
+      var pending = ['prReviewer', 'techLead'].filter(function (key) { return !(current && current.signoffs && current.signoffs[key]); });
+      var mine = pending.filter(function (key) { return basis.reviewers[key] === by; });
+      if (!mine.length || role && mine.indexOf(role) === -1) reasons.push('Only the current named reviewer can record a pending sign-off.');
+    }
+    return { ok: !reasons.length, reasons: reasons, current: current, basis: basis };
+  }
   function personHasRole(id, wsId, role) {
     var p = AIAE.person(id);
     var roles = p && p.roles ? (p.roles[wsId] || []) : [];
@@ -489,13 +528,29 @@
     var g = sys && sys.gates ? sys.gates[gateKey] : null;
     var def = AIAE.GATES[gateKey];
     if (!g || !def) return { ok: false, approved: false, pending: [], reason: 'This approval does not exist.' };
+    if (gateKey === 'repoBaseline' && !opts.replay) {
+      var baselineCheck = baselineState(sys, opts.by, opts.role);
+      if (!opts.by || !opts.role || !baselineCheck.current || opts.baselineVersion !== baselineCheck.current.number || !baselineCheck.ok) return { ok: false, approved: false, pending: pendingRoles(sys, gateKey), reason: baselineCheck.reasons[0] || 'Select the current baseline version and named reviewer.' };
+    }
+    if (gateKey === 'requirements' && !opts.replay) {
+      var requirementsCheck = AIAE.requirementsModel && AIAE.requirementsModel.approvalState(sys, opts.by, opts.role);
+      if (!requirementsCheck || !opts.by || !opts.role || !requirementsCheck.current || opts.requirementsVersion !== requirementsCheck.current.number || !requirementsCheck.ok) return { ok: false, approved: false, pending: pendingRoles(sys, gateKey), reason: requirementsCheck && requirementsCheck.reasons[0] || 'Select the current requirements version and named reviewer.' };
+    }
+    if (gateKey === 'testCases' && !opts.replay) {
+      var casesCheck = AIAE.requirementsModel && AIAE.requirementsModel.caseApprovalState(sys, opts.by, opts.role);
+      if (!casesCheck || !opts.by || !opts.role || !casesCheck.current || opts.casesVersion !== casesCheck.current.number || !casesCheck.ok) return { ok:false, approved:false, pending:pendingRoles(sys, gateKey), reason:casesCheck && casesCheck.reasons[0] || 'Select the current case-set version and named reviewer.' };
+    }
     if (g.status === 'approved') return { ok: true, approved: true, pending: [] };
+    if (gateKey === 'context' && opts.packageVersion !== undefined) {
+      var versions = sys.context && sys.context.packageVersions || [];
+      if (!Number.isInteger(opts.packageVersion) || opts.packageVersion < 1 || !versions.length || versions[versions.length - 1].number !== opts.packageVersion) return { ok: false, approved: false, pending: pendingRoles(sys, gateKey), reason: 'Select the latest Context Package version for approval.' };
+    }
     var by = opts.by || demoUserId();
     var before = pendingRoles(sys, gateKey);
     if (!opts.replay) {
       var capability = canApprove(sys, gateKey, by);
       if (!capability.ok) return { ok: false, approved: false, pending: before, reason: capability.reasons[0] || 'Only a named approver can record this decision.' };
-      if (opts.role && (before.indexOf(opts.role) === -1 || (approverIds(sys, opts.role).indexOf(by) === -1 && !isDemoUser(by)))) {
+      if (opts.role && (before.indexOf(opts.role) === -1 || ((gateKey === 'testCases' ? [AIAE.requirementsModel.caseApprovalState(sys, null, null).people[opts.role]] : approverIds(sys, opts.role)).indexOf(by) === -1 && !isDemoUser(by)))) {
         return { ok: false, approved: false, pending: before, reason: 'You are not the pending approver for this role.' };
       }
     }
@@ -503,13 +558,22 @@
     var t = opts.at || Date.now();
     g.signoffs = g.signoffs || {};
     g.signoffs[role] = { by: by, at: t, comment: opts.comment || '' };
+    if (gateKey === 'repoBaseline' && opts.baselineVersion) g.signoffs[role].version = opts.baselineVersion;
+    if (gateKey === 'requirements' && opts.requirementsVersion) g.signoffs[role].version = opts.requirementsVersion;
+    if (gateKey === 'testCases' && opts.casesVersion) g.signoffs[role].version = opts.casesVersion;
     var pending = pendingRoles(sys, gateKey);
-    var version = sys.revision.working;
+    var version = gateKey === 'context' && opts.packageVersion ? opts.packageVersion : gateKey === 'repoBaseline' && opts.baselineVersion ? opts.baselineVersion : gateKey === 'requirements' && opts.requirementsVersion ? opts.requirementsVersion : gateKey === 'testCases' && opts.casesVersion ? opts.casesVersion : sys.revision.working;
     if (!pending.length) {
       g.status = 'approved';
       g.approvedBy = by; g.role = role; g.approvedAt = t; g.version = version; g.comment = opts.comment || '';
       g.invalidatedReason = null;
       g.history.push({ status: 'approved', by: by, role: role, at: t, version: version, note: opts.comment || '', signoffs: U.clone(g.signoffs) });
+      if (gateKey === 'requirements' && !opts.replay) {
+        var reqs = sys.requirements, currentReq = AIAE.requirementsModel.latestVersion(sys);
+        reqs.approvals = reqs.approvals || {};
+        reqs.approvals[version] = { projectId:sys.id, number:version, by:by, at:t, basis:U.clone(currentReq.basis),
+          items:U.clone(reqs.items), questions:U.clone(reqs.questions), signoffs:U.clone(g.signoffs) };
+      }
       auditPush(sys, t, { type: 'human', id: by, role: role }, 'approved', gateKey, def.label + ' approved by ' + personLabel(by, role) + ' (Version ' + version + ').');
       (sys.artifacts || []).forEach(function (a) {
         if (a.stage === def.stage && (a.status === 'draft' || a.status === 'needs-input')) { a.status = 'approved'; a.approvedBy = by; a.approvedAt = t; }
@@ -552,6 +616,21 @@
     if (!g || !def) { res.reasons.push('This approval does not exist.'); return res; }
     var uid = userIdOf(user);
     if (def.auto && g.status !== 'approved') { res.reasons.push('This is an automatic check. It passes by itself when its checks are complete.'); return res; }
+    if (gateKey === 'repoBaseline') {
+      var baselineCheck = baselineState(sys, null);
+      res.reasons = res.reasons.concat(baselineCheck.reasons);
+      if (g.status === 'approved' && (!baselineCheck.current || baselineCheck.current.status !== 'verified' || !baselineCheck.ok)) return res;
+    }
+    if (gateKey === 'requirements') {
+      var requirementsCheck = AIAE.requirementsModel && AIAE.requirementsModel.approvalState(sys, null, null);
+      res.reasons = res.reasons.concat(requirementsCheck ? requirementsCheck.reasons : ['Requirements review is unavailable.']);
+      if (g.status === 'approved' && (!requirementsCheck || !requirementsCheck.ok || !requirementsCheck.current || !sys.requirements || !sys.requirements.approvals || !sys.requirements.approvals[g.version] || g.version !== requirementsCheck.current.number)) return res;
+    }
+    if (gateKey === 'testCases') {
+      var casesCheck = AIAE.requirementsModel && AIAE.requirementsModel.caseApprovalState(sys, null, null);
+      res.reasons = res.reasons.concat(casesCheck ? casesCheck.reasons : ['Case-set review is unavailable.']);
+      if (g.status === 'approved' && (!AIAE.requirementsModel || !AIAE.requirementsModel.currentCasesApproval(sys))) return res;
+    }
     if (g.status === 'approved') {
       res.approved = true;
       res.reasons.push('Already approved by ' + personName(g.approvedBy) + ' on ' + U.fmtDate(g.approvedAt, sys.market) + '.');
@@ -574,16 +653,22 @@
     if (g.status === 'invalidated') res.warnings.push('Check this again: ' + (g.invalidatedReason || 'an earlier step changed') + '.');
     var pending = pendingRoles(sys, gateKey);
     res.pendingRoles = pending;
-    pending.forEach(function (r) { approverIds(sys, r).forEach(function (id) { if (res.approverIds.indexOf(id) === -1) res.approverIds.push(id); }); });
+    pending.forEach(function (r) { (gateKey === 'testCases' ? [AIAE.requirementsModel.caseApprovalState(sys, null, null).people[r]].filter(Boolean) : gateKey === 'repoBaseline' || gateKey === 'requirements' ? [baselineAssignee(sys, r)].filter(Boolean) : approverIds(sys, r)).forEach(function (id) { if (res.approverIds.indexOf(id) === -1) res.approverIds.push(id); }); });
     var mine = pending.filter(function (r) {
       return approverIds(sys, r).indexOf(uid) !== -1 || isDemoUser(uid);
     });
     res.roleOk = mine.length > 0;
     res.role = mine[0] || null;
+    if (gateKey === 'repoBaseline' || gateKey === 'requirements' || gateKey === 'testCases') {
+      var named = pending.filter(function (r) { return user && (gateKey === 'testCases' ? AIAE.requirementsModel.caseApprovalState(sys, null, null).people[r] : baselineAssignee(sys, r)) === uid; });
+      mine = named;
+      res.roleOk = named.length > 0;
+      res.role = named[0] || null;
+    }
     res.roleLabel = res.role ? roleLabel(res.role) : null;
     res.needsRole = res.roleOk ? null : (pending[0] ? roleLabel(pending[0]) : null);
     res.waitingFor = pending.filter(function (r) { return mine.indexOf(r) === -1; }).map(function (r) {
-      var ids = approverIds(sys, r);
+      var ids = gateKey === 'testCases' ? [AIAE.requirementsModel.caseApprovalState(sys, null, null).people[r]].filter(Boolean) : gateKey === 'repoBaseline' || gateKey === 'requirements' ? [baselineAssignee(sys, r)].filter(Boolean) : approverIds(sys, r);
       return { role: r, roleLabel: roleLabel(r), ids: ids, names: ids.map(personName) };
     });
     res.awaiting = g.status === 'awaiting';
@@ -1697,6 +1782,7 @@
     STAGES: AIAE.stages, GATES: AIAE.GATES, GATE_ORDER: AIAE.GATE_ORDER,
     stage: stageInfo, progress: progress, nextStep: nextStep, needsYou: needsYou,
     canApprove: canApprove, approve: approve, approveAsPersonas: approveAsPersonas, requestApproval: requestApproval,
+    baselineBasis: baselineBasis, baselineState: baselineState, baselineAssignee: baselineAssignee,
     requestChanges: requestChanges, markRevised: markRevised, impactOf: impactOf, invalidate: invalidate,
     pendingApprovals: pendingApprovals, approvalsInbox: approvalsInbox, pendingRoles: pendingRoles, approversFor: approversFor,
     gateStatusText: gateStatusText, stageStatusText: stageStatusText, approveLabel: approveLabel, isAutoGate: isAutoGate,

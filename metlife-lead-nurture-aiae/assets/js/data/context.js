@@ -604,6 +604,104 @@
       L().upsertArtifact(sys, { id: d.id, kind: d.kind, title: d.title, stage: 'context', version: 1, status: status === 'drafting' ? 'drafting' : 'draft', href: H.artifactHref(sys, d.id), builtFrom: d.builtFrom.slice(), at: t });
     });
   };
+  /* Context Package snapshots are local project records. They contain only recorded values,
+   * including null metadata and open responsibilities; no filename-derived versions. */
+  H.packageBasis = function (sys) {
+    var c = sys.context || {}, versions = c.clarificationVersions || [];
+    return {
+      sources: AIAE.util.clone((c.sources || []).map(function (s) { return {
+        id: s.id, docId: s.docId || null, name: s.name, bytes: s.bytes || null, status: s.status,
+        unreadable: !!s.unreadable, quarantineReason: s.quarantineReason || null,
+        version: s.version || null, ownerId: s.ownerId || null, permittedUse: s.permittedUse || null,
+        metadataPending: s.metadataPending || null, addedAt: s.addedAt || null
+      }; })),
+      sourceDetails: AIAE.util.clone(c.sourceDetails || null),
+      questionnaire: versions.length ? AIAE.util.clone(versions[versions.length - 1]) : { legacy: true, questions: AIAE.util.clone(c.clarifications || []) },
+      gaps: AIAE.util.clone(c.gapDetails || {}), corrections: AIAE.util.clone(c.facts || {}),
+      decisions: AIAE.util.clone(c.questions || []), flow: AIAE.util.clone(sys.flow || []),
+      journeys: AIAE.util.clone(sys.journeys || []), leadSources: AIAE.util.clone(sys.leadSources || []), handoff: AIAE.util.clone(sys.handoff || null)
+    };
+  };
+  H.packageDraft = function (sys, content) {
+    var c = sys.context || {}, basis = H.packageBasis(sys), sources = basis.sources;
+    function sourceFor(f) { return sources.filter(function (s) { return f.cite && (s.id === f.cite.docId || s.docId === f.cite.docId); })[0] || null; }
+    function held(s) { return !s || s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; }
+    var conflictDef = (content.questions || []).filter(function (q) { return q.type === 'conflict'; })[0];
+    var conflictAnswer = conflictDef && (c.questions || []).filter(function (q) { return q.id === conflictDef.id && q.status === 'answered' && q.answer !== 'ask'; })[0];
+    var facts = [];
+    (content.topics || []).forEach(function (topic) { (topic.facts || []).forEach(function (f) {
+      var src = f.cite && f.cite.docId ? sourceFor(f) : null, correction = (c.facts || {})[f.id] || {};
+      facts.push({ id: f.id, topic: topic.title, original: f.text, current: correction.value || (f.conflict && conflictAnswer && conflictAnswer.answerLabel) || f.text,
+        sourceId: src && src.id || null, docId: f.cite && f.cite.docId || null, sourceStatus: src ? src.status : 'not supplied',
+        available: f.cite && f.cite.docId ? !held(src) : false, assumption: !f.cite || !f.cite.docId,
+        gap: !!f.gap, conflict: !!f.conflict, correction: correction.value ? AIAE.util.clone(correction) : null });
+    }); });
+    var unknowns = [];
+    (c.clarifications || []).forEach(function (q) {
+      if (q.status === 'skipped') unknowns.push({ id: q.id, text: q.text, ownerId: q.unknown && q.unknown.ownerId || null, action: q.unknown && q.unknown.action || null, sourceRef: q.sourceRef || null });
+      if (q.secondaryUnknown) unknowns.push({ id: q.id + '-secondary', text: (q.secondary && q.secondary.label || 'Success measure') + ' · ' + q.text, ownerId: q.secondaryUnknown.ownerId || null, action: q.secondaryUnknown.action || null, sourceRef: q.sourceRef || null });
+    });
+    var pendingDecisions = conflictDef && !conflictAnswer ? [content.conflict && content.conflict.title || 'Conflicting sources need a decision'] : [];
+    var usefulSources = sources.filter(function (s) { return !held(s); });
+    var allIds = usefulSources.map(function (s) { return s.id; });
+    function factIds(topicPattern) { return facts.filter(function (f) { return f.available && topicPattern.test(f.topic); }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }); }
+    var answerIds = (c.clarifications || []).map(function (q) { return q.sourceRef && q.sourceRef.kind === 'file' ? q.sourceRef.id : null; }).filter(function (id, i, list) { return id && allIds.indexOf(id) !== -1 && list.indexOf(id) === i; });
+    var assumptionsDef = (content.package || []).filter(function (d) { return d.id === 'art-assumptions'; })[0];
+    var assumptionText = assumptionsDef ? (assumptionsDef.sections || []).map(function (s) { return s.title + ': ' + (s.bullets || []).join('; '); }).join('\n') : 'Not recorded';
+    var flow = AIAE.util.clone(sys.flow || []);
+    var journeys = (sys.journeys || []).map(function (x) { return typeof x === 'string' ? x : x.label; }).filter(Boolean);
+    var leadSources = (sys.leadSources || []).map(function (x) { return x.system || x.label; }).filter(Boolean);
+    var handoff = sys.handoff && (sys.handoff.destination || sys.handoff.label) || null;
+    var controls = facts.filter(function (f) { return f.available && /Consent|contact rules/i.test(f.topic); }).map(function (f) { return f.current; });
+    var areas = [
+      { key: 'summary', title: 'Context summary', text: content.lead || sys.description || 'Not recorded', sourceIds: facts.filter(function (f) { return f.available; }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }) },
+      { key: 'source-register', title: 'Source register', text: 'Recorded source metadata and readiness are listed below.', sourceIds: allIds },
+      { key: 'lead-journey', title: 'Lead journey map', text: journeys.length ? journeys.join('; ') : 'Not recorded', sourceIds: factIds(/Journeys|Handoff/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
+      { key: 'assumptions', title: 'Assumptions, dependencies and exclusions', text: assumptionText, sourceIds: factIds(/Consent|Data sources/i) },
+      { key: 'workflows', title: 'Workflows', text: journeys.length ? journeys.join('; ') : 'Not recorded', sourceIds: factIds(/Journeys/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
+      { key: 'agents', title: 'Agents', text: 'Not recorded', sourceIds: [] },
+      { key: 'rules', title: 'Rules', text: facts.filter(function (f) { return f.available && /Consent|Journeys|Handoff/i.test(f.topic); }).map(function (f) { return f.current; }).join('\n') || 'Not recorded', sourceIds: factIds(/Consent|Journeys|Handoff/i) },
+      { key: 'controls', title: 'Controls', text: controls.join('\n') || 'Not recorded', sourceIds: factIds(/Consent|contact rules/i) },
+      { key: 'integrations', title: 'Integrations', text: leadSources.concat(handoff ? [handoff] : []).join('; ') || 'Not recorded', sourceIds: answerIds },
+      { key: 'implementation', title: 'Implementation approach', text: 'Not recorded', sourceIds: [] }
+    ].map(function (area) { area.pending = area.text === 'Not recorded' ? { ownerId: null, action: null } : null; return area; });
+    return { projectId: sys.id, number: 0, at: null, by: null, status: 'draft', areas: areas,
+      sources: sources, sourceDetails: basis.sourceDetails, questionnaire: basis.questionnaire, gaps: basis.gaps,
+      corrections: basis.corrections, facts: facts, flow: flow, unknowns: unknowns, pendingDecisions: pendingDecisions,
+      basis: basis, approval: null };
+  };
+  H.savePackageVersion = function (sys, version) {
+    var c = sys.context, list = c.packageVersions || (c.packageVersions = []);
+    var next = list.length ? list[list.length - 1].number + 1 : 1;
+    var saved = AIAE.util.clone(version);
+    delete saved.legacy;
+    saved.number = next; saved.projectId = sys.id; saved.status = 'draft'; saved.approval = null;
+    list.push(saved);
+    c.packageReviews = {};
+    (c.package || []).forEach(function (d) { d.reviewed = false; d.status = 'draft'; d.version = next; });
+    H.syncMilestones(sys);
+    return saved;
+  };
+  H.packageReadiness = function (sys, content) {
+    var c = sys.context || {}, sources = c.sources || [], reasons = [];
+    var people = Object.keys(AIAE.registry.people || {}).map(function (id) { return AIAE.registry.people[id]; }).filter(function (p) { return p.market === sys.market || p.roles && p.roles[sys.workspaceId]; });
+    function owner(id) { return people.some(function (p) { return p.id === id; }); }
+    function held(s) { return !s || s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; }
+    if (sources.some(held)) reasons.push('Held or unreadable inputs need review, removal or replacement.');
+    if ((content.topics || []).some(function (topic) { return (topic.facts || []).some(function (f) { return f.cite && f.cite.docId && held(sources.filter(function (s) { return s.id === f.cite.docId || s.docId === f.cite.docId; })[0]); }); })) reasons.push('Unavailable cited evidence needs review or replacement.');
+    var reviewed = sources.map(function (s) { return { id: s.id, docId: s.docId || null, name: s.name, bytes: s.bytes || null, status: s.status, unreadable: !!s.unreadable, quarantineReason: s.quarantineReason || null, version: s.version || null, ownerId: s.ownerId || null, permittedUse: s.permittedUse || null, metadataPending: s.metadataPending ? { ownerId: s.metadataPending.ownerId || null, action: s.metadataPending.action || null } : null }; });
+    if (!c.sourceDetails || !Array.isArray(c.sourceDetails.sources) || JSON.stringify(c.sourceDetails.sources) !== JSON.stringify(reviewed) || sources.some(function (s) { return (!s.version || !owner(s.ownerId) || !s.permittedUse) && !(s.metadataPending && owner(s.metadataPending.ownerId) && s.metadataPending.action); })) reasons.push('Source details need a current review and responsibility for missing metadata.');
+    if (sources.some(function (s) { return !s.permittedUse; })) reasons.push('Permitted use must be recorded for every source before drafting.');
+    if ((c.clarifications || []).some(function (q) { return q.status === 'skipped' && (!q.unknown || !owner(q.unknown.ownerId) || !q.unknown.action) || q.secondaryUnknown && (!owner(q.secondaryUnknown.ownerId) || !q.secondaryUnknown.action); })) reasons.push('Questionnaire unknowns need an Input owner and Next action.');
+    var conflictDef = (content.questions || []).filter(function (q) { return q.type === 'conflict'; })[0];
+    var rec = conflictDef && (c.questions || []).filter(function (q) { return q.id === conflictDef.id && q.status === 'answered' && q.answer !== 'ask'; })[0];
+    (content.topics || []).forEach(function (topic) { (topic.facts || []).forEach(function (f) {
+      var gap = (c.gapDetails || {})[f.id];
+      if ((f.gap || f.conflict && !rec) && (!gap || !owner(gap.ownerId) || !gap.action) && reasons.indexOf('Topic gaps and decisions need an accountable person and Next action.') === -1) reasons.push('Topic gaps and decisions need an accountable person and Next action.');
+      if (gap && gap.treatment === 'Hold' && reasons.indexOf('A recorded Hold keeps affected package drafting pending.') === -1) reasons.push('A recorded Hold keeps affected package drafting pending.');
+    }); });
+    return reasons;
+  };
   H.ensureSession = function (sys, t) {
     var s = L().startSession(sys, { id: 'ses-context-questions', title: 'Context questions', stage: 'context', view: 'questions', at: t });
     sys.context.sessionId = s.id;
@@ -736,7 +834,13 @@
       L().upsertArtifact(sys, { id: d.id, kind: d.kind, title: d.title, stage: 'context', version: 1, status: 'draft', href: H.artifactHref(sys, d.id), builtFrom: d.builtFrom.slice() });
     },
     complete: function (sys, content) {
+      var blocked = H.packageReadiness(sys, content);
+      if (blocked.length) { sys.context.packageDraftHold = blocked; return; }
       H.upsertPackage(sys, content, 'draft', Date.now(), false);
+      sys.context.packageDraftHold = null;
+      var draft = H.packageDraft(sys, content);
+      draft.at = Date.now();
+      H.savePackageVersion(sys, draft);
       L().endSession(sys, 'ses-context-questions', 'Created context package v1', content.package.map(function (d) { return d.id; }));
       sys.checkpoint = 'context.documents';
       H.syncMilestones(sys);

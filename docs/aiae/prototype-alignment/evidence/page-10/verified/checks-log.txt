@@ -1,0 +1,18 @@
+﻿Page10 focused checks — 2026-11-16
+
+Invocation: node --test dev/context-clarifications.test.js
+Environment: disposable NODE_OPTIONS preload selected installed Edge, added --no-sandbox --disable-gpu, and changed dev/smoke.js --wait 700 to 2000 ms. Preload deleted after the focused test. No shared launcher or test source changed.
+
+TAP version 13
+ok 1 - dynamic clarifications come before the Context Package
+ok 2 - submitting all clarifications updates the system and opens Understanding
+ok 3 - answered clarifications remain a question and selected-option review
+# tests 3
+# pass 3
+# fail 0
+# duration_ms 17703.4581
+Focused test exit code: 0
+
+Follow-up checks: after clearing NODE_OPTIONS (the disposable preload had been deleted), node --check passed for assets/js/data/requirements.js, assets/js/model.js, assets/js/pages/requirements.js, assets/js/data/tour-steps.js, assets/js/core.js, and assets/js/shell.js. node dev/check.js: OK, 0 errors, 0 warnings. git diff --check: exit code 0.
+
+An initial follow-up check attempt inherited NODE_OPTIONS after the preload was deleted and failed with MODULE_NOT_FOUND; clearing NODE_OPTIONS resolved that invocation error. The 3 focused tests had already passed before the preload was removed.

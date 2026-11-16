@@ -1,0 +1,21 @@
+{
+  "checks": [
+    "direct retry and completion keep held inputs from creating a package",
+    "draft contains six areas actual provenance current corrections and unresolved responsibility",
+    "content editor cancel preview save and older version preserve actual snapshot content",
+    "stale base and wrong project edits are rejected without overwriting saved versions",
+    "downloaded JSON round trips read-only and rejects malformed or wrong-project files",
+    "review request and unauthorized missing reviewer approval cannot create a signoff",
+    "named reviewer approves only current ready reviewed version and cannot double sign",
+    "approved history survives edited draft held inputs and untrusted reopened approval",
+    "initial and saved simulated states retry without mutating packages",
+    "mobile editor keyboard controls and source links remain reachable",
+    "isolated project edits and Context-only version adapter preserve other gates",
+    "protected questionnaire Understanding shared controls and wizard source boundaries",
+    "tested concrete Japan package preview route and scoped tour copy",
+    "existing milestone blockers are visible before approval and never bypassed",
+    "no runtime errors or external requests"
+  ],
+  "errors": [],
+  "external": []
+}
