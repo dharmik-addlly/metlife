@@ -1,0 +1,350 @@
+[
+  {
+    "id": "src-quote",
+    "record": {
+      "id": "src-quote",
+      "projectId": "newsletter-subscriber-nurture-with-consultation-handoff",
+      "version": 0,
+      "name": "Newsletter / quote registration",
+      "system": "Oracle",
+      "table": "T_YEC_QUOTE_MST",
+      "direction": "in",
+      "sourceRef": "src-doc-jp-schema",
+      "sourceVersion": "Recorded 4",
+      "ownerId": null,
+      "permittedUse": null,
+      "permissionNote": "",
+      "provenance": "documented reference",
+      "fields": [
+        {
+          "name": "QUOTE_NO",
+          "type": "text",
+          "meaning": "Quote number",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "MAIL_ID",
+          "type": "email",
+          "meaning": "Email address",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "ANS3",
+          "type": "code",
+          "meaning": "Consideration status",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "ANS4",
+          "type": "code",
+          "meaning": "Life event",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "ANS5",
+          "type": "code",
+          "meaning": "Asset formation interest",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "POWN_SEX",
+          "type": "code",
+          "meaning": "Gender (0/1)",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "POWN_DOB",
+          "type": "date",
+          "meaning": "Date of birth",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "COMMIT_TIME",
+          "type": "time",
+          "meaning": "Sign-up time",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "OPT_IN",
+          "type": "code",
+          "meaning": "Email opt-in",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "BANNER_CODE",
+          "type": "code",
+          "meaning": "Campaign banner",
+          "evidence": "documented reference",
+          "required": true
+        }
+      ],
+      "preview": [],
+      "file": null,
+      "pending": null,
+      "review": null,
+      "history": []
+    },
+    "reviewed": false
+  },
+  {
+    "id": "src-consult",
+    "record": {
+      "id": "src-consult",
+      "projectId": "newsletter-subscriber-nurture-with-consultation-handoff",
+      "version": 0,
+      "name": "Consultation requests",
+      "system": "Oracle",
+      "table": "T_CONSULT_REQ",
+      "direction": "in",
+      "sourceRef": "src-doc-jp-schema",
+      "sourceVersion": "Recorded 4",
+      "ownerId": null,
+      "permittedUse": null,
+      "permissionNote": "",
+      "provenance": "documented reference",
+      "fields": [
+        {
+          "name": "EMAIL_ADDRESS",
+          "type": "email",
+          "meaning": "Email address",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "PHONE_NUMBER",
+          "type": "phone",
+          "meaning": "Phone number",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "GENDER",
+          "type": "code",
+          "meaning": "Gender (M/F)",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "FACE_TO_FACE",
+          "type": "bool",
+          "meaning": "Face-to-face requested",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "MEMO",
+          "type": "text",
+          "meaning": "Consultation notes",
+          "evidence": "documented reference",
+          "required": true
+        }
+      ],
+      "preview": [],
+      "file": null,
+      "pending": null,
+      "review": null,
+      "history": []
+    },
+    "reviewed": false
+  },
+  {
+    "id": "src-seminar",
+    "record": {
+      "id": "src-seminar",
+      "projectId": "newsletter-subscriber-nurture-with-consultation-handoff",
+      "version": 0,
+      "name": "Seminar inquiries",
+      "system": "Oracle",
+      "table": "T_SEMINAR_CONSULT_REQ",
+      "direction": "in",
+      "sourceRef": "src-doc-jp-schema",
+      "sourceVersion": "Recorded 4",
+      "ownerId": null,
+      "permittedUse": null,
+      "permissionNote": "",
+      "provenance": "documented reference",
+      "fields": [
+        {
+          "name": "EMAIL",
+          "type": "email",
+          "meaning": "Email address",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "USER_LAST_NAME_KANJI",
+          "type": "text",
+          "meaning": "Family name (kanji)",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "USER_FIRST_NAME_KANJI",
+          "type": "text",
+          "meaning": "Given name (kanji)",
+          "evidence": "documented reference",
+          "required": true
+        }
+      ],
+      "preview": [],
+      "file": null,
+      "pending": null,
+      "review": null,
+      "history": []
+    },
+    "reviewed": false
+  },
+  {
+    "id": "src-campaign",
+    "record": {
+      "id": "src-campaign",
+      "projectId": "newsletter-subscriber-nurture-with-consultation-handoff",
+      "version": 0,
+      "name": "Adobe Campaign email events",
+      "system": "Adobe Campaign",
+      "table": "Delivery and tracking logs",
+      "direction": "in",
+      "sourceRef": "src-doc-jp-brd",
+      "sourceVersion": null,
+      "ownerId": null,
+      "permittedUse": null,
+      "permissionNote": "",
+      "provenance": "documented reference",
+      "fields": [
+        {
+          "name": "OPEN_TIME",
+          "type": "time",
+          "meaning": "Email opened",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "CLICK_URL",
+          "type": "url",
+          "meaning": "Link clicked",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "UNSUBSCRIBE",
+          "type": "time",
+          "meaning": "Unsubscribed",
+          "evidence": "documented reference",
+          "required": true
+        }
+      ],
+      "preview": [],
+      "file": null,
+      "pending": null,
+      "review": null,
+      "history": []
+    },
+    "reviewed": false
+  },
+  {
+    "id": "src-analytics",
+    "record": {
+      "id": "src-analytics",
+      "projectId": "newsletter-subscriber-nurture-with-consultation-handoff",
+      "version": 0,
+      "name": "Web activity",
+      "system": "Adobe Analytics",
+      "table": "Page events",
+      "direction": "in",
+      "sourceRef": "src-doc-jp-workshop",
+      "sourceVersion": "Recorded 6",
+      "ownerId": null,
+      "permittedUse": null,
+      "permissionNote": "",
+      "provenance": "documented reference",
+      "fields": [
+        {
+          "name": "SESSION_ID",
+          "type": "text",
+          "meaning": "Web session",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "PAGE",
+          "type": "url",
+          "meaning": "Page",
+          "evidence": "documented reference",
+          "required": true
+        },
+        {
+          "name": "EVENT_TIME",
+          "type": "time",
+          "meaning": "Event time",
+          "evidence": "documented reference",
+          "required": true
+        }
+      ],
+      "preview": [],
+      "file": null,
+      "pending": null,
+      "review": null,
+      "history": []
+    },
+    "reviewed": false
+  },
+  {
+    "id": "src-salesforce",
+    "record": {
+      "id": "src-salesforce",
+      "projectId": "newsletter-subscriber-nurture-with-consultation-handoff",
+      "version": 0,
+      "name": "Advisor queue",
+      "system": "Salesforce",
+      "table": "Sales / consultation queue",
+      "direction": "out",
+      "sourceRef": "src-doc-jp-brd",
+      "sourceVersion": null,
+      "ownerId": null,
+      "permittedUse": null,
+      "permissionNote": "",
+      "provenance": "documented reference",
+      "fields": [],
+      "preview": [],
+      "file": null,
+      "pending": null,
+      "review": null,
+      "history": []
+    },
+    "reviewed": false
+  },
+  {
+    "id": "src-codes",
+    "record": {
+      "id": "src-codes",
+      "projectId": "newsletter-subscriber-nurture-with-consultation-handoff",
+      "version": 0,
+      "name": "Campaign code master",
+      "system": "Reference",
+      "table": "BANNER_CODE → form URL",
+      "direction": "ref",
+      "sourceRef": null,
+      "sourceVersion": null,
+      "ownerId": null,
+      "permittedUse": null,
+      "permissionNote": "",
+      "provenance": "documented reference",
+      "fields": [],
+      "preview": [],
+      "file": null,
+      "pending": null,
+      "review": null,
+      "history": []
+    },
+    "reviewed": false
+  }
+]

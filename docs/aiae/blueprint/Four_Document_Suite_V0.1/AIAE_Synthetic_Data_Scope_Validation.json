@@ -1,0 +1,579 @@
+{
+  "date": "2026-11-16",
+  "version": "0.2",
+  "policy": {
+    "excluded": "Addlly will not create or generate synthetic data.",
+    "owner": "MetLife will provide the synthetic datasets required for POC development, testing and the continuous-improvement simulation.",
+    "included": "Importing, mapping, validating and using the supplied data remain in scope."
+  },
+  "documents": {
+    "repository": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/AIAE_Master_Sign_Off.html",
+      "pages": 239,
+      "changes": [
+        {
+          "id": "PRD-scope",
+          "page": 54,
+          "title": "Delivery exclusions"
+        },
+        {
+          "id": "OOS-appendix",
+          "page": 239,
+          "title": "Out-of-Scope Register"
+        },
+        {
+          "id": "PRD-JP-INTAKE",
+          "page": 38,
+          "title": "Japan inputs and identity"
+        },
+        {
+          "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+          "page": 173,
+          "title": "Lead-management checks"
+        },
+        {
+          "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+          "page": 182,
+          "title": "Additional scenario coverage"
+        },
+        {
+          "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+          "page": 199,
+          "title": "Business and technical result uploads"
+        }
+      ],
+      "integrity": {
+        "missingIDs": [],
+        "unexpectedChanges": [],
+        "diagramsUnchanged": true,
+        "pageCountUnchanged": true
+      },
+      "media": {
+        "screen": {
+          "layout": [
+            {
+              "id": "PRD-scope",
+              "page": 54,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "OOS-appendix",
+              "page": 239,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "PRD-JP-INTAKE",
+              "page": 38,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+              "page": 173,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+              "page": 182,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+              "page": 199,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        },
+        "print": {
+          "layout": [
+            {
+              "id": "PRD-scope",
+              "page": 54,
+              "clearanceMM": 17.044954427083333
+            },
+            {
+              "id": "OOS-appendix",
+              "page": 239,
+              "clearanceMM": 106.13098958333332
+            },
+            {
+              "id": "PRD-JP-INTAKE",
+              "page": 38,
+              "clearanceMM": 68.65110677083332
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+              "page": 173,
+              "clearanceMM": 55.03333333333333
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+              "page": 182,
+              "clearanceMM": 7.586100260416667
+            },
+            {
+              "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+              "page": 199,
+              "clearanceMM": 51.618554687499994
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        }
+      },
+      "htmlSHA256": "0c800b470d3e6a52dc6235bca4095ed77994029d082eecd7c0fbb1e91481451a",
+      "previousHashes": {
+        "html": "1a9a5cde3b34020237326a9b86deea35503cf71444451d3790db3586c8b9dc8d",
+        "pdf": "bacf9d6afa14a5ad9f23875f16fcc53b7d80256723a24901c6afd48fc6389098"
+      },
+      "hashes": {
+        "html": "0c800b470d3e6a52dc6235bca4095ed77994029d082eecd7c0fbb1e91481451a",
+        "pdf": "650e3eda9d59c7691d5dcac6dae58d34a313a971d2dc2a0c99aa921f8ce44c9e"
+      },
+      "pdfValidation": {
+        "pages": 239,
+        "changedPages": [
+          38,
+          54,
+          173,
+          182,
+          199,
+          239
+        ],
+        "otherTextChanges": [],
+        "errors": []
+      },
+      "visuallyReviewed": true
+    },
+    "reviewed": {
+      "file": "/Users/sahilsingh/Documents/AIAE_master_signoff_document/AIAE_Master_Sign_Off.html",
+      "pages": 245,
+      "changes": [
+        {
+          "id": "PRD-scope",
+          "page": 54,
+          "title": "Delivery exclusions"
+        },
+        {
+          "id": "OOS-appendix",
+          "page": 245,
+          "title": "Out-of-Scope Register"
+        },
+        {
+          "id": "PRD-JP-INTAKE",
+          "page": 38,
+          "title": "Japan inputs and identity"
+        },
+        {
+          "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+          "page": 178,
+          "title": "Lead-management checks"
+        },
+        {
+          "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+          "page": 187,
+          "title": "Additional scenario coverage"
+        },
+        {
+          "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+          "page": 204,
+          "title": "Business and technical result uploads"
+        }
+      ],
+      "integrity": {
+        "missingIDs": [],
+        "unexpectedChanges": [],
+        "diagramsUnchanged": true,
+        "pageCountUnchanged": true
+      },
+      "media": {
+        "screen": {
+          "layout": [
+            {
+              "id": "PRD-scope",
+              "page": 54,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "OOS-appendix",
+              "page": 245,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "PRD-JP-INTAKE",
+              "page": 38,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+              "page": 178,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+              "page": 187,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+              "page": 204,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        },
+        "print": {
+          "layout": [
+            {
+              "id": "PRD-scope",
+              "page": 54,
+              "clearanceMM": 17.044954427083333
+            },
+            {
+              "id": "OOS-appendix",
+              "page": 245,
+              "clearanceMM": 106.14752604166665
+            },
+            {
+              "id": "PRD-JP-INTAKE",
+              "page": 38,
+              "clearanceMM": 68.65110677083332
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+              "page": 178,
+              "clearanceMM": 61.168359374999994
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+              "page": 187,
+              "clearanceMM": 17.92138671875
+            },
+            {
+              "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+              "page": 204,
+              "clearanceMM": 59.303873697916664
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        }
+      },
+      "htmlSHA256": "a2da3ea6d8b37942bf1c52901eaea148da2d71d452dd76df648c8d6c28a595d4",
+      "previousHashes": {
+        "html": "01225e206c285f8fd05c409aaaaa83e5d2b4056c7c8e5e54fce448d3485b6a7b",
+        "pdf": "cb04af0a00b966f64b8a039810407d78cb3e9e03778cc20c96e73fefc2084d25"
+      },
+      "hashes": {
+        "html": "a2da3ea6d8b37942bf1c52901eaea148da2d71d452dd76df648c8d6c28a595d4",
+        "pdf": "54ddc4a6d50cf00e1308c015218789f02e3a6278e6b1fe7d5c260c39b0fc6e19"
+      },
+      "pdfValidation": {
+        "pages": 245,
+        "changedPages": [
+          38,
+          54,
+          178,
+          187,
+          204,
+          245
+        ],
+        "otherTextChanges": [],
+        "errors": []
+      },
+      "visuallyReviewed": true
+    },
+    "prd": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/01_AIAE_Product_Requirements.html",
+      "pages": 32,
+      "changes": [
+        {
+          "id": "PRD-scope",
+          "page": 29,
+          "title": "Delivery exclusions"
+        },
+        {
+          "id": "PRD-JP-INTAKE",
+          "page": 13,
+          "title": "Japan inputs and identity"
+        }
+      ],
+      "integrity": {
+        "missingIDs": [],
+        "unexpectedChanges": [],
+        "diagramsUnchanged": true,
+        "pageCountUnchanged": true
+      },
+      "media": {
+        "screen": {
+          "layout": [
+            {
+              "id": "PRD-scope",
+              "page": 29,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "PRD-JP-INTAKE",
+              "page": 13,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        },
+        "print": {
+          "layout": [
+            {
+              "id": "PRD-scope",
+              "page": 29,
+              "clearanceMM": 17.044954427083333
+            },
+            {
+              "id": "PRD-JP-INTAKE",
+              "page": 13,
+              "clearanceMM": 68.65110677083332
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        }
+      },
+      "htmlSHA256": "b024980be0bf5b3d1878b38cb4bbd07d864fead68b8240b8423c3a5ad9ac7066",
+      "previousHashes": {
+        "html": "2526330772e81e1b7d2b107d6ba9c1314fb4e88ea10ea8b97671b3acf5450385",
+        "pdf": "71d2a2d233bff46cb70bcb8a3e05b176efe8f6f8e66f3b4f7286f0b5255407bd"
+      },
+      "hashes": {
+        "html": "b024980be0bf5b3d1878b38cb4bbd07d864fead68b8240b8423c3a5ad9ac7066",
+        "pdf": "3e9e3656199ae9c218530cbe6d8dc146a95511490ca32496c670eeca4209f1a3"
+      },
+      "pdfValidation": {
+        "pages": 32,
+        "changedPages": [
+          13,
+          29
+        ],
+        "otherTextChanges": [],
+        "errors": []
+      },
+      "visuallyReviewed": true
+    },
+    "tdd": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/04_AIAE_Technical_Details.html",
+      "pages": 133,
+      "changes": [
+        {
+          "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+          "page": 71,
+          "title": "Lead-management checks"
+        },
+        {
+          "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+          "page": 80,
+          "title": "Additional scenario coverage"
+        },
+        {
+          "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+          "page": 97,
+          "title": "Business and technical result uploads"
+        }
+      ],
+      "integrity": {
+        "missingIDs": [],
+        "unexpectedChanges": [],
+        "diagramsUnchanged": true,
+        "pageCountUnchanged": true
+      },
+      "media": {
+        "screen": {
+          "layout": [
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+              "page": 71,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+              "page": 80,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+              "page": 97,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        },
+        "print": {
+          "layout": [
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+              "page": 71,
+              "clearanceMM": 55.03333333333333
+            },
+            {
+              "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+              "page": 80,
+              "clearanceMM": 7.586100260416667
+            },
+            {
+              "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+              "page": 97,
+              "clearanceMM": 51.618554687499994
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        }
+      },
+      "htmlSHA256": "9f5105f90a26b3ccdec6bde1f75ba1ae59a8a9498b294390d5b07979a3aad61f",
+      "previousHashes": {
+        "html": "69eefd825f4c0693ab0148cf60e45a3f81df2253aaec8a76f14b37406f989c5a",
+        "pdf": "41cce2900e6815ceb7f5e1842eebb35fb98373dc8feb91c10a7809c899ae5e7d"
+      },
+      "hashes": {
+        "html": "9f5105f90a26b3ccdec6bde1f75ba1ae59a8a9498b294390d5b07979a3aad61f",
+        "pdf": "699e8f162404e281566a8af0f8719be40c59059e96c5a4cc7a90a70bd92cf398"
+      },
+      "pdfValidation": {
+        "pages": 133,
+        "changedPages": [
+          71,
+          80,
+          97
+        ],
+        "otherTextChanges": [],
+        "errors": []
+      },
+      "visuallyReviewed": true
+    },
+    "exclusions": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/AIAE_Out_of_Scope.html",
+      "pages": 6,
+      "changes": [
+        {
+          "id": "OOS-PRD-scope",
+          "page": 4,
+          "title": "Data, integration and delivery boundaries"
+        }
+      ],
+      "integrity": {
+        "missingIDs": [],
+        "unexpectedChanges": [],
+        "diagramsUnchanged": true,
+        "pageCountUnchanged": true
+      },
+      "media": {
+        "screen": {
+          "layout": [
+            {
+              "id": "OOS-appendix",
+              "page": 1,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "OOS-PRD-platform-scope",
+              "page": 2,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "OOS-PLATFORM-BOUNDARIES",
+              "page": 3,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "OOS-PRD-scope",
+              "page": 4,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "OOS-PRD-scope-detail",
+              "page": 5,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "OOS-PRD-business-scope",
+              "page": 6,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        },
+        "print": {
+          "layout": [
+            {
+              "id": "OOS-appendix",
+              "page": 1,
+              "clearanceMM": 122.88242187499999
+            },
+            {
+              "id": "OOS-PRD-platform-scope",
+              "page": 2,
+              "clearanceMM": 105.31243489583333
+            },
+            {
+              "id": "OOS-PLATFORM-BOUNDARIES",
+              "page": 3,
+              "clearanceMM": 107.25133463541665
+            },
+            {
+              "id": "OOS-PRD-scope",
+              "page": 4,
+              "clearanceMM": 41.031087239583336
+            },
+            {
+              "id": "OOS-PRD-scope-detail",
+              "page": 5,
+              "clearanceMM": 42.829427083333336
+            },
+            {
+              "id": "OOS-PRD-business-scope",
+              "page": 6,
+              "clearanceMM": 29.583723958333334
+            }
+          ],
+          "errors": [],
+          "duplicateIDs": [],
+          "brokenLinks": []
+        }
+      },
+      "htmlSHA256": "8ceb1ce8550b8cd189789c5cd2aec7e7b64b9b0dd4ba2550bb0c2a722c8b184c",
+      "previousHashes": {
+        "html": "f2d81925d114cc8d4b5025065df124a5b2760b755c7f5434ce3a75f841951680",
+        "pdf": "8c08ce7daaff128fa50a62ae27c5f72b435e929978450feb8add0b6e6d443286"
+      },
+      "hashes": {
+        "html": "8ceb1ce8550b8cd189789c5cd2aec7e7b64b9b0dd4ba2550bb0c2a722c8b184c",
+        "pdf": "61665756c441c2493ec359babd5555cca582cfd38bdcffc33370578e91fed6e7"
+      },
+      "pdfValidation": {
+        "pages": 6,
+        "changedPages": [
+          4
+        ],
+        "otherTextChanges": [],
+        "errors": [],
+        "typographyUpdatedAllPages": true,
+        "unchangedContentVerifiedInHTML": true
+      },
+      "visuallyReviewed": true
+    }
+  },
+  "standaloneRegisterTypography": "Arial matches the master; all six PDF pages now support search and copy without private-use characters.",
+  "status": "Complete",
+  "ganttDatesAndDiagramsUnchanged": true
+}

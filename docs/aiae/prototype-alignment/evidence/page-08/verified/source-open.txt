@@ -1,0 +1,252 @@
+Skip to content
+JP
+Japan Newsletter Subscriber Nurture with Consultation Handoff
+KS
+Japan Newsletter Subscriber Nurture with Consultation Handoff
+Context · 70%: 70%
+70%
+Context package
+More
+Context package
+
+Context · Context package
+
+Review the versioned context, pending inputs and required sign-off.
+
+Package version
+Version 1
+Version 2
+Version 3
+Version 4
+Version 5
+Export package
+Reopen exported package
+Edit draft
+Context Package · Version 5
+Japan Newsletter Subscriber Nurture with Consultation Handoff
+
+6 eligible inputs · 0 held · 8 answered · 2 unresolved
+
+Draft
+CONTENTS
+1
+Context summary
+2
+Source register
+3
+Lead journey map
+4
+Assumptions, dependencies and exclusions
+5
+Solution outline
+01
+Context summary
+Mark area reviewed
+
+New draft after the recorded approval
+
+Sources:
+Requirements v1.2
+Journeys deck
+Consent rules
+Lead tables schema
+UAT cases J-01 to J-04
+
+Understanding evidence (16)
+02
+Source register
+Mark area reviewed
+
+Recorded source metadata and readiness are listed below.
+
+Sources:
+Requirements v1.2
+Journeys deck
+Consent rules
+Lead tables schema
+UAT cases J-01 to J-04
+Workshop notes
+
+INPUT	OWNER	VERSION	ADDED	PERMITTED USE	STATUS
+JP_System_Data_Requirements_v1.2.docx	Aiko Tanaka	Not recorded	Not recorded	Permitted project development test data	read
+JP_Nurture_Journeys_Survey_Routing.pptx	Aiko Tanaka	Recorded 2	Not recorded	Permitted project development test data	read
+JP_Consent_Contact_Rules.pdf	Aiko Tanaka	Recorded 3	Not recorded	Permitted project development test data	read
+JP_Lead_Tables_Schema.xlsx	Aiko Tanaka	Recorded 4	Not recorded	Permitted project development test data	read
+JP_POC_UAT_Cases_J01-J04.xlsx	Aiko Tanaka	Recorded 5	Not recorded	Permitted project development test data	read
+Discovery_Workshop_Notes_2026-09.docx	Aiko Tanaka	Recorded 6	Not recorded	Permitted project development test data	read
+03
+Lead journey map
+Mark area reviewed
+
+Email newsletter subscriber
+
+Sources:
+Requirements v1.2
+Journeys deck
+Workshop notes
+
+Newsletter / quote sign-up
+Consent check (OPT_IN)
+Email nurture
+Priority score
+Advisor handoff
+04
+Assumptions, dependencies and exclusions
+Mark area reviewed
+
+Assumptions: Quiet hours 21:00–08:00 JST are proposed until Compliance confirms.; Email wording is placeholder text marked "Not approved".; Gender values will be normalised to one code.
+
+Open questions: KPI baseline values from the deployed Japan POC.
+
+Dependencies: Adobe Campaign test workspace for sample sends.; Salesforce sandbox queue for advisor handoffs (read-only).; The three Oracle lead tables and their schema sheet.
+
+Exclusions: LINE and SMS (future channels).; Live customers and real customer data.; Chatbots and cross-sell offers; the priority score stays rule-based.
+
+Sources:
+Requirements v1.2
+Journeys deck
+Consent rules
+Lead tables schema
+
+Open questions and responsibilities
+Where should qualified leads go? · Aiko Tanaka · Confirm permitted advisor destination
+Success measures · What is the main goal and how will success be measured? · Yuki Mori · Agree the success measure
+
+Gap f-gender: Affected requirement · Follow up · Aiko Tanaka · Confirm with business
+
+Gap f-quiet: Affected requirement · Follow up · Aiko Tanaka · Confirm with business
+
+Gap f-noconsent: Affected requirement · Follow up · Aiko Tanaka · Confirm with business
+
+05
+Solution outline
+
+Draft areas for the project; unresolved decisions remain pending.
+
+Workflows
+
+Email newsletter subscriber
+
+Sources:
+Requirements v1.2
+Journeys deck
+Workshop notes
+
+Mark area reviewed
+Agents
+
+Not recorded
+
+Pending · owner: Aiko Tanaka · next action: Confirm Agents with the project owner
+
+Mark area reviewed
+Rules
+
+Data exists for 4 of 8 prospect types.
+
+Routing uses survey answers ANS3, ANS4, ANS5 plus the age band.
+
+Leads inactive for 180 days are dormant (monthly revival email).
+
+OPT_IN gates every send; missing or withdrawn opt-in blocks all email.
+
+Quiet hours 21:00–08:00 JST (proposed).
+
+At most 3 follow-ups, the first after 1 day.
+
+T_CONSULT_REQ has no opt-in field.
+
+Leads hand off to advisors at a priority score of 80, or on a consultation request.
+
+Ready leads go to the Salesforce advisor queue (not connected back in the POC).
+
+Sources:
+Requirements v1.2
+Journeys deck
+Consent rules
+Lead tables schema
+
+Mark area reviewed
+Controls
+
+OPT_IN gates every send; missing or withdrawn opt-in blocks all email.
+
+Quiet hours 21:00–08:00 JST (proposed).
+
+At most 3 follow-ups, the first after 1 day.
+
+T_CONSULT_REQ has no opt-in field.
+
+Sources:
+Journeys deck
+Consent rules
+Lead tables schema
+
+Mark area reviewed
+Integrations
+
+T_YEC_QUOTE_MST
+
+Sources:
+Workshop notes
+
+Mark area reviewed
+Implementation approach
+
+Not recorded
+
+Pending · owner: Aiko Tanaka · next action: Confirm Implementation approach with the project owner
+
+Mark area reviewed
+Named review required
+Configured Data Owner: Kenji Sato. Review each area and confirm this exact version.
+
+Each content area needs a recorded review for this version. Not done yet: ai documents checked.
+
+Request review
+Request changes
+Approve Context Package
+Each content area needs a recorded review for this version. Not done yet: ai documents checked.
+JP_System_Data_Requirements_v1.2.docx
+
+Source document · read-only preview
+
+Business requirements
+JP
+Sample data
+180 KB · 5 sections
+1. Purpose
+2. Lead sources
+2.3 Handoff destination
+3. Dormant leads
+4. Measures
+1. Purpose
+
+This document describes the data and behaviour needed for a lead nurturing system for the Japan proof of concept (POC). The system routes newsletter and quote sign-ups into email journeys, emails only people who opted in, and hands engaged leads to advisors.
+
+Goal: more completed consultations within the same budget.
+
+2. Lead sources
+
+Leads arrive from three Oracle tables:
+- T_YEC_QUOTE_MST: newsletter and quote registration (QUOTE_NO, MAIL_ID, survey answers ANS3, ANS4, ANS5, POWN_SEX, POWN_DOB, OPT_IN, BANNER_CODE)
+- T_CONSULT_REQ: consultation requests, including web-to-call (EMAIL_ADDRESS may be empty)
+- T_SEMINAR_CONSULT_REQ: seminar inquiries
+
+Email events come from Adobe Campaign. Web activity is recorded in Adobe Analytics, which is not yet linked to a lead ID.
+
+2.3 Handoff destination
+
+Ready leads are sent to the Salesforce advisor queue. In the POC, Salesforce is not connected back to the nurture system.
+
+The same person may appear in all three tables. Matching is expected to use the email address.
+
+3. Dormant leads
+
+A lead with no activity for 180 days is treated as dormant. The reference rule moves dormant leads to a monthly revival email instead of the normal cadence.
+
+4. Measures
+
+The business will compare results with the deployed Japan POC. Measures of interest: consultation requests per week, time to advisor, open rate, click rate and unsubscribe rate.
+
+Close

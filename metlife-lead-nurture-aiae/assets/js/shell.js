@@ -561,7 +561,7 @@
     if (eyebrow === null && key && ctx.sys) {
       var st = AIAE.stage(key);
       var idx = AIAE.stages.indexOf(st);
-      eyebrow = ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + (AIAE.stages.length - 1) + ' · ' + stageLabel(key, ctx.sys);
+      eyebrow = ctx.pageKey === 'requirements' && ctx.view === 'review' ? 'Requirements - Review and approval' : ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : ctx.pageKey === 'context' && ctx.view === 'analysis' ? 'Context · Understanding' : ctx.pageKey === 'context' && ctx.view === 'package' ? 'Context · Context package' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + (AIAE.stages.length - 1) + ' · ' + stageLabel(key, ctx.sys);
     }
     /* Compact head: when the tab bar is visible it already names the view, so the big h1 is
        dropped and only the stage + "what happens next" line is shown, in the subhead slot

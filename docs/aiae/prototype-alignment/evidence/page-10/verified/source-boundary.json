@@ -1,0 +1,24 @@
+{
+  "unchanged": [
+    "assets\\js\\chat.js",
+    "assets\\js\\components.js",
+    "assets\\js\\core.js",
+    "assets\\js\\data\\context.js",
+    "assets\\js\\data\\data-design.js",
+    "assets\\js\\data\\workspaces.js",
+    "assets\\js\\pages\\context.js",
+    "assets\\js\\pages\\data.js"
+  ],
+  "changed": [
+    "dev\\check.js",
+    "assets\\js\\model.js",
+    "assets\\js\\shell.js",
+    "assets\\js\\data\\requirements.js",
+    "assets\\js\\data\\tour-steps.js",
+    "assets\\js\\pages\\requirements.js",
+    "assets\\css\\pages\\requirements.css"
+  ],
+  "protected": {
+    "  function renderCases(": true
+  }
+}

@@ -1,8 +1,8 @@
 {
   "review_date": "2026-11-13",
   "status": "Document review complete; original UAT pack mapping remains pending",
-  "reviewed_master_pages": 245,
-  "repository_master_pages": 239,
+  "reviewed_master_pages": 248,
+  "repository_master_pages": 242,
   "standalone_prd_pages": 32,
   "new_japan_section_prd_pages": [
     12,
@@ -208,30 +208,30 @@
           },
           {
             "page": "SAD-CLI",
-            "title": "Technology stack · selection and references",
+            "title": "Technology stack \u00b7 selection and references",
             "action": "Consolidated repeated detail; retained unique conditions and references"
           },
           {
             "page": "SAD-STACK-CONTINUED",
-            "title": "Technology stack · Backend · continued",
+            "title": "Technology stack \u00b7 Backend \u00b7 continued",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
           {
             "page": "SAD-FRONTEND",
-            "title": "Technology stack · Frontend",
+            "title": "Technology stack \u00b7 Frontend",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
           {
             "page": "SAD-FRONTEND-CONTINUED",
-            "title": "Technology stack · Frontend · continued",
+            "title": "Technology stack \u00b7 Frontend \u00b7 continued",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
           {
             "page": "SAD-STACK-CLI",
-            "title": "Technology stack · CLI tools",
+            "title": "Technology stack \u00b7 CLI tools",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
@@ -278,13 +278,13 @@
           },
           {
             "page": "ED-35",
-            "title": "Japan capabilities · 2 of 3",
+            "title": "Japan capabilities \u00b7 2 of 3",
             "action": "Removed duplicate page",
             "destination": "ED-34"
           },
           {
             "page": "ED-36",
-            "title": "Japan capabilities · 3 of 3",
+            "title": "Japan capabilities \u00b7 3 of 3",
             "action": "Removed duplicate page",
             "destination": "ED-34"
           },
@@ -295,7 +295,7 @@
           },
           {
             "page": "ED-20",
-            "title": "External API contract requirements · continued",
+            "title": "External API contract requirements \u00b7 continued",
             "action": "Removed duplicate page",
             "destination": "ED-19"
           },
@@ -310,7 +310,7 @@
           },
           {
             "page": "ED-51",
-            "title": "POC isolation and independent handover · continued",
+            "title": "POC isolation and independent handover \u00b7 continued",
             "action": "Removed duplicate page",
             "destination": "ED-48"
           }
@@ -442,7 +442,7 @@
             "page": 18,
             "id": "BRD-MEASUREMENT",
             "originalPages": "18",
-            "title": "How we judge the POC’s value",
+            "title": "How we judge the POC\u2019s value",
             "part": "1"
           },
           {
@@ -456,7 +456,7 @@
             "page": 20,
             "id": "BRD-DELIVERY-SCENARIOS",
             "originalPages": "178",
-            "title": "Delivery milestones · two start scenarios",
+            "title": "Delivery milestones \u00b7 two start scenarios",
             "part": "1"
           },
           {
@@ -477,14 +477,14 @@
             "page": 23,
             "id": "TDD-MILESTONES",
             "originalPages": "174",
-            "title": "Milestone exit criteria · foundation",
+            "title": "Milestone exit criteria \u00b7 foundation",
             "part": "1"
           },
           {
             "page": 24,
             "id": "TDD-MILESTONES-2",
             "originalPages": "175",
-            "title": "Milestone exit criteria · delivery",
+            "title": "Milestone exit criteria \u00b7 delivery",
             "part": "1"
           },
           {
@@ -519,21 +519,21 @@
             "page": 29,
             "id": "PRD-01",
             "originalPages": "24",
-            "title": "AIAE features · discovery and context",
+            "title": "AIAE features \u00b7 discovery and context",
             "part": "2"
           },
           {
             "page": 30,
             "id": "PRD-BUILD-FEATURES",
             "originalPages": "25",
-            "title": "AIAE features · design and build",
+            "title": "AIAE features \u00b7 design and build",
             "part": "2"
           },
           {
             "page": 31,
             "id": "PRD-DELIVERY-FEATURES",
             "originalPages": "26",
-            "title": "AIAE features · test and handover",
+            "title": "AIAE features \u00b7 test and handover",
             "part": "2"
           },
           {
@@ -575,7 +575,7 @@
             "page": 37,
             "id": "PRD-JP-OVERVIEW",
             "originalPages": "",
-            "title": "Japan POC · detailed product scope",
+            "title": "Japan POC \u00b7 detailed product scope",
             "part": "2"
           },
           {
@@ -589,14 +589,14 @@
             "page": 39,
             "id": "PRD-JP-ROUTES-1",
             "originalPages": "",
-            "title": "Japan journeys · classification",
+            "title": "Japan journeys \u00b7 classification",
             "part": "2"
           },
           {
             "page": 40,
             "id": "PRD-JP-ROUTES-2",
             "originalPages": "",
-            "title": "Japan journeys · consultation and revival",
+            "title": "Japan journeys \u00b7 consultation and revival",
             "part": "2"
           },
           {
@@ -750,7 +750,7 @@
             "page": 62,
             "id": "SAD-PLATFORM-OVERVIEW",
             "originalPages": "45",
-            "title": "AIAE platform · system view",
+            "title": "AIAE platform \u00b7 system view",
             "part": "3"
           },
           {
@@ -820,35 +820,35 @@
             "page": 72,
             "id": "ED-1",
             "originalPages": "55",
-            "title": "AI guardrails · inputs and sources",
+            "title": "AI guardrails \u00b7 inputs and sources",
             "part": "3"
           },
           {
             "page": 73,
             "id": "ED-2",
             "originalPages": "55,56",
-            "title": "AI guardrails · actions and decisions",
+            "title": "AI guardrails \u00b7 actions and decisions",
             "part": "3"
           },
           {
             "page": 74,
             "id": "ED-3",
             "originalPages": "56,57",
-            "title": "AI guardrails · build and execution",
+            "title": "AI guardrails \u00b7 build and execution",
             "part": "3"
           },
           {
             "page": 75,
             "id": "ED-4",
             "originalPages": "57",
-            "title": "AI guardrails · limits and handover",
+            "title": "AI guardrails \u00b7 limits and handover",
             "part": "3"
           },
           {
             "page": 76,
             "id": "ED-5",
             "originalPages": "58",
-            "title": "Generated POC · permission and content",
+            "title": "Generated POC \u00b7 permission and content",
             "part": "3"
           },
           {
@@ -869,7 +869,7 @@
             "page": 79,
             "id": "ED-8",
             "originalPages": "61",
-            "title": "Worked example · checking a nurture request",
+            "title": "Worked example \u00b7 checking a nurture request",
             "part": "3"
           },
           {
@@ -918,7 +918,7 @@
             "page": 86,
             "id": "SAD-CLI",
             "originalPages": "68,69,70,71,73",
-            "title": "Technology stack · selection and references",
+            "title": "Technology stack \u00b7 selection and references",
             "part": "3"
           },
           {
@@ -939,7 +939,7 @@
             "page": 89,
             "id": "SAD-REGIONAL-ISOLATION",
             "originalPages": "75",
-            "title": "Regional deployment · isolated AIAE instances",
+            "title": "Regional deployment \u00b7 isolated AIAE instances",
             "part": "3"
           },
           {
@@ -953,14 +953,14 @@
             "page": 91,
             "id": "SAD-METLIFE-SETUP",
             "originalPages": "77",
-            "title": "MetLife-led process · enable development",
+            "title": "MetLife-led process \u00b7 enable development",
             "part": "3"
           },
           {
             "page": 92,
             "id": "SAD-METLIFE-DELIVERY",
             "originalPages": "78",
-            "title": "MetLife-led process · environment and delivery",
+            "title": "MetLife-led process \u00b7 environment and delivery",
             "part": "3"
           },
           {
@@ -988,7 +988,7 @@
             "page": 96,
             "id": "SAD-SIMULATION",
             "originalPages": "82",
-            "title": "After handover · Japan improvement simulation",
+            "title": "After handover \u00b7 Japan improvement simulation",
             "part": "3"
           },
           {
@@ -1002,35 +1002,35 @@
             "page": 98,
             "id": "SAD-DIAGRAM",
             "originalPages": "84",
-            "title": "Platform components · detailed reference",
+            "title": "Platform components \u00b7 detailed reference",
             "part": "3"
           },
           {
             "page": 99,
             "id": "SAD-DB-CORE",
             "originalPages": "85",
-            "title": "Core schema · projects and source data",
+            "title": "Core schema \u00b7 projects and source data",
             "part": "3"
           },
           {
             "page": 100,
             "id": "SAD-DB-RUNS",
             "originalPages": "86",
-            "title": "Core schema · runs, checks and handover",
+            "title": "Core schema \u00b7 runs, checks and handover",
             "part": "3"
           },
           {
             "page": 101,
             "id": "SAD-DB-FIELDS",
             "originalPages": "87",
-            "title": "Core fields · project and source identity",
+            "title": "Core fields \u00b7 project and source identity",
             "part": "3"
           },
           {
             "page": 102,
             "id": "SAD-DB-RUN-FIELDS",
             "originalPages": "88",
-            "title": "Core fields · execution and candidate identity",
+            "title": "Core fields \u00b7 execution and candidate identity",
             "part": "3"
           },
           {
@@ -1072,14 +1072,14 @@
             "page": 108,
             "id": "TDD-AGENT-MAP",
             "originalPages": "94",
-            "title": "Delivery workflow · context to plan",
+            "title": "Delivery workflow \u00b7 context to plan",
             "part": "4"
           },
           {
             "page": 109,
             "id": "TDD-STAGE-CONTRACT",
             "originalPages": "95",
-            "title": "Delivery workflow · build to handover",
+            "title": "Delivery workflow \u00b7 build to handover",
             "part": "4"
           },
           {
@@ -1149,7 +1149,7 @@
             "page": 119,
             "id": "ED-53",
             "originalPages": "104",
-            "title": "Automatic holds and recovery conditions · continued",
+            "title": "Automatic holds and recovery conditions \u00b7 continued",
             "part": "4"
           },
           {
@@ -1170,14 +1170,14 @@
             "page": 122,
             "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
             "originalPages": "107",
-            "title": "Platform data · current physical records",
+            "title": "Platform data \u00b7 current physical records",
             "part": "4"
           },
           {
             "page": 123,
             "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
             "originalPages": "108",
-            "title": "Execution and evidence · physical mapping",
+            "title": "Execution and evidence \u00b7 physical mapping",
             "part": "4"
           },
           {
@@ -1359,7 +1359,7 @@
             "page": 149,
             "id": "ED-27",
             "originalPages": "133,134",
-            "title": "Isolated build and test runtime · continued",
+            "title": "Isolated build and test runtime \u00b7 continued",
             "part": "4"
           },
           {
@@ -1436,7 +1436,7 @@
             "page": 160,
             "id": "ED-55",
             "originalPages": "143",
-            "title": "Development environment build and deployment · continued",
+            "title": "Development environment build and deployment \u00b7 continued",
             "part": "4"
           },
           {
@@ -1450,7 +1450,7 @@
             "page": 162,
             "id": "TDD-PROFILE-RECOVERY",
             "originalPages": "145",
-            "title": "Operating limits · resources and recovery",
+            "title": "Operating limits \u00b7 resources and recovery",
             "part": "4"
           },
           {
@@ -1583,7 +1583,7 @@
             "page": 181,
             "id": "ED-38",
             "originalPages": "164,165",
-            "title": "Japan parity and UAT baseline · continued",
+            "title": "Japan parity and UAT baseline \u00b7 continued",
             "part": "4"
           },
           {
@@ -1597,21 +1597,21 @@
             "page": 183,
             "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
             "originalPages": "167",
-            "title": "Verification · data and generation",
+            "title": "Verification \u00b7 data and generation",
             "part": "4"
           },
           {
             "page": 184,
             "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
             "originalPages": "168",
-            "title": "Verification · reviews and model access",
+            "title": "Verification \u00b7 reviews and model access",
             "part": "4"
           },
           {
             "page": 185,
             "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
             "originalPages": "169",
-            "title": "Verification · deployment and handover",
+            "title": "Verification \u00b7 deployment and handover",
             "part": "4"
           },
           {
@@ -1674,7 +1674,7 @@
             "page": 194,
             "id": "ED-42",
             "originalPages": "180,181",
-            "title": "Decisions needed from MetLife · continued",
+            "title": "Decisions needed from MetLife \u00b7 continued",
             "part": "4"
           },
           {
@@ -1702,14 +1702,14 @@
             "page": 198,
             "id": "ED-46",
             "originalPages": "184,185",
-            "title": "Delivery risks and responses · 1 of 2",
+            "title": "Delivery risks and responses \u00b7 1 of 2",
             "part": "4"
           },
           {
             "page": 199,
             "id": "ED-47",
             "originalPages": "185,186",
-            "title": "Delivery risks and responses · 2 of 2",
+            "title": "Delivery risks and responses \u00b7 2 of 2",
             "part": "4"
           },
           {
@@ -1737,7 +1737,7 @@
             "page": 203,
             "id": "TDD-IMPROVEMENT-FLOW",
             "originalPages": "190",
-            "title": "After handover · simulated improvement",
+            "title": "After handover \u00b7 simulated improvement",
             "part": "4"
           },
           {
@@ -1758,49 +1758,49 @@
             "page": 206,
             "id": "ED-57",
             "originalPages": "192",
-            "title": "Simulation evaluation protocol · continued",
+            "title": "Simulation evaluation protocol \u00b7 continued",
             "part": "4"
           },
           {
             "page": 207,
             "id": "RES-OCASES",
             "originalPages": "193",
-            "title": "Replay acceptance · contact and classification",
+            "title": "Replay acceptance \u00b7 contact and classification",
             "part": "4"
           },
           {
             "page": 208,
             "id": "TDD-REPLAY-CASES-2",
             "originalPages": "194",
-            "title": "Replay acceptance · revival and diagnostics",
+            "title": "Replay acceptance \u00b7 revival and diagnostics",
             "part": "4"
           },
           {
             "page": 209,
             "id": "TDD-AGENT-MATRIX-1",
             "originalPages": "195",
-            "title": "Agent technical matrix · 1 of 4",
+            "title": "Agent technical matrix \u00b7 1 of 4",
             "part": "4"
           },
           {
             "page": 210,
             "id": "TDD-AGENT-MATRIX-2",
             "originalPages": "196",
-            "title": "Agent technical matrix · 2 of 4",
+            "title": "Agent technical matrix \u00b7 2 of 4",
             "part": "4"
           },
           {
             "page": 211,
             "id": "TDD-AGENT-MATRIX-3",
             "originalPages": "197",
-            "title": "Agent technical matrix · 3 of 4",
+            "title": "Agent technical matrix \u00b7 3 of 4",
             "part": "4"
           },
           {
             "page": 212,
             "id": "TDD-AGENT-MATRIX-4",
             "originalPages": "198",
-            "title": "Agent technical matrix · 4 of 4",
+            "title": "Agent technical matrix \u00b7 4 of 4",
             "part": "4"
           },
           {
@@ -1926,63 +1926,63 @@
             "page": 230,
             "id": "TDD-LIB1",
             "originalPages": "216",
-            "title": "Backend libraries · platform core",
+            "title": "Backend libraries \u00b7 platform core",
             "part": "4"
           },
           {
             "page": 231,
             "id": "TDD-LIB2",
             "originalPages": "217",
-            "title": "Backend libraries · intake and tools",
+            "title": "Backend libraries \u00b7 intake and tools",
             "part": "4"
           },
           {
             "page": 232,
             "id": "TDD-LIB3",
             "originalPages": "218",
-            "title": "Backend libraries · code understanding",
+            "title": "Backend libraries \u00b7 code understanding",
             "part": "4"
           },
           {
             "page": 233,
             "id": "TDD-LIB4",
             "originalPages": "219",
-            "title": "Backend libraries · execution and adapters",
+            "title": "Backend libraries \u00b7 execution and adapters",
             "part": "4"
           },
           {
             "page": 234,
             "id": "TDD-FE1",
             "originalPages": "220",
-            "title": "Frontend libraries · interface",
+            "title": "Frontend libraries \u00b7 interface",
             "part": "4"
           },
           {
             "page": 235,
             "id": "TDD-FE2",
             "originalPages": "221",
-            "title": "Frontend libraries · build and lint",
+            "title": "Frontend libraries \u00b7 build and lint",
             "part": "4"
           },
           {
             "page": 236,
             "id": "TDD-FE3",
             "originalPages": "222",
-            "title": "Frontend libraries · data and content",
+            "title": "Frontend libraries \u00b7 data and content",
             "part": "4"
           },
           {
             "page": 237,
             "id": "TDD-FE4",
             "originalPages": "223",
-            "title": "Frontend libraries · testing and types",
+            "title": "Frontend libraries \u00b7 testing and types",
             "part": "4"
           },
           {
             "page": 238,
             "id": "TDD-CLI1",
             "originalPages": "224",
-            "title": "Required CLI tools · repository and backend",
+            "title": "Required CLI tools \u00b7 repository and backend",
             "part": "4"
           },
           {
@@ -1996,7 +1996,7 @@
             "page": 240,
             "id": "TDD-CLI2",
             "originalPages": "226",
-            "title": "Required CLI tools · pipeline and project tasks",
+            "title": "Required CLI tools \u00b7 pipeline and project tasks",
             "part": "4"
           },
           {
@@ -2103,8 +2103,9 @@
           "unloadedImages": []
         }
       },
-      "html_sha256": "6e846ca89c8436013664147e3cb52e20098ded4de2372cb96f00e2a8be6d5585",
-      "pdf_sha256": "6e4c6f84486ee6a213bf3aa9153ef012df6f6ebf4cc8be145e731435edd3dc26"
+      "html_sha256": "5686c978d4ec60096210ed78fcf834f4cd768a7a8ba47053b0b7086640308c07",
+      "pdf_sha256": "532d92e87a167131b9534b257753713b77f56582759f8e8397af7e9b0a2cd04e",
+      "latest_annotation_validation": "AIAE_Dependency_Numbering_Validation.json"
     },
     "repository": {
       "html": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/AIAE_Master_Sign_Off.html",
@@ -2175,30 +2176,30 @@
           },
           {
             "page": "SAD-CLI",
-            "title": "Technology stack · selection and references",
+            "title": "Technology stack \u00b7 selection and references",
             "action": "Consolidated repeated detail; retained unique conditions and references"
           },
           {
             "page": "SAD-STACK-CONTINUED",
-            "title": "Technology stack · Backend · continued",
+            "title": "Technology stack \u00b7 Backend \u00b7 continued",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
           {
             "page": "SAD-FRONTEND",
-            "title": "Technology stack · Frontend",
+            "title": "Technology stack \u00b7 Frontend",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
           {
             "page": "SAD-FRONTEND-CONTINUED",
-            "title": "Technology stack · Frontend · continued",
+            "title": "Technology stack \u00b7 Frontend \u00b7 continued",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
           {
             "page": "SAD-STACK-CLI",
-            "title": "Technology stack · CLI tools",
+            "title": "Technology stack \u00b7 CLI tools",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
@@ -2397,7 +2398,7 @@
             "page": 18,
             "id": "BRD-MEASUREMENT",
             "originalPages": "",
-            "title": "How we judge the POC’s value",
+            "title": "How we judge the POC\u2019s value",
             "part": "1"
           },
           {
@@ -2411,7 +2412,7 @@
             "page": 20,
             "id": "BRD-DELIVERY-SCENARIOS",
             "originalPages": "178",
-            "title": "Delivery milestones · two start scenarios",
+            "title": "Delivery milestones \u00b7 two start scenarios",
             "part": "1"
           },
           {
@@ -2432,14 +2433,14 @@
             "page": 23,
             "id": "TDD-MILESTONES",
             "originalPages": "",
-            "title": "Milestone exit criteria · foundation",
+            "title": "Milestone exit criteria \u00b7 foundation",
             "part": "1"
           },
           {
             "page": 24,
             "id": "TDD-MILESTONES-2",
             "originalPages": "",
-            "title": "Milestone exit criteria · delivery",
+            "title": "Milestone exit criteria \u00b7 delivery",
             "part": "1"
           },
           {
@@ -2474,21 +2475,21 @@
             "page": 29,
             "id": "PRD-01",
             "originalPages": "24",
-            "title": "AIAE features · discovery and context",
+            "title": "AIAE features \u00b7 discovery and context",
             "part": "2"
           },
           {
             "page": 30,
             "id": "PRD-BUILD-FEATURES",
             "originalPages": "25",
-            "title": "AIAE features · design and build",
+            "title": "AIAE features \u00b7 design and build",
             "part": "2"
           },
           {
             "page": 31,
             "id": "PRD-DELIVERY-FEATURES",
             "originalPages": "26",
-            "title": "AIAE features · test and handover",
+            "title": "AIAE features \u00b7 test and handover",
             "part": "2"
           },
           {
@@ -2530,7 +2531,7 @@
             "page": 37,
             "id": "PRD-JP-OVERVIEW",
             "originalPages": "",
-            "title": "Japan POC · detailed product scope",
+            "title": "Japan POC \u00b7 detailed product scope",
             "part": "2"
           },
           {
@@ -2544,14 +2545,14 @@
             "page": 39,
             "id": "PRD-JP-ROUTES-1",
             "originalPages": "",
-            "title": "Japan journeys · classification",
+            "title": "Japan journeys \u00b7 classification",
             "part": "2"
           },
           {
             "page": 40,
             "id": "PRD-JP-ROUTES-2",
             "originalPages": "",
-            "title": "Japan journeys · consultation and revival",
+            "title": "Japan journeys \u00b7 consultation and revival",
             "part": "2"
           },
           {
@@ -2705,7 +2706,7 @@
             "page": 62,
             "id": "SAD-PLATFORM-OVERVIEW",
             "originalPages": "",
-            "title": "AIAE platform · system view",
+            "title": "AIAE platform \u00b7 system view",
             "part": "3"
           },
           {
@@ -2775,28 +2776,28 @@
             "page": 72,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-1",
             "originalPages": "",
-            "title": "AI guardrails · inputs and sources",
+            "title": "AI guardrails \u00b7 inputs and sources",
             "part": "3"
           },
           {
             "page": 73,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-2",
             "originalPages": "",
-            "title": "AI guardrails · actions and decisions · continued",
+            "title": "AI guardrails \u00b7 actions and decisions \u00b7 continued",
             "part": "3"
           },
           {
             "page": 74,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-3",
             "originalPages": "",
-            "title": "AI guardrails · build and execution · continued",
+            "title": "AI guardrails \u00b7 build and execution \u00b7 continued",
             "part": "3"
           },
           {
             "page": 75,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-4",
             "originalPages": "",
-            "title": "Generated POC · permission and content",
+            "title": "Generated POC \u00b7 permission and content",
             "part": "3"
           },
           {
@@ -2817,7 +2818,7 @@
             "page": 78,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-7",
             "originalPages": "",
-            "title": "Worked example · checking a nurture request",
+            "title": "Worked example \u00b7 checking a nurture request",
             "part": "3"
           },
           {
@@ -2866,7 +2867,7 @@
             "page": 85,
             "id": "SAD-CLI",
             "originalPages": "",
-            "title": "Technology stack · selection and references",
+            "title": "Technology stack \u00b7 selection and references",
             "part": "3"
           },
           {
@@ -2887,7 +2888,7 @@
             "page": 88,
             "id": "SAD-REGIONAL-ISOLATION",
             "originalPages": "",
-            "title": "Regional deployment · isolated AIAE instances",
+            "title": "Regional deployment \u00b7 isolated AIAE instances",
             "part": "3"
           },
           {
@@ -2901,14 +2902,14 @@
             "page": 90,
             "id": "SAD-METLIFE-SETUP",
             "originalPages": "",
-            "title": "MetLife-led process · enable development",
+            "title": "MetLife-led process \u00b7 enable development",
             "part": "3"
           },
           {
             "page": 91,
             "id": "SAD-METLIFE-DELIVERY",
             "originalPages": "",
-            "title": "MetLife-led process · environment and delivery",
+            "title": "MetLife-led process \u00b7 environment and delivery",
             "part": "3"
           },
           {
@@ -2936,7 +2937,7 @@
             "page": 95,
             "id": "SAD-SIMULATION",
             "originalPages": "",
-            "title": "After handover · Japan improvement simulation",
+            "title": "After handover \u00b7 Japan improvement simulation",
             "part": "3"
           },
           {
@@ -2950,35 +2951,35 @@
             "page": 97,
             "id": "SAD-DIAGRAM",
             "originalPages": "",
-            "title": "Platform components · detailed reference",
+            "title": "Platform components \u00b7 detailed reference",
             "part": "3"
           },
           {
             "page": 98,
             "id": "SAD-DB-CORE",
             "originalPages": "",
-            "title": "Core schema · projects and source data",
+            "title": "Core schema \u00b7 projects and source data",
             "part": "3"
           },
           {
             "page": 99,
             "id": "SAD-DB-RUNS",
             "originalPages": "",
-            "title": "Core schema · runs, checks and handover",
+            "title": "Core schema \u00b7 runs, checks and handover",
             "part": "3"
           },
           {
             "page": 100,
             "id": "SAD-DB-FIELDS",
             "originalPages": "",
-            "title": "Core fields · project and source identity",
+            "title": "Core fields \u00b7 project and source identity",
             "part": "3"
           },
           {
             "page": 101,
             "id": "SAD-DB-RUN-FIELDS",
             "originalPages": "",
-            "title": "Core fields · execution and candidate identity",
+            "title": "Core fields \u00b7 execution and candidate identity",
             "part": "3"
           },
           {
@@ -3020,14 +3021,14 @@
             "page": 107,
             "id": "TDD-AGENT-MAP",
             "originalPages": "",
-            "title": "Delivery workflow · context to plan",
+            "title": "Delivery workflow \u00b7 context to plan",
             "part": "4"
           },
           {
             "page": 108,
             "id": "TDD-STAGE-CONTRACT",
             "originalPages": "",
-            "title": "Delivery workflow · build to handover",
+            "title": "Delivery workflow \u00b7 build to handover",
             "part": "4"
           },
           {
@@ -3111,14 +3112,14 @@
             "page": 120,
             "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
             "originalPages": "",
-            "title": "Platform data · current physical records",
+            "title": "Platform data \u00b7 current physical records",
             "part": "4"
           },
           {
             "page": 121,
             "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
             "originalPages": "",
-            "title": "Execution and evidence · physical mapping",
+            "title": "Execution and evidence \u00b7 physical mapping",
             "part": "4"
           },
           {
@@ -3167,14 +3168,14 @@
             "page": 128,
             "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-3",
             "originalPages": "",
-            "title": "API data formats and version rules · continued",
+            "title": "API data formats and version rules \u00b7 continued",
             "part": "4"
           },
           {
             "page": 129,
             "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-4",
             "originalPages": "",
-            "title": "Run status and workspace behaviour · continued",
+            "title": "Run status and workspace behaviour \u00b7 continued",
             "part": "4"
           },
           {
@@ -3230,14 +3231,14 @@
             "page": 137,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-2",
             "originalPages": "",
-            "title": "Proposed MetIQ model approval checks · continued",
+            "title": "Proposed MetIQ model approval checks \u00b7 continued",
             "part": "4"
           },
           {
             "page": 138,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
             "originalPages": "",
-            "title": "Agent configuration and model routing · continued",
+            "title": "Agent configuration and model routing \u00b7 continued",
             "part": "4"
           },
           {
@@ -3279,21 +3280,21 @@
             "page": 144,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-10",
             "originalPages": "",
-            "title": "Mock scores, availability and failure checks · continued",
+            "title": "Mock scores, availability and failure checks \u00b7 continued",
             "part": "4"
           },
           {
             "page": 145,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-11",
             "originalPages": "",
-            "title": "Tool access and safety rules · continued",
+            "title": "Tool access and safety rules \u00b7 continued",
             "part": "4"
           },
           {
             "page": 146,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-12",
             "originalPages": "",
-            "title": "Isolated build and test runtime · continued",
+            "title": "Isolated build and test runtime \u00b7 continued",
             "part": "4"
           },
           {
@@ -3314,7 +3315,7 @@
             "page": 149,
             "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-2",
             "originalPages": "",
-            "title": "Roles, service access and secure connections · continued",
+            "title": "Roles, service access and secure connections \u00b7 continued",
             "part": "4"
           },
           {
@@ -3328,7 +3329,7 @@
             "page": 151,
             "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-4",
             "originalPages": "",
-            "title": "Engineering and QA workspace permissions · continued",
+            "title": "Engineering and QA workspace permissions \u00b7 continued",
             "part": "4"
           },
           {
@@ -3370,7 +3371,7 @@
             "page": 157,
             "id": "TDD-PROFILE-RECOVERY",
             "originalPages": "",
-            "title": "Operating limits · resources and recovery",
+            "title": "Operating limits \u00b7 resources and recovery",
             "part": "4"
           },
           {
@@ -3503,7 +3504,7 @@
             "page": 176,
             "id": "ED-38",
             "originalPages": "",
-            "title": "Japan parity and UAT baseline · continued",
+            "title": "Japan parity and UAT baseline \u00b7 continued",
             "part": "4"
           },
           {
@@ -3517,21 +3518,21 @@
             "page": 178,
             "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
             "originalPages": "",
-            "title": "Verification · data and generation",
+            "title": "Verification \u00b7 data and generation",
             "part": "4"
           },
           {
             "page": 179,
             "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
             "originalPages": "",
-            "title": "Verification · reviews and model access",
+            "title": "Verification \u00b7 reviews and model access",
             "part": "4"
           },
           {
             "page": 180,
             "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
             "originalPages": "",
-            "title": "Verification · deployment and handover",
+            "title": "Verification \u00b7 deployment and handover",
             "part": "4"
           },
           {
@@ -3594,14 +3595,14 @@
             "page": 189,
             "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-3",
             "originalPages": "",
-            "title": "Decisions needed from MetLife · continued",
+            "title": "Decisions needed from MetLife \u00b7 continued",
             "part": "4"
           },
           {
             "page": 190,
             "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-4",
             "originalPages": "",
-            "title": "Engineering prerequisites and proof · continued",
+            "title": "Engineering prerequisites and proof \u00b7 continued",
             "part": "4"
           },
           {
@@ -3622,14 +3623,14 @@
             "page": 193,
             "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-7",
             "originalPages": "",
-            "title": "Delivery risks and responses · 1 of 2 · continued",
+            "title": "Delivery risks and responses \u00b7 1 of 2 \u00b7 continued",
             "part": "4"
           },
           {
             "page": 194,
             "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-8",
             "originalPages": "",
-            "title": "Delivery risks and responses · 2 of 2 · continued",
+            "title": "Delivery risks and responses \u00b7 2 of 2 \u00b7 continued",
             "part": "4"
           },
           {
@@ -3657,7 +3658,7 @@
             "page": 198,
             "id": "TDD-IMPROVEMENT-FLOW",
             "originalPages": "",
-            "title": "After handover · simulated improvement",
+            "title": "After handover \u00b7 simulated improvement",
             "part": "4"
           },
           {
@@ -3678,42 +3679,42 @@
             "page": 201,
             "id": "RES-OCASES",
             "originalPages": "",
-            "title": "Replay acceptance · contact and classification",
+            "title": "Replay acceptance \u00b7 contact and classification",
             "part": "4"
           },
           {
             "page": 202,
             "id": "TDD-REPLAY-CASES-2",
             "originalPages": "",
-            "title": "Replay acceptance · revival and diagnostics",
+            "title": "Replay acceptance \u00b7 revival and diagnostics",
             "part": "4"
           },
           {
             "page": 203,
             "id": "TDD-AGENT-MATRIX-1",
             "originalPages": "",
-            "title": "Agent technical matrix · 1 of 4",
+            "title": "Agent technical matrix \u00b7 1 of 4",
             "part": "4"
           },
           {
             "page": 204,
             "id": "TDD-AGENT-MATRIX-2",
             "originalPages": "",
-            "title": "Agent technical matrix · 2 of 4",
+            "title": "Agent technical matrix \u00b7 2 of 4",
             "part": "4"
           },
           {
             "page": 205,
             "id": "TDD-AGENT-MATRIX-3",
             "originalPages": "",
-            "title": "Agent technical matrix · 3 of 4",
+            "title": "Agent technical matrix \u00b7 3 of 4",
             "part": "4"
           },
           {
             "page": 206,
             "id": "TDD-AGENT-MATRIX-4",
             "originalPages": "",
-            "title": "Agent technical matrix · 4 of 4",
+            "title": "Agent technical matrix \u00b7 4 of 4",
             "part": "4"
           },
           {
@@ -3839,63 +3840,63 @@
             "page": 224,
             "id": "TDD-LIB1",
             "originalPages": "",
-            "title": "Backend libraries · platform core",
+            "title": "Backend libraries \u00b7 platform core",
             "part": "4"
           },
           {
             "page": 225,
             "id": "TDD-LIB2",
             "originalPages": "",
-            "title": "Backend libraries · intake and tools",
+            "title": "Backend libraries \u00b7 intake and tools",
             "part": "4"
           },
           {
             "page": 226,
             "id": "TDD-LIB3",
             "originalPages": "",
-            "title": "Backend libraries · code understanding",
+            "title": "Backend libraries \u00b7 code understanding",
             "part": "4"
           },
           {
             "page": 227,
             "id": "TDD-LIB4",
             "originalPages": "",
-            "title": "Backend libraries · execution and adapters",
+            "title": "Backend libraries \u00b7 execution and adapters",
             "part": "4"
           },
           {
             "page": 228,
             "id": "TDD-FE1",
             "originalPages": "",
-            "title": "Frontend libraries · interface",
+            "title": "Frontend libraries \u00b7 interface",
             "part": "4"
           },
           {
             "page": 229,
             "id": "TDD-FE2",
             "originalPages": "",
-            "title": "Frontend libraries · build and lint",
+            "title": "Frontend libraries \u00b7 build and lint",
             "part": "4"
           },
           {
             "page": 230,
             "id": "TDD-FE3",
             "originalPages": "",
-            "title": "Frontend libraries · data and content",
+            "title": "Frontend libraries \u00b7 data and content",
             "part": "4"
           },
           {
             "page": 231,
             "id": "TDD-FE4",
             "originalPages": "",
-            "title": "Frontend libraries · testing and types",
+            "title": "Frontend libraries \u00b7 testing and types",
             "part": "4"
           },
           {
             "page": 232,
             "id": "TDD-CLI1",
             "originalPages": "",
-            "title": "Required CLI tools · repository and backend",
+            "title": "Required CLI tools \u00b7 repository and backend",
             "part": "4"
           },
           {
@@ -3909,7 +3910,7 @@
             "page": 234,
             "id": "TDD-CLI2",
             "originalPages": "",
-            "title": "Required CLI tools · pipeline and project tasks",
+            "title": "Required CLI tools \u00b7 pipeline and project tasks",
             "part": "4"
           },
           {
@@ -4010,8 +4011,9 @@
           "unloadedImages": []
         }
       },
-      "html_sha256": "96af2edcddc8c109328f212ea7199f4ee39270340c5125989f8b16f35c0fdcf9",
-      "pdf_sha256": "b4626ba37fba2c513ac016607f7fa43499de1e10953f08e5c14686d371e72ab1"
+      "html_sha256": "f86c4b16b8edbe8feebf2b3f1ef111ca11886fa3c1a64d7991d8fa19f4f7131e",
+      "pdf_sha256": "8c2957197702dee16959b692f3a0edf90a9d455e2ea2daa597977b1ae04206d7",
+      "latest_annotation_validation": "AIAE_Dependency_Numbering_Validation.json"
     },
     "prd": {
       "html": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/01_AIAE_Product_Requirements.html",
@@ -4075,21 +4077,21 @@
             "page": 4,
             "id": "PRD-01",
             "originalPages": "24",
-            "title": "AIAE features · discovery and context",
+            "title": "AIAE features \u00b7 discovery and context",
             "part": "2"
           },
           {
             "page": 5,
             "id": "PRD-BUILD-FEATURES",
             "originalPages": "25",
-            "title": "AIAE features · design and build",
+            "title": "AIAE features \u00b7 design and build",
             "part": "2"
           },
           {
             "page": 6,
             "id": "PRD-DELIVERY-FEATURES",
             "originalPages": "26",
-            "title": "AIAE features · test and handover",
+            "title": "AIAE features \u00b7 test and handover",
             "part": "2"
           },
           {
@@ -4131,7 +4133,7 @@
             "page": 12,
             "id": "PRD-JP-OVERVIEW",
             "originalPages": "",
-            "title": "Japan POC · detailed product scope",
+            "title": "Japan POC \u00b7 detailed product scope",
             "part": "2"
           },
           {
@@ -4145,14 +4147,14 @@
             "page": 14,
             "id": "PRD-JP-ROUTES-1",
             "originalPages": "",
-            "title": "Japan journeys · classification",
+            "title": "Japan journeys \u00b7 classification",
             "part": "2"
           },
           {
             "page": 15,
             "id": "PRD-JP-ROUTES-2",
             "originalPages": "",
-            "title": "Japan journeys · consultation and revival",
+            "title": "Japan journeys \u00b7 consultation and revival",
             "part": "2"
           },
           {
@@ -4337,8 +4339,8 @@
           "unloadedImages": []
         }
       },
-      "html_sha256": "2526330772e81e1b7d2b107d6ba9c1314fb4e88ea10ea8b97671b3acf5450385",
-      "pdf_sha256": "71d2a2d233bff46cb70bcb8a3e05b176efe8f6f8e66f3b4f7286f0b5255407bd"
+      "html_sha256": "b024980be0bf5b3d1878b38cb4bbd07d864fead68b8240b8423c3a5ad9ac7066",
+      "pdf_sha256": "3e9e3656199ae9c218530cbe6d8dc146a95511490ca32496c670eeca4209f1a3"
     },
     "brd": {
       "html": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/02_AIAE_Business_Requirements.html",
@@ -4439,7 +4441,7 @@
             "page": 13,
             "id": "BRD-MEASUREMENT",
             "originalPages": "",
-            "title": "How we judge the POC’s value",
+            "title": "How we judge the POC\u2019s value",
             "part": "1"
           },
           {
@@ -4453,7 +4455,7 @@
             "page": 15,
             "id": "BRD-DELIVERY-SCENARIOS",
             "originalPages": "178",
-            "title": "Delivery milestones · two start scenarios",
+            "title": "Delivery milestones \u00b7 two start scenarios",
             "part": "1"
           },
           {
@@ -4474,14 +4476,14 @@
             "page": 18,
             "id": "TDD-MILESTONES",
             "originalPages": "174",
-            "title": "Milestone exit criteria · foundation",
+            "title": "Milestone exit criteria \u00b7 foundation",
             "part": "1"
           },
           {
             "page": 19,
             "id": "TDD-MILESTONES-2",
             "originalPages": "175",
-            "title": "Milestone exit criteria · delivery",
+            "title": "Milestone exit criteria \u00b7 delivery",
             "part": "1"
           },
           {
@@ -4517,8 +4519,9 @@
           "unloadedImages": []
         }
       },
-      "html_sha256": "359fd07a760b6466425a3c14b8dc131021e23a29037b6f9d89e8f680a6473683",
-      "pdf_sha256": "04a589dc3d5d3d1e0384e56d1ec11d0de8eee4501da62773fa705a8d1b45b2a8"
+      "html_sha256": "6c9e71590d0b9b40e2b7fa02fd3e87c1ace0ad0bfe68899b2539a2fe9335d711",
+      "pdf_sha256": "f4f31cb4c004a326929a72a8375f8ecaf6fed89c9f76c8e1b131bdef0f596e52",
+      "latest_annotation_validation": "AIAE_Dependency_Numbering_Validation.json"
     },
     "architecture": {
       "html": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/03_AIAE_Solution_Architecture.html",
@@ -4529,30 +4532,30 @@
         "changes": [
           {
             "page": "SAD-CLI",
-            "title": "Technology stack · selection and references",
+            "title": "Technology stack \u00b7 selection and references",
             "action": "Consolidated repeated detail; retained unique conditions and references"
           },
           {
             "page": "SAD-STACK-CONTINUED",
-            "title": "Technology stack · Backend · continued",
+            "title": "Technology stack \u00b7 Backend \u00b7 continued",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
           {
             "page": "SAD-FRONTEND",
-            "title": "Technology stack · Frontend",
+            "title": "Technology stack \u00b7 Frontend",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
           {
             "page": "SAD-FRONTEND-CONTINUED",
-            "title": "Technology stack · Frontend · continued",
+            "title": "Technology stack \u00b7 Frontend \u00b7 continued",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
           {
             "page": "SAD-STACK-CLI",
-            "title": "Technology stack · CLI tools",
+            "title": "Technology stack \u00b7 CLI tools",
             "action": "Removed duplicate page",
             "destination": "SAD-CLI"
           },
@@ -4602,7 +4605,7 @@
             "page": 5,
             "id": "SAD-PLATFORM-OVERVIEW",
             "originalPages": "",
-            "title": "AIAE platform · system view",
+            "title": "AIAE platform \u00b7 system view",
             "part": "3"
           },
           {
@@ -4672,28 +4675,28 @@
             "page": 15,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-1",
             "originalPages": "",
-            "title": "AI guardrails · inputs and sources",
+            "title": "AI guardrails \u00b7 inputs and sources",
             "part": "3"
           },
           {
             "page": 16,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-2",
             "originalPages": "",
-            "title": "AI guardrails · actions and decisions · continued",
+            "title": "AI guardrails \u00b7 actions and decisions \u00b7 continued",
             "part": "3"
           },
           {
             "page": 17,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-3",
             "originalPages": "",
-            "title": "AI guardrails · build and execution · continued",
+            "title": "AI guardrails \u00b7 build and execution \u00b7 continued",
             "part": "3"
           },
           {
             "page": 18,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-4",
             "originalPages": "",
-            "title": "Generated POC · permission and content",
+            "title": "Generated POC \u00b7 permission and content",
             "part": "3"
           },
           {
@@ -4714,7 +4717,7 @@
             "page": 21,
             "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-7",
             "originalPages": "",
-            "title": "Worked example · checking a nurture request",
+            "title": "Worked example \u00b7 checking a nurture request",
             "part": "3"
           },
           {
@@ -4763,7 +4766,7 @@
             "page": 28,
             "id": "SAD-CLI",
             "originalPages": "",
-            "title": "Technology stack · selection and references",
+            "title": "Technology stack \u00b7 selection and references",
             "part": "3"
           },
           {
@@ -4784,7 +4787,7 @@
             "page": 31,
             "id": "SAD-REGIONAL-ISOLATION",
             "originalPages": "",
-            "title": "Regional deployment · isolated AIAE instances",
+            "title": "Regional deployment \u00b7 isolated AIAE instances",
             "part": "3"
           },
           {
@@ -4798,14 +4801,14 @@
             "page": 33,
             "id": "SAD-METLIFE-SETUP",
             "originalPages": "",
-            "title": "MetLife-led process · enable development",
+            "title": "MetLife-led process \u00b7 enable development",
             "part": "3"
           },
           {
             "page": 34,
             "id": "SAD-METLIFE-DELIVERY",
             "originalPages": "",
-            "title": "MetLife-led process · environment and delivery",
+            "title": "MetLife-led process \u00b7 environment and delivery",
             "part": "3"
           },
           {
@@ -4833,7 +4836,7 @@
             "page": 38,
             "id": "SAD-SIMULATION",
             "originalPages": "",
-            "title": "After handover · Japan improvement simulation",
+            "title": "After handover \u00b7 Japan improvement simulation",
             "part": "3"
           },
           {
@@ -4847,35 +4850,35 @@
             "page": 40,
             "id": "SAD-DIAGRAM",
             "originalPages": "",
-            "title": "Platform components · detailed reference",
+            "title": "Platform components \u00b7 detailed reference",
             "part": "3"
           },
           {
             "page": 41,
             "id": "SAD-DB-CORE",
             "originalPages": "",
-            "title": "Core schema · projects and source data",
+            "title": "Core schema \u00b7 projects and source data",
             "part": "3"
           },
           {
             "page": 42,
             "id": "SAD-DB-RUNS",
             "originalPages": "",
-            "title": "Core schema · runs, checks and handover",
+            "title": "Core schema \u00b7 runs, checks and handover",
             "part": "3"
           },
           {
             "page": 43,
             "id": "SAD-DB-FIELDS",
             "originalPages": "",
-            "title": "Core fields · project and source identity",
+            "title": "Core fields \u00b7 project and source identity",
             "part": "3"
           },
           {
             "page": 44,
             "id": "SAD-DB-RUN-FIELDS",
             "originalPages": "",
-            "title": "Core fields · execution and candidate identity",
+            "title": "Core fields \u00b7 execution and candidate identity",
             "part": "3"
           },
           {
@@ -4989,14 +4992,14 @@
             "page": 5,
             "id": "TDD-AGENT-MAP",
             "originalPages": "",
-            "title": "Delivery workflow · context to plan",
+            "title": "Delivery workflow \u00b7 context to plan",
             "part": "4"
           },
           {
             "page": 6,
             "id": "TDD-STAGE-CONTRACT",
             "originalPages": "",
-            "title": "Delivery workflow · build to handover",
+            "title": "Delivery workflow \u00b7 build to handover",
             "part": "4"
           },
           {
@@ -5080,14 +5083,14 @@
             "page": 18,
             "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
             "originalPages": "",
-            "title": "Platform data · current physical records",
+            "title": "Platform data \u00b7 current physical records",
             "part": "4"
           },
           {
             "page": 19,
             "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
             "originalPages": "",
-            "title": "Execution and evidence · physical mapping",
+            "title": "Execution and evidence \u00b7 physical mapping",
             "part": "4"
           },
           {
@@ -5136,14 +5139,14 @@
             "page": 26,
             "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-3",
             "originalPages": "",
-            "title": "API data formats and version rules · continued",
+            "title": "API data formats and version rules \u00b7 continued",
             "part": "4"
           },
           {
             "page": 27,
             "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-4",
             "originalPages": "",
-            "title": "Run status and workspace behaviour · continued",
+            "title": "Run status and workspace behaviour \u00b7 continued",
             "part": "4"
           },
           {
@@ -5199,14 +5202,14 @@
             "page": 35,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-2",
             "originalPages": "",
-            "title": "Proposed MetIQ model approval checks · continued",
+            "title": "Proposed MetIQ model approval checks \u00b7 continued",
             "part": "4"
           },
           {
             "page": 36,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
             "originalPages": "",
-            "title": "Agent configuration and model routing · continued",
+            "title": "Agent configuration and model routing \u00b7 continued",
             "part": "4"
           },
           {
@@ -5248,21 +5251,21 @@
             "page": 42,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-10",
             "originalPages": "",
-            "title": "Mock scores, availability and failure checks · continued",
+            "title": "Mock scores, availability and failure checks \u00b7 continued",
             "part": "4"
           },
           {
             "page": 43,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-11",
             "originalPages": "",
-            "title": "Tool access and safety rules · continued",
+            "title": "Tool access and safety rules \u00b7 continued",
             "part": "4"
           },
           {
             "page": 44,
             "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-12",
             "originalPages": "",
-            "title": "Isolated build and test runtime · continued",
+            "title": "Isolated build and test runtime \u00b7 continued",
             "part": "4"
           },
           {
@@ -5283,7 +5286,7 @@
             "page": 47,
             "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-2",
             "originalPages": "",
-            "title": "Roles, service access and secure connections · continued",
+            "title": "Roles, service access and secure connections \u00b7 continued",
             "part": "4"
           },
           {
@@ -5297,7 +5300,7 @@
             "page": 49,
             "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-4",
             "originalPages": "",
-            "title": "Engineering and QA workspace permissions · continued",
+            "title": "Engineering and QA workspace permissions \u00b7 continued",
             "part": "4"
           },
           {
@@ -5339,7 +5342,7 @@
             "page": 55,
             "id": "TDD-PROFILE-RECOVERY",
             "originalPages": "",
-            "title": "Operating limits · resources and recovery",
+            "title": "Operating limits \u00b7 resources and recovery",
             "part": "4"
           },
           {
@@ -5472,7 +5475,7 @@
             "page": 74,
             "id": "ED-38",
             "originalPages": "",
-            "title": "Japan parity and UAT baseline · continued",
+            "title": "Japan parity and UAT baseline \u00b7 continued",
             "part": "4"
           },
           {
@@ -5486,21 +5489,21 @@
             "page": 76,
             "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
             "originalPages": "",
-            "title": "Verification · data and generation",
+            "title": "Verification \u00b7 data and generation",
             "part": "4"
           },
           {
             "page": 77,
             "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
             "originalPages": "",
-            "title": "Verification · reviews and model access",
+            "title": "Verification \u00b7 reviews and model access",
             "part": "4"
           },
           {
             "page": 78,
             "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
             "originalPages": "",
-            "title": "Verification · deployment and handover",
+            "title": "Verification \u00b7 deployment and handover",
             "part": "4"
           },
           {
@@ -5563,14 +5566,14 @@
             "page": 87,
             "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-3",
             "originalPages": "",
-            "title": "Decisions needed from MetLife · continued",
+            "title": "Decisions needed from MetLife \u00b7 continued",
             "part": "4"
           },
           {
             "page": 88,
             "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-4",
             "originalPages": "",
-            "title": "Engineering prerequisites and proof · continued",
+            "title": "Engineering prerequisites and proof \u00b7 continued",
             "part": "4"
           },
           {
@@ -5591,14 +5594,14 @@
             "page": 91,
             "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-7",
             "originalPages": "",
-            "title": "Delivery risks and responses · 1 of 2 · continued",
+            "title": "Delivery risks and responses \u00b7 1 of 2 \u00b7 continued",
             "part": "4"
           },
           {
             "page": 92,
             "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-8",
             "originalPages": "",
-            "title": "Delivery risks and responses · 2 of 2 · continued",
+            "title": "Delivery risks and responses \u00b7 2 of 2 \u00b7 continued",
             "part": "4"
           },
           {
@@ -5626,7 +5629,7 @@
             "page": 96,
             "id": "TDD-IMPROVEMENT-FLOW",
             "originalPages": "",
-            "title": "After handover · simulated improvement",
+            "title": "After handover \u00b7 simulated improvement",
             "part": "4"
           },
           {
@@ -5647,42 +5650,42 @@
             "page": 99,
             "id": "RES-OCASES",
             "originalPages": "",
-            "title": "Replay acceptance · contact and classification",
+            "title": "Replay acceptance \u00b7 contact and classification",
             "part": "4"
           },
           {
             "page": 100,
             "id": "TDD-REPLAY-CASES-2",
             "originalPages": "",
-            "title": "Replay acceptance · revival and diagnostics",
+            "title": "Replay acceptance \u00b7 revival and diagnostics",
             "part": "4"
           },
           {
             "page": 101,
             "id": "TDD-AGENT-MATRIX-1",
             "originalPages": "",
-            "title": "Agent technical matrix · 1 of 4",
+            "title": "Agent technical matrix \u00b7 1 of 4",
             "part": "4"
           },
           {
             "page": 102,
             "id": "TDD-AGENT-MATRIX-2",
             "originalPages": "",
-            "title": "Agent technical matrix · 2 of 4",
+            "title": "Agent technical matrix \u00b7 2 of 4",
             "part": "4"
           },
           {
             "page": 103,
             "id": "TDD-AGENT-MATRIX-3",
             "originalPages": "",
-            "title": "Agent technical matrix · 3 of 4",
+            "title": "Agent technical matrix \u00b7 3 of 4",
             "part": "4"
           },
           {
             "page": 104,
             "id": "TDD-AGENT-MATRIX-4",
             "originalPages": "",
-            "title": "Agent technical matrix · 4 of 4",
+            "title": "Agent technical matrix \u00b7 4 of 4",
             "part": "4"
           },
           {
@@ -5808,63 +5811,63 @@
             "page": 122,
             "id": "TDD-LIB1",
             "originalPages": "",
-            "title": "Backend libraries · platform core",
+            "title": "Backend libraries \u00b7 platform core",
             "part": "4"
           },
           {
             "page": 123,
             "id": "TDD-LIB2",
             "originalPages": "",
-            "title": "Backend libraries · intake and tools",
+            "title": "Backend libraries \u00b7 intake and tools",
             "part": "4"
           },
           {
             "page": 124,
             "id": "TDD-LIB3",
             "originalPages": "",
-            "title": "Backend libraries · code understanding",
+            "title": "Backend libraries \u00b7 code understanding",
             "part": "4"
           },
           {
             "page": 125,
             "id": "TDD-LIB4",
             "originalPages": "",
-            "title": "Backend libraries · execution and adapters",
+            "title": "Backend libraries \u00b7 execution and adapters",
             "part": "4"
           },
           {
             "page": 126,
             "id": "TDD-FE1",
             "originalPages": "",
-            "title": "Frontend libraries · interface",
+            "title": "Frontend libraries \u00b7 interface",
             "part": "4"
           },
           {
             "page": 127,
             "id": "TDD-FE2",
             "originalPages": "",
-            "title": "Frontend libraries · build and lint",
+            "title": "Frontend libraries \u00b7 build and lint",
             "part": "4"
           },
           {
             "page": 128,
             "id": "TDD-FE3",
             "originalPages": "",
-            "title": "Frontend libraries · data and content",
+            "title": "Frontend libraries \u00b7 data and content",
             "part": "4"
           },
           {
             "page": 129,
             "id": "TDD-FE4",
             "originalPages": "",
-            "title": "Frontend libraries · testing and types",
+            "title": "Frontend libraries \u00b7 testing and types",
             "part": "4"
           },
           {
             "page": 130,
             "id": "TDD-CLI1",
             "originalPages": "",
-            "title": "Required CLI tools · repository and backend",
+            "title": "Required CLI tools \u00b7 repository and backend",
             "part": "4"
           },
           {
@@ -5878,7 +5881,7 @@
             "page": 132,
             "id": "TDD-CLI2",
             "originalPages": "",
-            "title": "Required CLI tools · pipeline and project tasks",
+            "title": "Required CLI tools \u00b7 pipeline and project tasks",
             "part": "4"
           },
           {
@@ -5944,10 +5947,10 @@
         "settingsPage": false,
         "retiredRequirement": false,
         "gateLabels": [
-          "G1 · Content",
-          "G2 · Persona",
-          "G3 · Revival",
-          "G4 · Handoff"
+          "G1 \u00b7 Content",
+          "G2 \u00b7 Persona",
+          "G3 \u00b7 Revival",
+          "G4 \u00b7 Handoff"
         ],
         "japanRequirements": [
           "JP-01",
@@ -5987,10 +5990,10 @@
         "settingsPage": false,
         "retiredRequirement": false,
         "gateLabels": [
-          "G1 · Content",
-          "G2 · Persona",
-          "G3 · Revival",
-          "G4 · Handoff"
+          "G1 \u00b7 Content",
+          "G2 \u00b7 Persona",
+          "G3 \u00b7 Revival",
+          "G4 \u00b7 Handoff"
         ],
         "japanRequirements": [
           "JP-01",
@@ -6030,10 +6033,10 @@
         "settingsPage": false,
         "retiredRequirement": false,
         "gateLabels": [
-          "G1 · Content",
-          "G2 · Persona",
-          "G3 · Revival",
-          "G4 · Handoff"
+          "G1 \u00b7 Content",
+          "G2 \u00b7 Persona",
+          "G3 \u00b7 Revival",
+          "G4 \u00b7 Handoff"
         ],
         "japanRequirements": [
           "JP-01",
@@ -6236,5 +6239,44 @@
       "lostNumbers": [],
       "chartsUnchanged": true
     }
-  ]
+  ],
+  "latest_tentative_freeze": {
+    "date": "2026-11-16",
+    "start": "2026-12-21",
+    "end": "2026-12-31",
+    "status": "Tentative",
+    "validation": "AIAE_Tentative_Code_Freeze_Validation.json",
+    "affected_master_pages": [
+      20,
+      21,
+      22
+    ]
+  },
+  "latest_synthetic_data_scope": {
+    "date": "2026-11-16",
+    "validation": "AIAE_Synthetic_Data_Scope_Validation.json",
+    "excluded": "Synthetic-data creation by Addlly",
+    "provider": "MetLife",
+    "included": "Import, mapping, validation and use of supplied data"
+  },
+  "latest_deployment_plan": {
+    "date": "2026-11-16",
+    "validation": "AIAE_Deployment_and_Dependency_Validation.json",
+    "planningStatus": "Proposed dates; dependency completion not recorded",
+    "master_deployment_pages": [
+      22,
+      24
+    ],
+    "repository_dependency_register_page": 193,
+    "reviewed_dependency_register_page": 198,
+    "metiq_dependency": "DEP-05",
+    "handover_targets_unchanged": true,
+    "omitted_activity": "Separate integration dependency"
+  },
+  "latest_dependency_numbering": {
+    "date": "2026-11-16",
+    "validation": "AIAE_Dependency_Numbering_Validation.json",
+    "hosting": "DEP-04",
+    "metiq": "DEP-05"
+  }
 }

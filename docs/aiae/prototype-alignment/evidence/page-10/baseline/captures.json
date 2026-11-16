@@ -1,0 +1,707 @@
+{
+  "route": "requirements.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=review",
+  "initialJob": {
+    "key": "requirements.generate",
+    "status": "running",
+    "title": "Preparing requirements",
+    "agent": "discovery",
+    "stepIndex": 0,
+    "progress": 0,
+    "startedAt": 1794803964519,
+    "stepStartedAt": 1794803964519,
+    "finishedAt": null,
+    "signature": null,
+    "epoch": 1,
+    "error": null,
+    "group": null,
+    "steps": [
+      {
+        "id": "context",
+        "label": "Reading the approved Context Package",
+        "agent": "discovery",
+        "detail": "",
+        "ms": 850,
+        "status": "running"
+      },
+      {
+        "id": "draft",
+        "label": "Drafting requirements and acceptance checks",
+        "agent": "discovery",
+        "detail": "",
+        "ms": 1150,
+        "status": "pending"
+      },
+      {
+        "id": "ambiguities",
+        "label": "Finding ambiguities that need a decision",
+        "agent": "discovery",
+        "detail": "",
+        "ms": 900,
+        "status": "pending"
+      },
+      {
+        "id": "dependencies",
+        "label": "Linking requirement dependencies",
+        "agent": "discovery",
+        "detail": "",
+        "ms": 800,
+        "status": "pending"
+      }
+    ]
+  },
+  "before": {
+    "version": 1,
+    "items": [
+      {
+        "id": "REQ-01",
+        "title": "Capture and de-duplicate sign-ups",
+        "statement": "Capture newsletter, quote, consultation and seminar sign-ups, and match the same person across the three tables by email.",
+        "acceptance": "A person who signs up twice is stored once, with both sources recorded.",
+        "flowStage": "capture",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-schema",
+            "label": "Schema · 3 lead tables",
+            "quote": "T_YEC_QUOTE_MST, T_CONSULT_REQ, T_SEMINAR_CONSULT_REQ"
+          },
+          {
+            "docId": "doc-jp-brd",
+            "label": "BRD v1.2 · §2 Lead capture",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-02",
+        "title": "Email only people who opted in",
+        "statement": "Send nurture email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.",
+        "acceptance": "No email is queued for a lead whose opt-in is 0, missing or withdrawn.",
+        "flowStage": "consent",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-01"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-consent",
+            "label": "Consent rules · §1 Opt-in",
+            "quote": "Marketing email requires OPT_IN = 1"
+          },
+          {
+            "docId": "doc-jp-schema",
+            "label": "Schema · OPT_IN",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-03",
+        "title": "Route each lead to the right journey",
+        "statement": "Route each lead using survey answers (consideration status ANS3, life event ANS4, asset formation ANS5) and age (from POWN_DOB) into four journeys: Email newsletter subscriber, Brochure requester, OLB applicant, Seminar applicant.",
+        "acceptance": "Each sample lead lands in exactly one journey that matches its answers and age band.",
+        "flowStage": "routing",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-01"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-journeys",
+            "label": "Journeys deck · Survey routing",
+            "quote": null
+          },
+          {
+            "docId": "doc-jp-schema",
+            "label": "Schema · ANS3–ANS5",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-04",
+        "title": "Respect quiet hours and follow-up limits",
+        "statement": "No email 21:00–08:00 JST (proposed). At most 3 follow-ups, the first after 1 day. Skip the survey reminder if the survey is already complete.",
+        "acceptance": "Email due during quiet hours is held until 08:00 JST, and a 4th follow-up is never sent.",
+        "flowStage": "nurture",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-02",
+          "REQ-03"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-consent",
+            "label": "Consent rules · §3 Quiet hours",
+            "quote": "No marketing email between 21:00 and 08:00"
+          },
+          {
+            "docId": "doc-jp-workshop",
+            "label": "Workshop notes · follow-ups",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-05",
+        "title": "Rule-based priority score",
+        "statement": "Score priority from email opens and clicks and consultation-page visits. Every score change is explainable.",
+        "acceptance": "Each score change lists the events that caused it.",
+        "flowStage": "priority",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-03",
+          "REQ-04"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-brd",
+            "label": "BRD v1.2 · §5 Priority score",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-06",
+        "title": "Hand off ready leads to advisors",
+        "statement": "Leads at priority 80+, or who request a consultation, go to the Salesforce advisor queue with an 8-field summary.",
+        "acceptance": "Leads at 80+ reach the advisor queue within 5 minutes with all 8 fields.",
+        "flowStage": "handoff",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-05"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-brd",
+            "label": "BRD v1.2 · §6 Advisor handoff",
+            "quote": null
+          },
+          {
+            "kind": "answer",
+            "label": "Your answer · handoff fields"
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-07",
+        "title": "Slow down dormant leads",
+        "statement": "Leads with no activity for 180 days move to a monthly revival email (reference rule).",
+        "acceptance": "An inactive lead gets at most one email a month.",
+        "flowStage": "nurture",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-02",
+          "REQ-03"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-journeys",
+            "label": "Journeys deck · Dormant leads",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-08",
+        "title": "Record decisions and match the deployed Japan POC",
+        "statement": "Keep an audit trail of every send, hold and handoff decision with its rule and version. Outputs match the deployed Japan POC for J-01–J-04.",
+        "acceptance": "J-01–J-04 pass, and each decision shows its rule and version.",
+        "flowStage": "audit",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-02",
+          "REQ-04",
+          "REQ-06"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-uat",
+            "label": "UAT cases · J-01–J-04",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      }
+    ],
+    "questions": [
+      {
+        "id": "RQ-1",
+        "status": "open",
+        "answer": null,
+        "answerLabel": null,
+        "at": null
+      },
+      {
+        "id": "RQ-2",
+        "status": "open",
+        "answer": null,
+        "answerLabel": null,
+        "at": null
+      }
+    ],
+    "revision": null,
+    "nextId": 9
+  },
+  "desktop": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nSearch projects, documents, requirements\nCtrl K\nDemo environment\n1\nAT\nAll projects\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nOverall progress\n10%\nLIFECYCLE\n100%\nContext\n28%\nRequirements\n0%\nReview & approve\nTest cases\n0%\nData\nTest and UAT cases must be approved and locked (QA Lead) before data design begins.\n0%\nDesign\nUnlocks when data design is approved.\n0%\nPlan\nRegistration and ARB approval (Governance Owner) must be recorded before the plan is final.\n0%\nTime & budget\nUnlocks when build plan is approved.\n0%\nBuild\nThe deployed prototype preview must be accepted (Business Owner) before coding begins.\n0%\nTest\nUnlocks when pr and ci checks are approved.\n0%\nHand over\nUnlocks when final test evidence is approved.\nAzure Boards\n2\nSettings\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nFiles\n11\nConversation\nReview & approve\nTest cases\nReview requirements\n\nStage 2 of 12 · Requirements\n\n8 draft requirements. Approval sends the test and UAT cases to the QA Lead.\n\nDraft · Version 1\nContext package\nScope summary\nScope\nDrafted by AIAE\n\nA lead nurturing system for MetLife Japan that captures newsletter, quote, consultation and seminar sign-ups, emails only people who opted in, routes each lead into one of four journeys and hands engaged leads to advisors in Salesforce. It runs as a proof of concept on sample data and must match the deployed Japan POC for J-01–J-04.\n\nGoal\nMore completed consultations within the same budget\nMarket\nJapan · proof of concept · times in JST\nChannel\nEmail through Adobe Campaign. LINE and SMS later.\nHandoff\nSalesforce advisor queue with an 8-field summary\nBuilt from\nBRD v1.2 · Goals\nWorkshop notes · Sep 2026\nRequirements\n8\n\n0 reviewed · 2 decisions needed\n\nA decision is needed when the approved sources do not define one clear rule. Resolve it before approval so AIAE knows exactly what to build and test.\n\n0 of 8\nREQ-01\nCapture and de-duplicate sign-ups\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nCapture newsletter, quote, consultation and seminar sign-ups, and match the same person across the three tables by email.\n\nWhy it matters\n\nCreates one trusted lead record before routing, messaging or sales handoff begins.\n\nHow this will be verified\n\nA person who signs up twice is stored once, with both sources recorded.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-01, SC-02, SC-03)\n\nUAT-01\nJ-01 Email newsletter subscriber journey\nDraft\nNeeds first\nNo earlier requirement\n\nThis requirement can run without another requirement being completed first.\n\nSchema · 3 lead tables\nBRD v1.2 · §2 Lead capture\nLooks right\nSuggest a change\nREQ-02\nEmail only people who opted in\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nSend nurture email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.\n\nWhy it matters\n\nPrevents contact on a channel the lead has not approved and protects do-not-contact choices.\n\nHow this will be verified\n\nNo email is queued for a lead whose opt-in is 0, missing or withdrawn.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-04, SC-05, SC-06)\n\nUAT-05\nAn opted-out lead gets no email\nDraft\nNeeds first\nREQ-01\n\nThis requirement provides the data or rule needed before this one can run.\n\nConsent rules · §1 Opt-in\nSchema · OPT_IN\nLooks right\nSuggest a change\nREQ-03\nRoute each lead to the right journey\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nRoute each lead using survey answers (consideration status ANS3, life event ANS4, asset formation ANS5) and age (from POWN_DOB) into four journeys: Email newsletter subscriber, Brochure requester, OLB applicant, Seminar applicant.\n\nWhy it matters\n\nEnsures each lead follows one relevant journey instead of receiving conflicting messages.\n\nHow this will be verified\n\nEach sample lead lands in exactly one journey that matches its answers and age band.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-07, SC-08, SC-09)\n\nUAT-04\nJ-04 Seminar applicant journey\nDraft\nNeeds first\nREQ-01\n\nThis requirement provides the data or rule needed before this one can run.\n\nJourneys deck · Survey routing\nSchema · ANS3–ANS5\nLooks right\nSuggest a change\nREQ-04\nRespect quiet hours and follow-up limits\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nNo email 21:00–08:00 JST (proposed). At most 3 follow-ups, the first after 1 day. Skip the survey reminder if the survey is already complete.\n\nWhy it matters\n\nControls when and how often the lead is contacted so the journey stays consistent and compliant.\n\nHow this will be verified\n\nEmail due during quiet hours is held until 08:00 JST, and a 4th follow-up is never sent.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-10, SC-11, SC-12)\n\nUAT-02\nJ-02 Brochure requester journey\nDraft\nNeeds first\nREQ-02\nREQ-03\n\nThese requirements provide the data or rule needed before this one can run.\n\nDecision needed: the rule is unclear\n\nDoes the survey reminder count toward the 3 follow-ups?\n\nWhy it is unclear: REQ-04 allows at most 3 follow-ups, but the journeys deck lists the survey reminder separately.\n\nWhat this affects: This decision changes how REQ-04 behaves. AIAE cannot treat the requirement as complete until the rule is confirmed.\n\nMake this decision\nConsent rules · §3 Quiet hours\nWorkshop notes · follow-ups\nLooks right\nSuggest a change\nREQ-05\nRule-based priority score\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nScore priority from email opens and clicks and consultation-page visits. Every score change is explainable.\n\nWhy it matters\n\nMakes lead priority explainable and gives sales a consistent definition of readiness.\n\nHow this will be verified\n\nEach score change lists the events that caused it.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-13, SC-14, SC-15)\n\nNo UAT case yet. AIAE drafts one for this requirement before user testing.\n\nNeeds first\nREQ-03\nREQ-04\n\nThese requirements provide the data or rule needed before this one can run.\n\nBRD v1.2 · §5 Priority score\nLooks right\nSuggest a change\nREQ-06\nHand off ready leads to advisors\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nLeads at priority 80+, or who request a consultation, go to the Salesforce advisor queue with an 8-field summary.\n\nWhy it matters\n\nEnsures sales receives ready leads with enough context to take the next action.\n\nHow this will be verified\n\nLeads at 80+ reach the advisor queue within 5 minutes with all 8 fields.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-16, SC-17, SC-18)\n\nUAT-06\nAdvisor handoff summary is complete\nDraft\nNeeds first\nREQ-05\n\nThis requirement provides the data or rule needed before this one can run.\n\nDecision needed: the rule is unclear\n\nA consultation request can arrive without an email address (web-to-call). Should it still go to an advisor?\n\nWhy it is unclear: T_CONSULT_REQ allows an empty EMAIL_ADDRESS. REQ-06 hands consultation requests to advisors, but REQ-01 matches people by email.\n\nWhat this affects: This decision changes how REQ-06 behaves. AIAE cannot treat the requirement as complete until the rule is confirmed.\n\nMake this decision\nBRD v1.2 · §6 Advisor handoff\nYour answer · handoff fields\nLooks right\nSuggest a change\nREQ-07\nSlow down dormant leads\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nLeads with no activity for 180 days move to a monthly revival email (reference rule).\n\nWhy it matters\n\nControls when and how often the lead is contacted so the journey stays consistent and compliant.\n\nHow this will be verified\n\nAn inactive lead gets at most one email a month.\n\nChecks drafted for this requirement\n\n2 test scenarios (SC-19, SC-20)\n\nNo UAT case yet. AIAE drafts one for this requirement before user testing.\n\nNeeds first\nREQ-02\nREQ-03\n\nThese requirements provide the data or rule needed before this one can run.\n\nJourneys deck · Dormant leads\nLooks right\nSuggest a change\nREQ-08\nRecord decisions and match the deployed Japan POC\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nKeep an audit trail of every send, hold and handoff decision with its rule and version. Outputs match the deployed Japan POC for J-01–J-04.\n\nWhy it matters\n\nProvides evidence of which rule and version produced every message, hold or handoff.\n\nHow this will be verified\n\nJ-01–J-04 pass, and each decision shows its rule and version.\n\nChecks drafted for this requirement\n\n4 test scenarios (SC-21, SC-22, SC-23, SC-24)\n\nUAT-03\nJ-03 OLB applicant journey\nDraft\nNeeds first\nREQ-02\nREQ-04\nREQ-06\n\nThese requirements provide the data or rule needed before this one can run.\n\nUAT cases · J-01–J-04\nLooks right\nSuggest a change\nSupporting requirements\nNon-functional, measures and assumptions\nTest and UAT cases\n\nAIAE is drafting the test and UAT cases from these requirements.\n\nView test cases\nEnd-to-end traceability\nRequirement → source → test cases → approval\nNeed a change?\nCorrect a requirement here. If the business scope changed, return to Context so dependent approvals are recalculated.\nCorrect requirements\nChange business scope\n0/3\n0 of 3 checks passed: 0%\n0 of 8 requirements reviewed · 2 open questions\nWhat's blocking?\nYou're approving as Business Owner\nCorrect requirements\nApprove & continue to test cases\nDemo tour",
+  "desktopOverflow": false,
+  "mobileOverflow": false,
+  "afterEdit": {
+    "version": 1,
+    "items": [
+      {
+        "id": "REQ-01",
+        "title": "Capture and de-duplicate sign-ups",
+        "statement": "Recorded business requirement correction for baseline review",
+        "acceptance": "A person who signs up twice is stored once, with both sources recorded.",
+        "flowStage": "capture",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-schema",
+            "label": "Schema · 3 lead tables",
+            "quote": "T_YEC_QUOTE_MST, T_CONSULT_REQ, T_SEMINAR_CONSULT_REQ"
+          },
+          {
+            "docId": "doc-jp-brd",
+            "label": "BRD v1.2 · §2 Lead capture",
+            "quote": null
+          }
+        ],
+        "status": "changed",
+        "pendingReview": false,
+        "revisedFrom": {
+          "title": "Capture and de-duplicate sign-ups",
+          "statement": "Capture newsletter, quote, consultation and seminar sign-ups, and match the same person across the three tables by email.",
+          "acceptance": "A person who signs up twice is stored once, with both sources recorded."
+        },
+        "revisedBy": "user",
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-02",
+        "title": "Email only people who opted in",
+        "statement": "Send nurture email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.",
+        "acceptance": "No email is queued for a lead whose opt-in is 0, missing or withdrawn.",
+        "flowStage": "consent",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-01"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-consent",
+            "label": "Consent rules · §1 Opt-in",
+            "quote": "Marketing email requires OPT_IN = 1"
+          },
+          {
+            "docId": "doc-jp-schema",
+            "label": "Schema · OPT_IN",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-03",
+        "title": "Route each lead to the right journey",
+        "statement": "Route each lead using survey answers (consideration status ANS3, life event ANS4, asset formation ANS5) and age (from POWN_DOB) into four journeys: Email newsletter subscriber, Brochure requester, OLB applicant, Seminar applicant.",
+        "acceptance": "Each sample lead lands in exactly one journey that matches its answers and age band.",
+        "flowStage": "routing",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-01"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-journeys",
+            "label": "Journeys deck · Survey routing",
+            "quote": null
+          },
+          {
+            "docId": "doc-jp-schema",
+            "label": "Schema · ANS3–ANS5",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-04",
+        "title": "Respect quiet hours and follow-up limits",
+        "statement": "No email 21:00–08:00 JST (proposed). At most 3 follow-ups, the first after 1 day. Skip the survey reminder if the survey is already complete.",
+        "acceptance": "Email due during quiet hours is held until 08:00 JST, and a 4th follow-up is never sent.",
+        "flowStage": "nurture",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-02",
+          "REQ-03"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-consent",
+            "label": "Consent rules · §3 Quiet hours",
+            "quote": "No marketing email between 21:00 and 08:00"
+          },
+          {
+            "docId": "doc-jp-workshop",
+            "label": "Workshop notes · follow-ups",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-05",
+        "title": "Rule-based priority score",
+        "statement": "Score priority from email opens and clicks and consultation-page visits. Every score change is explainable.",
+        "acceptance": "Each score change lists the events that caused it.",
+        "flowStage": "priority",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-03",
+          "REQ-04"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-brd",
+            "label": "BRD v1.2 · §5 Priority score",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-06",
+        "title": "Hand off ready leads to advisors",
+        "statement": "Leads at priority 80+, or who request a consultation, go to the Salesforce advisor queue with an 8-field summary.",
+        "acceptance": "Leads at 80+ reach the advisor queue within 5 minutes with all 8 fields.",
+        "flowStage": "handoff",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-05"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-brd",
+            "label": "BRD v1.2 · §6 Advisor handoff",
+            "quote": null
+          },
+          {
+            "kind": "answer",
+            "label": "Your answer · handoff fields"
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-07",
+        "title": "Slow down dormant leads",
+        "statement": "Leads with no activity for 180 days move to a monthly revival email (reference rule).",
+        "acceptance": "An inactive lead gets at most one email a month.",
+        "flowStage": "nurture",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-02",
+          "REQ-03"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-journeys",
+            "label": "Journeys deck · Dormant leads",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      },
+      {
+        "id": "REQ-08",
+        "title": "Record decisions and match the deployed Japan POC",
+        "statement": "Keep an audit trail of every send, hold and handoff decision with its rule and version. Outputs match the deployed Japan POC for J-01–J-04.",
+        "acceptance": "J-01–J-04 pass, and each decision shows its rule and version.",
+        "flowStage": "audit",
+        "type": "Functional",
+        "priority": "Must",
+        "exclusions": [],
+        "dependencies": [
+          "REQ-02",
+          "REQ-04",
+          "REQ-06"
+        ],
+        "businessReason": null,
+        "dependencyNote": null,
+        "markets": null,
+        "cites": [
+          {
+            "docId": "doc-jp-uat",
+            "label": "UAT cases · J-01–J-04",
+            "quote": null
+          }
+        ],
+        "status": "drafted",
+        "pendingReview": false,
+        "revisedFrom": null,
+        "revisedBy": null,
+        "revisionNote": null,
+        "removed": false,
+        "notes": [],
+        "origin": "ai"
+      }
+    ],
+    "questions": [
+      {
+        "id": "RQ-1",
+        "status": "open",
+        "answer": null,
+        "answerLabel": null,
+        "at": null
+      },
+      {
+        "id": "RQ-2",
+        "status": "open",
+        "answer": null,
+        "answerLabel": null,
+        "at": null
+      }
+    ],
+    "revision": null,
+    "nextId": 9
+  },
+  "baselineCurrent": false,
+  "staleShowsRequirementCards": 8,
+  "staleBody": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nSearch projects, documents, requirements\nCtrl K\nDemo environment\n1\nAT\nAll projects\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nOverall progress\n11%\nLIFECYCLE\n100%\nContext\n28%\nRequirements\n8%\nReview & approve\nTest cases\n0%\nData\nTest and UAT cases must be approved and locked (QA Lead) before data design begins.\n0%\nDesign\nUnlocks when data design is approved.\n0%\nPlan\nRegistration and ARB approval (Governance Owner) must be recorded before the plan is final.\n0%\nTime & budget\nUnlocks when build plan is approved.\n0%\nBuild\nThe deployed prototype preview must be accepted (Business Owner) before coding begins.\n0%\nTest\nUnlocks when pr and ci checks are approved.\n0%\nHand over\nUnlocks when final test evidence is approved.\nAzure Boards\n2\nSettings\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nFiles\n11\nConversation\nReview & approve\nTest cases\nReview requirements\n\nStage 2 of 12 · Requirements\n\n8 draft requirements. Approval sends the test and UAT cases to the QA Lead.\n\nDraft · Version 1\nContext package\nScope summary\nScope\nDrafted by AIAE\n\nA lead nurturing system for MetLife Japan that captures newsletter, quote, consultation and seminar sign-ups, emails only people who opted in, routes each lead into one of four journeys and hands engaged leads to advisors in Salesforce. It runs as a proof of concept on sample data and must match the deployed Japan POC for J-01–J-04.\n\nGoal\nMore completed consultations within the same budget\nMarket\nJapan · proof of concept · times in JST\nChannel\nEmail through Adobe Campaign. LINE and SMS later.\nHandoff\nSalesforce advisor queue with an 8-field summary\nBuilt from\nBRD v1.2 · Goals\nWorkshop notes · Sep 2026\nRequirements\n8\n\n1 reviewed · 2 decisions needed\n\nA decision is needed when the approved sources do not define one clear rule. Resolve it before approval so AIAE knows exactly what to build and test.\n\n1 of 8\nREQ-01\nCapture and de-duplicate sign-ups\nChanged\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nRecorded business requirement correction for baseline review\n\nWhy it matters\n\nCreates one trusted lead record before routing, messaging or sales handoff begins.\n\nHow this will be verified\n\nA person who signs up twice is stored once, with both sources recorded.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-01, SC-02, SC-03)\n\nUAT-01\nJ-01 Email newsletter subscriber journey\nDraft\nNeeds first\nNo earlier requirement\n\nThis requirement can run without another requirement being completed first.\n\nSchema · 3 lead tables\nBRD v1.2 · §2 Lead capture\nChanged by you\nUndo\nCompare\nSuggest a change\nREQ-02\nEmail only people who opted in\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nSend nurture email only when OPT_IN is 1. A missing or withdrawn opt-in blocks all email.\n\nWhy it matters\n\nPrevents contact on a channel the lead has not approved and protects do-not-contact choices.\n\nHow this will be verified\n\nNo email is queued for a lead whose opt-in is 0, missing or withdrawn.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-04, SC-05, SC-06)\n\nUAT-05\nAn opted-out lead gets no email\nDraft\nNeeds first\nREQ-01\n\nThis requirement provides the data or rule needed before this one can run.\n\nConsent rules · §1 Opt-in\nSchema · OPT_IN\nLooks right\nSuggest a change\nREQ-03\nRoute each lead to the right journey\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nRoute each lead using survey answers (consideration status ANS3, life event ANS4, asset formation ANS5) and age (from POWN_DOB) into four journeys: Email newsletter subscriber, Brochure requester, OLB applicant, Seminar applicant.\n\nWhy it matters\n\nEnsures each lead follows one relevant journey instead of receiving conflicting messages.\n\nHow this will be verified\n\nEach sample lead lands in exactly one journey that matches its answers and age band.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-07, SC-08, SC-09)\n\nUAT-04\nJ-04 Seminar applicant journey\nDraft\nNeeds first\nREQ-01\n\nThis requirement provides the data or rule needed before this one can run.\n\nJourneys deck · Survey routing\nSchema · ANS3–ANS5\nLooks right\nSuggest a change\nREQ-04\nRespect quiet hours and follow-up limits\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nNo email 21:00–08:00 JST (proposed). At most 3 follow-ups, the first after 1 day. Skip the survey reminder if the survey is already complete.\n\nWhy it matters\n\nControls when and how often the lead is contacted so the journey stays consistent and compliant.\n\nHow this will be verified\n\nEmail due during quiet hours is held until 08:00 JST, and a 4th follow-up is never sent.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-10, SC-11, SC-12)\n\nUAT-02\nJ-02 Brochure requester journey\nDraft\nNeeds first\nREQ-02\nREQ-03\n\nThese requirements provide the data or rule needed before this one can run.\n\nDecision needed: the rule is unclear\n\nDoes the survey reminder count toward the 3 follow-ups?\n\nWhy it is unclear: REQ-04 allows at most 3 follow-ups, but the journeys deck lists the survey reminder separately.\n\nWhat this affects: This decision changes how REQ-04 behaves. AIAE cannot treat the requirement as complete until the rule is confirmed.\n\nMake this decision\nConsent rules · §3 Quiet hours\nWorkshop notes · follow-ups\nLooks right\nSuggest a change\nREQ-05\nRule-based priority score\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nScore priority from email opens and clicks and consultation-page visits. Every score change is explainable.\n\nWhy it matters\n\nMakes lead priority explainable and gives sales a consistent definition of readiness.\n\nHow this will be verified\n\nEach score change lists the events that caused it.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-13, SC-14, SC-15)\n\nNo UAT case yet. AIAE drafts one for this requirement before user testing.\n\nNeeds first\nREQ-03\nREQ-04\n\nThese requirements provide the data or rule needed before this one can run.\n\nBRD v1.2 · §5 Priority score\nLooks right\nSuggest a change\nREQ-06\nHand off ready leads to advisors\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nLeads at priority 80+, or who request a consultation, go to the Salesforce advisor queue with an 8-field summary.\n\nWhy it matters\n\nEnsures sales receives ready leads with enough context to take the next action.\n\nHow this will be verified\n\nLeads at 80+ reach the advisor queue within 5 minutes with all 8 fields.\n\nChecks drafted for this requirement\n\n3 test scenarios (SC-16, SC-17, SC-18)\n\nUAT-06\nAdvisor handoff summary is complete\nDraft\nNeeds first\nREQ-05\n\nThis requirement provides the data or rule needed before this one can run.\n\nDecision needed: the rule is unclear\n\nA consultation request can arrive without an email address (web-to-call). Should it still go to an advisor?\n\nWhy it is unclear: T_CONSULT_REQ allows an empty EMAIL_ADDRESS. REQ-06 hands consultation requests to advisors, but REQ-01 matches people by email.\n\nWhat this affects: This decision changes how REQ-06 behaves. AIAE cannot treat the requirement as complete until the rule is confirmed.\n\nMake this decision\nBRD v1.2 · §6 Advisor handoff\nYour answer · handoff fields\nLooks right\nSuggest a change\nREQ-07\nSlow down dormant leads\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nLeads with no activity for 180 days move to a monthly revival email (reference rule).\n\nWhy it matters\n\nControls when and how often the lead is contacted so the journey stays consistent and compliant.\n\nHow this will be verified\n\nAn inactive lead gets at most one email a month.\n\nChecks drafted for this requirement\n\n2 test scenarios (SC-19, SC-20)\n\nNo UAT case yet. AIAE drafts one for this requirement before user testing.\n\nNeeds first\nREQ-02\nREQ-03\n\nThese requirements provide the data or rule needed before this one can run.\n\nJourneys deck · Dormant leads\nLooks right\nSuggest a change\nREQ-08\nRecord decisions and match the deployed Japan POC\nDrafted\nType\nFunctional\nPriority\nMust\nExclusions\nNone recorded\nBusiness rule\n\nKeep an audit trail of every send, hold and handoff decision with its rule and version. Outputs match the deployed Japan POC for J-01–J-04.\n\nWhy it matters\n\nProvides evidence of which rule and version produced every message, hold or handoff.\n\nHow this will be verified\n\nJ-01–J-04 pass, and each decision shows its rule and version.\n\nChecks drafted for this requirement\n\n4 test scenarios (SC-21, SC-22, SC-23, SC-24)\n\nUAT-03\nJ-03 OLB applicant journey\nDraft\nNeeds first\nREQ-02\nREQ-04\nREQ-06\n\nThese requirements provide the data or rule needed before this one can run.\n\nUAT cases · J-01–J-04\nLooks right\nSuggest a change\nSupporting requirements\nNon-functional, measures and assumptions\nTest and UAT cases\n\nAIAE is drafting the test and UAT cases from these requirements.\n\nView test cases\nEnd-to-end traceability\nRequirement → source → test cases → approval\nNeed a change?\nCorrect a requirement here. If the business scope changed, return to Context so dependent approvals are recalculated.\nCorrect requirements\nChange business scope\n0/3\n0 of 3 checks passed: 0%\n1 of 8 requirements reviewed · 2 open questions\nWhat's blocking?\nYou're approving as Business Owner\nCorrect requirements\nApprove & continue to test cases\nDemo tour",
+  "actor": "p-kenji",
+  "assigned": "u-aiko",
+  "capability": {
+    "ok": true,
+    "ready": true,
+    "reasons": [],
+    "warnings": [],
+    "roleOk": true,
+    "role": "businessOwner",
+    "needsRole": null,
+    "approverIds": [
+      "u-aiko",
+      "p-yuki"
+    ],
+    "pendingRoles": [
+      "businessOwner",
+      "techLead"
+    ],
+    "waitingFor": [],
+    "approved": false,
+    "roleLabel": "Business Owner",
+    "awaiting": false
+  },
+  "afterApproval": {
+    "key": "requirements",
+    "status": "awaiting",
+    "version": 1,
+    "approvedBy": null,
+    "role": null,
+    "approvedAt": null,
+    "comment": "",
+    "signoffs": {
+      "businessOwner": {
+        "by": "p-kenji",
+        "at": 1794803972136,
+        "comment": ""
+      }
+    },
+    "history": [
+      {
+        "status": "signed",
+        "by": "p-kenji",
+        "role": "businessOwner",
+        "at": 1794803972136,
+        "version": 1,
+        "note": ""
+      }
+    ]
+  }
+}

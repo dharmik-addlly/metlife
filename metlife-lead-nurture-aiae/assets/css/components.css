@@ -1324,3 +1324,11 @@
 .c-baseline__people { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .c-baseline__locked { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--text-2, var(--n-600)); }
 .c-baseline .c-gatebar { margin: 0; flex-wrap: wrap; position: sticky; bottom: calc(-1 * var(--sp-5, 20px)); background: var(--bg-surface, #fff); }
+.c-baseline__section, .c-baseline__edit { display: grid; gap: var(--sp-3, 12px); padding: var(--sp-4, 16px); border: 1px solid var(--border); border-radius: var(--r-md, 8px); min-width: 0; }
+.c-baseline__section h3, .c-baseline__edit h3 { margin: 0; font-size: var(--fs-15, 15px); }
+.c-baseline__actions { display: flex; flex-wrap: wrap; gap: var(--sp-2, 8px); align-items: center; }
+.c-baseline__evidence { display: grid; gap: var(--sp-2, 8px); padding-top: var(--sp-2, 8px); border-top: 1px solid var(--border); }
+.c-baseline__evidence .c-select { width: 100%; }
+.c-baseline__check { display: flex; align-items: center; gap: var(--sp-2, 8px); font-size: 13px; }
+.c-baseline__error { margin: 0; color: var(--danger-700); font-size: 13px; line-height: 20px; }
+@media (max-width: 640px) { .c-baseline__actions .c-btn { width: 100%; justify-content: center; } }

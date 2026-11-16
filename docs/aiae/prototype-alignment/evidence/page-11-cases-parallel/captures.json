@@ -1,0 +1,105 @@
+{
+  "route": "requirements.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=cases",
+  "desktop": {
+    "title": "Test cases · Newsletter Subscriber Nurture with Consultation Handoff · AIAE Lead Nurturing",
+    "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nSearch projects, documents, requirements\nCtrl K\nDemo environment\n2\nAT\nAll projects\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nOverall progress\n17%\nLIFECYCLE\n100%\nContext\n100%\nRequirements\nReview & approve\nTest cases\n0%\nData\nTest and UAT cases must be approved and locked (QA Lead) before data design begins.\n0%\nDesign\nUnlocks when data design is approved.\n0%\nPlan\nRegistration and ARB approval (Governance Owner) must be recorded before the plan is final.\n0%\nTime & budget\nUnlocks when build plan is approved.\n0%\nBuild\nThe deployed prototype preview must be accepted (Business Owner) before coding begins.\n0%\nTest\nUnlocks when pr and ci checks are approved.\n0%\nHand over\nUnlocks when final test evidence is approved.\nAzure Boards\n1\nSettings\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nFiles\n12\nConversation\nReview & approve\nTest cases\nTest and UAT cases\n\nStage 2 of 12 · Requirements\n\nThe QA Lead approves the cases and expected results; the Business Owner confirms the outcomes. Approval locks them.\n\nDraft · Version 1\nContext package\nExpected results are not locked yet.\nThe QA Lead approves them and the Business Owner confirms the outcomes. After that, a coding agent cannot change them to pass.\n11\nPositive\n1\nNegative\n8\nBoundary\n8\nConsent\n8\nPermission\n8\nFailure\n8\nRecovery\nREQ-01\nCapture and de-duplicate sign-ups\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-02\nEmail only people who opted in\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-03\nRoute each lead to the right journey\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-04\nRespect quiet hours and follow-up limits\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-05\nRule-based priority score\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-06\nHand off ready leads to advisors\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-07\nSlow down dormant leads\n2 scenarios · 14 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-08\nRecord decisions and match the deployed Japan POC\n4 scenarios · 28 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nDraft UAT sheet\n\nA draft UAT sheet is created in Files when the QA Lead locks the cases. It stays labelled “Draft — not executed UAT”.\n\n4/4\n4 of 4 checks passed: 100%\nReady for the QA Lead and Business Owner\nYou're approving as QA Lead\nRequest changes\nApprove and lock the test cases\nDemo tour",
+    "overflow": false,
+    "actor": "u-aiko",
+    "assigned": {
+      "businessOwner": "u-aiko",
+      "dataOwner": "p-kenji",
+      "designReviewers": [
+        "u-aiko",
+        "p-yuki"
+      ],
+      "securityOwner": "p-haruto",
+      "budgetOwner": "p-hana",
+      "prReviewer": "u-aiko",
+      "techLead": "p-yuki",
+      "qaLead": "p-daichi",
+      "governanceOwner": "p-emi",
+      "uatTech": "p-daichi",
+      "uatBiz": "p-mei",
+      "deploymentOwner": "p-ren",
+      "opsOwner": "p-sora",
+      "compliance": "p-emi"
+    },
+    "requirementsVersion": 1,
+    "cases": {
+      "drafted": true,
+      "draftedAt": 1794805047356,
+      "testsLocked": false,
+      "lockedAt": null,
+      "lockedBy": null,
+      "lockedVersion": null,
+      "uatSheet": null
+    },
+    "counts": {
+      "requirements": 8,
+      "scenarios": 24,
+      "cases": 168
+    },
+    "coverage": [
+      {
+        "label": "Positive",
+        "n": 11
+      },
+      {
+        "label": "Negative",
+        "n": 1
+      },
+      {
+        "label": "Boundary",
+        "n": 8
+      },
+      {
+        "label": "Consent",
+        "n": 8
+      },
+      {
+        "label": "Permission",
+        "n": 8
+      },
+      {
+        "label": "Failure",
+        "n": 8
+      },
+      {
+        "label": "Recovery",
+        "n": 8
+      }
+    ],
+    "capability": {
+      "ok": true,
+      "ready": true,
+      "reasons": [],
+      "warnings": [],
+      "roleOk": true,
+      "role": "qaLead",
+      "needsRole": null,
+      "approverIds": [
+        "p-daichi",
+        "u-aiko"
+      ],
+      "pendingRoles": [
+        "qaLead",
+        "businessOwner"
+      ],
+      "waitingFor": [],
+      "approved": false,
+      "roleLabel": "QA Lead",
+      "awaiting": false
+    }
+  },
+  "detail": {
+    "title": "REQ-01 · Capture and de-duplicate sign-ups",
+    "text": "REQ-01 · Capture and de-duplicate sign-ups\n\n3 test scenarios. Each scenario has Positive, Negative, Boundary, Failure, Consent, Permission and Recovery cases.\n\nSC-01\nSame person signs up twice with one email: stored once\n7 cases\nPositive\nTC-SC-01-P\nExpected path\nSTEPS TO FOLLOW\nSato Yui signs up for the newsletter, then requests a quote with the same email\nboth sign-ups are ingested\nEXPECTED RESULT\n\none lead record exists with both sources recorded\n\nNegative\nTC-SC-01-N\nInvalid input\nBoundary\nTC-SC-01-B\nExact rule limit\nFailure\nTC-SC-01-F\nDependency failure\nConsent\nTC-SC-01-C\nConsent withdrawn\nPermission\nTC-SC-01-A\nInsufficient permission\nRecovery\nTC-SC-01-R\nRecovery and retry\nSC-02\nConsultation request without email is kept for advisor follow-up\n7 cases\nSC-03\nGENDER M/F and POWN_SEX 0/1 are normalised\n7 cases\nClose",
+    "caseCount": 21
+  },
+  "mobile": {
+    "overflow": false,
+    "text": "Skip to content\nJP\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nAT\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nRequirements · Done: 100%\nDone\nReview & approve\nTest cases\nTest and UAT cases\n\nStage 2 of 12 · Requirements\n\nThe QA Lead approves the cases and expected results; the Business Owner confirms the outcomes. Approval locks them.\n\nDraft · Version 1\nContext package\nExpected results are not locked yet.\nThe QA Lead approves them and the Business Owner confirms the outcomes. After that, a coding agent cannot change them to pass.\n11\nPositive\n1\nNegative\n8\nBoundary\n8\nConsent\n8\nPermission\n8\nFailure\n8\nRecovery\nREQ-01\nCapture and de-duplicate sign-ups\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-02\nEmail only people who opted in\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-03\nRoute each lead to the right journey\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-04\nRespect quiet hours and follow-up limits\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-05\nRule-based priority score\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-06\nHand off ready leads to advisors\n3 scenarios · 21 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-07\nSlow down dormant leads\n2 scenarios · 14 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nREQ-08\nRecord decisions and match the deployed Japan POC\n4 scenarios · 28 cases\nPositive\nNegative\nBoundary\nFailure\nConsent\nPermission\nRecovery\nDraft UAT sheet\n\nA draft UAT sheet is created in Files when the QA Lead locks the cases. It stays labelled “Draft — not executed UAT”.\n\n4/4\n4 of 4 checks passed: 100%\nReady for the QA Lead and Business Owner\nYou're approving as QA Lead\nRequest changes\nApprove and lock the test cases"
+  },
+  "errors": [],
+  "external": []
+}

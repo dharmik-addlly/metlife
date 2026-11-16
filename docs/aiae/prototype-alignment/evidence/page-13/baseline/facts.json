@@ -1,0 +1,839 @@
+{
+  "counts": {
+    "scope": 21,
+    "mapped": 18,
+    "conflicts": 1,
+    "unmapped": 2,
+    "notNeeded": 0,
+    "confirmed": 8,
+    "suggested": 12,
+    "highConf": 8,
+    "requiredTotal": 1,
+    "requiredOpen": 1,
+    "total": 21,
+    "sourcesTotal": 8,
+    "sourcesConfirmed": 8,
+    "protectionTotal": 5,
+    "protectionChecked": 0,
+    "matched": true,
+    "done": false
+  },
+  "sourceFields": [
+    {
+      "id": "src-quote",
+      "fields": [
+        "lead_id",
+        "email",
+        "consent",
+        "note"
+      ]
+    },
+    {
+      "id": "src-consult",
+      "fields": [
+        "lead_id",
+        "consent"
+      ]
+    },
+    {
+      "id": "src-seminar",
+      "fields": [
+        "EMAIL",
+        "USER_LAST_NAME_KANJI",
+        "USER_FIRST_NAME_KANJI"
+      ]
+    },
+    {
+      "id": "src-campaign",
+      "fields": [
+        "OPEN_TIME",
+        "CLICK_URL",
+        "UNSUBSCRIBE"
+      ]
+    },
+    {
+      "id": "src-analytics",
+      "fields": [
+        "SESSION_ID",
+        "PAGE",
+        "EVENT_TIME"
+      ]
+    },
+    {
+      "id": "src-salesforce",
+      "fields": [
+        "lead_id"
+      ]
+    },
+    {
+      "id": "src-codes",
+      "fields": [
+        "lead_id"
+      ]
+    },
+    {
+      "id": "src-added-1",
+      "fields": [
+        "lead_id"
+      ]
+    }
+  ],
+  "mappings": [
+    {
+      "id": "MAP-QUOTE-NO",
+      "from": "quote.QUOTE_NO",
+      "via": [],
+      "to": "lead.quote_no",
+      "status": "confirmed",
+      "confidence": 99,
+      "usedIn": [
+        "capture",
+        "handoff"
+      ],
+      "rationale": "Same column name as in the BRD handoff list.",
+      "samples": [
+        [
+          "Q2026-018422",
+          "Q2026-018422"
+        ],
+        [
+          "Q2026-018431",
+          "Q2026-018431"
+        ],
+        [
+          "Q2026-018440",
+          "Q2026-018440"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-EMAIL",
+      "from": "quote.MAIL_ID",
+      "via": [
+        "T-IDENTITY"
+      ],
+      "to": "lead.email",
+      "status": "confirmed",
+      "confidence": 98,
+      "usedIn": [
+        "capture"
+      ],
+      "rationale": "Email is the shared key across the three tables (REQ-01).",
+      "samples": [
+        [
+          "Yui.Sato@example.jp ",
+          "yui.sato@example.jp"
+        ],
+        [
+          "ken.tanaka@example.jp",
+          "ken.tanaka@example.jp"
+        ],
+        [
+          "MISAKI.SUZUKI@example.jp",
+          "misaki.suzuki@example.jp"
+        ]
+      ],
+      "rule": "Email is personal data: masked in campaign reports.",
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-ANS3",
+      "from": "quote.ANS3",
+      "via": [
+        "T-ROUTING"
+      ],
+      "to": "journey_assignment.consideration",
+      "status": "suggested",
+      "confidence": 94,
+      "usedIn": [
+        "routing"
+      ],
+      "rationale": "Matched by the survey routing table in the journeys deck.",
+      "samples": [
+        [
+          "1",
+          "Considering now"
+        ],
+        [
+          "2",
+          "Within a year"
+        ],
+        [
+          "3",
+          "Just looking"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-ANS4",
+      "from": "quote.ANS4",
+      "via": [
+        "T-ROUTING"
+      ],
+      "to": "journey_assignment.life_event",
+      "status": "suggested",
+      "confidence": 93,
+      "usedIn": [
+        "routing"
+      ],
+      "rationale": "Matched by the survey routing table in the journeys deck.",
+      "samples": [
+        [
+          "marriage",
+          "Marriage"
+        ],
+        [
+          "child",
+          "New child"
+        ],
+        [
+          "none",
+          "No life event"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-ANS5",
+      "from": "quote.ANS5",
+      "via": [
+        "T-ROUTING"
+      ],
+      "to": "journey_assignment.asset_interest",
+      "status": "suggested",
+      "confidence": 91,
+      "usedIn": [
+        "routing"
+      ],
+      "rationale": "Matched by the survey routing table in the journeys deck.",
+      "samples": [
+        [
+          "Y",
+          "Interested"
+        ],
+        [
+          "N",
+          "Not interested"
+        ],
+        [
+          "Y",
+          "Interested"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-SEX",
+      "from": "quote.POWN_SEX",
+      "via": [
+        "T-GENDER"
+      ],
+      "to": "lead.gender_code",
+      "status": "suggested",
+      "confidence": 89,
+      "usedIn": [
+        "capture"
+      ],
+      "rationale": "The schema comment says 0 = female, 1 = male.",
+      "samples": [
+        [
+          "0",
+          "F"
+        ],
+        [
+          "1",
+          "M"
+        ],
+        [
+          "0",
+          "F"
+        ]
+      ],
+      "rule": "Gender is personal data: masked in campaign reports.",
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-DOB",
+      "from": "quote.POWN_DOB",
+      "via": [
+        "T-AGE"
+      ],
+      "to": "lead.age_band",
+      "status": "confirmed",
+      "confidence": 97,
+      "usedIn": [
+        "routing"
+      ],
+      "rationale": "Age bands come from the routing rules in the journeys deck.",
+      "samples": [
+        [
+          "1991-04-12",
+          "30s"
+        ],
+        [
+          "1985-11-03",
+          "40s"
+        ],
+        [
+          "1996-07-21",
+          "20s"
+        ]
+      ],
+      "rule": "Only the age band is used for routing; the date of birth is masked in reports.",
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-COMMIT",
+      "from": "quote.COMMIT_TIME",
+      "via": [],
+      "to": "consent.recorded_at",
+      "status": "suggested",
+      "confidence": 88,
+      "usedIn": [
+        "consent"
+      ],
+      "rationale": "The opt-in is given at sign-up, so the sign-up time is when consent was recorded.",
+      "samples": [
+        [
+          "2026-09-14 10:22",
+          "2026-09-14 10:22 JST"
+        ],
+        [
+          "2026-09-15 21:47",
+          "2026-09-15 21:47 JST"
+        ],
+        [
+          "2026-09-16 08:05",
+          "2026-09-16 08:05 JST"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-OPTIN",
+      "from": "quote.OPT_IN",
+      "via": [
+        "T-OPTIN"
+      ],
+      "to": "consent.email_opt_in",
+      "status": "confirmed",
+      "confidence": 99,
+      "usedIn": [
+        "consent"
+      ],
+      "rationale": "Named in the consent rules as the email opt-in flag.",
+      "samples": [
+        [
+          "1",
+          "Opted in"
+        ],
+        [
+          "0",
+          "Not opted in"
+        ],
+        [
+          "",
+          "Not opted in"
+        ]
+      ],
+      "rule": "Email only when OPT_IN is 1 (REQ-02). Japan rules for marketing email: confirm with Compliance.",
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-BANNER",
+      "from": "quote.BANNER_CODE",
+      "via": [
+        "T-CAMPAIGN"
+      ],
+      "to": "campaign.banner_code",
+      "status": "suggested",
+      "confidence": 96,
+      "usedIn": [
+        "capture"
+      ],
+      "rationale": "Every BANNER_CODE in the sample appears in the campaign code master.",
+      "samples": [
+        [
+          "BN-0412",
+          "Spring medical campaign"
+        ],
+        [
+          "BN-1190",
+          "Asset formation seminar"
+        ],
+        [
+          "BN-0033",
+          "Newsletter footer"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-EMAIL-C",
+      "from": "consult.EMAIL_ADDRESS",
+      "via": [
+        "T-IDENTITY"
+      ],
+      "to": "lead.email",
+      "status": "suggested",
+      "confidence": 90,
+      "usedIn": [
+        "capture"
+      ],
+      "rationale": "Same format as MAIL_ID; empty for some web-to-call requests.",
+      "samples": [
+        [
+          "ken.tanaka@example.jp",
+          "ken.tanaka@example.jp"
+        ],
+        [
+          "",
+          "Kept for advisor follow-up by phone"
+        ],
+        [
+          "yui.sato@example.jp",
+          "yui.sato@example.jp"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-PHONE",
+      "from": "consult.PHONE_NUMBER",
+      "via": [],
+      "to": "lead.phone",
+      "status": "suggested",
+      "confidence": 97,
+      "usedIn": [
+        "handoff"
+      ],
+      "rationale": "Phone format in every sample row.",
+      "samples": [
+        [
+          "090-1234-5678",
+          "090-1234-5678"
+        ],
+        [
+          "080-2345-6789",
+          "080-2345-6789"
+        ],
+        [
+          "070-3456-7890",
+          "070-3456-7890"
+        ]
+      ],
+      "rule": "Phone is personal data: only the assigned advisor sees it.",
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-GENDER",
+      "from": "consult.GENDER",
+      "via": [
+        "T-GENDER"
+      ],
+      "to": "lead.gender_code",
+      "status": "conflict",
+      "confidence": 0,
+      "usedIn": [
+        "capture"
+      ],
+      "issue": "GENDER is coded M/F here, but POWN_SEX in T_YEC_QUOTE_MST uses 0/1. Both feed Lead · Gender.",
+      "rationale": "Two sources, one field, different codes.",
+      "conflictWith": "MAP-SEX",
+      "samples": [
+        [
+          "田中 健 · GENDER M",
+          "M"
+        ],
+        [
+          "佐藤 結衣 · POWN_SEX 0",
+          "F"
+        ],
+        [
+          "鈴木 美咲 · POWN_SEX 0 and GENDER F",
+          "F"
+        ]
+      ],
+      "codes": [
+        [
+          "0 (POWN_SEX)",
+          "F"
+        ],
+        [
+          "1 (POWN_SEX)",
+          "M"
+        ],
+        [
+          "M (GENDER)",
+          "M"
+        ],
+        [
+          "F (GENDER)",
+          "F"
+        ],
+        [
+          "Empty",
+          "U"
+        ]
+      ],
+      "precedence": null,
+      "rule": "Gender is personal data: masked in campaign reports.",
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-F2F",
+      "from": "consult.FACE_TO_FACE",
+      "via": [],
+      "to": "advisor_handoff.face_to_face",
+      "status": "suggested",
+      "confidence": 92,
+      "usedIn": [
+        "handoff"
+      ],
+      "rationale": "One of the 8 handoff summary fields.",
+      "samples": [
+        [
+          "1",
+          "Yes"
+        ],
+        [
+          "0",
+          "No"
+        ],
+        [
+          "1",
+          "Yes"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-EMAIL-S",
+      "from": "seminar.EMAIL",
+      "via": [
+        "T-IDENTITY"
+      ],
+      "to": "lead.email",
+      "status": "suggested",
+      "confidence": 95,
+      "usedIn": [
+        "capture"
+      ],
+      "rationale": "Same format as MAIL_ID.",
+      "samples": [
+        [
+          "misaki.suzuki@example.jp",
+          "misaki.suzuki@example.jp"
+        ],
+        [
+          "yui.sato@example.jp",
+          "yui.sato@example.jp (same lead)"
+        ],
+        [
+          "k.ito@example.jp",
+          "k.ito@example.jp"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-NAME-L",
+      "from": "seminar.USER_LAST_NAME_KANJI",
+      "via": [],
+      "to": "lead.name_kanji",
+      "status": "suggested",
+      "confidence": 86,
+      "usedIn": [
+        "handoff"
+      ],
+      "rationale": "Family and given names join into one name for the handoff.",
+      "samples": [
+        [
+          "佐藤",
+          "佐藤 結衣"
+        ],
+        [
+          "田中",
+          "田中 健"
+        ],
+        [
+          "鈴木",
+          "鈴木 美咲"
+        ]
+      ],
+      "rule": "Names are personal data: masked in campaign reports.",
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-NAME-F",
+      "from": "seminar.USER_FIRST_NAME_KANJI",
+      "via": [],
+      "to": "lead.name_kanji",
+      "status": "suggested",
+      "confidence": 86,
+      "usedIn": [
+        "handoff"
+      ],
+      "rationale": "Family and given names join into one name for the handoff.",
+      "samples": [
+        [
+          "結衣",
+          "佐藤 結衣"
+        ],
+        [
+          "健",
+          "田中 健"
+        ],
+        [
+          "美咲",
+          "鈴木 美咲"
+        ]
+      ],
+      "rule": "Names are personal data: masked in campaign reports.",
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-OPEN",
+      "from": "campaign.OPEN_TIME",
+      "via": [],
+      "to": "email_event.opened_at",
+      "status": "confirmed",
+      "confidence": 99,
+      "usedIn": [
+        "nurture"
+      ],
+      "rationale": "Adobe Campaign tracking log.",
+      "samples": [
+        [
+          "2026-09-17 12:04",
+          "2026-09-17 12:04 JST"
+        ],
+        [
+          "2026-09-17 19:32",
+          "2026-09-17 19:32 JST"
+        ],
+        [
+          "2026-09-18 07:58",
+          "2026-09-18 07:58 JST"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-OPEN-S",
+      "from": "campaign.OPEN_TIME",
+      "via": [
+        "T-PRIORITY"
+      ],
+      "to": "priority_score.opens",
+      "status": "confirmed",
+      "confidence": 95,
+      "usedIn": [
+        "priority"
+      ],
+      "secondary": true,
+      "rationale": "Opens are one of the priority score inputs (REQ-05).",
+      "samples": [
+        [
+          "3 opens",
+          "+6 points"
+        ],
+        [
+          "1 open",
+          "+2 points"
+        ],
+        [
+          "0 opens",
+          "No change"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-CLICK",
+      "from": "campaign.CLICK_URL",
+      "via": [],
+      "to": "email_event.clicked_url",
+      "status": "confirmed",
+      "confidence": 99,
+      "usedIn": [
+        "nurture",
+        "handoff"
+      ],
+      "rationale": "Adobe Campaign tracking log. The last link clicked is in the handoff summary.",
+      "samples": [
+        [
+          "/consultation",
+          "/consultation"
+        ],
+        [
+          "/medical-cover",
+          "/medical-cover"
+        ],
+        [
+          "/consultation",
+          "/consultation"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    },
+    {
+      "id": "MAP-CLICK-S",
+      "from": "campaign.CLICK_URL",
+      "via": [
+        "T-PRIORITY"
+      ],
+      "to": "priority_score.clicks",
+      "status": "confirmed",
+      "confidence": 95,
+      "usedIn": [
+        "priority"
+      ],
+      "secondary": true,
+      "rationale": "Clicks are one of the priority score inputs (REQ-05).",
+      "samples": [
+        [
+          "/consultation",
+          "+25 points"
+        ],
+        [
+          "/medical-cover",
+          "+10 points"
+        ],
+        [
+          "/consultation",
+          "+25 points"
+        ]
+      ],
+      "origin": "ai",
+      "by": null,
+      "at": null,
+      "precedence": null,
+      "changed": false
+    }
+  ],
+  "text": "Skip to content\nMetLife\nAIAE Lead Management\nJP\nSelected workspace:\nJapan · Digital Sales\nProject:\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nSearch projects, documents, requirements\nCtrl K\nDemo environment\n1\nAT\nAll projects\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nOverall progress\n19%\nLIFECYCLE\n100%\nContext\n100%\nRequirements\n22%\nData\n22%\nSources\nField mapping\nData flow\nER Diagram\n0%\nDesign\nUnlocks when data design is approved.\n0%\nPlan\nRegistration and ARB approval (Governance Owner) must be recorded before the plan is final.\n0%\nTime & budget\nUnlocks when build plan is approved.\n0%\nBuild\nThe deployed prototype preview must be accepted (Business Owner) before coding begins.\n0%\nTest\nUnlocks when pr and ci checks are approved.\n0%\nHand over\nUnlocks when final test evidence is approved.\nAzure Boards\n4\nSettings\nJapan Newsletter Subscriber Nurture with Consultation Handoff\nFiles\n14\nConversation\nSources\nField mapping\nData flow\nER Diagram\nField Mapping & Transformation\n\nStage 3 of 12 · Data\n\n18 of 21 fields mapped with transformation rules and AI confidence scoring.\n\nDraft · Version 1\nAIAE Data Design · Phase 3\nField Mapping & Transformation\n\nMap discovered source fields to canonical lead entities with AI confidence matching and conversion rules.\n\nMAPPED\n18/21\nCONFLICTS\n1\nSUGGESTIONS\n12\nSTATUS\nIn Review\n18\nof 21 mapped\n12\nAI matched\n1\nconflict\n3\nneed decision\nResolve conflict\nAccept all ≥90% (8)\nSources\n5\nConversion rules\n7\nLead nurturing data model\n7\nAI\nAI · 94%\nAI\nAI · 93%\nAI\nAI · 91%\nAI\nAI · 89%\nAI\nAI · 88%\nAI\nAI · 96%\nAI\nAI · 90%\nAI\nAI · 97%\nAI\nAI · 92%\nAI\nAI · 95%\nAI\nAI · 86%\nAI\nAI · 86%\n!\nMatch identity by email\nNormalise gender\nAge band from date of birth\nOpt-in gate\nJourney routing\nPriority rules\nMap campaign code\nNewsletter / quote registration\nQUOTE_NO\nMAIL_ID\nANS3\nANS4\nANS5\nPOWN_SEX\nPOWN_DOB\nCOMMIT_TIME\nOPT_IN\nBANNER_CODE\nConsultation requests\nEMAIL_ADDRESS\nPHONE_NUMBER\nGENDER\nFACE_TO_FACE\nMEMO\n5 more fields not used in Version 1\nSeminar inquiries\nEMAIL\nUSER_LAST_NAME_KANJI\nUSER_FIRST_NAME_KANJI\nAdobe Campaign email events\nOPEN_TIME\nCLICK_URL\nUNSUBSCRIBE\n4 more fields not used in Version 1\nWeb activity\nNot linked to lead IDs yet\nSESSION_ID\nPAGE\nEVENT_TIME\nLead\nQuote number\nEmail address*\nPhone number\nName (kanji)\nGender\nAge band\nConsent\nEmail opt-in*\nConsultation opt-in*\nRecorded\nWithdrawn\nJourney assignment\nConsideration\nLife event\nAsset interest\nEmail event\nOpened\nLink clicked\nPriority score\nOpens\nClicks\nConsultation-page visits\nAdvisor handoff\nFace-to-face\nConsultation notes\nCampaign\nBanner code\n99%\nAI suggestion\nConfirmed\nConflict\nPersonal data\nNot mapped yet\n3\nDrag a chip onto a field, or click it to choose.\nSource fields without a target\nMEMO\nConsultation requests\nUNSUBSCRIBE\nAdobe Campaign email events\nRequired fields without a source\nConsultation opt-in\nConsent\nReview & sign off\nConfirm field mappings and conversion rules to unlock the Lead Data Flow view.\nRequest changes\nApprove Field Mapping\nDemo tour",
+  "mobileOverflow": false,
+  "afterApprove": {
+    "route": "file:///D:/Addlly/MetLife/metlife/metlife-lead-nurture-aiae/data.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=flow&freeze=1&coach=0",
+    "artifact": {
+      "id": "art-data-mapping",
+      "kind": "data-mapping",
+      "title": "Data mapping",
+      "stage": "data",
+      "version": 1,
+      "status": "approved",
+      "createdAt": 1794810840822,
+      "updatedAt": 1794810840822,
+      "approvedBy": "u-aiko",
+      "href": "data.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=mapping",
+      "builtFrom": [
+        "art-mapping-draft",
+        "art-source-register",
+        "art-requirements"
+      ],
+      "approvedAt": 1794810847092
+    },
+    "counts": {
+      "scope": 21,
+      "mapped": 18,
+      "conflicts": 1,
+      "unmapped": 2,
+      "notNeeded": 0,
+      "confirmed": 16,
+      "suggested": 4,
+      "highConf": 0,
+      "requiredTotal": 1,
+      "requiredOpen": 1,
+      "total": 21,
+      "sourcesTotal": 8,
+      "sourcesConfirmed": 8,
+      "protectionTotal": 5,
+      "protectionChecked": 0,
+      "matched": true,
+      "done": false
+    },
+    "by": "u-aiko"
+  }
+}

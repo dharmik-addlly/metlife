@@ -1,0 +1,29 @@
+{
+  "  /* ================================================================== VIEW: clarifications */": {
+    "end": "  /* ================================================================== VIEW: analysis */",
+    "hash": "1d16d392553edc022ca994f315e454211354f352bbb18e9c4f492bdb3ff5c826"
+  },
+  "  function analysisRunning(ctx)": {
+    "end": "  function approvalSources(ctx)",
+    "hash": "ec0edf90b06a7df1842e6741afde649e8b8f3fd511150c448b4f8f9b4d4f9edb"
+  },
+  "      'ctx-clarifications':": {
+    "end": "      'ctx-need-save':",
+    "hash": "3be1a7887df3a83b6718097399eb2a03433e2c924212cbf4f2ec56ca433bebe3"
+  },
+  "assets/js/chat.js": {
+    "hash": "c927fbaa3d64bf60dd869ffc38faeb1796667b3fb50e997f276eadd310c7af4c"
+  },
+  "assets/js/components.js": {
+    "hash": "5b1ea1e2c5fe4e76227fa7205d4f953db476470932e628d83e13327885a4bbef"
+  },
+  "assets/js/data/workspaces.js": {
+    "hash": "abc8e002c2b27acbcfcdaef02353646550b82995914fe6642437a320e392571a"
+  },
+  "assets/js/pages/new-system.js": {
+    "hash": "4fb938e0d4fa26321a0508dd8a978fb393a9248a20f5cd13ec246f55554b2714"
+  },
+  "assets/js/model.js": {
+    "hash": "2fe6ad6c3ba668d45c9775ef7b0a640bf3f5fe70c1507537805bc6cc57182a1e"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "  /* ================================================================== VIEW: clarifications */": {
+    "end": "  /* ================================================================== VIEW: analysis */",
+    "hash": "1d16d392553edc022ca994f315e454211354f352bbb18e9c4f492bdb3ff5c826"
+  },
+  "  function approvalSources(ctx)": {
+    "end": "  function viewAnalysis(ctx)",
+    "hash": "608311b225a95571d7f5ebd6285bb616f0dfbbea1962f1fb80042a7bba35c3cb"
+  },
+  "      'ctx-clarifications':": {
+    "end": "      'ctx-need-save':",
+    "hash": "3be1a7887df3a83b6718097399eb2a03433e2c924212cbf4f2ec56ca433bebe3"
+  },
+  "      'ctx-pkg-approve':": {
+    "end": "      'ctx-pkg-request-changes':",
+    "hash": "e3326af90c4b19aef75774da242b88f0f7589ccf9913ff294a9987484731702f"
+  },
+  "assets/js/chat.js": {
+    "hash": "c927fbaa3d64bf60dd869ffc38faeb1796667b3fb50e997f276eadd310c7af4c"
+  },
+  "assets/js/components.js": {
+    "hash": "5b1ea1e2c5fe4e76227fa7205d4f953db476470932e628d83e13327885a4bbef"
+  },
+  "assets/js/data/workspaces.js": {
+    "hash": "abc8e002c2b27acbcfcdaef02353646550b82995914fe6642437a320e392571a"
+  },
+  "assets/js/pages/new-system.js": {
+    "hash": "4fb938e0d4fa26321a0508dd8a978fb393a9248a20f5cd13ec246f55554b2714"
+  },
+  "assets/js/data/context.js": {
+    "hash": "adcc0d58b1fb43786375082b91f0b590b49bc88ab6f4561cdb9e9bb339a473ca"
+  },
+  "  function packagePending(ctx)": {
+    "end": "  /* ================================================================== VIEW: questions */",
+    "hash": "21a17f8ef011a0a4edd4e81357300fb1b6f610c55692a02429b5068a207540a0"
+  }
+}

@@ -1,0 +1,6335 @@
+{
+  "date": "2026-11-16",
+  "version": "0.2",
+  "scenarios": [
+    {
+      "key": "A",
+      "start": "2026-11-16",
+      "platformStart": "2026-11-23",
+      "platformEnd": "2026-12-04",
+      "buildEnd": "2026-12-25",
+      "deployStart": "2026-12-28",
+      "deployEnd": "2026-12-30",
+      "verifyStart": "2026-12-31",
+      "handover": "2027-01-01"
+    },
+    {
+      "key": "B",
+      "start": "2026-11-23",
+      "platformStart": "2026-11-30",
+      "platformEnd": "2026-12-11",
+      "buildEnd": "2027-01-01",
+      "deployStart": "2027-01-04",
+      "deployEnd": "2027-01-06",
+      "verifyStart": "2027-01-07",
+      "handover": "2027-01-08"
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "DEP-01",
+      "name": "ARB approval",
+      "contact": "Calvin \u00b7 ARB coordination. ARB makes the approval decision.",
+      "evidence": "Record the ARB decision reference, date and applicable conditions.",
+      "date": "start",
+      "gate": "Development start; services and access"
+    },
+    {
+      "id": "DEP-02",
+      "name": "PostgreSQL and resource access",
+      "contact": "Bhagath Irukulla \u00b7 regional enablement. Database/service owner to be named.",
+      "evidence": "Verify the PostgreSQL connection and permitted/denied access.",
+      "date": "platformStart",
+      "gate": "Platform foundation; DPL-01"
+    },
+    {
+      "id": "DEP-03",
+      "name": "Development-environment provisioning",
+      "contact": "Bhagath Irukulla \u00b7 regional enablement. Provisioning owner to be named.",
+      "evidence": "Required resources, identities, permissions and deployment route are available and checked.",
+      "date": "platformStart",
+      "gate": "Services and access; DPL-01"
+    },
+    {
+      "id": "DEP-04",
+      "name": "Development hosting readiness",
+      "contact": "Bhagath Irukulla \u00b7 regional enablement. Hosting/platform owner to be named.",
+      "evidence": "The development installation starts successfully and passes readiness checks.",
+      "date": "platformEnd",
+      "gate": "Platform foundation complete; DPL-02"
+    },
+    {
+      "id": "DEP-05",
+      "name": "MetIQ access for LLM calls",
+      "contact": "Calvin \u00b7 MetIQ coordination. MetIQ service owner to be named.",
+      "evidence": "Provide the approved endpoint, model/deployment route, authentication, permissions and quota. Check success, denied access, timeout and unavailable-service handling.",
+      "date": "platformStart",
+      "gate": "Platform foundation; requirements-to-code; DPL-01"
+    }
+  ],
+  "documents": {
+    "repository": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/AIAE_Master_Sign_Off.html",
+      "audit": {
+        "beforePages": 239,
+        "pages": 242,
+        "changes": [
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-16",
+            "page": 22,
+            "title": "Deployment dates \u00b7 16 Nov 2026 start"
+          },
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 21,
+            "title": "Development starts Monday, 16 Nov 2026"
+          },
+          {
+            "id": "BRD-contents",
+            "page": 7,
+            "title": "Contents"
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-23",
+            "page": 24,
+            "title": "Deployment dates \u00b7 23 Nov 2026 start"
+          },
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 23,
+            "title": "Development starts Monday, 23 Nov 2026"
+          },
+          {
+            "id": "BRD-DELIVERY-SCENARIOS",
+            "page": 20,
+            "title": "Delivery milestones \u00b7 two start scenarios"
+          },
+          {
+            "id": "TDD-DEPENDENCY-TRACKING",
+            "page": 194,
+            "title": "External tasks and work tracking"
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 193,
+            "title": "Delivery dependency register"
+          }
+        ],
+        "pageMap": [
+          {
+            "id": "MASTER-cover",
+            "page": 1
+          },
+          {
+            "id": "MASTER-signoff",
+            "page": 2
+          },
+          {
+            "id": "MASTER-contents",
+            "page": 3
+          },
+          {
+            "id": "MASTER-executive-overview",
+            "page": 4
+          },
+          {
+            "id": "MASTER-responsibility-overview",
+            "page": 5
+          },
+          {
+            "id": "BRD-cover",
+            "page": 6
+          },
+          {
+            "id": "BRD-contents",
+            "page": 7
+          },
+          {
+            "id": "BRD-01",
+            "page": 8
+          },
+          {
+            "id": "BRD-04",
+            "page": 9
+          },
+          {
+            "id": "BRD-JOURNEYS",
+            "page": 10
+          },
+          {
+            "id": "BRD-CHANNELS",
+            "page": 11
+          },
+          {
+            "id": "BRD-REVIEWS",
+            "page": 12
+          },
+          {
+            "id": "BRD-ASSESSMENT",
+            "page": 13
+          },
+          {
+            "id": "BRD-REGIONAL",
+            "page": 14
+          },
+          {
+            "id": "BRD-03",
+            "page": 15
+          },
+          {
+            "id": "BRD-JAPAN-VALIDATION",
+            "page": 16
+          },
+          {
+            "id": "BRD-IMPROVEMENT",
+            "page": 17
+          },
+          {
+            "id": "BRD-MEASUREMENT",
+            "page": 18
+          },
+          {
+            "id": "BRD-05",
+            "page": 19
+          },
+          {
+            "id": "BRD-DELIVERY-SCENARIOS",
+            "page": 20
+          },
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 21
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-16",
+            "page": 22
+          },
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 23
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-23",
+            "page": 24
+          },
+          {
+            "id": "TDD-MILESTONES",
+            "page": 25
+          },
+          {
+            "id": "TDD-MILESTONES-2",
+            "page": 26
+          },
+          {
+            "id": "BRD-glossary",
+            "page": 27
+          },
+          {
+            "id": "PRD-cover",
+            "page": 28
+          },
+          {
+            "id": "PRD-contents",
+            "page": 29
+          },
+          {
+            "id": "PRD-summary",
+            "page": 30
+          },
+          {
+            "id": "PRD-01",
+            "page": 31
+          },
+          {
+            "id": "PRD-BUILD-FEATURES",
+            "page": 32
+          },
+          {
+            "id": "PRD-DELIVERY-FEATURES",
+            "page": 33
+          },
+          {
+            "id": "PRD-02",
+            "page": 34
+          },
+          {
+            "id": "PRD-03",
+            "page": 35
+          },
+          {
+            "id": "PRD-QUALIFICATION",
+            "page": 36
+          },
+          {
+            "id": "PRD-04",
+            "page": 37
+          },
+          {
+            "id": "PRD-06",
+            "page": 38
+          },
+          {
+            "id": "PRD-JP-OVERVIEW",
+            "page": 39
+          },
+          {
+            "id": "PRD-JP-INTAKE",
+            "page": 40
+          },
+          {
+            "id": "PRD-JP-ROUTES-1",
+            "page": 41
+          },
+          {
+            "id": "PRD-JP-ROUTES-2",
+            "page": 42
+          },
+          {
+            "id": "PRD-JP-CONTENT",
+            "page": 43
+          },
+          {
+            "id": "PRD-JP-GATES",
+            "page": 44
+          },
+          {
+            "id": "PRD-JP-CONTACT",
+            "page": 45
+          },
+          {
+            "id": "PRD-JP-REVIVAL",
+            "page": 46
+          },
+          {
+            "id": "PRD-JP-HANDOFF",
+            "page": 47
+          },
+          {
+            "id": "PRD-JP-OPERATIONS",
+            "page": 48
+          },
+          {
+            "id": "PRD-JP-ADMIN",
+            "page": 49
+          },
+          {
+            "id": "PRD-JP-COVERAGE",
+            "page": 50
+          },
+          {
+            "id": "PRD-INTEGRATION",
+            "page": 51
+          },
+          {
+            "id": "PRD-ACCEPTANCE",
+            "page": 52
+          },
+          {
+            "id": "PRD-QUALITY",
+            "page": 53
+          },
+          {
+            "id": "PRD-RULES",
+            "page": 54
+          },
+          {
+            "id": "PRD-platform-scope",
+            "page": 55
+          },
+          {
+            "id": "PRD-scope",
+            "page": 56
+          },
+          {
+            "id": "PRD-business-scope",
+            "page": 57
+          },
+          {
+            "id": "OOS-PRD-removals",
+            "page": 58
+          },
+          {
+            "id": "PRD-glossary",
+            "page": 59
+          },
+          {
+            "id": "SAD-cover",
+            "page": 60
+          },
+          {
+            "id": "SAD-contents",
+            "page": 61
+          },
+          {
+            "id": "SAD-01",
+            "page": 62
+          },
+          {
+            "id": "SAD-SCOPE",
+            "page": 63
+          },
+          {
+            "id": "SAD-PLATFORM-OVERVIEW",
+            "page": 64
+          },
+          {
+            "id": "SAD-POC",
+            "page": 65
+          },
+          {
+            "id": "RES-CAPABILITIES",
+            "page": 66
+          },
+          {
+            "id": "ER-3-02-ER-3-02-ER-3-02-ER-3-02-RES-APP-FLOW-1-1-1-1",
+            "page": 67
+          },
+          {
+            "id": "SAD-AGENTS",
+            "page": 68
+          },
+          {
+            "id": "SAD-WORK",
+            "page": 69
+          },
+          {
+            "id": "SAD-RUNTIME",
+            "page": 70
+          },
+          {
+            "id": "ER-3-03-SAD-RUN-STATES-1",
+            "page": 71
+          },
+          {
+            "id": "SAD-VERSIONS",
+            "page": 72
+          },
+          {
+            "id": "SAD-POC-REVIEW",
+            "page": 73
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-1",
+            "page": 74
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-2",
+            "page": 75
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-3",
+            "page": 76
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-4",
+            "page": 77
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-5",
+            "page": 78
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-6",
+            "page": 79
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-7",
+            "page": 80
+          },
+          {
+            "id": "SAD-04",
+            "page": 81
+          },
+          {
+            "id": "SAD-CONTROLS",
+            "page": 82
+          },
+          {
+            "id": "SAD-DATA-INTEGRITY",
+            "page": 83
+          },
+          {
+            "id": "SAD-SERVICE-CONTRACTS",
+            "page": 84
+          },
+          {
+            "id": "SAD-EXTERNAL-APIS",
+            "page": 85
+          },
+          {
+            "id": "SAD-MODELS",
+            "page": 86
+          },
+          {
+            "id": "SAD-CLI",
+            "page": 87
+          },
+          {
+            "id": "SAD-STACK-INFRA",
+            "page": 88
+          },
+          {
+            "id": "SAD-REGIONAL",
+            "page": 89
+          },
+          {
+            "id": "SAD-REGIONAL-ISOLATION",
+            "page": 90
+          },
+          {
+            "id": "SAD-SANDBOX",
+            "page": 91
+          },
+          {
+            "id": "SAD-METLIFE-SETUP",
+            "page": 92
+          },
+          {
+            "id": "SAD-METLIFE-DELIVERY",
+            "page": 93
+          },
+          {
+            "id": "SAD-ACCESS",
+            "page": 94
+          },
+          {
+            "id": "SAD-OPS",
+            "page": 95
+          },
+          {
+            "id": "SAD-08",
+            "page": 96
+          },
+          {
+            "id": "SAD-SIMULATION",
+            "page": 97
+          },
+          {
+            "id": "RES-ALTERNATIVES",
+            "page": 98
+          },
+          {
+            "id": "SAD-DIAGRAM",
+            "page": 99
+          },
+          {
+            "id": "SAD-DB-CORE",
+            "page": 100
+          },
+          {
+            "id": "SAD-DB-RUNS",
+            "page": 101
+          },
+          {
+            "id": "SAD-DB-FIELDS",
+            "page": 102
+          },
+          {
+            "id": "SAD-DB-RUN-FIELDS",
+            "page": 103
+          },
+          {
+            "id": "SAD-glossary",
+            "page": 104
+          },
+          {
+            "id": "TDD-cover",
+            "page": 105
+          },
+          {
+            "id": "TDD-contents",
+            "page": 106
+          },
+          {
+            "id": "TDD-SUMMARY",
+            "page": 107
+          },
+          {
+            "id": "TDD-NEW",
+            "page": 108
+          },
+          {
+            "id": "TDD-AGENT-MAP",
+            "page": 109
+          },
+          {
+            "id": "TDD-STAGE-CONTRACT",
+            "page": 110
+          },
+          {
+            "id": "TDD-04",
+            "page": 111
+          },
+          {
+            "id": "TDD-STAGE-RULES",
+            "page": 112
+          },
+          {
+            "id": "TDD-CONTROL-FLOW",
+            "page": 113
+          },
+          {
+            "id": "TDD-REVIEWS",
+            "page": 114
+          },
+          {
+            "id": "RES-REVIEWS",
+            "page": 115
+          },
+          {
+            "id": "TDD-ORCHESTRATION",
+            "page": 116
+          },
+          {
+            "id": "TDD-HOLD-ROUTING",
+            "page": 117
+          },
+          {
+            "id": "RES-PAUSE",
+            "page": 118
+          },
+          {
+            "id": "RES-TRIGGERS",
+            "page": 119
+          },
+          {
+            "id": "RES-UPGRADES",
+            "page": 120
+          },
+          {
+            "id": "TDD-DATA",
+            "page": 121
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
+            "page": 122
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
+            "page": 123
+          },
+          {
+            "id": "TDD-SCHEMA-2",
+            "page": 124
+          },
+          {
+            "id": "TDD-SCHEMA-3",
+            "page": 125
+          },
+          {
+            "id": "TDD-05",
+            "page": 126
+          },
+          {
+            "id": "TDD-FILES",
+            "page": 127
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-1",
+            "page": 128
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-2",
+            "page": 129
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-3",
+            "page": 130
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-4",
+            "page": 131
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-5",
+            "page": 132
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-6",
+            "page": 133
+          },
+          {
+            "id": "TDD-CODE-CONTRACT",
+            "page": 134
+          },
+          {
+            "id": "TDD-GENERATION",
+            "page": 135
+          },
+          {
+            "id": "ER-4-05-ER-4-05-ER-4-05-ER-4-05-TDD-06-1-1-1-1",
+            "page": 136
+          },
+          {
+            "id": "TDD-CHANGE-REVIEW",
+            "page": 137
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-1",
+            "page": 138
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-2",
+            "page": 139
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
+            "page": 140
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-4",
+            "page": 141
+          },
+          {
+            "id": "ED-19",
+            "page": 142
+          },
+          {
+            "id": "ED-21",
+            "page": 143
+          },
+          {
+            "id": "ED-22",
+            "page": 144
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-9",
+            "page": 145
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-10",
+            "page": 146
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-11",
+            "page": 147
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-12",
+            "page": 148
+          },
+          {
+            "id": "RES-PERSONAS",
+            "page": 149
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-1",
+            "page": 150
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-2",
+            "page": 151
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-3",
+            "page": 152
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-4",
+            "page": 153
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-5",
+            "page": 154
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-6",
+            "page": 155
+          },
+          {
+            "id": "TDD-INFRA",
+            "page": 156
+          },
+          {
+            "id": "TDD-RELEASE",
+            "page": 157
+          },
+          {
+            "id": "TDD-PROFILE",
+            "page": 158
+          },
+          {
+            "id": "TDD-PROFILE-RECOVERY",
+            "page": 159
+          },
+          {
+            "id": "TDD-COST",
+            "page": 160
+          },
+          {
+            "id": "TDD-COST-CONTROL",
+            "page": 161
+          },
+          {
+            "id": "TDD-RECOVERY",
+            "page": 162
+          },
+          {
+            "id": "TDD-RETENTION",
+            "page": 163
+          },
+          {
+            "id": "TDD-PRIVACY-PACKS",
+            "page": 164
+          },
+          {
+            "id": "TDD-RETENTION-CLASSES",
+            "page": 165
+          },
+          {
+            "id": "TDD-RETENTION-EVIDENCE",
+            "page": 166
+          },
+          {
+            "id": "RES-DATA",
+            "page": 167
+          },
+          {
+            "id": "TDD-DATA-LIFECYCLE",
+            "page": 168
+          },
+          {
+            "id": "TDD-OBS",
+            "page": 169
+          },
+          {
+            "id": "TDD-OPS",
+            "page": 170
+          },
+          {
+            "id": "RES-STACK",
+            "page": 171
+          },
+          {
+            "id": "RES-OPERATIONS",
+            "page": 172
+          },
+          {
+            "id": "RES-HARNESS",
+            "page": 173
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-1",
+            "page": 174
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+            "page": 175
+          },
+          {
+            "id": "ED-34",
+            "page": 176
+          },
+          {
+            "id": "ED-37",
+            "page": 177
+          },
+          {
+            "id": "ED-38",
+            "page": 178
+          },
+          {
+            "id": "ED-39",
+            "page": 179
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
+            "page": 180
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
+            "page": 181
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
+            "page": 182
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-11",
+            "page": 183
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+            "page": 184
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-13",
+            "page": 185
+          },
+          {
+            "id": "TDD-SETUP-READINESS",
+            "page": 186
+          },
+          {
+            "id": "RES-DELIVERY",
+            "page": 187
+          },
+          {
+            "id": "TDD-DELIVERY-EXIT",
+            "page": 188
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-1",
+            "page": 189
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-2",
+            "page": 190
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-3",
+            "page": 191
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-4",
+            "page": 192
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 193
+          },
+          {
+            "id": "TDD-DEPENDENCY-TRACKING",
+            "page": 194
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-6",
+            "page": 195
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-7",
+            "page": 196
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-8",
+            "page": 197
+          },
+          {
+            "id": "ED-48",
+            "page": 198
+          },
+          {
+            "id": "ED-49",
+            "page": 199
+          },
+          {
+            "id": "ED-50",
+            "page": 200
+          },
+          {
+            "id": "TDD-IMPROVEMENT-FLOW",
+            "page": 201
+          },
+          {
+            "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+            "page": 202
+          },
+          {
+            "id": "RES-SIMULATION",
+            "page": 203
+          },
+          {
+            "id": "RES-OCASES",
+            "page": 204
+          },
+          {
+            "id": "TDD-REPLAY-CASES-2",
+            "page": 205
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-1",
+            "page": 206
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-2",
+            "page": 207
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-3",
+            "page": 208
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-4",
+            "page": 209
+          },
+          {
+            "id": "TDD-AGENTS-CONTEXT",
+            "page": 210
+          },
+          {
+            "id": "TDD-AGENTS-PLAN",
+            "page": 211
+          },
+          {
+            "id": "TDD-AGENTS-CASES",
+            "page": 212
+          },
+          {
+            "id": "TDD-AGENTS-DESIGN",
+            "page": 213
+          },
+          {
+            "id": "TDD-AGENTS-BUILD",
+            "page": 214
+          },
+          {
+            "id": "TDD-AGENTS-DATA",
+            "page": 215
+          },
+          {
+            "id": "TDD-AGENTS-TOOLS",
+            "page": 216
+          },
+          {
+            "id": "TDD-AGENTS-REVIEW",
+            "page": 217
+          },
+          {
+            "id": "TDD-AGENTS-QUALITY",
+            "page": 218
+          },
+          {
+            "id": "TDD-AGENTS-CONTRACTS",
+            "page": 219
+          },
+          {
+            "id": "TDD-AGENTS-RUNTIME",
+            "page": 220
+          },
+          {
+            "id": "TDD-AGENTS-HANDOVER",
+            "page": 221
+          },
+          {
+            "id": "TDD-SCENARIOS-1",
+            "page": 222
+          },
+          {
+            "id": "TDD-SCENARIOS-2",
+            "page": 223
+          },
+          {
+            "id": "TDD-SCENARIOS-3",
+            "page": 224
+          },
+          {
+            "id": "TDD-CHANGE-CASES",
+            "page": 225
+          },
+          {
+            "id": "TDD-TRACE",
+            "page": 226
+          },
+          {
+            "id": "TDD-LIB1",
+            "page": 227
+          },
+          {
+            "id": "TDD-LIB2",
+            "page": 228
+          },
+          {
+            "id": "TDD-LIB3",
+            "page": 229
+          },
+          {
+            "id": "TDD-LIB4",
+            "page": 230
+          },
+          {
+            "id": "TDD-FE1",
+            "page": 231
+          },
+          {
+            "id": "TDD-FE2",
+            "page": 232
+          },
+          {
+            "id": "TDD-FE3",
+            "page": 233
+          },
+          {
+            "id": "TDD-FE4",
+            "page": 234
+          },
+          {
+            "id": "TDD-CLI1",
+            "page": 235
+          },
+          {
+            "id": "TDD-CLI-BUILD",
+            "page": 236
+          },
+          {
+            "id": "TDD-CLI2",
+            "page": 237
+          },
+          {
+            "id": "TDD-glossary",
+            "page": 238
+          },
+          {
+            "id": "INFRA-appendix",
+            "page": 239
+          },
+          {
+            "id": "INFRA-AIAE",
+            "page": 240
+          },
+          {
+            "id": "INFRA-POC",
+            "page": 241
+          },
+          {
+            "id": "OOS-appendix",
+            "page": 242
+          }
+        ],
+        "retainedTrackingText": "Technical design / 10 \u00b7 Delivery readiness and handoverExternal tasks and work trackingExternal tasks and work trackingUse MetLife\u2019s existing ticketing and engineering tools. No enterprise approval, budget or timesheet module is added.ItemRequired specification / closureTask recorddependency_id, category, affected task IDs, request/contract version, MetLife ticket/reference, named owner/deputy, submitted/needed/expected dates, service target, status, evidence and last check. Categories include firewall, DNS, certificates, identities, access and package approval.Early discoveryPlanning identifies dependencies before release of build tasks. Prepare a request with destination, purpose, least permission and required date; a named authorised person submits it unless an approved ticket adapter exists.Tracking / resumeProposed daily review of open tasks; remind one business day before due, escalate overdue to coordinator/deputy. Ticket closure is not working access: test permitted/denied operations first, then generate a version-bound dependency-resolution event.Boards / Repos / PipelinesLink work-item ID \u2192 request/context \u2192 plan \u2192 branch/PR \u2192 candidate \u2192 pipeline/evidence. Keep manual links as the baseline; two-way Boards writes and automatic merges remain pending. MetLife\u2019s branch policies and authoritative approval system apply.Developer handoffVS Code uses the identified clone/worktree and owner manifest. Developers review diffs and protected tests locally; AIAE records human changes and conflicts. Pipeline identity alone deploys signed candidates to the authorised development environment.Use the delivery dependency register for the current named contacts, proposed dates, status and Gantt links.Hosting allowance. Initial platform deployment and hosting use a two-week planning window. The discussion estimated approximately 2\u20133 weeks; a third week requires review of the affected milestone forecast.",
+        "beforePageMap": [
+          {
+            "id": "MASTER-cover",
+            "page": 1
+          },
+          {
+            "id": "MASTER-signoff",
+            "page": 2
+          },
+          {
+            "id": "MASTER-contents",
+            "page": 3
+          },
+          {
+            "id": "MASTER-executive-overview",
+            "page": 4
+          },
+          {
+            "id": "MASTER-responsibility-overview",
+            "page": 5
+          },
+          {
+            "id": "BRD-cover",
+            "page": 6
+          },
+          {
+            "id": "BRD-contents",
+            "page": 7
+          },
+          {
+            "id": "BRD-01",
+            "page": 8
+          },
+          {
+            "id": "BRD-04",
+            "page": 9
+          },
+          {
+            "id": "BRD-JOURNEYS",
+            "page": 10
+          },
+          {
+            "id": "BRD-CHANNELS",
+            "page": 11
+          },
+          {
+            "id": "BRD-REVIEWS",
+            "page": 12
+          },
+          {
+            "id": "BRD-ASSESSMENT",
+            "page": 13
+          },
+          {
+            "id": "BRD-REGIONAL",
+            "page": 14
+          },
+          {
+            "id": "BRD-03",
+            "page": 15
+          },
+          {
+            "id": "BRD-JAPAN-VALIDATION",
+            "page": 16
+          },
+          {
+            "id": "BRD-IMPROVEMENT",
+            "page": 17
+          },
+          {
+            "id": "BRD-MEASUREMENT",
+            "page": 18
+          },
+          {
+            "id": "BRD-05",
+            "page": 19
+          },
+          {
+            "id": "BRD-DELIVERY-SCENARIOS",
+            "page": 20
+          },
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 21
+          },
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 22
+          },
+          {
+            "id": "TDD-MILESTONES",
+            "page": 23
+          },
+          {
+            "id": "TDD-MILESTONES-2",
+            "page": 24
+          },
+          {
+            "id": "BRD-glossary",
+            "page": 25
+          },
+          {
+            "id": "PRD-cover",
+            "page": 26
+          },
+          {
+            "id": "PRD-contents",
+            "page": 27
+          },
+          {
+            "id": "PRD-summary",
+            "page": 28
+          },
+          {
+            "id": "PRD-01",
+            "page": 29
+          },
+          {
+            "id": "PRD-BUILD-FEATURES",
+            "page": 30
+          },
+          {
+            "id": "PRD-DELIVERY-FEATURES",
+            "page": 31
+          },
+          {
+            "id": "PRD-02",
+            "page": 32
+          },
+          {
+            "id": "PRD-03",
+            "page": 33
+          },
+          {
+            "id": "PRD-QUALIFICATION",
+            "page": 34
+          },
+          {
+            "id": "PRD-04",
+            "page": 35
+          },
+          {
+            "id": "PRD-06",
+            "page": 36
+          },
+          {
+            "id": "PRD-JP-OVERVIEW",
+            "page": 37
+          },
+          {
+            "id": "PRD-JP-INTAKE",
+            "page": 38
+          },
+          {
+            "id": "PRD-JP-ROUTES-1",
+            "page": 39
+          },
+          {
+            "id": "PRD-JP-ROUTES-2",
+            "page": 40
+          },
+          {
+            "id": "PRD-JP-CONTENT",
+            "page": 41
+          },
+          {
+            "id": "PRD-JP-GATES",
+            "page": 42
+          },
+          {
+            "id": "PRD-JP-CONTACT",
+            "page": 43
+          },
+          {
+            "id": "PRD-JP-REVIVAL",
+            "page": 44
+          },
+          {
+            "id": "PRD-JP-HANDOFF",
+            "page": 45
+          },
+          {
+            "id": "PRD-JP-OPERATIONS",
+            "page": 46
+          },
+          {
+            "id": "PRD-JP-ADMIN",
+            "page": 47
+          },
+          {
+            "id": "PRD-JP-COVERAGE",
+            "page": 48
+          },
+          {
+            "id": "PRD-INTEGRATION",
+            "page": 49
+          },
+          {
+            "id": "PRD-ACCEPTANCE",
+            "page": 50
+          },
+          {
+            "id": "PRD-QUALITY",
+            "page": 51
+          },
+          {
+            "id": "PRD-RULES",
+            "page": 52
+          },
+          {
+            "id": "PRD-platform-scope",
+            "page": 53
+          },
+          {
+            "id": "PRD-scope",
+            "page": 54
+          },
+          {
+            "id": "PRD-business-scope",
+            "page": 55
+          },
+          {
+            "id": "OOS-PRD-removals",
+            "page": 56
+          },
+          {
+            "id": "PRD-glossary",
+            "page": 57
+          },
+          {
+            "id": "SAD-cover",
+            "page": 58
+          },
+          {
+            "id": "SAD-contents",
+            "page": 59
+          },
+          {
+            "id": "SAD-01",
+            "page": 60
+          },
+          {
+            "id": "SAD-SCOPE",
+            "page": 61
+          },
+          {
+            "id": "SAD-PLATFORM-OVERVIEW",
+            "page": 62
+          },
+          {
+            "id": "SAD-POC",
+            "page": 63
+          },
+          {
+            "id": "RES-CAPABILITIES",
+            "page": 64
+          },
+          {
+            "id": "ER-3-02-ER-3-02-ER-3-02-ER-3-02-RES-APP-FLOW-1-1-1-1",
+            "page": 65
+          },
+          {
+            "id": "SAD-AGENTS",
+            "page": 66
+          },
+          {
+            "id": "SAD-WORK",
+            "page": 67
+          },
+          {
+            "id": "SAD-RUNTIME",
+            "page": 68
+          },
+          {
+            "id": "ER-3-03-SAD-RUN-STATES-1",
+            "page": 69
+          },
+          {
+            "id": "SAD-VERSIONS",
+            "page": 70
+          },
+          {
+            "id": "SAD-POC-REVIEW",
+            "page": 71
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-1",
+            "page": 72
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-2",
+            "page": 73
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-3",
+            "page": 74
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-4",
+            "page": 75
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-5",
+            "page": 76
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-6",
+            "page": 77
+          },
+          {
+            "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-7",
+            "page": 78
+          },
+          {
+            "id": "SAD-04",
+            "page": 79
+          },
+          {
+            "id": "SAD-CONTROLS",
+            "page": 80
+          },
+          {
+            "id": "SAD-DATA-INTEGRITY",
+            "page": 81
+          },
+          {
+            "id": "SAD-SERVICE-CONTRACTS",
+            "page": 82
+          },
+          {
+            "id": "SAD-EXTERNAL-APIS",
+            "page": 83
+          },
+          {
+            "id": "SAD-MODELS",
+            "page": 84
+          },
+          {
+            "id": "SAD-CLI",
+            "page": 85
+          },
+          {
+            "id": "SAD-STACK-INFRA",
+            "page": 86
+          },
+          {
+            "id": "SAD-REGIONAL",
+            "page": 87
+          },
+          {
+            "id": "SAD-REGIONAL-ISOLATION",
+            "page": 88
+          },
+          {
+            "id": "SAD-SANDBOX",
+            "page": 89
+          },
+          {
+            "id": "SAD-METLIFE-SETUP",
+            "page": 90
+          },
+          {
+            "id": "SAD-METLIFE-DELIVERY",
+            "page": 91
+          },
+          {
+            "id": "SAD-ACCESS",
+            "page": 92
+          },
+          {
+            "id": "SAD-OPS",
+            "page": 93
+          },
+          {
+            "id": "SAD-08",
+            "page": 94
+          },
+          {
+            "id": "SAD-SIMULATION",
+            "page": 95
+          },
+          {
+            "id": "RES-ALTERNATIVES",
+            "page": 96
+          },
+          {
+            "id": "SAD-DIAGRAM",
+            "page": 97
+          },
+          {
+            "id": "SAD-DB-CORE",
+            "page": 98
+          },
+          {
+            "id": "SAD-DB-RUNS",
+            "page": 99
+          },
+          {
+            "id": "SAD-DB-FIELDS",
+            "page": 100
+          },
+          {
+            "id": "SAD-DB-RUN-FIELDS",
+            "page": 101
+          },
+          {
+            "id": "SAD-glossary",
+            "page": 102
+          },
+          {
+            "id": "TDD-cover",
+            "page": 103
+          },
+          {
+            "id": "TDD-contents",
+            "page": 104
+          },
+          {
+            "id": "TDD-SUMMARY",
+            "page": 105
+          },
+          {
+            "id": "TDD-NEW",
+            "page": 106
+          },
+          {
+            "id": "TDD-AGENT-MAP",
+            "page": 107
+          },
+          {
+            "id": "TDD-STAGE-CONTRACT",
+            "page": 108
+          },
+          {
+            "id": "TDD-04",
+            "page": 109
+          },
+          {
+            "id": "TDD-STAGE-RULES",
+            "page": 110
+          },
+          {
+            "id": "TDD-CONTROL-FLOW",
+            "page": 111
+          },
+          {
+            "id": "TDD-REVIEWS",
+            "page": 112
+          },
+          {
+            "id": "RES-REVIEWS",
+            "page": 113
+          },
+          {
+            "id": "TDD-ORCHESTRATION",
+            "page": 114
+          },
+          {
+            "id": "TDD-HOLD-ROUTING",
+            "page": 115
+          },
+          {
+            "id": "RES-PAUSE",
+            "page": 116
+          },
+          {
+            "id": "RES-TRIGGERS",
+            "page": 117
+          },
+          {
+            "id": "RES-UPGRADES",
+            "page": 118
+          },
+          {
+            "id": "TDD-DATA",
+            "page": 119
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
+            "page": 120
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
+            "page": 121
+          },
+          {
+            "id": "TDD-SCHEMA-2",
+            "page": 122
+          },
+          {
+            "id": "TDD-SCHEMA-3",
+            "page": 123
+          },
+          {
+            "id": "TDD-05",
+            "page": 124
+          },
+          {
+            "id": "TDD-FILES",
+            "page": 125
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-1",
+            "page": 126
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-2",
+            "page": 127
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-3",
+            "page": 128
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-4",
+            "page": 129
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-5",
+            "page": 130
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-6",
+            "page": 131
+          },
+          {
+            "id": "TDD-CODE-CONTRACT",
+            "page": 132
+          },
+          {
+            "id": "TDD-GENERATION",
+            "page": 133
+          },
+          {
+            "id": "ER-4-05-ER-4-05-ER-4-05-ER-4-05-TDD-06-1-1-1-1",
+            "page": 134
+          },
+          {
+            "id": "TDD-CHANGE-REVIEW",
+            "page": 135
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-1",
+            "page": 136
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-2",
+            "page": 137
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
+            "page": 138
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-4",
+            "page": 139
+          },
+          {
+            "id": "ED-19",
+            "page": 140
+          },
+          {
+            "id": "ED-21",
+            "page": 141
+          },
+          {
+            "id": "ED-22",
+            "page": 142
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-9",
+            "page": 143
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-10",
+            "page": 144
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-11",
+            "page": 145
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-12",
+            "page": 146
+          },
+          {
+            "id": "RES-PERSONAS",
+            "page": 147
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-1",
+            "page": 148
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-2",
+            "page": 149
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-3",
+            "page": 150
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-4",
+            "page": 151
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-5",
+            "page": 152
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-6",
+            "page": 153
+          },
+          {
+            "id": "TDD-INFRA",
+            "page": 154
+          },
+          {
+            "id": "TDD-RELEASE",
+            "page": 155
+          },
+          {
+            "id": "TDD-PROFILE",
+            "page": 156
+          },
+          {
+            "id": "TDD-PROFILE-RECOVERY",
+            "page": 157
+          },
+          {
+            "id": "TDD-COST",
+            "page": 158
+          },
+          {
+            "id": "TDD-COST-CONTROL",
+            "page": 159
+          },
+          {
+            "id": "TDD-RECOVERY",
+            "page": 160
+          },
+          {
+            "id": "TDD-RETENTION",
+            "page": 161
+          },
+          {
+            "id": "TDD-PRIVACY-PACKS",
+            "page": 162
+          },
+          {
+            "id": "TDD-RETENTION-CLASSES",
+            "page": 163
+          },
+          {
+            "id": "TDD-RETENTION-EVIDENCE",
+            "page": 164
+          },
+          {
+            "id": "RES-DATA",
+            "page": 165
+          },
+          {
+            "id": "TDD-DATA-LIFECYCLE",
+            "page": 166
+          },
+          {
+            "id": "TDD-OBS",
+            "page": 167
+          },
+          {
+            "id": "TDD-OPS",
+            "page": 168
+          },
+          {
+            "id": "RES-STACK",
+            "page": 169
+          },
+          {
+            "id": "RES-OPERATIONS",
+            "page": 170
+          },
+          {
+            "id": "RES-HARNESS",
+            "page": 171
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-1",
+            "page": 172
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+            "page": 173
+          },
+          {
+            "id": "ED-34",
+            "page": 174
+          },
+          {
+            "id": "ED-37",
+            "page": 175
+          },
+          {
+            "id": "ED-38",
+            "page": 176
+          },
+          {
+            "id": "ED-39",
+            "page": 177
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
+            "page": 178
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
+            "page": 179
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
+            "page": 180
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-11",
+            "page": 181
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+            "page": 182
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-13",
+            "page": 183
+          },
+          {
+            "id": "TDD-SETUP-READINESS",
+            "page": 184
+          },
+          {
+            "id": "RES-DELIVERY",
+            "page": 185
+          },
+          {
+            "id": "TDD-DELIVERY-EXIT",
+            "page": 186
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-1",
+            "page": 187
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-2",
+            "page": 188
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-3",
+            "page": 189
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-4",
+            "page": 190
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 191
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-6",
+            "page": 192
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-7",
+            "page": 193
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-8",
+            "page": 194
+          },
+          {
+            "id": "ED-48",
+            "page": 195
+          },
+          {
+            "id": "ED-49",
+            "page": 196
+          },
+          {
+            "id": "ED-50",
+            "page": 197
+          },
+          {
+            "id": "TDD-IMPROVEMENT-FLOW",
+            "page": 198
+          },
+          {
+            "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+            "page": 199
+          },
+          {
+            "id": "RES-SIMULATION",
+            "page": 200
+          },
+          {
+            "id": "RES-OCASES",
+            "page": 201
+          },
+          {
+            "id": "TDD-REPLAY-CASES-2",
+            "page": 202
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-1",
+            "page": 203
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-2",
+            "page": 204
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-3",
+            "page": 205
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-4",
+            "page": 206
+          },
+          {
+            "id": "TDD-AGENTS-CONTEXT",
+            "page": 207
+          },
+          {
+            "id": "TDD-AGENTS-PLAN",
+            "page": 208
+          },
+          {
+            "id": "TDD-AGENTS-CASES",
+            "page": 209
+          },
+          {
+            "id": "TDD-AGENTS-DESIGN",
+            "page": 210
+          },
+          {
+            "id": "TDD-AGENTS-BUILD",
+            "page": 211
+          },
+          {
+            "id": "TDD-AGENTS-DATA",
+            "page": 212
+          },
+          {
+            "id": "TDD-AGENTS-TOOLS",
+            "page": 213
+          },
+          {
+            "id": "TDD-AGENTS-REVIEW",
+            "page": 214
+          },
+          {
+            "id": "TDD-AGENTS-QUALITY",
+            "page": 215
+          },
+          {
+            "id": "TDD-AGENTS-CONTRACTS",
+            "page": 216
+          },
+          {
+            "id": "TDD-AGENTS-RUNTIME",
+            "page": 217
+          },
+          {
+            "id": "TDD-AGENTS-HANDOVER",
+            "page": 218
+          },
+          {
+            "id": "TDD-SCENARIOS-1",
+            "page": 219
+          },
+          {
+            "id": "TDD-SCENARIOS-2",
+            "page": 220
+          },
+          {
+            "id": "TDD-SCENARIOS-3",
+            "page": 221
+          },
+          {
+            "id": "TDD-CHANGE-CASES",
+            "page": 222
+          },
+          {
+            "id": "TDD-TRACE",
+            "page": 223
+          },
+          {
+            "id": "TDD-LIB1",
+            "page": 224
+          },
+          {
+            "id": "TDD-LIB2",
+            "page": 225
+          },
+          {
+            "id": "TDD-LIB3",
+            "page": 226
+          },
+          {
+            "id": "TDD-LIB4",
+            "page": 227
+          },
+          {
+            "id": "TDD-FE1",
+            "page": 228
+          },
+          {
+            "id": "TDD-FE2",
+            "page": 229
+          },
+          {
+            "id": "TDD-FE3",
+            "page": 230
+          },
+          {
+            "id": "TDD-FE4",
+            "page": 231
+          },
+          {
+            "id": "TDD-CLI1",
+            "page": 232
+          },
+          {
+            "id": "TDD-CLI-BUILD",
+            "page": 233
+          },
+          {
+            "id": "TDD-CLI2",
+            "page": 234
+          },
+          {
+            "id": "TDD-glossary",
+            "page": 235
+          },
+          {
+            "id": "INFRA-appendix",
+            "page": 236
+          },
+          {
+            "id": "INFRA-AIAE",
+            "page": 237
+          },
+          {
+            "id": "INFRA-POC",
+            "page": 238
+          },
+          {
+            "id": "OOS-appendix",
+            "page": 239
+          }
+        ],
+        "integrity": {
+          "missingIDs": [],
+          "unexpectedContentChanges": [],
+          "changedOriginalRecords": [],
+          "originalSVGsUnchanged": true
+        }
+      },
+      "checks": {
+        "screen": {
+          "pages": 242,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 21,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 22,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 23,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 24,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 193,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 194,
+              "widthMM": 209.996484375,
+              "heightMM": 236.18610026041665,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 242,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 21,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 22,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 23,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 24,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 193,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 194,
+              "widthMM": 209.996484375,
+              "heightMM": 296.99892578124997,
+              "clearanceMM": 57.81145833333333
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "htmlSHA256": "f86c4b16b8edbe8feebf2b3f1ef111ca11886fa3c1a64d7991d8fa19f4f7131e",
+      "previousHashes": {
+        "html": "0c800b470d3e6a52dc6235bca4095ed77994029d082eecd7c0fbb1e91481451a",
+        "pdf": "650e3eda9d59c7691d5dcac6dae58d34a313a971d2dc2a0c99aa921f8ce44c9e"
+      },
+      "hashes": {
+        "html": "f86c4b16b8edbe8feebf2b3f1ef111ca11886fa3c1a64d7991d8fa19f4f7131e",
+        "pdf": "8c2957197702dee16959b692f3a0edf90a9d455e2ea2daa597977b1ae04206d7"
+      },
+      "pdfValidation": {
+        "pages": 242,
+        "landscapePages": [
+          21,
+          22,
+          23,
+          24,
+          99,
+          193
+        ],
+        "errors": []
+      },
+      "reloadValidation": {
+        "reloadChecksPassed": true,
+        "checkedLinks": 34,
+        "linkErrors": [],
+        "trackingPreserved": true
+      },
+      "visualReviewPassed": true,
+      "latestNumberingValidation": "AIAE_Dependency_Numbering_Validation.json"
+    },
+    "reviewed": {
+      "file": "/Users/sahilsingh/Documents/AIAE_master_signoff_document/AIAE_Master_Sign_Off.html",
+      "audit": {
+        "beforePages": 245,
+        "pages": 248,
+        "changes": [
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-16",
+            "page": 22,
+            "title": "Deployment dates \u00b7 16 Nov 2026 start"
+          },
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 21,
+            "title": "Development starts Monday, 16 Nov 2026"
+          },
+          {
+            "id": "BRD-contents",
+            "page": 7,
+            "title": "Contents"
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-23",
+            "page": 24,
+            "title": "Deployment dates \u00b7 23 Nov 2026 start"
+          },
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 23,
+            "title": "Development starts Monday, 23 Nov 2026"
+          },
+          {
+            "id": "BRD-DELIVERY-SCENARIOS",
+            "page": 20,
+            "title": "Delivery milestones \u00b7 two start scenarios"
+          },
+          {
+            "id": "TDD-DEPENDENCY-TRACKING",
+            "page": 199,
+            "title": "External tasks and work tracking"
+          },
+          {
+            "id": "ED-44",
+            "page": 198,
+            "title": "Delivery dependency register"
+          }
+        ],
+        "pageMap": [
+          {
+            "id": "MASTER-cover",
+            "page": 1
+          },
+          {
+            "id": "MASTER-signoff",
+            "page": 2
+          },
+          {
+            "id": "MASTER-contents",
+            "page": 3
+          },
+          {
+            "id": "MASTER-executive-overview",
+            "page": 4
+          },
+          {
+            "id": "MASTER-responsibility-overview",
+            "page": 5
+          },
+          {
+            "id": "BRD-cover",
+            "page": 6
+          },
+          {
+            "id": "BRD-contents",
+            "page": 7
+          },
+          {
+            "id": "BRD-01",
+            "page": 8
+          },
+          {
+            "id": "BRD-04",
+            "page": 9
+          },
+          {
+            "id": "BRD-JOURNEYS",
+            "page": 10
+          },
+          {
+            "id": "BRD-CHANNELS",
+            "page": 11
+          },
+          {
+            "id": "BRD-REVIEWS",
+            "page": 12
+          },
+          {
+            "id": "BRD-ASSESSMENT",
+            "page": 13
+          },
+          {
+            "id": "BRD-REGIONAL",
+            "page": 14
+          },
+          {
+            "id": "BRD-03",
+            "page": 15
+          },
+          {
+            "id": "BRD-JAPAN-VALIDATION",
+            "page": 16
+          },
+          {
+            "id": "BRD-IMPROVEMENT",
+            "page": 17
+          },
+          {
+            "id": "BRD-MEASUREMENT",
+            "page": 18
+          },
+          {
+            "id": "BRD-05",
+            "page": 19
+          },
+          {
+            "id": "BRD-DELIVERY-SCENARIOS",
+            "page": 20
+          },
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 21
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-16",
+            "page": 22
+          },
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 23
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-23",
+            "page": 24
+          },
+          {
+            "id": "TDD-MILESTONES",
+            "page": 25
+          },
+          {
+            "id": "TDD-MILESTONES-2",
+            "page": 26
+          },
+          {
+            "id": "BRD-glossary",
+            "page": 27
+          },
+          {
+            "id": "PRD-cover",
+            "page": 28
+          },
+          {
+            "id": "PRD-contents",
+            "page": 29
+          },
+          {
+            "id": "PRD-summary",
+            "page": 30
+          },
+          {
+            "id": "PRD-01",
+            "page": 31
+          },
+          {
+            "id": "PRD-BUILD-FEATURES",
+            "page": 32
+          },
+          {
+            "id": "PRD-DELIVERY-FEATURES",
+            "page": 33
+          },
+          {
+            "id": "PRD-02",
+            "page": 34
+          },
+          {
+            "id": "PRD-03",
+            "page": 35
+          },
+          {
+            "id": "PRD-QUALIFICATION",
+            "page": 36
+          },
+          {
+            "id": "PRD-04",
+            "page": 37
+          },
+          {
+            "id": "PRD-06",
+            "page": 38
+          },
+          {
+            "id": "PRD-JP-OVERVIEW",
+            "page": 39
+          },
+          {
+            "id": "PRD-JP-INTAKE",
+            "page": 40
+          },
+          {
+            "id": "PRD-JP-ROUTES-1",
+            "page": 41
+          },
+          {
+            "id": "PRD-JP-ROUTES-2",
+            "page": 42
+          },
+          {
+            "id": "PRD-JP-CONTENT",
+            "page": 43
+          },
+          {
+            "id": "PRD-JP-GATES",
+            "page": 44
+          },
+          {
+            "id": "PRD-JP-CONTACT",
+            "page": 45
+          },
+          {
+            "id": "PRD-JP-REVIVAL",
+            "page": 46
+          },
+          {
+            "id": "PRD-JP-HANDOFF",
+            "page": 47
+          },
+          {
+            "id": "PRD-JP-OPERATIONS",
+            "page": 48
+          },
+          {
+            "id": "PRD-JP-ADMIN",
+            "page": 49
+          },
+          {
+            "id": "PRD-JP-COVERAGE",
+            "page": 50
+          },
+          {
+            "id": "PRD-INTEGRATION",
+            "page": 51
+          },
+          {
+            "id": "PRD-ACCEPTANCE",
+            "page": 52
+          },
+          {
+            "id": "PRD-QUALITY",
+            "page": 53
+          },
+          {
+            "id": "PRD-RULES",
+            "page": 54
+          },
+          {
+            "id": "PRD-platform-scope",
+            "page": 55
+          },
+          {
+            "id": "PRD-scope",
+            "page": 56
+          },
+          {
+            "id": "PRD-business-scope",
+            "page": 57
+          },
+          {
+            "id": "OOS-PRD-removals",
+            "page": 58
+          },
+          {
+            "id": "PRD-glossary",
+            "page": 59
+          },
+          {
+            "id": "SAD-cover",
+            "page": 60
+          },
+          {
+            "id": "SAD-contents",
+            "page": 61
+          },
+          {
+            "id": "SAD-01",
+            "page": 62
+          },
+          {
+            "id": "SAD-SCOPE",
+            "page": 63
+          },
+          {
+            "id": "SAD-PLATFORM-OVERVIEW",
+            "page": 64
+          },
+          {
+            "id": "SAD-POC",
+            "page": 65
+          },
+          {
+            "id": "RES-CAPABILITIES",
+            "page": 66
+          },
+          {
+            "id": "ER-3-02-ER-3-02-ER-3-02-ER-3-02-RES-APP-FLOW-1-1-1-1",
+            "page": 67
+          },
+          {
+            "id": "SAD-AGENTS",
+            "page": 68
+          },
+          {
+            "id": "SAD-WORK",
+            "page": 69
+          },
+          {
+            "id": "SAD-RUNTIME",
+            "page": 70
+          },
+          {
+            "id": "ER-3-03-SAD-RUN-STATES-1",
+            "page": 71
+          },
+          {
+            "id": "SAD-VERSIONS",
+            "page": 72
+          },
+          {
+            "id": "SAD-POC-REVIEW",
+            "page": 73
+          },
+          {
+            "id": "ED-1",
+            "page": 74
+          },
+          {
+            "id": "ED-2",
+            "page": 75
+          },
+          {
+            "id": "ED-3",
+            "page": 76
+          },
+          {
+            "id": "ED-4",
+            "page": 77
+          },
+          {
+            "id": "ED-5",
+            "page": 78
+          },
+          {
+            "id": "ED-6",
+            "page": 79
+          },
+          {
+            "id": "ED-7",
+            "page": 80
+          },
+          {
+            "id": "ED-8",
+            "page": 81
+          },
+          {
+            "id": "SAD-04",
+            "page": 82
+          },
+          {
+            "id": "SAD-CONTROLS",
+            "page": 83
+          },
+          {
+            "id": "SAD-DATA-INTEGRITY",
+            "page": 84
+          },
+          {
+            "id": "SAD-SERVICE-CONTRACTS",
+            "page": 85
+          },
+          {
+            "id": "SAD-EXTERNAL-APIS",
+            "page": 86
+          },
+          {
+            "id": "SAD-MODELS",
+            "page": 87
+          },
+          {
+            "id": "SAD-CLI",
+            "page": 88
+          },
+          {
+            "id": "SAD-STACK-INFRA",
+            "page": 89
+          },
+          {
+            "id": "SAD-REGIONAL",
+            "page": 90
+          },
+          {
+            "id": "SAD-REGIONAL-ISOLATION",
+            "page": 91
+          },
+          {
+            "id": "SAD-SANDBOX",
+            "page": 92
+          },
+          {
+            "id": "SAD-METLIFE-SETUP",
+            "page": 93
+          },
+          {
+            "id": "SAD-METLIFE-DELIVERY",
+            "page": 94
+          },
+          {
+            "id": "SAD-ACCESS",
+            "page": 95
+          },
+          {
+            "id": "SAD-OPS",
+            "page": 96
+          },
+          {
+            "id": "SAD-08",
+            "page": 97
+          },
+          {
+            "id": "SAD-SIMULATION",
+            "page": 98
+          },
+          {
+            "id": "RES-ALTERNATIVES",
+            "page": 99
+          },
+          {
+            "id": "SAD-DIAGRAM",
+            "page": 100
+          },
+          {
+            "id": "SAD-DB-CORE",
+            "page": 101
+          },
+          {
+            "id": "SAD-DB-RUNS",
+            "page": 102
+          },
+          {
+            "id": "SAD-DB-FIELDS",
+            "page": 103
+          },
+          {
+            "id": "SAD-DB-RUN-FIELDS",
+            "page": 104
+          },
+          {
+            "id": "SAD-glossary",
+            "page": 105
+          },
+          {
+            "id": "TDD-cover",
+            "page": 106
+          },
+          {
+            "id": "TDD-contents",
+            "page": 107
+          },
+          {
+            "id": "TDD-SUMMARY",
+            "page": 108
+          },
+          {
+            "id": "TDD-NEW",
+            "page": 109
+          },
+          {
+            "id": "TDD-AGENT-MAP",
+            "page": 110
+          },
+          {
+            "id": "TDD-STAGE-CONTRACT",
+            "page": 111
+          },
+          {
+            "id": "TDD-04",
+            "page": 112
+          },
+          {
+            "id": "TDD-STAGE-RULES",
+            "page": 113
+          },
+          {
+            "id": "TDD-CONTROL-FLOW",
+            "page": 114
+          },
+          {
+            "id": "TDD-REVIEWS",
+            "page": 115
+          },
+          {
+            "id": "RES-REVIEWS",
+            "page": 116
+          },
+          {
+            "id": "TDD-ORCHESTRATION",
+            "page": 117
+          },
+          {
+            "id": "TDD-HOLD-ROUTING",
+            "page": 118
+          },
+          {
+            "id": "RES-PAUSE",
+            "page": 119
+          },
+          {
+            "id": "ED-52",
+            "page": 120
+          },
+          {
+            "id": "ED-53",
+            "page": 121
+          },
+          {
+            "id": "RES-UPGRADES",
+            "page": 122
+          },
+          {
+            "id": "TDD-DATA",
+            "page": 123
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
+            "page": 124
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
+            "page": 125
+          },
+          {
+            "id": "TDD-SCHEMA-2",
+            "page": 126
+          },
+          {
+            "id": "TDD-SCHEMA-3",
+            "page": 127
+          },
+          {
+            "id": "TDD-05",
+            "page": 128
+          },
+          {
+            "id": "TDD-FILES",
+            "page": 129
+          },
+          {
+            "id": "ED-9",
+            "page": 130
+          },
+          {
+            "id": "ED-10",
+            "page": 131
+          },
+          {
+            "id": "ED-11",
+            "page": 132
+          },
+          {
+            "id": "ED-12",
+            "page": 133
+          },
+          {
+            "id": "ED-13",
+            "page": 134
+          },
+          {
+            "id": "ED-14",
+            "page": 135
+          },
+          {
+            "id": "TDD-CODE-CONTRACT",
+            "page": 136
+          },
+          {
+            "id": "TDD-GENERATION",
+            "page": 137
+          },
+          {
+            "id": "ER-4-05-ER-4-05-ER-4-05-ER-4-05-TDD-06-1-1-1-1",
+            "page": 138
+          },
+          {
+            "id": "TDD-CHANGE-REVIEW",
+            "page": 139
+          },
+          {
+            "id": "ED-15",
+            "page": 140
+          },
+          {
+            "id": "ED-16",
+            "page": 141
+          },
+          {
+            "id": "ED-17",
+            "page": 142
+          },
+          {
+            "id": "ED-18",
+            "page": 143
+          },
+          {
+            "id": "ED-19",
+            "page": 144
+          },
+          {
+            "id": "ED-21",
+            "page": 145
+          },
+          {
+            "id": "ED-22",
+            "page": 146
+          },
+          {
+            "id": "ED-23",
+            "page": 147
+          },
+          {
+            "id": "ED-24",
+            "page": 148
+          },
+          {
+            "id": "ED-25",
+            "page": 149
+          },
+          {
+            "id": "ED-26",
+            "page": 150
+          },
+          {
+            "id": "ED-27",
+            "page": 151
+          },
+          {
+            "id": "RES-PERSONAS",
+            "page": 152
+          },
+          {
+            "id": "ED-28",
+            "page": 153
+          },
+          {
+            "id": "ED-29",
+            "page": 154
+          },
+          {
+            "id": "ED-30",
+            "page": 155
+          },
+          {
+            "id": "ED-31",
+            "page": 156
+          },
+          {
+            "id": "ED-32",
+            "page": 157
+          },
+          {
+            "id": "ED-33",
+            "page": 158
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-6",
+            "page": 159
+          },
+          {
+            "id": "TDD-INFRA",
+            "page": 160
+          },
+          {
+            "id": "ED-54",
+            "page": 161
+          },
+          {
+            "id": "ED-55",
+            "page": 162
+          },
+          {
+            "id": "TDD-PROFILE",
+            "page": 163
+          },
+          {
+            "id": "TDD-PROFILE-RECOVERY",
+            "page": 164
+          },
+          {
+            "id": "TDD-COST",
+            "page": 165
+          },
+          {
+            "id": "TDD-COST-CONTROL",
+            "page": 166
+          },
+          {
+            "id": "TDD-RECOVERY",
+            "page": 167
+          },
+          {
+            "id": "TDD-RETENTION",
+            "page": 168
+          },
+          {
+            "id": "TDD-PRIVACY-PACKS",
+            "page": 169
+          },
+          {
+            "id": "TDD-RETENTION-CLASSES",
+            "page": 170
+          },
+          {
+            "id": "TDD-RETENTION-EVIDENCE",
+            "page": 171
+          },
+          {
+            "id": "RES-DATA",
+            "page": 172
+          },
+          {
+            "id": "TDD-DATA-LIFECYCLE",
+            "page": 173
+          },
+          {
+            "id": "TDD-OBS",
+            "page": 174
+          },
+          {
+            "id": "TDD-OPS",
+            "page": 175
+          },
+          {
+            "id": "RES-STACK",
+            "page": 176
+          },
+          {
+            "id": "RES-OPERATIONS",
+            "page": 177
+          },
+          {
+            "id": "RES-HARNESS",
+            "page": 178
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-1",
+            "page": 179
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+            "page": 180
+          },
+          {
+            "id": "ED-34",
+            "page": 181
+          },
+          {
+            "id": "ED-37",
+            "page": 182
+          },
+          {
+            "id": "ED-38",
+            "page": 183
+          },
+          {
+            "id": "ED-39",
+            "page": 184
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
+            "page": 185
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
+            "page": 186
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
+            "page": 187
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-11",
+            "page": 188
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+            "page": 189
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-13",
+            "page": 190
+          },
+          {
+            "id": "TDD-SETUP-READINESS",
+            "page": 191
+          },
+          {
+            "id": "RES-DELIVERY",
+            "page": 192
+          },
+          {
+            "id": "TDD-DELIVERY-EXIT",
+            "page": 193
+          },
+          {
+            "id": "ED-40",
+            "page": 194
+          },
+          {
+            "id": "ED-41",
+            "page": 195
+          },
+          {
+            "id": "ED-42",
+            "page": 196
+          },
+          {
+            "id": "ED-43",
+            "page": 197
+          },
+          {
+            "id": "ED-44",
+            "page": 198
+          },
+          {
+            "id": "TDD-DEPENDENCY-TRACKING",
+            "page": 199
+          },
+          {
+            "id": "ED-45",
+            "page": 200
+          },
+          {
+            "id": "ED-46",
+            "page": 201
+          },
+          {
+            "id": "ED-47",
+            "page": 202
+          },
+          {
+            "id": "ED-48",
+            "page": 203
+          },
+          {
+            "id": "ED-49",
+            "page": 204
+          },
+          {
+            "id": "ED-50",
+            "page": 205
+          },
+          {
+            "id": "TDD-IMPROVEMENT-FLOW",
+            "page": 206
+          },
+          {
+            "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+            "page": 207
+          },
+          {
+            "id": "ED-56",
+            "page": 208
+          },
+          {
+            "id": "ED-57",
+            "page": 209
+          },
+          {
+            "id": "RES-OCASES",
+            "page": 210
+          },
+          {
+            "id": "TDD-REPLAY-CASES-2",
+            "page": 211
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-1",
+            "page": 212
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-2",
+            "page": 213
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-3",
+            "page": 214
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-4",
+            "page": 215
+          },
+          {
+            "id": "TDD-AGENTS-CONTEXT",
+            "page": 216
+          },
+          {
+            "id": "TDD-AGENTS-PLAN",
+            "page": 217
+          },
+          {
+            "id": "TDD-AGENTS-CASES",
+            "page": 218
+          },
+          {
+            "id": "TDD-AGENTS-DESIGN",
+            "page": 219
+          },
+          {
+            "id": "TDD-AGENTS-BUILD",
+            "page": 220
+          },
+          {
+            "id": "TDD-AGENTS-DATA",
+            "page": 221
+          },
+          {
+            "id": "TDD-AGENTS-TOOLS",
+            "page": 222
+          },
+          {
+            "id": "TDD-AGENTS-REVIEW",
+            "page": 223
+          },
+          {
+            "id": "TDD-AGENTS-QUALITY",
+            "page": 224
+          },
+          {
+            "id": "TDD-AGENTS-CONTRACTS",
+            "page": 225
+          },
+          {
+            "id": "TDD-AGENTS-RUNTIME",
+            "page": 226
+          },
+          {
+            "id": "TDD-AGENTS-HANDOVER",
+            "page": 227
+          },
+          {
+            "id": "TDD-SCENARIOS-1",
+            "page": 228
+          },
+          {
+            "id": "TDD-SCENARIOS-2",
+            "page": 229
+          },
+          {
+            "id": "TDD-SCENARIOS-3",
+            "page": 230
+          },
+          {
+            "id": "TDD-CHANGE-CASES",
+            "page": 231
+          },
+          {
+            "id": "TDD-TRACE",
+            "page": 232
+          },
+          {
+            "id": "TDD-LIB1",
+            "page": 233
+          },
+          {
+            "id": "TDD-LIB2",
+            "page": 234
+          },
+          {
+            "id": "TDD-LIB3",
+            "page": 235
+          },
+          {
+            "id": "TDD-LIB4",
+            "page": 236
+          },
+          {
+            "id": "TDD-FE1",
+            "page": 237
+          },
+          {
+            "id": "TDD-FE2",
+            "page": 238
+          },
+          {
+            "id": "TDD-FE3",
+            "page": 239
+          },
+          {
+            "id": "TDD-FE4",
+            "page": 240
+          },
+          {
+            "id": "TDD-CLI1",
+            "page": 241
+          },
+          {
+            "id": "TDD-CLI-BUILD",
+            "page": 242
+          },
+          {
+            "id": "TDD-CLI2",
+            "page": 243
+          },
+          {
+            "id": "TDD-glossary",
+            "page": 244
+          },
+          {
+            "id": "INFRA-appendix",
+            "page": 245
+          },
+          {
+            "id": "INFRA-AIAE",
+            "page": 246
+          },
+          {
+            "id": "INFRA-POC",
+            "page": 247
+          },
+          {
+            "id": "OOS-appendix",
+            "page": 248
+          }
+        ],
+        "retainedTrackingText": "Technical design / 10 \u00b7 Delivery readiness and handoverExternal tasks and work trackingUse MetLife\u2019s existing ticketing and engineering tools. No enterprise approval, budget or timesheet module is added.Task recorddependency_id, category, affected task IDs, request/contract version, MetLife ticket/reference, named owner/deputy, submitted/needed/expected dates, service target, status, evidence and last check. Categories include firewall, DNS, certificates, identities, access and package approval.Early discoveryPlanning identifies dependencies before release of build tasks. Prepare a request with destination, purpose, least permission and required date; a named authorised person submits it unless an approved ticket adapter exists.Tracking / resumeProposed daily review of open tasks; remind one business day before due, escalate overdue to coordinator/deputy. Ticket closure is not working access: test permitted/denied operations first, then generate a version-bound dependency-resolution event.Boards / Repos / PipelinesLink work-item ID \u2192 request/context \u2192 plan \u2192 branch/PR \u2192 candidate \u2192 pipeline/evidence. Keep manual links as the baseline; two-way Boards writes and automatic merges remain pending. MetLife\u2019s branch policies and authoritative approval system apply.Developer handoffVS Code uses the identified clone/worktree and owner manifest. Developers review diffs and protected tests locally; AIAE records human changes and conflicts. Pipeline identity alone deploys signed candidates to the authorised development environment.Use the delivery dependency register for the current named contacts, proposed dates, status and Gantt links.Hosting allowance. Initial platform deployment and hosting use a two-week planning window. The discussion estimated approximately 2\u20133 weeks; a third week requires review of the affected milestone forecast.",
+        "beforePageMap": [
+          {
+            "id": "MASTER-cover",
+            "page": 1
+          },
+          {
+            "id": "MASTER-signoff",
+            "page": 2
+          },
+          {
+            "id": "MASTER-contents",
+            "page": 3
+          },
+          {
+            "id": "MASTER-executive-overview",
+            "page": 4
+          },
+          {
+            "id": "MASTER-responsibility-overview",
+            "page": 5
+          },
+          {
+            "id": "BRD-cover",
+            "page": 6
+          },
+          {
+            "id": "BRD-contents",
+            "page": 7
+          },
+          {
+            "id": "BRD-01",
+            "page": 8
+          },
+          {
+            "id": "BRD-04",
+            "page": 9
+          },
+          {
+            "id": "BRD-JOURNEYS",
+            "page": 10
+          },
+          {
+            "id": "BRD-CHANNELS",
+            "page": 11
+          },
+          {
+            "id": "BRD-REVIEWS",
+            "page": 12
+          },
+          {
+            "id": "BRD-ASSESSMENT",
+            "page": 13
+          },
+          {
+            "id": "BRD-REGIONAL",
+            "page": 14
+          },
+          {
+            "id": "BRD-03",
+            "page": 15
+          },
+          {
+            "id": "BRD-JAPAN-VALIDATION",
+            "page": 16
+          },
+          {
+            "id": "BRD-IMPROVEMENT",
+            "page": 17
+          },
+          {
+            "id": "BRD-MEASUREMENT",
+            "page": 18
+          },
+          {
+            "id": "BRD-05",
+            "page": 19
+          },
+          {
+            "id": "BRD-DELIVERY-SCENARIOS",
+            "page": 20
+          },
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 21
+          },
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 22
+          },
+          {
+            "id": "TDD-MILESTONES",
+            "page": 23
+          },
+          {
+            "id": "TDD-MILESTONES-2",
+            "page": 24
+          },
+          {
+            "id": "BRD-glossary",
+            "page": 25
+          },
+          {
+            "id": "PRD-cover",
+            "page": 26
+          },
+          {
+            "id": "PRD-contents",
+            "page": 27
+          },
+          {
+            "id": "PRD-summary",
+            "page": 28
+          },
+          {
+            "id": "PRD-01",
+            "page": 29
+          },
+          {
+            "id": "PRD-BUILD-FEATURES",
+            "page": 30
+          },
+          {
+            "id": "PRD-DELIVERY-FEATURES",
+            "page": 31
+          },
+          {
+            "id": "PRD-02",
+            "page": 32
+          },
+          {
+            "id": "PRD-03",
+            "page": 33
+          },
+          {
+            "id": "PRD-QUALIFICATION",
+            "page": 34
+          },
+          {
+            "id": "PRD-04",
+            "page": 35
+          },
+          {
+            "id": "PRD-06",
+            "page": 36
+          },
+          {
+            "id": "PRD-JP-OVERVIEW",
+            "page": 37
+          },
+          {
+            "id": "PRD-JP-INTAKE",
+            "page": 38
+          },
+          {
+            "id": "PRD-JP-ROUTES-1",
+            "page": 39
+          },
+          {
+            "id": "PRD-JP-ROUTES-2",
+            "page": 40
+          },
+          {
+            "id": "PRD-JP-CONTENT",
+            "page": 41
+          },
+          {
+            "id": "PRD-JP-GATES",
+            "page": 42
+          },
+          {
+            "id": "PRD-JP-CONTACT",
+            "page": 43
+          },
+          {
+            "id": "PRD-JP-REVIVAL",
+            "page": 44
+          },
+          {
+            "id": "PRD-JP-HANDOFF",
+            "page": 45
+          },
+          {
+            "id": "PRD-JP-OPERATIONS",
+            "page": 46
+          },
+          {
+            "id": "PRD-JP-ADMIN",
+            "page": 47
+          },
+          {
+            "id": "PRD-JP-COVERAGE",
+            "page": 48
+          },
+          {
+            "id": "PRD-INTEGRATION",
+            "page": 49
+          },
+          {
+            "id": "PRD-ACCEPTANCE",
+            "page": 50
+          },
+          {
+            "id": "PRD-QUALITY",
+            "page": 51
+          },
+          {
+            "id": "PRD-RULES",
+            "page": 52
+          },
+          {
+            "id": "PRD-platform-scope",
+            "page": 53
+          },
+          {
+            "id": "PRD-scope",
+            "page": 54
+          },
+          {
+            "id": "PRD-business-scope",
+            "page": 55
+          },
+          {
+            "id": "OOS-PRD-removals",
+            "page": 56
+          },
+          {
+            "id": "PRD-glossary",
+            "page": 57
+          },
+          {
+            "id": "SAD-cover",
+            "page": 58
+          },
+          {
+            "id": "SAD-contents",
+            "page": 59
+          },
+          {
+            "id": "SAD-01",
+            "page": 60
+          },
+          {
+            "id": "SAD-SCOPE",
+            "page": 61
+          },
+          {
+            "id": "SAD-PLATFORM-OVERVIEW",
+            "page": 62
+          },
+          {
+            "id": "SAD-POC",
+            "page": 63
+          },
+          {
+            "id": "RES-CAPABILITIES",
+            "page": 64
+          },
+          {
+            "id": "ER-3-02-ER-3-02-ER-3-02-ER-3-02-RES-APP-FLOW-1-1-1-1",
+            "page": 65
+          },
+          {
+            "id": "SAD-AGENTS",
+            "page": 66
+          },
+          {
+            "id": "SAD-WORK",
+            "page": 67
+          },
+          {
+            "id": "SAD-RUNTIME",
+            "page": 68
+          },
+          {
+            "id": "ER-3-03-SAD-RUN-STATES-1",
+            "page": 69
+          },
+          {
+            "id": "SAD-VERSIONS",
+            "page": 70
+          },
+          {
+            "id": "SAD-POC-REVIEW",
+            "page": 71
+          },
+          {
+            "id": "ED-1",
+            "page": 72
+          },
+          {
+            "id": "ED-2",
+            "page": 73
+          },
+          {
+            "id": "ED-3",
+            "page": 74
+          },
+          {
+            "id": "ED-4",
+            "page": 75
+          },
+          {
+            "id": "ED-5",
+            "page": 76
+          },
+          {
+            "id": "ED-6",
+            "page": 77
+          },
+          {
+            "id": "ED-7",
+            "page": 78
+          },
+          {
+            "id": "ED-8",
+            "page": 79
+          },
+          {
+            "id": "SAD-04",
+            "page": 80
+          },
+          {
+            "id": "SAD-CONTROLS",
+            "page": 81
+          },
+          {
+            "id": "SAD-DATA-INTEGRITY",
+            "page": 82
+          },
+          {
+            "id": "SAD-SERVICE-CONTRACTS",
+            "page": 83
+          },
+          {
+            "id": "SAD-EXTERNAL-APIS",
+            "page": 84
+          },
+          {
+            "id": "SAD-MODELS",
+            "page": 85
+          },
+          {
+            "id": "SAD-CLI",
+            "page": 86
+          },
+          {
+            "id": "SAD-STACK-INFRA",
+            "page": 87
+          },
+          {
+            "id": "SAD-REGIONAL",
+            "page": 88
+          },
+          {
+            "id": "SAD-REGIONAL-ISOLATION",
+            "page": 89
+          },
+          {
+            "id": "SAD-SANDBOX",
+            "page": 90
+          },
+          {
+            "id": "SAD-METLIFE-SETUP",
+            "page": 91
+          },
+          {
+            "id": "SAD-METLIFE-DELIVERY",
+            "page": 92
+          },
+          {
+            "id": "SAD-ACCESS",
+            "page": 93
+          },
+          {
+            "id": "SAD-OPS",
+            "page": 94
+          },
+          {
+            "id": "SAD-08",
+            "page": 95
+          },
+          {
+            "id": "SAD-SIMULATION",
+            "page": 96
+          },
+          {
+            "id": "RES-ALTERNATIVES",
+            "page": 97
+          },
+          {
+            "id": "SAD-DIAGRAM",
+            "page": 98
+          },
+          {
+            "id": "SAD-DB-CORE",
+            "page": 99
+          },
+          {
+            "id": "SAD-DB-RUNS",
+            "page": 100
+          },
+          {
+            "id": "SAD-DB-FIELDS",
+            "page": 101
+          },
+          {
+            "id": "SAD-DB-RUN-FIELDS",
+            "page": 102
+          },
+          {
+            "id": "SAD-glossary",
+            "page": 103
+          },
+          {
+            "id": "TDD-cover",
+            "page": 104
+          },
+          {
+            "id": "TDD-contents",
+            "page": 105
+          },
+          {
+            "id": "TDD-SUMMARY",
+            "page": 106
+          },
+          {
+            "id": "TDD-NEW",
+            "page": 107
+          },
+          {
+            "id": "TDD-AGENT-MAP",
+            "page": 108
+          },
+          {
+            "id": "TDD-STAGE-CONTRACT",
+            "page": 109
+          },
+          {
+            "id": "TDD-04",
+            "page": 110
+          },
+          {
+            "id": "TDD-STAGE-RULES",
+            "page": 111
+          },
+          {
+            "id": "TDD-CONTROL-FLOW",
+            "page": 112
+          },
+          {
+            "id": "TDD-REVIEWS",
+            "page": 113
+          },
+          {
+            "id": "RES-REVIEWS",
+            "page": 114
+          },
+          {
+            "id": "TDD-ORCHESTRATION",
+            "page": 115
+          },
+          {
+            "id": "TDD-HOLD-ROUTING",
+            "page": 116
+          },
+          {
+            "id": "RES-PAUSE",
+            "page": 117
+          },
+          {
+            "id": "ED-52",
+            "page": 118
+          },
+          {
+            "id": "ED-53",
+            "page": 119
+          },
+          {
+            "id": "RES-UPGRADES",
+            "page": 120
+          },
+          {
+            "id": "TDD-DATA",
+            "page": 121
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
+            "page": 122
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
+            "page": 123
+          },
+          {
+            "id": "TDD-SCHEMA-2",
+            "page": 124
+          },
+          {
+            "id": "TDD-SCHEMA-3",
+            "page": 125
+          },
+          {
+            "id": "TDD-05",
+            "page": 126
+          },
+          {
+            "id": "TDD-FILES",
+            "page": 127
+          },
+          {
+            "id": "ED-9",
+            "page": 128
+          },
+          {
+            "id": "ED-10",
+            "page": 129
+          },
+          {
+            "id": "ED-11",
+            "page": 130
+          },
+          {
+            "id": "ED-12",
+            "page": 131
+          },
+          {
+            "id": "ED-13",
+            "page": 132
+          },
+          {
+            "id": "ED-14",
+            "page": 133
+          },
+          {
+            "id": "TDD-CODE-CONTRACT",
+            "page": 134
+          },
+          {
+            "id": "TDD-GENERATION",
+            "page": 135
+          },
+          {
+            "id": "ER-4-05-ER-4-05-ER-4-05-ER-4-05-TDD-06-1-1-1-1",
+            "page": 136
+          },
+          {
+            "id": "TDD-CHANGE-REVIEW",
+            "page": 137
+          },
+          {
+            "id": "ED-15",
+            "page": 138
+          },
+          {
+            "id": "ED-16",
+            "page": 139
+          },
+          {
+            "id": "ED-17",
+            "page": 140
+          },
+          {
+            "id": "ED-18",
+            "page": 141
+          },
+          {
+            "id": "ED-19",
+            "page": 142
+          },
+          {
+            "id": "ED-21",
+            "page": 143
+          },
+          {
+            "id": "ED-22",
+            "page": 144
+          },
+          {
+            "id": "ED-23",
+            "page": 145
+          },
+          {
+            "id": "ED-24",
+            "page": 146
+          },
+          {
+            "id": "ED-25",
+            "page": 147
+          },
+          {
+            "id": "ED-26",
+            "page": 148
+          },
+          {
+            "id": "ED-27",
+            "page": 149
+          },
+          {
+            "id": "RES-PERSONAS",
+            "page": 150
+          },
+          {
+            "id": "ED-28",
+            "page": 151
+          },
+          {
+            "id": "ED-29",
+            "page": 152
+          },
+          {
+            "id": "ED-30",
+            "page": 153
+          },
+          {
+            "id": "ED-31",
+            "page": 154
+          },
+          {
+            "id": "ED-32",
+            "page": 155
+          },
+          {
+            "id": "ED-33",
+            "page": 156
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-6",
+            "page": 157
+          },
+          {
+            "id": "TDD-INFRA",
+            "page": 158
+          },
+          {
+            "id": "ED-54",
+            "page": 159
+          },
+          {
+            "id": "ED-55",
+            "page": 160
+          },
+          {
+            "id": "TDD-PROFILE",
+            "page": 161
+          },
+          {
+            "id": "TDD-PROFILE-RECOVERY",
+            "page": 162
+          },
+          {
+            "id": "TDD-COST",
+            "page": 163
+          },
+          {
+            "id": "TDD-COST-CONTROL",
+            "page": 164
+          },
+          {
+            "id": "TDD-RECOVERY",
+            "page": 165
+          },
+          {
+            "id": "TDD-RETENTION",
+            "page": 166
+          },
+          {
+            "id": "TDD-PRIVACY-PACKS",
+            "page": 167
+          },
+          {
+            "id": "TDD-RETENTION-CLASSES",
+            "page": 168
+          },
+          {
+            "id": "TDD-RETENTION-EVIDENCE",
+            "page": 169
+          },
+          {
+            "id": "RES-DATA",
+            "page": 170
+          },
+          {
+            "id": "TDD-DATA-LIFECYCLE",
+            "page": 171
+          },
+          {
+            "id": "TDD-OBS",
+            "page": 172
+          },
+          {
+            "id": "TDD-OPS",
+            "page": 173
+          },
+          {
+            "id": "RES-STACK",
+            "page": 174
+          },
+          {
+            "id": "RES-OPERATIONS",
+            "page": 175
+          },
+          {
+            "id": "RES-HARNESS",
+            "page": 176
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-1",
+            "page": 177
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+            "page": 178
+          },
+          {
+            "id": "ED-34",
+            "page": 179
+          },
+          {
+            "id": "ED-37",
+            "page": 180
+          },
+          {
+            "id": "ED-38",
+            "page": 181
+          },
+          {
+            "id": "ED-39",
+            "page": 182
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
+            "page": 183
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
+            "page": 184
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
+            "page": 185
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-11",
+            "page": 186
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+            "page": 187
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-13",
+            "page": 188
+          },
+          {
+            "id": "TDD-SETUP-READINESS",
+            "page": 189
+          },
+          {
+            "id": "RES-DELIVERY",
+            "page": 190
+          },
+          {
+            "id": "TDD-DELIVERY-EXIT",
+            "page": 191
+          },
+          {
+            "id": "ED-40",
+            "page": 192
+          },
+          {
+            "id": "ED-41",
+            "page": 193
+          },
+          {
+            "id": "ED-42",
+            "page": 194
+          },
+          {
+            "id": "ED-43",
+            "page": 195
+          },
+          {
+            "id": "ED-44",
+            "page": 196
+          },
+          {
+            "id": "ED-45",
+            "page": 197
+          },
+          {
+            "id": "ED-46",
+            "page": 198
+          },
+          {
+            "id": "ED-47",
+            "page": 199
+          },
+          {
+            "id": "ED-48",
+            "page": 200
+          },
+          {
+            "id": "ED-49",
+            "page": 201
+          },
+          {
+            "id": "ED-50",
+            "page": 202
+          },
+          {
+            "id": "TDD-IMPROVEMENT-FLOW",
+            "page": 203
+          },
+          {
+            "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+            "page": 204
+          },
+          {
+            "id": "ED-56",
+            "page": 205
+          },
+          {
+            "id": "ED-57",
+            "page": 206
+          },
+          {
+            "id": "RES-OCASES",
+            "page": 207
+          },
+          {
+            "id": "TDD-REPLAY-CASES-2",
+            "page": 208
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-1",
+            "page": 209
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-2",
+            "page": 210
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-3",
+            "page": 211
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-4",
+            "page": 212
+          },
+          {
+            "id": "TDD-AGENTS-CONTEXT",
+            "page": 213
+          },
+          {
+            "id": "TDD-AGENTS-PLAN",
+            "page": 214
+          },
+          {
+            "id": "TDD-AGENTS-CASES",
+            "page": 215
+          },
+          {
+            "id": "TDD-AGENTS-DESIGN",
+            "page": 216
+          },
+          {
+            "id": "TDD-AGENTS-BUILD",
+            "page": 217
+          },
+          {
+            "id": "TDD-AGENTS-DATA",
+            "page": 218
+          },
+          {
+            "id": "TDD-AGENTS-TOOLS",
+            "page": 219
+          },
+          {
+            "id": "TDD-AGENTS-REVIEW",
+            "page": 220
+          },
+          {
+            "id": "TDD-AGENTS-QUALITY",
+            "page": 221
+          },
+          {
+            "id": "TDD-AGENTS-CONTRACTS",
+            "page": 222
+          },
+          {
+            "id": "TDD-AGENTS-RUNTIME",
+            "page": 223
+          },
+          {
+            "id": "TDD-AGENTS-HANDOVER",
+            "page": 224
+          },
+          {
+            "id": "TDD-SCENARIOS-1",
+            "page": 225
+          },
+          {
+            "id": "TDD-SCENARIOS-2",
+            "page": 226
+          },
+          {
+            "id": "TDD-SCENARIOS-3",
+            "page": 227
+          },
+          {
+            "id": "TDD-CHANGE-CASES",
+            "page": 228
+          },
+          {
+            "id": "TDD-TRACE",
+            "page": 229
+          },
+          {
+            "id": "TDD-LIB1",
+            "page": 230
+          },
+          {
+            "id": "TDD-LIB2",
+            "page": 231
+          },
+          {
+            "id": "TDD-LIB3",
+            "page": 232
+          },
+          {
+            "id": "TDD-LIB4",
+            "page": 233
+          },
+          {
+            "id": "TDD-FE1",
+            "page": 234
+          },
+          {
+            "id": "TDD-FE2",
+            "page": 235
+          },
+          {
+            "id": "TDD-FE3",
+            "page": 236
+          },
+          {
+            "id": "TDD-FE4",
+            "page": 237
+          },
+          {
+            "id": "TDD-CLI1",
+            "page": 238
+          },
+          {
+            "id": "TDD-CLI-BUILD",
+            "page": 239
+          },
+          {
+            "id": "TDD-CLI2",
+            "page": 240
+          },
+          {
+            "id": "TDD-glossary",
+            "page": 241
+          },
+          {
+            "id": "INFRA-appendix",
+            "page": 242
+          },
+          {
+            "id": "INFRA-AIAE",
+            "page": 243
+          },
+          {
+            "id": "INFRA-POC",
+            "page": 244
+          },
+          {
+            "id": "OOS-appendix",
+            "page": 245
+          }
+        ],
+        "integrity": {
+          "missingIDs": [],
+          "unexpectedContentChanges": [],
+          "changedOriginalRecords": [],
+          "originalSVGsUnchanged": true
+        }
+      },
+      "checks": {
+        "screen": {
+          "pages": 248,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 21,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 22,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 23,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 24,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            },
+            {
+              "id": "ED-44",
+              "page": 198,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 199,
+              "widthMM": 209.996484375,
+              "heightMM": 218.69466145833334,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 248,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 21,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 22,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 23,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 24,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            },
+            {
+              "id": "ED-44",
+              "page": 198,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 199,
+              "widthMM": 209.996484375,
+              "heightMM": 296.99892578124997,
+              "clearanceMM": 75.30289713541667
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "htmlSHA256": "5686c978d4ec60096210ed78fcf834f4cd768a7a8ba47053b0b7086640308c07",
+      "previousHashes": {
+        "html": "a2da3ea6d8b37942bf1c52901eaea148da2d71d452dd76df648c8d6c28a595d4",
+        "pdf": "54ddc4a6d50cf00e1308c015218789f02e3a6278e6b1fe7d5c260c39b0fc6e19"
+      },
+      "hashes": {
+        "html": "5686c978d4ec60096210ed78fcf834f4cd768a7a8ba47053b0b7086640308c07",
+        "pdf": "532d92e87a167131b9534b257753713b77f56582759f8e8397af7e9b0a2cd04e"
+      },
+      "pdfValidation": {
+        "pages": 248,
+        "landscapePages": [
+          21,
+          22,
+          23,
+          24,
+          100,
+          198
+        ],
+        "errors": []
+      },
+      "reloadValidation": {
+        "reloadChecksPassed": true,
+        "checkedLinks": 34,
+        "linkErrors": [],
+        "trackingPreserved": true
+      },
+      "visualReviewPassed": true,
+      "latestNumberingValidation": "AIAE_Dependency_Numbering_Validation.json"
+    },
+    "brd": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/02_AIAE_Business_Requirements.html",
+      "audit": {
+        "beforePages": 20,
+        "pages": 22,
+        "changes": [
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-16",
+            "page": 17,
+            "title": "Deployment dates \u00b7 16 Nov 2026 start"
+          },
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 16,
+            "title": "Development starts Monday, 16 Nov 2026"
+          },
+          {
+            "id": "BRD-contents",
+            "page": 2,
+            "title": "Contents"
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-23",
+            "page": 19,
+            "title": "Deployment dates \u00b7 23 Nov 2026 start"
+          },
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 18,
+            "title": "Development starts Monday, 23 Nov 2026"
+          },
+          {
+            "id": "BRD-DELIVERY-SCENARIOS",
+            "page": 15,
+            "title": "Delivery milestones \u00b7 two start scenarios"
+          }
+        ],
+        "pageMap": [
+          {
+            "id": "BRD-cover",
+            "page": 1
+          },
+          {
+            "id": "BRD-contents",
+            "page": 2
+          },
+          {
+            "id": "BRD-01",
+            "page": 3
+          },
+          {
+            "id": "BRD-04",
+            "page": 4
+          },
+          {
+            "id": "BRD-JOURNEYS",
+            "page": 5
+          },
+          {
+            "id": "BRD-CHANNELS",
+            "page": 6
+          },
+          {
+            "id": "BRD-REVIEWS",
+            "page": 7
+          },
+          {
+            "id": "BRD-ASSESSMENT",
+            "page": 8
+          },
+          {
+            "id": "BRD-REGIONAL",
+            "page": 9
+          },
+          {
+            "id": "BRD-03",
+            "page": 10
+          },
+          {
+            "id": "BRD-JAPAN-VALIDATION",
+            "page": 11
+          },
+          {
+            "id": "BRD-IMPROVEMENT",
+            "page": 12
+          },
+          {
+            "id": "BRD-MEASUREMENT",
+            "page": 13
+          },
+          {
+            "id": "BRD-05",
+            "page": 14
+          },
+          {
+            "id": "BRD-DELIVERY-SCENARIOS",
+            "page": 15
+          },
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 16
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-16",
+            "page": 17
+          },
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 18
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-23",
+            "page": 19
+          },
+          {
+            "id": "TDD-MILESTONES",
+            "page": 20
+          },
+          {
+            "id": "TDD-MILESTONES-2",
+            "page": 21
+          },
+          {
+            "id": "BRD-glossary",
+            "page": 22
+          }
+        ],
+        "retainedTrackingText": "",
+        "beforePageMap": [
+          {
+            "id": "BRD-cover",
+            "page": 1
+          },
+          {
+            "id": "BRD-contents",
+            "page": 2
+          },
+          {
+            "id": "BRD-01",
+            "page": 3
+          },
+          {
+            "id": "BRD-04",
+            "page": 4
+          },
+          {
+            "id": "BRD-JOURNEYS",
+            "page": 5
+          },
+          {
+            "id": "BRD-CHANNELS",
+            "page": 6
+          },
+          {
+            "id": "BRD-REVIEWS",
+            "page": 7
+          },
+          {
+            "id": "BRD-ASSESSMENT",
+            "page": 8
+          },
+          {
+            "id": "BRD-REGIONAL",
+            "page": 9
+          },
+          {
+            "id": "BRD-03",
+            "page": 10
+          },
+          {
+            "id": "BRD-JAPAN-VALIDATION",
+            "page": 11
+          },
+          {
+            "id": "BRD-IMPROVEMENT",
+            "page": 12
+          },
+          {
+            "id": "BRD-MEASUREMENT",
+            "page": 13
+          },
+          {
+            "id": "BRD-05",
+            "page": 14
+          },
+          {
+            "id": "BRD-DELIVERY-SCENARIOS",
+            "page": 15
+          },
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 16
+          },
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 17
+          },
+          {
+            "id": "TDD-MILESTONES",
+            "page": 18
+          },
+          {
+            "id": "TDD-MILESTONES-2",
+            "page": 19
+          },
+          {
+            "id": "BRD-glossary",
+            "page": 20
+          }
+        ],
+        "integrity": {
+          "missingIDs": [],
+          "unexpectedContentChanges": [],
+          "changedOriginalRecords": [],
+          "originalSVGsUnchanged": true
+        }
+      },
+      "checks": {
+        "screen": {
+          "pages": 22,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 16,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 17,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 18,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 19,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 22,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 16,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 17,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 18,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 19,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "htmlSHA256": "6c9e71590d0b9b40e2b7fa02fd3e87c1ace0ad0bfe68899b2539a2fe9335d711",
+      "previousHashes": {
+        "html": "d358ffcc2e845f3f9b8e2104e369df1811867e5565c603372fb6f6e2cfdb2e85",
+        "pdf": "6cb595c1fbe4ba23e7159acd4a10a193707d062190a25b7892577a6834208b8c"
+      },
+      "hashes": {
+        "html": "6c9e71590d0b9b40e2b7fa02fd3e87c1ace0ad0bfe68899b2539a2fe9335d711",
+        "pdf": "f4f31cb4c004a326929a72a8375f8ecaf6fed89c9f76c8e1b131bdef0f596e52"
+      },
+      "pdfValidation": {
+        "pages": 22,
+        "landscapePages": [
+          16,
+          17,
+          18,
+          19
+        ],
+        "errors": []
+      },
+      "reloadValidation": {
+        "reloadChecksPassed": true,
+        "checkedLinks": 22,
+        "linkErrors": [],
+        "trackingPreserved": true
+      },
+      "visualReviewPassed": true,
+      "latestNumberingValidation": "AIAE_Dependency_Numbering_Validation.json"
+    },
+    "tdd": {
+      "file": "/Users/sahilsingh/Desktop/metlife/docs/aiae/blueprint/Four_Document_Suite_V0.1/04_AIAE_Technical_Details.html",
+      "audit": {
+        "beforePages": 133,
+        "pages": 134,
+        "changes": [
+          {
+            "id": "TDD-DEPENDENCY-TRACKING",
+            "page": 90,
+            "title": "External tasks and work tracking"
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 89,
+            "title": "Delivery dependency register"
+          }
+        ],
+        "pageMap": [
+          {
+            "id": "TDD-cover",
+            "page": 1
+          },
+          {
+            "id": "TDD-contents",
+            "page": 2
+          },
+          {
+            "id": "TDD-SUMMARY",
+            "page": 3
+          },
+          {
+            "id": "TDD-NEW",
+            "page": 4
+          },
+          {
+            "id": "TDD-AGENT-MAP",
+            "page": 5
+          },
+          {
+            "id": "TDD-STAGE-CONTRACT",
+            "page": 6
+          },
+          {
+            "id": "TDD-04",
+            "page": 7
+          },
+          {
+            "id": "TDD-STAGE-RULES",
+            "page": 8
+          },
+          {
+            "id": "TDD-CONTROL-FLOW",
+            "page": 9
+          },
+          {
+            "id": "TDD-REVIEWS",
+            "page": 10
+          },
+          {
+            "id": "RES-REVIEWS",
+            "page": 11
+          },
+          {
+            "id": "TDD-ORCHESTRATION",
+            "page": 12
+          },
+          {
+            "id": "TDD-HOLD-ROUTING",
+            "page": 13
+          },
+          {
+            "id": "RES-PAUSE",
+            "page": 14
+          },
+          {
+            "id": "RES-TRIGGERS",
+            "page": 15
+          },
+          {
+            "id": "RES-UPGRADES",
+            "page": 16
+          },
+          {
+            "id": "TDD-DATA",
+            "page": 17
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
+            "page": 18
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
+            "page": 19
+          },
+          {
+            "id": "TDD-SCHEMA-2",
+            "page": 20
+          },
+          {
+            "id": "TDD-SCHEMA-3",
+            "page": 21
+          },
+          {
+            "id": "TDD-05",
+            "page": 22
+          },
+          {
+            "id": "TDD-FILES",
+            "page": 23
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-1",
+            "page": 24
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-2",
+            "page": 25
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-3",
+            "page": 26
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-4",
+            "page": 27
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-5",
+            "page": 28
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-6",
+            "page": 29
+          },
+          {
+            "id": "TDD-CODE-CONTRACT",
+            "page": 30
+          },
+          {
+            "id": "TDD-GENERATION",
+            "page": 31
+          },
+          {
+            "id": "ER-4-05-ER-4-05-ER-4-05-ER-4-05-TDD-06-1-1-1-1",
+            "page": 32
+          },
+          {
+            "id": "TDD-CHANGE-REVIEW",
+            "page": 33
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-1",
+            "page": 34
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-2",
+            "page": 35
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
+            "page": 36
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-4",
+            "page": 37
+          },
+          {
+            "id": "ED-19",
+            "page": 38
+          },
+          {
+            "id": "ED-21",
+            "page": 39
+          },
+          {
+            "id": "ED-22",
+            "page": 40
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-9",
+            "page": 41
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-10",
+            "page": 42
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-11",
+            "page": 43
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-12",
+            "page": 44
+          },
+          {
+            "id": "RES-PERSONAS",
+            "page": 45
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-1",
+            "page": 46
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-2",
+            "page": 47
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-3",
+            "page": 48
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-4",
+            "page": 49
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-5",
+            "page": 50
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-6",
+            "page": 51
+          },
+          {
+            "id": "TDD-INFRA",
+            "page": 52
+          },
+          {
+            "id": "TDD-RELEASE",
+            "page": 53
+          },
+          {
+            "id": "TDD-PROFILE",
+            "page": 54
+          },
+          {
+            "id": "TDD-PROFILE-RECOVERY",
+            "page": 55
+          },
+          {
+            "id": "TDD-COST",
+            "page": 56
+          },
+          {
+            "id": "TDD-COST-CONTROL",
+            "page": 57
+          },
+          {
+            "id": "TDD-RECOVERY",
+            "page": 58
+          },
+          {
+            "id": "TDD-RETENTION",
+            "page": 59
+          },
+          {
+            "id": "TDD-PRIVACY-PACKS",
+            "page": 60
+          },
+          {
+            "id": "TDD-RETENTION-CLASSES",
+            "page": 61
+          },
+          {
+            "id": "TDD-RETENTION-EVIDENCE",
+            "page": 62
+          },
+          {
+            "id": "RES-DATA",
+            "page": 63
+          },
+          {
+            "id": "TDD-DATA-LIFECYCLE",
+            "page": 64
+          },
+          {
+            "id": "TDD-OBS",
+            "page": 65
+          },
+          {
+            "id": "TDD-OPS",
+            "page": 66
+          },
+          {
+            "id": "RES-STACK",
+            "page": 67
+          },
+          {
+            "id": "RES-OPERATIONS",
+            "page": 68
+          },
+          {
+            "id": "RES-HARNESS",
+            "page": 69
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-1",
+            "page": 70
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+            "page": 71
+          },
+          {
+            "id": "ED-34",
+            "page": 72
+          },
+          {
+            "id": "ED-37",
+            "page": 73
+          },
+          {
+            "id": "ED-38",
+            "page": 74
+          },
+          {
+            "id": "ED-39",
+            "page": 75
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
+            "page": 76
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
+            "page": 77
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
+            "page": 78
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-11",
+            "page": 79
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+            "page": 80
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-13",
+            "page": 81
+          },
+          {
+            "id": "TDD-SETUP-READINESS",
+            "page": 82
+          },
+          {
+            "id": "RES-DELIVERY",
+            "page": 83
+          },
+          {
+            "id": "TDD-DELIVERY-EXIT",
+            "page": 84
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-1",
+            "page": 85
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-2",
+            "page": 86
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-3",
+            "page": 87
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-4",
+            "page": 88
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 89
+          },
+          {
+            "id": "TDD-DEPENDENCY-TRACKING",
+            "page": 90
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-6",
+            "page": 91
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-7",
+            "page": 92
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-8",
+            "page": 93
+          },
+          {
+            "id": "ED-48",
+            "page": 94
+          },
+          {
+            "id": "ED-49",
+            "page": 95
+          },
+          {
+            "id": "ED-50",
+            "page": 96
+          },
+          {
+            "id": "TDD-IMPROVEMENT-FLOW",
+            "page": 97
+          },
+          {
+            "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+            "page": 98
+          },
+          {
+            "id": "RES-SIMULATION",
+            "page": 99
+          },
+          {
+            "id": "RES-OCASES",
+            "page": 100
+          },
+          {
+            "id": "TDD-REPLAY-CASES-2",
+            "page": 101
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-1",
+            "page": 102
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-2",
+            "page": 103
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-3",
+            "page": 104
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-4",
+            "page": 105
+          },
+          {
+            "id": "TDD-AGENTS-CONTEXT",
+            "page": 106
+          },
+          {
+            "id": "TDD-AGENTS-PLAN",
+            "page": 107
+          },
+          {
+            "id": "TDD-AGENTS-CASES",
+            "page": 108
+          },
+          {
+            "id": "TDD-AGENTS-DESIGN",
+            "page": 109
+          },
+          {
+            "id": "TDD-AGENTS-BUILD",
+            "page": 110
+          },
+          {
+            "id": "TDD-AGENTS-DATA",
+            "page": 111
+          },
+          {
+            "id": "TDD-AGENTS-TOOLS",
+            "page": 112
+          },
+          {
+            "id": "TDD-AGENTS-REVIEW",
+            "page": 113
+          },
+          {
+            "id": "TDD-AGENTS-QUALITY",
+            "page": 114
+          },
+          {
+            "id": "TDD-AGENTS-CONTRACTS",
+            "page": 115
+          },
+          {
+            "id": "TDD-AGENTS-RUNTIME",
+            "page": 116
+          },
+          {
+            "id": "TDD-AGENTS-HANDOVER",
+            "page": 117
+          },
+          {
+            "id": "TDD-SCENARIOS-1",
+            "page": 118
+          },
+          {
+            "id": "TDD-SCENARIOS-2",
+            "page": 119
+          },
+          {
+            "id": "TDD-SCENARIOS-3",
+            "page": 120
+          },
+          {
+            "id": "TDD-CHANGE-CASES",
+            "page": 121
+          },
+          {
+            "id": "TDD-TRACE",
+            "page": 122
+          },
+          {
+            "id": "TDD-LIB1",
+            "page": 123
+          },
+          {
+            "id": "TDD-LIB2",
+            "page": 124
+          },
+          {
+            "id": "TDD-LIB3",
+            "page": 125
+          },
+          {
+            "id": "TDD-LIB4",
+            "page": 126
+          },
+          {
+            "id": "TDD-FE1",
+            "page": 127
+          },
+          {
+            "id": "TDD-FE2",
+            "page": 128
+          },
+          {
+            "id": "TDD-FE3",
+            "page": 129
+          },
+          {
+            "id": "TDD-FE4",
+            "page": 130
+          },
+          {
+            "id": "TDD-CLI1",
+            "page": 131
+          },
+          {
+            "id": "TDD-CLI-BUILD",
+            "page": 132
+          },
+          {
+            "id": "TDD-CLI2",
+            "page": 133
+          },
+          {
+            "id": "TDD-glossary",
+            "page": 134
+          }
+        ],
+        "retainedTrackingText": "Technical design / 10 \u00b7 Delivery readiness and handoverExternal tasks and work trackingExternal tasks and work trackingUse MetLife\u2019s existing ticketing and engineering tools. No enterprise approval, budget or timesheet module is added.ItemRequired specification / closureTask recorddependency_id, category, affected task IDs, request/contract version, MetLife ticket/reference, named owner/deputy, submitted/needed/expected dates, service target, status, evidence and last check. Categories include firewall, DNS, certificates, identities, access and package approval.Early discoveryPlanning identifies dependencies before release of build tasks. Prepare a request with destination, purpose, least permission and required date; a named authorised person submits it unless an approved ticket adapter exists.Tracking / resumeProposed daily review of open tasks; remind one business day before due, escalate overdue to coordinator/deputy. Ticket closure is not working access: test permitted/denied operations first, then generate a version-bound dependency-resolution event.Boards / Repos / PipelinesLink work-item ID \u2192 request/context \u2192 plan \u2192 branch/PR \u2192 candidate \u2192 pipeline/evidence. Keep manual links as the baseline; two-way Boards writes and automatic merges remain pending. MetLife\u2019s branch policies and authoritative approval system apply.Developer handoffVS Code uses the identified clone/worktree and owner manifest. Developers review diffs and protected tests locally; AIAE records human changes and conflicts. Pipeline identity alone deploys signed candidates to the authorised development environment.Use the delivery dependency register for the current named contacts, proposed dates, status and Gantt links.Hosting allowance. Initial platform deployment and hosting use a two-week planning window. The discussion estimated approximately 2\u20133 weeks; a third week requires review of the affected milestone forecast.",
+        "beforePageMap": [
+          {
+            "id": "TDD-cover",
+            "page": 1
+          },
+          {
+            "id": "TDD-contents",
+            "page": 2
+          },
+          {
+            "id": "TDD-SUMMARY",
+            "page": 3
+          },
+          {
+            "id": "TDD-NEW",
+            "page": 4
+          },
+          {
+            "id": "TDD-AGENT-MAP",
+            "page": 5
+          },
+          {
+            "id": "TDD-STAGE-CONTRACT",
+            "page": 6
+          },
+          {
+            "id": "TDD-04",
+            "page": 7
+          },
+          {
+            "id": "TDD-STAGE-RULES",
+            "page": 8
+          },
+          {
+            "id": "TDD-CONTROL-FLOW",
+            "page": 9
+          },
+          {
+            "id": "TDD-REVIEWS",
+            "page": 10
+          },
+          {
+            "id": "RES-REVIEWS",
+            "page": 11
+          },
+          {
+            "id": "TDD-ORCHESTRATION",
+            "page": 12
+          },
+          {
+            "id": "TDD-HOLD-ROUTING",
+            "page": 13
+          },
+          {
+            "id": "RES-PAUSE",
+            "page": 14
+          },
+          {
+            "id": "RES-TRIGGERS",
+            "page": 15
+          },
+          {
+            "id": "RES-UPGRADES",
+            "page": 16
+          },
+          {
+            "id": "TDD-DATA",
+            "page": 17
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
+            "page": 18
+          },
+          {
+            "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
+            "page": 19
+          },
+          {
+            "id": "TDD-SCHEMA-2",
+            "page": 20
+          },
+          {
+            "id": "TDD-SCHEMA-3",
+            "page": 21
+          },
+          {
+            "id": "TDD-05",
+            "page": 22
+          },
+          {
+            "id": "TDD-FILES",
+            "page": 23
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-1",
+            "page": 24
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-2",
+            "page": 25
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-3",
+            "page": 26
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-4",
+            "page": 27
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-5",
+            "page": 28
+          },
+          {
+            "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-6",
+            "page": 29
+          },
+          {
+            "id": "TDD-CODE-CONTRACT",
+            "page": 30
+          },
+          {
+            "id": "TDD-GENERATION",
+            "page": 31
+          },
+          {
+            "id": "ER-4-05-ER-4-05-ER-4-05-ER-4-05-TDD-06-1-1-1-1",
+            "page": 32
+          },
+          {
+            "id": "TDD-CHANGE-REVIEW",
+            "page": 33
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-1",
+            "page": 34
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-2",
+            "page": 35
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
+            "page": 36
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-4",
+            "page": 37
+          },
+          {
+            "id": "ED-19",
+            "page": 38
+          },
+          {
+            "id": "ED-21",
+            "page": 39
+          },
+          {
+            "id": "ED-22",
+            "page": 40
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-9",
+            "page": 41
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-10",
+            "page": 42
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-11",
+            "page": 43
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-12",
+            "page": 44
+          },
+          {
+            "id": "RES-PERSONAS",
+            "page": 45
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-1",
+            "page": 46
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-2",
+            "page": 47
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-3",
+            "page": 48
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-4",
+            "page": 49
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-5",
+            "page": 50
+          },
+          {
+            "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-6",
+            "page": 51
+          },
+          {
+            "id": "TDD-INFRA",
+            "page": 52
+          },
+          {
+            "id": "TDD-RELEASE",
+            "page": 53
+          },
+          {
+            "id": "TDD-PROFILE",
+            "page": 54
+          },
+          {
+            "id": "TDD-PROFILE-RECOVERY",
+            "page": 55
+          },
+          {
+            "id": "TDD-COST",
+            "page": 56
+          },
+          {
+            "id": "TDD-COST-CONTROL",
+            "page": 57
+          },
+          {
+            "id": "TDD-RECOVERY",
+            "page": 58
+          },
+          {
+            "id": "TDD-RETENTION",
+            "page": 59
+          },
+          {
+            "id": "TDD-PRIVACY-PACKS",
+            "page": 60
+          },
+          {
+            "id": "TDD-RETENTION-CLASSES",
+            "page": 61
+          },
+          {
+            "id": "TDD-RETENTION-EVIDENCE",
+            "page": 62
+          },
+          {
+            "id": "RES-DATA",
+            "page": 63
+          },
+          {
+            "id": "TDD-DATA-LIFECYCLE",
+            "page": 64
+          },
+          {
+            "id": "TDD-OBS",
+            "page": 65
+          },
+          {
+            "id": "TDD-OPS",
+            "page": 66
+          },
+          {
+            "id": "RES-STACK",
+            "page": 67
+          },
+          {
+            "id": "RES-OPERATIONS",
+            "page": 68
+          },
+          {
+            "id": "RES-HARNESS",
+            "page": 69
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-1",
+            "page": 70
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+            "page": 71
+          },
+          {
+            "id": "ED-34",
+            "page": 72
+          },
+          {
+            "id": "ED-37",
+            "page": 73
+          },
+          {
+            "id": "ED-38",
+            "page": 74
+          },
+          {
+            "id": "ED-39",
+            "page": 75
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
+            "page": 76
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
+            "page": 77
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
+            "page": 78
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-11",
+            "page": 79
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+            "page": 80
+          },
+          {
+            "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-13",
+            "page": 81
+          },
+          {
+            "id": "TDD-SETUP-READINESS",
+            "page": 82
+          },
+          {
+            "id": "RES-DELIVERY",
+            "page": 83
+          },
+          {
+            "id": "TDD-DELIVERY-EXIT",
+            "page": 84
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-1",
+            "page": 85
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-2",
+            "page": 86
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-3",
+            "page": 87
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-4",
+            "page": 88
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 89
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-6",
+            "page": 90
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-7",
+            "page": 91
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-8",
+            "page": 92
+          },
+          {
+            "id": "ED-48",
+            "page": 93
+          },
+          {
+            "id": "ED-49",
+            "page": 94
+          },
+          {
+            "id": "ED-50",
+            "page": 95
+          },
+          {
+            "id": "TDD-IMPROVEMENT-FLOW",
+            "page": 96
+          },
+          {
+            "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+            "page": 97
+          },
+          {
+            "id": "RES-SIMULATION",
+            "page": 98
+          },
+          {
+            "id": "RES-OCASES",
+            "page": 99
+          },
+          {
+            "id": "TDD-REPLAY-CASES-2",
+            "page": 100
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-1",
+            "page": 101
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-2",
+            "page": 102
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-3",
+            "page": 103
+          },
+          {
+            "id": "TDD-AGENT-MATRIX-4",
+            "page": 104
+          },
+          {
+            "id": "TDD-AGENTS-CONTEXT",
+            "page": 105
+          },
+          {
+            "id": "TDD-AGENTS-PLAN",
+            "page": 106
+          },
+          {
+            "id": "TDD-AGENTS-CASES",
+            "page": 107
+          },
+          {
+            "id": "TDD-AGENTS-DESIGN",
+            "page": 108
+          },
+          {
+            "id": "TDD-AGENTS-BUILD",
+            "page": 109
+          },
+          {
+            "id": "TDD-AGENTS-DATA",
+            "page": 110
+          },
+          {
+            "id": "TDD-AGENTS-TOOLS",
+            "page": 111
+          },
+          {
+            "id": "TDD-AGENTS-REVIEW",
+            "page": 112
+          },
+          {
+            "id": "TDD-AGENTS-QUALITY",
+            "page": 113
+          },
+          {
+            "id": "TDD-AGENTS-CONTRACTS",
+            "page": 114
+          },
+          {
+            "id": "TDD-AGENTS-RUNTIME",
+            "page": 115
+          },
+          {
+            "id": "TDD-AGENTS-HANDOVER",
+            "page": 116
+          },
+          {
+            "id": "TDD-SCENARIOS-1",
+            "page": 117
+          },
+          {
+            "id": "TDD-SCENARIOS-2",
+            "page": 118
+          },
+          {
+            "id": "TDD-SCENARIOS-3",
+            "page": 119
+          },
+          {
+            "id": "TDD-CHANGE-CASES",
+            "page": 120
+          },
+          {
+            "id": "TDD-TRACE",
+            "page": 121
+          },
+          {
+            "id": "TDD-LIB1",
+            "page": 122
+          },
+          {
+            "id": "TDD-LIB2",
+            "page": 123
+          },
+          {
+            "id": "TDD-LIB3",
+            "page": 124
+          },
+          {
+            "id": "TDD-LIB4",
+            "page": 125
+          },
+          {
+            "id": "TDD-FE1",
+            "page": 126
+          },
+          {
+            "id": "TDD-FE2",
+            "page": 127
+          },
+          {
+            "id": "TDD-FE3",
+            "page": 128
+          },
+          {
+            "id": "TDD-FE4",
+            "page": 129
+          },
+          {
+            "id": "TDD-CLI1",
+            "page": 130
+          },
+          {
+            "id": "TDD-CLI-BUILD",
+            "page": 131
+          },
+          {
+            "id": "TDD-CLI2",
+            "page": 132
+          },
+          {
+            "id": "TDD-glossary",
+            "page": 133
+          }
+        ],
+        "integrity": {
+          "missingIDs": [],
+          "unexpectedContentChanges": [],
+          "changedOriginalRecords": [],
+          "originalSVGsUnchanged": true
+        }
+      },
+      "checks": {
+        "screen": {
+          "pages": 134,
+          "errors": [],
+          "layout": [
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 89,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 90,
+              "widthMM": 209.996484375,
+              "heightMM": 236.18610026041665,
+              "clearanceMM": 5.998600260416667
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 134,
+          "errors": [],
+          "layout": [
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 89,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            },
+            {
+              "id": "TDD-DEPENDENCY-TRACKING",
+              "page": 90,
+              "widthMM": 209.996484375,
+              "heightMM": 296.99892578124997,
+              "clearanceMM": 57.81145833333333
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "htmlSHA256": "de315fdb31ac973dedf13bebbbe534c73a1113042af6bc73478a83205f3ef0c0",
+      "previousHashes": {
+        "html": "9f5105f90a26b3ccdec6bde1f75ba1ae59a8a9498b294390d5b07979a3aad61f",
+        "pdf": "699e8f162404e281566a8af0f8719be40c59059e96c5a4cc7a90a70bd92cf398"
+      },
+      "hashes": {
+        "html": "de315fdb31ac973dedf13bebbbe534c73a1113042af6bc73478a83205f3ef0c0",
+        "pdf": "a3af44d46686fe1bfb041190d6bf601a8da184f0e3193f53786f8e6fc78ffb22"
+      },
+      "pdfValidation": {
+        "pages": 134,
+        "landscapePages": [
+          89
+        ],
+        "errors": []
+      },
+      "reloadValidation": {
+        "reloadChecksPassed": true,
+        "checkedLinks": 12,
+        "linkErrors": [],
+        "trackingPreserved": true
+      },
+      "visualReviewPassed": true,
+      "latestNumberingValidation": "AIAE_Dependency_Numbering_Validation.json"
+    },
+    "standalone-A": {
+      "file": "/Users/sahilsingh/Desktop/metlife/AIAE_Gantt_Start_2026-11-16.html",
+      "audit": {
+        "pages": 3,
+        "changes": [
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 1,
+            "title": "Development starts Monday, 16 Nov 2026"
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-16",
+            "page": 2,
+            "title": "Deployment dates \u00b7 16 Nov 2026 start"
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 3,
+            "title": "Delivery dependency register"
+          }
+        ]
+      },
+      "checks": {
+        "screen": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "htmlSHA256": "0f5587880e2df92cc81e188f98e6ad579839d456ed0ed370c2f3f55ec4564c7a",
+      "previousHashes": {
+        "html": "eb3e9a0269dc6d8ed2c1a817aa441b4784eb4e52085b3243b69316f416f2394c",
+        "pdf": null
+      },
+      "hashes": {
+        "html": "0f5587880e2df92cc81e188f98e6ad579839d456ed0ed370c2f3f55ec4564c7a",
+        "pdf": "deb4ded5e3c799d42768b4a77895b899704963253a848396a586e9218324aaa4"
+      },
+      "pdfValidation": {
+        "pages": 3,
+        "landscapePages": [
+          1,
+          2,
+          3
+        ],
+        "errors": []
+      },
+      "reloadValidation": {
+        "reloadChecksPassed": true,
+        "checkedLinks": 22,
+        "linkErrors": [],
+        "trackingPreserved": true
+      },
+      "visualReviewPassed": true,
+      "latestNumberingValidation": "AIAE_Dependency_Numbering_Validation.json"
+    },
+    "external-A": {
+      "file": "/Users/sahilsingh/Documents/AIAE_master_signoff_document/AIAE_Gantt_Start_2026-11-16.html",
+      "audit": {
+        "pages": 3,
+        "changes": [
+          {
+            "id": "BRD-GANTT-2026-11-16",
+            "page": 1,
+            "title": "Development starts Monday, 16 Nov 2026"
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-16",
+            "page": 2,
+            "title": "Deployment dates \u00b7 16 Nov 2026 start"
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 3,
+            "title": "Delivery dependency register"
+          }
+        ]
+      },
+      "checks": {
+        "screen": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.189225260416666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-16",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-16",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 8.685774739583332
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "htmlSHA256": "0dd9e00980e0a90c53a675aabed87dc33f3213ed2977e81bfe87243258849d84",
+      "previousHashes": {
+        "html": "eb3e9a0269dc6d8ed2c1a817aa441b4784eb4e52085b3243b69316f416f2394c",
+        "pdf": null
+      },
+      "hashes": {
+        "html": "0dd9e00980e0a90c53a675aabed87dc33f3213ed2977e81bfe87243258849d84",
+        "pdf": "ef319fcb1998d6f2e65fccf4c55eb0bda6cc8cd0cb59fa5eed3ad8d952e78490"
+      },
+      "pdfValidation": {
+        "pages": 3,
+        "landscapePages": [
+          1,
+          2,
+          3
+        ],
+        "errors": []
+      },
+      "reloadValidation": {
+        "reloadChecksPassed": true,
+        "checkedLinks": 22,
+        "linkErrors": [],
+        "trackingPreserved": true
+      },
+      "visualReviewPassed": true,
+      "latestNumberingValidation": "AIAE_Dependency_Numbering_Validation.json"
+    },
+    "standalone-B": {
+      "file": "/Users/sahilsingh/Desktop/metlife/AIAE_Gantt_Start_2026-11-23.html",
+      "audit": {
+        "pages": 3,
+        "changes": [
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 1,
+            "title": "Development starts Monday, 23 Nov 2026"
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-23",
+            "page": 2,
+            "title": "Deployment dates \u00b7 23 Nov 2026 start"
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 3,
+            "title": "Delivery dependency register"
+          }
+        ]
+      },
+      "checks": {
+        "screen": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "htmlSHA256": "2941d2eb23e2822fd193ead043a45c35b735ce68641d6864a0e2ada04c7af374",
+      "previousHashes": {
+        "html": "e5ccf3cfdf4ffbec6c8535b07d94b2b82bea24be835dc25b447e6c50b9143e5a",
+        "pdf": null
+      },
+      "hashes": {
+        "html": "2941d2eb23e2822fd193ead043a45c35b735ce68641d6864a0e2ada04c7af374",
+        "pdf": "9958b5664ec13ac9f42742a219bbd61928be6fc46b5ad5d55aefc6693c3f1e85"
+      },
+      "pdfValidation": {
+        "pages": 3,
+        "landscapePages": [
+          1,
+          2,
+          3
+        ],
+        "errors": []
+      },
+      "reloadValidation": {
+        "reloadChecksPassed": true,
+        "checkedLinks": 22,
+        "linkErrors": [],
+        "trackingPreserved": true
+      },
+      "visualReviewPassed": true,
+      "latestNumberingValidation": "AIAE_Dependency_Numbering_Validation.json"
+    },
+    "external-B": {
+      "file": "/Users/sahilsingh/Documents/AIAE_master_signoff_document/AIAE_Gantt_Start_2026-11-23.html",
+      "audit": {
+        "pages": 3,
+        "changes": [
+          {
+            "id": "BRD-GANTT-2026-11-23",
+            "page": 1,
+            "title": "Development starts Monday, 23 Nov 2026"
+          },
+          {
+            "id": "BRD-DEPLOYMENT-2026-11-23",
+            "page": 2,
+            "title": "Deployment dates \u00b7 23 Nov 2026 start"
+          },
+          {
+            "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+            "page": 3,
+            "title": "Delivery dependency register"
+          }
+        ]
+      },
+      "checks": {
+        "screen": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 211.67080078125,
+              "clearanceMM": 5.998600260416667
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 11.182779947916666
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 6.478157552083332
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        },
+        "print": {
+          "pages": 3,
+          "errors": [],
+          "layout": [
+            {
+              "id": "BRD-GANTT-2026-11-23",
+              "page": 1,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 5.32060546875
+            },
+            {
+              "id": "BRD-DEPLOYMENT-2026-11-23",
+              "page": 2,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 12.679329427083333
+            },
+            {
+              "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+              "page": 3,
+              "widthMM": 296.99892578124997,
+              "heightMM": 209.996484375,
+              "clearanceMM": 7.9747070312499995
+            }
+          ],
+          "duplicateIDs": [],
+          "brokenLinks": [],
+          "wrongFooters": [],
+          "wrongReferences": []
+        }
+      },
+      "htmlSHA256": "88e5e3f90be632894ef98211aab7533d1f280f663baaf126f7c09812c3a87b7a",
+      "previousHashes": {
+        "html": "e5ccf3cfdf4ffbec6c8535b07d94b2b82bea24be835dc25b447e6c50b9143e5a",
+        "pdf": null
+      },
+      "hashes": {
+        "html": "88e5e3f90be632894ef98211aab7533d1f280f663baaf126f7c09812c3a87b7a",
+        "pdf": "2cc070d672f12c26f0c28d6eaae23c3dc825ded819d63fcbb297f1ba7b43331b"
+      },
+      "pdfValidation": {
+        "pages": 3,
+        "landscapePages": [
+          1,
+          2,
+          3
+        ],
+        "errors": []
+      },
+      "reloadValidation": {
+        "reloadChecksPassed": true,
+        "checkedLinks": 22,
+        "linkErrors": [],
+        "trackingPreserved": true
+      },
+      "visualReviewPassed": true,
+      "latestNumberingValidation": "AIAE_Dependency_Numbering_Validation.json"
+    }
+  },
+  "status": "Complete",
+  "originalWorkstreamDatesUnchanged": true,
+  "handoverTargetsUnchanged": true,
+  "addedDependency": "DEP-05",
+  "planningStatus": "Proposed dates; dependency completion not recorded",
+  "scenarioAFreezeOverlapExplicit": true,
+  "infrastructureGuideReferenceRefresh": {
+    "pages": 9,
+    "validation": "AIAE_Infrastructure_and_Technology_Stack_Validation.json",
+    "masterSHA256": "f86c4b16b8edbe8feebf2b3f1ef111ca11886fa3c1a64d7991d8fa19f4f7131e",
+    "hashes": {
+      "html": "688a12e08502e47ea496c149b0566f31768ec92a16b631fd2f19fb4be5d5ba11",
+      "pdf": "189953b4e2ffaeabe2b5f1e987c545de1037f3f6953f7a4c7ea319b10d130107"
+    }
+  },
+  "localhostVerified": true,
+  "omittedActivity": "Separate integration dependency",
+  "dependencyIDs": [
+    "DEP-01",
+    "DEP-02",
+    "DEP-03",
+    "DEP-04",
+    "DEP-05"
+  ],
+  "latestNumberingUpdate": {
+    "date": "2026-11-16",
+    "validation": "AIAE_Dependency_Numbering_Validation.json",
+    "hosting": "DEP-04",
+    "metiq": "DEP-05"
+  }
+}

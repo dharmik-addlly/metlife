@@ -1,0 +1,17 @@
+{
+  "assets/js/pages/requirements.js": "65d7b9b0b8742f02e4dc76526a957c99ffb27797ee96328c7086f5b64156076a",
+  "assets/js/data/requirements.js": "e523ba7af412fa07a6681a68c3c9704eccf1a21381bb905500cb3f4b7f7b857a",
+  "assets/css/pages/requirements.css": "3a1a963ff7c8bc8cf22db5454d2897254cddd9874350e0f285038a0de7984fde",
+  "assets/js/pages/data.js": "b0a6318634325ec3211febc08e40b411e88d74f79646a1b3182220c57e391723",
+  "assets/js/data/data-design.js": "ca3f60a72446e615a22c46b3bfd854f361ae675ae22e63a8c77d3621f8b97495",
+  "assets/css/pages/data.css": "023c1fe761c81a93476b683fa18f52274393c57c3c976cff5fdf15d17c76a531",
+  "assets/js/model.js": "a99236e1c24616649e1eaf6e35007f504267a2569591411ebcf2e0f6c7da7ccf",
+  "assets/js/core.js": "6ef71a1bffd26022522aefde4e3ae229afcb36b794206e9c93e320c7350667c1",
+  "assets/js/shell.js": "3918755ca8c2ff13b11186b74adcef60beadb6fd6c5c748750267da503b80545",
+  "assets/js/components.js": "544b424bccee4c98abbbbbb8fe211fab1a6963d3f9f6780ee54271f7550237a0",
+  "assets/js/chat.js": "c927fbaa3d64bf60dd869ffc38faeb1796667b3fb50e997f276eadd310c7af4c",
+  "assets/js/data/context.js": "ccd7cc3e5073e44fa6a92070746e41c69ff56f564baf2a1eaa0e7a07aa6fafe5",
+  "assets/js/pages/context.js": "603b755670d3924516eebdb5fbb06c6b9d1d8d9060d2ae90b25980c0f8c63bc8",
+  "assets/js/data/tour-steps.js": "0c34b6f48c7f304fe415ed3850397f980a2dfdbc1125d88e3e03fb5cd430e963",
+  "dev/check.js": "e3dc77a7ba9f43271c5822942f0dacc693a9c758e9954132b5b645eb3d8fa13c"
+}

@@ -1,0 +1,27 @@
+{
+  "checks": [
+    "P11 safe preapproval drafting avoids cycle and held input blocks jobs",
+    "P11 actual case job creates factual immutable set without approving or changing requirements",
+    "P11 model decisions reject impersonation and preserve exact two-role locked snapshot",
+    "P11 UI controlled draft edit cancel compare historical lock and concurrent save protection",
+    "P11 actual per-case review and named UI buttons lock only the current version",
+    "P11 locked expected results resist direct jobs and dual assigned reviewer makes separate decisions",
+    "P11 upstream revision holds release and explicit refresh preserves human expected results",
+    "P12 current Cases approval opens sources without invented confirmation or fields",
+    "P12 native BOM quoted CSV preview permission accept and Cancel persist actual fields",
+    "P12 native malformed empty duplicate JSON and workbook intake never fake confirmation",
+    "P12 metadata editor cancel workbook manual definitions and exact source review",
+    "P12 stale upload acceptance and metadata edits cannot overwrite current source",
+    "P12 add source has zero fields and no confirmation until actual manual review",
+    "P12 direct invalid source payloads and current evidence guards cannot grant review",
+    "P12 each current source review enables only explicit guarded mapping continuation",
+    "P12 actual delayed mapping run rejects a changed then reconfirmed source version",
+    "P11 and P12 mobile keyboard dialogs and nonmutating states retain saved content",
+    "P11 and P12 exact Japan preview routes remain read only with truthful legacy evidence",
+    "P11 and P12 selected source labels and unrelated shared approval semantics remain accurate",
+    "no runtime errors or external requests"
+  ],
+  "retainedPendingChecks": [],
+  "errors": [],
+  "external": []
+}

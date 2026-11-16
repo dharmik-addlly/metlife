@@ -1627,6 +1627,10 @@
       var res = mutate(ctx, 'Approve ' + def.label, function (sys) {
         return lc && lc.approve ? lc.approve(sys, key, { by: user.id, role: mine.role || cap.role, comment: comment || '' }) : null;
       }) || {};
+      if (key === 'repoBaseline') {
+        ui.toast(res.ok ? { tone: 'info', title: res.approved ? 'Baseline decision recorded' : 'Your sign-off is recorded', text: res.approved ? 'Open the current baseline record to continue.' : 'Waiting for the remaining named reviewer.' } : { tone: 'warning', title: 'Baseline decision not recorded', text: res.reason || 'Open the current baseline and review its evidence.' });
+        return !!res.ok;
+      }
       if (res.pending && res.pending.length) ui.toast({ tone: 'success', title: 'Your sign-off is recorded', text: 'Waiting for ' + ri.waiting.map(who).join(' and ') + '.' });
       else ui.toast({ tone: 'success', title: def.label + ' approved', text: nexts[0] || 'Your approval is recorded with Version ' + version + '.' });
       if (AIAE.bus) AIAE.bus.emit('gate:approved', { sysId: ctx.sys && ctx.sys.id, gate: key });
@@ -1727,85 +1731,75 @@
     }
   };
 
-  /* ============================================================ v2.2 01c repository baseline drawer
-   * One drawer, opened from the Context package and from the system overview. Checks are evidence the Repository Owner
-   * and Technical Lead confirm; a failure or change request keeps requirements locked. */
-  function baselineApprover(sys, role) {
-    var a = (sys && sys.approvers) || {};
-    var ws = (AIAE.workspace && sys && AIAE.workspace(sys.workspaceId)) || {};
-    return toArr(a[role])[0] || toArr((ws.approverDefaults || {})[role])[0] || null;
+  /* Repository baseline: local evidence, numbered project versions and exact named decisions. */
+  var baselineUI = { sysId: null, mode: null, selected: null, error: null, base: null };
+  var baselineRows = [
+    { key: 'readAccess', label: 'Read access' }, { key: 'workingBranch', label: 'Working branch' },
+    { key: 'mainProtection', label: 'Main-branch protection' }, { key: 'reviewers', label: 'Configured reviewers' }
+  ];
+  function baselineLatest(sys) { var list = sys.repo && sys.repo.baselineVersions || []; return list[list.length - 1] || null; }
+  function baselineActor(sys, role) { return AIAE.lifecycle.baselineAssignee(sys, role); }
+  function baselineSelected(sys) {
+    var list = sys.repo && sys.repo.baselineVersions || [], latest = baselineLatest(sys);
+    return baselineUI.sysId === sys.id && baselineUI.selected ? list.filter(function (v) { return v.number === baselineUI.selected; })[0] || latest : latest;
   }
-  function baselineOwnerNames(sys) {
-    var a = (sys && sys.approvers) || {};
-    var ids = [a.businessOwner, a.dataOwner, a.prReviewer, a.techLead].concat(toArr(a.designReviewers));
-    var seen = [];
-    ids.filter(Boolean).forEach(function (id) { if (seen.indexOf(id) === -1) seen.push(id); });
-    return seen.map(function (id) { return personName(id); });
+  function baselineReset(sys) { if (baselineUI.sysId !== sys.id) baselineUI = { sysId: sys.id, mode: null, selected: null, error: null, base: null }; }
+  function baselineEditBase(sys) { var v = baselineLatest(sys); return { projectId:sys.id, number:v ? v.number : 0, basis:JSON.stringify(AIAE.lifecycle.baselineBasis(sys)) }; }
+  function baselineEditCurrent(sys) { var base = baselineUI.base, now = baselineEditBase(sys); return !!(base && base.projectId === now.projectId && base.number === now.number && base.basis === now.basis); }
+  function baselinePendingEvidence() { var out = {}; baselineRows.forEach(function (r) { out[r.key] = { status: 'pending', note: null, by: null, at: null }; }); return out; }
+  function baselineDetails(repo) { return { provider: repo.provider || null, org: repo.org || null, name: repo.name || null, mainBranch: repo.defaultBranch || null, workBranch: repo.workBranch || null, baseRef: repo.baseRef || null, newRepository: !!repo.newRepository }; }
+  function baselineNew(sys, details, evidence, by) {
+    var repo = sys.repo, list = repo.baselineVersions || (repo.baselineVersions = []), old = list[list.length - 1], number = old ? old.number + 1 : 1;
+    var v = { projectId: sys.id, number: number, at: Date.now(), by: by, details: U.clone(details), evidence: U.clone(evidence), basis: U.clone(AIAE.lifecycle.baselineBasis(sys)), signoffs: {}, status: 'pending', verifiedAt: null, verifiedBy: null };
+    list.push(v);
+    var g = sys.gates && sys.gates.repoBaseline;
+    if (g && ['approved', 'awaiting', 'changes-requested', 'invalidated'].indexOf(g.status) !== -1) {
+      g.status = 'ready'; g.signoffs = {}; g.approvedBy = null; g.approvedAt = null; g.version = null;
+      g.history = g.history || []; g.history.push({ status: 'invalidated', at: v.at, version: number, note: 'Current repository baseline requires new evidence and sign-off.' });
+    }
+    return v;
   }
+  ui.baselineVerified = function (sys) {
+    var v = baselineLatest(sys), state = AIAE.lifecycle.baselineState(sys, null), g = sys.gates && sys.gates.repoBaseline;
+    return !!(v && state.ok && v.status === 'verified' && g && g.status === 'approved' && g.version === v.number && ['prReviewer', 'techLead'].every(function (role) { return v.signoffs && v.signoffs[role] && v.signoffs[role].by === baselineActor(sys, role) && v.signoffs[role].version === v.number; }));
+  };
   ui.baselineChecks = function (sys) {
-    var repo = (sys && sys.repo) || {};
-    var connected = repo.status === 'connected';
-    var owners = baselineOwnerNames(sys);
-    return [
-      { label: 'Repository reachable with read access', ok: connected, detail: connected
-        ? 'Read access confirmed · ' + [repo.org, repo.name].filter(Boolean).join('/')
-        : 'Not connected yet. The Repository Owner connects it, then verifies.' },
-      { label: 'Development branch named', ok: !!repo.workBranch, detail: repo.workBranch || 'No working branch recorded' },
-      { label: 'Main branch protected (read-only claim)', ok: repo.mainProtected !== false, detail: 'AIAE proposes every change on ' + (repo.workBranch || 'its own branch') + '; it never pushes to ' + (repo.defaultBranch || 'main') + '.' },
-      { label: 'Component owners listed', ok: owners.length > 0, detail: owners.join(' · ') }
-    ];
+    var v = baselineLatest(sys);
+    return baselineRows.map(function (r) { var e = v && v.evidence && v.evidence[r.key] || {}; return { label: r.label, status: e.status || 'pending', ok: e.status === 'passed', detail: (e.status || 'Pending') + (e.note ? ' · ' + e.note : '') + (e.by ? ' · ' + personName(e.by) : '') + (e.at ? ' · ' + fmtWhen(e.at, sys.market) : '') }; });
   };
   function baselineBody(ctx) {
-    var sys = ctx.sys, repo = sys.repo || {};
-    var g = (sys.gates && sys.gates.repoBaseline) || {};
-    var connected = repo.status === 'connected';
-    var approved = g.status === 'approved';
-    var checks = ui.baselineChecks(sys);
-    var repoOwner = baselineApprover(sys, 'prReviewer'), techLead = baselineApprover(sys, 'techLead');
-    var people = [
-      repoOwner ? ui.personChip(repoOwner, null, { size: 22, title: 'Repository Owner' }) : null,
-      techLead ? ui.personChip(techLead, null, { size: 22, title: 'Technical Lead' }) : null
-    ].filter(Boolean);
-    var bar = approved
-      ? h`<p class="c-baseline__locked">${icon('lock', { size: 14 })}<span>Verified by ${personName(g.approvedBy)} · Version ${g.version || sys.revision.working}. Changes to the repository reopen this check.</span></p>`
-      : ui.gateBar(ctx, 'repoBaseline', {
-        inline: true,
-        tour: 'repo-baseline',
-        summary: connected ? 'Ready for the Repository Owner and Technical Lead' : 'Connect the repository first',
-        primaryLabel: 'Verify the repository baseline',
-        sendLabel: 'Send for baseline verification',
-        allowReopen: false,
-        readiness: checks,
-        approveConfirm: { startsNext: ['Requirements review unlocks so AIAE can draft requirements from this baseline.'] },
-        afterApprove: function () {
-          var c2 = getCtx();
-          ui.mutateSys(c2, 'Record baseline verification', function (s) {
-            s.repo.baseline = { verifiedAt: Date.now(), verifiedBy: s.gates.repoBaseline.approvedBy, version: s.gates.repoBaseline.version || s.revision.working, branch: s.repo.workBranch, mainProtected: s.repo.mainProtected !== false };
-          });
-          ui.sheet.close();
-          ui.toast({ tone: 'success', title: 'Repository baseline verified', text: 'Requirements review is unlocked.' });
-          setTimeout(function () { window.location.href = AIAE.nav.stageHref(AIAE.store.get().systems[sys.id], 'requirements'); }, 250);
-        }
-      });
-    return h`<div class="c-baseline">
-      <p class="c-baseline__sub">${approved ? 'Verified. Requirements can begin from this baseline.' : 'Required before requirements. The Repository Owner and Technical Lead confirm the checks; reviewers can request changes, which keeps requirements locked.'}</p>
-      ${ui.checklist(checks)}
-      ${!connected ? h`<p class="c-baseline__connect"><span>Repository: ${(repo.org ? repo.org + '/' : '') + (repo.name || 'not named')}</span>${ui.button({ label: 'Connect the repository', variant: 'secondary', size: 'sm', icon: 'link', action: 'baseline-connect' })}</p>` : ''}
-      ${ui.dl([
-        { label: 'Repository', value: (repo.org ? repo.org + '/' : '') + (repo.name || 'Not connected') },
-        { label: 'Main branch', value: repo.defaultBranch || 'main' },
-        { label: 'AIAE working branch', value: repo.workBranch || ('aiae/' + (sys.id || 'system')) },
-        { label: 'Connection', value: connected ? 'Read access confirmed' : 'Not connected yet' }
-      ])}
-      <div class="c-baseline__roles"><span class="u-subtle">Approvers</span><div class="c-baseline__people">${people.length ? people : h`<span class="u-subtle">Repository Owner and Technical Lead</span>`}</div></div>
-      ${bar}
+    var sys = ctx.sys, repo = sys.repo || {}; baselineReset(sys);
+    var latest = baselineLatest(sys), selected = baselineSelected(sys), current = !!(latest && selected && latest.number === selected.number), verified = ui.baselineVerified(sys);
+    var state = AIAE.lifecycle.baselineState(sys, null), d = selected ? selected.details : baselineDetails(repo), checks = selected ? baselineRows.map(function (r) { var e = selected.evidence && selected.evidence[r.key] || {}; return { label: r.label, status: e.status || 'pending', ok: e.status === 'passed', detail: (e.status || 'Pending') + (e.note ? ' · ' + e.note : '') + (e.by ? ' · ' + personName(e.by) : '') + (e.at ? ' · ' + fmtWhen(e.at, sys.market) : '') }; }) : ui.baselineChecks(sys);
+    var reviewers = ['prReviewer', 'techLead'].map(function (role) { var id = baselineActor(sys, role); return { role: role, label: role === 'prReviewer' ? 'Repository Owner' : 'Technical Lead', id: id }; });
+    if (ctx.sim === 'loading') return h`<div class="c-baseline" role="status">Loading baseline · simulated state${ui.skeleton({ kind: 'card', count: 2 })}</div>`;
+    if (ctx.sim === 'error' || ctx.sim === 'empty') return h`<div class="c-baseline" role="status"><p>${ctx.sim === 'error' ? 'Baseline loading error' : 'No baseline data'} · simulated state. Saved records are unchanged.</p>${ui.button({ label: 'Return to saved baseline', variant: 'primary', action: 'baseline-retry' })}</div>`;
+    var editDetails = baselineUI.mode === 'details' && current || baselineUI.mode === 'details' && !selected;
+    var editEvidence = baselineUI.mode === 'evidence' && current;
+    var versions = repo.baselineVersions || [];
+    return h`<div class="c-baseline" data-baseline-project="${sys.id}">
+      <p class="c-baseline__sub">Record the repository reference, check evidence and required reviews. Connection and evidence are local records; no remote access test runs here.</p>
+      ${baselineUI.error ? h`<p class="c-baseline__error" role="alert">${baselineUI.error}</p>` : ''}
+      ${repo.status !== 'connected' ? h`<p class="c-baseline__connect"><span>Connection: not recorded</span>${current || !selected ? ui.button({ label: 'Use sample connection', variant: 'secondary', size: 'sm', action: 'baseline-connect' }) : ''}</p>` : h`<p class="c-baseline__sub">Sample connection stored locally. Read access still needs human-recorded evidence.</p>`}
+      ${versions.length > 1 ? h`<label class="c-label" for="baseline-version">Baseline version</label><select id="baseline-version" class="c-select" data-action="baseline-version">${versions.map(function (v) { return h`<option value="${v.number}"${raw(selected && selected.number === v.number ? ' selected' : '')}>Version ${v.number} · ${v.status}</option>`; })}</select>` : ''}
+      ${selected ? h`<p class="c-baseline__sub">Version ${selected.number} · ${selected.status} · saved by ${personName(selected.by)} ${selected.at ? fmtWhen(selected.at, sys.market) : ''}${!current ? ' · historical read-only record' : ''}</p>` : repo.baseline ? h`<section class="c-baseline__section"><h3>Previous baseline record</h3><p>Evidence and reviewer decisions were not stored with this record.</p>${ui.dl([{ label:'Recorded version', value:repo.baseline.version || 'Not recorded' },{ label:'Recorded branch', value:repo.baseline.branch || 'Not recorded' },{ label:'Recorded protection', value:repo.baseline.mainProtected === undefined ? 'Not recorded' : repo.baseline.mainProtected ? 'Yes' : 'No' },{ label:'Recorded reviewer', value:repo.baseline.verifiedBy ? personName(repo.baseline.verifiedBy) : 'Not recorded' },{ label:'Recorded time', value:repo.baseline.verifiedAt ? fmtWhen(repo.baseline.verifiedAt, sys.market) : 'Not recorded' }])}</section>` : ''}
+      ${editDetails ? h`<div class="c-baseline__edit" data-baseline-details><h3>Baseline details</h3>${['provider','org','name','mainBranch','workBranch','baseRef'].map(function (key) { return ui.input({ name: 'baseline-' + key, label: ({ provider:'Provider',org:'Organisation',name:'Repository',mainBranch:'Main branch',workBranch:'Working branch',baseRef:'Exact base commit or reference' })[key], value: d[key] || '' }); })}<label class="c-baseline__check"><input type="checkbox" name="baseline-newRepository"${raw(d.newRepository ? ' checked' : '')}> New repository - no commit yet</label><div class="c-baseline__actions">${ui.button({ label: 'Save details', variant: 'primary', action: 'baseline-details-save' })}${ui.button({ label: 'Cancel', variant: 'tertiary', action: 'baseline-cancel' })}</div></div>` : h`<section class="c-baseline__section"><h3>${selected ? 'Baseline details' : 'Current repository configuration'}</h3>${ui.dl([{ label:'Repository', value: d.org && d.name ? d.org + '/' + d.name : 'Not recorded' },{ label:'Provider', value:d.provider || 'Not recorded' },{ label:'Main branch', value:d.mainBranch || 'Not recorded' },{ label:'Working branch', value:d.workBranch || 'Not recorded' },{ label:'Base', value:d.newRepository ? 'New repository - no commit yet' : d.baseRef || 'Not recorded' }])}${current || !selected ? ui.button({ label: 'Edit details', variant: 'secondary', size: 'sm', action: 'baseline-details-edit' }) : ''}</section>`}
+      ${selected && !editEvidence ? h`<section class="c-baseline__section"><h3>Recorded review evidence</h3>${ui.checklist(checks)}${current ? ui.button({ label: 'Record evidence', variant: 'secondary', size: 'sm', action: 'baseline-evidence-edit' }) : ''}</section>` : ''}
+      ${editEvidence ? h`<div class="c-baseline__edit" data-baseline-evidence><h3>Record review evidence</h3><p>These are human-recorded local checks, not tool results.</p>${baselineRows.map(function (r) { var e = selected.evidence && selected.evidence[r.key] || {}; return h`<div class="c-baseline__evidence"><strong>${r.label}</strong><select class="c-select" name="baseline-status-${r.key}" aria-label="${r.label} status">${['pending','passed','failed'].map(function (status) { return h`<option value="${status}"${raw((e.status || 'pending') === status ? ' selected' : '')}>${status[0].toUpperCase() + status.slice(1)}</option>`; })}</select>${ui.input({ name:'baseline-note-' + r.key, label:r.label + ' evidence or note', value:e.note || '' })}</div>`; })}<div class="c-baseline__actions">${ui.button({ label:'Save evidence', variant:'primary', action:'baseline-evidence-save' })}${ui.button({ label:'Cancel', variant:'tertiary', action:'baseline-cancel' })}</div></div>` : ''}
+      <div class="c-baseline__roles"><strong>Required reviewers</strong>${reviewers.map(function (r) { var signed = selected && selected.signoffs && selected.signoffs[r.role], assigned = r.id ? personName(r.id) : 'Not assigned'; return h`<p>${r.label}: ${assigned}${signed ? ' · signed by ' + personName(signed.by) + ' for Version ' + signed.version : ' · waiting'}</p>`; })}</div>
+      ${current && !verified && !state.ok ? h`<p class="c-baseline__error">${state.reasons.join(' ')}</p>` : ''}
+      ${latest && !current ? '' : latest && !state.ok && JSON.stringify(latest.basis) !== JSON.stringify(AIAE.lifecycle.baselineBasis(sys)) ? ui.button({ label:'Refresh from current project', variant:'secondary', action:'baseline-refresh' }) : ''}
+      ${current && state.ok && !verified ? h`<div class="c-baseline__actions">${reviewers.map(function (r) { return r.id && ctx.user && ctx.user.id === r.id && !(selected.signoffs || {})[r.role] ? ui.button({ label:'Sign as ' + r.label, variant:'primary', action:'baseline-sign', data:{ role:r.role, version:selected.number } }) : ''; })}${selected.status === 'awaiting' ? h`<span>Waiting for ${reviewers.filter(function (r) { return !(selected.signoffs || {})[r.role]; }).map(function (r) { return r.label + ' (' + (r.id ? personName(r.id) : 'not assigned') + ')'; }).join(' and ')}</span>` : ''}</div>` : ''}
+      ${current && verified ? h`<p class="c-baseline__locked">${icon('lock', { size:14 })} Verified Version ${selected.number} by ${personName(selected.verifiedBy)} · ${fmtWhen(selected.verifiedAt, sys.market)}</p>` : ''}
+      <div class="c-baseline__actions">${current && !verified ? ui.button({ label:'Request review', variant:'secondary', action:'baseline-request-review' }) : ''}${current || !selected ? ui.button({ label:'Request changes', variant:'tertiary', action:'baseline-request-changes' }) : ''}${current && verified ? ui.button({ label:'Continue to Requirements', variant:'primary', action:'baseline-continue' }) : ''}</div>
     </div>`;
   }
-  /* Status of the 01c gate for the compact card / overview row. */
   ui.baselineStatus = function (sys) {
-    var g = (sys && sys.gates && sys.gates.repoBaseline) || {};
-    if (g.status === 'approved') return g.sample ? ui.statusChip({ label: 'Verified · sample', tone: 'success', icon: 'check-circle' }) : ui.statusChip({ label: 'Verified', tone: 'success', icon: 'check-circle' });
-    return ui.statusChip({ label: 'Pending verification', tone: 'warning', icon: 'alert-circle' });
+    var v = baselineLatest(sys);
+    if (ui.baselineVerified(sys)) return ui.statusChip({ label: 'Verified', tone: 'success', icon: 'check-circle' });
+    if (v && Object.keys(v.evidence || {}).some(function (key) { return v.evidence[key].status === 'failed'; })) return ui.statusChip({ label: 'Failed check', tone: 'danger', icon: 'alert-circle' });
+    if (v && v.status === 'awaiting' && AIAE.lifecycle.baselineState(sys, null).ok) return ui.statusChip({ label: 'Waiting for reviewer', tone: 'warning', icon: 'alert-circle' });
+    return ui.statusChip({ label: 'Pending review', tone: 'warning', icon: 'alert-circle' });
   };
   ui.baselineSheet = function (ctx) {
     ctx = getCtx(ctx);
@@ -1813,7 +1807,7 @@
     var open = document.querySelector('dialog.c-baseline-sheet');
     if (open) return null;
     return ui.sheet.open({
-      title: 'Verify the repository baseline', description: '01c · Required before requirements', width: 560, className: 'c-baseline-sheet', tour: 'repo-baseline-sheet',
+      title: 'Repository baseline', description: 'Record the repository reference, check evidence and required reviews.', width: 560, className: 'c-baseline-sheet', tour: 'repo-baseline-sheet',
       body: baselineBody(ctx)
     });
   };
@@ -1825,14 +1819,75 @@
   actions['open-repo-baseline'] = function (ctx) { ui.baselineSheet(ctx); };
   actions['baseline-connect'] = function (ctx) {
     ctx = getCtx(ctx);
-    ui.mutateSys(ctx, 'Connect repository', function (sys) {
+    ui.mutateSys(ctx, 'Use sample repository connection', function (sys) {
       sys.repo.status = 'connected';
       sys.repo.connectedAt = Date.now();
-      if (AIAE.lifecycle && AIAE.lifecycle.audit) AIAE.lifecycle.audit(sys, Date.now(), { type: 'human', id: ctx.user.id }, 'connected', 'context', 'Repository connected for baseline verification (sample).');
+      if (AIAE.lifecycle && AIAE.lifecycle.audit) AIAE.lifecycle.audit(sys, Date.now(), { type: 'human', id: ctx.user && ctx.user.id || null }, 'recorded', 'context', 'Sample repository connection recorded locally; remote access not tested.');
     });
-    ui.toast({ tone: 'success', title: 'Repository connected', text: 'Read access recorded. Verify the baseline next.' });
+    ui.toast({ tone: 'info', title: 'Sample connection saved', text: 'This records local configuration. Review evidence is still required.' });
     refreshBaselineSheet();
   };
+  function baselineForm() { var d = document.querySelector('dialog.c-baseline-sheet'); return d && d.querySelector('form.c-overlay__form'); }
+  function baselineData() { var form = baselineForm(); return form ? new FormData(form) : null; }
+  function baselineAlert(text) { baselineUI.error = text; var root = document.querySelector('dialog.c-baseline-sheet .c-baseline'); if (!root) return; var p = root.querySelector('.c-baseline__error[role="alert"]'); if (!p) { p = document.createElement('p'); p.className = 'c-baseline__error'; p.setAttribute('role','alert'); root.insertBefore(p, root.children[1] || null); } p.textContent = text; }
+  actions['baseline-details-edit'] = function (ctx) { ctx = getCtx(ctx); baselineReset(ctx.sys); baselineUI.mode = 'details'; baselineUI.base = baselineEditBase(ctx.sys); baselineUI.error = null; refreshBaselineSheet(); };
+  actions['baseline-evidence-edit'] = function (ctx) { ctx = getCtx(ctx); baselineReset(ctx.sys); if (baselineSelected(ctx.sys) !== baselineLatest(ctx.sys)) return; baselineUI.mode = 'evidence'; baselineUI.base = baselineEditBase(ctx.sys); baselineUI.error = null; refreshBaselineSheet(); };
+  actions['baseline-cancel'] = function () { baselineUI.mode = null; baselineUI.base = null; baselineUI.error = null; refreshBaselineSheet(); };
+  actions['baseline-version'] = function (ctx, el) { ctx = getCtx(ctx); baselineReset(ctx.sys); baselineUI.selected = Number(el.value); baselineUI.mode = null; baselineUI.base = null; baselineUI.error = null; refreshBaselineSheet(); };
+  actions['baseline-details-save'] = function (ctx) {
+    ctx = getCtx(ctx); var data = baselineData(), latest = baselineLatest(ctx.sys);
+    if (!data || !ctx.user || !ctx.user.id || baselineUI.mode !== 'details' || baselineSelected(ctx.sys) !== latest && latest) return;
+    if (!baselineEditCurrent(ctx.sys)) { baselineAlert('This edit is stale. Cancel and reopen the latest baseline details.'); return; }
+    var d = { provider:String(data.get('baseline-provider') || '').trim(), org:String(data.get('baseline-org') || '').trim(), name:String(data.get('baseline-name') || '').trim(), mainBranch:String(data.get('baseline-mainBranch') || '').trim(), workBranch:String(data.get('baseline-workBranch') || '').trim(), baseRef:String(data.get('baseline-baseRef') || '').trim() || null, newRepository:data.has('baseline-newRepository') };
+    if (!d.provider || !d.org || !d.name || !d.mainBranch || !d.workBranch || (!d.baseRef && !d.newRepository) || d.baseRef && d.newRepository) { baselineAlert('Record repository identity and both branches, then choose an exact base reference or New repository - no commit yet.'); return; }
+    if (latest && JSON.stringify(latest.details) === JSON.stringify(d) && JSON.stringify(latest.basis) === JSON.stringify(AIAE.lifecycle.baselineBasis(ctx.sys))) { baselineUI.mode = null; refreshBaselineSheet(); return; }
+    ui.mutateSys(ctx, 'Save repository baseline details', function (sys) {
+      var repo = sys.repo;
+      repo.provider = d.provider; repo.org = d.org; repo.name = d.name; repo.defaultBranch = d.mainBranch; repo.workBranch = d.workBranch; repo.baseRef = d.newRepository ? null : d.baseRef; repo.newRepository = d.newRepository;
+      baselineNew(sys, baselineDetails(repo), baselinePendingEvidence(), ctx.user.id);
+    });
+    baselineUI.mode = null; baselineUI.base = null; baselineUI.selected = null; baselineUI.error = null; refreshBaselineSheet();
+  };
+  actions['baseline-evidence-save'] = function (ctx) {
+    ctx = getCtx(ctx); var data = baselineData(), old = baselineLatest(ctx.sys);
+    if (!data || !old || baselineUI.mode !== 'evidence' || baselineSelected(ctx.sys) !== old || !ctx.user || !ctx.user.id) return;
+    if (!baselineEditCurrent(ctx.sys)) { baselineAlert('This edit is stale. Cancel and reopen evidence for the latest baseline.'); return; }
+    if (JSON.stringify(old.basis) !== JSON.stringify(AIAE.lifecycle.baselineBasis(ctx.sys))) { baselineAlert('Project inputs changed. Refresh from the current project before recording evidence.'); return; }
+    var evidence = U.clone(old.evidence || baselinePendingEvidence()), changed = false, now = Date.now();
+    baselineRows.forEach(function (r) { var status = String(data.get('baseline-status-' + r.key) || 'pending'), note = String(data.get('baseline-note-' + r.key) || '').trim(), prev = evidence[r.key] || {}; if (status !== prev.status || note !== (prev.note || '')) { evidence[r.key] = { status:status, note:note || null, by:ctx.user.id, at:now }; changed = true; } });
+    if (baselineRows.some(function (r) { var e = evidence[r.key]; return ['pending','passed','failed'].indexOf(e.status) === -1 || e.status === 'passed' && !e.note; })) { baselineAlert('Passed checks require supporting evidence text. Choose Pending or Failed for unresolved checks.'); return; }
+    if (!changed) { baselineUI.mode = null; refreshBaselineSheet(); return; }
+    ui.mutateSys(ctx, 'Save repository baseline evidence', function (sys) { baselineNew(sys, U.clone(old.details), evidence, ctx.user.id); });
+    baselineUI.mode = null; baselineUI.base = null; baselineUI.selected = null; baselineUI.error = null; refreshBaselineSheet();
+  };
+  actions['baseline-refresh'] = function (ctx) {
+    ctx = getCtx(ctx); if (!ctx.user || !ctx.user.id) return;
+    ui.mutateSys(ctx, 'Refresh repository baseline inputs', function (sys) { baselineNew(sys, baselineDetails(sys.repo), baselinePendingEvidence(), ctx.user.id); });
+    baselineUI.selected = null; baselineUI.mode = null; baselineUI.base = null; baselineUI.error = null; refreshBaselineSheet();
+  };
+  actions['baseline-sign'] = function (ctx, el) {
+    ctx = getCtx(ctx); var role = el.dataset.role, number = Number(el.dataset.version), id = ctx.user && ctx.user.id, sys = ctx.sys, state = AIAE.lifecycle.baselineState(sys, id, role);
+    if (!id || ['prReviewer','techLead'].indexOf(role) === -1 || !state.current || state.current.number !== number || baselineSelected(sys) !== state.current || !state.ok || ui.baselineVerified(sys)) { ui.toast({ tone:'warning', text:state.reasons[0] || 'Select the current baseline and a pending named role.' }); return; }
+    var result;
+    ui.mutateSys(ctx, 'Sign repository baseline Version ' + number, function (s) {
+      var check = AIAE.lifecycle.baselineState(s, id, role), v = check.current;
+      if (!check.ok || !v || v.number !== number || v.projectId !== s.id) return;
+      result = AIAE.lifecycle.approve(s, 'repoBaseline', { by:id, role:role, baselineVersion:number, requestOthers:false });
+      if (!result || !result.ok) return;
+      v.signoffs[role] = U.clone(s.gates.repoBaseline.signoffs[role]);
+      v.status = result.approved ? 'verified' : 'awaiting';
+      if (result.approved) {
+        v.verifiedAt = s.gates.repoBaseline.approvedAt; v.verifiedBy = id;
+        s.repo.baseline = { verifiedAt:v.verifiedAt, verifiedBy:id, version:number, projectId:s.id, details:U.clone(v.details), evidence:U.clone(v.evidence), signoffs:U.clone(v.signoffs), basis:U.clone(v.basis) };
+      }
+    });
+    ui.toast(result && result.ok ? { tone:'success', title:result.approved ? 'Repository baseline verified' : 'Sign-off recorded', text:result.approved ? 'Use Continue to Requirements when ready.' : 'Waiting for the remaining named reviewer.' } : { tone:'warning', title:'Sign-off not recorded', text:result && result.reason || 'Review the current baseline evidence and assigned role.' });
+    refreshBaselineSheet();
+  };
+  actions['baseline-request-review'] = function (ctx) { ctx = getCtx(ctx); var v = baselineLatest(ctx.sys); if (!v || !ctx.user || !ctx.user.id) return; ui.mutateSys(ctx, 'Request repository baseline review', function (sys) { sys.repo.baselineReviewRequest = { version:v.number, by:ctx.user.id, to:{ prReviewer:baselineActor(sys,'prReviewer'), techLead:baselineActor(sys,'techLead') }, at:Date.now() }; }); ui.toast({ tone:'info', text:'Review request recorded locally. No sign-off was added.' }); refreshBaselineSheet(); };
+  actions['baseline-request-changes'] = function (ctx) { ui.requestChangesSheet(getCtx(ctx), 'repoBaseline'); };
+  actions['baseline-continue'] = function (ctx) { ctx = getCtx(ctx); if (!ctx.sys || !ui.baselineVerified(ctx.sys)) { ui.toast({ tone:'warning', text:'Verify the current repository baseline before continuing.' }); refreshBaselineSheet(); return; } window.location.href = AIAE.nav.stageHref(ctx.sys, 'requirements'); };
+  actions['baseline-retry'] = function (ctx) { ctx = getCtx(ctx); if (AIAE.nav && AIAE.nav.setView) AIAE.nav.setView(ctx.view || '', { sim:null }); refreshBaselineSheet(); };
 
   ui.editGuard = function (ctx, gateKey, opts) {
     ctx = getCtx(ctx);

@@ -4773,5 +4773,54 @@
         "TDD-DELIVERY-EXIT"
       ]
     }
+  },
+  "tentativeFreeze": {
+    "date": "2026-11-16",
+    "start": "2026-12-21",
+    "end": "2026-12-31",
+    "status": "Tentative",
+    "validation": "AIAE_Tentative_Code_Freeze_Validation.json",
+    "workstreamsUnchanged": true
+  },
+  "latestDeploymentPlan": {
+    "date": "2026-11-16",
+    "validation": "AIAE_Deployment_and_Dependency_Validation.json",
+    "scenarios": [
+      {
+        "key": "A",
+        "start": "2026-11-16",
+        "platformStart": "2026-11-23",
+        "platformEnd": "2026-12-04",
+        "buildEnd": "2026-12-25",
+        "deployStart": "2026-12-28",
+        "deployEnd": "2026-12-30",
+        "verifyStart": "2026-12-31",
+        "handover": "2027-01-01"
+      },
+      {
+        "key": "B",
+        "start": "2026-11-23",
+        "platformStart": "2026-11-30",
+        "platformEnd": "2026-12-11",
+        "buildEnd": "2027-01-01",
+        "deployStart": "2027-01-04",
+        "deployEnd": "2027-01-06",
+        "verifyStart": "2027-01-07",
+        "handover": "2027-01-08"
+      }
+    ],
+    "dependencies": [
+      "DEP-01",
+      "DEP-02",
+      "DEP-03",
+      "DEP-04",
+      "DEP-05"
+    ],
+    "originalWorkstreamDatesUnchanged": true,
+    "landscapeDeploymentPages": [
+      22,
+      24
+    ],
+    "numberingValidation": "AIAE_Dependency_Numbering_Validation.json"
   }
 }

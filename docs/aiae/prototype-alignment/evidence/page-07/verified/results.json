@@ -1,0 +1,20 @@
+{
+  "checks": [
+    "draft labels safe callouts carried questionnaire responsibility and desktop layout",
+    "source metadata edit cancel missing responsibility confirmation and staleness",
+    "pending gap edits cancel persist with responsibility and leave questionnaire snapshots intact",
+    "held unreadable and missing cited sources stay out of usable synthesis",
+    "fact correction retains original evidence actor and questionnaire history",
+    "package transition distinguishes missing responsibility permission holds and pending versions",
+    "simulation retry and empty input action keep current project and saved data",
+    "analysis progress counts actual eligible and held source states",
+    "mobile controls keyboard focus and prior questionnaire remain usable",
+    "approved package record remains available without restarting drafting",
+    "concrete Japan preview route and scoped tour targets",
+    "source edits stay isolated to the selected project",
+    "protected questionnaire package shared-control wizard boundaries",
+    "no runtime errors or external requests"
+  ],
+  "errors": [],
+  "external": []
+}

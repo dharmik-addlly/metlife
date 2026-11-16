@@ -1,0 +1,22 @@
+{
+  "checks": [
+    "initial sheet and sample connection do not invent access protection or reviewers",
+    "details Cancel validation Save and reload preserve exact local identity",
+    "evidence requires text distinguishes failed and pending and saves actual actor",
+    "request review missing reviewers and unauthorized direct calls cannot sign",
+    "two named role decisions keep first waiting and only final enables explicit continuation",
+    "stale edits and changed Context inputs reject while verified history stays immutable",
+    "explicit new repository and same actor dual roles stay separate and project isolated",
+    "concurrent evidence version cannot be overwritten by an open editor",
+    "simulated loading error empty retry do not change saved records",
+    "mobile baseline form keyboard history and native sheet remain usable",
+    "shared old callback cannot complete failed or partial baseline and other gate versions stay unchanged",
+    "Context footer only offers continuation for current verified baseline",
+    "protected prior and future page sources and exact baseline scope are preserved",
+    "concrete parent route opens the read-only Japan repository baseline sheet",
+    "unchanged explicit new-repository save preserves its verified version",
+    "no runtime errors or external requests"
+  ],
+  "errors": [],
+  "external": []
+}

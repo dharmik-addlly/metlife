@@ -1,0 +1,22 @@
+{
+  "checks": [
+    "held inputs block direct generation and late job completion",
+    "current draft snapshots factual inputs with unassigned requirement evidence",
+    "editing Cancel Save compare and prior version retain human content",
+    "Duplicate Remove Undo each preserve immutable prior versions",
+    "concurrent edit rejects overwrite and explicit input refresh preserves human correction",
+    "owner source and stale evidence handlers reject invalid assignments",
+    "required decisions defer with responsibility then record actual answer versions",
+    "conversation answer boundary records actor and holds stale input without rewriting history",
+    "named Business Owner and Technical Lead decisions bind exact version without shortcuts",
+    "same actor requires both explicit roles and stale approvals preserve historical record",
+    "editing approved content creates a new draft while approval history stays immutable",
+    "job guards preserve current human versions on changed input and isolated revision",
+    "simulated states retry mobile keyboard and comparison retain saved records",
+    "protected gate semantics project isolation and exact read-only browser route",
+    "approved and historical summary uses semantic answers with truthful human attribution",
+    "no runtime errors or external requests"
+  ],
+  "errors": [],
+  "external": []
+}

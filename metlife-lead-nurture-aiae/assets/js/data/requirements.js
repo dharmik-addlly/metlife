@@ -413,9 +413,10 @@
   function isReviewed(it) { return it.status === 'reviewed' || (it.status === 'changed' && !it.pendingReview); }
   function counts(sys) {
     var items = active(sys);
-    var qs = (slice(sys) && slice(sys).questions) || [];
-    var reviewed = items.filter(isReviewed).length;
-    var open = qs.filter(function (q) { return q.status === 'open'; }).length;
+    var r = slice(sys) || {}, qs = r.questions || [];
+    var exact = (r.versions || []).length && !(r.versions[r.versions.length - 1] || {}).legacy;
+    var reviewed = items.filter(function (it) { return isReviewed(it) && (!exact || it.review && it.review.version === r.version && it.review.by && it.review.at); }).length;
+    var open = qs.filter(function (q) { return q.status !== 'answered'; }).length;
     return { total: items.length, reviewed: reviewed, pending: items.length - reviewed, questions: qs.length, open: open, resolved: qs.length - open };
   }
   function sync(sys) {
@@ -431,36 +432,162 @@
       dependencies: U.clone(src.dependencies || []),
       businessReason: src.businessReason || null, dependencyNote: src.dependencyNote || null,
       markets: src.markets || null, cites: U.clone(src.cites || []), status: 'drafted', pendingReview: false,
-      revisedFrom: null, revisedBy: null, revisionNote: null, removed: false, notes: [], origin: 'ai'
+      revisedFrom: null, revisedBy: null, revisionNote: null, removed: false, notes: [], origin: 'ai',
+      ownerId: null, sourceRefs: [], pending: { ownerId: null, action: null }, review: null
     };
   }
   function build(content) {
     var items = (content.items || []).map(freshItem);
     return {
       version: 1, items: items,
-      questions: (content.questions || []).map(function (q) { return { id: q.id, status: 'open', answer: null, answerLabel: null, at: null }; }),
-      revision: null, nextId: items.length + 1
+      questions: (content.questions || []).map(function (q) { return { id: q.id, status: 'open', answer: null, answerLabel: null, at: null, by: null, pending: null }; }),
+      revision: null, nextId: items.length + 1, versions: [], approvals: {}, reviewsByVersion: {}
     };
   }
   function ensure(sys, content) {
     if (!sys.requirements || !Array.isArray(sys.requirements.items)) sys.requirements = build(content || AIAE.content(sys, 'requirements'));
     return sys.requirements;
   }
+  function sourceChoices(sys) {
+    var context = sys.context || {}, gate = sys.gates && sys.gates.context || {};
+    var approval = context.packageApprovals && context.packageApprovals[gate.version];
+    var approved = approval && approval.sources || [];
+    return approved.map(function (s) {
+      var live = (context.sources || []).filter(function (x) { return x.id === s.id; })[0] || null;
+      var held = !live || live.unreadable || ['quarantined','unreadable'].indexOf(live.status) !== -1;
+      return { id:s.id, name:s.name, docId:s.docId || null, version:s.version || null, currentVersion:live && live.version || null,
+        permittedUse:live && live.permittedUse || null, approvedPermittedUse:s.permittedUse || null,
+        status:live ? live.status : 'missing', eligible:!held && !!(live && live.status === 'read' && live.permittedUse && live.permittedUse === s.permittedUse && (live.version || null) === (s.version || null)) };
+    });
+  }
+  function inputBasis(sys) {
+    var c = sys.context || {}, context = sys.gates && sys.gates.context || {}, repo = sys.repo || {};
+    var approval = c.packageApprovals && c.packageApprovals[context.version] || null;
+    var baselines = repo.baselineVersions || [], baseline = baselines[baselines.length - 1] || null;
+    return U.clone({ projectId:sys.id,
+      context:{ version:context.version || null, by:context.approvedBy || null, at:context.approvedAt || null,
+        packageNumber:approval && approval.version || null, areas:approval && approval.content && approval.content.areas || null,
+        sources:approval && approval.sources || null, questionnaire:approval && approval.questionnaire || null,
+        gaps:approval && approval.content && approval.content.gaps || null, corrections:approval && approval.content && approval.content.corrections || null,
+        liveQuestionnaire:(c.clarificationVersions || []).slice(-1)[0] || null, liveGaps:c.gapDetails || null, liveCorrections:c.facts || null,
+        currentSources:(c.sources || []).map(function (s) { return { id:s.id, docId:s.docId || null, version:s.version || null, status:s.status, unreadable:!!s.unreadable, permittedUse:s.permittedUse || null }; }) },
+      baseline:baseline ? { number:baseline.number, projectId:baseline.projectId, details:baseline.details, evidence:baseline.evidence,
+        verifiedAt:baseline.verifiedAt, verifiedBy:baseline.verifiedBy, signoffs:baseline.signoffs } : null });
+  }
+  function readiness(sys) {
+    var reasons = [], context = sys.gates && sys.gates.context || {};
+    if (context.status !== 'approved') reasons.push('Approve the current Context Package first.');
+    if (!AIAE.ui || !AIAE.ui.baselineVerified || !AIAE.ui.baselineVerified(sys)) reasons.push('Verify the current repository baseline first.');
+    var approved = sys.context && sys.context.packageApprovals && sys.context.packageApprovals[context.version];
+    if (approved && approved.content && approved.content.basis && AIAE.contextKit && JSON.stringify(approved.content.basis) !== JSON.stringify(AIAE.contextKit.packageBasis(sys))) reasons.push('The approved Context Package no longer matches current inputs. Review and approve a new package version.');
+    var held = sourceChoices(sys).filter(function (s) { return !s.eligible; });
+    if (held.length) reasons.push('Source permission or readability changed for ' + held.map(function (s) { return s.name; }).join(', ') + '.');
+    if (AIAE.contextKit && AIAE.contextKit.packageReadiness) reasons = reasons.concat(AIAE.contextKit.packageReadiness(sys, AIAE.content(sys, 'context')));
+    return reasons;
+  }
+  function versionRecord(sys, number, by, at, basis, legacy) {
+    var r = ensure(sys);
+    return { projectId:sys.id, number:number, at:at || null, by:by || null, basis:U.clone(basis || null),
+      items:U.clone(r.items), questions:U.clone(r.questions), revision:U.clone(r.revision), legacy:!!legacy };
+  }
+  function latestVersion(sys) {
+    var r = slice(sys); if (!r) return null;
+    var list = r.versions || [];
+    return list[list.length - 1] || versionRecord(sys, r.version || 1, null, null, null, true);
+  }
+  function ensureVersion(sys) {
+    var r = ensure(sys);
+    if (!r.versions) r.versions = [];
+    if (!r.approvals) r.approvals = {};
+    if (!r.versions.length) r.versions.push(versionRecord(sys, r.version || 1, null, null, null, true));
+    return r.versions[r.versions.length - 1];
+  }
+  function canSaveVersion(sys, baseNumber, baseBasis) {
+    var current = latestVersion(sys);
+    return !!(current && current.projectId === sys.id && current.number === Number(baseNumber) && JSON.stringify(baseBasis) === JSON.stringify(inputBasis(sys)));
+  }
+  function saveVersion(sys, by, reason, opts) {
+    var r = ensure(sys), old = ensureVersion(sys), number = old.number + 1;
+    r.version = number;
+    r.items.forEach(function (it) { if (it.removed) return; it.review = null; if (it.status === 'changed') it.pendingReview = true; else it.status = 'drafted'; });
+    var saved = versionRecord(sys, number, by, Date.now(), opts && opts.refresh ? inputBasis(sys) : old.basis, false);
+    saved.reason = reason || null; r.versions.push(saved);
+    if (r.cases) r.cases.current = false;
+    var g = sys.gates && sys.gates.requirements;
+    if (g && ['approved','awaiting','changes-requested','invalidated'].indexOf(g.status) !== -1) {
+      g.status = 'ready'; g.signoffs = {}; g.approvedBy = null; g.approvedAt = null; g.version = null;
+      g.history = g.history || []; g.history.push({ status:'invalidated', at:Date.now(), version:number, note:'Requirements changed; current version needs review.' });
+    }
+    sync(sys); return saved;
+  }
+  function captureInitial(sys, at) {
+    var r = ensure(sys), list = r.versions || (r.versions = []);
+    if (!list.length) list.push(versionRecord(sys, r.version || 1, 'aiae', at || Date.now(), inputBasis(sys), false));
+    return list[list.length - 1];
+  }
+  function markReviewed(sys, id, by, at) {
+    var it = findItem(sys, id), r = slice(sys);
+    if (!it || !r || !by) return null;
+    it.status = it.status === 'changed' ? 'changed' : 'reviewed'; it.pendingReview = false;
+    it.review = { by:by, at:at || Date.now(), version:r.version || 1 };
+    r.reviewsByVersion = r.reviewsByVersion || {};
+    r.reviewsByVersion[r.version] = r.reviewsByVersion[r.version] || {};
+    r.reviewsByVersion[r.version][id] = U.clone(it.review);
+    sync(sys); return it.review;
+  }
+  function assigned(sys, role) {
+    var value = sys.approvers && sys.approvers[role], id = Array.isArray(value) ? value[0] : value;
+    var person = id && AIAE.person(id);
+    return person && person.roles && person.roles[sys.workspaceId] ? id : null;
+  }
+  function approvalState(sys, by, role) {
+    var r = slice(sys), current = latestVersion(sys), reasons = readiness(sys), basis = inputBasis(sys);
+    var g = sys.gates && sys.gates.requirements || {}, ids = sourceChoices(sys).filter(function (s) { return s.eligible; }).map(function (s) { return s.id; });
+    function known(id) { var p = id && AIAE.person(id); return !!(p && p.roles && p.roles[sys.workspaceId]); }
+    if (!r || !current || current.legacy || current.projectId !== sys.id) reasons.push('Save a current requirements version first.');
+    else if (JSON.stringify(current.basis) !== JSON.stringify(basis)) reasons.push('Context or repository inputs changed. Refresh requirements from current inputs.');
+    if (!basis.context.packageNumber) reasons.push('The approved Context Package source version is not recorded.');
+    (r && active(sys) || []).forEach(function (it) {
+      if (!it.statement || !it.acceptance) reasons.push(it.id + ' needs a business rule and expected result.');
+      if (!it.ownerId || !AIAE.person(it.ownerId) || !(AIAE.person(it.ownerId).roles || {})[sys.workspaceId]) reasons.push(it.id + ' needs a recorded project owner.');
+      if (!it.sourceRefs || !it.sourceRefs.length || it.sourceRefs.some(function (id) { return ids.indexOf(id) === -1; })) reasons.push(it.id + ' needs current permitted source evidence; held input remains pending.');
+      if (it.pending) reasons.push(it.id + ' has unresolved owner or source input.');
+      if (!it.review || it.review.version !== r.version || !known(it.review.by) || !it.review.at || !isReviewed(it)) reasons.push(it.id + ' needs review for Version ' + r.version + '.');
+    });
+    (r && r.questions || []).forEach(function (q) { if (q.status !== 'answered' || !q.answerLabel || !known(q.by) || !q.at) reasons.push('Required decision ' + q.id + ' needs an actual recorded answer.'); });
+    var people = { businessOwner:assigned(sys, 'businessOwner'), techLead:assigned(sys, 'techLead') };
+    if (!people.businessOwner || !people.techLead) reasons.push('Assign the project Business Owner and Technical Lead.');
+    var pending = ['businessOwner','techLead'].filter(function (key) { return !(g.signoffs && g.signoffs[key]); });
+    var mine = pending.filter(function (key) { return people[key] === by; });
+    var chosen = role || mine[0] || null;
+    if (by && (!chosen || mine.indexOf(chosen) === -1)) reasons.push('Only the current named reviewer can record a pending sign-off.');
+    return { ok:!reasons.length, reasons:reasons, role:chosen, current:current, basis:basis };
+  }
   function findItem(sys, id) { return (slice(sys) ? slice(sys).items : []).filter(function (x) { return x.id === id; })[0] || null; }
   function qContent(content, qid) { return (content.questions || []).filter(function (q) { return q.id === qid; })[0] || null; }
   function sentence(s) { s = String(s || '').trim(); if (!s) return ''; return /[.!?。]$/.test(s) ? s : s + '.'; }
   /* Records an answer and folds its effect into the affected requirement. text = a typed answer. */
-  function answer(sys, content, qid, value, text, t) {
+  function answer(sys, content, qid, value, text, t, by) {
     var r = ensure(sys, content);
     var q = r.questions.filter(function (x) { return x.id === qid; })[0];
     var qc = qContent(content, qid);
     if (!q || !qc) return null;
+    var live = !by && r.activeAmbiguity === qid && AIAE.ctx && AIAE.ctx().sys && AIAE.ctx().sys.id === sys.id && AIAE.ctx().pageKey === 'requirements';
+    if (live) {
+      var latest = latestVersion(sys), blocked = readiness(sys);
+      if (latest && latest.basis && JSON.stringify(latest.basis) !== JSON.stringify(inputBasis(sys))) blocked.push('Refresh requirements from current inputs before answering.');
+      if (blocked.length) { r.lastAnswerHold = { at:Date.now(), reasons:blocked }; return null; }
+      by = AIAE.ctx().user && AIAE.ctx().user.id || null;
+      if (!by) { r.lastAnswerHold = { at:Date.now(), reasons:['A named actor is required for this answer.'] }; return null; }
+      ensureVersion(sys);
+    }
     var opt = (qc.options || []).filter(function (o) { return o.value === value; })[0] || null;
     var item = findItem(sys, qc.affects);
     q.status = 'answered';
     q.answer = opt ? opt.value : 'text';
     q.answerLabel = opt ? opt.label : String(text || '').trim();
     q.at = t || Date.now();
+    q.by = by || null; q.pending = null;
     if (AIAE.chat && AIAE.chat.recordAnswer) AIAE.chat.recordAnswer(sys, 'requirements', 'requirements-' + qid, qc.text, q.answerLabel, q.at);
     if (item) {
       item.notes = (item.notes || []).filter(function (n) { return n.q !== qid; });
@@ -476,20 +603,22 @@
       item.answeredBy = qid;
     }
     sync(sys);
+    if (live) { saveVersion(sys, by, 'Business answer from Requirements conversation'); r.lastAnswerHold = null; }
     return item;
   }
-  function skip(sys, qid, t) {
+  function skip(sys, qid, t, by, ownerId, action) {
     var r = slice(sys);
     var q = r && r.questions.filter(function (x) { return x.id === qid; })[0];
     if (!q) return;
-    q.status = 'skipped'; q.at = t || Date.now();
+    q.status = 'skipped'; q.at = t || Date.now(); q.by = by || null;
+    q.pending = { ownerId:ownerId || null, action:action || null };
     sync(sys);
   }
   function reopenQuestion(sys, qid) {
     var r = slice(sys);
     var q = r && r.questions.filter(function (x) { return x.id === qid; })[0];
     if (!q) return;
-    q.status = 'open'; q.answer = null; q.answerLabel = null; q.at = null;
+    q.status = 'open'; q.answer = null; q.answerLabel = null; q.at = null; q.by = null; q.pending = null;
     sync(sys);
   }
   function markAllReviewed(sys, content, t) {
@@ -551,12 +680,131 @@
     { key: 'recovery', label: 'Recovery', suffix: 'R' }
   ];
   function planContent(sys) { return AIAE.content(sys, 'plan') || {}; }
+  function currentRequirementsApproval(sys) {
+    var r = slice(sys), g = sys.gates && sys.gates.requirements || {}, v = latestVersion(sys);
+    var a = r && r.approvals && r.approvals[g.version];
+    return !!(g.status === 'approved' && v && !v.legacy && a && a.projectId === sys.id &&
+      g.version === v.number && a.number === v.number && JSON.stringify(a.basis) === JSON.stringify(v.basis) &&
+      JSON.stringify(a.items) === JSON.stringify(r.items) && JSON.stringify(a.questions) === JSON.stringify(r.questions) &&
+      JSON.stringify(a.signoffs) === JSON.stringify(g.signoffs) &&
+      approvalState(sys, null, null).ok);
+  }
+  function caseBasis(sys) {
+    var r = slice(sys), g = sys.gates && sys.gates.requirements || {}, v = latestVersion(sys), a = r && r.approvals && r.approvals[g.version];
+    return U.clone({ projectId:sys.id, requirementsVersion:v && v.number || null,
+      requirementsBasis:v && v.basis || null, requirementsItems:v && v.items || null,
+      approval:a || null, approved:currentRequirementsApproval(sys) });
+  }
+  function caseVersions(sys) { var r = slice(sys); return r && r.cases && r.cases.versions || []; }
+  function latestCaseVersion(sys) { var list = caseVersions(sys); return list[list.length - 1] || null; }
+  function caseReviewers(sys) { return { qaLead:assigned(sys, 'qaLead'), businessOwner:assigned(sys, 'businessOwner') }; }
+  function caseUatChoices(sys) { var content=AIAE.uatLib&&AIAE.uatLib.content&&AIAE.uatLib.content(sys); return (content&&content.scenarios||[]).map(function(s){return {id:s.id,reqId:s.req,title:s.title};}); }
+  function caseWriter(sys, id) { var p=id&&AIAE.person(id), roles=p&&p.roles&&p.roles[sys.workspaceId]; return !!(Array.isArray(roles) && roles.some(function(r){return r!=='viewer';})); }
+  function caseDraftReady(sys) {
+    var v = latestVersion(sys);
+    return !!(v && !v.legacy && v.projectId === sys.id && JSON.stringify(v.basis) === JSON.stringify(inputBasis(sys)) && !readiness(sys).length);
+  }
+  function caseInputReady(sys) { return caseDraftReady(sys) && currentRequirementsApproval(sys); }
+  function caseRecord(sys, groups, by, reason, basis) {
+    var old = latestCaseVersion(sys);
+    return { projectId:sys.id, number:old ? old.number + 1 : 1, at:Date.now(), by:by || 'aiae',
+      reason:reason || null, basis:U.clone(basis), groups:U.clone(groups), status:'draft' };
+  }
+  function draftCaseGroups(sys) {
+    return caseRequirements(sys).map(function (req) {
+      return { reqId:req.id, reqTitle:req.title, scenarios:caseGroups(sys, req).map(function (group) {
+        return { id:group.id, title:group.title, cases:group.cases.map(function (c) {
+          return Object.assign({}, U.clone(c), { reqId:req.id, scenarioId:group.id,
+            preconditions:c.steps && c.steps[0] || '', inputs:c.steps && c.steps[1] || '',
+            mandatory:null, applicability:'pending', applicabilityReason:'', sourceRefs:[], testDataRefs:[], uatRefs:[],
+            pending:{ ownerId:null, action:'' } });
+        }) };
+      }) };
+    });
+  }
+  function caseItems(v) {
+    return (v && v.groups || []).reduce(function (all, req) {
+      return all.concat((req.scenarios || []).reduce(function (items, scenario) { return items.concat(scenario.cases || []); }, []));
+    }, []);
+  }
+  function saveCaseVersion(sys, groups, by, baseNumber, baseBasis, opts) {
+    var c = ensure(sys).cases || {}, old = latestCaseVersion(sys);
+    if (!caseWriter(sys, by)) return { ok:false, reason:'A named project editor must save this case set.' };
+    if ((old ? old.number : 0) !== Number(baseNumber || 0) || (old && old.projectId !== sys.id) ||
+      JSON.stringify(baseBasis) !== JSON.stringify(caseBasis(sys))) return { ok:false, reason:'The requirements or case set changed. Reopen the current draft before saving.' };
+    if (old && c.approvals && c.approvals[old.number] && !(opts && opts.newDraft)) return { ok:false, reason:'Create a controlled new draft before changing approved expected results.' };
+    if (!caseDraftReady(sys)) return { ok:false, reason:'Resolve held inputs and save a current requirements draft before editing cases.' };
+    var basis = opts && opts.refresh ? caseBasis(sys) : old ? old.basis : caseBasis(sys);
+    var reqIds=caseRequirements(sys).map(function(x){return x.id;}), groupIds=[];
+    if (!Array.isArray(groups) || !groups.length || !groups.every(function (g) {
+      if (!g || reqIds.indexOf(g.reqId)===-1 || groupIds.indexOf(g.reqId)!==-1 || !Array.isArray(g.scenarios)) return false;
+      groupIds.push(g.reqId);
+      return g.scenarios.every(function(s){return s && Array.isArray(s.cases) && s.cases.every(function(it){return it && it.reqId===g.reqId && it.scenarioId===s.id && typeof it.testId==='string';});});
+    })) return { ok:false, reason:'The case set contains an unrelated or incomplete requirement group.' };
+    if (old && !(opts && opts.force) && JSON.stringify(old.groups) === JSON.stringify(groups) && JSON.stringify(old.basis) === JSON.stringify(basis)) return { ok:true, current:old, unchanged:true };
+    var saved = caseRecord(sys, groups, by, opts && opts.reason || 'Cases edited', basis);
+    c.versions = c.versions || []; c.versions.push(saved); c.reviewsByVersion = c.reviewsByVersion || {};
+    c.drafted = true; c.draftedAt = saved.at; c.inputVersion = casesVersion(sys); c.current = true;
+    c.testsLocked = false; c.lockedAt = null; c.lockedBy = null; c.lockedVersion = null; c.uatSheet = null;
+    ensure(sys).cases = c;
+    var gate = sys.gates && sys.gates.testCases;
+    if (gate && ['approved','awaiting','changes-requested','invalidated'].indexOf(gate.status) !== -1) {
+      gate.status = 'ready'; gate.signoffs = {}; gate.approvedBy = null; gate.approvedAt = null; gate.version = null;
+      gate.history = gate.history || []; gate.history.push({ status:'invalidated', at:saved.at, version:saved.number, note:'Case set changed; current version needs review.' });
+    }
+    casesArtifact(sys, { status:'draft', version:saved.number, at:saved.at });
+    return { ok:true, current:saved };
+  }
+  function markCaseReviewed(sys, testId, by) {
+    var v = latestCaseVersion(sys), c = ensure(sys).cases, item = caseItems(v).filter(function (x) { return x.testId === testId; })[0];
+    if (!v || !item || c.approvals && c.approvals[v.number] || !caseWriter(sys,by) || JSON.stringify(v.basis) !== JSON.stringify(caseBasis(sys))) return null;
+    c.reviewsByVersion = c.reviewsByVersion || {}; c.reviewsByVersion[v.number] = c.reviewsByVersion[v.number] || {};
+    return c.reviewsByVersion[v.number][testId] = { by:by, at:Date.now(), version:v.number };
+  }
+  function caseApprovalState(sys, by, role) {
+    var v = latestCaseVersion(sys), c = slice(sys) && slice(sys).cases || {}, g = sys.gates && sys.gates.testCases || {};
+    var reasons = [], people = caseReviewers(sys), choices = sourceChoices(sys).filter(function (s) { return s.eligible; }).map(function (s) { return s.id; });
+    if (!caseInputReady(sys)) reasons.push('Approve the current requirements and resolve held inputs first.');
+    if (!v || v.projectId !== sys.id || JSON.stringify(v.basis) !== JSON.stringify(caseBasis(sys))) reasons.push('Save a case set against the current approved requirements.');
+    var items = caseItems(v), reviews = c.reviewsByVersion && v && c.reviewsByVersion[v.number] || {};
+    var uatIds=caseUatChoices(sys).map(function(x){return x.id;});
+    if (!items.length) reasons.push('The case set has no recorded cases.');
+    var currentReqs = caseRequirements(sys).map(function (req) { return req.id; });
+    currentReqs.forEach(function (id) { if (!items.some(function (it) { return it.reqId === id; })) reasons.push(id + ' needs a current linked case.'); });
+    var seenCaseIds=[];
+    items.forEach(function (it) {
+      var id = it.testId || it.id, p = it.pending || {}, review = reviews[id], reviewer = review && AIAE.person(review.by);
+      if (!id || seenCaseIds.indexOf(id)!==-1) reasons.push('Each case needs a distinct recorded ID.');
+      seenCaseIds.push(id);
+      if (!it.reqId || currentReqs.indexOf(it.reqId) === -1 || !it.preconditions || !it.inputs || !it.expected) reasons.push(id + ' needs a current requirement, preconditions, inputs and expected result.');
+      if (it.mandatory === null || it.mandatory === undefined || !['applicable','excluded'].includes(it.applicability) || (it.applicability === 'excluded' && !it.applicabilityReason)) reasons.push(id + ' needs a mandatory and applicability decision.');
+      if ((it.sourceRefs || []).some(function (ref) { return choices.indexOf(ref) === -1; })) reasons.push(id + ' cites a held or unavailable source.');
+      if ((it.uatRefs || []).some(function (ref) { return uatIds.indexOf(ref) === -1; })) reasons.push(id + ' cites an unknown UAT reference.');
+      if (!p.ownerId || !p.action || !caseWriter(sys,p.ownerId)) reasons.push(id + ' needs a named owner and next action for test-data mapping.');
+      if (!review || review.version !== v.number || !reviewer || !caseWriter(sys,review.by)) reasons.push(id + ' needs a human review for this case-set version.');
+    });
+    if (!people.qaLead || !people.businessOwner) reasons.push('Assign the project QA Lead and Business Owner.');
+    var pending = ['qaLead','businessOwner'].filter(function (key) { return !(g.signoffs && g.signoffs[key]); });
+    var mine = pending.filter(function (key) { return people[key] === by; }), chosen = role || mine[0] || null;
+    if (by && (!chosen || mine.indexOf(chosen) === -1)) reasons.push('Only the current named reviewer can sign the selected role.');
+    return { ok:!reasons.length, reasons:reasons, current:v, basis:caseBasis(sys), people:people, pending:pending, role:chosen, items:items };
+  }
+  function currentCasesApproval(sys) {
+    var r = slice(sys), c = r && r.cases || {}, g = sys.gates && sys.gates.testCases || {}, v = latestCaseVersion(sys);
+    var a = v && c.approvals && c.approvals[v.number];
+    return !!(g.status === 'approved' && v && a && a.projectId === sys.id && a.number === v.number && g.version === v.number &&
+      JSON.stringify(a.basis) === JSON.stringify(v.basis) && JSON.stringify(a.groups) === JSON.stringify(v.groups) &&
+      JSON.stringify(a.signoffs) === JSON.stringify(g.signoffs) && caseApprovalState(sys, null, null).ok &&
+      ['qaLead','businessOwner'].every(function (role) { return g.signoffs && g.signoffs[role] && g.signoffs[role].version === v.number && g.signoffs[role].by === caseReviewers(sys)[role]; }));
+  }
   function casesState(sys) {
     var r = slice(sys), c = (r && r.cases) || {};
-    return { drafted: !!c.drafted, draftedAt: c.draftedAt || null, testsLocked: !!c.testsLocked, lockedAt: c.lockedAt || null, lockedBy: c.lockedBy || null, lockedVersion: c.lockedVersion || null, uatSheet: c.uatSheet || null };
+    return { drafted: !!c.drafted, draftedAt: c.draftedAt || null, inputVersion:c.inputVersion || null,
+      current:!!(latestCaseVersion(sys) && latestCaseVersion(sys).projectId === sys.id && JSON.stringify(latestCaseVersion(sys).basis) === JSON.stringify(caseBasis(sys))),
+      testsLocked: !!c.testsLocked, lockedAt: c.lockedAt || null, lockedBy: c.lockedBy || null, lockedVersion: c.lockedVersion || null, uatSheet: c.uatSheet || null };
   }
   function writeCases(sys, patch) { var r = ensure(sys); r.cases = Object.assign(r.cases || {}, patch); return r.cases; }
-  function casesLocked(sys) { var g = sys && sys.gates && sys.gates.testCases; return !!(g && g.status === 'approved' && casesState(sys).testsLocked); }
+  function casesLocked(sys) { return currentCasesApproval(sys); }
   function casesVersion(sys) { return (slice(sys) && slice(sys).version) || 1; }
   /* The requirements the cases are written against: the live requirement list, or the library list before the draft exists. */
   function caseRequirements(sys) {
@@ -616,26 +864,33 @@
   }
   function casesArtifact(sys, patch) {
     return AIAE.lifecycle.upsertArtifact(sys, Object.assign({
-      id: 'art-test-scenarios', kind: 'test-scenarios', title: 'Test and UAT cases', stage: 'requirements', version: casesVersion(sys),
+      id: 'art-test-scenarios', kind: 'test-scenarios', title: 'Test and UAT cases', stage: 'requirements', version: latestCaseVersion(sys) && latestCaseVersion(sys).number || 1,
       href: 'requirements.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-requirements']
     }, patch || {}));
   }
   function markDrafted(sys, t) {
     t = t || Date.now();
-    var st = casesState(sys);
-    if (st.drafted) return;
-    writeCases(sys, { drafted: true, draftedAt: t });
-    casesArtifact(sys, { status: 'draft', at: t });
+    if (!caseDraftReady(sys)) return null;
+    var prior = latestCaseVersion(sys);
+    if (prior) return prior;
+    var record = caseRecord(sys, draftCaseGroups(sys), 'aiae', 'Generated proposal for human review', caseBasis(sys));
+    var c = writeCases(sys, { drafted:true, draftedAt:t, inputVersion:casesVersion(sys), current:true });
+    c.versions = c.versions || []; c.versions.push(record);
+    casesArtifact(sys, { status:'draft', version:record.number, at:t });
+    return record;
   }
   /* 02a approved: expected results are locked and the draft UAT sheet is generated. Idempotent (live approval + replays). */
   function lockCases(sys, gateKey, t) {
     t = t || Date.now();
-    markDrafted(sys, t);
+    var v = latestCaseVersion(sys);
+    if (!v || !caseApprovalState(sys, null, null).ok) return;
     var g = (sys.gates && sys.gates.testCases) || {};
-    var version = casesVersion(sys);
-    var sheet = AIAE.uatLib && AIAE.uatLib.draftSheet ? AIAE.uatLib.draftSheet(sys) : { rows: [] };
-    writeCases(sys, { testsLocked: true, lockedAt: g.approvedAt || t, lockedBy: g.approvedBy || null, lockedVersion: version, uatSheet: { id: 'art-uat-sheet-draft', version: version, rows: sheet.rows.length, at: t } });
-    casesArtifact(sys, { status: 'approved', approvedBy: g.approvedBy || null, approvedAt: g.approvedAt || t, version: version, at: t });
+    var version = v.number, c = writeCases(sys, { testsLocked:true, lockedAt:g.approvedAt || t, lockedBy:g.approvedBy || null,
+      lockedVersion:version, uatSheet:{ id:'art-uat-sheet-draft', version:version, rows:caseItems(v).length, at:t } });
+    c.approvals = c.approvals || {};
+    c.approvals[version] = { projectId:sys.id, number:version, by:g.approvedBy, at:g.approvedAt || t,
+      basis:U.clone(v.basis), groups:U.clone(v.groups), reviews:U.clone(c.reviewsByVersion && c.reviewsByVersion[version] || {}), signoffs:U.clone(g.signoffs || {}) };
+    casesArtifact(sys, { status:'approved', approvedBy:g.approvedBy || null, approvedAt:g.approvedAt || t, version:version, at:t });
     AIAE.lifecycle.upsertArtifact(sys, {
       id: 'art-uat-sheet-draft', kind: 'uat-sheet-draft', title: 'Draft UAT sheet (not executed)', stage: 'requirements', version: version, status: 'draft',
       href: 'requirements.html?sys=' + encodeURIComponent(sys.id) + '&view=cases', builtFrom: ['art-test-scenarios'], at: t
@@ -645,9 +900,14 @@
   AIAE.requirementsModel = {
     flowKind: flowKind, flowFor: flowFor, KIND_LABEL: KIND_LABEL,
     active: active, isReviewed: isReviewed, counts: counts, sync: sync, ensure: ensure, build: build, findItem: findItem,
+    inputBasis: inputBasis, sourceChoices: sourceChoices, readiness: readiness, latestVersion: latestVersion,
+    ensureVersion: ensureVersion, canSaveVersion: canSaveVersion, saveVersion: saveVersion, captureInitial: captureInitial,
+    approvalState: approvalState, markReviewed: markReviewed,
     questionContent: qContent, answer: answer, skip: skip, reopenQuestion: reopenQuestion, markAllReviewed: markAllReviewed,
     nextId: nextId, snapshot: snapshot, artifact: artifact, href: href, reviseTargets: reviseTargets, sentence: sentence,
     CASE_TYPES: CASE_TYPES, casesForScenario: casesForScenario, casesState: casesState, casesLocked: casesLocked, caseRequirements: caseRequirements, caseGroups: caseGroups,
+    currentRequirementsApproval:currentRequirementsApproval, currentCasesApproval:currentCasesApproval, caseBasis:caseBasis, latestCaseVersion:latestCaseVersion,
+    caseItems:caseItems, draftCaseGroups:draftCaseGroups, saveCaseVersion:saveCaseVersion, markCaseReviewed:markCaseReviewed, caseApprovalState:caseApprovalState, caseUatChoices:caseUatChoices,
     caseCounts: caseCounts, caseCoverage: caseCoverage, markDrafted: markDrafted, lockCases: lockCases
   };
 
@@ -684,6 +944,7 @@
 
   AIAE.defineJob('requirements.generate', {
     agent: 'discovery', title: 'Preparing requirements',
+    canStart: function (sys) { return readiness(sys).length === 0; },
     steps: function (sys, content) {
       return [
         { id: 'context', label: 'Reading the approved Context Package', ms: 850 },
@@ -692,9 +953,16 @@
         { id: 'dependencies', label: 'Linking requirement dependencies', ms: 800 }
       ];
     },
+    onStep: function (sys, step, i) { if (i === 0) sys.requirementsGenerationBasis = inputBasis(sys); },
     complete: function (sys, content) {
       var t = Date.now();
+      var blocked = readiness(sys);
+      if (sys.requirementsGenerationBasis && JSON.stringify(sys.requirementsGenerationBasis) !== JSON.stringify(inputBasis(sys))) blocked.push('Inputs changed while requirements were being drafted. Retry from the current approved inputs.');
+      if (blocked.length) { sys.requirementsGenerationHold = { at:t, reasons:blocked }; return; }
       ensure(sys, content);
+      captureInitial(sys, t);
+      sys.requirementsGenerationHold = null;
+      sys.requirementsGenerationBasis = null;
       sys.checkpoint = 'requirements.review';
       artifact(sys, { status: 'draft', at: t });
       sync(sys);
@@ -704,6 +972,7 @@
 
   AIAE.defineJob('requirements.revise', {
     agent: 'discovery', title: 'Revising the requirements',
+    canStart: function (sys) { return readiness(sys).length === 0; },
     steps: function (sys, content) {
       var tg = reviseTargets(sys, content).ids;
       var list = tg.join(', ') || 'the requirements';
@@ -717,11 +986,16 @@
     },
     onStep: function (sys, step, i) {
       if (i !== 0) return;
+      sys.requirementsRevisionBasis = inputBasis(sys);
       var open = (sys.sessions || []).filter(function (s) { return s.stage === 'requirements' && !s.endedAt && /^Requirement changes/.test(s.title); })[0];
       if (!open) AIAE.lifecycle.startSession(sys, { title: 'Requirement changes', stage: 'requirements', view: 'review', messageCount: 1, artifactIds: ['art-requirements'] });
     },
     complete: function (sys, content) {
+      var blocked = readiness(sys);
+      if (sys.requirementsRevisionBasis && JSON.stringify(sys.requirementsRevisionBasis) !== JSON.stringify(inputBasis(sys))) blocked.push('Inputs changed while requirements were being revised. Retry from current inputs.');
+      if (blocked.length) { sys.requirementsRevisionHold = { at:Date.now(), reasons:blocked }; return; }
       var r = ensure(sys, content);
+      ensureVersion(sys);
       var res = reviseTargets(sys, content);
       var t = Date.now();
       var reqText = res.request && res.request.items && res.request.items[0] ? res.request.items[0] : {};
@@ -744,10 +1018,13 @@
         it.status = 'changed'; it.pendingReview = true; it.revisedBy = 'ai';
       });
       r.revision = { at: t, ids: res.ids.slice(), problem: reqText.problem || '', outcome: reqText.outcome || '' };
+      var saved = saveVersion(sys, 'aiae', 'Revision from approved change request');
+      sys.requirementsRevisionHold = null;
+      sys.requirementsRevisionBasis = null;
       var open = (sys.sessions || []).filter(function (s) { return s.stage === 'requirements' && !s.endedAt && /^Requirement changes/.test(s.title); })[0];
       if (!open) open = AIAE.lifecycle.startSession(sys, { title: 'Requirement changes', stage: 'requirements', view: 'review', at: t - 6000, artifactIds: ['art-requirements'] });
       AIAE.lifecycle.updateSession(sys, open.id, { messageCount: 2 });
-      AIAE.lifecycle.endSession(sys, open.id, 'Revised ' + res.ids.join(', ') + ' · Version ' + (r.version || 1) + ' draft', ['art-requirements']);
+      AIAE.lifecycle.endSession(sys, open.id, 'Revised ' + res.ids.join(', ') + ' · Version ' + saved.number + ' draft', ['art-requirements']);
       artifact(sys, { status: 'draft', updatedAt: t });
       sync(sys);
     }
@@ -756,6 +1033,8 @@
   /* Runs once the requirements draft is ready (started from the Requirements page), so the cases are there while the draft is reviewed. */
   AIAE.defineJob('requirements.testdesign', {
     agent: 'test-design', title: 'Test design agent: test and UAT cases',
+    canStart: function (sys) { return caseDraftReady(sys) && !latestCaseVersion(sys); },
+    signature: function (sys) { return JSON.stringify(caseBasis(sys)); },
     steps: function (sys) {
       var n = caseRequirements(sys).length;
       return [
@@ -767,10 +1046,18 @@
       ];
     },
     onStep: function (sys, step, i) {
-      if (i === 0 && !AIAE.lifecycle.artifact(sys, 'art-test-scenarios')) casesArtifact(sys, { status: 'drafting', at: Date.now() });
+      if (i === 0) {
+        writeCases(sys, { pendingBasis:caseBasis(sys) });
+        if (!AIAE.lifecycle.artifact(sys, 'art-test-scenarios')) casesArtifact(sys, { status: 'drafting', at: Date.now() });
+      }
     },
     complete: function (sys) {
+      var c = slice(sys) && slice(sys).cases || {};
+      if (!caseDraftReady(sys) || latestCaseVersion(sys) || !c.pendingBasis || JSON.stringify(c.pendingBasis) !== JSON.stringify(caseBasis(sys))) {
+        writeCases(sys, { current:false, hold:{ at:Date.now(), reason:'Requirements or source inputs changed while cases were drafted.' } }); return;
+      }
       markDrafted(sys, Date.now());
+      writeCases(sys, { pendingBasis:null, hold:null });
       casesArtifact(sys, { status: casesLocked(sys) ? 'approved' : 'draft', at: Date.now() });
       AIAE.model.refreshGates(sys);
     }
@@ -779,6 +1066,8 @@
   /* QA Lead's change request on 02a: revises the cases (never the requirements) and returns them for review. */
   AIAE.defineJob('requirements.casesrevise', {
     agent: 'test-design', title: 'Revising the test and UAT cases',
+    canStart: function (sys) { return caseDraftReady(sys) && !!latestCaseVersion(sys) && sys.gates && sys.gates.testCases && sys.gates.testCases.status === 'changes-requested'; },
+    signature: function (sys) { return JSON.stringify({basis:caseBasis(sys), version:latestCaseVersion(sys) && latestCaseVersion(sys).number, gate:sys.gates.testCases.status}); },
     steps: function () {
       return [
         { id: 'read', label: 'Reading the QA Lead’s change request', ms: 900 },
@@ -787,9 +1076,17 @@
         { id: 'save', label: 'Saving the revised cases for QA review', ms: 700 }
       ];
     },
+    onStep: function (sys, step, i) { if (i === 0) writeCases(sys, { revisionBasis:caseBasis(sys), revisionVersion:latestCaseVersion(sys).number }); },
     complete: function (sys) {
       var t = Date.now();
-      writeCases(sys, { revisedAt: t });
+      var c = slice(sys) && slice(sys).cases || {}, old = latestCaseVersion(sys);
+      if (!caseDraftReady(sys) || !old || !sys.gates || !sys.gates.testCases || sys.gates.testCases.status !== 'changes-requested' ||
+        c.revisionVersion !== old.number || JSON.stringify(c.revisionBasis) !== JSON.stringify(caseBasis(sys))) {
+        writeCases(sys, { hold:{ at:t, reason:'Requirements or source inputs changed while cases were revised.' } }); return;
+      }
+      var next = caseRecord(sys, old.groups, 'aiae', 'Change request recorded; case correction and human review required', old.basis);
+      ensure(sys).cases.versions.push(next);
+      writeCases(sys, { revisedAt:t, testsLocked:false, lockedAt:null, lockedBy:null, lockedVersion:null, uatSheet:null });
       casesArtifact(sys, { status: 'draft', updatedAt: t });
       AIAE.lifecycle.markRevised(sys, 'testCases', t);
     }
