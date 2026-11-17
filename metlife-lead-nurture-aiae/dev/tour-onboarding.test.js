@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 function smoke(port, expression, pages, wait = 600) {
+  expression = `(async()=>{const until=Date.now()+10000;while(!window.AIAE?.booted&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,25));if(!window.AIAE?.booted)throw Error('Application bootstrap did not finish');return (${expression});})()`;
   const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', String(port), '--fresh', '--wait', String(wait), '--eval', expression, ...pages], {
     cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 240000
   });
@@ -18,7 +19,7 @@ test('every Demo tour step opens its screen and visible spotlight for a first-ti
   const [index] = smoke(9595, 'AIAE.registry.tourSteps.map(({id,page,params,highlight,title,narration}) => ({id,page,params,highlight,title,narration}))',
     ['index.html?tour=0&demo=1&preview=1&freeze=1'], 400);
   const steps = index.eval;
-  assert.equal(steps.length, 65);
+  assert.equal(steps.length, 57);
   const ids = steps.map(step => step.id);
   assert.ok(ids.indexOf('T28') < ids.indexOf('T30') && ids.indexOf('T30') < ids.indexOf('T30A'));
   assert.ok(ids.indexOf('T30') < ids.indexOf('T36'));

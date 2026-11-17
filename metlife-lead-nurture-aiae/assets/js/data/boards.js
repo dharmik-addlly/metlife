@@ -113,12 +113,7 @@
       title: 'Approve the build plan', body: 'As a Design Reviewer, check the build plan AIAE wrote and how its tasks link to the locked test cases, then approve it.',
       src: ['Plan · Build plan', 'plan', 'plan'], tags: ['approval'] },
 
-    { stage: 'budget', gate: 'budget', kind: 'ms', ms: ['estimateReviewed'], role: 'businessOwner', type: 'Task',
-      title: 'Review the delivery time and budget estimate', body: 'Check the time range, the container hours and the itemized cost AIAE worked out from the approved plan.',
-      src: ['Time & budget · Estimate', 'budget', 'budget'], tags: ['budget'] },
-    { stage: 'budget', gate: 'budget', kind: 'gate', type: 'User story',
-      title: 'Approve the delivery time and budget', body: 'As the Business Owner and the Budget Owner, approve the time and budget before any coding starts.',
-      src: ['Time & budget · Estimate', 'budget', 'budget'], tags: ['approval'] },
+    null, null, // Retired budget IDs remain reserved so later saved board references do not shift.
     { stage: 'design', gate: 'preview', kind: 'gate', type: 'User story',
       title: 'Accept the deployed prototype preview', body: 'As the Business Owner, try the exact container preview, record feedback against the requirement and screen versions, then accept it before any code is written.',
       src: ['Design · Deployed preview', 'design', 'preview'], tags: ['approval', 'preview'] },
@@ -273,6 +268,7 @@
     var manual = (sys.boards && sys.boards.manual) || {};
     var items = [];
     PLAN.forEach(function (p, i) {
+      if(!p)return;
       if (!visible(sys, p)) return;
       var d = derive(sys, p);
       var assignees = (p.kind === 'gate' ? gatePeople(sys, p.gate) : people(sys, p.role)).map(function (pid) { return { kind: 'person', id: pid }; });
@@ -337,7 +333,7 @@
     /* Stages that have tickets, in lifecycle order, for the stage filter. */
     stages: function (sys) {
       var out = [];
-      PLAN.forEach(function (p) { if (out.indexOf(p.stage) === -1) out.push(p.stage); });
+      PLAN.forEach(function (p) { if(!p)return; if (out.indexOf(p.stage) === -1) out.push(p.stage); });
       if (out.indexOf('build') === -1) out.splice(Math.max(out.indexOf('test'), 0), 0, 'build');
       return out.map(function (k) { return { key: k, label: stageName(sys, k) }; });
     },

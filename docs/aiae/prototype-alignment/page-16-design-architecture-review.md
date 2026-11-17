@@ -90,3 +90,10 @@ Fixed competing scroll actions: the Design page no longer scrolls to coverage af
 Verification: 14 automated tests pass, including visible spotlight checks for all 15 Design steps in Japan and India, three mobile review targets, single-step Next progression for both markets, and the complete 65-step tour regression. A real browser Next click moved directly from output review to visible sign-off without manual scrolling. Static checks: zero errors/warnings; syntax and whitespace checks pass. Temporary screenshot removed; staged index unchanged.
 
 Files: `assets/js/tour.js`, `assets/js/pages/design.js`, `assets/js/data/tour-steps.js`, `dev/check.js`, `docs/CONTRACT.md`, new `dev/design-tour-visibility.test.js` and extended `dev/tour-project.test.js` (paths relative to `metlife-lead-nurture-aiae`).
+
+
+### Follow-up approval regression correction — 17 November 2026
+
+Reviewed and corrected the subsequent LLM changes. Retained the Requirements case-sheet null checks. Removed demo-user exceptions from Design review/sign-off: the actual configured reviewer is required, and missing options reject safely. Output reviews no longer automatically sign Design or start planning. Complete Design remains an explicit action, emits its approval event only on success, and leaves Continue to Plan as a separate user action; the existing Plan page starts its planning job. Corrected the review toast to reference Prototype & review. Removed template-ID checkpoint fallback because template spines do not guarantee system identity/workspace; retained supported existing-system/seed replay.
+
+Added regression coverage for unassigned demo identity rejection, missing options and invalid review authors. Design model and project-tour test files pass; six Design/prototype browser tests pass, including created-system previews, market content, responsive navigation and nonmodal access notes. Static checker zero errors/warnings; syntax and whitespace checks pass. No claim is made that previously reported Plan/lifecycle failures have been resolved. Staged index remains unchanged; no temporary browser artifacts were added.

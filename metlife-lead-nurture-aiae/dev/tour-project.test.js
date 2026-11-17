@@ -80,3 +80,17 @@ for (const market of ['JP', 'IN']) test('one Next click advances exactly one Des
     assert.equal(h.route().params.sys, sys.id);
   }
 });
+
+for (const market of ['JP', 'IN']) test('Build sample walkthrough advances once per click and retains ' + market + ' through Test', () => {
+  const sys = {id: market === 'JP' ? 'jp-consult' : 'in-lead-nurturing', market, workspaceId: 'ws-' + market};
+  const h = setup(sys), steps = h.A.registry.tourSteps;
+  for (let i = 0; i < steps.length - 1; i++) {
+    if (steps[i].chapter !== 'Build') continue;
+    h.A.tour.goto(i);
+    h.context({sys, ws:{id:sys.workspaceId}, params:h.route().params, pageKey:'build',view:h.route().params.view});
+    h.A.tour.next();
+    assert.equal(h.route().params.tourId,steps[i+1].id);
+    assert.equal(h.route().params.sys,sys.id);
+    assert.equal(h.route().params.ws,sys.workspaceId);
+  }
+});

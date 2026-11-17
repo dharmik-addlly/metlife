@@ -111,65 +111,71 @@ test('go live readiness is based on nine documents', () => {
   assert.deepEqual(result.complete, { total: 9, present: 9, reviewed: 9, ready: true });
 });
 
+/* Page 19: the reference Test stage shows labelled sample results (see dev/test-experience.test.js for the full contract).
+ * These four checks keep the original intent: every approved scenario and seven case types stay in requirement order,
+ * all result states are distinct, each case keeps steps/expected/observed together, and legacy runner clutter is gone. */
 test('testing shows every scenario and seven case types in requirement order', () => {
   const [result] = browser(`(() => {
     const expected = AIAE.testLib.scenarios(AIAE.ctx().sys);
-    const scenarios = [...document.querySelectorAll('[data-test-scenario]')];
+    const model = AIAE.testReference.build(AIAE.ctx().sys);
+    const shown = [...document.querySelectorAll('.t19-scn')];
+    const req = document.querySelector('.t19-req[aria-pressed="true"]').dataset.req;
     return {
       expected: expected.map(item => ({ id: item.id, req: item.req })),
-      actual: scenarios.map(item => ({
-        id: item.dataset.testScenario,
-        req: item.dataset.requirement,
-        cases: [...item.querySelectorAll('[data-test-case]')].map(row => ({ id: row.dataset.testCase, type: row.dataset.caseType }))
-      }))
+      actual: model.scenarios.map(item => ({ id: item.id, req: item.req, types: item.cases.map(c => c.type).join(',') })),
+      shownCount: shown.length,
+      shownExpected: expected.filter(item => item.req === req).length,
+      shownCases: shown.map(item => item.querySelectorAll('.t19-case').length)
     };
   })()`, ['test.html?sys=in-lead-nurturing&view=running&at=test.fixed&u=1'], 9505);
 
   assert.deepEqual(result.actual.map(item => ({ id: item.id, req: item.req })), result.expected);
-  assert.ok(result.actual.every(item => item.cases.length === 7));
-  assert.ok(result.actual.every(item => item.cases.map(testCase => testCase.type).join(',') === 'positive,negative,boundary,failure,consent,permission,recovery'));
+  assert.ok(result.actual.every(item => item.types === 'positive,negative,boundary,failure,consent,permission,recovery'));
+  assert.equal(result.shownCount, result.shownExpected);
+  assert.ok(result.shownCases.every(count => count === 7));
 });
 
-test('testing shows not started in progress and done states', () => {
+test('testing shows passed failed blocked and not run states', () => {
   const results = browser(`(() => ({
-    statuses: [...document.querySelectorAll('[data-test-scenario]')].map(item => item.dataset.status),
-    labels: [...document.querySelectorAll('[data-test-scenario] [data-scenario-status]')].map(item => item.textContent.trim())
+    statuses: [...new Set([...document.querySelectorAll('.t19-case')].map(item => item.dataset.status))].sort(),
+    summary: [...document.querySelectorAll('.t19-filter')].map(item => item.textContent.replace(/\s+/g, ' ').trim()),
+    failedFinding: !!document.querySelector('.t19-finding[data-status="failed"]')
   }))()`, [
-    'test.html?sys=in-lead-nurturing&view=running&at=test.running&freeze=1&u=1',
-    'test.html?sys=in-lead-nurturing&view=running&at=test.issue&u=1',
-    'test.html?sys=in-lead-nurturing&view=running&at=test.fixed&u=1'
+    'test.html?sys=in-lead-nurturing&view=running&at=test.running&freeze=1&u=1&run=1',
+    'test.html?sys=in-lead-nurturing&view=running&at=test.running&freeze=1&u=1&run=2'
   ], 9506);
 
-  assert.ok(results[0].statuses.includes('in-progress'));
-  assert.ok(results[0].statuses.includes('not-started'));
-  assert.ok(results[1].statuses.every(status => status === 'done'));
-  assert.ok(results[2].statuses.every(status => status === 'done'));
-  assert.ok(results.flatMap(result => result.labels).every(label => ['Not started', 'In progress', 'Done'].includes(label)));
+  assert.ok(results[0].failedFinding);
+  assert.ok(results[0].summary.some(label => /^Failed ?1$/.test(label)));
+  assert.ok(!results[1].failedFinding);
+  assert.ok(results[1].summary.some(label => /^Failed ?0$/.test(label)));
+  assert.ok(results[1].summary.some(label => /^Blocked ?[1-9]/.test(label)) && results[1].summary.some(label => /^Not run ?[1-9]/.test(label)));
 });
 
 test('completed cases keep steps expected actual and outcome together', () => {
-  const [result] = browser(`(() => ({
-    cases: [...document.querySelectorAll('[data-test-case]')].map(item => ({
-      id: item.dataset.testCase,
-      steps: item.querySelectorAll('[data-case-steps] li').length,
-      expected: item.querySelector('[data-case-expected]')?.textContent.trim() || '',
-      actual: item.querySelector('[data-case-actual]')?.textContent.trim() || '',
-      outcome: item.querySelector('[data-case-outcome]')?.textContent.trim() || ''
-    }))
-  }))()`, ['test.html?sys=in-lead-nurturing&view=running&at=test.issue&u=1'], 9507);
+  const [result] = browser(`(async () => {
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    document.querySelector('[data-action="test-case-open"]').click();
+    await wait(350);
+    const drawer = document.querySelector('.t19-drawer');
+    return {
+      steps: drawer.querySelectorAll('.t19-steps li').length,
+      expected: drawer.querySelector('.t19-lockbox p')?.textContent.trim() || '',
+      runs: [...drawer.querySelectorAll('.t19-runrows li')].map(item => ({ status: item.dataset.status, observed: item.querySelector('p')?.textContent.trim() || '' }))
+    };
+  })()`, ['test.html?sys=in-lead-nurturing&view=running&at=test.issue&u=1'], 9507);
 
-  assert.ok(result.cases.length > 0);
-  assert.ok(result.cases.every(item => item.steps > 0));
-  assert.ok(result.cases.every(item => item.expected.length > 0));
-  assert.ok(result.cases.every(item => item.actual.length > 0));
-  assert.ok(result.cases.every(item => /Passed|Failed/.test(item.outcome)));
+  assert.ok(result.steps > 0);
+  assert.ok(result.expected.length > 0);
+  assert.equal(result.runs.length, 2);
+  assert.ok(result.runs.every(run => /passed|failed|blocked|unrun/.test(run.status) && run.observed.length > 0));
 });
 
-test('testing removes legacy result clutter', () => {
+test('testing removes legacy result clutter and pretend runners', () => {
   const results = browser(`(() => ({
     views: AIAE.stage('test').views.map(view => view.label),
     clutter: document.querySelectorAll('.p-test-kpis,.c-agent-card,#p-test-filter,.p-test-rows__group,.p-test-task-col--evidence,[data-test-technical],#test-issue-review').length,
-    start: document.querySelectorAll('[data-action="test-start"],[data-action="test-rerun"]').length,
+    start: document.querySelectorAll('[data-action="test-start"],[data-action="test-rerun"],[data-action="test-issue-approve"]').length,
     overflow: document.documentElement.scrollWidth > innerWidth + 1
   }))()`, [
     'test.html?sys=in-lead-nurturing&view=running&at=test.fixed&u=1',
@@ -179,7 +185,7 @@ test('testing removes legacy result clutter', () => {
   results.forEach(result => {
     assert.deepEqual(result.views, ['Task tests', 'Final system testing', 'Evidence report']);
     assert.equal(result.clutter, 0);
-    assert.equal(result.start, 1);
+    assert.equal(result.start, 0);
     assert.equal(result.overflow, false);
   });
 });
@@ -346,33 +352,39 @@ test('UAT approval goes straight to the acceptance decision and starts no handov
   assert.equal(result.modal, false);
 });
 
-test('go live shows exactly nine flat readiness document rows', () => {
+/* Page 20: the reference Hand over now shows a flat, inspectable package inventory with honest per-item status instead of nine
+ * identical "reviewed" rows. The original intent is kept: flat readable rows with an owner and one action each, no layered
+ * summary/aside clutter, a single decision area and no overflow on a narrow screen. */
+test('go live shows a flat package inventory with an owner, a status and one inspect action per item', () => {
   const [result] = browser(`(() => ({
-    documents: [...document.querySelectorAll('[data-golive-document]')].map(item => ({
-      id: item.dataset.goliveDocument,
-      name: item.querySelector('[data-document-name]')?.textContent.trim() || '',
-      owner: item.querySelector('[data-document-owner]')?.textContent.trim() || '',
-      fileAction: item.querySelectorAll('[data-document-file-action]').length,
-      reviewed: item.querySelectorAll('input[type="checkbox"][data-action="golive-toggle-reviewed"]').length
+    items: [...document.querySelectorAll('.h20-item')].map(item => ({
+      name: item.querySelector('.h20-item__main strong')?.textContent.trim() || '',
+      owner: /Receiving: \\S/.test(item.querySelector('.h20-item__main')?.textContent || ''),
+      status: item.dataset.status,
+      inspect: item.querySelectorAll('[data-action="golive-item-open"]').length
     })),
-    gates: document.querySelectorAll('.c-gatebar[data-gate="golive"]').length,
+    decisions: document.querySelectorAll('[data-tour="golive-decision"]').length,
+    gates: document.querySelectorAll('.c-gatebar').length,
+    uploads: document.querySelectorAll('main input[type="file"], main [data-action="golive-upload-document"]').length,
     clutter: document.querySelectorAll('.p-go-live-summary,.p-go-live-layout,.p-go-live-item,.p-go-live-aside,.p-go-live-review,[data-tour="readiness-ring"]').length,
     overflow: document.documentElement.scrollWidth > innerWidth + 1
   }))()`, ['go-live.html?sys=in-lead-nurturing&view=readiness&at=golive.readiness&u=1'], 9514, 390);
 
-  assert.deepEqual(result.documents.map(item => item.name), [
-    'Handover document',
-    'Knowledge-transfer guide and session record',
-    'Operations runbook',
-    'Monitoring and alert guide',
-    'Deployment and rollback guide',
-    'Support contacts and escalation path',
-    'Delivery record: PR links, image digest and configuration',
-    'UAT sheet and MetLife deployment guide',
-    'Known limitations, open defects and required access'
+  assert.deepEqual(result.items.map(item => item.name), [
+    'Source and change manifest',
+    'Setup and configuration guide',
+    'Data and migration notes',
+    'Case and result summary',
+    'Known limitations and open items',
+    'Operations guidance',
+    'MetLife validation guide',
+    'Delivery record: pull requests, image digest, deployment'
   ]);
-  assert.ok(result.documents.every(item => item.owner && item.fileAction === 1 && item.reviewed === 1));
-  assert.equal(result.gates, 1);
+  assert.ok(result.items.every(item => item.owner && item.inspect === 1 && ['ready', 'open', 'unavailable'].includes(item.status)));
+  assert.equal(result.items.filter(item => item.status === 'unavailable').length, 1);
+  assert.equal(result.decisions, 1);
+  assert.equal(result.gates, 0);
+  assert.equal(result.uploads, 0);
   assert.equal(result.clutter, 0);
   assert.equal(result.overflow, false);
 });

@@ -64,7 +64,7 @@
   function simState(ctx, o) {
     if (ctx.sim === 'loading') return h`<div class="p-test-stack">${ui().skeleton({ kind: 'tiles', count: 4 })}${ui().skeleton({ kind: 'table', count: 6 })}</div>`;
     if (ctx.sim === 'empty') return ui().emptyState({ illustration: o.illus || 'search', title: o.emptyTitle, body: o.emptyBody, boxed: true, actions: o.emptyActions || [] });
-    if (ctx.sim === 'error') return ui().errorState({ title: o.errorTitle || "Test results didn't load", body: o.errorBody || 'The sandbox did not answer in time, so nothing is shown. Your results are saved. Try again.', retryAction: 'test-retry-sim' });
+    if (ctx.sim === 'error') return ui().errorState({ title: o.errorTitle || "Test results didn't load", body: o.errorBody || 'The sandbox did not answer in time, so nothing is shown. Your results are saved. Try again.', retryAction: o.retryAction || 'test-retry-sim' });
     return null;
   }
   function scStatusChip(status) {
@@ -166,7 +166,7 @@
     var total = T.total(sys, c);
     var totalCases = total * caseTypeCount();
     if (sys.gates.code.status !== 'approved') {
-      return ui().emptyState({ illustration: 'locked', boxed: true, tour: 'scenario-progress', title: 'Build the system before testing', body: 'Testing starts after the code changes are reviewed and approved in the Build stage.', actions: [{ label: 'Go to Build', href: ctx.nav.stageHref(sys, 'build'), variant: 'primary', iconRight: 'arrow-right' }] });
+      return ui().emptyState({ illustration: 'locked', boxed: true, tour: 'scenario-progress', title: 'Build the system before testing', body: 'Independent testing needs a reviewed Build candidate and real execution results. This prototype connects no test runner, so nothing here has run. The sample walkthrough shows what the stage looks like.', actions: [{ label: 'Go to Build', href: ctx.nav.stageHref(sys, 'build'), variant: 'primary', iconRight: 'arrow-right' }, { label: 'See the sample walkthrough', href: ctx.nav.href('test', { sys: sys.id, view: 'running', at: 'test.running', preview: '1', freeze: '1', demo: '1', tourId: 'T53' }), variant: 'secondary' }] });
     }
     var j = job(ctx, 'test.run');
     if (j.status === 'running') {
@@ -323,7 +323,7 @@
     if (sim) return sim;
     var sys = ctx.sys, c = C(ctx), scenarios = T.scenarios(sys, c), j = job(ctx, 'test.run');
     if (sys.gates.code.status !== 'approved') {
-      return ui().emptyState({ illustration: 'locked', boxed: true, title: 'Build the system before testing', body: 'Testing starts after the code changes are reviewed and approved in Build.', actions: [{ label: 'Go to Build', href: ctx.nav.stageHref(sys, 'build'), variant: 'primary', iconRight: 'arrow-right' }] });
+      return ui().emptyState({ illustration: 'locked', boxed: true, title: 'Build the system before testing', body: 'Independent testing needs a reviewed Build candidate and real execution results. This prototype connects no test runner, so nothing here has run. The sample walkthrough shows what the stage looks like.', actions: [{ label: 'Go to Build', href: ctx.nav.stageHref(sys, 'build'), variant: 'primary', iconRight: 'arrow-right' }, { label: 'See the sample walkthrough', href: ctx.nav.href('test', { sys: sys.id, view: 'running', at: 'test.running', preview: '1', freeze: '1', demo: '1', tourId: 'T53' }), variant: 'secondary' }] });
     }
     var statuses = scenarios.map(function (scenario) { return T.scenarioStatus(sys, scenario); });
     var done = statuses.filter(function (status) { return status === 'done'; }).length;
@@ -1103,6 +1103,325 @@
     return h`<div class="p-evidence-page">${top}${compactEvidenceDoc(ctx)}${compactEvidenceDecision(ctx)}</div>`;
   }
 
+  /* ================================================================== Page 19 · sample walkthrough (reference mode only)
+   * Everything below renders read-only SAMPLE outcomes from AIAE.testReference. Nothing here saves evidence,
+   * records a decision or approves a gate; saved projects keep the guarded renderers above. */
+  function isRef() { return !!AIAE.preview && !!AIAE.testReference; }
+  var refCache = {};
+  function RM(ctx) { var k = ctx.sys.id; if (!refCache[k]) refCache[k] = AIAE.testReference.build(ctx.sys); return refCache[k]; }
+  var SMETA = { passed: { label: 'Passed', icon: 'check' }, failed: { label: 'Failed', icon: 'x' }, blocked: { label: 'Blocked', icon: 'lock' }, unrun: { label: 'Not run', icon: 'circle-dashed' } };
+  function sPill(status, text, size) {
+    return h`<span class="t19-pill" data-status="${status}"${size ? raw(' data-size="' + size + '"') : ''}>${icon(SMETA[status].icon, { size: 12 })}<span>${text || SMETA[status].label}</span></span>`;
+  }
+  function sBar(c, label) {
+    var segs = ['passed', 'failed', 'blocked', 'unrun'].filter(function (k) { return c[k] > 0; });
+    return h`<span class="t19-bar" role="img" aria-label="${label || (c.passed + ' passed, ' + c.failed + ' failed, ' + c.blocked + ' blocked, ' + c.unrun + ' not run')}">${segs.map(function (k) { return h`<span data-status="${k}" style="--n:${c[k]}"></span>`; })}</span>`;
+  }
+  function untestedOf(c) { return c.blocked + c.unrun; }
+  function refRun(ctx, dflt) { return ctx.params.run === '2' ? 2 : (ctx.params.run === '1' ? 1 : dflt); }
+  function refCandidate(m, run) { return run === 1 ? m.candidates.tested : m.candidates.corrected; }
+  function refCaseById(m, id) { return m.cases.filter(function (x) { return x.id === id; })[0] || null; }
+  function refScenario(m, id) { return m.scenarios.filter(function (s) { return s.id === id; })[0] || null; }
+  function refReqTitle(m, id) { var r = m.requirements.filter(function (x) { return x.id === id; })[0]; return r ? r.title : id; }
+  function handoffHref(ctx) {
+    var t = AIAE.tour && AIAE.tour.stagePreviewHref ? AIAE.tour.stagePreviewHref(ctx, 'golive') : null;
+    return t || ctx.nav.href('go-live', { sys: ctx.sys.id, view: 'readiness', at: 'golive.confirm', preview: '1', freeze: '1', demo: '1' });
+  }
+
+  function refHead(ctx, m, view, run) {
+    var c = m.counts['run' + run], cand = refCandidate(m, run);
+    var copy = {
+      running: ['Test the sample candidate', 'Independent testing runs the approved cases on the exact candidate Build handed over. Follow one failed case from finding to retest.'],
+      final: ['Correct, retest and check the whole system', 'See how a bounded correction is retested without changing the approved expectation, then the system-wide checks.'],
+      evidence: ['Review the evidence and hand over', 'Independent review of both runs, the finding and what is still untested, then the handover to MetLife.']
+    }[view];
+    var stat = function (label, value, tone) { return h`<div${tone ? raw(' data-status="' + tone + '"') : ''}><dt>${label}</dt><dd>${value}</dd></div>`; };
+    return h`<header class="t19-head"><div class="t19-head__copy"><span class="t19-eyebrow">${icon('flask', { size: 15 })} TEST / INDEPENDENT TESTING</span><h2>${copy[0]}</h2><p>${copy[1]}</p></div>
+      <div class="t19-head__actions"><span class="t19-pill" data-status="blue">Sample results · ${cand.label}</span>${view === 'evidence' ? h`<button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="test-download">${icon('download', { size: 14 })}<span>Download sample summary</span></button>` : ''}</div>
+      <dl class="t19-stats">${stat('Approved cases', c.total)}${stat('Passed', c.passed, 'passed')}${stat('Failed', c.failed, c.failed ? 'failed' : null)}${stat('Blocked', c.blocked, c.blocked ? 'blocked' : null)}${stat('Not run', c.unrun, c.unrun ? 'unrun' : null)}</dl></header>`;
+  }
+  function refJourney(ctx, m, active) {
+    var steps = ['Candidate received', 'Cases run', 'Finding recorded', 'Correction and retest', 'Review and handoff'];
+    return h`<section class="t19-journey" aria-label="Sample Test journey"><div><span class="t19-eyebrow">SAMPLE WALKTHROUGH</span><strong>From the reviewed candidate to a handover decision</strong><p>Illustrative results on ${m.dataset} · no code runs and no saved approvals change.</p></div>
+      <ol>${steps.map(function (label, i) { return h`<li data-state="${i < active ? 'done' : i === active ? 'current' : 'todo'}"${i === active ? raw(' aria-current="step"') : ''}><span>${i < active ? icon('check', { size: 13 }) : String(i + 1)}</span>${label}</li>`; })}</ol></section>`;
+  }
+
+  /* ---- case detail drawer */
+  function refCaseSheet(ctx, id) {
+    var m = RM(ctx), cs = refCaseById(m, id);
+    if (!cs) return;
+    var sc = refScenario(m, cs.scenarioId), isF = m.failure.caseRecord && m.failure.caseRecord.id === cs.id;
+    var runRows = [[1, m.candidates.tested, cs.run1], [2, m.candidates.corrected, cs.run2]].map(function (r) {
+      var res = r[2];
+      return h`<li data-status="${res.status}">
+        <div class="t19-runrow__head"><strong>Run ${r[0]} · ${r[1].label}</strong>${sPill(res.status, res.retested ? 'Passed on retest' : null)}</div>
+        <p>${res.observed}</p>
+        ${res.reason ? h`<p class="t19-muted"><strong>${res.status === 'failed' ? 'Why it failed' : 'Why it did not run'}:</strong> ${res.reason}</p>` : ''}
+        ${res.owner ? h`<p class="t19-muted"><strong>Owner:</strong> ${res.owner} · <strong>Next:</strong> ${res.next}</p>` : ''}
+      </li>`;
+    });
+    ui().sheet.open({
+      title: cs.testId + ' · ' + cs.title,
+      description: sc.id + ' · ' + sc.title,
+      width: 640,
+      className: 't19-sheet',
+      body: h`<div class="t19-drawer" data-case="${cs.id}">
+        <div class="t19-drawer__chips">${ui().reqChip(cs.req, { title: refReqTitle(m, cs.req) })}${ui().tag({ label: cs.label + ' case', size: 'sm' })}${sPill(cs.run2.status, 'Latest · ' + SMETA[cs.run2.status].label)}</div>
+        <section class="t19-drawer__sec"><h3>Sample results</h3><ol class="t19-runrows">${runRows}</ol></section>
+        <section class="t19-drawer__sec"><h3>Inputs</h3>
+          ${isF ? h`<dl class="t19-dl">${m.failure.inputs.map(function (row) { return h`<div><dt>${row[0]}</dt><dd>${row[1]}</dd></div>`; })}</dl>`
+                : h`<dl class="t19-dl">${sc.given ? h`<div><dt>Given</dt><dd>${sc.given}</dd></div>` : ''}${sc.when ? h`<div><dt>When</dt><dd>${sc.when}</dd></div>` : ''}${sc.data ? h`<div><dt>Data</dt><dd>${sc.data}</dd></div>` : ''}<div><dt>Dataset</dt><dd>${m.dataset} · no customer data</dd></div></dl>`}
+          <h4>Approved steps</h4><ol class="t19-steps">${cs.steps.map(function (s) { return h`<li>${s}</li>`; })}</ol>
+        </section>
+        <section class="t19-drawer__sec t19-lockbox"><h3>${icon('lock', { size: 15 })}Expected result · approved</h3><p>${cs.expected}</p>
+          <p class="t19-muted">Approved with the test cases. A correction changes the code, never this result.</p>
+          <a class="c-btn c-btn--secondary c-btn--sm" href="${ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'cases' })}">Open the approved cases ${icon('arrow-right', { size: 13 })}</a></section>
+      </div>`,
+      secondary: 'Close'
+    });
+  }
+
+  /* ---- view 1 · task tests */
+  function refSummary(ctx, m, run) {
+    var c = m.counts['run' + run], cand = refCandidate(m, run), filter = ['failed', 'blocked', 'unrun'].indexOf(ctx.params.status) !== -1 ? ctx.params.status : 'all';
+    var title = c.failed ? c.failed + ' failed case needs a correction' : 'No failed cases; ' + untestedOf(c) + ' remain untested';
+    var verdict = c.failed ? sPill('failed', c.failed + ' failed') : sPill('blocked', untestedOf(c) + ' untested');
+    var chips = [['all', 'All attention', c.failed + untestedOf(c)], ['failed', 'Failed', c.failed], ['blocked', 'Blocked', c.blocked], ['unrun', 'Not run', c.unrun]];
+    return h`<section class="t19-panel t19-summary" data-tour="scenario-progress" aria-labelledby="t19-sum-h">
+      <header class="t19-panel__head">
+        <div><span class="t19-kicker">RUN ${run} · ${cand.label.toUpperCase()}</span><h3 id="t19-sum-h">${title}</h3>
+          <p>${run === 1 ? 'The first independent run uses the cases approved earlier, unchanged.' : 'Eligible cases were retested on the corrected candidate; blocked and not-run cases remain untested.'} ${c.passed} of ${c.total} sample cases passed. Blocked and not-run cases are never counted as passed.</p></div>
+        ${verdict}
+      </header>
+      ${sBar(c)}
+      <div class="t19-filters" role="group" aria-label="Filter cases by result">${chips.map(function (f) {
+        return h`<button type="button" class="t19-filter" data-action="test-status-filter" data-status-key="${f[0]}" data-tone="${f[0]}" aria-pressed="${String(filter === f[0])}">${f[1]}<span>${f[2]}</span></button>`;
+      })}</div>
+      ${refAttention(ctx, m, run, filter)}
+    </section>`;
+  }
+  /* Untested cases that share one reason are shown once, with every affected case one click away. */
+  function refGroupUntested(list, key) {
+    var out = [];
+    list.forEach(function (x) {
+      var r = x[key], k = r.status + '|' + r.reason, g = out.filter(function (o) { return o.k === k; })[0];
+      if (!g) { g = { k: k, status: r.status, res: r, cases: [] }; out.push(g); }
+      g.cases.push(x);
+    });
+    return out;
+  }
+  function refUntestedRow(m, g, withOwner) {
+    var scs = [], reqs = [];
+    g.cases.forEach(function (x) { if (scs.indexOf(x.scenarioId) === -1) scs.push(x.scenarioId); if (reqs.indexOf(x.req) === -1) reqs.push(x.req); });
+    var names = scs.map(function (id) { return refScenario(m, id).title; });
+    return h`<li class="t19-attn__row" data-status="${g.status}">${sPill(g.status)}<div class="t19-attn__main">
+      <div><strong>${g.cases.length} ${g.cases.length === 1 ? 'case' : 'cases'}</strong> <span class="t19-muted">· ${names.length > 2 ? scs.join(', ') : names.join(' · ')}</span></div>
+      <p>${g.res.reason}</p>${withOwner ? h`<p class="t19-muted"><strong>Owner:</strong> ${g.res.owner} · <strong>Next:</strong> ${g.res.next}</p>` : ''}
+      <div class="t19-chiprow">${g.cases.map(function (x) { return h`<button type="button" class="t19-idchip" data-action="test-case-open" data-case="${x.id}" aria-label="Inspect ${x.testId}">${x.testId}</button>`; })}</div></div>
+      <div class="t19-attn__side">${reqs.map(function (r) { return ui().reqChip(r, { title: refReqTitle(m, r) }); })}</div></li>`;
+  }
+  function refAttention(ctx, m, run, filter) {
+    var key = 'run' + run, c = m.counts[key];
+    var failed = m.cases.filter(function (x) { return x[key].status === 'failed'; });
+    var blocked = m.cases.filter(function (x) { return x[key].status === 'blocked'; });
+    var unrun = m.cases.filter(function (x) { return x[key].status === 'unrun'; });
+    var retested = filter === 'all' ? m.cases.filter(function (x) { return x[key].retested; }) : [];
+    var groups = filter === 'all' ? [['failed', failed], ['blocked', blocked], ['unrun', unrun]] : [[filter, filter === 'failed' ? failed : filter === 'blocked' ? blocked : unrun]];
+    var rows = [];
+    groups.forEach(function (g) { g[1].forEach(function (x) { rows.push([g[0], x]); }); });
+    var head = filter === 'all' ? 'Needs attention' : SMETA[filter].label + ' cases';
+    var body;
+    if (!rows.length && !retested.length) {
+      body = h`<div class="t19-empty">${icon('check-circle', { size: 20 })}<div><strong>${filter === 'all' ? 'Every case ran and passed' : 'No ' + SMETA[filter].label.toLowerCase() + ' cases in run ' + run}</strong><p>${filter === 'failed' && run === 2 ? 'The run 1 failure passed on retest. Its original record stays available in run 1.' : 'Nothing here needs a decision.'}</p></div>${run === 2 && filter === 'failed' ? h`<button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="test-run-select" data-run="1">View the run 1 failure</button>` : ''}</div>`;
+    } else {
+      var others = rows.filter(function (r) { return r[0] !== 'failed'; }).map(function (r) { return r[1]; });
+      body = h`<ul class="t19-attn">${rows.filter(function (r) { return r[0] === 'failed'; }).map(function (r) {
+        var st = r[0], x = r[1], res = x[key], sc = refScenario(m, x.scenarioId);
+        {
+          return h`<li class="t19-finding" data-status="failed" data-tour="failed-case">
+            <div class="t19-finding__head">${sPill('failed')}<code>${x.testId}</code><strong>${x.title}</strong><span class="t19-muted">${sc.title}</span>${ui().reqChip(x.req, { title: refReqTitle(m, x.req) })}</div>
+            <div class="t19-finding__grid">
+              <section><h3>Inputs</h3><dl class="t19-dl">${m.failure.inputs.map(function (row) { return h`<div><dt>${row[0]}</dt><dd>${row[1]}</dd></div>`; })}</dl></section>
+              <section class="t19-lockbox"><h3>${icon('lock', { size: 14 })}Expected result · approved</h3><p>${x.expected}</p><p class="t19-muted">Fixed. A correction never edits it.</p></section>
+              <section class="t19-observed"><h3>Observed · sample</h3><p>${res.observed}</p><p class="t19-muted">${m.failure.timeline}</p></section>
+              <section><h3>Why it failed</h3><p>${res.reason}</p><p class="t19-muted">${m.failure.impact}</p></section>
+            </div>
+            <div class="t19-finding__foot"><button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="test-case-open" data-case="${x.id}">Inspect full case ${icon('arrow-right', { size: 13 })}</button>
+              <button type="button" class="c-btn c-btn--primary c-btn--sm" data-action="test-run-select" data-run="2">See the correction and retest ${icon('arrow-right', { size: 13 })}</button></div>
+          </li>`;
+        }
+      })}${refGroupUntested(others, key).map(function (g) { return refUntestedRow(m, g, false); })}${retested.map(function (x) {
+        return h`<li class="t19-finding t19-finding--resolved" data-status="passed"><div class="t19-finding__head">${sPill('passed', 'Passed on retest')}<code>${x.testId}</code><strong>${x.title}</strong><span class="t19-muted">failed in run 1 · ${m.failure.id}</span></div>
+          <p>${x.run2.observed}</p><div class="t19-finding__foot"><button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="test-case-open" data-case="${x.id}">Compare both runs</button></div></li>`;
+      })}</ul>`;
+    }
+    return h`<div class="t19-attention"><h3>${head}</h3>${body}</div>`;
+  }
+  function refCoverage(ctx, m, run) {
+    var key = 'run' + run;
+    var firstAttn = m.requirements.filter(function (r) { return r[key].failed || r.id === (m.failure.caseRecord && m.failure.caseRecord.req); })[0] || m.requirements.filter(function (r) { return untestedOf(r[key]); })[0] || m.requirements[0];
+    var sel = m.requirements.filter(function (r) { return r.id === ctx.params.req; })[0] || firstAttn;
+    var list = m.scenarios.filter(function (s) { return s.req === sel.id; });
+    return h`<section class="t19-panel" data-tour="coverage" id="t19-coverage" aria-labelledby="t19-cov-h">
+      <header class="t19-panel__head"><div><span class="t19-kicker">COVERAGE</span><h2 id="t19-cov-h">Every requirement, scenario and approved case</h2>
+        <p>${m.requirements.length} requirements · ${m.scenarios.length} scenarios · ${m.total} approved cases. Select a requirement, then open any case.</p></div>
+        <div class="t19-legend" aria-label="Result key">${['passed', 'failed', 'blocked', 'unrun'].map(function (k) { return sPill(k, null, 'sm'); })}</div></header>
+      <div class="t19-cov">
+        <nav class="t19-reqlist" aria-label="Requirements">${m.requirements.map(function (r) {
+          var c = r[key];
+          return h`<button type="button" class="t19-req" data-action="test-req-select" data-req="${r.id}" aria-pressed="${String(r.id === sel.id)}">
+            <span class="t19-req__top">${ui().reqChip(r.id)}<span class="t19-req__t">${r.title}</span></span>
+            ${sBar(c)}
+            <span class="t19-req__n">${c.passed} of ${c.total} passed${c.failed ? ' · ' + c.failed + ' failed' : ''}${untestedOf(c) ? ' · ' + untestedOf(c) + ' untested' : ''}</span></button>`;
+        })}</nav>
+        <div class="t19-scenarios" aria-label="Scenarios for ${sel.id}">
+          <h3>${sel.id} · ${sel.title}</h3>
+          ${list.map(function (s) {
+            return h`<article class="t19-scn"><header><span class="t19-scn__id">${s.id}</span><strong>${s.title}</strong></header>
+              <p class="t19-muted">Then: ${s.then}</p>
+              <div class="t19-cases">${s.cases.map(function (x) {
+                var res = x[key], label = x.label + ': ' + SMETA[res.status].label;
+                return h`<button type="button" class="t19-case" data-status="${res.status}" data-action="test-case-open" data-case="${x.id}" aria-label="${x.testId}, ${label}. Open details" title="${x.testId} · ${x.title} · ${SMETA[res.status].label}">${icon(SMETA[res.status].icon, { size: 12 })}<span>${x.label}</span></button>`;
+              })}</div></article>`;
+          })}
+        </div>
+      </div>
+    </section>`;
+  }
+  function refRunSwitch(ctx, m, run) {
+    return h`<div class="t19-runswitch" role="group" aria-label="Choose a run">${[1, 2].map(function (n) {
+      var cand = refCandidate(m, n), c = m.counts['run' + n];
+      return h`<button type="button" data-action="test-run-select" data-run="${n}" aria-pressed="${String(run === n)}"><strong>Run ${n} · ${cand.label}</strong><span>${n === 1 ? 'First independent run · ' + c.failed + ' failed' : 'Retest after correction · ' + c.failed + ' failed'}</span></button>`;
+    })}</div>`;
+  }
+  function refStateFallback(ctx) {
+    var sim = simState(ctx, { retryAction: 'test-retry-view', emptyTitle: 'No sample results to show', emptyBody: 'The approved case set is needed before sample results can be shown.', emptyActions: [{ label: 'Open the approved cases', href: ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'cases' }), variant: 'secondary' }], errorTitle: "Sample results didn't load", errorBody: 'Nothing is saved or changed. Try again.' });
+    if (sim) return sim;
+    var m = RM(ctx);
+    if (!m) return ui().emptyState({ illustration: 'search', boxed: true, title: 'No sample results to show', body: 'The approved case set is needed before sample results can be shown.', actions: [{ label: 'Open the approved cases', href: ctx.nav.href('requirements', { sys: ctx.sys.id, view: 'cases' }), variant: 'secondary' }] });
+    return null;
+  }
+  function refRunning(ctx) {
+    var fb = refStateFallback(ctx);
+    if (fb) return fb;
+    var m = RM(ctx), run = refRun(ctx, 1);
+    return h`<div class="t19-stack" data-reference-test="running">${refHead(ctx, m, 'running', run)}${refJourney(ctx, m, run === 1 ? 2 : 3)}${refRunSwitch(ctx, m, run)}${refSummary(ctx, m, run)}${refCoverage(ctx, m, run)}</div>`;
+  }
+
+  /* ---- view 2 · correction, retest and whole-system checks */
+  function refTimeline(ctx, m) {
+    var c1 = m.counts.run1, c2 = m.counts.run2, f = m.failure, id = f.caseRecord ? f.caseRecord.testId : '';
+    var items = [
+      ['done', 'Candidate 02 received', 'Build passed it to independent testing with the approved case set and a sample reviewer decision.'],
+      ['done', 'Run 1 · ' + (c1.passed + c1.failed) + ' of ' + c1.total + ' cases attempted', c1.passed + ' passed · ' + c1.failed + ' failed · ' + c1.blocked + ' blocked · ' + c1.unrun + ' not run.'],
+      ['fail', 'Finding ' + f.id + ' recorded', id + ' failed. The original result is kept and cannot be edited. ' + f.impact],
+      ['done', 'Candidate 03 prepared', 'One bounded change: ' + f.fix + ' The expected result stays exactly as approved.'],
+      ['done', 'Independent review of Candidate 03 (sample)', 'Scope limited to the send path. Human-owned edits and supplied scores are untouched.'],
+      ['done', 'Run 2 · ' + (c2.passed + c2.failed) + ' of ' + c2.total + ' cases retested', id + ' passed on retest. ' + c2.passed + ' passed · ' + c2.failed + ' failed · ' + untestedOf(c2) + ' still untested.']
+    ];
+    return h`<ol class="t19-timeline">${items.map(function (it, i) {
+      return h`<li data-state="${it[0]}"><span class="t19-timeline__mark">${it[0] === 'fail' ? icon('x', { size: 12 }) : icon('check', { size: 12 })}</span><div><strong>${it[1]}</strong><p>${it[2]}</p></div></li>`;
+    })}</ol>`;
+  }
+  function refCompareCol(m, n) {
+    var c = m.counts['run' + n], cand = refCandidate(m, n);
+    return h`<div class="t19-compare__col"><span class="t19-kicker">RUN ${n} · ${cand.label.toUpperCase()}</span>
+      <strong>${c.passed} passed</strong>${sBar(c)}
+      <span class="t19-compare__meta">${sPill('failed', String(c.failed), 'sm')}${sPill('blocked', String(c.blocked), 'sm')}${sPill('unrun', String(c.unrun), 'sm')}</span></div>`;
+  }
+  function refCompare(m) {
+    return h`<div class="t19-compare">${refCompareCol(m, 1)}<span class="t19-compare__arrow" aria-hidden="true">${icon('arrow-right', { size: 22 })}</span>${refCompareCol(m, 2)}</div>`;
+  }
+  function refDiff(m) {
+    return h`<div class="t19-diff" role="group" aria-label="Illustrative change in Candidate 03"><div class="t19-diff__head">${icon('code', { size: 14 })}<strong>Illustrative change · Candidate 03</strong><span class="t19-muted">Sample, not applied to any repository</span></div>
+      <pre tabindex="0">${m.failure.diff.map(function (l) { return h`<span class="t19-diff__line" data-op="${l[0]}"><i aria-hidden="true">${l[0]}</i>${l[1]}</span>`; })}</pre></div>`;
+  }
+  function refFinalChecks(ctx, m) {
+    return h`<section class="t19-panel" data-tour="final-testing" aria-labelledby="t19-fin-h">
+      <header class="t19-panel__head"><div><span class="t19-kicker">FINAL SYSTEM CHECKS · ${m.candidates.corrected.label.toUpperCase()}</span><h2 id="t19-fin-h">The whole system, tested together</h2>
+        <p>Regression, complete journeys, integrations, accessibility, security and recovery. Blocked and not-run checks are never counted as passed.</p></div></header>
+      <ul class="t19-checks">${m.finalChecks.map(function (k) {
+        var overall = k.failed ? 'failed' : k.blocked ? 'blocked' : k.unrun ? 'unrun' : 'passed';
+        return h`<li data-status="${overall}"><div class="t19-checks__name"><strong>${k.label}</strong><span class="t19-muted">${k.detail}</span>${k.note ? h`<span class="t19-checks__note">${k.note}</span>` : ''}</div>
+          <div class="t19-checks__bar">${sBar(k)}<span class="t19-muted">${k.passed} of ${k.total} passed</span></div>${sPill(overall, overall === 'passed' ? 'All passed' : overall === 'blocked' ? 'Blocked' : overall === 'unrun' ? 'Not run' : 'Failed')}</li>`;
+      })}</ul>
+    </section>`;
+  }
+  function refFinal(ctx) {
+    var fb = refStateFallback(ctx);
+    if (fb) return fb;
+    var m = RM(ctx), f = m.failure;
+    return h`<div class="t19-stack" data-reference-test="final">${refHead(ctx, m, 'final', 2)}${refJourney(ctx, m, 3)}
+      <section class="t19-panel" data-tour="retest-history" aria-labelledby="t19-ret-h">
+        <header class="t19-panel__head"><div><span class="t19-kicker">CORRECTION AND RETEST</span><h2 id="t19-ret-h">${f.id} was corrected and retested</h2>
+          <p>Run 1 stays on record. Candidate 03 changes the code, not the approved expectation, and eligible cases are retested. Blocked and not-run cases remain untested.</p></div>${sPill('passed', 'Retest passed')}</header>
+        ${refCompare(m)}
+        <div class="t19-retest">
+          ${refTimeline(ctx, m)}
+          <aside class="t19-correction"><h3>What changed in Candidate 03</h3>
+            <div class="t19-beforeafter"><div><span>Before</span><code>${f.before}</code></div><div><span>After</span><code>${f.after}</code></div></div>
+            <ul class="t19-ticks">${f.preserved.map(function (p) { return h`<li>${icon('check-circle', { size: 15 })}<span>${p}</span></li>`; })}</ul>
+            ${refDiff(m)}
+          </aside>
+        </div>
+      </section>
+      ${refFinalChecks(ctx, m)}</div>`;
+  }
+
+  /* ---- view 3 · evidence, independent review and handoff */
+  function refEvidence(ctx) {
+    var fb = refStateFallback(ctx);
+    if (fb) return fb;
+    var m = RM(ctx), c = m.counts.run2, f = m.failure, rv = m.review;
+    var stateOf = function (r) { var k = r.run2; return k.failed ? 'failed' : k.blocked ? 'blocked' : k.unrun ? 'unrun' : 'passed'; };
+    return h`<div class="t19-stack" data-reference-test="evidence">${refHead(ctx, m, 'evidence', 2)}${refJourney(ctx, m, 4)}
+      <section class="t19-panel t19-review" data-tour="test-review" aria-labelledby="t19-rev-h">
+        <header class="t19-panel__head"><div><span class="t19-kicker">SAMPLE INDEPENDENT REVIEW</span><h3 id="t19-rev-h">${m.candidates.corrected.label} · accepted with open items</h3>
+          <p>${rv.reviewer} reviews the exact candidate, both runs and the finding together. This is an illustration: no signature, approval or gate change is saved.</p></div>${sPill('passed', 'Sample review · accepted')}</header>
+        <div class="t19-review__body">
+          <ul class="t19-ticks">
+            <li>${icon('check-circle', { size: 16 })}<span><strong>${m.total} of ${m.total} expected results unchanged.</strong> No case was edited, skipped or relaxed to pass.</span></li>
+            <li>${icon('check-circle', { size: 16 })}<span><strong>${f.id} kept with its retest.</strong> The run 1 failure and the run 2 pass are both on record.</span></li>
+            <li>${icon('alert-triangle', { size: 16 })}<span><strong>${untestedOf(c)} cases stay untested.</strong> They are not counted as passed and travel with the handover as known limitations.</span></li>
+          </ul>
+        </div>
+      </section>
+      <section class="t19-handoff"><div><span class="t19-kicker">NEXT · HAND OVER</span><h3>Prepare the handover to MetLife</h3>
+        <p>The handover keeps ${ctx.sys.market === 'IN' ? 'the India' : 'the Japan'} application, this evidence and the open items. MetLife then runs its own SIT, QA and UAT.</p></div>
+        <a class="c-btn c-btn--primary" data-tour="test-handoff" href="${handoffHref(ctx)}">Continue to Hand over ${icon('arrow-right', { size: 16 })}</a></section>
+      <section class="t19-panel" aria-labelledby="t19-cov2-h">
+        <header class="t19-panel__head"><div><span class="t19-kicker">REQUIREMENT COVERAGE</span><h2 id="t19-cov2-h">What the evidence covers</h2><p>Results from run 2 on ${m.candidates.corrected.label}.</p></div></header>
+        <div class="t19-table-wrap"><table class="t19-table"><thead><tr><th scope="col">Requirement</th><th scope="col">Scenarios</th><th scope="col">Cases</th><th scope="col">Result</th></tr></thead><tbody>${m.requirements.map(function (r) {
+          var k = r.run2, st = stateOf(r), retested = f.caseRecord && f.caseRecord.req === r.id;
+          return h`<tr><th scope="row"><span class="t19-reqcell">${ui().reqChip(r.id)}<span>${r.title}</span></span></th><td data-label="Scenarios">${r.scenarios}</td><td data-label="Cases">${sBar(k)}<span class="t19-muted">${k.passed} of ${k.total} passed</span></td>
+            <td data-label="Result">${sPill(st, st === 'passed' ? (retested ? 'Passed after correction' : 'All passed') : (k.blocked ? k.blocked + ' blocked' + (k.unrun ? ' · ' + k.unrun + ' not run' : '') : k.unrun + ' not run'))}</td></tr>`;
+        })}</tbody></table></div>
+      </section>
+      <section class="t19-panel" aria-labelledby="t19-open-h">
+        <header class="t19-panel__head"><div><span class="t19-kicker">OPEN ITEMS AND KNOWN LIMITATIONS</span><h2 id="t19-open-h">${m.untested.length} cases are not proven yet · ${refGroupUntested(m.untested, 'run2').length} open items</h2><p>Each has a reason, an owner and a next action. None of them is counted as passed.</p></div></header>
+        <ul class="t19-attn">${refGroupUntested(m.untested, 'run2').map(function (g) { return refUntestedRow(m, g, true); })}</ul>
+      </section>
+      <section class="t19-panel t19-record" aria-labelledby="t19-rec-h">
+        <header class="t19-panel__head"><div><span class="t19-kicker">SAMPLE EXECUTION RECORD</span><h2 id="t19-rec-h">What this walkthrough did and did not do</h2></div>${sPill('unrun', 'Illustrative only')}</header>
+        <dl class="t19-dl t19-dl--wide"><div><dt>Candidates</dt><dd>${m.candidates.tested.label} (run 1) · ${m.candidates.corrected.label} (run 2)</dd></div><div><dt>Dataset</dt><dd>${m.dataset} · no customer data</dd></div><div><dt>Execution</dt><dd>No tests ran. Results are written sample content shown to explain the stage.</dd></div><div><dt>Saved evidence</dt><dd>None. Nothing here changes a gate or counts toward a real release.</dd></div></dl>
+      </section>
+    </div>`;
+  }
+  function refDownload(ctx) {
+    var m = RM(ctx); if (!m) return;
+    var c = m.counts.run2, lines = ['AIAE Lead Management · SAMPLE evidence summary', ctx.sys.name, 'Illustrative content for a client walkthrough. No tests ran and nothing here is saved evidence.', '',
+      'Candidates: ' + m.candidates.tested.label + ' (run 1), ' + m.candidates.corrected.label + ' (run 2)', 'Dataset: ' + m.dataset + ' (no customer data)',
+      'Run 2: ' + c.passed + ' of ' + c.total + ' passed · ' + c.failed + ' failed · ' + c.blocked + ' blocked · ' + c.unrun + ' not run', '',
+      'Finding ' + m.failure.id + ' (' + (m.failure.caseRecord ? m.failure.caseRecord.testId : '') + '): failed in run 1, passed on retest. Original result kept.', '', 'Open items (not counted as passed):'];
+    m.untested.forEach(function (x) { lines.push('- ' + x.testId + ' [' + x.run2.status + '] ' + x.run2.reason + ' Owner: ' + x.run2.owner); });
+    try {
+      var blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = 'SAMPLE_evidence_summary_' + ctx.sys.id + '.txt'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      ui().toast({ tone: 'info', text: 'Sample summary downloaded. It is illustrative, not evidence.' });
+    } catch (e) { ui().toast({ tone: 'warning', text: 'The browser could not download the sample summary.' }); }
+  }
+
   /* ================================================================== actions */
   function commitSys(ctx, label, fn) { return ctx.store.commit(label, function (state) { return fn(state.systems[ctx.sys.id]); }); }
   function startRun(ctx) { AIAE.jobs.start(ctx.sys.id, 'test.run'); }
@@ -1218,6 +1537,11 @@
 
   var actions = {
     'test-retry-sim': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
+    'test-retry-view': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
+    'test-case-open': function (ctx, el) { if (isRef()) refCaseSheet(ctx, el.dataset.case); },
+    'test-run-select': function (ctx, el) { ctx.nav.setView('running', { run: el.dataset.run === '2' ? '2' : '1', status: null, req: null }); },
+    'test-status-filter': function (ctx, el) { var k = el.dataset.statusKey; ctx.nav.setView('running', { status: k === 'all' ? null : (ctx.params.status === k ? null : k) }); },
+    'test-req-select': function (ctx, el) { ctx.nav.setView('running', { req: el.dataset.req }); },
     'test-start': function (ctx) { startRun(ctx); },
     'test-run-final': function (ctx) { startFinal(ctx); },
     'test-rerun': function (ctx) {
@@ -1226,7 +1550,7 @@
     },
     'test-evidence-drawer': function (ctx, el) { evidenceDrawer(ctx, el.dataset.sc); },
     'test-create-evidence': function (ctx) { AIAE.jobs.start(ctx.sys.id, 'test.evidence'); ctx.nav.setView('evidence'); },
-    'test-download': function (ctx) { downloadText(ctx); },
+    'test-download': function (ctx) { if (isRef()) refDownload(ctx); else downloadText(ctx); },
     'test-approve-testing': function (ctx) {
       return ui().withApprovalLock(ctx, 'test-running', function () {
         commitSys(ctx, 'Approve test results', function (sys) {
@@ -1426,24 +1750,25 @@
       running: {
         title: function () { return 'Task tests'; },
         subtitle: function (ctx) {
+          if (isRef()) { var rm = RM(ctx); return rm ? 'Independent testing of the sample candidate · ' + rm.scenarios.length + ' scenarios · ' + rm.total + ' approved cases, each with steps and a fixed expected result.' : 'Independent testing of the sample candidate.'; }
           var c = C(ctx);
           var totalCases = T.totalCases(ctx.sys, c);
           return T.total(ctx.sys, c) + ' requirement-linked scenarios · ' + totalCases + ' test cases with steps and expected results.';
         },
-        status: function (ctx) { return running(ctx, 'test.run') ? 'current' : (T.lastRun(ctx.sys) ? 'done' : 'current'); },
-        render: renderTestingWorkspace
+        status: function (ctx) { if (isRef()) return ctx.view === 'running' ? 'current' : 'available'; return running(ctx, 'test.run') ? 'current' : (T.lastRun(ctx.sys) ? 'done' : 'current'); },
+        render: function (ctx) { return isRef() ? refRunning(ctx) : renderTestingWorkspace(ctx); }
       },
       final: {
         title: function () { return 'Final system testing'; },
-        subtitle: function () { return 'When every task has passed, the whole system is tested together: regression, complete journeys, integrations, accessibility, security and recovery.'; },
-        status: function (ctx) { return T.finalDone(ctx.sys) ? 'done' : (T.lastRun(ctx.sys) && !issueOpen(st(ctx)) ? 'current' : 'available'); },
-        render: renderFinal
+        subtitle: function () { return isRef() ? 'Correction and retest, then the whole system tested together: regression, journeys, integrations, accessibility, security and recovery.' : 'When every task has passed, the whole system is tested together: regression, complete journeys, integrations, accessibility, security and recovery.'; },
+        status: function (ctx) { if (isRef()) return ctx.view === 'final' ? 'current' : 'available'; return T.finalDone(ctx.sys) ? 'done' : (T.lastRun(ctx.sys) && !issueOpen(st(ctx)) ? 'current' : 'available'); },
+        render: function (ctx) { return isRef() ? refFinal(ctx) : renderFinal(ctx); }
       },
       evidence: {
-        title: function (ctx) { return 'Evidence report · Version ' + ((ctx.sys.revision && ctx.sys.revision.working) || 1); },
-        subtitle: function () { return 'Everything approvers need before user testing: requirement coverage, results, failed scenarios and fixes for the exact version tested.'; },
-        status: function (ctx) { return ctx.sys.gates.uatRelease.status === 'approved' ? 'done' : (evidenceReady(st(ctx)) ? 'current' : 'available'); },
-        render: renderEvidence
+        title: function (ctx) { return isRef() ? 'Evidence report' : 'Evidence report · Version ' + ((ctx.sys.revision && ctx.sys.revision.working) || 1); },
+        subtitle: function () { return isRef() ? 'Sample evidence, independent review and open items, then the handover to MetLife.' : 'Everything approvers need before user testing: requirement coverage, results, failed scenarios and fixes for the exact version tested.'; },
+        status: function (ctx) { if (isRef()) return ctx.view === 'evidence' ? 'current' : 'available'; return ctx.sys.gates.uatRelease.status === 'approved' ? 'done' : (evidenceReady(st(ctx)) ? 'current' : 'available'); },
+        render: function (ctx) { return isRef() ? refEvidence(ctx) : renderEvidence(ctx); }
       }
     },
     defaultView: function (ctx) { return ctx.nav.bestView(ctx.sys, 'test'); },

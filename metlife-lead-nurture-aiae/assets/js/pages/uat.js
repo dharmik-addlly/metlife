@@ -370,7 +370,6 @@
     var record = testCase.record || {};
     var complete = record.outcome === 'passed' || record.outcome === 'failed';
     var outcomeName = 'outcome';
-    var ticket = (record.outcome && (record.outcome !== 'passed' || record.everFailed) && AIAE.boards) ? AIAE.boards.ticketForCase(ctx.sys, testCase.id) : null;
     var state = caseState(testCase);
     var chip = state === 'passed' ? ui().statusChip('passed')
       : state === 'failed' ? ui().statusChip('failed')
@@ -399,7 +398,6 @@
           <label><input type="radio" name="${outcomeName}" value="failed"${record.outcome === 'failed' ? U.raw(' checked') : ''}><span>${icon('x', { size: 16 })} Fail</span></label>
           <label><input type="radio" name="${outcomeName}" value="blocked"${record.outcome === 'blocked' ? U.raw(' checked') : ''}><span>${icon('lock', { size: 16 })} Blocked</span></label>
         </fieldset>
-        ${ticket ? h`<p class="p-uat-manual-ticket" data-uat-ticket="${ticket.id}">${icon('azure', { size: 14 })}<span>Linked Azure Boards bug <strong>#${ticket.id}</strong> for ${testCase.req} · ${ticket.state}. ${ticket.state === 'Closed' ? '' : 'It is not closed until a person closes it after acceptance.'}</span><a class="c-link-btn" href="${ctx.nav.href('boards', { sys: ctx.sys.id, view: 'work-items' })}">Open Boards</a></p>` : ''}
         ${manualErrors[testCase.id] ? h`<p class="p-uat-manual-error" data-uat-error role="alert">${manualErrors[testCase.id]}</p>` : ''}
         <div class="p-uat-manual-actions">
           ${complete ? h`<span class="p-uat-manual-saved">Recorded by ${pname(record.tester)} · ${U.fmtDateTime(record.completedAt, ctx.sys.market)}</span>` : h`<span class="u-muted">Complete this after testing the live system.</span>`}

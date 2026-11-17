@@ -535,6 +535,65 @@
   };
 
   /* ------------------------------------------------------------------ stage slice */
+  function requestPrototypeChange(ctx, text, targetScreen) {
+    function ui(){return AIAE.ui;}
+    function C(ctx){var v=AIAE.design.current(ctx.sys);return v?v.content:AIAE.content(ctx.sys,'design');}
+    function mk(ctx){return ctx.sys.market;}
+    function latest(ctx){return AIAE.design.latest(ctx.sys);}
+    function screenLabel(ctx,key){var found=(C(ctx).prototype.screens||[]).find(function(s){return s.key===key;});return found?found.label:key;}
+    function commit(ctx,label,fn){ctx.store.commit(label,function(state){fn(state.systems[ctx.sys.id]);});}
+    var THREAD='design-prototype';
+    var t = String(text || '').trim();
+    if (!t || !ctx.sys || AIAE.preview || !AIAE.design.current(ctx.sys) || !AIAE.design.inputReady(ctx.sys)) return;
+    if (ctx.jobs.isRunning(ctx.sys, 'design.prototype-revise')) { ui().toast({ tone: 'info', text: 'AIAE is still making the last change. Send this one when it is ready.' }); return; }
+    var feature = AIAE.design.classify(t);
+    var affectedReqs = AIAE.design.affectedRequirements(feature, C(ctx));
+    var IN = mk(ctx) === 'IN';
+    var plan = {
+      thanksMessage: { screens: ['thanks'], notes: [IN ? 'Adds a Hindi thank-you message under the confirmation.' : 'Adds a Japanese thank-you message under the confirmation.'], title: IN ? 'Hindi thank-you message' : 'Japanese thank-you message', before: ['Confirmation text only'], after: ['Confirmation plus a thank-you message'] },
+      shortConsent: { screens: ['signup'], notes: ['Shortens the consent step to one clear line and removes the life-event question.'], title: 'Shorter consent step', before: ['Long consent text and 3 survey questions'], after: ['One-line consent and 2 questions'] },
+      scoreDetail: { screens: ['lead-queue'], notes: ['Shows the priority score and the top reason on every queue card.'], title: 'Priority score and reason on queue cards', before: ['Score chip only'], after: ['Score chip plus the event that raised it'] },
+      custom: { screens: [targetScreen || 'lead-queue'], notes: ['Applies your request: "' + t + '".'], title: t.length > 60 ? t.slice(0, 57) + '…' : t, before: ['As in the previous version'], after: ['Updated as requested'] }
+    }[feature];
+    if (targetScreen && plan.screens.indexOf(targetScreen) === -1) {
+      plan.screens = [targetScreen];
+      plan.title = (screenLabel(ctx, targetScreen) || targetScreen) + ': ' + (t.length > 40 ? t.slice(0, 37) + '…' : t);
+      plan.notes = ['Updates ' + (screenLabel(ctx, targetScreen) || targetScreen) + ' per request: "' + t + '".'];
+    }
+    var next = latest(ctx) + 1;
+    var sesId = 'ses-proto-v' + next;
+    var now = U.now();
+
+    /* P16-10: Show affected requirements before confirming */
+    var confirmMsg = 'The local simulator will create prototype v' + next + ' with the following changes:\n' +
+      plan.screens.map(function (k, i) { return '- ' + screenLabel(ctx, k) + ': ' + plan.notes[i]; }).join('\n') +
+      (affectedReqs.length ? '\n\nCandidate affected requirements (confirm coverage before approval):\n' + affectedReqs.map(function (r) { return '- ' + r; }).join('\n') : '') +
+      '\n\nConsent and contact rules stay as approved.\n\nProceed?';
+
+    var requestOptions=AIAE.design.options(ctx.sys),basePrototype=latest(ctx);
+    ui().confirm({ title: 'Confirm prototype v' + next, body: confirmMsg, confirmLabel: 'Create version', cancelLabel: 'Cancel' }).then(function (ok) {
+      if (!ok) return;
+      if(JSON.stringify(requestOptions)!==JSON.stringify(AIAE.design.options(ctx.sys)) || basePrototype!==latest(ctx)){ui().toast({tone:'warning',text:'Inputs changed. Your request was not applied; review the latest version.'});return;}
+      commit(ctx, 'Prototype change request', function (s) {
+        if(AIAE.design.currentReview(s,'prototype')){var draft=AIAE.design.reopen(s,requestOptions);if(!draft.ok)throw Error(draft.reason);requestOptions=AIAE.design.options(s);}
+        s.threads = s.threads || {};
+        (s.threads[THREAD] = s.threads[THREAD] || []).push({ id: U.uid('m'), at: now, role: 'user', text: t });
+        ctx.lifecycle.startSession(s, { id: sesId, title: 'Prototype changes → v' + next, stage: 'design', view: 'prototype', at: now, messageCount: 1 });
+        s.design.pending = { text: t, feature: feature, title: plan.title, screens: plan.screens, screenLabels: plan.screens.map(function (k) { return screenLabel(ctx, k); }), notes: plan.notes, before: plan.before, after: plan.after, sessionId: sesId, affectedRequirements: affectedReqs, options:requestOptions, basePrototype:basePrototype };
+      });
+      (function () {
+        commit(ctx, 'AIAE plan', function (s) {
+          var lines = plan.screens.map(function (k, i) { return '- ' + screenLabel(ctx, k) + ': ' + plan.notes[i]; });
+          s.threads[THREAD].push({ id: U.uid('m'), at: U.now(), role: 'assistant', text: 'Here is my plan for v' + next + ':\n' + lines.join('\n') + '\n- Consent and contact rules stay as approved.\n\nI\'m starting now. v' + latest(ctx) + ' stays available.' });
+          ctx.lifecycle.updateSession(s, sesId, { messageCount: 2 });
+        });
+        ctx.jobs.start(ctx.sys.id, 'design.prototype-revise');
+      })();
+    });
+  }
+
+  AIAE.design.requestPrototypeChange=requestPrototypeChange;
+
   AIAE.defineStageInit('design', function (sys, c) {
     return { versions: [], selectedVersion: null, reviewVersion: null, approvedVersion: null, comments: [], pending: null, redoCount: 0 };
   });

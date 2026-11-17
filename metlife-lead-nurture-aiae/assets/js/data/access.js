@@ -19,7 +19,6 @@
   /* owner = who grants it · gate = the first stage that needs it · preview = needed to build/publish the 06b preview. */
   var ITEMS = [
     { id: 'repo', label: 'Repository (GitHub): scoped read and branch access', owner: 'Repository Owner', gate: '01c', preview: true, scope: 'Read main; write only the AIAE working branch. No main write.' },
-    { id: 'boards', label: 'Azure Boards work tracking', owner: 'Azure DevOps owner', gate: '06d', preview: false, scope: 'Create and update work items in this system; AIAE never closes a ticket.' },
     { id: 'pipeline', label: 'Azure Pipelines and approved runner', owner: 'DevSecOps', gate: '06b', preview: true, scope: 'Run the approved pipeline on the ephemeral runner; no production deploy.' },
     { id: 'sonar', label: 'SonarQube profile', owner: 'DevSecOps', gate: '06d', preview: false, scope: 'Analyse this repository with the approved quality profile.' },
     { id: 'veracode', label: 'Veracode profile', owner: 'DevSecOps', gate: '06d', preview: false, scope: 'Static scan of this repository; sandbox scans only.' },
@@ -38,7 +37,7 @@
   /* AIAE prepares text only. MetLife IT submits and follows up with support outside AIAE. */
   var MANUAL_REQUESTS = [
     { id: 'source', title: 'Source and repository baseline', when: 'During intake and context review (00a / 01c)', needed: 'Before AIAE reads the approved source baseline', owner: 'MetLife IT / Repository Owner', route: 'MetLife source and repository support', access: ['repo'], content: 'Grant scoped read access to the approved lead nurturing source repositories and write access only to the AIAE working branch. Provide the repository URL, branch, approved source inventory, named identity, scope and expiry. Do not grant main-branch write or production access.' },
-    { id: 'tools', title: 'Engineering tools and pipeline', when: 'Specify after architecture acceptance (04 / 04a)', needed: 'Before the linked build, scan or preview task (06)', owner: 'MetLife IT / DevSecOps', route: 'MetLife DevSecOps support', access: ['boards', 'pipeline', 'sonar', 'veracode', 'containerscan', 'jfrog'], content: 'Grant this POC scoped Azure Boards, approved runner and pipeline, SonarQube, Veracode, container scan and JFrog profiles. Identify the named service identity, approved quality profiles, permitted repository and branch, evidence of grants and expiry. No production deployment.' },
+    { id: 'tools', title: 'Engineering tools and pipeline', when: 'Specify after architecture acceptance (04 / 04a)', needed: 'Before the linked build, scan or preview task (06)', owner: 'MetLife IT / DevSecOps', route: 'MetLife DevSecOps support', access: ['pipeline', 'sonar', 'veracode', 'containerscan', 'jfrog'], content: 'Grant this POC scoped approved runner and pipeline, SonarQube, Veracode, container scan and JFrog profiles. Identify the named service identity, approved quality profiles, permitted repository and branch, evidence of grants and expiry. No production deployment.' },
     { id: 'dev', title: 'India dev runtime, registry and network', when: 'Specify after architecture acceptance (04 / 04a)', needed: 'Before deployed preview build (06b)', owner: 'MetLife IT / Cloud and Network', route: 'MetLife cloud and network support', access: ['acr', 'cloud', 'network'], content: 'Provide approved India dev AKS or ACA capacity, scoped ACR push/pull and private network/DNS route for this POC preview. Supply approved environment, endpoint, named identity, scope, expiry and grant evidence. New capacity requires the recorded ARB and Cloud/IT approval. No SIT, UAT or production access for AIAE.' },
     { id: 'reviewers', title: 'Preview reviewer group', when: 'After reviewer names and preview architecture are approved', needed: 'Before MetLife reviews the deployed preview (06c)', owner: 'MetLife IT / Identity Owner', route: 'MetLife identity support', access: ['reviewers'], content: 'Create or grant the Entra group for named MetLife business reviewers of this POC preview only. Confirm group, reviewer list, preview URL scope, grant evidence and expiry.' },
     { id: 'integration', title: 'System integration prerequisites', when: 'Specify after architecture acceptance (04 / 04a)', needed: 'Before the linked system integration task (10a)', owner: 'MetLife IT / MetIQ and data owners', route: 'MetLife integration and data support', access: ['cert', 'sso', 'db', 'metiq'], content: 'Provide the separate lead nurturing system MetIQ consumer, certificate and Key Vault credential, regional sample-data store, and approved system SSO/TLS scope. Allow at least seven days for MetIQ. Return named identity, scope, expiry and verification evidence; never paste secrets into AIAE.' },
@@ -242,7 +241,6 @@
   function previewBlockers(sys) {
     var out = [], g = sys.gates || {};
     if (!g.plan || g.plan.status !== 'approved') out.push('The Build plan is not approved yet.');
-    if (!g.budget || g.budget.status !== 'approved') out.push('Time and budget are not approved yet.');
     var grants = previewGrants(sys);
     if (!grants.ok) out.push('MetLife approval details for preview access are missing: ' + grants.missing.map(function (x) { return x.label.split(':')[0].split(' (')[0]; }).join(', ') + '.');
     return out;
@@ -315,7 +313,7 @@
   AIAE.onGateApproved('arb', recordArb);
   AIAE.onGateApproved('preview', acceptPreview);
 
-  /* Replays and seeded systems: ARB is approved at the first checkpoint after design; the preview at the first after budget. */
+  /* Replays and seeded systems: ARB is approved at the first checkpoint after design; the preview after Plan. */
   AIAE.onCheckpoint('plan.ready', function (sys, content, market, t) {
     var by = sys.approvers && sys.approvers.techLead;
     registrations(sys).forEach(function (r) {
@@ -337,7 +335,7 @@
     var g = sys && sys.gates;
     if (!g) return null;
     if (g.design && g.design.status === 'approved' && g.arb && g.arb.status !== 'approved') return 'governance';
-    if (g.budget && g.budget.status === 'approved' && g.preview && g.preview.status !== 'approved') return 'preview';
+    if (g.plan && g.plan.status === 'approved' && g.preview && g.preview.status !== 'approved') return 'preview';
     return null;
   });
 

@@ -100,6 +100,7 @@
    * The editor is a plain overlay (not a native dialog) so the demo tour panel and the
    * spotlight stay on top of it while the presenter walks through the flow. */
   function open(ctx, opts) {
+    if(!AIAE.preview){ui().toast({tone:'info',text:'Use the Build candidate source and proposal inspector. The legacy simulated editor cannot write saved code.'});return;}
     opts = opts || {};
     var files = copyFiles(ctx);
     var list = pathsOf(files);
@@ -719,6 +720,7 @@
   /* ---------------------------------------------------------------- tour seed */
   /* The demo tour is read-only, so the demo state is prepared in memory before the editor opens. */
   function seedDemo(ctx, mode) {
+    if(!AIAE.preview)return null;
     var files = storeFiles(ctx);
     var path = 'src/consent/consent_check.py';
     var f = files[path];

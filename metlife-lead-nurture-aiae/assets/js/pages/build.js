@@ -1,802 +1,166 @@
-/* AIAE Lead Nurturing — pages/build.js. Owner: package B5.
- * build.html: sandbox (S27) · build (S29) · changes (S30 Review what changed).
- * Content: AIAE.content(sys,'build') + plan content for capabilities and scenarios. State: sys.build, jobs
- * sandbox.provision / build.run / build.revise. Code review gate: 'code'. */
+/* Page 18 — versioned local Build candidate workspace. No timers execute tools or approve code. */
 (function () {
   'use strict';
-  var AIAE = window.AIAE;
-  var U = AIAE.util, h = U.html;
-  var commentOpen = null;   // which diff line has its comment box open (view-only state)
-  var demoSeeded = false;   // the tour seeds the demo state once per page load
-  var editorOpened = false; // the tour opens the code editor once per page load
-  var demoPath = null;      // the file the demo state is on
-  var CFG_TABS = ['sandbox.yaml', 'compose.yaml', 'sandbox.env'];
-
-  function ui() { return AIAE.ui; }
-  function C(ctx) { return ctx.content('build'); }
-  function PC(ctx) { return ctx.content('plan'); }
-  function B(ctx) { return ctx.sys.build || {}; }
-  function job(ctx, k) { return ctx.jobs.get(ctx.sys, k); }
-  function mk(ctx) { return ctx.sys.market; }
-  function person(id) { return AIAE.person(id) || { id: id, name: id || 'Someone' }; }
-  function href(ctx, page, view, extra) { return ctx.nav.href(page, Object.assign({ sys: ctx.sys.id, view: view }, extra || {})); }
-  function mutate(ctx, label, fn) { ctx.store.commit(label, function (s) { fn(s.systems[ctx.sys.id]); }); }
-  /* Open the code editor on the file that is being reviewed. */
-  function openEditor(ctx, path) {
-    if (!AIAE.widgets || !AIAE.widgets.codeEditor) {
-      ui().toast({ tone: 'info', text: 'The code editor is not available here.' });
-      return;
-    }
-    AIAE.widgets.codeEditor.open(ctx, { path: path || (ctx.params && ctx.params.file) });
+  var A = window.AIAE, U = A.util, h = U.html;
+  function ui() { return A.ui; }
+  function model() { return A.buildModel; }
+  function icon(name, size) { return ui().icon(name, { size: size || 16 }); }
+  function ref() { return !!A.preview; }
+  function candidate(ctx) { return ref() ? model().reference(ctx.sys) : model().current(ctx.sys); }
+  function files(c) { return c && c.files ? Object.keys(c.files).map(function (path) { return c.files[path]; }) : []; }
+  function tasks(c) { return c && c.tasks || []; }
+  function owner(value) { return value && typeof value === 'object' ? value.id : value || 'Unassigned'; }
+  function who(id) { var p = id && A.person(id); return p ? p.name : id || 'Not assigned'; }
+  function reviewer(ctx) { var value = ctx.sys.approvers && ctx.sys.approvers.prReviewer; return Array.isArray(value) ? value[0] : value; }
+  function currentUser(ctx) { return ctx.session && ctx.session.userId; }
+  function isEditor(ctx) { var p=A.person(currentUser(ctx)),roles=p&&p.roles&&p.roles[ctx.sys.workspaceId]; return Array.isArray(roles)&&roles.some(function(role){return role!=='viewer';}); }
+  function pageHref(ctx, page, view, extra) { return ctx.nav.href(page, Object.assign({ sys: ctx.sys.id, view: view }, extra || {})); }
+  function button(label, action, extra) { return ui().button(Object.assign({ label: label, action: action, variant: 'secondary', size: 'sm' }, extra || {})); }
+  function flag(label, tone) { return h`<span class="b18-status" data-tone="${tone || 'muted'}">${label}</span>`; }
+  function hash(value) { return value ? h`<code class="b18-hash" title="${value}">${String(value).slice(0, 12)}…</code>` : h`<span class="b18-muted">Not recorded</span>`; }
+  function storageScope(ctx) { return ctx.store.backend==='local'?'Local storage':ctx.store.backend==='window'?'This tab only':'Memory only'; }
+  function sourcesCount(c) { return files(c).filter(function (f) { return !!f.baseline; }).length; }
+  function selected(ctx, c) { var list = files(c); return list.find(function (f) { return f.path === ctx.params.file; }) || list[0] || null; }
+  function holds(ctx) { return ref() ? [] : model().reasons(ctx.sys); }
+  function canEdit(ctx, c) { return !ref() && isEditor(ctx) && !!c && model().inputReasons(ctx.sys).length === 0 && c.inputs === model().options(ctx.sys).basis; }
+  function toast(result, success) { ui().toast({ tone: result && result.ok ? 'success' : 'warning', text: result && result.ok ? success : result && result.reason || 'The decision could not be recorded.' }); }
+  function syncMutation(ctx, label, fn) { var result; ctx.store.commit(label, function (state) { result = fn(state.systems[ctx.sys.id]); }); ctx.rerender(); return result; }
+  // Read-only presentation fixtures: these never enter the candidate model or approval store.
+  function demoStage(ctx) { return ['failure','correction','review'].indexOf(ctx.params.demoStage)>=0?ctx.params.demoStage:'review'; }
+  function demoJourney(ctx) {
+    return h`<section class="b18-demo-journey" aria-label="Sample Build journey"><div><span class="b18-eyebrow">SAMPLE WALKTHROUGH</span><strong>From approved Plan to test-ready candidate</strong><p>Illustrative progress and results · no code runs and no saved approvals change.</p></div><ol>${['Plan approved','Changes prepared','Checks & correction','Independent review','Test handoff'].map(function(label,i){return h`<li><span>${i+1}</span>${label}</li>`;})}</ol></section>`;
   }
-  function sandboxReady(ctx) { return (B(ctx).sandbox || {}).status === 'ready'; }
-  function built(ctx) { return (B(ctx).runs || []).length > 0; }
-  function flowLabel(ctx, id) {
-    if (id === 'audit') return 'Decision log';
-    var f = (ctx.sys.flow || []).filter(function (x) { return x.id === id; })[0];
-    return f ? f.label : id;
+  function demoChecks(ctx) {
+    var failed=demoStage(ctx)==='failure';
+    var rows=[['Consent suppression','Missing permission must prevent contact',failed?'Sample result · failed':'Sample result · passed'],['Duplicate handling','Repeated event creates no second lead','Sample result · passed'],['Supplied score','Legacy score is retained without recalculation','Sample result · passed']];
+    return h`<section class="b18-panel" data-tour="ai-checks" data-demo-stage="${demoStage(ctx)}"><header class="b18-panel__head"><div><span class="b18-kicker">SAMPLE CHECK RESULTS</span><h3>${failed?'A consent check needs a correction':'The corrected candidate is ready for review'}</h3><p>Illustrative case outcomes for this walkthrough. Actual saved-work checks remain unrun.</p></div>${flag(failed?'1 sample failure':'3 sample passes',failed?'amber':'green')}</header><div class="b18-check-list">${rows.map(function(row,i){return h`<div><span class="b18-check-icon">${icon(failed&&i===0?'alert-circle':'check',17)}</span><div><strong>${row[0]}</strong><p>${row[1]}</p></div>${flag(row[2],failed&&i===0?'amber':'green')}</div>`;})}</div><footer class="b18-panel__foot"><span>${icon('info',16)}Expected results stay fixed when the implementation is corrected.</span><a class="c-btn c-btn--secondary c-btn--sm" href="${pageHref(ctx,'build','changes',{demoStage:failed?'correction':'review'})}">${failed?'See the sample correction':'Review the sample candidate'} ${icon('arrow-right',14)}</a></footer></section>`;
   }
-  function flowN(ctx, id) { var i = (ctx.sys.flow || []).map(function (x) { return x.id; }).indexOf(id); return i === -1 ? 6 : Math.min(i + 1, 6); }
-  function flowTag(ctx, id) { return h`<span class="p-build-flow">${ui().tag({ kind: 'flow', n: flowN(ctx, id), label: flowLabel(ctx, id) })}</span>`; }
-  function repoLabel(ctx) { var r = ctx.sys.repo || {}; return (r.org ? r.org + '/' : '') + (r.name || ''); }
-  function branch(ctx) { return (ctx.sys.repo && ctx.sys.repo.workBranch) || 'aiae/' + ctx.sys.id; }
-  function sbBuildState(ctx){ return (B(ctx).sandboxBuild)||{}; }
-  function synState(ctx){ return (B(ctx).sampleData)||{}; }
-  function safetyBanner(){
-    var R=ui();
-    return R.banner({ tone:'info', title:'Sample data only', body:'Only generated sample data is used and production access is blocked. No production systems or production records are accessed.' });
+  function demoCorrection(ctx) {
+    return h`<section class="b18-protection b18-demo-correction" data-tour="ai-finding"><span>${icon('git-branch',22)}</span><div><span class="b18-kicker">SAMPLE CORRECTION · CANDIDATE 02</span><h3>Restore the consent guard; keep the expected result</h3><p>The sample failure showed a missing permission reaching the contact route. The correction returns a held outcome before that route. Human-owned changes and supplied scores stay intact.</p><div class="b18-demo-code"><div><strong>Before · sample failure</strong><code>missing permission → contact route</code></div><div><strong>After · sample correction</strong><code>missing permission → held, no contact</code></div></div></div></section>`;
   }
-  function simState(ctx, title) {
-    var R = ui();
-    if (ctx.sim === 'loading') return h`<div class="p-build-stack">${R.skeleton({ kind: 'tiles', count: 4 })}${R.skeleton({ kind: 'card', count: 3 })}</div>`;
-    if (ctx.sim === 'empty') return R.emptyState({ illustration: 'locked', boxed: true, title: title, body: 'Nothing is here yet for this lead nurturing system.', actions: [{ label: 'Go to coding', variant: 'secondary', href: href(ctx, 'build', 'build') }] });
-    if (ctx.sim === 'error') return R.errorState({ title: 'This view didn’t load', body: 'The build service did not answer, so nothing is shown. Your work is saved. Try again.', retryAction: 'build-retry-view' });
+  function demoReview(ctx) {
+    if(demoStage(ctx)!=='review')return h`<section class="b18-panel" data-tour="ai-review"><header class="b18-panel__head"><div><span class="b18-kicker">SAMPLE INDEPENDENT REVIEW</span><h3>${demoStage(ctx)==='failure'?'Review held until the consent finding is corrected':'Correction prepared for independent review'}</h3><p>${demoStage(ctx)==='failure'?'Candidate 01 has an open sample finding. Candidate 02 must preserve the expected result and return for review.':'Candidate 02 retains the fixed consent expectation. The next step shows the sample reviewer decision.'}</p></div>${flag('Sample review · pending','amber')}</header></section>`;
+    return h`<section class="b18-panel" data-tour="ai-review"><header class="b18-panel__head"><div><span class="b18-kicker">SAMPLE INDEPENDENT REVIEW</span><h3>Candidate 02 · ready for the Test walkthrough</h3><p>The sample reviewer checks the corrected files, protected cases and prior finding together.</p></div>${flag('Sample review · accepted','green')}</header><div class="b18-review-body"><ul class="b18-review-list"><li>${icon('check',16)}<span>Consent finding addressed; missing permission remains a held outcome</span></li><li>${icon('check',16)}<span>Only planned changes included; human edits and supplied scores preserved</span></li><li>${icon('check',16)}<span>Candidate 02 and sample check summary handed to the independent Test stage</span></li></ul><p class="b18-muted">Presentation only. No reviewer signature, code approval or deployment is recorded.</p></div></section>`;
+  }
+  function demoHandoff(ctx) {
+    return h`<section class="b18-demo-handoff" data-tour="build-test-handoff"><div><span class="b18-kicker">NEXT · INDEPENDENT TESTING</span><h3>Take the reviewed candidate into Test</h3><p>Continue with the selected application, approved case expectations and sample candidate story.</p></div><a class="c-btn c-btn--primary" href="${pageHref(ctx,'test','running',{at:'test.running',preview:'1',freeze:'1',demo:'1',tourId:'T53',demoStage:null})}">Continue to Test ${icon('arrow-right',16)}</a></section>`;
+  }
+  function state(ctx) {
+    if (ctx.sim === 'loading') return h`<div class="b18-stack">${ui().skeleton({ kind: 'card', count: 3 })}</div>`;
+    if (ctx.sim === 'error') return ui().errorState({ title: 'The candidate could not be shown', body: 'Your saved records are unchanged. Retry to open the current candidate.', retryAction: 'build-candidate-retry-view' });
+    if (ctx.sim === 'empty') return ui().emptyState({ illustration: 'documents', boxed: true, title: 'No candidate selected', body: 'Review the approved Plan and prepare a local candidate to record its source files and proposed changes.', actions: [{ label: 'Open candidate workspace', href: pageHref(ctx, 'build', 'build'), variant: 'primary' }] });
     return null;
   }
-
-  /* ================================================================ sandbox (S27) */
-  function factsCard(ctx) {
-    var R = ui(), c = C(ctx), sb = c.sandbox || {};
-    return h`<section class="p-build-env" data-tour="safety-facts" aria-labelledby="p-build-env-h">
-      <div class="p-build-env__head"><span class="p-build-env__badge">${R.icon('shield-check', { size: 24 })}</span>
-        <div><h2 id="p-build-env-h">${sb.name}</h2><p class="p-build-muted">An isolated test workload on approved existing capacity · ${sb.region}</p></div>
-        ${sandboxReady(ctx) ? R.statusChip('done', { label: 'Ready' }) : R.statusChip('not-started', { label: (B(ctx).sandbox || {}).status === 'provisioning' ? 'Setting up' : 'Not created' })}</div>
-      <ul class="p-build-facts">${(sb.facts || []).map(function (x) { return h`<li><span class="p-build-facts__icon">${R.icon(x.icon, { size: 18 })}</span><span><strong>${x.title}</strong><span>${x.body}</span></span></li>`; })}</ul>
-      <p class="p-build-meta">${R.icon('git-branch', { size: 14 })}<span>Azure Repos · ${repoLabel(ctx)} · branch <code>${branch(ctx)}</code></span></p>
-    </section>`;
+  function header(ctx, c) {
+    var list = files(c), count = c && c.manifest && c.manifest.length || 0;
+    return h`<header class="b18-head"><div class="b18-head__copy"><span class="b18-eyebrow">${icon('git-branch', 15)} BUILD / CANDIDATE WORKSPACE</span><h2>${ref() ? 'Explore a Build candidate' : c ? 'Build candidate v' + c.id : 'Prepare the Build candidate'}</h2><p>${ref() ? 'Follow a sample candidate through checks, correction, independent review and the handoff to Test.' : 'Record the exact source baseline, propose permitted changes and review this candidate before execution.'}</p>${!ref()?h`<span class="b18-storage" data-storage="${ctx.store.backend}">${icon('database',13)}Storage · ${storageScope(ctx)}</span>`:''}</div><div class="b18-head__actions">${flag(ref() ? 'Reference preview' : c ? 'Plan v' + c.planVersion : 'Plan input required', 'blue')}${!ref() ? button(c ? 'Refresh Plan inputs' : 'Prepare candidate', 'build-candidate-prepare', { variant: c ? 'secondary' : 'primary', icon: 'layers', disabled: !isEditor(ctx) || model().inputReasons(ctx.sys).length > 0, disabledReason: model().inputReasons(ctx.sys)[0] || 'A known current editor is required.' }) : ''}${button('Candidate history', 'build-candidate-history', { icon: 'history' })}${button('Export candidate', 'build-candidate-download', {icon:'download',disabled:ref()||!c,disabledReason:ref()?'Reference examples are not saved candidates.':!c?'Prepare a candidate before exporting.':''})}</div><dl class="b18-stats"><div><dt>Plan tasks</dt><dd>${tasks(c).length}</dd></div><div><dt>Permitted files</dt><dd>${list.length}</dd></div><div><dt>Source snapshots</dt><dd>${sourcesCount(c)}<span> / ${list.length}</span></dd></div><div><dt>Proposed changes</dt><dd>${count}</dd></div><div><dt>Execution</dt><dd class="b18-stats__word">Not run</dd></div></dl></header>`;
   }
-  function provisioning(ctx) {
-    var R = ui(), c = C(ctx);
-    var j = job(ctx, 'sandbox.provision');
-    var ready = sandboxReady(ctx);
-    var steps = (c.provisioning || []).map(function (s, i) {
-      var js = (j.steps || [])[i];
-      var st = ready ? 'done' : js ? (js.status === 'pending' ? 'waiting' : js.status === 'cancelled' ? 'waiting' : js.status) : 'waiting';
-      return { label: s.label, detail: s.detail, status: st };
-    });
-    var pct = ready ? 100 : (j.status === 'running' ? j.progress : 0);
-    var head = j.status === 'running' ? h`<span class="p-build-pct">${pct}%</span>` : ready ? R.statusChip('done') : j.status === 'failed' ? R.statusChip('failed') : R.statusChip('not-started');
-    return h`<section class="p-build-prov" data-tour="provisioning" aria-labelledby="p-build-prov-h">
-      <div class="p-build-sechead"><h2 id="p-build-prov-h">Setting up</h2>${head}</div>
-      ${j.status === 'running' ? R.progressBar(pct, { tone: 'ai', label: 'Sandbox set-up', autoTone: false }) : ''}
-      ${R.timeline(steps, { label: 'Sandbox set-up steps' })}
-      ${j.status === 'failed' ? R.banner({ tone: 'danger', title: 'Set-up stopped', body: (j.error || 'A step failed.') + ' Nothing was left half-created.', actions: [{ label: 'Try again', icon: 'refresh', variant: 'secondary', action: 'build-provision' }] }) : ''}
-    </section>`;
+  function emptyCandidate(ctx) {
+    var reasons = model().inputReasons(ctx.sys);
+    return h`<section class="b18-empty"><span class="b18-empty__icon">${icon('layers', 30)}</span><div><h3>${reasons.length ? 'Review the current Plan first' : 'Start with the approved task boundaries'}</h3><p>${reasons[0] || 'Preparing a candidate preserves the current Plan task contracts. It creates a local record, without changing repository files or starting coding.'}</p><div class="b18-actions">${reasons.length ? h`<a class="c-btn c-btn--primary" href="${pageHref(ctx, 'plan', 'plan')}">Review Plan ${icon('arrow-right')}</a>` : button('Prepare candidate', 'build-candidate-prepare', { variant: 'primary' })}</div></div></section>`;
   }
-  function readyCard(ctx) {
-    var R = ui(), c = C(ctx), sb = c.sandbox || {}, st = B(ctx).sandbox || {};
-    return h`<section class="p-build-ready" aria-labelledby="p-build-ready-h">
-      <div class="p-build-ready__head"><span class="p-build-ready__icon">${R.icon('check-circle', { size: 24 })}</span><div><h2 id="p-build-ready-h">Test workload ready</h2><p class="p-build-muted">Health check passed ${st.readyAt ? U.relTime(st.readyAt) : ''}. The workload is removed after evidence is saved; evidence and decisions are retained.</p></div></div>
-      <div class="p-build-access"><span class="p-build-label">Who can open it</span><div class="p-build-people">${(sb.access || []).map(function (id) { return R.personChip(id, null, { size: 24 }); })}</div></div>
-      <div class="p-build-ready__actions">${R.button({ label: 'Review changes', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'changes') })}</div>
-    </section>`;
+  function executionNote(ctx) {
+    return h`<section class="b18-execution-note" data-tour="safety-facts"><span>${icon('shield-check', 21)}</span><div><strong>Candidate review and execution are separate</strong><p>File snapshots and proposed patches stay local. No repository writes, external calls, CI scans, database changes or deployment are executed by this workspace.</p></div>${flag('Execution unrun', 'amber')}</section>`;
   }
-  function renderSandbox(ctx) {
-    var s = simState(ctx, 'No sandbox yet'); if (s) return s;
-    var R = ui();
-    var j = job(ctx, 'sandbox.provision');
-    var ready = sandboxReady(ctx);
-    if (!ready && j.status !== 'running' && j.status !== 'failed') {
-      setTimeout(function () {
-        mutate(ctx, 'Create sandbox', function (sys) { sys.build.sandbox.status = 'provisioning'; });
-        if (AIAE.jobs && AIAE.jobs.start) AIAE.jobs.start(ctx.sys.id, 'sandbox.provision');
-      }, 20);
-    }
-    return h`<div class="p-build-sandbox">
-      <div class="p-build-cols p-build-cols--even">
-        <div class="p-build-stack">${factsCard(ctx)}</div>
-        <div class="p-build-stack">${ready ? readyCard(ctx) : provisioning(ctx)}</div>
-      </div>
-    </div>`;
+  function taskRows(ctx, c) {
+    return h`<section class="b18-panel" data-tour="task-timeline" aria-label="Plan-bound Build tasks"><header class="b18-panel__head"><div><span class="b18-kicker">APPROVED WORK BOUNDARY</span><h3>Tasks from Plan ${ref() ? '· reference' : 'v' + c.planVersion}</h3><p>Owners, dependencies and permitted files stay linked to their task contracts.</p></div>${flag(tasks(c).length + ' tasks')}</header><ol class="b18-tasklist">${tasks(c).map(function (t, index) { var taskFiles = (t.contract && t.contract.files) || [], changed = (c.manifest || []).filter(function (m) { return (m.taskIds || [m.taskId]).indexOf(t.id) >= 0; }).length; return h`<li><span class="b18-tasklist__number">${String(index + 1).padStart(2, '0')}</span><div class="b18-tasklist__body"><div class="b18-tasklist__title"><code>${t.id}</code><h4>${t.title}</h4></div><p>${t.description || t.detail || 'Review the recorded task contract before proposing changes.'}</p><div class="b18-tasklist__meta"><span>${icon('user', 13)}${owner(t.owner)}</span><span>${icon('git-branch', 13)}${(t.deps || []).join(', ') || 'No dependency'}</span><span>${taskFiles.length} permitted ${taskFiles.length === 1 ? 'file' : 'files'}</span><span>${ref()?'Sample · prepared':changed ? changed + ' proposed' : 'No patch recorded'}</span></div></div>${button('View contract', 'build-candidate-task-view', { data: { id: t.id }, icon: 'arrow-right' })}</li>`; })}</ol></section>`;
   }
-
-  /* ================================================================ guardrails (S28) */
-  function ruleTests(ctx, key) {
-    var g = C(ctx).guardrails || {};
-    return { optIn: g.optInScenarios, maxFollowUps: g.followScenarios, quiet: g.quietScenarios, handoff: g.handoffScenarios }[key] || [];
+  function nextSteps(ctx, c) {
+    var steps = [{ label: 'Record source snapshots', body: 'Capture each approved file, or explicitly record that a new file does not exist.', done: files(c).length > 0 && sourcesCount(c) === files(c).length }, { label: 'Propose exact changes', body: 'Add, modify or delete only permitted files against the recorded baseline hash.', done: (c.manifest || []).length > 0 }, { label: 'Review this candidate', body: 'The configured reviewer checks this exact version independently of its authors.', done: !ref() && model().currentReview(ctx.sys) }];
+    return h`<aside class="b18-next"><span class="b18-kicker">FROM PLAN TO REVIEW</span><h3>One traceable candidate</h3><ol>${steps.map(function (step, i) { return h`<li><span class="b18-next__step${step.done ? ' is-done' : ''}">${step.done ? icon('check', 14) : i + 1}</span><div><strong>${step.label}</strong><p>${step.body}</p></div></li>`; })}</ol><a class="c-btn c-btn--primary" href="${pageHref(ctx, 'build', 'changes')}">Review file changes ${icon('arrow-right')}</a><p class="b18-next__foot">${ref()?'Explore the sample checks and correction in What changed.':'Development checks remain unrun until an isolated execution adapter is connected.'}</p></aside>`;
   }
-  function changes(ctx) {
-    var b = B(ctx), r = b.rules || {}, s = b.saved || {};
-    var out = [];
-    if (r.optIn !== s.optIn) out.push('optIn');
-    if (r.maxFollowUps !== s.maxFollowUps) out.push('maxFollowUps');
-    if (r.quietFrom !== s.quietFrom || r.quietTo !== s.quietTo) out.push('quiet');
-    if (r.handoff !== s.handoff) out.push('handoff');
-    return out;
+  function readinessPanel(ctx) {
+    if(ref())return '';
+    var reasons=model().executionReasons(ctx.sys),preview=ctx.sys.gates.preview.status!=='approved';
+    return h`<section class="b18-readiness"><div><span class="b18-kicker">BUILD READINESS</span><h3>Build readiness</h3><p>Local source and patch review can proceed from the approved Plan. Execution waits for the required preview, access and an isolated runner.</p>${reasons.length?h`<p class="b18-muted">${reasons[0]}</p>`:''}</div><div class="b18-actions">${preview?h`<a class="c-btn c-btn--secondary c-btn--sm" href="${pageHref(ctx,'design','preview')}">Review required preview ${icon('arrow-right',14)}</a>`:''}<a class="c-btn c-btn--secondary c-btn--sm" href="${pageHref(ctx,'design','architecture',{support:'access'})}">Review access notes ${icon('arrow-right',14)}</a></div></section>`;
   }
-  function rowWrap(ctx, o) {
-    var R = ui(), g = C(ctx).guardrails || {};
-    return h`<li class="p-build-rule${o.changed ? ' is-changed' : ''}">
-      <div class="p-build-rule__text"><div class="p-build-rule__title"><h3>${o.title}</h3>${R.reqChip(o.req)}${o.policy ? h`<span class="p-build-policy">${R.icon('shield-check', { size: 12 })}Approved policy</span>` : ''}${o.changed ? R.tag({ label: 'Changed', tone: 'warning' }) : ''}</div>
-        <p>${o.body}</p>
-        <p class="p-build-rule__src">${g.source ? R.sourceChip({ docId: g.source.doc, label: g.source.label }) : R.tag({ label: 'From approved requirements' })}${o.tests && o.tests.length ? h`<span class="p-build-muted">Checked by ${o.tests.join(', ')}</span>` : ''}</p>
-        ${o.warn || ''}</div>
-      <div class="p-build-rule__control">${o.control}</div></li>`;
+  function renderWorkspace(ctx) { var simulation = state(ctx); if (simulation) return simulation; var c = candidate(ctx); return h`<div class="b18-workspace">${header(ctx, c)}${ref()?demoJourney(ctx):''}${executionNote(ctx)}${readinessPanel(ctx)}${c ? h`<div class="b18-overview-layout">${taskRows(ctx, c)}${nextSteps(ctx, c)}</div>` : emptyCandidate(ctx)}</div>`; }
+  function manifest(ctx, c) {
+    var list = c.manifest || [];
+    return h`<section class="b18-panel" data-tour="change-cards"><header class="b18-panel__head"><div><span class="b18-kicker">EXACT CANDIDATE / ${ref() ? 'REFERENCE' : 'v' + c.id}</span><h3>Change manifest</h3><p>Each proposed file change retains its task, requirement and case links.</p></div>${flag(list.length + ' proposed')}</header>${list.length ? h`<div class="b18-table-wrap"><table class="b18-table b18-manifest-table"><thead><tr><th>File</th><th>Change</th><th>Task</th><th>Requirement / cases</th></tr></thead><tbody>${list.map(function (m) { return h`<tr><th scope="row"><button class="b18-textbutton" type="button" data-action="build-candidate-file-select" data-path="${m.path}">${m.path}</button></th><td data-label="Change">${flag(m.operation || 'modify', m.operation === 'delete' ? 'amber' : 'blue')}</td><td data-label="Task"><code>${(m.taskIds || [m.taskId]).join(', ')}</code></td><td data-label="Requirement / cases"><span>${(m.requirements || []).join(', ')}</span><small>${(m.caseIds || []).join(', ') || 'No case link recorded'}</small></td></tr>`; })}</tbody></table></div>` : h`<div class="b18-inline-empty">${icon('file-code', 23)}<div><strong>No file changes proposed yet</strong><p>Choose an approved file below, record its source snapshot, then propose the exact change.</p></div></div>`}</section>`;
   }
-  function renderGuardrails(ctx) {
-    var s = simState(ctx, 'No safety rules yet'); if (s) return s;
-    var R = ui(), c = C(ctx), g = c.guardrails || {}, b = B(ctx), r = b.rules || {};
-    var ready = sandboxReady(ctx);
-    var ch = changes(ctx);
-    var dis = !ready;
-    var maxCap = 3;
-    var tests = [];
-    ch.forEach(function (k) { ruleTests(ctx, k).forEach(function (t) { if (tests.indexOf(t) === -1) tests.push(t); }); });
-    var rows = [
-      rowWrap(ctx, { title: g.optInLabel, req: g.optInReq, policy: true, body: g.optInBody, tests: g.optInScenarios, changed: ch.indexOf('optIn') !== -1,
-        warn: !r.optIn ? R.banner({ tone: 'danger', title: 'Compliance override in place', body: (g.optInScenarios || []).join(' and ') + ' will fail. Reason: ' + ((b.override && b.override.reason) || 'not given') + '.' }) : '',
-        control: h`<span class="p-build-lock">${R.icon('lock', { size: 16 })}<span>Required · cannot be waived</span></span>` }),
-      rowWrap(ctx, { title: 'Maximum follow-ups per lead', req: g.followReq, policy: true, body: 'After this many follow-ups without a response, no more follow-ups are sent. The approved policy allows up to 3.', tests: g.followScenarios, changed: ch.indexOf('maxFollowUps') !== -1,
-        control: h`${R.numberStepper({ name: 'maxFollowUps', label: 'Follow-ups', hideLabel: false, value: r.maxFollowUps, min: 1, max: maxCap, unit: 'follow-ups', action: 'build-rule-num', disabled: dis, warnAbove: 3, policyNote: 'Above the approved policy of 3. Needs a compliance override.' })}${maxCap === 3 && !dis ? R.linkButton({ label: 'Need more than 3?', action: 'build-cap-override', muted: true }) : ''}` }),
-      rowWrap(ctx, { title: 'Quiet hours', req: g.quietReq, policy: true, body: 'Messages due in this window are held until it ends. ' + g.quietNote, tests: g.quietScenarios, changed: ch.indexOf('quiet') !== -1,
-        control: R.timeRange({ name: 'quiet', label: 'No sends between', tz: g.tz, from: r.quietFrom, to: r.quietTo, status: 'proposed', disabled: dis, bindFrom: 'sys.build.rules.quietFrom', bindTo: 'sys.build.rules.quietTo' }) }),
-      rowWrap(ctx, { title: 'Advisor handoff threshold', req: g.handoffReq, policy: true, body: 'Leads at this priority score (rule-based) or above are handed off. Consultation requests are always handed off.', tests: g.handoffScenarios, changed: ch.indexOf('handoff') !== -1,
-        control: R.numberStepper({ name: 'handoff', label: 'Priority score', value: r.handoff, min: 60, max: 95, step: 5, action: 'build-rule-num', disabled: dis }) }),
-      rowWrap(ctx, { title: 'Channels in the sandbox', req: g.optInReq, policy: false, body: 'Every channel is simulated. Nothing is delivered to a real person.', tests: [],
-        control: h`<span class="p-build-chans">${(g.channels || []).map(function (x) { return R.tag({ kind: 'channel', label: x.note ? x.label + ' · ' + x.note : x.label, tier: x.tier }); })}</span>` })
-    ];
-    var log = (b.changelog || []).slice().reverse();
-    return h`<div class="p-build-rules">
-      <section data-tour="platform-guardrails"><h2 class="p-build-h3">AIAE platform guardrails</h2><p class="p-build-muted">Blueprint G01-G19. Required controls; enforcement is not connected in this prototype.</p><div class="c-table-wrap"><table class="c-table"><thead><tr><th>Control</th><th>Required check</th><th>Applies at</th></tr></thead><tbody>${(AIAE.platformGuardrails || []).map(function (g) { return h`<tr><th scope="row">${g.id} · ${g.name}</th><td>${g.check}</td><td>${g.where}</td></tr>`; })}</tbody></table></div></section>
-      <h2 class="p-build-h3">Application business rules</h2><p class="p-build-muted">Sample rule values require local owner confirmation. They are separate from the platform controls above.</p>
-      ${b.override && b.override.status === 'requested' ? R.banner({ tone: 'info', title: 'Policy change request pending', body: 'The current rule remains active. A Policy Owner must propose a versioned change, the required reviewers must approve it, and Operations must activate it. Consent cannot be waived. This prototype does not activate policy exceptions.' }) : ''}
-      ${!ready ? R.banner({ tone: 'info', title: 'Create the sandbox to apply these rules', body: 'You can read the rules now. They become editable once the sandbox exists.', actions: [{ label: 'Go to coding', variant: 'secondary', href: href(ctx, 'build', 'build') }] }) : ''}
-      ${b.demoFailure ? R.banner({ tone: 'warning', title: 'Demo failure is switched on', body: 'The next test run includes one lead emailed without a valid opt-in, so ' + ((g.optInScenarios || [])[0] || 'a compliance test') + ' fails. Real rules are unchanged.', actions: [{ label: 'Switch off', variant: 'secondary', action: 'build-demo-failure', data: { on: '' } }] }) : ''}
-      <div class="p-build-cols">
-        <ul class="p-build-rulelist" data-tour="guardrails" aria-label="Safety rules">${rows}</ul>
-        <aside class="p-build-rail">
-          <section class="p-build-card"><h2 class="p-build-h3">${R.icon('history', { size: 16 })}Changes</h2>
-            ${log.length ? h`<ol class="p-build-log">${log.map(function (x) { return h`<li><span>${x.text}</span><span class="p-build-muted">${person(x.by).name} · ${U.fmtTime(x.at, mk(ctx))}</span></li>`; })}</ol>` : h`<p class="p-build-muted">No changes yet. Every saved change is recorded here.</p>`}</section>
-          <section class="p-build-card p-build-demo"><h2 class="p-build-h3">${R.icon('flask', { size: 16 })}Try a failure (demo)</h2>
-            <p class="p-build-muted">See how testing catches a consent breach, without changing the real rules.</p>
-            ${R.button({ label: b.demoFailure ? 'Demo failure is on' : 'Simulate a consent breach', variant: 'secondary', size: 'sm', icon: 'alert-triangle', action: 'build-demo-failure', data: { on: '1' }, disabled: !!b.demoFailure || !ready, disabledReason: !ready ? 'Create the sandbox first.' : 'Already switched on.' })}</section>
-        </aside>
-      </div>
-      ${ch.length ? h`<div class="p-build-changebar" role="region" aria-label="Unsaved safety rule changes"><span class="p-build-changebar__text">${R.icon('alert-triangle', { size: 18 })}<span><strong>You changed ${U.plural(ch.length, 'rule')}.</strong> ${U.plural(tests.length, 'test')} must run again${tests.length ? ' (' + tests.join(', ') + ')' : ''}.</span></span><span class="c-btn-group">${R.button({ label: 'Discard', variant: 'secondary', action: 'build-rules-discard' })}${R.button({ label: 'Save rules', variant: 'primary', icon: 'save', action: 'build-rules-save' })}</span></div>` : ''}
-    </div>`;
+  function fileInspector(ctx, c) {
+    var list = files(c), f = selected(ctx, c), editable = canEdit(ctx, c);
+    return h`<section class="b18-panel b18-inspector" data-tour="code-editor" aria-label="Candidate source and patch inspector"><header class="b18-panel__head"><div><span class="b18-kicker">SOURCE / PROPOSAL</span><h3>File inspector</h3><p>Review the captured source beside the proposed result.</p></div>${flag(ref() ? 'Read-only example' : 'Local snapshots')}</header><div class="b18-inspector__layout"><nav class="b18-files" aria-label="Permitted files">${list.map(function (file) { return h`<button type="button" class="b18-file${f && f.path === file.path ? ' is-active' : ''}" data-action="build-candidate-file-select" data-path="${file.path}" aria-pressed="${!!f && f.path === file.path}">${icon('file-code', 16)}<span><strong>${file.path}</strong><small>${file.proposal ? 'Patch proposed' : file.baseline ? 'Source recorded' : 'Source needed'}</small></span>${file.proposal ? icon('edit', 13) : ''}</button>`; })}</nav><div class="b18-inspector__content">${f ? h`<div class="b18-inspector__toolbar"><div><strong>${f.path}</strong><small>${(f.taskIds || []).join(', ')}</small></div><div class="b18-actions">${button(f.baseline ? 'Update source snapshot' : 'Record source snapshot', 'build-candidate-source', { data: { path: f.path }, icon: 'file', disabled: !editable, disabledReason: ref() ? 'Read-only reference preview.' : model().inputReasons(ctx.sys)[0] })}${button('Propose patch', 'build-candidate-patch', { data: { path: f.path }, variant: 'primary', icon: 'edit', disabled: !editable || !f.baseline, disabledReason: ref() ? 'Read-only reference preview.' : !f.baseline ? 'Record the exact source snapshot first.' : model().inputReasons(ctx.sys)[0] })}</div></div><div class="b18-code-pair" data-tour="diff"><section><header><strong>Recorded source</strong>${f.baseline ? hash(f.baseline.hash) : flag('Source needed', 'amber')}</header><pre tabindex="0" aria-label="Recorded source code">${f.baseline ? f.baseline.absent ? '// Explicitly recorded as a new file: no source bytes.' : f.baseline.content : '// Capture the source bytes or explicitly declare this a new file.'}</pre><footer>${f.baseline ? f.baseline.reference || 'Source reference recorded' : 'No baseline recorded'}</footer></section><section><header><strong>Proposed result</strong>${f.proposal ? flag(f.proposal.operation, 'blue') : flag('No patch')}</header><pre tabindex="0" aria-label="Proposed file content">${f.proposal ? f.proposal.operation === 'delete' ? '// Proposed deletion. The captured source is preserved in history.' : f.proposal.content : '// No change proposed for this file.'}</pre><footer>${f.proposal ? 'Proposed by ' + who(f.proposal.by) + ' · ' + f.proposal.reason : 'Changes stay proposals; no repository files are written.'}</footer></section></div>` : h`<div class="b18-inline-empty"><p>No permitted files are present in this Plan version. Return to Plan to record file boundaries.</p></div>`}</div></div></section>`;
   }
-
-  /* ================================================================ build (S29) */
-  function prereqs(ctx) {
-    var r = B(ctx).rules || {};
-    return [
-      { label: 'Build plan approved', ok: ctx.sys.gates.plan.status === 'approved', href: href(ctx, 'plan', 'plan') },
-      { label: 'Test and UAT cases approved and locked', ok: !!(AIAE.requirementsModel && AIAE.requirementsModel.casesLocked(ctx.sys)), href: href(ctx, 'requirements', 'cases') },
-      { label: 'Opt-in check on', ok: r.optIn !== false },
-      { label: 'Follow-ups capped at ' + (r.maxFollowUps || 3), ok: (r.maxFollowUps || 3) <= 3 },
-      { label: 'Approved controls applied', ok: changes(ctx).length === 0 }
-    ];
+  function protection(ctx) { if(ref())return demoCorrection(ctx); return h`<section class="b18-protection" data-tour="ai-finding"><span>${icon('lock', 22)}</span><div><h3>Human changes stay protected</h3><p>A proposed patch must match its captured baseline hash. If source bytes or approved inputs change, refresh and review the proposal again. A later candidate preserves the earlier version; it never silently overwrites a human edit.</p></div></section>`; }
+  function candidateReview(ctx, c) {
+    if(ref())return demoReview(ctx);
+    var reasons = holds(ctx), reviewed = !ref() && model().currentReview(ctx.sys), mine = isEditor(ctx) && currentUser(ctx) === reviewer(ctx), author = (c.manifest || []).some(function (m) { var f = c.files[m.path]; return f && f.proposal && f.proposal.by === currentUser(ctx); });
+    return h`<section class="b18-panel" data-tour="ai-review"><header class="b18-panel__head"><div><span class="b18-kicker">INDEPENDENT CANDIDATE REVIEW</span><h3>${reviewed ? 'This candidate has been reviewed' : 'Review the exact proposed change'}</h3><p>Configured reviewer: <strong>${who(reviewer(ctx))}</strong>. Candidate review does not approve a runtime build or deployment.</p></div>${flag(ref() ? 'Reference review' : reviewed ? 'Review recorded' : 'Review required', reviewed ? 'green' : 'blue')}</header><div class="b18-review-body"><ul class="b18-review-list"><li>${icon('link', 16)}<span>Bound to Plan ${ref() ? 'reference' : 'v' + c.planVersion}, task file boundaries and approved case links</span></li><li>${icon('file-code', 16)}<span>${sourcesCount(c)} of ${files(c).length} source snapshots recorded; ${(c.manifest || []).length} changes proposed</span></li><li>${icon('shield-check', 16)}<span>Review must be recorded by the configured reviewer, separately from proposal authors</span></li></ul>${reasons.length ? h`<div class="b18-review-hold"><strong>${reasons.length} review ${reasons.length === 1 ? 'item remains' : 'items remain'}</strong><p>${reasons[0]}</p></div>` : ''}<div class="b18-actions">${button(reviewed ? 'Candidate reviewed' : 'Record candidate review', 'build-candidate-review', { variant: 'primary', icon: 'check', disabled: ref() || reviewed || reasons.length > 0 || !mine || author, disabledReason: ref() ? 'Read-only reference preview.' : reviewed ? 'This exact candidate review is already recorded.' : reasons[0] || (!mine ? 'Only the configured reviewer may record this decision.' : author ? 'Proposal authors cannot independently review their own change.' : '') })}<span class="b18-muted">Execution checks below remain separate.</span></div></div></section>`;
   }
-  function taskStatusChip(st) {
-    var R = ui();
-    if (st === 'done') return R.statusChip('done', { label: 'Done' });
-    if (st === 'running') return R.statusChip({ label: 'In progress', tone: 'ai', spin: true });
-    if (st === 'failed') return R.statusChip('failed', { label: 'Failed' });
-    return R.statusChip('not-started', { label: 'Not started' });
+  function executionChecks(ctx, c) {
+    if(ref())return demoChecks(ctx);
+    var checks = c.checks || [];
+    return h`<section class="b18-panel" data-tour="ai-checks"><header class="b18-panel__head"><div><span class="b18-kicker">PLANNED DEVELOPMENT CHECKS</span><h3>Checks have not been executed</h3><p>These checks come from task contracts. No scan, test or build result is manufactured by the preview.</p></div>${flag('All unrun', 'amber')}</header><div class="b18-check-list">${checks.map(function (check) { return h`<div><span class="b18-check-icon">${icon('circle', 17)}</span><div><strong>${check.taskId}</strong><p>${check.description}</p></div>${flag('Unrun')}</div>`; })}</div><footer class="b18-panel__foot"><span>${icon('info', 16)}An isolated execution adapter must provide results for this exact candidate.</span>${button('Run development checks', 'build-candidate-execute', { icon: 'play', disabled: true, disabledReason: 'No isolated execution adapter is connected. The checks remain unrun.' })}</footer></section>`;
   }
-  function renderTaskTable(steps) {
-    return h`<div class="c-table-wrap">
-      <table class="c-table p-build-tasktable">
-        <thead>
-          <tr>
-            <th scope="col" class="p-build-th-id">Task ID</th>
-            <th scope="col" class="p-build-th-name">Task</th>
-            <th scope="col" class="p-build-th-status">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${steps.map(function (x) {
-            return h`<tr class="p-build-task-row" data-status="${x.status}">
-              <td class="p-build-td-id"><code class="is-mono">TASK-${String(x.index + 1).padStart(2, '0')}</code></td>
-              <td class="p-build-td-name"><strong>${x.step.label}</strong></td>
-              <td class="p-build-td-status">${taskStatusChip(x.status)}</td>
-            </tr>`;
-          })}
-        </tbody>
-      </table>
-    </div>`;
-  }
-  function taskTimeline(ctx, j) {
-    var R = ui(), c = C(ctx);
-    var rawSteps = c.buildSteps || [];
-    var steps = rawSteps.map(function (s, i) {
-      var js = (j.steps || [])[i] || {};
-      var st = j.status === 'done' ? 'done' : (js.status === 'pending' || !js.status || js.status === 'cancelled') ? 'waiting' : js.status;
-      return { step: s, status: st, index: i };
-    });
-    var nDone = steps.filter(function (x) { return x.status === 'done'; }).length;
-    var nRunning = steps.filter(function (x) { return x.status === 'running'; }).length;
-    var nNotStarted = steps.filter(function (x) { return x.status === 'waiting'; }).length;
-    return h`<section class="p-build-tasks" data-tour="task-timeline" aria-labelledby="p-build-tasks-h">
-      <div class="p-build-tasks__header">
-        <div class="p-build-agentrow">${R.avatar('ai', { size: 28 })}<div><h3 id="p-build-tasks-h" class="p-build-tasks__heading">Coding tasks</h3><span class="p-build-muted">AI coding agent</span></div></div>
-        <div class="p-build-tasks__counts" role="status" aria-label="Coding tasks progress">
-          ${R.statusChip('done', { label: nDone + ' Done' })}
-          ${nRunning ? R.statusChip({ label: nRunning + ' In progress', tone: 'ai', spin: true }) : ''}
-          ${nNotStarted ? R.statusChip('not-started', { label: nNotStarted + ' Not started' }) : ''}
-        </div>
-      </div>
-      ${renderTaskTable(steps)}
-    </section>`;
-  }
-  function stepTimeline(ctx, key, rawSteps, heading, sub) {
-    var R = ui(), j = job(ctx, key);
-    var steps = (rawSteps || []).map(function (s, i) {
-      var js = (j.steps || [])[i] || {};
-      var st = j.status === 'done' ? 'done' : (js.status === 'pending' || !js.status || js.status === 'cancelled') ? 'waiting' : js.status;
-      return { step: s, status: st, index: i };
-    });
-    var nDone = steps.filter(function (x) { return x.status === 'done'; }).length;
-    var nRunning = steps.filter(function (x) { return x.status === 'running'; }).length;
-    var nNotStarted = steps.filter(function (x) { return x.status === 'waiting'; }).length;
-    return h`<section class="p-build-tasks" aria-labelledby="p-build-${key}-h">
-      <div class="p-build-tasks__header">
-        <div class="p-build-agentrow">${R.avatar('ai', { size: 28 })}<div><h3 id="p-build-${key}-h" class="p-build-tasks__heading">${heading}</h3><span class="p-build-muted">${sub}</span></div></div>
-        <div class="p-build-tasks__counts" role="status" aria-label="${heading} progress">
-          ${R.statusChip('done', { label: nDone + ' Done' })}
-          ${nRunning ? R.statusChip({ label: nRunning + ' In progress', tone: 'ai', spin: true }) : ''}
-          ${nNotStarted ? R.statusChip('not-started', { label: nNotStarted + ' Not started' }) : ''}
-        </div>
-      </div>
-      ${renderTaskTable(steps)}
-    </section>`;
-  }
-  function stepTechLog(ctx, key, tag) {
-    var R = ui(), j = job(ctx, key);
-    var lines = [];
-    (j.steps || []).forEach(function (s, i) {
-      if (s.status === 'done' || s.status === 'running' || s.status === 'failed') {
-        var t = '00:' + String(i * 19 % 60).padStart(2, '0');
-        lines.push(t + '  [' + tag + '] ' + (s.status === 'done' ? 'done   ' : s.status === 'failed' ? 'FAILED ' : 'start  ') + String(s.label || '').toLowerCase() + (s.detail ? ' · ' + s.detail : ''));
-      }
-    });
-    if (!lines.length) return '';
-    return h`<details class="p-build-tech"><summary>${R.icon('terminal', { size: 16 })}<span>Show technical log</span><span class="p-build-muted">${U.plural(lines.length, 'line')}</span>${R.icon('chevron-down', { size: 16 })}</summary><div class="p-build-tech__body"><pre class="p-build-code"><code>${lines.map(function (l, i) { return h`<span class="p-build-code__line"><span class="p-build-code__no">${i + 1}</span><span>${l}</span></span>`; })}</code></pre></div></details>`;
-  }
-  function techLog(ctx, j) {
-    var R = ui();
-    var lines = [];
-    (j.steps || []).forEach(function (s, i) {
-      if (s.status === 'done' || s.status === 'running' || s.status === 'failed') {
-        var t = '00:' + String(i * 23 % 60).padStart(2, '0');
-        lines.push(t + '  [coding] ' + (s.status === 'done' ? 'done   ' : s.status === 'failed' ? 'FAILED ' : 'start  ') + s.label.toLowerCase() + (s.detail ? ' · ' + s.detail : ''));
-        if (s.status === 'done') lines.push(t + '  [checks] unit checks passed for ' + s.id);
-      }
-    });
-    return h`<details class="p-build-tech"><summary>${R.icon('terminal', { size: 16 })}<span>Show technical log</span><span class="p-build-muted">${U.plural(lines.length, 'line')}</span>${R.icon('chevron-down', { size: 16 })}</summary><div class="p-build-tech__body"><pre class="p-build-code"><code>${lines.map(function (l, i) { return h`<span class="p-build-code__line"><span class="p-build-code__no">${i + 1}</span><span>${l}</span></span>`; })}</code></pre></div></details>`;
-  }
-  function builtGrid(ctx) {
-    var R = ui(), rawSteps = C(ctx).buildSteps || [];
-    var steps = rawSteps.map(function (s, i) {
-      return { step: s, status: 'done', index: i };
-    });
-    return h`<section class="p-build-built p-build-tasks" data-tour="task-timeline" aria-labelledby="p-build-built-h">
-      <div class="p-build-tasks__header">
-        <div class="p-build-agentrow">${R.avatar('ai', { size: 28 })}<div><h3 id="p-build-built-h" class="p-build-tasks__heading">Coding tasks</h3><span class="p-build-muted">Completed</span></div></div>
-        <div class="p-build-tasks__counts" role="status" aria-label="Coding tasks progress">
-          ${R.statusChip('done', { label: steps.length + ' of ' + steps.length + ' Done' })}
-        </div>
-      </div>
-      ${renderTaskTable(steps)}
-    </section>`;
-  }
-  function renderBuild(ctx) {
-    var s = simState(ctx, 'Nothing coded yet'); if (s) return s;
-    var R = ui(), c = C(ctx), pc = PC(ctx);
-    var j = job(ctx, 'build.run');
-    var nReq = (pc.requirements || []).length;
-    var missingAccess = AIAE.accessKit.missingGrants(ctx.sys, ['repo', 'boards', 'pipeline', 'jfrog']);
-    if (!built(ctx) && missingAccess.length && j.status !== 'running') return h`<div class="p-build-running">${R.banner({ tone: 'warning', title: 'Coding waits for MetLife access confirmation', body: 'MetLife IT submits and follows up with support outside AIAE. A person returns with the approved identity, scope, evidence and expiry before this linked coding task starts. Missing: ' + missingAccess.map(function (x) { return x.label; }).join(', ') + '.' })}<a class="c-btn c-btn--primary" href="${href(ctx, 'design', 'it-requests')}">Open IT support requests</a></div>`;
-    if (built(ctx)) {
-      var run = B(ctx).runs[0];
-      var mins = Math.max(1, Math.round((run.finishedAt - run.startedAt) / 60e3));
-      return h`<div class="p-build-done">
-        <section class="p-build-summary">
-          <span class="p-build-ready__icon">${R.icon('check-circle', { size: 24 })}</span>
-          <div class="p-build-summary__text"><h2>Coding ${run.id} finished in ${mins} min</h2>
-            <p><span>${U.plural(run.filesChanged, 'file')} changed</span><span>${nReq} requirements implemented</span><span>Unit checks passed</span></p>
-            <p class="p-build-muted">Branch <code>${branch(ctx)}</code> · ${U.fmtDateTime(run.finishedAt, mk(ctx))}</p></div>
-          ${R.button({ label: 'Review code changes', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'changes') })}
-        </section>
-        ${builtGrid(ctx)}
-        <div class="p-build-foot">
-          ${R.button({ label: 'Request changes', variant: 'secondary', icon: 'chat', action: 'build-request-changes' })}
-          ${R.button({ label: 'Re-code with feedback', variant: 'secondary', icon: 'refresh', action: 'build-recode-feedback' })}
-        </div>
-      </div>`;
-    }
-    if (!built(ctx)) {
-      if (j.status === 'idle') {
-        setTimeout(function () {
-          if (AIAE.jobs && AIAE.jobs.start) AIAE.jobs.start(ctx.sys.id, 'build.run');
-        }, 20);
-      }
-      return h`<div class="p-build-running">
-        <section class="p-build-progress">
-          <div class="p-build-sechead"><h2>${j.status === 'failed' ? 'Coding stopped' : 'Coding ' + ((j.steps && j.steps[j.stepIndex] && j.steps[j.stepIndex].label) || 'approved plan')}</h2><span class="p-build-pct">${j.progress || 0}%</span></div>
-          ${R.progressBar(j.progress || 0, { tone: j.status === 'failed' ? 'danger' : 'ai', label: 'Coding progress', autoTone: false })}
-          <div class="p-build-progress__foot"><span class="p-build-muted">${j.status === 'failed' ? 'Nothing from this run was applied.' : (j.steps && j.steps.length ? 'Step ' + (j.stepIndex + 1) + ' of ' + j.steps.length : 'Starting coding agent...')}</span>
-            ${j.status === 'running' ? R.button({ label: 'Cancel coding', variant: 'tertiary', icon: 'stop', action: 'build-cancel' }) : j.status === 'failed' ? R.button({ label: 'Try again', variant: 'primary', icon: 'refresh', action: 'build-start' }) : ''}</div>
-        </section>
-        ${j.status === 'failed' ? R.banner({ tone: 'danger', title: 'Coding stopped', body: (j.error || '') + ' The failed step is marked below.' }) : ''}
-        ${taskTimeline(ctx, j)}${techLog(ctx, j)}
-      </div>`;
-    }
-  }
-
-  /* ================================================================ changes (S30) */
-  function readiness(ctx) {
-    return [
-      { label: 'Coding finished', ok: built(ctx), href: href(ctx, 'build', 'build') },
-      { label: 'Code review', ok: true }
-    ];
-  }
-  /* The working copy: AIAE's code plus whatever the reviewer changed. Files without a working copy
-   * (Japan) keep the hunks that come with the content library. */
-  function workingFiles(ctx) {
-    var code = B(ctx).code || { files: {} };
-    return (C(ctx).files || []).map(function (f) {
-      var wc = code.files[f.path];
-      if (!wc) return f;
-      return { path: f.path, status: wc.status, lang: wc.lang, hunks: AIAE.widgets.diff.hunks(wc.old, wc.current) };
-    });
-  }
-  function editedFiles(ctx) {
-    var code = B(ctx).code || { files: {} }, out = {};
-    Object.keys(code.files).forEach(function (p) { if (code.files[p].byUser) out[p] = true; });
-    return out;
-  }
-  function findings(ctx) { return (B(ctx).code || {}).findings || []; }
-  function blockers(ctx) {
-    return findings(ctx).filter(function (f) { return f.severity === 'blocker' && f.state !== 'applied'; });
-  }
-  function codeTab(ctx) {
-    var b = B(ctx);
-    var code = B(ctx).code || { files: {} };
-    return AIAE.widgets.diff.html(workingFiles(ctx), {
-      mode: ctx.params.mode === 'unified' ? 'unified' : 'split', file: ctx.params.file, viewed: b.viewed, comments: b.comments,
-      commentOpen: commentOpen, market: mk(ctx), note: 'Each task’s pull request merges into development when its checks pass.',
-      edited: editedFiles(ctx), openEditor: Object.keys(code.files || {}).length > 0
-    });
-  }
-  function aiReviewCard(ctx) {
-    var R = ui(), list = findings(ctx), code = B(ctx).code || {};
-    var checks = code.checks || null;
-    if (!list.length && checks) {
-      return h`<section class="p-build-aireview" data-tour="change-cards" aria-labelledby="p-build-ai-h">
-        <div class="p-build-aireview__head"><h2 id="p-build-ai-h">AIAE code review</h2>${R.statusChip('done', { label: 'All checks pass' })}</div>
-        <p class="p-build-muted">AIAE re-checked the code against the approved requirements and the scenario checks. ${checks.pass} of ${checks.total} scenario checks pass.</p>
-      </section>`;
-    }
-    if (!list.length) return '';
-    var open = list.filter(function (f) { return f.state !== 'applied'; });
-    return h`<section class="p-build-aireview" data-tour="change-cards" aria-labelledby="p-build-ai-h">
-      <div class="p-build-aireview__head"><h2 id="p-build-ai-h">AIAE code review</h2>${R.statusChip({ label: U.plural(open.length, 'item') + ' to review', tone: open.length ? 'warning' : 'neutral' })}</div>
-      <p class="p-build-muted">AIAE re-checks the code after every change. Open the code in the editor to see what it found and decide what happens.</p>
-      <ul class="p-build-ailist">${list.map(function (f) {
-        return h`<li data-severity="${f.severity}">
-          <span class="p-build-aisev">${f.severity === 'blocker' ? 'Must be fixed' : f.severity === 'should' ? 'Should be fixed' : 'Worth a look'}</span>
-          <span class="p-build-aititle">${f.title}</span>
-          <code class="p-build-ailoc">${f.path}:${f.line}</code>
-          ${f.state === 'kept' ? h`<span class="p-build-aistate">You kept your version</span>` : ''}
-        </li>`;
-      })}</ul>
-    </section>`;
-  }
-  function renderChanges(ctx) {
-    var s = simState(ctx, 'Nothing to show yet'); if (s) return s;
-    var R = ui();
-    if (!built(ctx)) return R.emptyState({ illustration: 'documents', boxed: true, title: 'Nothing to show yet', body: 'The changes appear here after the coding agent finishes.', actions: [{ label: 'Go to coding', variant: 'primary', href: href(ctx, 'build', 'build') }] });
-    var g = ctx.sys.gates.code;
-    var p = AIAE.buildPipeline.state(ctx.sys);
-    var code = B(ctx).code || {};
-    var top = '';
-    if (g.status === 'approved') top = R.banner({ tone: 'success', title: 'PR and CI checks passed', body: 'Passed automatically · ' + U.fmtDate(g.approvedAt, mk(ctx)) + '. Every task is merged into development. No person approves code in this stage; the checks decide.', actions: [{ label: 'Open the task pipeline', variant: 'secondary', href: href(ctx, 'build', 'pipeline') }, { label: 'Continue to the dev environment', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sandbox-build') }] });
-    else if (p.status === 'failed') top = R.banner({ tone: 'danger', title: 'A check failed, so nothing is merged', body: ((p.failed && p.failed.detail) || 'A check failed') + '. The fix goes on the same branch and the checks run again.', actions: [{ label: 'Open the task pipeline', variant: 'primary', href: href(ctx, 'build', 'pipeline') }, { label: 'Open the code editor', variant: 'secondary', icon: 'code', action: 'build-open-editor' }] });
-    else top = R.banner({ tone: 'ai', title: 'The PR and CI checks are running', body: 'Each task merges into development by itself when its checks pass.', actions: [{ label: 'Watch the task pipeline', variant: 'primary', href: href(ctx, 'build', 'pipeline') }] });
-    var reviewCard = aiReviewCard(ctx);
-    return h`<div class="p-build-review">
-      ${top}
-      <div class="p-build-segrow">
-        <span class="p-build-muted">${R.icon('git-branch', { size: 14 })}<span>Azure Repos · <code>${repoLabel(ctx)}</code> · branch <code>${branch(ctx)}</code> · Build #1</span></span>
-      </div>
-      ${reviewCard}
-      <div class="p-build-diffwrap" data-tour="diff">
-        ${String(reviewCard) ? '' : h`<span class="sr-only" data-tour="change-cards"></span>`}
-        ${codeTab(ctx)}
-      </div>
-      <footer class="u-pkg-footer" data-tour="decision-bar">
-        <div>
-          <strong>${g.status === 'approved' ? 'Checks passed automatically' : 'Checks decide, not a person'}</strong>
-          <span>${(C(ctx).files || []).length} files changed. This is a plain view of the code. A task merges only when its PR checks pass.</span>
-        </div>
-        <div class="u-pkg-actions">
-          ${R.button({ label: 'Request changes', variant: 'secondary', icon: 'chat', action: 'build-request-changes' })}
-          <a class="c-btn c-btn--primary c-btn--lg" href="${href(ctx, 'build', 'pipeline')}"><span>Task pipeline</span>${R.icon('arrow-right', { size: 14 })}</a>
-        </div>
-      </footer>
-    </div>`;
-  }
-
-  /* ================================================================ task pipeline (flow stages 07-11) */
-  var CHIP = {
-    passed: ['done', 'Passed'], ready: ['done', 'Ready'], deployed: ['done', 'Deployed'], running: [{ tone: 'ai', spin: true }, 'Running'],
-    queued: ['not-started', 'Waiting'], waiting: ['not-started', 'Waiting'], failed: ['failed', 'Failed'], blocked: [{ tone: 'warning' }, 'Blocked']
-  };
-  function stateChip(state) {
-    var c = CHIP[state] || CHIP.waiting, R = ui();
-    return typeof c[0] === 'string' ? R.statusChip(c[0], { label: c[1] }) : R.statusChip(Object.assign({ label: c[1] }, c[0]));
-  }
-  function checkStrip(title, list, tone) {
-    return h`<div class="p-build-checkflow"><span class="p-build-checkflow__t">${title}</span><ol>${list.map(function (x) { return h`<li data-tone="${tone(x)}">${x}</li>`; })}</ol></div>`;
-  }
-  function checkTone(label) { return /Sonar|Veracode|CSA|scan/i.test(label) ? 'security' : /ACR|merge|Docker/i.test(label) ? 'deploy' : ''; }
+  function renderChanges(ctx) { var simulation = state(ctx); if (simulation) return simulation; var c = candidate(ctx); return h`<div class="b18-workspace">${header(ctx, c)}${ref()?demoJourney(ctx):''}${c ? h`${manifest(ctx, c)}${fileInspector(ctx, c)}${protection(ctx)}${executionChecks(ctx, c)}${candidateReview(ctx, c)}${ref()?demoHandoff(ctx):''}` : emptyCandidate(ctx)}</div>`; }
   function renderPipeline(ctx) {
-    var s = simState(ctx, 'Nothing in the pipeline yet'); if (s) return s;
-    var R = ui();
-    if (!built(ctx)) return R.emptyState({ illustration: 'locked', boxed: true, title: 'Nothing in the pipeline yet', body: 'Each task enters the pipeline when the coding agent has written it.', actions: [{ label: 'Go to coding', variant: 'primary', href: href(ctx, 'build', 'build') }] });
-    var P = AIAE.buildPipeline, rows = P.taskStates(ctx.sys), p = P.state(ctx.sys), j = job(ctx, 'build.pipeline');
-    var merged = rows.filter(function (r) { return r.pr === 'passed'; }).length;
-    var g = ctx.sys.gates.code, banner;
-    var missingChecks = AIAE.accessKit.missingGrants(ctx.sys, ['pipeline', 'sonar', 'veracode', 'containerscan']);
-    if (g.status === 'approved' && p.status === 'passed') banner = R.banner({ tone: 'success', title: 'All ' + rows.length + ' tasks passed their PR and CI checks', body: 'Each task merged into development automatically and its image was built. The gate passed by itself; nobody approves code here.', actions: [{ label: 'Continue to the dev environment', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sandbox-build') }] });
-    else if (p.status === 'failed') banner = R.banner({ tone: 'danger', title: (p.failed && p.failed.task ? p.failed.task + ': ' : '') + 'a check failed and the merge is blocked', body: ((p.failed && p.failed.detail) || 'A check failed') + '. The fix goes on the same branch, then the checks run again. The next task waits.', actions: [{ label: 'Open the code editor', variant: 'primary', icon: 'code', action: 'build-open-editor' }, { label: 'Run the checks again', variant: 'secondary', icon: 'refresh', action: 'build-pipeline-run' }] });
-    else if (p.status === 'running') banner = R.banner({ tone: 'ai', title: 'Running the PR and CI checks · ' + merged + ' of ' + rows.length + ' merged', body: 'Each task merges into development as soon as its own checks pass. Failed checks return to the same task.' });
-    else if (missingChecks.length) banner = R.banner({ tone: 'warning', title: 'PR and CI checks wait for MetLife IT grants', body: 'MetLife IT resolves the support tickets; AIAE verifies the linked tool profiles before running checks.', actions: [{ label: 'Open IT support requests', variant: 'primary', href: href(ctx, 'design', 'it-requests') }] });
-    else banner = R.banner({ tone: 'ai', title: 'The checks start by themselves', body: 'Every task gets its own branch, then PR checks, an automatic merge and a CI image.', actions: [{ label: 'Run the checks now', variant: 'primary', icon: 'play', action: 'build-pipeline-run' }] });
-    var table = R.table({
-      columns: [
-        { key: 'id', label: 'Task', render: function (r) { return h`<span class="p-build-task"><code class="is-mono">${r.task.id}</code><strong>${r.task.title}</strong></span>`; } },
-        { key: 'branch', label: 'Branch', mono: true },
-        { key: 'pr', label: 'PR checks and merge', render: function (r) { return stateChip(r.pr); } },
-        { key: 'ci', label: 'CI image', render: function (r) { return stateChip(r.ci); } },
-        { key: 'env', label: 'Dev environment', render: function (r) { return stateChip(r.env); } },
-        { key: 'tests', label: 'Task tests', render: function (r) { return stateChip(r.tests); } },
-        { key: 'board', label: 'Azure Boards', render: function (r) { return R.tag({ label: r.board }); } }
-      ],
-      rows: rows, rowKey: 'id', empty: 'The build plan has no coding tasks.'
-    });
-    return h`<div class="p-build-pipeline" data-tour="task-pipeline">
-      ${banner}
-      <section class="p-build-checkflows" aria-label="Checks every task goes through">
-        ${checkStrip('PR checks, then automatic merge into development', P.PR_CHECKS, checkTone)}
-        ${checkStrip('CI after the merge', P.CI_CHECKS, checkTone)}
-      </section>
-      <section class="p-build-pipetable" aria-labelledby="p-build-pipe-h">
-        <div class="p-build-sechead"><h2 id="p-build-pipe-h">Coding tasks</h2><span class="p-build-muted">${merged} of ${rows.length} merged into development</span></div>
-        ${table}
-        <p class="p-build-muted">Every branch is cut from development. Nothing is written to main. Azure Boards moves each task for you, and a person closes the ticket after acceptance.</p>
-      </section>
-      ${stepTechLog(ctx, 'build.pipeline', 'pipeline')}
-    </div>`;
+    var simulation = state(ctx); if (simulation) return simulation; var c = candidate(ctx);
+    return h`<div class="b18-workspace">${header(ctx, c)}${ref()?demoJourney(ctx):''}${c ? h`<section class="b18-panel" data-tour="task-pipeline"><header class="b18-panel__head"><div><span class="b18-kicker">TASK DEPENDENCIES / EXECUTION READINESS</span><h3>Every task keeps its Plan boundary</h3><p>Dependency ordering is recorded; no branch, merge or CI image is created here.</p></div>${flag('Execution unrun', 'amber')}</header><div class="b18-table-wrap"><table class="b18-table"><thead><tr><th>Task</th><th>Depends on</th><th>Owner</th><th>Patch</th><th>Checks</th></tr></thead><tbody>${tasks(c).map(function (task) { var proposed = (c.manifest || []).filter(function (m) { return (m.taskIds || [m.taskId]).indexOf(task.id) >= 0; }).length; return h`<tr><th scope="row"><code>${task.id}</code><span>${task.title}</span></th><td>${(task.deps || []).join(', ') || 'None'}</td><td>${owner(task.owner)}</td><td>${flag(proposed ? proposed + ' proposed' : 'Needed', proposed ? 'blue' : 'muted')}</td><td>${flag('Unrun')}</td></tr>`; })}</tbody></table></div></section>${protection(ctx)}${executionChecks(ctx, c)}` : emptyCandidate(ctx)}</div>`;
+  }
+  function environment(ctx) {
+    var simulation = state(ctx); if (simulation) return simulation; var c = candidate(ctx), reasons = model().executionReasons(ctx.sys);
+    return h`<div class="b18-workspace">${header(ctx, c)}<section class="b18-panel" data-tour="build-sandbox"><header class="b18-panel__head"><div><span class="b18-kicker">ISOLATED EXECUTION</span><h3>${ref()?'A separate environment for the sample application':'Development environment readiness'}</h3><p>Review the runtime and database contract before any generated code is started.</p></div>${flag(ref()?'Illustrative environment':'Not connected',ref()?'blue':'amber')}</header><div class="b18-environment"><div class="b18-environment__diagram" aria-label="Planned isolated execution flow"><span>${icon('file-code', 25)}<strong>Reviewed candidate</strong><small>Exact files and hashes</small></span>${icon('arrow-right', 22)}<span>${icon('layers', 25)}<strong>Isolated runtime</strong><small>Approved application boundary</small></span>${icon('arrow-right', 22)}<span>${icon('clipboard-check', 25)}<strong>Actual results</strong><small>Passed, failed or unrun</small></span></div><div class="b18-runtime-grid"><article data-tour="provisioning"><h4>${ref()?'Application workspace':'Execution adapter'}</h4><p>${ref()?'The sample candidate has its own application workspace, separate from AIAE platform records.':'No runtime or tool runner is connected. Candidate files remain local records.'}</p>${flag(ref()?'Sample boundary':'Unavailable')}</article><article data-tour="guardrails"><h4>Approved access</h4><p>MetLife confirms the identity, scope and permission references. Local review does not grant access.</p><a href="${pageHref(ctx, 'design', 'architecture', { support: 'access' })}">Review access notes ${icon('arrow-right', 13)}</a></article><article data-tour="platform-guardrails"><h4>Database verification</h4><p>Migrations, fresh/upgrade equivalence, constraints and recovery require actual execution. No database is created here.</p><a href="${pageHref(ctx, 'data', 'model')}">Review Data contracts ${icon('arrow-right', 13)}</a></article></div>${!ref() && reasons.length ? h`<div class="b18-review-hold"><strong>Execution remains on hold</strong><ul>${reasons.map(function (reason) { return h`<li>${reason}</li>`; })}</ul></div>` : ''}</div><footer class="b18-panel__foot"><span>${icon('shield-check', 16)}No production access or environment action is performed.</span>${button('Start isolated execution', 'build-candidate-execute', { variant: 'primary', disabled: true, disabledReason: 'No isolated execution adapter is connected.' })}</footer></section></div>`;
+  }
+  function sampleData(ctx) {
+    var simulation = state(ctx); if (simulation) return simulation; var c = candidate(ctx), linked = [];
+    tasks(c).forEach(function (task) { ((task.contract && task.contract.testIds) || []).forEach(function (id) { if (!linked.some(function (row) { return row.id === id && row.task === task.id; })) linked.push({ id: id, task: task.id, reqs: task.reqs || [] }); }); });
+    return h`<div class="b18-workspace">${header(ctx, c)}<section class="b18-panel" data-tour="sample-data-generator"><header class="b18-panel__head"><div><span class="b18-kicker">PROTECTED CASE INPUTS</span><h3>${ref()?'Sample inputs for the Test walkthrough':'Plan the sample data before execution'}</h3><p>Task case links identify the data that must be supplied. No sample rows have been generated or validated here.</p></div>${flag(ref()?'Sample fixtures':'Data checks unrun',ref()?'blue':'amber')}</header><div class="b18-data-summary"><span>${icon('clipboard-check', 28)}</span><div><strong>${linked.length} task-to-case links</strong><p>Preserve approved inputs and expected results. Missing consent, unknown values and relationship failures remain explicit checks.</p></div><a class="c-btn c-btn--secondary c-btn--sm" href="${pageHref(ctx, 'requirements', 'cases')}">Review test cases ${icon('arrow-right', 14)}</a></div>${ref()?h`<div class="b18-demo-fixtures">${[['Missing consent','Permission absent','Hold contact'],['Repeated sign-up','Same event twice','One lead only'],['Supplied score','Existing priority value','Retain unchanged']].map(function(row){return h`<article><strong>${row[0]}</strong><span>${row[1]}</span><p>Expected · ${row[2]}</p></article>`;})}</div>`:''}${linked.length ? h`<div class="b18-table-wrap"><table class="b18-table"><thead><tr><th>Case reference</th><th>Task</th><th>Requirements</th><th>Data preparation</th></tr></thead><tbody>${linked.map(function (row) { return h`<tr><th scope="row"><code>${row.id}</code></th><td>${row.task}</td><td>${row.reqs.join(', ')}</td><td>${flag('Not run')}</td></tr>`; })}</tbody></table></div>` : h`<div class="b18-inline-empty"><p>Current approved case links are needed before data preparation can be reviewed.</p></div>`}<footer class="b18-panel__foot"><span>${icon('lock', 16)}Sample-data work cannot change approved expected results.</span>${button('Prepare sample data', 'build-candidate-execute', { disabled: true, disabledReason: 'No isolated data execution adapter is connected.' })}</footer></section>${ref()?demoHandoff(ctx):''}</div>`;
   }
 
-  /* ================================================================ sandbox build (S31) */
-  function sandboxBuildHead(ctx, j, st) {
-    var R = ui();
-    var head = st.status === 'ready' ? R.statusChip('done', { label: 'Ready' })
-      : j.status === 'running' ? h`<span class="p-build-pct">${j.progress || 0}%</span>`
-      : j.status === 'failed' ? R.statusChip('failed') : R.statusChip('not-started', { label: 'Not started' });
-    return h`<div class="p-build-sechead"><h2>Create sandbox and apply schema</h2>${head}</div>
-      ${j.status === 'running' ? R.progressBar(j.progress || 0, { tone: 'ai', label: 'Sandbox build progress', autoTone: false }) : ''}`;
+  function saveAsync(ctx, operation, success) {
+    return Promise.resolve(operation()).then(function (result) { if (!result || !result.ok) { toast(result); return false; } ctx.store.persist(); ctx.rerender(); toast(result, success); return true; }).catch(function () { ui().toast({ tone: 'warning', text: 'The candidate could not be saved. Your previous version is preserved.' }); return false; });
   }
-  function renderSandboxBuild(ctx) {
-    var s = simState(ctx, 'Sandbox not built'); if (s) return s;
-    var R = ui(), j = job(ctx, 'build.sandboxBuild'), st = sbBuildState(ctx);
-    return h`<div class="p-build-sandbox">
-      ${safetyBanner()}
-      <section class="p-build-prov" data-tour="build-sandbox" aria-labelledby="p-build-sb-h">
-        <h2 id="p-build-sb-h" class="sr-only">Build Sandbox</h2>
-        ${sandboxBuildHead(ctx, j, st)}
-        ${stepTimeline(ctx, 'build.sandboxBuild', C(ctx).sandboxBuildSteps || [], 'Sandbox steps', 'Environment agent · isolated from production')}
-        ${j.status === 'failed' ? R.banner({ tone: 'danger', title: 'Sandbox build stopped', body: (st.error || 'A step failed.') + ' Nothing was left half-created.', actions: [{ label: 'Try again', icon: 'refresh', variant: 'secondary', action: 'build-sb-retry' }, { label: 'Reset', icon: 'rotate-ccw', variant: 'tertiary', action: 'build-sb-reset' }] }) : ''}
-        ${st.status === 'ready' ? R.banner({ tone: 'success', title: 'Sandbox created and schema applied', body: 'The schema is applied on approved existing capacity. No production systems are touched. Next, generate the sample data.', actions: [{ label: 'Go to sample data generator', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'build', 'sample-data') }] }) : ''}
-        ${st.status !== 'ready' && j.status !== 'running' && j.status !== 'failed' ? h`<div class="p-build-ready__actions">${R.button({ label: 'Create sandbox', variant: 'primary', icon: 'play', action: 'build-sb-start' })}</div>` : ''}
-      </section>
-      ${stepTechLog(ctx, 'build.sandboxBuild', 'sandbox')}
-    </div>`;
+  function sourceSheet(ctx, path) {
+    var c = model().current(ctx.sys), f = c && c.files[path]; if (!f || !canEdit(ctx, c)) return;
+    var options = model().options(ctx.sys), base = f.baseline;
+    ui().sheet.open({ title: 'Record source snapshot', description: path + ' · capture exact source bytes or explicitly declare a new file. This does not read or write a repository.', size: 'lg', className: 'b18-sheet', body: h`<div class="b18-form"><label>Source / commit reference<input class="c-input" name="reference" value="${base && base.reference || ''}" placeholder="Approved commit and source file reference"></label><label class="b18-checkbox"><input type="checkbox" name="absent"${U.raw(base && base.absent ? ' checked' : '')}><span>This is an explicitly new file; no source bytes exist.</span></label><label>Recorded source bytes<textarea class="c-textarea b18-code-input" name="content" rows="13" spellcheck="false">${base && !base.absent ? base.content : ''}</textarea></label><p>Updating the baseline preserves earlier candidates and requires a new proposal for this file.</p></div>`, primary: { label: 'Save source snapshot' }, secondary: 'Cancel', onPrimary: function (_, dialog) { var absent = dialog.querySelector('[name="absent"]').checked; return saveAsync(ctx, function () { return model().recordSource(ctx.sys, { path: path, content: dialog.querySelector('[name="content"]').value, absent: absent, reference: dialog.querySelector('[name="reference"]').value.trim() }, options); }, 'Source snapshot recorded in a new candidate version.'); } });
+  }
+  function patchSheet(ctx, path) {
+    var c = model().current(ctx.sys), f = c && c.files[path]; if (!f || !f.baseline || !canEdit(ctx, c)) return;
+    var options = model().options(ctx.sys), proposal = f.proposal, operation = proposal ? proposal.operation : f.baseline.absent ? 'add' : 'modify';
+    ui().sheet.open({ title: 'Propose a permitted patch', description: path + ' · the proposal must match its captured baseline hash.', size: 'lg', className: 'b18-sheet', body: h`<div class="b18-form"><div class="b18-form-grid"><label>Responsible task<select class="c-select" name="taskId">${(f.taskIds || []).map(function (id) { return h`<option value="${id}">${id}</option>`; })}</select></label><label>Operation<select class="c-select" name="operation">${['add', 'modify', 'delete'].map(function (name) { return h`<option value="${name}"${U.raw(name === operation ? ' selected' : '')}>${name}</option>`; })}</select></label></div><div class="b18-baseline-line"><strong>Captured SHA-256</strong><code>${f.baseline.hash}</code></div><label>Reason for this change<textarea class="c-textarea" name="reason" rows="2" placeholder="Explain how this change fulfils the task contract.">${proposal && proposal.reason || ''}</textarea></label><label>Proposed result<textarea class="c-textarea b18-code-input" name="content" rows="13" spellcheck="false">${proposal ? proposal.content : f.baseline.content || ''}</textarea></label><p>For deletion, leave the proposed result empty. No repository file is overwritten.</p></div>`, primary: { label: 'Save patch proposal' }, secondary: 'Cancel', onPrimary: function (_, dialog) { return saveAsync(ctx, function () { return model().propose(ctx.sys, { path: path, taskId: dialog.querySelector('[name="taskId"]').value, baseHash: f.baseline.hash, operation: dialog.querySelector('[name="operation"]').value, content: dialog.querySelector('[name="content"]').value, reason: dialog.querySelector('[name="reason"]').value.trim() }, options); }, 'Patch proposal preserved in a new candidate version.'); } });
+  }
+  function taskSheet(ctx, id) {
+    var c = candidate(ctx), t = tasks(c).find(function (task) { return task.id === id; }); if (!t) return;
+    var contract = t.contract || {}, fields = [['Owner', owner(t.owner)], ['Dependencies', (t.deps || []).join(', ') || 'None'], ['Requirements', (t.reqs || []).join(', ')], ['Permitted files', (contract.files || []).join('\n')], ['File baseline', contract.baseline], ['Interface references', contract.interfaces], ['Expected outputs', contract.outputs], ['Development checks', contract.checks], ['Selected reviews', contract.reviews], ['Case references', (contract.testIds || []).join(', ')]];
+    ui().sheet.open({ title: t.id + ' · ' + t.title, description: ref() ? 'Reference task contract · read only' : 'Preserved from the approved Plan snapshot · read only', size: 'lg', className: 'b18-sheet', body: h`<dl class="b18-contract-fields">${fields.map(function (row) { return h`<div><dt>${row[0]}</dt><dd>${row[1] || 'Not recorded'}</dd></div>`; })}</dl>`, secondary: 'Close' });
+  }
+  function historySheet(ctx) {
+    var list = ref() ? [] : model().history(ctx.sys);
+    ui().sheet.open({ title: 'Candidate history', description: 'Earlier candidate records remain unchanged when source snapshots or proposals change.', size: 'lg', className: 'b18-sheet', body: list.length ? h`<ol class="b18-history">${list.slice().reverse().map(function (c) { return h`<li><span>${icon('layers', 20)}</span><div><h3>Candidate v${c.id} · Plan v${c.planVersion}</h3><p>${who(c.createdBy)} · ${new Date(c.createdAt).toISOString()}</p><strong>${(c.manifest || []).length} proposed file changes</strong><ul>${(c.manifest || []).map(function (m) { return h`<li><code>${m.path}</code> · ${m.operation} · ${m.taskId}</li>`; })}</ul></div></li>`; })}</ol>` : h`<div class="b18-inline-empty">${icon('history', 24)}<div><strong>${ref() ? 'Reference examples do not create saved history' : 'No candidate history yet'}</strong><p>Prepare the candidate in saved work to preserve its first version.</p></div></div>`, secondary: 'Close' });
   }
 
-  /* ================================================================ sample data (S32) */
-  function renderSampleData(ctx) {
-    var s = simState(ctx, 'Sample data not generated'); if (s) return s;
-    var R = ui(), j = job(ctx, 'build.sampleData'), st = synState(ctx), sb = sbBuildState(ctx);
-    if (sb.status !== 'ready') {
-      return h`<div class="p-build-sandbox">${safetyBanner()}
-        ${R.emptyState({ illustration: 'locked', boxed: true, title: 'Build the sandbox first', body: 'Sample data can only be seeded once the sandbox exists and the database schema is applied.', actions: [{ label: 'Go to Build Sandbox', variant: 'primary', href: href(ctx, 'build', 'sandbox-build') }] })}
-      </div>`;
-    }
-    var head = st.status === 'ready' ? R.statusChip('done', { label: 'Ready' })
-      : j.status === 'running' ? h`<span class="p-build-pct">${j.progress || 0}%</span>`
-      : j.status === 'failed' ? R.statusChip('failed') : R.statusChip('not-started', { label: 'Not started' });
-    return h`<div class="p-build-sandbox">
-      ${safetyBanner()}
-      <section class="p-build-prov" data-tour="sample-data-generator" aria-labelledby="p-build-syn-h">
-        <h2 id="p-build-syn-h" class="sr-only">Sample data generator</h2>
-        <div class="p-build-sechead"><h2>Seed and validate the sample data</h2>${head}</div>
-        ${j.status === 'running' ? R.progressBar(j.progress || 0, { tone: 'ai', label: 'Sample data progress', autoTone: false }) : ''}
-        ${stepTimeline(ctx, 'build.sampleData', C(ctx).sampleDataSteps || [], 'Data steps', 'Made-up records only · production records are never read')}
-        ${j.status === 'failed' ? R.banner({ tone: 'danger', title: 'Sample data generation stopped', body: (st.error || 'A step failed.') + ' The sandbox was left unchanged.', actions: [{ label: 'Try again', icon: 'refresh', variant: 'secondary', action: 'build-syn-retry' }, { label: 'Reset', icon: 'rotate-ccw', variant: 'tertiary', action: 'build-syn-reset' }] }) : ''}
-        ${st.status === 'ready' ? R.banner({ tone: 'success', title: 'Sample data is seeded, validated and covered', body: 'Records passed validation and every approved test scenario has the data it needs. Only sample data is used and production access is blocked.', actions: [{ label: 'Start testing', variant: 'primary', iconRight: 'arrow-right', href: href(ctx, 'test', 'running') }] }) : ''}
-        ${st.status !== 'ready' && j.status !== 'running' && j.status !== 'failed' ? h`<div class="p-build-ready__actions">${R.button({ label: 'Generate sample data', variant: 'primary', icon: 'play', action: 'build-syn-start' })}</div>` : ''}
-      </section>
-      ${stepTechLog(ctx, 'build.sampleData', 'sample-data')}
-    </div>`;
+  function exportCandidate(ctx) {
+    var c=model().current(ctx.sys);if(ref()||!c)return;
+    var saved=ctx.sys.build&&ctx.sys.build.contracts,records=saved&&saved.reviews||[];
+    var payload={kind:'aiae-build-candidate',schemaVersion:1,exportedAt:new Date().toISOString(),projectId:ctx.sys.id,reference:false,storageScope:storageScope(ctx),candidate:U.clone(c),review:{current:model().currentReview(ctx.sys),records:U.clone(records.filter(function(r){return r.candidateId===c.id;}))},reviewHolds:model().reasons(ctx.sys),executionStatus:'unrun'};
+    try {var blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='build-candidate-'+String(ctx.sys.id).replace(/[^a-z0-9_-]/gi,'-')+'-v'+c.id+'.json';link.style.display='none';document.body.appendChild(link);link.click();link.remove();setTimeout(function(){URL.revokeObjectURL(url);},1000);ui().toast({tone:'success',text:'Candidate exported. No execution or approval was added.'});}
+    catch(error){ui().toast({tone:'warning',text:'The browser could not export this candidate. Saved records are unchanged.'});}
   }
 
-  /* ================================================================ module */
-  AIAE.page('build', {
-    stage: 'build', requiresSystem: true, layout: 'dashboard',
+  A.page('build', {
+    stage: 'build', requiresSystem: true, coach: false, layout: 'dashboard',
     views: {
-      build: {
-        title: function () { return 'Coding'; },
-        subtitle: function () { return 'AI coding agent implements the approved plan, capability by capability.'; },
-        status: function (ctx) { return built(ctx) ? 'done' : 'current'; },
-        render: renderBuild,
-        mount: function (ctx) {
-          if (AIAE.preview) return;
-          var j = job(ctx, 'build.run');
-          if (!built(ctx) && j.status !== 'running' && j.status !== 'failed' && AIAE.accessKit.missingGrants(ctx.sys, ['repo', 'boards', 'pipeline', 'jfrog']).length === 0) {
-            ctx.jobs.start(ctx.sys.id, 'build.run');
-          }
-        }
-      },
-      changes: {
-        title: function () { return 'What changed'; },
-        subtitle: function (ctx) { return U.plural((C(ctx).files || []).length, 'file') + ' changed. A plain view of the code; the checks decide what merges.'; },
-        status: function (ctx) { return built(ctx) ? 'done' : 'available'; },
-        render: renderChanges,
-        mount: function (ctx) {
-          var p = ctx.params || {};
-          /* The demo tour prepares the reviewer change and opens the editor on the code screen. */
-          if (!demoSeeded && (p.codedemo === 'break-consent' || p.codedemo === 'applied')) {
-            demoSeeded = true;
-            if (AIAE.widgets && AIAE.widgets.codeEditor) demoPath = AIAE.widgets.codeEditor.seedDemo(ctx, p.codedemo) || demoPath;
-          }
-          if (!editorOpened && p.open === 'editor') {
-            editorOpened = true;
-            setTimeout(function () { openEditor(ctx, p.file || demoPath); }, 80);
-          }
-        }
-      },
-      pipeline: {
-        title: function () { return 'Task pipeline'; },
-        subtitle: function () { return 'Each task gets its own branch, PR checks, an automatic merge and a CI image. No person approves code.'; },
-        status: function (ctx) { return ctx.sys.gates.code.status === 'approved' ? 'done' : (built(ctx) ? 'current' : 'available'); },
-        render: renderPipeline
-      },
-      'sandbox-build': {
-        title: function () { return 'Dev environment'; },
-        subtitle: function () { return 'Create the isolated dev environment and apply the database schema. Production access is blocked.'; },
-        status: function (ctx) { var s = sbBuildState(ctx); return s.status === 'ready' ? 'done' : (built(ctx) ? 'current' : 'available'); },
-        render: renderSandboxBuild
-      },
-      'sample-data': {
-        title: function () { return 'Sample data'; },
-        subtitle: function () { return 'Seed, validate and cover the sample data. Only made-up data is used and production access is blocked.'; },
-        status: function (ctx) { var s = synState(ctx); return s.status === 'ready' ? 'done' : (sbBuildState(ctx).status === 'ready' ? 'current' : 'available'); },
-        render: renderSampleData
-      }
+      build: { title: function () { return 'Build candidate'; }, subtitle: function () { return 'Review the Plan-bound tasks and prepare exact local file proposals.'; }, status:function(ctx){return ctx.view==='build'?'current':'available';}, render: renderWorkspace },
+      changes: { title: function () { return 'What changed'; }, subtitle: function () { return 'Review the file manifest, source snapshots and independent candidate decision.'; }, status:function(ctx){return ctx.view==='changes'?'current':'available';}, render: renderChanges },
+      pipeline: { title: function () { return 'Task pipeline'; }, subtitle: function () { return 'Keep task ordering and planned execution checks separate from completed evidence.'; }, status:function(ctx){return ctx.view==='pipeline'?'current':'available';}, render: renderPipeline },
+      'sandbox-build': { title: function () { return 'Dev environment'; }, subtitle: function () { return 'Runtime and database prerequisites for a future isolated execution.'; }, status:function(ctx){return ctx.view==='sandbox-build'?'current':'available';}, render: environment },
+      'sample-data': { title: function () { return 'Sample data'; }, subtitle: function () { return 'Review sample data needs against protected case references.'; }, status:function(ctx){return ctx.view==='sample-data'?'current':'available';}, render: sampleData }
     },
-    defaultView: function (ctx) {
-      if (!built(ctx)) return 'build';
-      if (ctx.sys.gates.code.status !== 'approved') return 'changes';
-      if (sbBuildState(ctx).status !== 'ready') return 'sandbox-build';
-      if (synState(ctx).status !== 'ready') return 'sample-data';
-      return 'sample-data';
-    },
+    defaultView: function () { return 'build'; },
     actions: {
-      'build-retry-view': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
-      'build-provision': function (ctx) {
-        mutate(ctx, 'Create sandbox', function (sys) { sys.build.sandbox.status = 'provisioning'; });
-        ctx.jobs.start(ctx.sys.id, 'sandbox.provision');
-      },
-      'build-cfg': function (ctx, el) { ctx.nav.setView('sandbox-build', { cfg: el.dataset.value }); },
-      'build-optin': function (ctx) {
-        var R = ui(), g = C(ctx).guardrails || {}, r = B(ctx).rules;
-        if (!r.optIn) { mutate(ctx, 'Opt-in back on', function (sys) { sys.build.rules.optIn = true; if (sys.build.override && sys.build.override.rule === 'optIn') sys.build.override = null; }); return; }
-        R.modal.open({
-          title: 'Compliance override', size: 'sm', icon: 'alert-triangle', tone: 'danger',
-          body: h`<p>Turning off the opt-in check lets the sandbox send test emails to leads who did not opt in. This breaks an approved policy.</p>
-            <div class="c-impact"><span class="c-impact__title">${R.icon('alert-triangle')}What this changes</span><ul class="c-impact__list"><li>${R.icon('corner-down-right', { size: 14 })}<span>${(g.optInScenarios || []).join(' and ')} will fail</span></li><li>${R.icon('corner-down-right', { size: 14 })}<span>Compliance (${person(ctx.sys.approvers.compliance).name}) must approve the override</span></li></ul></div>
-            ${R.textarea({ name: 'reason', label: 'Reason', rows: 2, placeholder: 'Why the check must be off in the sandbox' })}`,
-          primary: { label: 'Request override', variant: 'danger' }, secondary: 'Keep it on',
-          onPrimary: function (data) { return String(data.reason || '').trim().length > 0; }
-        }).then(function (v) {
-          if (v !== 'primary') return;
-          var reason = String((R.modal.lastData || {}).reason || '').trim();
-          mutate(ctx, 'Policy change requested', function (sys) { sys.build.override = { rule: 'optIn', status: 'requested', reason: reason, by: ctx.user.id, at: Date.now() }; });
-        });
-      },
-      'build-cap-override': function (ctx) {
-        var R = ui();
-        R.confirm({ title: 'Allow more than 3 follow-ups?', body: 'The approved policy is 3. Going higher needs a compliance override and makes the follow-up test fail.', confirmLabel: 'Request override', tone: 'danger' }).then(function (ok) {
-          if (ok) mutate(ctx, 'Follow-up change requested', function (sys) { sys.build.override = { rule: 'maxFollowUps', status: 'requested', reason: 'Requested more than 3 follow-ups', by: ctx.user.id, at: Date.now() }; });
-        });
-      },
-      'build-rule-num': function (ctx, el) {
-        var name = el.name, v = Number(el.value);
-        if (!name || isNaN(v)) return;
-        if (name === 'maxFollowUps' && (v < 1 || v > 3)) return;
-        mutate(ctx, 'Edit rule', function (sys) { sys.build.rules[name] = v; });
-      },
-      'build-rules-discard': function (ctx) { mutate(ctx, 'Discard rules', function (sys) { sys.build.rules = JSON.parse(JSON.stringify(sys.build.saved)); sys.build.override = null; }); },
-      'build-rules-save': function (ctx) {
-        var R = ui();
-        var ch = changes(ctx);
-        var g = C(ctx).guardrails || {};
-        var save = function () {
-          mutate(ctx, 'Save safety rules', function (sys) {
-            var r = sys.build.rules, s = sys.build.saved, t = Date.now();
-            var lines = [];
-            if (ch.indexOf('optIn') !== -1) lines.push('Opt-in check ' + (r.optIn ? 'on' : 'off (override)'));
-            if (ch.indexOf('maxFollowUps') !== -1) lines.push('Follow-up limit ' + s.maxFollowUps + ' → ' + r.maxFollowUps);
-            if (ch.indexOf('quiet') !== -1) lines.push('Quiet hours ' + r.quietFrom + '–' + r.quietTo + ' ' + g.tz);
-            if (ch.indexOf('handoff') !== -1) lines.push('Handoff threshold ' + s.handoff + ' → ' + r.handoff);
-            lines.forEach(function (l) { sys.build.changelog.push({ text: l, by: ctx.user.id, at: t }); });
-            sys.build.saved = JSON.parse(JSON.stringify(r));
-          });
-          R.toast({ tone: 'success', title: 'Safety rules saved', text: 'The affected tests run again at the next test run.' });
-        };
-        if (built(ctx) || ctx.sys.gates.code.status === 'approved') R.editGuard(ctx, 'code', { what: 'the safety rules', reason: 'Safety rules changed' }).then(function (ok) { if (ok) save(); });
-        else save();
-      },
-      'build-demo-failure': function (ctx, el) {
-        var on = !!el.dataset.on;
-        mutate(ctx, 'Demo failure', function (sys) { sys.build.demoFailure = on ? 'consent' : null; });
-        ui().toast({ tone: 'info', text: on ? 'Demo failure switched on for the next test run.' : 'Demo failure switched off.' });
-      },
-      'build-sb-start': function (ctx) { ctx.jobs.start(ctx.sys.id, 'build.sandboxBuild'); },
-      'build-sb-retry': function (ctx) { mutate(ctx, 'Retry sandbox build', function (sys) { sys.build.sandboxBuild.status = 'running'; sys.build.sandboxBuild.error = null; }); ctx.jobs.start(ctx.sys.id, 'build.sandboxBuild'); },
-      'build-sb-reset': function (ctx) {
-        ui().confirm({ title: 'Reset the sandbox build?', body: 'The sandbox and schema are removed so the build can start again from scratch. Your code changes are not affected.', confirmLabel: 'Reset sandbox', tone: 'danger' }).then(function (ok) {
-          if (!ok) return;
-          mutate(ctx, 'Reset sandbox build', function (sys) {
-            sys.build.sandboxBuild = { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false };
-            sys.build.sampleData = { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false };
-            if (sys.jobs) { delete sys.jobs['build.sandboxBuild']; delete sys.jobs['build.sampleData']; }
-          });
-          ui().toast({ tone: 'info', text: 'Sandbox build reset. Start again when you are ready.' });
-        });
-      },
-      'build-syn-start': function (ctx) { ctx.jobs.start(ctx.sys.id, 'build.sampleData'); },
-      'build-syn-retry': function (ctx) { mutate(ctx, 'Retry sample data', function (sys) { sys.build.sampleData.status = 'running'; sys.build.sampleData.error = null; }); ctx.jobs.start(ctx.sys.id, 'build.sampleData'); },
-      'build-syn-reset': function (ctx) {
-        ui().confirm({ title: 'Reset the sample data?', body: 'All generated sample records are removed. The sandbox and schema stay in place, so data can be generated again.', confirmLabel: 'Reset data', tone: 'danger' }).then(function (ok) {
-          if (!ok) return;
-          mutate(ctx, 'Reset sample data', function (sys) { sys.build.sampleData = { status: 'not-started', startedAt: null, finishedAt: null, error: null, ready: false }; if (sys.jobs) delete sys.jobs['build.sampleData']; });
-          ui().toast({ tone: 'info', text: 'Sample data reset.' });
-        });
-      },
-      'build-start': function (ctx) { if (AIAE.accessKit.missingGrants(ctx.sys, ['repo', 'boards', 'pipeline', 'jfrog']).length === 0) ctx.jobs.start(ctx.sys.id, 'build.run'); else ctx.nav.go('design', { sys: ctx.sys.id, view: 'it-requests' }); },
-      'build-cancel': function (ctx) {
-        ui().confirm({ title: 'Cancel coding?', body: 'Nothing from this run is applied. You can start again at any time.', confirmLabel: 'Cancel coding', cancelLabel: 'Keep coding', tone: 'danger' }).then(function (ok) { if (ok) ctx.jobs.cancel(ctx.sys.id, 'build.run'); });
-      },
-      'build-request-changes': function (ctx) {
-        if (AIAE.shell && AIAE.shell.openAsk) {
-          AIAE.shell.openAsk(true, {
-            mode: 'request-changes',
-            gate: 'code',
-            stage: 'build',
-            title: 'Request changes',
-            topic: 'Coding implementation',
-            placeholder: 'Describe what to change in the code…',
-            initialMessage: 'What changes would you like to request for the code implementation? Describe any capability, logic, template, or integration to adjust below, or pick a suggested topic.',
-            chips: [
-              'Change contact window to 09:00–18:00',
-              'Update deduplication logic for phone numbers',
-              'Add Hindi greeting to SMS templates',
-              'Adjust priority scoring threshold'
-            ]
-          });
-        } else {
-          ui().requestChangesSheet(ctx, 'code');
-        }
-      },
-      'build-recode-feedback': function (ctx) {
-        if (AIAE.shell && AIAE.shell.openAsk) {
-          AIAE.shell.openAsk(true, {
-            mode: 'request-changes',
-            gate: 'code',
-            stage: 'build',
-            title: 'Re-code with feedback',
-            topic: 'Coding agent',
-            placeholder: 'Tell the coding agent what to change or re-code…',
-            initialMessage: 'Tell me what to re-code or improve. I will re-implement the capabilities incorporating your feedback and prepare updated code diffs.',
-            chips: [
-              'Adjust contact window to 09:00–18:00',
-              'Add Hindi greeting to SMS template',
-              'Update deduplication logic',
-              'Re-run all build capabilities'
-            ]
-          });
-        } else {
-          ui().requestChangesSheet(ctx, 'code');
-        }
-      },
-      'build-rebuild': function (ctx) {
-        AIAE.registry.pages.build.actions['build-recode-feedback'](ctx);
-      },
-      'build-review-tab': function (ctx, el) { commentOpen = null; ctx.nav.setView('changes', { tab: el.dataset.value === 'code' ? 'code' : null }); },
-      'diff-file': function (ctx, el) { commentOpen = null; ctx.nav.setView('changes', { tab: 'code', file: el.dataset.path }); },
-      'diff-mode': function (ctx, el) { ctx.nav.setView('changes', { tab: 'code', mode: el.dataset.value === 'unified' ? 'unified' : null }); },
-      'diff-viewed': function (ctx, el) { var p = el.dataset.path, v = !!el.checked; mutate(ctx, 'Mark viewed', function (sys) { sys.build.viewed[p] = v; }); },
-      'diff-comment-open': function (ctx, el) { commentOpen = el.dataset.key; ctx.rerender(); },
-      'diff-comment-cancel': function (ctx) { commentOpen = null; ctx.rerender(); },
-      'diff-open-editor': function (ctx, el) { openEditor(ctx, el.getAttribute('data-path')); },
-      'build-open-editor': function (ctx) { openEditor(ctx, ctx.params.file); },
-      'build-pipeline-run': function (ctx) {
-        if (AIAE.accessKit.missingGrants(ctx.sys, ['pipeline', 'sonar', 'veracode', 'containerscan']).length) { ctx.nav.go('design', { sys: ctx.sys.id, view: 'it-requests' }); return; }
-        mutate(ctx, 'Run the PR and CI checks', function (sys) { sys.build.pipeline = { status: 'idle', startedAt: null, finishedAt: null, failed: null, runs: (sys.build.pipeline && sys.build.pipeline.runs) || 0 }; });
-        ctx.jobs.start(ctx.sys.id, 'build.pipeline');
-      }
-    },
-    forms: {
-      'diff-comment': function (ctx, form, data) {
-        var text = String(data.text || '').trim();
-        if (!text) return;
-        commentOpen = null;
-        mutate(ctx, 'Comment on code', function (sys) { sys.build.comments[data.key] = (sys.build.comments[data.key] || []).concat([{ by: ctx.user.id, at: Date.now(), text: text }]); });
-        ui().toast({ tone: 'success', text: 'Comment added. It goes to the coding agent if you request changes.' });
-      }
-    }
-  });
-
-  /* Job completion: toast and auto-advance */
-  AIAE.bus.on('job', function (p) {
-    if (!p || p.type !== 'done' || !AIAE.booted || (AIAE.nav && AIAE.nav.page && AIAE.nav.page() !== 'build')) return;
-    var ctx = AIAE.ctx();
-    if (!ctx.sys || ctx.sys.id !== p.sysId) return;
-    if (p.key === 'build.run') {
-      ui().toast({ tone: 'success', title: 'Coding finished', text: 'Starting the PR and CI checks...' });
-      setTimeout(function () {
-        ctx.nav.setView('pipeline');
-      }, 400);
-    } else if (p.key === 'build.revise') {
-      ui().toast({ tone: 'success', title: 'Code updated', text: 'Running the PR and CI checks again...' });
-      setTimeout(function () {
-        ctx.nav.setView('pipeline');
-      }, 400);
-    } else if (p.key === 'build.pipeline') {
-      var ps = AIAE.buildPipeline.state(ctx.sys);
-      if (ps.status === 'passed') ui().toast({ tone: 'success', title: 'PR and CI checks passed', text: 'Every task is merged into development.' });
-      else ui().toast({ tone: 'danger', title: 'A check failed', text: ((ps.failed && ps.failed.detail) || 'A check failed') + '. Nothing is merged until it is fixed.' });
-    } else if (p.key === 'build.sandboxBuild') {
-      ui().toast({ tone: 'success', title: 'Sandbox ready', text: 'The schema is applied. Generate the sample data next.' });
-    } else if (p.key === 'build.sampleData') {
-      ui().toast({ tone: 'success', title: 'Sample data ready', text: 'Records are seeded, validated and covered. Testing can start.' });
-    }
-  });
-
-  /* Automatically start build.revise when code changes are requested */
-  AIAE.bus.on('gate:changes-requested', function (p) {
-    if (!p || p.gate !== 'code' || !p.sysId) return;
-    if (AIAE.jobs && AIAE.jobs.defined('build.revise')) {
-      AIAE.jobs.start(p.sysId, 'build.revise');
-      var ctx = AIAE.ctx();
-      if (ctx && ctx.nav && ctx.nav.page && ctx.nav.page() === 'build') {
-        ctx.nav.setView('pipeline');
-      }
+      'build-candidate-retry-view': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
+      'build-candidate-prepare': function (ctx) { var options = model().options(ctx.sys); var result = syncMutation(ctx, 'Prepare Build candidate', function (sys) { return model().prepare(sys, options); }); toast(result, 'The Plan-bound candidate is ready for source review.'); },
+      'build-candidate-file-select': function (ctx, el) { ctx.nav.setView('changes', { file: el.dataset.path }); },
+      'build-candidate-task-view': function (ctx, el) { taskSheet(ctx, el.dataset.id); },
+      'build-candidate-source': function (ctx, el) { sourceSheet(ctx, el.dataset.path); },
+      'build-candidate-patch': function (ctx, el) { patchSheet(ctx, el.dataset.path); },
+      'build-candidate-history': historySheet,
+      'build-candidate-download': exportCandidate,
+      'build-candidate-review': function (ctx) { var options = model().options(ctx.sys); return ui().confirm({ title: 'Review candidate v' + options.candidateId, body: 'Record the independent review of these exact proposed changes. Execution checks remain unrun; no code gate, merge or deployment is approved.', confirmLabel: 'Record candidate review' }).then(function (ok) { if (!ok) return; var result = syncMutation(ctx, 'Review exact Build candidate', function (sys) { return model().review(sys, options); }); toast(result, 'Candidate review recorded. Execution checks remain unrun.'); }); },
+      'build-candidate-execute': function (ctx) { toast(model().requestExecution(ctx.sys, model().options(ctx.sys))); }
     }
   });
 })();

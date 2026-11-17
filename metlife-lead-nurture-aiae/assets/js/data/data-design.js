@@ -545,7 +545,7 @@
   function currentSourceReview(sys,id) { var rec=sourceRecord(sys,id); return !!(rec && rec.projectId===sys.id && rec.review && rec.review.version===rec.version && knownActor(sys,rec.review.by) && rec.review.at && !sourceReasons(sys,id).length); }
   function sourceReadiness(sys) {
     var out=[], RM=AIAE.requirementsModel;
-    if (!RM || !RM.currentCasesApproval || !RM.currentCasesApproval(sys)) out.push('Approve the current Requirements and test cases before Data sources.');
+    if (!AIAE.preview && (!RM || !RM.currentCasesApproval || !RM.currentCasesApproval(sys))) out.push('Approve the current Requirements and test cases before Data sources.');
     if (!sourceList(sys).length) out.push('Add at least one source record before mapping.');
     sourceList(sys).forEach(function (src) { var reasons=sourceReasons(sys,src.id); reasons.forEach(function (reason) { out.push(src.name + ': ' + reason); }); if (!reasons.length && !currentSourceReview(sys,src.id)) out.push(src.name + ': review and confirm this version.'); });
     return out;

@@ -146,10 +146,8 @@
       views: [{ key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & review' }] },
     { key: 'plan', label: 'Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
       views: [{ key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Approved test cases' }] },
-    { key: 'budget', label: 'Time & budget', page: 'budget', gate: 'budget', group: 'Design & plan',
-      views: [{ key: 'budget', label: 'Time and budget' }] },
     { key: 'build', label: 'Build', page: 'build', gate: 'code', group: 'Build & test',
-      views: [{ key: 'build', label: 'Coding' }, { key: 'changes', label: 'What changed' }, { key: 'pipeline', label: 'Task pipeline' }, { key: 'sandbox-build', label: 'Dev environment' }, { key: 'sample-data', label: 'Sample data' }] },
+      views: [{ key: 'build', label: 'Build candidate' }, { key: 'changes', label: 'What changed' }, { key: 'pipeline', label: 'Task pipeline' }, { key: 'sandbox-build', label: 'Dev environment' }, { key: 'sample-data', label: 'Sample data' }] },
     { key: 'test', label: 'Test', page: 'test', gate: 'uatRelease', group: 'Build & test',
       views: [{ key: 'running', label: 'Task tests' }, { key: 'final', label: 'Final system testing' }, { key: 'evidence', label: 'Evidence report' }] },
     { key: 'golive', label: 'Handover', labelByMarket: { JP: 'Hand over', IN: 'Handover' }, page: 'go-live', gate: 'golive', group: 'Release',
@@ -163,6 +161,7 @@
     { key: 'monitor', label: 'Monitor', page: 'operations', gate: null, group: 'Monitor',
       views: [{ key: 'connections', label: 'Connections' }, { key: 'overview', label: 'Overview' }, { key: 'health', label: 'System health' }, { key: 'campaigns', label: 'Campaign performance' }] }
   ];
+  AIAE.aiaeStages = function () { return AIAE.stages.slice(0, AIAE.stages.findIndex(function (st) { return st.key === 'golive'; }) + 1); };
   AIAE.PAGES = {
     index: { title: 'Sign in', views: [{ key: 'sign-in', label: 'Sign in' }] },
     systems: { title: 'Lead nurturing systems' },
@@ -171,13 +170,13 @@
     workspace: { title: 'Workspace settings' },
     approvals: { title: 'Approvals' },
     admin: { title: 'Conversations' },
-    boards: { title: 'Azure Boards', views: [{ key: 'board', label: 'Boards' }, { key: 'work-items', label: 'Work items' }] },
+    boards: { title: 'Work tracking retired', views: [{ key: 'board', label: 'Retired' }, { key: 'work-items', label: 'Retired' }] },
     change: { title: 'Change', views: [{ key: 'scope', label: 'Scope' }, { key: 'build-test', label: 'Build and test' }, { key: 'user-check', label: 'User check' }, { key: 'release', label: 'Release' }] },
     prototype: { title: 'Prototype', shell: false }
   };
   AIAE.PAGE_KEYS = ['index', 'systems', 'new-system', 'system', 'workspace', 'approvals', 'admin', 'boards', 'context', 'requirements', 'data',
     'design', 'plan', 'budget', 'build', 'test', 'go-live', 'enterprise', 'uat', 'acceptance', 'operations', 'change', 'prototype'];
-  AIAE.STAGE_WEIGHTS = { context: 10, requirements: 7, data: 10, design: 10, plan: 7, budget: 4, build: 14, test: 10, golive: 6, enterprise: 6, uat: 10, acceptance: 6 };
+  AIAE.STAGE_WEIGHTS = { context: 10, requirements: 7, data: 10, design: 10, plan: 7, build: 18, test: 10, golive: 6, enterprise: 6, uat: 10, acceptance: 6 };
   AIAE.MILESTONES = {
     context: [['requiredCovered', 30, 'Required documents covered'], ['analysisDone', 10, 'Analysis finished'], ['questionsResolved', 30, 'Questions answered'], ['documentsChecked', 20, 'AI documents checked']],
     requirements: [['reviewed', 60, 'Requirements reviewed'], ['questionsResolved', 30, 'Open questions resolved']],
@@ -206,7 +205,7 @@
     /* v2.2 04c: MetLife registration and the ARB decision on the versioned SAD. Holds the Design stage open and blocks Plan. */
     arb: { label: 'Registration and ARB', roles: ['governanceOwner'], stage: 'design', substage: true, page: 'design' },
     plan: { label: 'Build plan', roles: ['designReviewers'], stage: 'plan' },
-    budget: { label: 'Time and budget', roles: ['businessOwner', 'budgetOwner'], stage: 'budget' },
+    budget: { label: 'Retired budget record', roles: [], stage: 'plan', retired: true, substage: true },
     /* v2.2 06b/06c: the deployed prototype preview (a container build) is accepted by the Business Product Owner before coding. */
     preview: { label: 'Deployed prototype', roles: ['businessOwner'], stage: 'design', substage: true, page: 'design' },
     code: { label: 'PR and CI checks', roles: [], stage: 'build', auto: true },
@@ -218,7 +217,7 @@
   };
   /* Sign-off milestones: each is set when its own artifact is approved, and cleared again when the stage is reopened. */
   AIAE.SIGNOFF_MILESTONES = { build: ['checksPassed'], data: ['mappingApproved', 'flowApproved', 'erApproved'], design: ['prototypeApproved', 'systemApproved', 'aiApproved'] };
-  AIAE.GATE_ORDER = ['context', 'repoBaseline', 'requirements', 'testCases', 'data', 'design', 'plan', 'budget', 'preview', 'code', 'uatRelease', 'golive', 'enterprise', 'uat', 'acceptance'];
+  AIAE.GATE_ORDER = ['context', 'repoBaseline', 'requirements', 'testCases', 'data', 'design', 'plan', 'preview', 'code', 'uatRelease', 'golive', 'enterprise', 'uat', 'acceptance'];
   AIAE.CHECKPOINTS = [
     'setup.created',
     'context.analysing', 'context.ready', 'context.questions', 'context.answered', 'context.documents', 'context.approved',
@@ -495,9 +494,10 @@
   function persist() {
     if (AIAE.preview) return;
     if (!state) return;
+    state.updatedAt = Date.now();
     var json;
     try { json = JSON.stringify(state); } catch (e) { console.error('AIAE: state could not be saved', e); return; }
-    try { backends[backendKind].write(json); }
+    try { backends[backendKind].write(json); if(backendKind==='local')backends.window.clear(); }
     catch (e) {
       /* Quota or access error: fall down the chain local → window.name → memory. */
       var from = backendKind;
@@ -519,6 +519,15 @@
       var raw = null;
       try { raw = backends[backendKind].read(); } catch (e) { raw = null; }
       if (raw) { try { loaded = JSON.parse(raw); } catch (e) { loaded = null; lastLoad = 'corrupt'; } }
+      // A quota fallback belongs to this window. Prefer its newer complete snapshot
+      // instead of silently restoring the older shared localStorage checkpoint.
+      if(backendKind==='local'){
+        try{
+          var fallbackRaw=backends.window.read(),fallback=fallbackRaw?JSON.parse(fallbackRaw):null;
+          if(validState(fallback)&&fallback.schema===AIAE.SCHEMA&&fallback.seedVersion===currentSeedVersion()&&
+            (!validState(loaded)||Number(fallback.updatedAt||0)>=Number(loaded.updatedAt||0))){loaded=fallback;backendKind='window';}
+        }catch(e){/* An unrelated/corrupt window name is not an AIAE snapshot. */}
+      }
     }
     if (validState(loaded) && loaded.schema === AIAE.SCHEMA && loaded.seedVersion === currentSeedVersion()) {
       state = loaded;
@@ -768,8 +777,9 @@
   /* Run an action by name. el may be a real element or a plain object such as { dataset: { gate: 'context' } }
    * (the tour uses this to run page actions). */
   function runAction(name, el, ev) {
+    var sampleInteraction = currentPageKey==='prototype'&&['pp-go','pp-lead','pp-handoff','proto-switch-screen'].indexOf(name)!==-1;
     var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
-    if (AIAE.preview && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
+    if (AIAE.preview && !sampleInteraction && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
       if (AIAE.ui) AIAE.ui.toast({ tone: 'info', text: 'Read-only preview. Use the lifecycle or tour to explore; return to saved work to make changes.' });
       return false;
     }
@@ -806,8 +816,8 @@
     var form = ev.target;
     if (!form || form.tagName !== 'FORM' || !form.hasAttribute('data-form')) return;
     ev.preventDefault();
-    if (AIAE.preview) return;
     var name = form.getAttribute('data-form');
+    if (AIAE.preview && !(currentPageKey==='prototype'&&['pp-signup','pp-prefs'].indexOf(name)!==-1)) return;
     var h = resolveHandler('form', name);
     if (!h) { console.warn('AIAE: no handler for form "' + name + '"'); return; }
     var fd;

@@ -236,17 +236,23 @@
     function answer(id) { var q = questions.filter(function (x) { return x.id === id; })[0]; return q && q.status === 'answered' && !q.unknown && q.answerLabel && q.answerLabel !== 'Not sure' ? q.answerLabel : 'Not recorded'; }
     var summary = (c.areas || []).filter(function (area) { return area.key === 'summary'; })[0];
     var facts = [
-      {label:'Goal', value:answer('clarify-goal')},
-      {label:'Lead sources', value:answer('clarify-sources')},
-      {label:'Contact channels', value:answer('clarify-channels')},
-      {label:'Handoff', value:answer('clarify-handoff')},
-      {label:'Approved source documents', value:(c.sources || []).length ? c.sources.map(function (source) { return source.name; }).join(', ') : 'Not recorded'}
+      {label:'Goal', value:answer('clarify-goal'), icon:'target', tone:'blue'},
+      {label:'Lead sources', value:answer('clarify-sources'), icon:'funnel', tone:'teal'},
+      {label:'Contact channels', value:answer('clarify-channels'), icon:'mail', tone:'violet'},
+      {label:'Handoff', value:answer('clarify-handoff'), icon:'hand-off', tone:'green'}
     ];
+    var docs = c.sources || [];
+    var kindIcon = function (name) { return /\.(xlsx?|csv)$/i.test(name) ? 'file-sheet' : /\.pdf$/i.test(name) ? 'file-pdf' : 'file-text'; };
+    var pill = c.packageNumber
+      ? h`<span class="p-requirements-summary__pill" data-tone="ok">${icon('check-circle', { size: 14 })}<span>Context Package · Version ${c.packageNumber}</span></span>`
+      : h`<span class="p-requirements-summary__pill" data-tone="warn">${icon('alert-triangle', { size: 14 })}<span>Approved Context source pending</span></span>`;
     return h`<details class="p-requirements-section p-requirements-summary-wrap" id="p-req-sec-summary" open>
       <summary class="p-requirements-summary-toggle"><span>Scope summary</span>${icon('chevron-down', { size: 14 })}</summary>
-      <div class="p-requirements-summary"><div class="p-requirements-summary__head"><h2 class="p-requirements-section__title" id="p-req-sec-summary-h">Scope</h2>${ui().tag({ label:c.packageNumber ? 'Context Package - Version ' + c.packageNumber : 'Approved Context source pending', tone:c.packageNumber ? 'outline' : 'warning' })}</div>
+      <div class="p-requirements-summary"><div class="p-requirements-summary__head"><div class="p-requirements-summary__title"><span class="p-requirements-summary__mark" aria-hidden="true">${icon('layers', { size: 18 })}</span><div><span class="p-requirements-summary__eyebrow">FROM THE APPROVED CONTEXT</span><h2 class="p-requirements-section__title" id="p-req-sec-summary-h">Scope</h2></div></div>${pill}</div>
       <p class="p-requirements-summary__body">${summary && summary.text || 'No approved Context summary was recorded for this requirements version.'}</p>
-      <dl class="p-requirements-summary__facts">${facts.map(function (f) { return h`<div><dt>${f.label}</dt><dd>${f.value}</dd></div>`; })}</dl></div>
+      <dl class="p-requirements-summary__facts">${facts.map(function (f) { return h`<div data-tone="${f.tone}"><span class="p-requirements-summary__ficon" aria-hidden="true">${icon(f.icon, { size: 16 })}</span><div><dt>${f.label}</dt><dd${f.value === 'Not recorded' ? U.raw(' class="is-empty"') : ''}>${f.value}</dd></div></div>`; })}</dl>
+      <section class="p-requirements-summary__docs" aria-label="Approved source documents"><h3>${icon('file-text', { size: 15 })}<span>Approved source documents</span><em>${docs.length}</em></h3>
+        ${docs.length ? h`<ul>${docs.map(function (source) { return h`<li>${source.docId ? ui().sourceChip({ label: source.name, docId: source.docId }) : h`<span class="p-requirements-summary__doc">${icon(kindIcon(source.name), { size: 13 })}<span>${source.name}</span></span>`}</li>`; })}</ul>` : h`<p class="p-requirements-summary__none">Not recorded</p>`}</section></div>
     </details>`;
   }
   /* Reference case proposals are separate from versioned, reviewed case evidence. */
@@ -464,14 +470,28 @@
       var p = id && AIAE.person(id), signed = g.signoffs && g.signoffs[role];
       var mine = !AIAE.preview && ctx.user && ctx.user.id === id;
       var state = RM.approvalState(ctx.sys, ctx.user && ctx.user.id, role);
-      return h`<div class="p-requirements-role"><div><strong>${names[role]}</strong><span>${p ? p.name : 'Not assigned'}${signed ? ' - signed by ' + (AIAE.person(signed.by) || {}).name : ''}</span></div>${signed ? ui().statusChip({ label:'Signed', tone:'success', icon:'check' }) : ui().button({ label:'Sign as ' + names[role], variant:'secondary', size:'sm', action:'req-sign', data:{ role:role, version:v }, disabled:!mine || !state.ok || !cap.ready || olderVersion(ctx), disabledReason:mine ? (state.reasons[0] || (cap.reasons || [])[0] || null) : 'Select the named reviewer' })}</div>`;
+      var initials = p ? p.name.split(/\s+/).map(function (w) { return w.charAt(0); }).slice(0, 2).join('').toUpperCase() : '?';
+      return h`<div class="p-requirements-role" data-signed="${signed ? 'yes' : 'no'}"><span class="p-requirements-role__avatar" aria-hidden="true">${initials}</span><div><strong>${names[role]}</strong><span>${p ? p.name : 'Not assigned'}${signed ? ' - signed by ' + (AIAE.person(signed.by) || {}).name : ''}</span></div>${signed ? ui().statusChip({ label:'Signed', tone:'success', icon:'check' }) : ui().button({ label:'Sign as ' + names[role], variant:'secondary', size:'sm', action:'req-sign', data:{ role:role, version:v }, disabled:!mine || !state.ok || !cap.ready || olderVersion(ctx), disabledReason:mine ? (state.reasons[0] || (cap.reasons || [])[0] || null) : 'Select the named reviewer' })}</div>`;
     });
     var title = complete ? 'Requirements Version ' + v + ' approved' : g.status === 'awaiting' ? 'Waiting for the remaining named reviewer' : 'Requirements Version ' + v + ' needs review';
+    /* The raw reason list repeats itself; show it as a short checklist grouped by what the reviewer must do. */
+    var uniq = reasons.filter(function (x, i, list) { return list.indexOf(x) === i; });
+    var toReview = uniq.filter(function (x) { return /^REQ-\d+ needs review/.test(x); }).map(function (x) { return /^(REQ-\d+)/.exec(x)[1]; });
+    var toAnswer = uniq.filter(function (x) { return /^Required decision/.test(x); }).map(function (x) { return (/^Required decision (\S+)/.exec(x) || [])[1] || 'Decision'; });
+    var other = uniq.filter(function (x) { return !/^REQ-\d+ needs review/.test(x) && !/^Required decision/.test(x); });
+    var counts = RM.counts(ctx.sys), total = counts.total || toReview.length, reviewed = Math.max(0, total - toReview.length);
+    var chip = function (label, ic) { return h`<span class="p-requirements-todo__chip">${icon(ic, { size: 12 })}<span>${label}</span></span>`; };
+    var todo = !complete && uniq.length ? h`<div class="p-requirements-todo" data-tour="decision-checklist"><div class="p-requirements-todo__head"><div><strong>Before the reviewers can sign</strong><span>${U.plural(toReview.length + toAnswer.length + other.length, 'step')} remain</span></div>${toReview.length || reviewed ? h`<div class="p-requirements-todo__progress" role="img" aria-label="${reviewed} of ${total} requirements reviewed"><span style="--n:${total ? Math.round(reviewed / total * 100) : 0}"></span><em>${reviewed} of ${total} reviewed</em></div>` : ''}</div>
+      <div class="p-requirements-todo__grid">
+        ${toReview.length ? h`<section data-kind="review"><h3>${icon('list-check', { size: 16 })}<span>Review each requirement</span></h3><div class="p-requirements-todo__chips">${toReview.map(function (id) { return chip(id, 'circle-dashed'); })}</div></section>` : ''}
+        ${toAnswer.length ? h`<section data-kind="decision"><h3>${icon('help-circle', { size: 16 })}<span>Record the required decisions</span></h3><div class="p-requirements-todo__chips">${toAnswer.map(function (id) { return chip(id + ' · needs an answer', 'chat'); })}</div></section>` : ''}
+        ${other.length ? h`<section data-kind="other"><h3>${icon('alert-triangle', { size: 16 })}<span>Also needed</span></h3><ul>${other.map(function (x) { return h`<li>${x}</li>`; })}</ul></section>` : ''}
+      </div></div>` : '';
     return h`<section class="p-requirements-approval p-requirements-decision" data-tour="decision-bar" aria-label="Requirements decision">
       <div class="p-requirements-decision__head"><div><h2>${title}</h2><p>Business Owner and Technical Lead each decide on the exact current requirements version and approved inputs.</p></div>${complete ? ui().statusChip({ label:'Approved', tone:'success', icon:'check-circle' }) : ui().statusChip({ label:'Draft', tone:'warning' })}</div>
-      ${!complete && reasons.length ? h`<details class="p-requirements-decision__reasons"><summary>${U.plural(reasons.length,'item')} needs attention</summary><ul>${reasons.map(function (reason) { return h`<li>${reason}</li>`; })}</ul></details>` : ''}
+      ${todo}
       <div class="p-requirements-decision__roles">${roles}</div>
-      <div class="p-requirements-decision__actions">${complete ? ui().button({ label:'Continue to test cases', variant:'primary', iconRight:'arrow-right', href:ctx.nav.href('requirements',{sys:ctx.sys.id,view:'cases'}) }) : h`${ui().button({ label:'Request review', variant:'secondary', action:'req-request-review', disabled:!!reasons.length || !!(g.requestedAt && g.status === 'awaiting') || olderVersion(ctx), disabledReason:reasons[0] || null })}${ui().button({ label:'Correct requirements', variant:'tertiary', action:'req-correction' })}`}</div>
+      <div class="p-requirements-decision__actions">${complete ? ui().button({ label:'Continue to test cases', variant:'primary', iconRight:'arrow-right', href:ctx.nav.href('requirements',{sys:ctx.sys.id,view:'cases'}) }) : h`${ui().button({ label:'Request review', variant:'secondary', action:'req-request-review', disabled:!!reasons.length || !!(g.requestedAt && g.status === 'awaiting') || olderVersion(ctx), disabledReason:reasons[0] || null })}${ui().button({ label:'Correct requirements', variant:'tertiary', action:'req-correction' })}${reasons.length ? h`<span class="p-requirements-decision__hint">Request review unlocks when every step above is done.</span>` : ''}`}</div>
       ${history && history.signoffs ? h`<p class="u-subtle">Approval recorded for Version ${v}.</p>` : ''}
     </section>`;
   }
@@ -1012,8 +1032,9 @@
     var req=v&&(approved?approved.groups:v.groups).filter(function(x){return x.reqId===id;})[0];
     if (!req) return;
     var groups = req.scenarios, current=RM.latestCaseVersion(ctx.sys)&&selected===RM.latestCaseVersion(ctx.sys).number;
-    var selectedApproved=!!(ctx.sys.requirements.cases.approvals&&ctx.sys.requirements.cases.approvals[selected]);
-    var reviews=selectedApproved?ctx.sys.requirements.cases.approvals[selected].reviews||{}:ctx.sys.requirements.cases.reviewsByVersion&&ctx.sys.requirements.cases.reviewsByVersion[selected]||{};
+    var cases = ctx.sys.requirements&&ctx.sys.requirements.cases;
+    var selectedApproved=!!(cases&&cases.approvals&&cases.approvals[selected]);
+    var reviews=selectedApproved?(cases.approvals[selected].reviews||{}):(cases&&cases.reviewsByVersion?cases.reviewsByVersion[selected]||{}:{});
     ui().sheet.open({
       title: req.reqId + ' · ' + req.reqTitle,
       description: 'Case Set Version '+selected+' · '+groups.length+' scenario proposals. Expected results require human review.'+(selectedApproved?' This approved version is read-only.':''),
@@ -1023,6 +1044,7 @@
           <div class="p-reqcases-scenario__cases">${group.cases.map(function (testCase, caseIndex) {
             return h`<details class="p-reqcases-case" data-type="${testCase.caseType}"${groupIndex === 0 && caseIndex === 0 ? ' open' : ''}><summary><span class="p-reqcases-case__labels"><span class="p-reqcases-case__type">${testCase.caseLabel}</span><code class="p-reqcases-case__id">${testCase.testId}</code></span><strong>${testCase.title}</strong>${icon('chevron-down', { size: 16 })}</summary>
               <div class="p-reqcases-case__body"><p><strong>Preconditions:</strong> ${testCase.preconditions||'Not recorded'}</p><p><strong>Inputs:</strong> ${testCase.inputs||'Not recorded'}</p>
+              <div class="p-reqcases-case__steps"><h4>Steps</h4>${Array.isArray(testCase.steps)&&testCase.steps.length?h`<ol>${testCase.steps.map(function(step){return h`<li>${step}</li>`;})}</ol>`:h`<p>No action steps recorded for this case version. Review the case on Requirements.</p>`}</div>
               <div class="p-reqcases-case__expected"><h4>Expected result${selectedApproved ? ' · locked' : ''}</h4><p>${testCase.expected||'Not recorded'}</p></div>
               <p>Mandatory: ${testCase.mandatory===null?'Pending':testCase.mandatory?'Yes':'No'} · Applicability: ${testCase.applicability||'Pending'}</p>
               <p>Source records: ${(testCase.sourceRefs||[]).join(', ')||'Not recorded'} · Test data: ${(testCase.testDataRefs||[]).join(', ')||'Not recorded'} · UAT reference: ${(testCase.uatRefs||[]).join(', ')||'Not linked'}</p>
@@ -1098,7 +1120,7 @@
     if (!drafted) {
       var job = casesJob(ctx);
       var blocked=RM.readiness(ctx.sys),legacy=RM.latestVersion(ctx.sys)&&RM.latestVersion(ctx.sys).legacy;
-      if(AIAE.preview&&legacy){var proposals=RM.draftCaseGroups(ctx.sys);return h`<div class="p-reqcases">${ui().banner({tone:'info',title:'Reference case proposals · Read only',body:'This preview uses an earlier checkpoint with unknown case-set basis. These proposals are not a saved current version or approval.'})}${casesReferenceLock()}<section data-tour="cases-list" aria-label="Reference cases by requirement"><div class="p-reqcases-grid">${proposals.map(function(req){return h`<button type="button" class="p-reqcases-tile" data-action="req-open-cases" data-req="${req.reqId}">${ui().reqChip(req.reqId)}<strong>${req.reqTitle}</strong><span>${req.scenarios.length} scenarios · ${RM.caseItems({groups:[req]}).length} proposed cases</span></button>`;})}</div></section>${casesReferenceDecision()}${casesReferenceUat()}</div>`;}
+      if(AIAE.preview){var proposals=RM.draftCaseGroups(ctx.sys);return h`<div class="p-reqcases">${ui().banner({tone:'info',title:'Reference case proposals · Read only',body:'In this preview the proposals are shown for explanation. They are not a saved current case-set version or approval.'})}${casesReferenceLock()}<section data-tour="cases-list" aria-label="Reference cases by requirement"><div class="p-reqcases-grid">${proposals.map(function(req){return h`<button type="button" class="p-reqcases-tile" data-action="req-open-cases" data-req="${req.reqId}">${ui().reqChip(req.reqId)}<strong>${req.reqTitle}</strong><span>${req.scenarios.length} scenarios · ${RM.caseItems({groups:[req]}).length} proposed cases</span></button>`;})}</div></section>${casesReferenceDecision()}${casesReferenceUat()}</div>`;}
       return h`<div class="p-reqcases" aria-live="polite">${ui().banner({ tone: blocked.length || legacy || job.status === 'failed' ? 'warning' : 'ai', title: legacy ? 'Earlier case state has an unknown basis' : blocked.length ? 'Case drafting is waiting for current inputs' : job.status === 'failed' ? 'The test cases could not be drafted' : job.status === 'done' ? 'Prepare a current case set' : 'Drafting the test and UAT cases', body: legacy ? 'Save a current requirements version before preparing a case set. Earlier flags do not count as case-set approval.' : blocked[0] || job.error || 'The test design agent proposes cases from the current requirements draft. Human review is still required.' })}
         <div data-tour="cases-list">${!blocked.length&&!legacy&&job.status==='running'?ui().agentCard({ job: job, jobKey: 'requirements.testdesign', agent: 'test-design', title: 'Test and UAT cases', description: 'Seven case types proposed for each scenario', cancelAction: 'req-cases-cancel', retryAction: 'req-cases-retry' }):!blocked.length&&!legacy?ui().button({label:'Prepare current case set',variant:'secondary',action:'req-cases-retry'}):''}</div>
         ${casesGateBar(ctx)}</div>`;

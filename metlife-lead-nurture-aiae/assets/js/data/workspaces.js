@@ -31,7 +31,7 @@
         { id: 'AIAE-JP-Security', label: 'Security', grants: 'Security checks on designs and releases' },
         { id: 'AIAE-JP-Release', label: 'Release', grants: 'Accept the handover and approve the MetLife UAT deployment' },
         { id: 'AIAE-JP-Operations', label: 'Operations', grants: 'Monitoring, incidents, roll-back' },
-        { id: 'AIAE-JP-Finance', label: 'Finance', grants: 'Approve delivery time and budget' },
+        { id: 'AIAE-JP-Finance', label: 'Finance', grants: 'Historical group; no AIAE budget approval workflow' },
         { id: 'AIAE-JP-Compliance', label: 'Compliance', grants: 'Review consent and outreach changes' }
       ],
       approverDefaults: {
@@ -64,7 +64,7 @@
         { id: 'AIAE-IN-DigitalMarketing-Viewers', label: 'Viewers', grants: 'Read-only access' },
         { id: 'AIAE-IN-Release', label: 'Release', grants: 'Accept the handover and approve the MetLife UAT deployment' },
         { id: 'AIAE-IN-Operations', label: 'Operations', grants: 'Monitoring, incidents, roll-back' },
-        { id: 'AIAE-IN-Finance', label: 'Finance', grants: 'Approve delivery time and budget' },
+        { id: 'AIAE-IN-Finance', label: 'Finance', grants: 'Historical group; no AIAE budget approval workflow' },
         { id: 'AIAE-IN-Compliance', label: 'Compliance', grants: 'Review consent and outreach changes' }
       ],
       approverDefaults: {

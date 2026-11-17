@@ -372,3 +372,146 @@ Fixed competing scroll actions: the Design page no longer scrolls to coverage af
 Verification: 14 automated tests pass, including visible spotlight checks for all 15 Design steps in Japan and India, three mobile review targets, single-step Next progression for both markets, and the complete 65-step tour regression. A real browser Next click moved directly from output review to visible sign-off without manual scrolling. Static checks: zero errors/warnings; syntax and whitespace checks pass. Temporary screenshot removed; staged index unchanged.
 
 Files: `assets/js/tour.js`, `assets/js/pages/design.js`, `assets/js/data/tour-steps.js`, `dev/check.js`, `docs/CONTRACT.md`, new `dev/design-tour-visibility.test.js` and extended `dev/tour-project.test.js` (paths relative to `metlife-lead-nurture-aiae`).
+
+
+### Follow-up approval regression correction — 17 November 2026
+
+Reviewed and corrected the subsequent LLM changes. Retained the Requirements case-sheet null checks. Removed demo-user exceptions from Design review/sign-off: the actual configured reviewer is required, and missing options reject safely. Output reviews no longer automatically sign Design or start planning. Complete Design remains an explicit action, emits its approval event only on success, and leaves Continue to Plan as a separate user action; the existing Plan page starts its planning job. Corrected the review toast to reference Prototype & review. Removed template-ID checkpoint fallback because template spines do not guarantee system identity/workspace; retained supported existing-system/seed replay.
+
+Added regression coverage for unassigned demo identity rejection, missing options and invalid review authors. Design model and project-tour test files pass; six Design/prototype browser tests pass, including created-system previews, market content, responsive navigation and nonmodal access notes. Static checker zero errors/warnings; syntax and whitespace checks pass. No claim is made that previously reported Plan/lifecycle failures have been resolved. Staged index remains unchanged; no temporary browser artifacts were added.
+
+
+### Page 17 local Plan review — 17 November 2026
+
+Created [page-17-plan-review.md](page-17-plan-review.md) with the requirement basis, initial findings, delivered task-contract scope, checks and explicit remaining work. Plan now preserves local input-bound versions and reviewed task boundaries, validates actual case links and dependency/shared-file ordering, and requires an exact-version decision by the configured reviewer. Cases are not modified; reference previews remain read-only. Generic approval and simulated chat revision cannot bypass task review.
+
+Focused model and real-lifecycle browser checks pass, as do complete tour/Design compatibility and static checks. The legacy Plan test run has 2 passing / 6 failing checks; their fixture/spec migration and full saved-lifecycle verification remain open. This is a bounded local implementation, not whole-Plan acceptance or generated runtime evidence. New files: `dev/plan-contracts.test.js`, `dev/plan-experience.test.js`; code changes in `assets/js/data/plan.js`, `assets/js/pages/plan.js`, `assets/js/model.js`, `assets/css/pages/plan.css` and Plan tour narration. Paths are relative to `metlife-lead-nurture-aiae`. Nothing staged.
+
+
+Page17 verification follow-up: migrated the obsolete Plan test expectations and fresh reference fixtures. The final combined legacy-file run is **6 passing / 1 failing**; Plan-specific checks pass. The remaining failure is the Requirements sheet’s missing `.p-reqcases-case__steps` presentation (0 elements versus 21 cases), retained for investigation rather than suppressed. The Page17 review records this explicitly. Task history uses input/version identities plus a local content fingerprint to avoid duplicating the entire upstream history per edit; this is not a cryptographic or backend record. Additional changed tests: `dev/plan-auto-generation.test.js`, `dev/plan-requirement-tiles.test.js`.
+
+
+### Plan tour content and Design preview completion — 17 November 2026
+
+Replaced the link-only Plan case preview with populated requirement cards showing reference scenario/case/task counts and links to the corresponding Requirements case details. A visible Plan review panel explains the separate task-contract decision and shows the disabled approval control before the cards. Reference proposals are not labelled as saved locked cases. T47 narration now matches this content. Once the active read-only tour moves beyond its last Design step, the Design rail displays 100% / done as presentation progress only; no saved gate, sign-off or history is manufactured.
+
+Plan browser integration tests pass for populated cards, case destinations, disabled approval, Design 100%, absent saved sign-off and absent saved Plan version. Plan startup/reference tests pass; static checker zero errors/warnings, syntax and whitespace checks pass. Existing unrelated Requirements case-step test issue remains as recorded above. Nothing staged.
+
+
+Design rail first-render correction — 17 November 2026: the shell mounts before tour initialization, so the previous post-init model check missed the displayed 90%. Preview completion now resolves the explicit URL step before tour initialization; the rail renders a completed indicator and 100%. Added a browser regression asserting the actual Design sidebar DOM at T45, not only the model result. All three Plan experience checks and static/whitespace checks pass. Saved Design approval remains unchanged. Nothing staged.
+
+
+### Pre–Page 18 verification — 17 November 2026
+
+See [pre-page-18-verification.md](pre-page-18-verification.md) for the corrected case-step presentation, Plan approval transaction ordering, standalone player review/request fixes and verified saved Requirements → Data → Design → Plan workflow. The production approval APIs pass a synthetic-input fixture through real reload without predicate stubs. Player sample interactions remain isolated from saved records; all nine screens are checked for Japan and India. New regression files: `dev/prebuild-workflow.test.js` and `dev/prototype-interactions.test.js`.
+
+The prior missing case-step issue is closed. Focused domain checks and the full 65-step tour pass. The two older lifecycle/Requirements test files still have the same 15 failing tests as an isolated HEAD baseline (2 pass); no whole-suite green claim is made. Page18 implementation has not started; its bounded review is next. Nothing staged.
+
+
+### Time & budget removal and Page 18 review — 17 November 2026
+
+User confirmed the senior's instruction to remove Time & budget, matching Master pp55/58. Removed it from active stages, required gate ordering, progress weight, tour, workspace assignment controls, generated board tasks, summary links and assistant guidance. Plan now continues directly to Build readiness. Current Plan approval plus the existing preview/access prerequisites remain required before coding; no removed gate is fabricated or auto-approved. Historical budget records and retired board ID slots are preserved. The old budget route is a non-actionable retirement notice. Active lifecycle: 11 stages; current tour: 64 steps.
+
+Created [page-18-build-review.md](page-18-build-review.md): authoritative scope, corrected entry flow, initial Build findings and proposed bounded implementation sequence. Remaining Page18 work is **not implemented or accepted**. Planning estimates and usage measurements do not reinstate financial approval, schedules or time-record management. Existing deployed-preview workflow is retained pending its own Master-alignment review.
+
+Verification covers static/syntax/whitespace checks, the updated tour and saved Plan-to-Build readiness with retired-gate rejection and historical-record preservation. Previously staged content remains unchanged; new removal/review changes are unstaged.
+
+
+### Page18 local candidate continuation — 17 November 2026
+
+Implemented the approved [Page18 bounded Build workspace](page-18-build-review.md): exact approved Plan inputs, immutable source/proposal versions, SHA-256 file manifest, permitted-path and stale-write guards, preserved human edits, independent exact-candidate review, readable responsive views and synchronized Build tour. Saved legacy jobs cannot produce simulated execution success. Candidate export and explicit storage scope accompany recovery of newer tab-only snapshots after localStorage quota failure.
+
+Verified model safeguards, rendered reference/tour/mobile behavior, real source/proposal sheets and the production saved workflow through all 14 candidate files and independent review/reload. Separate same-provider visual evaluation passed; no Astra certification is claimed. Current lifecycle is 11 stages and walkthrough 64 steps. Earlier “Page18 not started” entries above are historical.
+
+- [x] Bounded local candidate preparation, inspection, independent review and backup/reload safeguards.
+- [ ] Actual isolated execution, repository patch application, command/CI evidence, generated database migration/durability/reset verification and runtime release. Code gate deliberately remains held; local review does not establish a working Build.
+- [ ] Resolve the separate deployed-preview workflow review and older baseline-matched lifecycle/Requirements failures; no repository-wide green claim.
+
+All continuation edits remain unstaged; the previously staged index is preserved.
+
+
+### Current user scope — prototype presentation only
+
+The receiving developer explicitly excluded backend changes, live integration and execution from this continuation, even when described in the Master. Complete the client-facing sample Build journey and synchronized tour; keep sample results separate from saved approvals. Runtime/database/CI requirements remain deferred, not authorized follow-on work. See the [Page18 scope correction](page-18-build-review.md). No backend implementation was performed.
+
+
+### Build demo presentation completed — 17 November 2026
+
+Reference Build now shows a five-part journey, sample consent failure, correction preserving the expected result, independent review and Test handoff. Failure/correction/review have distinct `demoStage` URL states and matching tour targets. Sample fixture cards explain missing consent, duplicate sign-ups and preservation of supplied scores. Sample outcomes are explicitly labelled and never saved as real evidence; actual local candidates retain unrun checks and guarded reviews. Test handoff preserves the selected Japan/India application and read-only preview.
+
+Verification: candidate model and project/tour regressions 20/20; Build reference/mobile/retry, saved 14-file workflow/reload and full 64-step tour 5/5; separate six-page Japan/India sample-state/handoff regression 1/1. Static checker 0 errors/0 warnings; whitespace check clean. No backend changes, live execution or integration. New edits remain unstaged; existing staged-index digest at task entry and completion is `d085758ca0dcc49e068a5f82e37faeb68610a747c0fff771640ec994460b9813`.
+
+Visual evaluation: **PASS** at desktop 1440, tablet 768 and mobile 390/375 across Japan/India sample states; readable cards and no document overflow. Same-provider review only. Handoff route parameters are verified by functional tests; no live execution is claimed. Temporary evaluation/browser artifacts removed.
+
+
+## Page 19 — Test demo presentation — 17 November 2026
+
+Scope, findings, sample numbers and limits: [page-19-test-review.md](page-19-test-review.md). Reference Test (Task tests · Final system testing · Evidence report) now continues the Build story: Candidate 02 is tested independently, a consent case fails (inputs, fixed approved expected result, observed sample result and reason are shown), Candidate 03 corrects it, run 2 retests eligible cases while blocked and not-run cases remain untested, and a sample independent review leads to **Continue to Hand over**. Passed, failed, blocked and not-run cases are visually distinct and blocked or not-run cases are never counted as passed. Japan (168 cases) and India (210 cases) keep their own data, times, reviewers and blocked/not-run reasons. The look follows the Build page.
+
+Everything is labelled sample and read-only: no result is saved as evidence and the reference view exposes no approval control. The tour still has 64 steps (T53, T56A, T56). Saved-work Test remains guarded and locked while Build code release is held. No backend, execution or integration was added; no test runner exists.
+
+Verification and the pre-existing failing suites are listed in the Page 19 review. Four assertions in `dev/final-lifecycle-simplification.test.js` that described the retired simulated-runner Test workspace were rewritten; its remaining eight failures match the pre-work baseline.
+
+
+### Page19 review corrections — 17 November 2026
+
+Fixed the two issues found in the receiving developer's verification:
+
+- Run 2 result filters now include only their selected status. The passed retest appears under All attention, while Failed (0) shows its empty state with a link back to the original Run 1 failure. Blocked and Not run exclude passed retests.
+- Timeline, summary, final-regression description and tour now distinguish the full case set from attempted/retested cases. Japan: 161 of 168 attempted/retested; seven remain untested. India: 205 of 210; five remain untested. Earlier blanket “every case ran again” claims were corrected without changing any case, expected result or sample outcome.
+
+Added browser regressions for every Run 2 filter, original failure history, unchanged saved state, and attempted/total timeline counts in both markets. Prototype-only scope remains complete for these reviewed corrections; runtime execution and Page20 Hand over remain outside this scope. No backend or saved approval changes.
+
+Correction verification: Page19 browser regressions **9/9**, full 64-step tour **1/1**, candidate/project navigation regressions **20/20**. Static checker **0 errors / 0 warnings**; whitespace check clean. The staged-index digest remains `d276b4808c85e7e3fee62804108d7a2f2851ac3d87590eb150aaa86d84e19ab0`, identical to correction-task entry. All correction edits remain unstaged. Historical baseline failures were not rerun; no whole-suite green claim.
+
+
+## Page 20 — Hand over demo presentation — 17 November 2026
+
+Scope, findings and limits: [page-20-handover-review.md](page-20-handover-review.md). Reference Hand over now hands over **Candidate 03** using the Page 19 sample numbers (Japan 161 of 168 attempted, 7 untested; India 205 of 210, 5 untested). It shows a four-stage band that keeps package preparation, recipient review, MetLife testing/acceptance and deployment separate; a test-to-handover summary with the F-01 story; eight package items with honest status (one shown as not available) that open in a sample reader; configured recipients; open items with reason, owner and next action and Failed/Blocked/Not run/Resolved filters; and a link to MetLife delivery that keeps the application. The old “9 of 9 reviewed / handover accepted” page, the fake handing-over progress and the sample “Approve as …” tour action were removed.
+
+Everything is sample, read-only and creates no file, signature or gate change. Tour: still 64 steps (T59, T60, T61). Saved-work Hand over keeps its existing guarded document review. No backend, execution or deployment was added. Two assertions that described the retired layout were replaced; other failing suites match the entry baseline (listed in the Page 20 review).
+
+
+### Page20 review corrections — 17 November 2026
+
+Completed the two issues found in the follow-up review:
+
+- Recipient review is consistently **pending** in the stage band, review panel, footer and T61 tour narration. Page19's sample QA review is separate; it does not record package receipt or handover acceptance. The acceptance control remains disabled.
+- Handover now carries unresolved non-regression final system checks as separately scoped open items, with their source reason, the configured QA/UAT lead as owner (or an explicit unassigned role), and a next action. Both markets carry the blocked integration check and two unrun accessibility/language checks. Regression is already represented by the task-case items and is not duplicated.
+- Open-item totals, filters and the known-limitations reader include these system-check items. Their drawers explain the system-check scope instead of showing an empty case list. Task-case totals remain Japan 168/161 attempted/7 untested and India 210/205/5. There are now four unresolved handover items in Japan and five in India, plus the resolved F-01 item.
+
+Prototype presentation only: no saved approvals, case expectations, execution evidence, backend or services changed. Runtime receipt/acceptance and later pages remain outside this correction scope.
+
+Correction verification: Hand over regressions **9/9** and full 64-step tour **1/1** pass, including both markets, responsive layouts, filters, package inspection, pending review and final-system-check carryover without saved-state changes. Static checker **0 errors / 0 warnings**; whitespace check clean. Staged-index digest remains `629f2cedb924da1d8628905027b749b6c3df37abfd6ae3c8e1725033e3be87c9`, identical to task entry. No new staging. Earlier whole-suite/baseline failures were not re-audited in this correction.
+
+
+### Final navigation scope — Azure Boards removed, AIAE ends at Hand over
+
+The receiving developer confirmed removal of Azure Boards and cancelled additional MetLife delivery/UAT/acceptance UI. The active prototype now has **eight AIAE stages and a 57-step tour ending at T61 Hand over**. Board navigation, actions, access request and tour stops are removed; old board bookmarks show a read-only retirement notice. Historical board/project records and legacy external routes are preserved. Approvals remain on their lifecycle screens and in the Approvals inbox.
+
+Hand over retains pending recipient review and all case/system-check limitations, explains MetLife's external responsibilities, and returns to the selected overview. Progress and the delivery playbook stop at Hand over. Earlier 64-step/11-stage entries are superseded for current navigation. See [removal review](azure-boards-removal-review.md). No backend work or new staging.
+
+
+Verification: retirement/final-step regressions **2/2** (Japan/India; no board rail/links/actions, preserved history across actual rerender, eight-stage playbook, final Finish and selected-overview return). Handover **9/9**, Test **9/9**, complete **57-step tour 1/1**, saved Requirements → Data → Design → Plan → 14-file candidate workflow/reload **1/1**: **20/20** combined browser tests. Candidate-model/project navigation suites also passed. Static checker **0 errors / 0 warnings**, 25/25 in-scope historical screens covered; whitespace check clean. No whole-suite-green or runtime-acceptance claim.
+
+The staged-index digest remains `e01efdb7d835a7cba4703546b22ae0f4cd1d6d3a75c2cd18eb30afab4091e3c4`, identical to removal-task entry. All new edits are unstaged. No backend work, screenshots or temporary browser artifacts were added to the repository.
+
+
+### Build tour progress correction — 17 November 2026
+
+Fixed the reported 0% Build progress after completing its demo steps. Previously the preview branch displayed 0% for every step inside the Build chapter and only completed after leaving it. Build now advances by its current reference-tour step and reaches **100% on the final Build step**, remaining complete when the tour enters Test or the panel is closed. The completion is presentation-only (`sampleOnly`); it creates no saved candidate, command result or gate approval. Saved-work execution rules remain unchanged. Earlier checks expecting 0% throughout the reference chapter are superseded by this corrected presentation requirement.
+
+Added Japan/India browser regression coverage for the final Build step, Test continuation, closing the panel and unchanged saved project data. Existing Build target checks now assert progressive tour completion. Active journey remains eight AIAE stages and 57 tour steps ending at Hand over.
+
+Progress-fix verification: Build browser regressions **5/5**, candidate safeguards **9/9**, full **57-step tour 1/1** — all 15 passed. Static checker 0 errors/0 warnings; whitespace check clean. No staging/unstaging commands were issued by this agent. The observed index changed during this task: entry `e01efdb7d835a7cba4703546b22ae0f4cd1d6d3a75c2cd18eb30afab4091e3c4`, final check `6a7b9e1519654ae8f2532f0e80f8104ad48e12c282d3704f01b70f17645d1561`. The current user-managed index was left untouched.
+
+
+### Final Hand over demo-progress correction — 17 November 2026
+
+The reported 75% at Finish was a hardcoded reference-view percentage, not a calculation from unresolved items. The final Hand over tour step now marks its **sample walkthrough progress 100%**. Closing the tour with Finish retains that percentage and overall demo progress becomes 100%. Earlier Handover steps retain their partial presentation states.
+
+This does not accept the package, record a signature, approve a gate, close an open item or alter the saved candidate. Recipient review remains pending and all task/system-check limitations remain visible. The difference between walkthrough completion and real readiness is retained.
+
+Regression checks exercise the actual Finish control in Japan and India, verifying closed panel, stage/overall 100%, unchanged project data and open items, and pending recipient-review wording. No backend changes or staging commands.
+
+Finish-progress verification: existing Handover/retirement checks **11/11** and the new actual-Finish regression **1/1** passed. Static checker 0 errors/0 warnings; whitespace check clean. Staged-index digest `6a7b9e1519654ae8f2532f0e80f8104ad48e12c282d3704f01b70f17645d1561` is unchanged from this task entry. No new staging.

@@ -249,7 +249,7 @@ function checkGlyphs(file, text) {
 function checkDeny(file, text) {
   const lines = text.split('\n');
   lines.forEach((l, i) => { for (const [re, word] of DENY) {
-    if (word === 'synthetic' && (file === 'assets/js/data/data-design.js' || file === 'assets/js/pages/data.js') && /synthetic-sample|permitted synthetic|synthetic\/non-production/.test(l)) continue;
+    if (word === 'synthetic' && (file === 'assets/js/data/data-design.js' || file === 'assets/js/pages/data.js' || file === 'assets/js/data/preview-fixtures.js') && /synthetic-sample|permitted synthetic|synthetic\/non-production/.test(l)) continue;
     if (re.test(l)) err('words', `${file}:${i + 1} denylisted word "${word}"`);
   } });
 }
@@ -384,16 +384,16 @@ const TOUR_KEYS = {
   design: ['design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'ai-limits', 'preview-build', 'preview-approval'],
   plan: ['agent-cards', 'requirement-plan', 'scenarios', 'decision-bar'],
   build: ['task-pipeline', 'safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator', 'code-editor', 'ai-review', 'ai-finding', 'ai-checks'],
-  boards: ['boards-list', 'boards-board'],
-  test: ['final-testing', 'scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc'],
+  boards: [],
+  test: ['final-testing', 'scenario-progress', 'verdict', 'results-table', 'issue-decision', 'evidence-toc', 'coverage', 'failed-case', 'retest-history', 'test-review', 'test-handoff'],
   uat: ['release-stepper', 'test-app', 'uat-scenarios', 'uat-issues', 'signoff-panel'],
   'go-live': ['handover-package', 'golive-decision', 'golive-activation'],
-  budget: ['budget-tiles', 'budget-tasks', 'budget-cost', 'budget-decision'],
+  budget: [],
   enterprise: ['enterprise-pr', 'enterprise-ci', 'enterprise-uat', 'enterprise-decision'],
   acceptance: ['acceptance-tiles', 'acceptance-decision'],
   operations: ['monitoring-list', 'monitoring-handover', 'monitoring-connections', 'live-environment', 'live-setup', 'health-banner', 'funnel', 'pipeline-map', 'campaign-funnel', 'suggestions', 'rec-drawer'],
   change: ['change-chat', 'change-conversation', 'change-design', 'change-uat-tech', 'change-uat-biz', 'what-changes', 'change-results', 'release-panel'],
-  shell: ['lifecycle-rail', 'boards-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
+  shell: ['lifecycle-rail', 'region-indicator', 'approvals-bell', 'ask-aiae', 'explorer', 'demo-badge']
 };
 const SHELL_KEYS = new Set(TOUR_KEYS.shell);
 
@@ -449,8 +449,8 @@ else {
   Object.keys(pendingKeys).forEach((page) => {
     warn('tour', `${page}.html${isPlaceholder(page) ? ' (placeholder)' : ''}: tour highlight not found yet: ${[...pendingKeys[page]].join(', ')}`);
   });
-  for (let n = 1; n <= 30; n++) if (!covered.has(n)) err('tour', `old screen ${n} is not covered by any tour step (oldScreens)`);
-  tourSummary = `${steps.length} steps in the complete walkthrough, ${covered.size} of 30 old screens covered`;
+  for (let n = 1; n <= 25; n++) if (!covered.has(n)) err('tour', `old screen ${n} is not covered by any tour step (oldScreens)`);
+  tourSummary = `${steps.length} steps in the complete walkthrough, ${covered.size} of 25 in-scope historical screens covered (26–30 belong to MetLife/future scope)`;
 
   /* coach marks */
   const coach = R.coach || {};

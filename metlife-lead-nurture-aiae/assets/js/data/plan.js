@@ -63,7 +63,7 @@
       task('T-05', 2, 'Opt-in gate on every send path', { type: 'agent', id: 'coding' }, ['REQ-02'], ['SC-04', 'SC-05', 'SC-06'], '3 h', ['T-04'], 'OPT_IN must be 1. Missing or withdrawn opt-in blocks all email, and the block is logged.'),
       task('T-06', 2, 'Journey router (survey answers and age band)', { type: 'agent', id: 'coding' }, ['REQ-03'], ['SC-07', 'SC-08', 'SC-09'], '4 h', ['T-04'], 'ANS3, ANS4, ANS5 and age from POWN_DOB route into four journeys; missing answers go to the default subscriber journey.'),
       task('T-07', 3, 'Cadence scheduler with quiet hours', { type: 'agent', id: 'coding' }, ['REQ-04', 'REQ-07'], ['SC-10', 'SC-11', 'SC-12', 'SC-19', 'SC-20'], '5 h', ['T-05', 'T-06'], 'Holds email due 21:00–08:00 JST until 08:00 JST, caps follow-ups at 3 and moves 180-day inactive leads to monthly revival.'),
-      task('T-08', 3, 'Priority rules with explanations', { type: 'agent', id: 'coding' }, ['REQ-05'], ['SC-13', 'SC-14', 'SC-15'], '4 h', ['T-07'], 'Rule-based score from opens, clicks and consultation-page visits; each change lists its events.'),
+      task('T-08', 3, 'Supplied priority score and explanation', { type: 'agent', id: 'coding' }, ['REQ-05'], ['SC-13', 'SC-14', 'SC-15'], '4 h', ['T-07'], 'Read the approved supplied score and explanation unchanged; do not train, recalculate or invent scoring rules.'),
       task('T-09', 3, 'Salesforce advisor handoff with 8-field summary', { type: 'agent', id: 'coding' }, ['REQ-06'], ['SC-16', 'SC-17', 'SC-18'], '4 h', ['T-08'], 'Leads at 80+ or with a consultation request reach the advisor queue (read-only in the sandbox).'),
       task('T-10', 3, 'Advisor screens: lead queue and lead profile', { type: 'agent', id: 'frontend' }, ['REQ-05', 'REQ-06'], ['SC-15', 'SC-17'], '5 h', ['T-08'], 'Built from prototype v2: queue sorted by priority score, profile with the score explanation.'),
       task('T-11', 3, 'Open pull requests, run checks and merge each task', { type: 'agent', id: 'testing' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06', 'REQ-07', 'REQ-08'], [], '2 h', ['T-09', 'T-10'], 'Every task runs secret and dependency scans, tests, build, SonarQube and Veracode SAST. A task that passes merges into development by itself; a task that fails is fixed on the same branch.'),
@@ -157,7 +157,7 @@
       task('T-06', 2, 'Journey segments', { type: 'agent', id: 'coding' }, ['REQ-03'], ['SC-07', 'SC-08', 'SC-09'], '3 h', ['T-04'], 'Place leads into young professional, life event, senior or dormant revival journeys.', 'Route each lead into the correct nurturing journey.'),
       task('T-07', 3, 'Contact window and follow-up cap', { type: 'agent', id: 'coding' }, ['REQ-04'], ['SC-10', 'SC-11', 'SC-12'], '4 h', ['T-05', 'T-06'], 'Allow messages only from 09:00 to 21:00 IST and stop after three follow-ups.', 'Keep every message within the approved contact limits.'),
       task('T-08', 3, 'Preferred language templates', { type: 'agent', id: 'coding' }, ['REQ-06'], ['SC-16', 'SC-17', 'SC-18'], '3 h', ['T-07'], 'Select an approved English or Hindi template. Use approved template messages for WhatsApp.', 'Send each message in the lead’s preferred language.'),
-      task('T-09', 3, 'Priority rules and sales handoff', { type: 'agent', id: 'coding' }, ['REQ-05'], ['SC-13', 'SC-14', 'SC-15'], '4 h', ['T-07'], 'Calculate the rule-based priority score and send leads scoring 80 or more with a complete handoff record.', 'Identify sales-ready leads and hand them to the sales team.'),
+      task('T-09', 3, 'Priority rules and sales handoff', { type: 'agent', id: 'coding' }, ['REQ-05'], ['SC-13', 'SC-14', 'SC-15'], '4 h', ['T-07'], 'Preserve the supplied score unchanged and apply only the approved handoff contract with a complete record.', 'Identify sales-ready leads and hand them to the sales team.'),
       task('T-10', 3, 'Sales screens: lead queue and lead profile', { type: 'agent', id: 'frontend' }, ['REQ-05'], ['SC-15'], '4 h', ['T-09'], 'Build the approved lead queue and lead profile screens from Prototype V1.', 'Create the screens sales users need to review priority leads.'),
       task('T-11', 3, 'Open pull requests, run checks and merge each task', { type: 'agent', id: 'testing' }, ['REQ-01', 'REQ-02', 'REQ-03', 'REQ-04', 'REQ-05', 'REQ-06'], [], '2 h', ['T-08', 'T-09', 'T-10'], 'Run the PR checks for every task and merge each passing task into development automatically.', 'Failed checks return to the same task; nothing merges until they pass.'),
       task('T-12', 4, 'Decision log for every message and handoff', { type: 'agent', id: 'testing' }, ['REQ-02', 'REQ-05'], ['SC-06', 'SC-15'], '2 h', ['T-11'], 'Record the rule, workflow and version behind every send, block and handoff decision.', 'Make each automated decision traceable.'),
@@ -221,6 +221,31 @@
     if (!L().artifact(sys, a.id)) L().upsertArtifact(sys, a);
   }
 
+  // Local review contracts. Reference tasks are proposals until their boundaries are reviewed.
+  var clone=AIAE.util.clone;
+  function current(sys){var p=sys.plan||{};return (p.versions||[]).find(function(v){return v.id===p.currentId;})||null;}
+  function basis(sys){var d=AIAE.design.current(sys),payload=JSON.stringify({design:d,signoff:sys.design.signoff,cases:sys.requirements.cases,requirements:sys.requirements.items,reviewers:sys.approvers.designReviewers}),hash=2166136261;for(var i=0;i<payload.length;i++){hash^=payload.charCodeAt(i);hash=Math.imul(hash,16777619);}return JSON.stringify({designVersion:d&&d.id,designInputs:d&&d.inputBasis,prototype:AIAE.design.latest(sys),fingerprint:(hash>>>0).toString(16)});}
+
+  function ready(sys){return !AIAE.preview&&AIAE.design.currentSignoff(sys)&&AIAE.requirementsModel.currentCasesApproval(sys);}
+  function actor(sys,by){var session=AIAE.store.get().session;return !!(session&&session.userId===by&&AIAE.person(by)&&(sys.approvers.designReviewers||[]).indexOf(by)>=0);}
+  function options(sys){var v=current(sys);return {projectId:sys.id,version:v&&v.id,basis:basis(sys),by:AIAE.store.get().session.userId};}
+  function guard(sys,o){var n=options(sys);return AIAE.preview||!o||o.projectId!==sys.id||!actor(sys,o.by)?'Only the actual configured Plan reviewer may record this decision.':o.version!==n.version||o.basis!==n.basis?'Plan or inputs changed. Reload the current version.':!ready(sys)?'Current Design sign-off and approved cases are required.':null;}
+  function invalidate(sys){(AIAE.GATE_ORDER||[]).slice((AIAE.GATE_ORDER||[]).indexOf('plan')+1).forEach(function(k){var gate=sys.gates[k];if(gate&&['approved','awaiting'].indexOf(gate.status)>=0){gate.status='invalidated';gate.signoffs={};gate.approvedBy=null;gate.approvedAt=null;}});var g=sys.gates.plan;g.status='ready';g.signoffs={};g.approvedBy=null;g.approvedAt=null;sys.plan.approval=null;}
+  function append(sys,tasks){var p=sys.plan;p.versions=p.versions||[];var v={id:p.versions.length+1,at:Date.now(),by:AIAE.store.get().session.userId,basis:basis(sys),tasks:clone(tasks)};p.versions.push(v);p.currentId=v.id;p.planCreated=true;L().setMilestone(sys,'plan','planCreated',1);invalidate(sys);return v;}
+  function prepare(sys){if(!ready(sys))return {ok:false,reason:'Current Design sign-off and approved cases are required.'};var v=current(sys);if(v&&v.basis===basis(sys))return {ok:true};var reqs=sys.requirements.items.map(function(r){return r.id;});var tasks=(AIAE.content(sys,'plan').tasks||[]).filter(function(t){return t.reqs.some(function(r){return reqs.indexOf(r)>=0;});}).map(function(t){var item=clone(t);item.reqs=item.reqs.filter(function(r){return reqs.indexOf(r)>=0;});item.owner=typeof item.owner==='object'?item.owner.id:item.owner;item.estimate=parseFloat(item.estimate)||0;item.contract={files:[],baseline:'',interfaces:'',outputs:'',checks:'',reviews:'',testIds:[]};return item;});append(sys,tasks);return {ok:true};}
+  function caseIds(sys,reqs){var v=AIAE.requirementsModel.latestCaseVersion(sys),ids=[];(v&&v.groups||[]).forEach(function(g){if(reqs.indexOf(g.reqId)<0)return;(g.scenarios||[]).forEach(function(s){(s.cases||[]).forEach(function(c){if(c.applicability!=='excluded')ids.push(c.testId);});});});return ids;}
+  function pathOK(p){return typeof p==='string'&&p.indexOf(String.fromCharCode(92))<0&&!!p.trim()&&!/^[/\\]|^[a-z]+:/i.test(p)&&p.split(/[\\/]/).every(function(s){return s&&s!=='.'&&s!=='..';})&&!/[\s*?<>|]/.test(p);}
+  function reasons(sys){var out=[],v=current(sys);if(!ready(sys))out.push('Current Design sign-off and approved cases are required.');if(!v)return out.concat('Prepare a current Plan draft.');if(v.basis!==basis(sys))out.push('Inputs changed. Refresh the Plan draft.');if(!v.tasks.length)out.push('No tasks cover the current requirements.');var ids=v.tasks.map(function(t){return t.id;});var reaches=function(id,wanted,seen){if(id===wanted)return true;if(seen.indexOf(id)>=0)return false;var t=v.tasks.find(function(t){return t.id===id;});return !!t&&(t.deps||[]).some(function(d){return reaches(d,wanted,seen.concat(id));});};
+    v.tasks.forEach(function(t){var c=t.contract||{},allowed=caseIds(sys,t.reqs);if(!t.owner||!Number.isFinite(t.estimate)||t.estimate<=0)out.push(t.id+': record an owner and positive estimate.');if(!c.files||!c.files.length||c.files.some(function(p){return !pathOK(p);}))out.push(t.id+': record explicit relative permitted files.');['baseline','interfaces','outputs','checks','reviews'].forEach(function(k){if(!String(c[k]||'').trim())out.push(t.id+': record '+k+'.');});if(!c.testIds||!c.testIds.length||c.testIds.some(function(id){return allowed.indexOf(id)<0;}))out.push(t.id+': link current approved cases.');(t.deps||[]).forEach(function(d){if(ids.indexOf(d)<0||reaches(d,t.id,[]))out.push(t.id+': resolve missing or cyclic dependency '+d+'.');});});
+    sys.requirements.items.forEach(function(r){if(!v.tasks.some(function(t){return t.reqs.indexOf(r.id)>=0&&caseIds(sys,[r.id]).some(function(id){return (t.contract.testIds||[]).indexOf(id)>=0;});}))out.push(r.id+': no task links this requirement to an approved case.');});
+    v.tasks.forEach(function(a,i){v.tasks.slice(i+1).forEach(function(b){if((a.contract.files||[]).some(function(p){return (b.contract.files||[]).indexOf(p)>=0;})&&!reaches(a.id,b.id,[])&&!reaches(b.id,a.id,[]))out.push(a.id+' / '+b.id+': order tasks that edit shared files.');});});return out;
+  }
+  function save(sys,id,patch,o){var error=guard(sys,o),v=current(sys);if(error)return {ok:false,reason:error};if(!v)return {ok:false,reason:'Prepare the Plan first.'};var tasks=clone(v.tasks),t=tasks.find(function(t){return t.id===id;});if(!t)return {ok:false,reason:'Unknown task.'};if(!patch||!Array.isArray(patch.files)||!Array.isArray(patch.deps)||!Array.isArray(patch.testIds))return {ok:false,reason:'Supply a complete task contract.'};if(!patch.files.every(pathOK))return {ok:false,reason:'Use explicit relative file paths; no wildcards or traversal.'};t.owner=String(patch.owner||'').trim();t.estimate=Number(patch.estimate);t.deps=patch.deps;t.contract={files:patch.files,baseline:patch.baseline,interfaces:patch.interfaces,outputs:patch.outputs,checks:patch.checks,reviews:patch.reviews,testIds:patch.testIds};append(sys,tasks);return {ok:true};}
+  function approvalCurrent(sys){var v=current(sys),a=sys.plan&&sys.plan.approval;return !!(v&&a&&a.version===v.id&&a.snapshot===JSON.stringify(v)&&actorForRecord(sys,a.by)&&!reasons(sys).length);}
+  function actorForRecord(sys,by){return !!AIAE.person(by)&&(sys.approvers.designReviewers||[]).indexOf(by)>=0;}
+  function finish(sys,o){var error=guard(sys,o);if(error)return {ok:false,reason:error};var holds=reasons(sys);if(holds.length)return {ok:false,reason:holds[0]};if(approvalCurrent(sys))return {ok:false,reason:'Already approved.'};var previous=sys.plan.approval;sys.plan.approval={version:o.version,by:o.by,at:Date.now(),snapshot:JSON.stringify(current(sys))};var result;try{result=AIAE.lifecycle.approve(sys,'plan',{by:o.by,role:'designReviewers',planVersion:o.version,planBasis:o.basis});}catch(error){sys.plan.approval=previous;throw error;}if(!result.ok||!result.approved)sys.plan.approval=previous;return result;}
+  AIAE.planModel={current:current,options:options,ready:ready,basis:basis,prepare:prepare,save:save,reasons:reasons,guard:guard,caseIds:caseIds,currentApproval:approvalCurrent,finish:finish};
+
   /* ================================================================ jobs */
   function stepsFrom(list, agent) {
     var ms = [900, 1300, 1100, 1500, 1000, 1200];
@@ -229,28 +254,12 @@
   AIAE.defineJob('plan.planning', {
     agent: 'planning', title: 'Planning agent: build plan',
     steps: function (sys, c) { return stepsFrom((c.jobSteps || {}).planning, 'planning'); },
-    signature: function (sys) { return String(sys.gates.design.status); },
-    onStep: function (sys, step, i) { if (i === 0) drafting(sys, 'build-plan', Date.now()); },
-    complete: function (sys) { markPlan(sys, Date.now()); }
+    canStart: ready,
+    signature: basis,
+    onStep: function (sys, step, i) { if (i === 0 && ready(sys)) drafting(sys, 'build-plan', Date.now()); },
+    complete: function (sys) { if(prepare(sys).ok)markPlan(sys, Date.now()); }
   });
-  AIAE.defineJob('plan.revise', {
-    agent: 'planning', title: 'Revising the Build plan',
-    steps: function () {
-      return [
-        { id: 'read', label: 'Reading your change request', ms: 900 },
-        { id: 'plan', label: 'Updating the affected tasks', ms: 1300 },
-        { id: 'tests', label: 'Re-linking tasks to the locked test cases (the cases themselves are not changed)', ms: 1200 },
-        { id: 'trace', label: 'Checking every requirement is still covered', ms: 1000 }
-      ];
-    },
-    /* Locked expected results are never rewritten here: a changed test needs QA approval at Requirements (02a). */
-    complete: function (sys) {
-      sys.plan.revisions = (sys.plan.revisions || 0) + 1;
-      sys.plan.changedSince = true;
-      var a = L().artifact(sys, 'art-build-plan');
-      if (a) { a.version = (a.version || 1) + 1; a.status = 'draft'; a.updatedAt = Date.now(); }
-    }
-  });
+  AIAE.defineJob('plan.revise', {agent:'planning',title:'Review task contracts',canStart:function(){return false;},steps:function(){return [];},complete:function(){}});
 
   /* ================================================================ checkpoints */
   AIAE.onCheckpoint('plan.ready', function (sys) {

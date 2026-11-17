@@ -183,7 +183,7 @@
       chips: ['What should I do next?', 'How far along is this system?', 'Where are my documents?', 'Who approves each stage?'],
       intents: [
         { keywords: ['document', 'files', 'inputs', 'uploaded'], reply: 'Your documents, answers and setup are under "Your inputs" in Files, next to everything I created and every conversation. Open Files from the system header.' },
-        { keywords: ['each stage', 'all stages', 'stages'], reply: 'Each stage ends with a decision by named people: the Data Owner for the context, the Business Owner for requirements, Business and Data Owners for data, design reviewers for design and the plan, the Business and Budget Owners for time and budget, testing approvers for the final evidence, the Deployment Owner and QA lead for the handover, the Deployment Owner and Security Owner for the MetLife UAT deployment, testing approvers for user testing and the Business Owner and Business UAT approver for acceptance. The PR and CI checks in the build pass by themselves; nobody approves code.' }
+        { keywords: ['each stage', 'all stages', 'stages'], reply: 'Each stage ends with a decision by named people: the Data Owner for the context, the Business Owner for requirements, Business and Data Owners for data, design reviewers for design and the plan, testing approvers for the final evidence, the Deployment Owner and QA lead for the handover, the Deployment Owner and Security Owner for the MetLife UAT deployment, testing approvers for user testing and the Business Owner and Business UAT approver for acceptance. The PR and CI checks in the build pass by themselves; nobody approves code.' }
       ]
     },
 
@@ -281,21 +281,17 @@
         { keywords: ['will the system do', 'capabilit', 'feature'], reply: 'Each capability follows the lead flow: capture, consent check, journey routing, nurture messages, the priority score and the advisor handoff. Every one traces to an approved requirement.' },
         { keywords: ['need from me', 'needs from you', 'waiting for'], reply: 'The "Needs from you" list shows decisions or files the plan is waiting for, such as approved message templates. Each item says who it is waiting for.' },
         { keywords: ['test', 'scenario', 'given'], reply: 'Each test is a situation and an expected result: Given a lead with no opt-in, When the nurture runs, Then no message is sent. Tests run on sample data in the sandbox.' },
-        { keywords: ['after approv', 'then what', 'happens next'], reply: 'Approving the Build plan confirms delivery coverage against the locked test cases. Next, approve Time & budget; coding starts after that approval.' }
+        { keywords: ['after approv', 'then what', 'happens next'], reply: 'Approving the Build plan confirms delivery coverage against the locked test cases. Continue to Build readiness. Coding waits for current preview and access checks; it does not start on Plan approval.' }
       ]
     },
 
     build: {
-      greeting: greet('build', function (ctx, i, done) {
-        if (done) return 'Every task passed its PR and CI checks. Next, each task is tested in the dev environment.';
-        return 'I build in a private test sandbox that uses sample data only: no customers are contacted and nothing is written to ' + (isJP(ctx) ? 'Salesforce' : 'the sales destination') + '. Each task has its own branch and merges into development by itself when its PR checks pass, so nobody approves code in this stage.';
-      }),
-      chips: ['What is the sandbox?', 'Is any real email sent?', 'What changed?', 'Where is the code?'],
-      intents: [
-        { keywords: ['sandbox'], reply: 'The sandbox is a private, temporary copy of your system that uses sample data only. It applies the approved safety rules to every test message.' },
-        { keywords: ['real email', 'send', 'email sent'], reply: 'No. Test messages stay inside the sandbox and are checked against the safety rules. Nothing is sent to real people.' },
-        { keywords: ['what changed', 'changes', 'summary'], reply: function (ctx) { return 'The review starts with a summary by flow step: what changed and which requirement it delivers. ' + plural(M(ctx).filesChanged || 0, 'file') + ' changed in total.'; } },
-        { keywords: ['code', 'file', 'diff'], reply: 'The code is one tab away on "Review changes", and a Code section appears in Files after the first build. The summary always comes first.' }
+      greeting:function(){return 'Review the exact Plan-bound candidate: record source snapshots, propose permitted file changes and request an independent code review. Execution checks are unrun; no repository write, merge or deployment is performed here.';},
+      chips:['How do source snapshots work?','What changed?','Can I run the checks?'],
+      intents:[
+        {keywords:['source','baseline','snapshot'],reply:'Record the approved source bytes and reference before proposing a patch. SHA-256 binds the proposal to that snapshot; changed human source blocks stale proposals.'},
+        {keywords:['changed','diff','file','code'],reply:'What changed shows the current candidate manifest and before/after proposals. Candidate history preserves earlier versions; independent review does not pass execution checks.'},
+        {keywords:['run','check','sandbox','deploy','merge'],reply:'No isolated execution adapter is connected. Planned checks, database verification and deployment remain unrun; local review cannot approve the code gate.'}
       ]
     },
 
@@ -319,7 +315,7 @@
     uat: {
       greeting: greet('uat', function (ctx, i, done) {
         if (done) return 'Next, people decide whether to accept the ' + (isJP(ctx) ? 'POC' : 'pilot') + '.';
-        return 'MetLife testers run each generated UAT case on MetLife\'s UAT environment and record Pass, Fail or Blocked with feedback. A failed or blocked case creates a linked Azure Boards bug. Customers are never contacted.';
+        return 'MetLife testers run each generated UAT case on MetLife\'s UAT environment and record Pass, Fail or Blocked with feedback. MetLife owns its test records and returns an applicable correction with its case and evidence. Customers are never contacted.';
       }),
       chips: ['Who are the testers?', 'When can user testing be signed off?', 'Are customers contacted?'],
       intents: [
@@ -341,18 +337,7 @@
       ]
     },
 
-    budget: {
-      greeting: greet('budget', function (ctx, i, done) {
-        if (done) return 'Coding can start. After each completed task I record its real time and refresh the forecast.';
-        return 'Before any coding, I estimate every approved task: typical and cautious working time, dev-container hours, and each cost line on its own, priced from the approved plan. Nobody types a rate in: the Business Owner and the Budget Owner approve it or ask for changes.';
-      }),
-      chips: ['How is the time worked out?', 'How is the cost worked out?', 'Who approves this?'],
-      intents: [
-        { keywords: ['time', 'worked out', 'estimate', 'cautious'], reply: 'Typical time is the sum of the task estimates in the approved plan. The cautious time adds 40% for checks and retests, which is an assumption, not a measurement. After each completed task I replace the estimate with the real time.' },
-        { keywords: ['total', 'cost', 'rate', 'price'], reply: 'I price container compute, MetIQ token use, security tooling, registry and other services and paused storage from the approved plan and my sample rate card, each as a range with its basis. Nobody types a rate in. The total is an estimate, not a promise: there is no guaranteed completion date. The Business Owner and the Budget Owner decide by approving it or asking for changes.' },,
-        { keywords: ['who approves', 'approve'], reply: function (ctx) { return 'Time and budget are approved by ' + (approvers(ctx, 'budget') || 'the Business Owner and the Budget Owner') + ', before any coding starts.'; } }
-      ]
-    },
+    budget: {greeting:function(){return 'Time and budget management is outside AIAE. Continue from Plan to Build readiness; MetLife owns budgets and schedules.';},chips:[],intents:[]},
 
     enterprise: {
       greeting: greet('enterprise', function (ctx, i, done) {

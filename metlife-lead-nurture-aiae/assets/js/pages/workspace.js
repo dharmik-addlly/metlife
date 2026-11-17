@@ -5,11 +5,11 @@
   var AIAE = window.AIAE;
   var U = AIAE.util, h = U.html;
   var TABS = [{ key: 'people', label: 'People & access' }, { key: 'approvers', label: 'Approvers & substitutes' }, { key: 'repos', label: 'Repositories' }, { key: 'about', label: 'About this region' }];
-  var ROLES = ['businessOwner', 'techLead', 'dataOwner', 'designReviewers', 'securityOwner', 'budgetOwner', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
-  var MEMBER_ROLES = ['requester', 'viewer', 'businessOwner', 'techLead', 'dataOwner', 'designReviewer', 'securityOwner', 'budgetOwner', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
+  var ROLES = ['businessOwner', 'techLead', 'dataOwner', 'designReviewers', 'securityOwner', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
+  var MEMBER_ROLES = ['requester', 'viewer', 'businessOwner', 'techLead', 'dataOwner', 'designReviewer', 'securityOwner', 'prReviewer', 'qaLead', 'governanceOwner', 'uatTech', 'uatBiz', 'deploymentOwner', 'opsOwner', 'compliance'];
   var DECIDES = {
-    businessOwner: 'Business scope, requirements, expected results, budget and acceptance', techLead: 'Technical feasibility of requirements and repository baseline', dataOwner: 'Context package and data design', designReviewers: 'Design and build plan',
-    securityOwner: 'Security checks on designs and MetLife UAT deployment', budgetOwner: 'Delivery time and budget', prReviewer: 'Code changes', qaLead: 'Test and UAT cases and their expected results', governanceOwner: 'MetLife registration and the ARB decision', uatTech: 'Test release and user testing sign-off',
+    businessOwner: 'Business scope, requirements, expected results and acceptance', techLead: 'Technical feasibility of requirements and repository baseline', dataOwner: 'Context package and data design', designReviewers: 'Design and build plan',
+    securityOwner: 'Security checks on designs and MetLife UAT deployment', prReviewer: 'Code changes', qaLead: 'Test and UAT cases and their expected results', governanceOwner: 'MetLife registration and the ARB decision', uatTech: 'Test release and user testing sign-off',
     uatBiz: 'User testing sign-off', deploymentOwner: 'Hand over and MetLife UAT deployment', opsOwner: 'Monitoring and roll-back', compliance: 'Consent and outreach changes'
   };
 

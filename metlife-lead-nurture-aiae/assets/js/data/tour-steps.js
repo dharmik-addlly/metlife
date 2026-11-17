@@ -157,7 +157,7 @@
     {
       id: 'T20', chapter: 'Build the context', track: FULL, oldScreens: [7], page: 'context', params: hero('package', 'context.documents', { sys: 'jp-newsletter', ws: JP }),
       highlight: 'context-package', title: 'The Context Package',
-      narration: 'Aiko reviews one versioned Context Package for the Japan project: context summary, source register, lead journey, assumptions and open questions, plus a six-part solution outline.',
+      narration: 'Aiko reviews one versioned Context Package for this system: context summary, source register, lead journey, assumptions and open questions, plus a six-part solution outline.',
       notes: ['Held inputs and pending decisions stay visible; no content is treated as approved by drafting it.'],
       feedback: ['R3 Keep the context package, in India content']
     },
@@ -221,48 +221,10 @@
       notes: [],
       feedback: ['R2 Show the story stage by stage']
     },
-    /* These in-app approval work items are separate from MetLife IT's manually raised support tickets. */
-    {
-      id: 'T25A', chapter: 'Azure Boards', track: FULL, oldScreens: [], page: 'boards', params: hero('board', 'context.approved'),
-      highlight: 'boards-rail', title: 'Your tickets are in Azure Boards',
-      narration: 'These cards are AIAE approval work items for people working on this lead nurturing system. They are separate from MetLife IT support tickets. MetLife IT raises and follows up on support requests manually, outside AIAE; this board does not track them.',
-      notes: ['Presenter: point at Azure Boards in the left menu.', 'AIAE\u2019s own work, like analysing and building, is not ticketed here: only work that needs a person.', 'The support-request boundary appears later on the IT support requests screen.'],
-      feedback: ['P23 Code review']
-    },
-    {
-      id: 'T25B', chapter: 'Azure Boards', track: FULL, oldScreens: [], page: 'boards', params: hero('board', 'context.approved'),
-      highlight: 'boards-board', title: 'The board: from New to Closed',
-      narration: 'Each card is one thing a person has to do, assigned to the right people. The Context tickets are Closed because that stage was approved; the Requirements tickets are New. Statuses follow the approvals, so nobody updates tickets by hand. Drag a card to another column to change its state.',
-      notes: ['Presenter: drag a card to another column. The count and the progress bar update. In the tour the move is shown but not saved.', 'Keyboard: focus a card and press the left or right arrow key.'],
-      feedback: ['P23 Code review']
-    },
-    {
-      id: 'T25C', chapter: 'Azure Boards', track: FULL, oldScreens: [], page: 'boards', params: hero('work-items', 'context.approved'),
-      highlight: 'boards-list', title: 'Work items: the list and the link out',
-      narration: 'The same tickets as a list: who each is assigned to, its state and its stage. Open a ticket to see what the person has to do, where to do it in AIAE, and the link it has in Azure DevOps. From here the tour carries on with the requirements.',
-      notes: ['Presenter: click a ticket ID or title to open the work item view.', 'In this prototype the board is not connected to a live Azure DevOps project.'],
-      feedback: ['P30 Monitoring in business words']
-    },
-    {
-      id: 'T26', chapter: 'System home & approvals', track: FULL, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved'),
-      highlight: 'artifacts-cards', title: 'Designed by AIAE',
-      narration: 'Cards for what AIAE created appear one by one; upcoming ones stay greyed until they exist.',
-      notes: [],
-      feedback: ['R2 Artifacts appear one by one']
-    },
-    {
-      id: 'T27', chapter: 'System home & approvals', track: FULL, oldScreens: [5], page: 'system', params: hero('overview', 'context.approved'),
-      highlight: 'sessions-list', title: 'Conversations',
-      narration: 'Every chat session is listed with what it was about and what came out of it.',
-      notes: [],
-      feedback: ['R2 Chat sessions visible']
-    },
-
-    /* ---------------------------------------------------------------- 6. Requirements */
     {
       id: 'T28', chapter: 'Requirements', track: FULL, oldScreens: [8], page: 'requirements', params: hero('review', 'requirements.review', { req: 'REQ-02' }),
       highlight: 'req-card', title: 'Review the project requirements',
-      narration: 'The Japan project shows the current saved requirements, each with a business rule and an expected result. A named owner, permitted source record and any required business answer must be confirmed before approval. Reference wording remains a proposal until people review it.',
+      narration: 'This system shows the current saved requirements, each with a business rule and an expected result. A named owner, permitted source record and any required business answer must be confirmed before approval. Reference wording remains a proposal until people review it.',
       notes: [],
       feedback: ['P10 Requirements in business words']
     },
@@ -313,7 +275,7 @@
     {
       id: 'T31', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('sources', 'data.sources'),
       highlight: 'source-grid', title: 'Lead sources',
-      narration: 'Candidate sources include web forms, consent records, a campaign service, messaging providers and a sales queue. Adobe Campaign and Salesforce are illustrative options; owners, access and actual systems must be confirmed during discovery.',
+      narration: 'Candidate sources include web forms, consent records, a campaign service, messaging providers and a sales queue. Each record shows its reference document, owner and permitted use for the Data Owner to confirm before mapping. Adobe Campaign and Salesforce are illustrative options; actual systems and access are confirmed during discovery.',
       notes: [],
       feedback: ['P12 Data sources visible']
     },
@@ -473,32 +435,22 @@
     {
       id: 'T45', chapter: 'Plan', track: FULL, oldScreens: [15, 16], page: 'plan', params: hero('plan', 'plan.review'),
       highlight: 'requirement-plan', title: 'Build plan by requirement',
-      narration: 'Each approved requirement has one tile. Open it to see only its tasks, dependencies, owner and estimate.',
+      narration: 'Review the task cards, owners, estimates and dependencies. Saved work also records permitted files, interface references, expected outputs, development checks, selected reviews and approved case links. Missing decisions hold Plan approval; this reference preview runs no build.',
       notes: [],
       feedback: ['P18 Build plan in business words']
     },
     {
       id: 'T47', chapter: 'Plan', track: FULL, oldScreens: [17], page: 'plan', params: hero('tests', 'plan.review'),
-      highlight: 'scenarios', title: 'Approved test cases (locked)',
-      narration: 'Plan only links to the test and UAT cases the QA Lead already locked on Requirements. It cannot add, rewrite or weaken them; each requirement shows its scenarios, cases and linked tasks.',
+      highlight: 'scenarios', title: 'Review case coverage',
+      narration: 'Explore each requirement’s reference scenarios, case proposals and linked tasks. Open a card to inspect inputs and expected results on Requirements. In saved work, cases must be approved there first; the separate Plan decision below reviews task contracts and never changes those cases.',
       notes: [],
       feedback: ['P20 Tests before code']
     },
 
-    /* ---------------------------------------------------------------- 9B. Time & budget */
     {
-      id: 'T47A', chapter: 'Time & budget', track: FULL, oldScreens: [], page: 'budget', params: hero('budget', 'budget.review'),
-      highlight: 'budget-tiles', title: 'Time and budget before any coding',
-      narration: 'AIAE estimates all approved tasks: typical and cautious working time, and the dev-container hours. AIAE prices every cost line itself from the approved plan (compute, MetIQ tokens, security scans, services and paused storage after handover), each as a range with its basis. Nobody types a rate in: the Business Owner and the Budget Owner approve the estimate or ask for changes before coding starts. It is an estimate, with no guaranteed completion date.',
-      notes: ['The forecast is refreshed with actual results after each completed task.'],
-      feedback: ['P5 Named approvers']
-    },
-
-
-    {
-      id: 'T47B', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'budget.approved'),
-      highlight: 'preview-build', title: 'A container preview, after plan and budget',
-      narration: 'After the Build plan and Time & budget are approved, AIAE builds a container preview from the approved prototype on sample data: tests and scans, Docker, CSA, ACR, then approved India dev capacity. It waits until MetLife reports that the required access is approved and active.',
+      id: 'T47B', chapter: 'Deployed preview', track: FULL, oldScreens: [], page: 'design', params: hero('preview', 'plan.approved'),
+      highlight: 'preview-build', title: 'Review preview readiness after Plan',
+      narration: 'After the Build plan is approved, AIAE builds a container preview from the approved prototype on sample data: tests and scans, Docker, CSA, ACR, then the approved development environment. It waits until MetLife reports that the required access is approved and active.',
       notes: ['This is the second prototype approval. Stage 04 approved the click-through design and deployed nothing.'],
       feedback: ['v2.2 06b Prepare prototype container']
     },
@@ -513,16 +465,16 @@
     /* ---------------------------------------------------------------- 10. Build */
     {
       id: 'T48', chapter: 'Build', track: FULL, oldScreens: [18, 19, 20], page: 'build', params: hero('build', 'build.running'),
-      highlight: 'task-timeline', title: 'Coding agent',
-      narration: 'The coding agent implements the approved plan task by task. Each task works on its own branch, cut from development; nothing is written to main.',
+      highlight: 'task-timeline', title: 'Prepare the Build candidate',
+      narration: 'The approved Plan defines tasks, dependencies, permitted files, interfaces and protected case links. Saved work prepares a versioned local candidate from those exact inputs. This reference example runs no coding or tools.',
       notes: [],
       feedback: ['P21 Safe sandbox']
     },
     {
       id: 'T51', chapter: 'Build', track: FULL, oldScreens: [21], page: 'build', params: hero('changes', 'build.review'),
-      highlight: 'change-cards', title: 'What changed',
-      narration: 'Code appears only now, after the first build. AIAE re-checks it against the approved requirements and the scenario checks, and says in plain words how many pass. The changed files are listed below, ready to open. This view is for reading; the checks decide what merges.',
-      notes: ['Presenter: point at the AIAE code review card, then at the list of changed files below it.'],
+      highlight: 'change-cards', title: 'Review the change manifest',
+      narration: 'The manifest identifies each proposed addition, modification or deletion and its task, requirements and protected case references. These are candidate proposals, not applied repository changes.',
+      notes: [],
       feedback: ['R2 Code comes at the very end']
     },
     {
@@ -534,73 +486,73 @@
     },
     {
       id: 'T52C', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor' }),
-      highlight: 'code-editor', title: 'Open the code in the editor',
-      narration: 'The same code is editable here. The explorer lists the changed files, the code is in the middle, and what AIAE found about it is on the right.',
-      notes: ['Presenter: point at the explorer, the code pane and the AIAE code review rail.', 'Change a file and AIAE re-checks it.'],
+      highlight: 'code-editor', title: 'Inspect source and proposal',
+      narration: 'Compare the recorded source snapshot with the proposed file content. Saved work records SHA-256 hashes and an explicit operation against an approved task and file boundary.',
+      notes: [],
       feedback: ['P23 Code review']
     },
     {
-      id: 'T52D', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor', codedemo: 'break-consent' }),
-      highlight: 'ai-review', title: 'AIAE re-checks your change',
-      narration: 'After you save, AIAE re-reads the code, compares it with the approved requirements and runs the scenario checks again. Anything that no longer matches comes back as a question, with the rule it breaks and the scenario it fails.',
-      notes: ['Demo state: a reviewer change that takes the do-not-contact check out of the consent file.', 'The panel on the right also lists every rule and scenario AIAE checks.'],
+      id: 'T52D', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'failure' }),
+      highlight: 'ai-checks', title: 'A sample check catches missing consent',
+      narration: 'This sample consent check fails because a missing permission reaches the contact route. The expected result stays fixed: hold contact. The next step shows the bounded correction; no actual checks run in this prototype.',
+      notes: [],
       feedback: ['P23 Code review']
     },
     {
-      id: 'T52E', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor', codedemo: 'break-consent' }),
-      highlight: 'ai-finding', title: 'You decide what happens',
-      narration: 'Let AIAE fix it, or read the rule behind it. A failing check keeps the task from merging until it passes on the same branch.',
-      notes: ['Presenter: click "Let AIAE fix it" and show the file and the checks going back in sync.', 'Keeping your own version does not pass the check.'],
+      id: 'T52E', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'correction' }),
+      highlight: 'ai-finding', title: 'Correct the code, preserve the expectation',
+      narration: 'Candidate 02 restores the missing-consent guard and leaves the approved expected result unchanged. The sample correction preserves human-owned changes and supplied scores; it does not rewrite tests to pass.',
+      notes: [],
       feedback: ['P23 Code review']
     },
     {
-      id: 'T52F', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { open: 'editor', codedemo: 'applied' }),
-      highlight: 'ai-checks', title: 'Your code and AIAE code stay in sync',
-      narration: 'The fix goes into your version of the file, the scenario checks pass again and the diff shows the net change of both.',
-      notes: ['The badge on the file says it was changed by you and AIAE.', 'The same file is in the diff behind the editor.'],
+      id: 'T52F', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('changes', 'build.review', { demoStage: 'review' }),
+      highlight: 'ai-review', title: 'Independently review the corrected candidate',
+      narration: 'The sample reviewer considers candidate 02, the corrected consent finding and the sample check summary together. This illustrative acceptance does not create a saved signature or Code approval. The reviewed candidate next moves to independent testing.',
+      notes: [],
       feedback: ['P23 Code review']
     },
     {
       id: 'T51A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('pipeline', 'build.review'),
-      highlight: 'task-pipeline', title: 'Every task goes through the pipeline',
-      narration: 'Each task gets its own branch, then PR checks (secret and dependency scans, tests, build, SonarQube, Veracode), an automatic merge into development and a CI image. A task that fails goes back to the same branch. No person approves code here; Azure Boards moves each ticket for you.',
-      notes: ['Presenter: point at the PR and CI checks, then at one row of the table.', 'A person closes the tickets later, after acceptance.'],
+      highlight: 'task-pipeline', title: 'Task ordering and planned checks',
+      narration: 'Review the approved dependency order and each task’s file boundaries and selected checks. Shared-file edits must follow the Plan ordering; no branch, CI image or merge is created in this local workspace.',
+      notes: [],
       feedback: ['P22 Safe pipeline']
     },
     {
       id: 'T52A', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sandbox-build', 'build.sandboxBuilt'),
-      highlight: 'build-sandbox', title: 'Dev environment',
-      narration: 'Once every task has passed its PR and CI checks, AIAE creates the isolated dev environment and applies the database schema to it. Nothing touches production systems or production records.',
-      notes: ['Reached from the Task pipeline once the checks pass.', 'Steps: create the sandbox, then apply the database schema.'],
+      highlight: 'build-sandbox', title: 'Review execution prerequisites',
+      narration: 'The application has a separate workspace and database boundary, while approved access remains explicit. This is an illustrative environment layout; the prototype creates no runtime, database or external connection.',
+      notes: [],
       feedback: ['P21 Safe sandbox']
     },
     {
       id: 'T52B', chapter: 'Build', track: FULL, oldScreens: [], page: 'build', params: hero('sample-data', 'build.sampleDataReady'),
-      highlight: 'sample-data-generator', title: 'Sample data',
-      narration: 'With the dev environment ready, AIAE seeds made-up sample leads, validates them, and checks that every approved test scenario has the data it needs. Only sample data is used. Testing starts next.',
-      notes: ['Reached from "Go to sample data generator" once the sandbox is ready.', 'Steps: seed, validate, then cover every test scenario.'],
+      highlight: 'sample-data-generator', title: 'Protect case inputs',
+      narration: 'Review the sample missing-consent, duplicate and supplied-score fixtures alongside protected case links. Continue to Test with the selected application and fixed expected results. These sample inputs do not create application records.',
+      notes: [],
       feedback: ['P21 Safe sandbox', 'P24 Test results visible']
     },
 
     /* ---------------------------------------------------------------- 11. Test */
     {
-      id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22, 23, 24], page: 'test', params: hero('running', 'test.running'),
-      highlight: 'scenario-progress', title: 'Each task is tested on sample leads',
-      narration: 'Every scenario runs on the sample India leads, grouped by requirement. A task whose tests pass moves to Review in Azure Boards; one that fails goes back to its own branch.',
-      notes: [],
+      id: 'T53', chapter: 'Test', track: FULL, oldScreens: [22, 23, 24], page: 'test', params: hero('running', 'test.running', { run: '1' }),
+      highlight: 'scenario-progress', title: 'Independent testing finds a consent failure',
+      narration: 'The approved cases run on Candidate 02, exactly as Build handed it over. Passed, failed, blocked and not-run cases look different, and blocked or not-run cases are never counted as passed. The failed consent case shows its inputs, its fixed approved expected result, what the sample run observed and why. Sample results only; nothing runs.',
+      notes: ['Open any case pill under Coverage to see its steps, both runs and the approved expected result.'],
       feedback: ['P24 Test results visible']
     },
     {
-      id: 'T56A', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('final', 'test.fixed'),
-      highlight: 'final-testing', title: 'Final system testing',
-      narration: 'When every task has passed, AIAE tests the whole system together: regression, complete journeys, integrations, accessibility, security and recovery. It then reconciles each requirement, task, PR, test result and open defect before the evidence report.',
-      notes: ['Presenter: point at the traceability table; every row links a requirement to its tasks and results.'],
+      id: 'T56A', chapter: 'Test', track: FULL, oldScreens: [], page: 'test', params: hero('final', 'test.fixed', { run: '2' }),
+      highlight: 'retest-history', title: 'Correct it, retest, then test the whole system',
+      narration: 'Candidate 03 changes only the send path and leaves the approved expected result untouched. Run 1 stays on record, eligible cases are retested and the earlier failure now passes. Cases without the required prerequisites remain blocked or not run. Final system checks below cover regression, journeys, integrations, accessibility, security and recovery; blocked and not-run checks stay open.',
+      notes: ['Presenter: the Run 1 and Run 2 bars show the correction without hiding the first result.'],
       feedback: ['P24 Test results visible']
     },
     {
       id: 'T56', chapter: 'Test', track: FULL, oldScreens: [25], page: 'test', params: hero('evidence', 'test.evidence'),
-      highlight: 'evidence-toc', title: 'Evidence report',
-      narration: 'Results for every scenario on the exact version tested, including the issue and its re-test.',
+      highlight: 'test-review', title: 'Review the evidence and hand over',
+      narration: 'The sample independent reviewer considers both runs, the finding and its retest, and the cases still untested. Untested cases are not counted as passed; they travel with the handover as known limitations. Continue to Hand over keeps the selected application. No signature or approval is saved here.',
       notes: [],
       feedback: ['P27 Evidence for audit']
     },
@@ -608,25 +560,24 @@
     /* ---------------------------------------------------------------- 12. Handover */
     {
       id: 'T59', chapter: 'Handover', track: FULL, oldScreens: [], page: 'approvals', params: { ws: IN, at: 'golive.confirm', u: '1' },
-      highlight: 'approvals-list', title: 'Deployment approval inbox',
-      narration: 'The handover needs two people: Vikram Singh (Deployment Owner) and Rohan Gupta (QA and UAT lead). Each sees one clear decision assigned to them: accept the Version 1 handover. The row shows the system, role, version and what the acceptance unlocks.',
+      highlight: 'approvals-list', title: 'The handover request reaches its recipients',
+      narration: 'The handover request appears in the inbox of the configured recipients. Each row shows the system, the role it is addressed to, the version and what acceptance would unlock. This is a sample request: nothing is recorded or approved in the walkthrough.',
       notes: ['Approvals can be opened here or completed on the artifact they govern.'],
       feedback: ['P5 Named approvers']
     },
     {
       id: 'T60', chapter: 'Handover', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm'),
-      highlight: 'golive-decision', title: 'Accepting the handover',
-      narration: 'All the release documents are present and reviewed: the delivery record with PR links, image digest and the dev environment cleanup, the UAT sheet and deployment guide, known limitations and required access, and the runbooks. The Deployment Owner and the QA and UAT lead accept it, which records Version 1 and hands it over to MetLife.',
-      notes: [],
-      feedback: ['P29 Release readiness', 'P5 Named approvers'],
-      actions: [{ label: 'Approve as Vikram Singh (Deployment Owner)', run: 'approve-as', data: { gate: 'golive' }, done: 'Version 1 handed over to MetLife.' }]
+      highlight: 'handover-package', title: 'Inspect the handover package',
+      narration: 'Candidate 03 goes to MetLife with a source and change manifest, setup guide, data notes, the case and result summary, known limitations, operations guidance and a validation guide. Each item opens in a reader with its status. Items with unresolved work are marked, and one item is honestly shown as not available. All of it is sample content.',
+      notes: ['Presenter: the test summary above matches the Test stage; untested cases are not counted as passed.'],
+      feedback: ['P29 Release readiness']
     },
     {
-      id: 'T61', chapter: 'Handover', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm', { sim: 'activation' }),
-      highlight: 'golive-activation', title: 'Handed over to MetLife',
-      narration: 'A compact transition hands the package over. AIAE work on this candidate ends here. MetLife then runs SIT, QA and UAT in its own environments.',
+      id: 'T61', chapter: 'Handover', track: FULL, oldScreens: [], page: 'go-live', params: hero('readiness', 'golive.confirm', { demoStage: 'review' }),
+      highlight: 'golive-decision', title: 'Open items and the recipient review',
+      narration: 'The named recipients check completeness and every open item. Blocked and not-run cases and final system checks keep their reason, owner and next action; the corrected consent finding is listed as resolved. Recipient review is pending; no handover acceptance is recorded. AIAE work ends here, and MetLife then tests, accepts and deploys outside AIAE.',
       notes: [],
-      feedback: ['P29 Release readiness']
+      feedback: ['P29 Release readiness', 'P5 Named approvers']
     },
 
     /* ---------------------------------------------------------------- 13. MetLife delivery */
@@ -806,17 +757,17 @@
   var included = [
     'T01', 'T03', 'T07', 'T10', 'T11', 'T77',
     'T12', 'T13', 'T15', 'T20', 'T21', 'T22',
-    'T25', 'T25A', 'T25B', 'T25C', 'T28', 'T30', 'T30A', 'T30B', 'T30C', 'T30D', 'T31', 'T32', 'T34', 'T35',
+    'T25', 'T28', 'T30', 'T30A', 'T30B', 'T30C', 'T30D', 'T31', 'T32', 'T34', 'T35',
     'T36', 'T37', 'T38', 'T39', 'T43A', 'T43AA', 'T43AB', 'T43AC', 'T43B', 'T43C', 'T43D', 'T40', 'T42', 'T43', 'T43E',
     'T45', 'T47', 'T48', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
     'T53', 'T56', 'T58', 'T59', 'T60', 'T61',
     'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68',
-    'T45', 'T47', 'T47A', 'T47B', 'T47C', 'T48', 'T51A', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
+    'T45', 'T47', 'T47B', 'T47C', 'T48', 'T51A', 'T51', 'T52C', 'T52D', 'T52E', 'T52F', 'T52A', 'T52B',
     'T53', 'T56A', 'T56', 'T59', 'T60', 'T61', 'T84', 'T58', 'T85',
     'T80', 'T81', 'T82', 'T83', 'T78',     'T62', 'T63', 'T64', 'T65', 'T65A', 'T66', 'T66A', 'T73', 'T67', 'T74', 'T75', 'T76', 'T68'
   ];
   AIAE.defineTourSteps(allSteps.filter(function (step) {
-    return included.indexOf(step.id) !== -1 && step.chapter !== 'Monitoring' && step.chapter !== 'Next version';
+    return included.indexOf(step.id) !== -1 && allSteps.indexOf(step) <= allSteps.findIndex(function (s) { return s.id === 'T61'; }) && step.chapter !== 'Monitoring' && step.chapter !== 'Next version';
   }).map(function (step) {
     var clean = Object.assign({}, step);
     delete clean.actions;

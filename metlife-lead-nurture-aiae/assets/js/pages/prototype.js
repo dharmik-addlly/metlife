@@ -63,51 +63,7 @@
     return { key: key, label: key, group: 'Screen' };
   }
   function sendPrototypeChange(ctx, text, targetScreen) {
-    var t = String(text || '').trim();
-    if (!t || !ctx.sys) return;
-    if (ctx.jobs.isRunning(ctx.sys, 'design.prototype-revise')) {
-      ui().toast({ tone: 'info', text: 'AIAE is still making the last change. Send this one when it is ready.' });
-      return;
-    }
-    var feature = AIAE.design ? AIAE.design.classify(t) : 'custom';
-    var IN = ctx.sys.market === 'IN';
-    var plan = {
-      thanksMessage: { screens: ['thanks'], notes: [IN ? 'Adds a Hindi thank-you message under the confirmation.' : 'Adds a Japanese thank-you message under the confirmation.'], title: IN ? 'Hindi thank-you message' : 'Japanese thank-you message', before: ['Confirmation text only'], after: ['Confirmation plus a thank-you message'] },
-      shortConsent: { screens: ['signup'], notes: ['Shortens the consent step to one clear line and removes the life-event question.'], title: 'Shorter consent step', before: ['Long consent text and 3 survey questions'], after: ['One-line consent and 2 questions'] },
-      scoreDetail: { screens: ['lead-queue'], notes: ['Shows the priority score and the top reason on every queue card.'], title: 'Priority score and reason on queue cards', before: ['Score chip only'], after: ['Score chip plus the event that raised it'] },
-      custom: { screens: [targetScreen || 'lead-queue'], notes: ['Applies your request: "' + t + '".'], title: t.length > 60 ? t.slice(0, 57) + '…' : t, before: ['As in the previous version'], after: ['Updated as requested'] }
-    }[feature] || { screens: [targetScreen || 'lead-queue'], notes: ['Applies your request: "' + t + '".'], title: t.length > 60 ? t.slice(0, 57) + '…' : t, before: ['As in the previous version'], after: ['Updated as requested'] };
-
-    if (targetScreen && plan.screens.indexOf(targetScreen) === -1) {
-      plan.screens = [targetScreen];
-      plan.title = (screenInfo(targetScreen, ctx).label || targetScreen) + ': ' + (t.length > 40 ? t.slice(0, 37) + '…' : t);
-      plan.notes = ['Updates ' + (screenInfo(targetScreen, ctx).label || targetScreen) + ' per request: "' + t + '".'];
-    }
-
-    var next = (AIAE.design ? AIAE.design.latest(ctx.sys) : curV(ctx)) + 1;
-    var sesId = 'ses-proto-v' + next;
-    var now = U.now();
-
-    AIAE.store.commit('Prototype change request', function (s) {
-      s.threads = s.threads || {};
-      (s.threads['design:prototype'] = s.threads['design:prototype'] || []).push({ id: U.uid('m'), at: now, role: 'user', text: t });
-      if (ctx.lifecycle && ctx.lifecycle.startSession) {
-        ctx.lifecycle.startSession(s, { id: sesId, title: 'Prototype changes → v' + next, stage: 'design', view: 'prototype', at: now, messageCount: 1 });
-      }
-      s.design = s.design || {};
-      s.design.pending = { text: t, feature: feature, title: plan.title, screens: plan.screens, screenLabels: plan.screens.map(function (k) { return screenInfo(k, ctx).label; }), notes: plan.notes, before: plan.before, after: plan.after, sessionId: sesId };
-    });
-
-    AIAE.store.commit('AIAE plan', function (s) {
-      var lines = plan.screens.map(function (k, i) { return '- ' + screenInfo(k, ctx).label + ': ' + plan.notes[i]; });
-      (s.threads['design:prototype'] = s.threads['design:prototype'] || []).push({ id: U.uid('m'), at: U.now(), role: 'assistant', text: 'Here is my plan for v' + next + ':\n' + lines.join('\n') + '\n- Consent and contact rules stay as approved.\n\nI\'m starting now. v' + curV(ctx) + ' stays available.' });
-      if (ctx.lifecycle && ctx.lifecycle.updateSession) {
-        ctx.lifecycle.updateSession(s, sesId, { messageCount: 2 });
-      }
-    });
-
-    ctx.jobs.start(ctx.sys.id, 'design.prototype-revise');
-    ui().toast({ tone: 'ai', title: 'AIAE is creating v' + next, text: 'Applying change to ' + screenInfo(targetScreen, ctx).label });
+    return AIAE.design.requestPrototypeChange(ctx,text,targetScreen);
   }
 
   function ui() { return AIAE.ui; }
@@ -212,7 +168,7 @@
           ${icon('edit', { size: 14 })}<span>Request change on this screen</span>
         </button>
         ${AIAE.preview ? h`<span class="p-proto-uat">Read-only reference</span>` : isApproved ? h`<span class="p-proto-approved">${icon('check-circle', { size: 14 })}<span>Design approved</span></span><a class="p-proto-btn p-proto-btn--plan" href="${ctx.nav.stageHref(sys, 'plan')}"><span>Build Plan</span>${icon('arrow-right', { size: 12 })}</a>` : h`<button type="button" class="p-proto-btn p-proto-btn--approve" data-action="proto-approve-btn">
-          ${icon('check', { size: 14 })}<span>Approve prototype</span>
+          ${icon('check', { size: 14 })}<span>Review prototype</span>
         </button>`}
         ${uat ? h`<a class="p-proto-report" href="${ctx.nav.href('uat', { sys: sys.id, view: 'testing', tab: 'issues' })}">${icon('flag', { size: 14 })}<span>Report an issue</span></a>` : ''}
       </div>
@@ -593,7 +549,7 @@
         var s = S(ctx);
         s.state = s.state || {};
         s.state.handedOff = el.dataset.lead;
-        toast('Lead handed off to advisor queue.');
+        toast('Sample handoff shown. No external request was sent.');
         ctx.rerender();
       },
       'proto-sheet-fill': function (ctx, el) {
@@ -610,12 +566,12 @@
         var next = (AIAE.design ? AIAE.design.latest(ctx.sys) : v) + 1;
         var suggestions = {
           'signup': ['Shorter 1-line consent', 'Add phone number field', 'Remove life event question', 'Add instant quote preview'],
-          'preferences': ['Add WhatsApp opt-in toggle', 'Set default quiet hours 21:00-08:00', 'Add channel frequency slider'],
-          'thanks': ['Add Hindi thank-you message', 'Add policy brochure download link', 'Show advisor contact card'],
+          'preferences': [ctx.sys.market==='JP'?'Clarify email consent wording':'Add WhatsApp opt-in toggle', 'Set default quiet hours 21:00-08:00', 'Add channel frequency slider'],
+          'thanks': [ctx.sys.market==='JP'?'Add Japanese thank-you message':'Add Hindi thank-you message', 'Add policy brochure download link', 'Show advisor contact card'],
           'advisor-signin': ['Add MetLife Okta SSO button', 'Remember device toggle', 'Role switcher demo'],
           'lead-queue': ['Show priority score & reason on card', 'Add filter by product interest', 'Sort by SLA deadline'],
           'lead-profile': ['Highlight recent life events', 'Add income bracket tier', 'Show consultation notes history'],
-          'nurture-timeline': ['Highlight clicked email events', 'Show WhatsApp delivery status', 'Filter by channel'],
+          'nurture-timeline': ['Highlight clicked email events', ctx.sys.market==='JP'?'Show email delivery status':'Show WhatsApp delivery status', 'Filter by channel'],
           'handoff': ['Add warm-transfer summary notes', 'Include preferred appointment time', 'Auto-assign top advisor'],
           'campaign-dashboard': ['Add channel conversion chart', 'Show weekly drop-off funnel', 'Export CSV summary']
         }[key] || ['Update layout styling', 'Revise field copy', 'Add action button'];
@@ -648,8 +604,8 @@
               }
             });
           },
-          onPrimary: function (d) {
-            var ta = d.querySelector('#p-proto-screen-notes');
+          onPrimary: function (data, dialog) {
+            var ta = dialog.querySelector('#p-proto-screen-notes');
             var val = ta ? ta.value.trim() : '';
             if (!val) {
               ui().toast({ tone: 'warning', text: 'Please describe the change first.' });
@@ -661,36 +617,10 @@
         });
       },
       'proto-approve-btn': function (ctx) {
-        var v = curV(ctx);
-        AIAE.store.commit('Approve prototype from player', function (s) {
-          s.gates = s.gates || {};
-          s.gates.design = s.gates.design || {};
-          s.gates.design.status = 'approved';
-          s.gates.design.approvedAt = U.now();
-          s.gates.design.approvedBy = ctx.user ? ctx.user.id : ctx.session.userId;
-          s.gates.design.approvedVersion = v;
-          s.design = s.design || {};
-          s.design.approvedVersion = v;
-          s.design.reviewVersion = v;
-          (s.artifacts || []).forEach(function (a) {
-            if (a.id === 'art-architecture' || a.id === ('art-prototype-v' + v)) {
-              a.reviewed = true;
-              a.reviewedAt = U.now();
-              a.reviewedBy = ctx.user ? ctx.user.id : ctx.session.userId;
-              a.status = 'approved';
-            }
-          });
-        });
-        AIAE.bus.emit('gate:approved', { gate: 'design', sysId: ctx.sys.id });
-        ctx.jobs.startGroup(ctx.sys.id, ['plan.planning']);
-        ui().toast({
-          tone: 'success',
-          title: 'Design approved',
-          text: 'Registration and the ARB decision come next; the Build plan is drafted meanwhile.'
-        });
-        setTimeout(function () {
-          window.location.href = ctx.nav.href('design', { sys: ctx.sys.id, view: 'governance' });
-        }, 350);
+        var result,options=AIAE.design.options(ctx.sys),v=curV(ctx);
+        AIAE.store.commit('Review prototype from player',function(state){result=AIAE.design.review(state.systems[ctx.sys.id],'prototype',v,options);});
+        ui().toast({tone:result.ok?'success':'warning',title:result.ok?'Prototype review recorded':'Review not recorded',text:result.ok?'Complete the separate Design decision in Prototype & review.':result.reason});
+        ctx.rerender();
       },
       'la-signin': function (ctx) { toast('Signed in as ' + S(ctx).user.name + ' (sample account).'); go(ctx, 'dashboard'); },
       'la-signout': function (ctx) { S(ctx).signedIn = false; ctx.nav.setView('app', { screen: 'signin', id: null }); },
@@ -747,14 +677,15 @@
     },
     forms: {
       'pp-signup': function (ctx, form, d) {
+        if(!String(d.name||'').trim()||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.email||''))||d.consent!=='1'){ui().toast({tone:'warning',text:'Enter a name and valid email, and confirm consent before continuing.'});return;}
         var s = S(ctx);
         s.state = s.state || {};
         s.state.submitted = true;
-        toast('Intake form submitted successfully.');
+        toast('Sample sign-up complete. No customer record was submitted.');
         ctx.nav.setView('app', { screen: 'thanks' });
       },
       'pp-prefs': function (ctx, form, d) {
-        toast('Preferences saved successfully.');
+        toast('Sample preferences updated for this preview only.');
         ctx.nav.setView('app', { screen: 'thanks' });
       },
       'la-step': function (ctx, form, d) {
