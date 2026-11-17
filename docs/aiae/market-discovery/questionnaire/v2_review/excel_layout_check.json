@@ -1,0 +1,436 @@
+﻿[
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-01",
+        "ConfiguredHeight":  128,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-02",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-03",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-04",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  90,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-05",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-06",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-07",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-08",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  90,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-09",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-10",
+        "ConfiguredHeight":  128,
+        "ExcelAutoFitHeight":  105,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-11",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-12",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-13",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-14",
+        "ConfiguredHeight":  144,
+        "ExcelAutoFitHeight":  105,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-15",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-16",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-17",
+        "ConfiguredHeight":  144,
+        "ExcelAutoFitHeight":  90,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-18",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-19",
+        "ConfiguredHeight":  128,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-20",
+        "ConfiguredHeight":  256,
+        "ExcelAutoFitHeight":  210,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-21",
+        "ConfiguredHeight":  128,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-22",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-23",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-24",
+        "ConfiguredHeight":  144,
+        "ExcelAutoFitHeight":  105,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-25",
+        "ConfiguredHeight":  128,
+        "ExcelAutoFitHeight":  90,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-26",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-27",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-28",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-29",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-30",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-31",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-32",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-33",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-34",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-35",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-36",
+        "ConfiguredHeight":  256,
+        "ExcelAutoFitHeight":  180,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-37",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-38",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-39",
+        "ConfiguredHeight":  128,
+        "ExcelAutoFitHeight":  105,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-40",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-41",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-42",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-43",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-44",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-45",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-46",
+        "ConfiguredHeight":  144,
+        "ExcelAutoFitHeight":  90,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-47",
+        "ConfiguredHeight":  128,
+        "ExcelAutoFitHeight":  90,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-48",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-49",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-50",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-51",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Must Have",
+        "Question":  "MH-52",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-01",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-02",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-03",
+        "ConfiguredHeight":  128,
+        "ExcelAutoFitHeight":  90,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-04",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-05",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-06",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-07",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  75,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-08",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  60,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-09",
+        "ConfiguredHeight":  112,
+        "ExcelAutoFitHeight":  90,
+        "Fits":  true
+    },
+    {
+        "Sheet":  "Good To Have",
+        "Question":  "GH-10",
+        "ConfiguredHeight":  100,
+        "ExcelAutoFitHeight":  45,
+        "Fits":  true
+    }
+]

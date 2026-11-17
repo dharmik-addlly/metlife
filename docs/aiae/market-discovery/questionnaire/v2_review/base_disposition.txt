@@ -1,0 +1,70 @@
+V2.0 BASE QUESTION DISPOSITION
+All 63 original questions reviewed. Original priorities are Critical/High/Medium, not Must/Good.
+Every retained topic is refined for current versus required initial behaviour; references below identify consolidation/splits.
+
+MG-01 | Business objective | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-01
+MG-02 | Scope | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-01
+MG-03 | Definitions | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-21, MH-51
+MG-04 | Pain points and change | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-03, GH-01
+LS-01 | Source inventory | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-04
+LS-02 | Volume | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-47, GH-03
+LS-03 | Source performance | Original: High, Both | Reworded/refined; overlapping content consolidated | GH-09
+LS-04 | Ownership | Original: High, Both | Reworded/refined; overlapping content consolidated | MH-04
+LS-05 | Provenance | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-06, MH-08
+LS-06 | Seasonality | Original: Medium, Future Platform | Split/refined across related requirements; overlapping content consolidated | MH-47, GH-03
+LS-07 | Future sources | Original: Medium, Future Platform | Reworded/refined; overlapping content consolidated | GH-01
+CI-01 | Capture method | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-05
+CI-02 | Captured data | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-08
+CI-03 | Validation | Original: High, Both | Reworded/refined | MH-09
+CI-04 | Identity and duplicates | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-10, MH-11
+CI-05 | Permission evidence | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-31
+CI-06 | Timeliness and fallback | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-05, MH-39, MH-41
+QP-01 | Initial classification | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-13, GH-04
+QP-02 | Priority or score | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-14, GH-05
+QP-03 | Freshness and override | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-14, MH-36
+QP-04 | Qualification rule | Original: Critical, Both | Reworded/refined | MH-15
+QP-05 | Human review | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-35, MH-36, MH-52
+QP-06 | Assignment | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-06, MH-17
+QP-07 | Acceptance and reassignment | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-18, MH-19
+LJ-01 | End-to-end journey | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-07, MH-20, MH-23, MH-24
+LJ-02 | Statuses | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-21
+LJ-03 | Transitions | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-22, MH-24
+LJ-04 | Automation and ownership | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-07, MH-16, MH-17, MH-19, MH-20
+LJ-05 | No-response paths | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-25, MH-45
+LJ-06 | Re-entry and conflicts | Original: High, Future Platform | Reworded/refined; overlapping content consolidated | MH-22
+LJ-07 | Dormancy and revival | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-23, MH-25
+LJ-08 | Examples | Original: Medium, Both | Split/refined across related requirements; overlapping content consolidated | MH-51, GH-07
+EC-01 | Channel inventory | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-26
+EC-02 | Current versus future | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-26
+EC-03 | Preference and reachability | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-27, GH-04
+EC-04 | Content governance | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-28, MH-36, MH-52, GH-08
+EC-05 | Cadence | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-24, MH-29
+EC-06 | Engagement signals | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-24, MH-30, GH-08
+EC-07 | Stops and exceptions | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-32
+SI-01 | System inventory | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-12, MH-16, MH-38
+SI-02 | Systems of record | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-12, MH-38
+SI-03 | Data exchanges | Original: Critical, Future Platform | Split/refined across related requirements; overlapping content consolidated | MH-19, MH-39
+SI-04 | Integration pattern | Original: High, Future Platform | Reworded/refined; overlapping content consolidated | MH-39
+SI-05 | Contracts and identifiers | Original: High, Future Platform | Split/refined across related requirements; overlapping content consolidated | MH-10, MH-40
+SI-06 | Security and location | Original: Critical, Future Platform | Split/refined across related requirements; overlapping content consolidated | MH-33, MH-42
+SI-07 | Failure handling | Original: High, Future Platform | Reworded/refined; overlapping content consolidated | MH-41
+SI-08 | Test readiness | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-50, MH-51
+SI-09 | Constraints and roadmap | Original: Medium, Future Platform | Split/refined across related requirements; overlapping content consolidated | MH-03, GH-01
+CR-01 | Contact permission | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-31, MH-32
+CR-02 | Regulatory requirements | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-12, MH-33, MH-35
+CR-03 | Data location | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-33
+CR-04 | Retention and deletion | Original: High, Both | Reworded/refined | MH-34
+CR-05 | Access and audit | Original: High, Both | Reworded/refined | MH-37
+CO-01 | Conversion definition | Original: Critical, Both | Reworded/refined; overlapping content consolidated | MH-43
+CO-02 | Outcome source and linkage | Original: Critical, Future Platform | Reworded/refined; overlapping content consolidated | MH-43
+CO-03 | Attribution | Original: High, Future Platform | Split/refined across related requirements; overlapping content consolidated | MH-44, GH-10
+CO-04 | Funnel and targets | Original: High, Both | Split/refined across related requirements; overlapping content consolidated | MH-46, GH-08, GH-09, GH-10
+CO-05 | Negative and missing outcomes | Original: High, Future Platform | Reworded/refined; overlapping content consolidated | MH-45
+CO-06 | Feedback and reporting | Original: Medium, Future Platform | Split/refined across related requirements; overlapping content consolidated | MH-46, MH-49, GH-10
+OP-01 | Capacity | Original: High, Future Platform | Reworded/refined; overlapping content consolidated | MH-47
+OP-02 | Availability and recovery | Original: High, Future Platform | Reworded/refined | MH-48
+OP-03 | Monitoring and support | Original: High, Future Platform | Reworded/refined; overlapping content consolidated | MH-49
+OP-04 | Common versus market-specific | Original: Critical, Both | Split/refined across related requirements; overlapping content consolidated | MH-01, MH-03, MH-52
+
+Removed detail: LS-04 campaign-budget ownership (no identified initial-build dependency).
+Removed structure: stale Read Me inventory-sheet references, broken Response Summary formulas, hidden Lists sheet and redundant Priority/Scope columns. Classification now follows the two sheet names; scope is recorded in answers.

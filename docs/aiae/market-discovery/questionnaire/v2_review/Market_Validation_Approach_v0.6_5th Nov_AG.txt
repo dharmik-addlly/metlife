@@ -1,0 +1,93 @@
+
+PART word/document.xml
+P001: Market Validation Approach
+P002: Asia Digital Hybrid End-to-End Lead Management BRD  |  Internal guidance document (not for sending to markets)  |  Draft v0.3, 4 November 2026
+P003: 1. Why validate and what is being validated
+P004: The BRD gives an overall Asia view of the lead-management process, built from the business owner's understanding of Digital Hybrid and industry best practice. There is no detailed visibility of each market's actual practice, so the BRD's stages, entry channels, data, rules, gates and KPIs are assumptions. Validation turns these assumptions into confirmed requirements and records only the market variations that matter for a regional standard.
+P005: 2. Principles
+P006: Start from the Asia view. Markets confirm, correct or extend a prepared baseline; they do not describe their process from a blank page.
+P007: Ask only what changes the standard. Detail that would not change the regional requirement is out of scope.
+P008: Same questions, same format for every market, so answers can be compared.
+P009: Separate fact from preference. Ask what happens today, then what is needed.
+P010: Right person per topic. Distribution, Digital and Marketing, Compliance and Privacy, and Data or IT each answer their own sections.
+P011: 3. Approach
+P012: Step
+P013: What happens
+P014: Output
+P015: 1. Internal alignment
+P016: Review the BRD with the project owner, Technology and the build team; correct misunderstandings of the business requirement; agree what is a regional standard versus local detail
+P017: Aligned BRD and confirmed list of validation topics
+P018: 2. Identify the right respondents
+P019: For each of Japan, Korea, China, India and Bangladesh, name a coordinator and one respondent each for Distribution, Digital and Marketing, Compliance and Privacy, and Data or IT
+P020: Respondent list
+P021: 3. Test the pack with one market
+P022: Walk one market lead through the questionnaire to check clarity and length before wider release
+P023: Revised questionnaire
+P024: 4. Send the validation request
+P025: Send the Market Validation Request (separate document) with the BRD summary to all five markets with a named return date and contact
+P026: Issued request
+P027: 5. Clarification calls
+P028: Hold a short call per market to walk through the stage table and resolve unclear answers
+P029: Clarified responses
+P030: 6. Consolidate and compare
+P031: Record every response in a variance log; compare markets stage by stage
+P032: Variance log and comparison view
+P033: 7. Decide on variations
+P034: Classify each difference as: (a) fits the standard, (b) local configuration, (c) material exception that changes the standard, (d) market not ready
+P035: Agreed treatment per variation
+P036: 8. Update the BRD
+P037: Incorporate validated requirements and issue the updated BRD for approval
+P038: Validated BRD
+P040: PRISCILLA TO CHECK []: Dates, owners and sequencing of these steps are to be set by the project owner.
+P042: 4. Must have versus good to have
+P043: The market request is deliberately split so that markets are not overloaded. The test is simple: if the answer could change the regional standard, it is Must have. If it adds useful detail but would not change the standard, it is Good to have.
+P045: Must have (needed from every market)
+P046: Good to have (only if readily available, or on the follow-up call)
+P047: Workflow
+P048: Whether each stage exists, differs, merges or is missing; who changes ownership
+P049: Named teams and systems per stage; handover mechanics; response-time targets
+P050: Channels and entry
+P051: Which of organic, paid, agent-led and D2C are run; when new versus existing is known; how agent-led and D2C work
+P052: Detail of identity matching across channels; how organic and paid leads choose D2C or advisor
+P053: Existing customers
+P054: Journey differences; usable data; up-sell and cross-sell nurturing practice
+P055: Lead ownership detail; dormant and lapsed handling
+P056: Consent and compliance
+P057: Contact channels, consent, contact limits, content review, data-use and AI rules
+P058: None
+P059: Data and systems
+P060: Systems of record; data available for scoring; link from lead source to policy sold
+P061: Identifier reliability; funnel reporting frequency
+P062: Human controls
+P063: Agreement or difference on each assumed gate
+P064: None
+P065: Measures
+P066: Which KPIs are tracked and how they are defined
+P067: Baselines; additional measures
+P068: Market profile
+P069: Coordinator, respondents, channels run
+P070: Products; lead volumes
+P072: Recommended use: send the Must have items to all five markets as the first request. Collect Good to have items through the follow-up call or a second pass for markets that have the information, and do not hold up the standard waiting for them. The market request marks each question Must have or Good to have so respondents can see this for themselves.
+P073: 5. Who should answer what
+P074: Topic
+P075: Typical respondent
+P076: Workflow stages, lead channels (organic, paid, agent-led, D2C), ownership, advisor and agent model, conversion process, existing-customer up-sell and cross-sell
+P077: Distribution and Sales
+P078: Traffic generation, content, lead capture, campaigns, nurturing
+P079: Digital and Marketing
+P080: Consent, privacy, contact rules, communication review, product claims
+P081: Compliance and Privacy
+P082: Systems, data availability, integration, reporting
+P083: Data and IT
+P084: KPIs and baselines
+P085: Analytics or Distribution
+P087: 6. How responses are recorded
+P088: Each stage and question is answered as: A = Confirmed as described; B = Partly, with a stated difference; C = Different; D = Not applicable or not done today. Any B or C answer needs a short explanation and, where possible, an example or document. Responses go into a variance log with these fields: market, stage, topic, the Asia assumption, the market answer, impact on the standard, treatment (standard, local configuration, material exception, not ready), and owner.
+P089: 7. Deciding what counts as a material variation
+P090: A variation is material if it changes: the stage sequence or who performs it; the data available to the process; permitted contact, consent or channels; the human approvals required; or the definition of a lead status or KPI. Variations that affect only wording, tool names or local formatting are recorded but do not change the regional standard.
+P091: 8. Risks and how to manage them
+P092: Questionnaire fatigue. Pilot with one market, keep answers to tick-and-comment, use calls for detail.
+P093: Inconsistent interpretation. Provide definitions and examples in the request.
+P094: Markets describing the ideal rather than the actual. Ask separately for 'today' and 'needed'.
+P095: Over-localisation. Apply the materiality test before changing the standard.
+P096: Sensitive compliance topics. Route consent and privacy questions to Compliance and Privacy owners.
