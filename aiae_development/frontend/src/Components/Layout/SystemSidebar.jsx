@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -81,6 +81,18 @@ export default function SystemSidebar({
     }
     return initial;
   });
+
+  // Navigating with the header tabs should keep the active sidebar section visible.
+  useEffect(() => {
+    if (moduleId && module?.views.length) {
+      setExpandedModules((prev) => {
+        if (prev.has(moduleId)) return prev;
+        const next = new Set(prev);
+        next.add(moduleId);
+        return next;
+      });
+    }
+  }, [moduleId, module]);
 
   const toggleModuleExpanded = (moduleIdToToggle) => {
     setExpandedModules((prev) => {

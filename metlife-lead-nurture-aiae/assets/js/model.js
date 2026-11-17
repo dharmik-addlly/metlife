@@ -128,7 +128,7 @@
   /* ---------------------------------------------------------------- tables */
   var GATE_BY_CHECKPOINT = {
     'context.approved': 'context', 'requirements.review': 'repoBaseline', 'requirements.approved': 'requirements', 'data.sources': 'testCases', 'data.approved': 'data',
-    'design.approved': 'design', 'plan.ready': 'arb', 'plan.approved': 'plan', 'budget.approved': 'budget', 'build.provisioning': 'preview', 'build.approved': 'code', 'test.approved': 'uatRelease',
+    'design.approved': 'design', 'plan.ready': 'design', 'plan.approved': 'plan', 'budget.approved': 'budget', 'build.provisioning': 'preview', 'build.approved': 'code', 'test.approved': 'uatRelease',
     'golive.done': 'golive', 'enterprise.deployed': 'enterprise', 'uat.signedoff': 'uat', 'acceptance.approved': 'acceptance'
   };
   /* Jobs left running (at step 2) by a "running" checkpoint. A job definition can also declare
@@ -259,15 +259,14 @@
       { id: 'approve-data', label: 'Approve the data design', gate: 'data', view: 'model' }
     ],
     design: [
-      { id: 'architecture', label: 'Draft the system and AI architecture', ms: 'architectureReady', view: 'architecture' },
+      { id: 'architecture', label: 'Prepare component reference notes', ms: 'architectureReady', view: 'architecture' },
       { id: 'prototype', label: 'Build the clickable prototype', ms: 'prototypeReady', view: 'prototype' },
       { id: 'coverage', label: 'Check the requirements are covered', ms: 'coverage', view: 'review' },
       { id: 'resolve-design', label: 'Review the design and resolve comments', ms: 'commentsResolved', view: 'review' },
       { id: 'approve-prototype', label: 'Approve the prototype', ms: 'prototypeApproved', view: 'prototype' },
-      { id: 'approve-system', label: 'Approve the system and infrastructure architecture', ms: 'systemApproved', view: 'architecture' },
-      { id: 'approve-ai', label: 'Approve the AI architecture', ms: 'aiApproved', view: 'architecture' },
+      { id: 'approve-system', label: 'Review system and infrastructure notes', ms: 'systemApproved', view: 'architecture' },
+      { id: 'approve-ai', label: 'Review AI choices', ms: 'aiApproved', view: 'architecture' },
       { id: 'approve-design', label: 'Approve the design', gate: 'design', view: 'review' },
-      { id: 'approve-arb', label: 'Record the registration and ARB approval', gate: 'arb', view: 'governance' },
       { id: 'approve-preview', label: 'Accept the deployed prototype preview', gate: 'preview', view: 'preview' }
     ],
     plan: [
@@ -487,6 +486,7 @@
   }
   function refreshGates(sys) {
     if (!sys || !sys.gates) return sys;
+    if(AIAE.design && sys.gates.design && sys.gates.design.status==='approved' && !AIAE.design.currentSignoff(sys)){AIAE.GATE_ORDER.slice(gateIndex('design')).forEach(function(key){var gate=sys.gates[key];if(gate&&['approved','awaiting'].indexOf(gate.status)>=0){(gate.history||(gate.history=[])).push({status:'invalidated',at:Date.now(),version:gate.version,previous:{by:gate.approvedBy,signoffs:U.clone(gate.signoffs||{})},note:'Design inputs or reviewed output changed.'});gate.status='invalidated';gate.signoffs={};gate.approvedBy=null;gate.approvedAt=null;}});}
     AIAE.GATE_ORDER.forEach(function (k, i) {
       var g = sys.gates[k];
       if (!g) { g = sys.gates[k] = newGate(k); }
@@ -528,6 +528,7 @@
     var g = sys && sys.gates ? sys.gates[gateKey] : null;
     var def = AIAE.GATES[gateKey];
     if (!g || !def) return { ok: false, approved: false, pending: [], reason: 'This approval does not exist.' };
+    if(gateKey==='design')return {ok:false,approved:false,pending:[],reason:'Use the exact-version Design review sign-off.'};
     if (gateKey === 'repoBaseline' && !opts.replay) {
       var baselineCheck = baselineState(sys, opts.by, opts.role);
       if (!opts.by || !opts.role || !baselineCheck.current || opts.baselineVersion !== baselineCheck.current.number || !baselineCheck.ok) return { ok: false, approved: false, pending: pendingRoles(sys, gateKey), reason: baselineCheck.reasons[0] || 'Select the current baseline version and named reviewer.' };
@@ -615,6 +616,7 @@
     var def = AIAE.GATES[gateKey];
     if (!g || !def) { res.reasons.push('This approval does not exist.'); return res; }
     var uid = userIdOf(user);
+    if(gateKey==='design'){res.approved=!!(AIAE.design&&AIAE.design.currentSignoff(sys));res.reasons.push('Use the exact-version Design review sign-off.');return res;}
     if (def.auto && g.status !== 'approved') { res.reasons.push('This is an automatic check. It passes by itself when its checks are complete.'); return res; }
     if (gateKey === 'repoBaseline') {
       var baselineCheck = baselineState(sys, null);
@@ -1496,6 +1498,7 @@
     refreshGates(sys);
   }
   function approveAll(sys, gateKey, t) {
+    if(gateKey==='design' || gateKey==='arb' || !sys.gates[gateKey])return;
     if (sys.fixture) {
       var gate = sys.gates[gateKey];
       gate.status = 'approved'; gate.sample = true;

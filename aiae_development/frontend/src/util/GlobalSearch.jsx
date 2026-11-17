@@ -96,32 +96,6 @@ export default function GlobalSearch({
     };
   }, [open]);
 
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape" && open) {
-        close();
-        inputRef.current?.blur();
-        return;
-      }
-
-      if (!rootRef.current?.getClientRects().length) return;
-
-      const typing = ["INPUT", "TEXTAREA"].includes(
-        document.activeElement?.tagName,
-      );
-      if (typing || e.metaKey || e.altKey) return;
-
-      if ((e.ctrlKey && e.key.toLowerCase() === "k") || e.key === "/") {
-        e.preventDefault();
-        setOpen(true);
-        inputRef.current?.focus();
-      }
-    };
-
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, close]);
-
   // Clicking away closes it.
   useEffect(() => {
     if (!open) return undefined;
@@ -275,28 +249,24 @@ export default function GlobalSearch({
             className="min-w-0 flex-1 bg-transparent text-sm text-chrome-text outline-none placeholder:text-chrome-text-2 max-lg:text-base"
           />
 
-          {open ? (
+          {open && (
             <button
               type="button"
-              onClick={() => {
-                close();
+              onPointerDown={(e) => {
+                // Keep the input from regaining focus before the click closes search.
+                e.preventDefault();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
                 inputRef.current?.blur();
+                close();
               }}
               aria-label="Close search"
-              className="kbd h-5 shrink-0 cursor-pointer border-chrome-line bg-chrome-fill px-1.5 leading-5 text-chrome-text-2 transition-colors duration-150 hover:bg-chrome-fill-hover hover:text-chrome-text max-lg:-mr-1 max-lg:grid max-lg:h-9 max-lg:w-9 max-lg:place-items-center max-lg:border-0 max-lg:bg-transparent max-lg:px-0 max-lg:shadow-none"
+              title="Close search"
+              className="relative z-10 grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-ctl text-chrome-text-2 transition-colors duration-150 hover:bg-chrome-fill-hover hover:text-chrome-text"
             >
-
-              <span className="max-lg:hidden">Esc</span>
-              <XMarkIcon
-                className="h-5 w-5 lg:hidden"
-                aria-hidden="true"
-                {...ICON}
-              />
+              <XMarkIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
             </button>
-          ) : (
-            <kbd className="kbd hidden h-5 shrink-0 border-chrome-line bg-chrome-fill px-1.5 leading-5 text-chrome-text-2 2xl:inline-flex">
-              Ctrl K
-            </kbd>
           )}
         </div>
       </div>

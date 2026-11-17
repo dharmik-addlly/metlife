@@ -104,6 +104,7 @@
     return { w: 960, h: 388, nodes: nodes, edges: edges, groups: groups };
   }
   function layoutSystem(c, sys) {
+    if(sys && sys.market==='JP')return layoutParts(c,sys);
     var nodes = [], edges = [], groups = [];
     var w = 1180, hgt = 680;
     groups.push({ x: 16, y: 16, w: 1148, h: 156, label: 'Channel & Customer Intake Tier · Real-Time Lead Ingestion' });
@@ -152,8 +153,8 @@
   function layoutInfrastructure(c, sys) {
     var nodes = [], edges = [], groups = [];
     var w = 1180, hgt = 680;
-    groups.push({ x: 16, y: 16, w: 1148, h: 156, label: 'Edge & Security Perimeter · Central India (Pune)' });
-    groups.push({ x: 16, y: 190, w: 1148, h: 285, label: 'Virtual Network (VNet Central India 10.2.0.0/16 · Private Subnets)' });
+    groups.push({ x: 16, y: 16, w: 1148, h: 156, label: 'Edge & Security Perimeter · region subject to MetLife approval' });
+    groups.push({ x: 16, y: 190, w: 1148, h: 285, label: 'Virtual Network · reference private subnets' });
     groups.push({ x: 16, y: 495, w: 1148, h: 165, label: 'External Connected Systems & Enterprise Observability' });
 
     var appgw = nodeOf(c, 'az-appgw', 40, 44, { w: 230, h: 104, cloud: 'azure', badge: 'Edge Gateway' });
@@ -188,7 +189,7 @@
     edges.push({ from: B(func), to: T(blob), status: 'data', label: 'Audit Archive', axis: 'v' });
     edges.push({ from: B(aca), to: T(sf), status: 'control', label: 'Score 80+ Handoff', axis: 'v' });
     edges.push({ from: B(func), to: T(adobe), status: 'default', label: 'mTLS Outbound', axis: 'v' });
-    edges.push({ from: B(func), to: T(wa), status: 'default', label: '09:00-21:00 IST', axis: 'v' });
+    edges.push({ from: B(func), to: T(wa), status: 'default', label: sys&&sys.market==='JP'?'Approved Japan contact rules':'Proposed contact rules', axis: 'v' });
     edges.push({ from: B(cosmos), to: T(monitor), status: 'data', label: 'APM Metrics', axis: 'v' });
     edges.push({ from: B(redis), to: T(loganalytics), status: 'data', label: 'Append-Only Ledger', axis: 'v' });
 

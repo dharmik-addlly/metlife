@@ -19,7 +19,7 @@ import { useSyncExternalStore } from "react";
 
 export const STORAGE_KEY = "aiae.theme";
 export const STYLE_ID = "aiae-theme";
-export const DEFAULT_ID = "default";
+export const DEFAULT_ID = "graphite";
 
 /* ------------------------------------------------------------ colour maths */
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
@@ -412,10 +412,22 @@ export function buildTokens(t, mode) {
 export const THEMES = [
   {
     id: DEFAULT_ID,
+    isDefault: true,
+    name: "Graphite",
+    tagline: "Neutral greys with one restrained steel-blue accent.",
+    family: "neutral",
+    h: 212,
+    s: 52,
+    nh: 220,
+    ns: 6,
+    ai: 250,
+  },
+  {
+    id: "azure",
     name: "Slate and azure",
     tagline: "The current MetLife look. Cool slate with azure actions.",
     family: "cool",
-    isDefault: true,
+    isDefault: false,
     /* exact values from theme.css, used only for the preview card */
     preview: {
       light: {
@@ -575,17 +587,6 @@ export const THEMES = [
     ai: 262,
   },
   {
-    id: "graphite",
-    name: "Graphite",
-    tagline: "Neutral greys with one restrained steel-blue accent.",
-    family: "neutral",
-    h: 212,
-    s: 52,
-    nh: 220,
-    ns: 6,
-    ai: 250,
-  },
-  {
     id: "storm",
     name: "Storm",
     tagline: "Cool blue-greys with a muted teal accent.",
@@ -607,7 +608,8 @@ const decl = (map) =>
 const cssCache = {};
 
 export function themeCss(t) {
-  if (t.isDefault) return "";
+  // Azure is the existing base CSS; Graphite is the selected default palette.
+  if (t.id === "azure") return "";
   if (cssCache[t.id]) return cssCache[t.id];
   const sel = `:root[data-theme="${t.id}"]`;
   const light = buildTokens(t, "light");
@@ -619,7 +621,9 @@ export function themeCss(t) {
 
 /* Resolved colours for the preview card (follows var() chains in a token map). */
 export function previewColors(t, mode) {
-  const map = t.isDefault ? t.preview[mode] : buildTokens(t, mode);
+  // Only Azure has hard-coded preview colors; Graphite and other palettes
+  // must resolve from their generated tokens, even if marked as the default.
+  const map = t.preview?.[mode] ?? buildTokens(t, mode);
   const get = (k) => {
     let v = map[k];
     for (
@@ -660,7 +664,7 @@ export function applyTheme(id) {
   const t = THEME_MAP[id] || THEME_MAP[DEFAULT_ID];
   const root = document.documentElement;
   let el = document.getElementById(STYLE_ID);
-  if (t.isDefault) {
+  if (t.id === "azure") {
     root.removeAttribute("data-theme");
     if (el) el.remove();
     return;

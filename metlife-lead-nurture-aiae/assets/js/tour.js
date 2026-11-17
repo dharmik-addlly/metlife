@@ -24,7 +24,6 @@
   var A = AIAE.actions = AIAE.actions || {};
 
   var T = { inited: false, root: null, spot: null, missing: null, found: false, observer: null, raf: 0, timer: 0, scrolledFor: null };
-  var REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
   function ui() { return AIAE.ui || {}; }
   function icon(n, o) { return ui().icon ? ui().icon(n, o) : raw(''); }
@@ -46,9 +45,26 @@
   function save() { if (AIAE.store && AIAE.store.persist) AIAE.store.persist(); }
   function pageKey(p) { return String(p || 'index').replace(/^.*\//, '').replace(/\.html$/, ''); }
   function indexForId(id) { return steps().findIndex(function (s) { return s.id === id; }); }
+  // Tour checkpoints belong to the selected project; step defaults are only a fallback.
+  function stepParams(s, c) {
+    var p = Object.assign({}, s.params || {});
+    if (p.sys && c.sys) {
+      p.sys = c.sys.id;
+      p.ws = c.sys.workspaceId;
+      if (s.page === 'prototype' && p.screen === 'message-templates' && c.sys.market !== 'IN') p.screen = 'signup';
+      if (p.view === 'mapping' && p.item && AIAE.dataDesignModel) {
+        var maps = AIAE.dataDesignModel.mappingMaps(c.sys);
+        if (!maps.some(function (m) { return m.id === p.item; })) {
+          var mapping = maps.find(function (m) { return /^consent\./.test(m.to); }) || maps[0];
+          p.item = mapping ? mapping.id : null;
+        }
+      }
+    } else if (p.ws && c.ws) p.ws = c.ws.id;
+    return p;
+  }
   function routeMatches(s, c) {
     if (!s || !c || pageKey(s.page) !== c.pageKey) return false;
-    var expected = s.params || {}, actual = c.params || {};
+    var expected = stepParams(s, c), actual = c.params || {};
     return ['view', 'step', 'at', 'sys', 'ws', 'node', 'kind', 'req', 'screen', 'phase'].every(function (key) {
       return expected[key] === undefined || String(expected[key]) === String(actual[key]);
     });
@@ -69,7 +85,7 @@
     if (!s || !c) return false;
     c = c || ctx();
     if (pageKey(s.page) !== c.pageKey) return false;
-    var p = s.params || {};
+    var p = stepParams(s, c);
     if (p.view && c.view && p.view !== c.view) return false;
     if (p.step && c.view && p.step !== c.view) return false;
     if (p.sys && !(c.sys && c.sys.id === p.sys)) return false;
@@ -112,7 +128,7 @@
     var current = ctx.params.tourId ? indexForId(ctx.params.tourId) : Number(ctx.params.tour);
     if ((ctx.params.tourId || ctx.params.tour !== undefined) && list[current] && pageKey(list[current].page) === stage.page) index = current;
     var step = list[index];
-    var params = Object.assign({}, step.params, { sys: ctx.sys.id, tour: index, tourId: step.id, preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
+    var params = Object.assign({}, stepParams(step, ctx), { sys: ctx.sys.id, tour: index, tourId: step.id, preview: '1', freeze: '1', demo: '1', atsys: null, phase: null });
     return AIAE.nav.href(stage.page, params);
   };
   function keepParams(c) {
@@ -127,7 +143,7 @@
     var t = tstate();
     t.active = true; t.index = i; t.stepId = s.id; t.open = true;
     save();
-    var params = Object.assign({}, s.params || {}, { tour: i, tourId: s.id, demo: '1', preview: '1', freeze: '1' });
+    var params = Object.assign({}, stepParams(s, ctx()), { tour: i, tourId: s.id, demo: '1', preview: '1', freeze: '1' });
     AIAE.nav.go(pageKey(s.page), params);
   };
   tour.next = function () {
@@ -237,13 +253,23 @@
   function schedulePlace() { if (!T.raf) T.raf = (window.requestAnimationFrame || setTimeout)(placeSpot); }
   function stopObserver() { if (T.observer) { T.observer.disconnect(); T.observer = null; } clearTimeout(T.timer); }
   function scrollToTarget(el) {
+    // Wait for page mounts before calling this, then reveal the target immediately.
+    // Smooth scrolling races page restoration and supporting-panel mounts.
+    var top = 8;
+    document.querySelectorAll('.s-appbar, .s-sysheader, .s-viewtabs, .s-subhead').forEach(function (header) {
+      var r = header.getBoundingClientRect();
+      if (r.width && r.height && r.top >= 0 && r.top < window.innerHeight / 2) top = Math.max(top, r.bottom + 12);
+    });
     var r = el.getBoundingClientRect();
-    var top = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--appbar-h'), 10) || 48;
-    var sticky = document.querySelector('.s-shell');
-    if (sticky) { var v = getComputedStyle(sticky).getPropertyValue('--s-top'); top = Math.max(top, parseInt(v, 10) || top); }
-    if (r.top >= top + 8 && r.bottom <= window.innerHeight - 80) return;
-    try { el.scrollIntoView({ block: r.height > window.innerHeight * 0.6 ? 'start' : 'center', behavior: REDUCED.matches ? 'auto' : 'smooth' }); } catch (e) { el.scrollIntoView(); }
+    if (r.top >= top && r.bottom <= window.innerHeight - 80) return;
+    try { el.scrollIntoView({ block: 'start', behavior: 'instant' }); } catch (e) { el.scrollIntoView(); }
+    // The supporting drawer scrolls independently of the page's sticky header.
+    if (!el.closest('.p-design-support-drawer')) {
+      r = el.getBoundingClientRect();
+      window.scrollBy({ top: r.top - top, behavior: 'instant' });
+    }
   }
+
   function locate(scroll) {
     stopObserver();
     var s = step(), t = tstate();
@@ -254,7 +280,12 @@
     var done = function (el) {
       stopObserver();
       T.found = true; T.missing = null;
-      if (scroll && t.open && T.scrolledFor !== s.id) { T.scrolledFor = s.id; scrollToTarget(el); }
+      if (scroll && t.open && T.scrolledFor !== s.id) {
+        T.scrolledFor = s.id;
+        requestAnimationFrame(function () { requestAnimationFrame(function () {
+          if (step() && step().id === s.id) { scrollToTarget(el); schedulePlace(); }
+        }); });
+      }
       schedulePlace();
       if (before) render();
     };

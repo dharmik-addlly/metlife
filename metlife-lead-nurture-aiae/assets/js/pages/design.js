@@ -12,17 +12,17 @@
 
   function ui() { return AIAE.ui; }
   function icon(n, o) { return ui().icon(n, o); }
-  function C(ctx) { return AIAE.content(ctx.sys, 'design'); }
+  function C(ctx) {var base=AIAE.content(ctx.sys,'design'),v=AIAE.design.current(ctx.sys);return v?v.content:base;}
   function P(ctx) { return C(ctx).prototype || {}; }
   function D(ctx) { return (ctx.sys && ctx.sys.design) || {}; }
   function art(ctx, id) { return ctx.lifecycle.artifact(ctx.sys, id); }
   function job(ctx, k) { return ctx.jobs.get(ctx.sys, k); }
-  function versions(ctx) { return AIAE.design.versions(ctx.sys); }
-  function latest(ctx) { return AIAE.design.latest(ctx.sys); }
+  function versions(ctx) {return AIAE.preview?((P(ctx).versions||[]).map(function(v){return Object.assign({},v,{reference:true});})):AIAE.design.versions(ctx.sys);}
+  function latest(ctx) {var vs=versions(ctx);return vs.length?vs[vs.length-1].v:0;}
   function hasDesign(ctx) { return !!art(ctx, 'art-architecture') && versions(ctx).length > 0; }
   function gate(ctx) { return ctx.sys.gates.design; }
-  function approved(ctx) { return gate(ctx).status === 'approved'; }
-  function requirementsApproved(ctx) { var g = ctx.sys && ctx.sys.gates || {}; return !!(g.requirements && g.requirements.status === 'approved' && g.testCases && g.testCases.status === 'approved'); }
+  function approved(ctx) { return AIAE.design.currentSignoff(ctx.sys); }
+  function requirementsApproved(ctx) {return !!AIAE.preview || AIAE.design.inputReady(ctx.sys);}
   function mk(ctx) { return ctx.sys.market; }
   function href(ctx, view, extra) { return ctx.nav.href('design', Object.assign({ sys: ctx.sys.id, view: view }, extra || {})); }
   function protoHref(ctx, v, extra) { return ctx.nav.href('prototype', Object.assign({ sys: ctx.sys.id, v: v }, extra || {})); }
@@ -36,8 +36,14 @@
   function reviewV(ctx) { return D(ctx).approvedVersion || D(ctx).reviewVersion || latest(ctx); }
   function commit(ctx, label, fn) { ctx.store.commit(label, function (st) { var s = st.systems[ctx.sys.id]; if (s) fn(s); }); }
   function screenLabel(ctx, key) { var s = (P(ctx).screens || []).filter(function (x) { return x.key === key; })[0]; return s ? s.label : key; }
-  function artifactReviewed(ctx, id) { var a = art(ctx, id); return !!(a && (a.reviewed || a.status === 'approved')); }
-  function artifactApproved(ctx, id) { var a = art(ctx, id); return !!(a && a.status === 'approved'); }
+  function artifactReviewed(ctx,id){return artifactApproved(ctx,id);}
+  function artifactApproved(ctx,id) {return AIAE.design.currentReview(ctx.sys,id==='art-architecture'?'system':id==='art-ai-architecture'?'ai':'prototype',id.indexOf('art-prototype-v')===0?Number(id.split('art-prototype-v')[1]):undefined);}
+
+  /* P16-05: Architecture approval gated on coverage === 1 */
+  function coverageMet(ctx) {
+    var milestones = ctx.sys && ctx.sys.milestones && ctx.sys.milestones.design;
+    return milestones && milestones.coverage === 1;
+  }
   function archApprovals(ctx) {
     var done = approved(ctx);
     var system = artifactApproved(ctx, 'art-architecture') || done;
@@ -45,66 +51,13 @@
     var missing = [];
     if (!system) missing.push({ kind: 'system', label: 'System and infrastructure architecture' });
     if (!ai) missing.push({ kind: 'ai', label: 'AI architecture' });
-    return { system: system, ai: ai, both: system && ai, missing: missing };
+    /* P16-05: Check coverage milestone */
+    var coverage = coverageMet(ctx);
+    return { system: system, ai: ai, both: system && ai, missing: missing, coverage: coverage };
   }
   function missingArchHref(ctx, kind) { return href(ctx, 'architecture', kind === 'ai' ? { kind: 'ai' } : null); }
-  function approveArtifact(s, id, by) {
-    var a = AIAE.lifecycle.artifact(s, id);
-    if (!a) return;
-    a.reviewed = true;
-    a.status = 'approved';
-    a.reviewedAt = U.now();
-    a.approvedAt = U.now();
-    a.reviewedBy = by;
-    a.approvedBy = by;
-  }
-  /* A change request on one of the three designs sends only that design back to draft (while the stage is still open). */
-  function reopenArtifact(ctx, id) {
-    var a = art(ctx, id);
-    if (!a || a.status !== 'approved' || gate(ctx).status === 'approved') return;
-    commit(ctx, 'Reopen ' + a.title, function (s) {
-      var x = AIAE.lifecycle.artifact(s, id);
-      if (x) { x.status = 'draft'; x.reviewed = false; x.approvedBy = null; x.approvedAt = null; x.updatedAt = U.now(); }
-      AIAE.design.syncMilestones(s, C(ctx));
-    });
-  }
-  function completeDesignIfReady(s, ctx, v) {
-    var architecture = AIAE.lifecycle.artifact(s, 'art-architecture');
-    var aiArchitecture = AIAE.lifecycle.artifact(s, 'art-ai-architecture');
-    var prototype = AIAE.lifecycle.artifact(s, 'art-prototype-v' + v);
-    if (!architecture || architecture.status !== 'approved' || !aiArchitecture || aiArchitecture.status !== 'approved' || !prototype || prototype.status !== 'approved') {
-      AIAE.design.syncMilestones(s, C(ctx));
-      return false;
-    }
-    s.design.approvedVersion = v;
-    s.design.reviewVersion = v;
-    (s.artifacts || []).forEach(function (a) {
-      if (a.kind === 'prototype' && a.version !== v && a.status === 'approved') {
-        a.status = 'draft';
-        a.approvedBy = null;
-      }
-    });
-    AIAE.design.syncMilestones(s, C(ctx));
-    if (AIAE.lifecycle && AIAE.lifecycle.approveAsPersonas) AIAE.lifecycle.approveAsPersonas(s, 'design');
-    if (s.gates && s.gates.design && s.gates.design.status !== 'approved') {
-      s.gates.design.status = 'approved';
-      s.gates.design.approvedAt = U.now();
-      s.gates.design.approvedBy = ctx.user ? ctx.user.id : ctx.session.userId;
-    }
-    if (AIAE.CHECKPOINTS && s.checkpoint && AIAE.CHECKPOINTS.indexOf(s.checkpoint) < AIAE.CHECKPOINTS.indexOf('design.approved')) {
-      s.checkpoint = 'design.approved';
-    }
-    AIAE.design.syncMilestones(s, C(ctx));
-    if (AIAE.model && AIAE.model.refreshGates) AIAE.model.refreshGates(s);
-    return true;
-  }
-  /* The plan is drafted at once, but it stays locked until the ARB decision (04c) is recorded. */
-  function startPlanAndOpen(ctx) {
-    ctx.jobs.startGroup(ctx.sys.id, PLAN_JOBS);
-    setTimeout(function () {
-      window.location.href = ctx.nav.href('design', { sys: ctx.sys.id, view: 'governance' });
-    }, 350);
-  }
+  function reopenArtifact(ctx) {var result;commit(ctx,'Reopen Design review',function(sys){result=AIAE.design.reopen(sys,AIAE.design.options(sys));});if(!result.ok)ui().toast({tone:'warning',text:result.reason});return result.ok;}
+  function reviewOutput(ctx,kind,el) {var result;var opts=el&&el.dataset.options?JSON.parse(el.dataset.options):AIAE.design.options(ctx.sys);commit(ctx,'Review '+kind,function(sys){result=AIAE.design.review(sys,kind,selV(ctx),opts);});ui().toast({tone:result.ok?'success':'warning',text:result.ok?'Local version review recorded. Complete Design separately on the Review tab.':result.reason});ctx.rerender();return result.ok;}
   /* sim states (CONTRACT §5): only the exact values, so sim=fail:<job> still reaches the job runner */
   function simView(ctx, kind) {
     if (ctx.sim === 'loading') return kind === 'canvas' ? ui().skeleton({ kind: 'canvas' }) : h`${ui().skeleton({ kind: 'tiles', count: 3 })}<div class="p-design-gap"></div>${ui().skeleton({ kind: 'card', count: 2 })}`;
@@ -152,7 +105,7 @@
   }
 
   function preparationPending(ctx, key) {
-    if (!ctx.sys) return false;
+    if (!ctx.sys || AIAE.preview) return false;
     var current = job(ctx, key);
     if (current && (current.status === 'running' || current.status === 'failed')) return true;
     return key === 'design.architecture' ? !art(ctx, 'art-architecture') : !versions(ctx).length;
@@ -163,7 +116,7 @@
     var architecture = key === 'design.architecture';
     var label = architecture ? 'Architecture' : 'Prototype V1';
     if (current.status === 'failed') {
-      return h`<div class="p-design-page">
+      return h`<div class="p-design-page">${designNotice(ctx)}
         <div data-tour="design-inputs" hidden></div>
         <div data-tour="agent-cards" hidden></div>
         ${ui().banner({ tone: 'danger', title: label + ' generation stopped', body: (current.error || 'The run stopped before it finished.') + ' Nothing from the stopped run was applied.', actions: [{ label: 'Try again', variant: 'secondary', icon: 'refresh', action: 'design-retry', data: { job: current.key } }] })}
@@ -173,7 +126,7 @@
     }
     var progress = typeof current.progress === 'number' ? current.progress : (current.steps && current.stepIndex ? Math.round((current.stepIndex / current.steps.length) * 100) : 25);
     var pct = Math.max(15, Math.min(95, Math.round(progress)));
-    return h`<div class="p-design-page">
+    return h`<div class="p-design-page">${designNotice(ctx)}
       <section class="p-design-preparation" aria-live="polite" aria-busy="true">
         <span class="p-design-preparation__spinner" aria-hidden="true"></span>
         <div class="p-design-preparation__copy">
@@ -189,17 +142,7 @@
     </div>`;
   }
 
-  function startPreparation(ctx) {
-    if (!ctx.sys || hasDesign(ctx)) return false;
-    if (!requirementsApproved(ctx)) return false;
-    var a = job(ctx, 'design.architecture'), p = job(ctx, 'design.prototype');
-    if ((a && a.status === 'running') || (p && p.status === 'running')) return true;
-    if ((a && a.status === 'failed') || (p && p.status === 'failed')) return false;
-    if (AIAE.jobs && AIAE.jobs.startGroup) {
-      AIAE.jobs.startGroup(ctx.sys.id, JOBS);
-    }
-    return true;
-  }
+  function startPreparation(){return false;}
 
   function mountWithPreparation(fn) {
     return function (ctx, el) {
@@ -237,10 +180,10 @@
     }
     if (kind === 'ai') {
       var aiRows = [
-        ['sparkles', 'MetIQ LLM and LangGraph orchestration', 'MetIQ is the approved language model. LangGraph coordinates multi-agent drafting, scoring, and review steps with full trace visibility.'],
+        ['sparkles', 'MetIQ LLM and LangGraph orchestration', 'Proposed MetIQ and LangGraph routes support drafting and review. Confirm the approved endpoint, model and permitted inputs before execution; supplied legacy scores remain unchanged.'],
         ['file-search', 'RAG retrieval with grounded evidence', 'The retriever fetches only approved system documents. Every generated statement links back to its source in the evidence store.'],
         ['shield-check', 'Safety, PII redaction, and guardrails', 'Input sanitisation and prompt-injection screening run before the model. DPDP-compliant PII masking removes personal data before context is sent.'],
-        ['users', 'Human-in-the-loop gate', 'High-score leads above 80 pass through a human review gate before advisor handoff. Advisors can override or escalate any AI recommendation.'],
+        ['users', 'Human-in-the-loop gate', 'Review the approved priority route and human handoff conditions. Supplied legacy scores are consumed unchanged; these notes do not train a model or recalculate scores.'],
         ['monitor', 'LangSmith observability', 'Every prompt, tool call, model output, latency measurement, and failure is traced in LangSmith for support and compliance review.'],
         ['flask', 'Evaluation approach', 'Each AI step is scored against approved examples before release: grounded answers, no personal data in prompts, consent rules respected, and the same result on repeat runs. A failed score blocks the step and returns it for review.']
       ];
@@ -250,7 +193,7 @@
       </section>`;
     }
     var ai = [
-      ['sparkles', 'MetIQ LLM and LangGraph', 'MetIQ provides the approved language model. LangGraph coordinates the drafting and review steps.'],
+      ['sparkles', 'MetIQ LLM and LangGraph', 'Proposed MetIQ and LangGraph routes support drafting and review. Confirm endpoint, model and input approvals before execution.'],
       ['file-search', 'Approved evidence only', 'AIAE retrieves approved system documents and keeps generated statements linked to their sources.'],
       ['shield-check', 'AI guardrails', 'Input sanitisation, prompt-injection screening, and PII redaction protect model requests and responses.'],
       ['monitor', 'LangSmith traces', 'Prompts, tool calls, outputs, latency, and failures are traced for review and support.']
@@ -272,11 +215,19 @@
     var reqs = c.requirements || [];
     var title = function (r) { var x = reqs.filter(function (q) { return q.id === r; })[0]; return x ? x.title : ''; };
     var comments = (D(ctx).comments || []).filter(function (cm) { return cm.node === id; });
+    var partData = c.parts[id] || {};
     var sec = function (t, body) { return h`<section class="p-design-insec"><h3 class="p-design-insec__t">${t}</h3>${body}</section>`; };
     var body = h`${sec('What it does', h`<p>${p.what}</p>`)}
       ${sec('Requirements it meets', h`<ul class="p-design-inlist">${(p.reqs || []).map(function (r) { return h`<li>${ui().reqChip(r, { title: title(r) })}<span>${title(r)}</span></li>`; })}</ul>`)}
       ${sec('Data it touches', h`<div class="p-design-chips">${(p.data || []).map(function (d) { return h`<span class="p-design-mono">${d}</span>`; })}</div>`)}
       ${sec('Controls', h`<ul class="p-design-inlist">${(p.controls || []).map(function (x) { return h`<li>${icon('shield-check', { size: 14 })}<span>${x}</span></li>`; })}</ul>`)}
+
+
+      ${(partData.mappingSources && partData.mappingSources.length) ? sec('Mapping sources (from approved mapping)', h`<ul class="p-design-inlist">${partData.mappingSources.map(function (ms) { return h`<li>${icon('link', { size: 14 })}<span><strong>${ms.sourceField || '—'}</strong> → ${ms.targetField || '—'} ${ms.conversion ? '[' + ms.conversion + ']' : ''} ${ms.excluded ? ui().tag({ label: 'Excluded', tone: 'warning' }) : ''} ${ms.hold ? ui().tag({ label: 'Held: ' + ms.hold, tone: 'info' }) : ''}</span></li>`; })}</ul>`) : ''}
+      ${(partData.flowConsumers && partData.flowConsumers.length) ? sec('Flow consumers (from approved flow)', h`<ul class="p-design-inlist">${partData.flowConsumers.map(function (fc) { return h`<li>${icon('arrow-right', { size: 14 })}<span>${fc.stageName || fc.stageId}</span></li>`; })}</ul>`) : ''}
+      ${(partData.erEntities && partData.erEntities.length) ? sec('ER entities (from approved ER model)', h`<ul class="p-design-inlist">${partData.erEntities.map(function (e) { return h`<li>${icon('database', { size: 14 })}<span><strong>${e.name}</strong> ${e.columns ? '(' + e.columns.length + ' columns)' : ''} ${e.protection ? ui().tag({ label: 'Protected', tone: 'success' }) : ''}</span></li>`; })}</ul>`) : ''}
+      ${(partData.protectionItems && partData.protectionItems.length) ? sec('Protection items (from approved ER model)', h`<ul class="p-design-inlist">${partData.protectionItems.map(function (pi) { return h`<li>${icon('shield-check', { size: 14 })}<span>${pi.name || pi.id}: ${pi.rule || '—'}</span></li>`; })}</ul>`) : ''}
+      ${(partData.holds && partData.holds.length) ? sec('Holds (from approved mapping)', h`<ul class="p-design-inlist">${partData.holds.map(function (hold) { return h`<li>${icon('pause-circle', { size: 14 })}<span>${hold.sourceField}: ${hold.reason || 'No reason recorded'}</span></li>`; })}</ul>`) : ''}
       ${(p.questions || []).length ? sec('Open questions', h`<ul class="p-design-inlist">${p.questions.map(function (q) { return h`<li>${icon('help', { size: 14 })}<span>${q}</span></li>`; })}</ul>`) : ''}
       ${sec('Comments', h`${comments.length ? h`<ul class="p-design-comments">${comments.map(function (cm) { return h`<li>${ui().personChip(cm.author, null, { size: 20, inline: true })}<p>${cm.text}</p></li>`; })}</ul>` : h`<p class="p-design-muted">No comments yet.</p>`}
         <form class="p-design-addc" data-form="design-add-comment"><input type="hidden" name="node" value="${id}"><label class="sr-only" for="p-design-c-${id}">Add a comment</label><textarea class="c-textarea" id="p-design-c-${id}" name="text" rows="2" placeholder="What should change here?"></textarea>${ui().button({ label: 'Add comment', variant: 'secondary', size: 'sm', type: 'submit', icon: 'comment' })}</form>`)}`;
@@ -290,7 +241,7 @@
       return h`<label class="p-limits__field"><span class="p-limits__label">${label}</span><span class="p-limits__input"><input class="c-input" type="number" min="0" step="1" name="${name}" value="${value}"${locked ? ' disabled' : ''}>${unit ? h`<em>${unit}</em>` : ''}</span><span class="u-subtle">${hint}</span></label>`;
     };
     return h`<section class="p-limits" data-tour="ai-limits" aria-labelledby="p-limits-h">
-      <header class="p-limits__head"><div><h2 id="p-limits-h">AI limits</h2><p>Part of the AI architecture approval. Agents cannot run past these limits.</p></div>${locked ? ui().statusChip({ label: 'Approved with the AI architecture', tone: 'success', icon: 'lock' }) : ui().statusChip({ label: 'Approved with the AI architecture', tone: 'neutral' })}</header>
+      <header class="p-limits__head"><div><h2 id="p-limits-h">AI limits</h2><p>Part of the AI architecture approval. Agents cannot run past these limits.</p></div>${ui().statusChip(AIAE.preview?{label:'Reference choices · read only',tone:'info'}:artifactApproved(ctx,'art-ai-architecture')?{label:'Reviewed for this Design version',tone:'success',icon:'lock'}:{label:'Local choices · review required',tone:'neutral'})}</header>
       <form class="p-limits__form" data-form="design-ai-limits" novalidate>
         <div class="p-limits__grid">
           ${field('tokensPerDay', 'Tokens per day', l.tokensPerDay, 'Across all agents for this system.', 'tokens')}
@@ -298,6 +249,8 @@
           ${field('timeoutSec', 'Timeout per call', l.timeoutSec, 'A slower call is stopped.', 'seconds')}
           ${field('maxRetries', 'Retries per call', l.maxRetries, 'Then the failure policy applies.', 'retries')}
         </div>
+        <label class="p-limits__field"><span>Route status</span><select class="c-select" name="connectionMode" ${locked?'disabled':''}>${['untested','mock','connected'].map(function(mode){return h`<option value="${mode}" ${l.connectionMode===mode?raw('selected'):''}>${mode}</option>`;})}</select></label>
+        ${[['modelContractRef','Approved API/model contract or mock decision'],['consumerRef','Separate consumer reference'],['certificateRef','Certificate reference (no certificate contents)'],['credentialRef','Key Vault credential reference (no secret)'],['accessEvidenceRef','MetLife access approval reference']].map(function(pair){return h`<label class="p-limits__field"><span>${pair[1]}</span><input class="c-input" name="${pair[0]}" value="${l[pair[0]]||''}" ${locked?'disabled':''}></label>`;})}
         <label class="p-limits__field p-limits__field--wide"><span class="p-limits__label">Failure policy</span><textarea class="c-textarea" name="failurePolicy" rows="2"${locked ? ' disabled' : ''}>${l.failurePolicy}</textarea><span class="u-subtle">What happens when a call fails after its retries.</span></label>
         ${locked ? '' : h`<div class="p-limits__foot">${ui().button({ label: 'Save the AI limits', variant: 'secondary', type: 'submit', icon: 'check' })}<span class="u-subtle">${fmt(l.tokensPerDay)} tokens · ${cur} ${fmt(l.costCeilingPerDay)} per day · ${l.timeoutSec}s · ${l.maxRetries} retries</span></div>`}
       </form>
@@ -321,12 +274,12 @@
     render: function (ctx) {
       var s = simView(ctx, 'canvas'); if (s) return s;
       if (preparationPending(ctx, 'design.architecture')) return preparationView(ctx, 'design.architecture');
-      if (!art(ctx, 'art-architecture')) return notReady(ctx, 'Architecture');
+      if (!AIAE.preview && !art(ctx, 'art-architecture')) return notReady(ctx, 'Architecture');
       var c = C(ctx), kind = archKind(ctx), tab = archTab(ctx);
-      var curV = selV(ctx);
+      var curV = AIAE.design.current(ctx.sys) ? AIAE.design.current(ctx.sys).id : 'reference';
       var node = ctx.params.node && c.parts && c.parts[ctx.params.node] ? ctx.params.node : null;
       var g = gate(ctx);
-      var isApproved = (g.status === 'approved');
+      var isApproved = approved(ctx);
       var archId = kind === 'ai' ? 'art-ai-architecture' : 'art-architecture';
       var archLabel = kind === 'ai' ? 'AI architecture' : 'System and infrastructure architecture';
       var archReviewed = artifactReviewed(ctx, archId);
@@ -335,27 +288,27 @@
       var cr = (g.changeRequests || []).slice(-1)[0];
       var kindIcon = kind === 'infrastructure' ? 'cloud' : kind === 'ai' ? 'sparkles' : 'systems';
       var kindLabel = kind === 'infrastructure' ? 'Infrastructure' : kind === 'ai' ? 'AI' : 'System';
-      var kindDesc = kind === 'infrastructure' ? 'Hosting, deployment, security, and observability for the India system.' : kind === 'ai' ? 'MetIQ, LangGraph, RAG pipeline, and AI governance for AIAE-assisted delivery.' : 'Components, data flows, and security controls from lead capture to ' + (mk(ctx) === 'IN' ? 'sales' : 'advisor') + ' handoff.';
-      return h`<div class="p-design-page">
+      var kindDesc = kind === 'infrastructure' ? 'Reference hosting, deployment, security and observability notes for MetLife review.' : kind === 'ai' ? 'MetIQ, LangGraph, RAG pipeline, and AI governance for AIAE-assisted delivery.' : 'Components, data flows, and security controls from lead capture to ' + (mk(ctx) === 'IN' ? 'sales' : 'advisor') + ' handoff.';
+      return h`<div class="p-design-page">${designNotice(ctx)}
         <div data-tour="design-inputs" hidden></div>
         <div data-tour="agent-cards" hidden></div>
         ${g.status === 'changes-requested' && cr ? ui().banner({ tone: 'warning', title: 'Changes requested', body: cr.items.map(function (i) { return (i.targetLabel ? i.targetLabel + ': ' : '') + i.problem; }).join(' · ') }) : ''}
-        ${archApproved ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>Architecture approved · Version v${curV} locked</strong><p>The architecture is signed off. ${otherApproved ? 'Prototype V' + curV + ' is reviewed and approved separately.' : 'The ' + (kind === 'ai' ? 'system and infrastructure' : 'AI') + ' architecture is still to approve.'}</p></div><a class="c-btn c-btn--primary c-btn--sm" href="${otherApproved ? href(ctx, 'prototype') : missingArchHref(ctx, kind === 'ai' ? 'system' : 'ai')}"><span>${otherApproved ? 'Open Prototype &amp; versions' : 'Open ' + (kind === 'ai' ? 'System' : 'AI') + ' architecture'}</span>${icon('arrow-right', { size: 13 })}</a></div>` : ''}
+        ${archApproved ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>Component notes reviewed · Design version v${curV} locked</strong><p>The local notes are reviewed; MetLife owns enterprise architecture approval. ${otherApproved ? 'Prototype V' + curV + ' is reviewed and approved separately.' : 'The ' + (kind === 'ai' ? 'system and infrastructure' : 'AI') + ' architecture is still to approve.'}</p></div><a class="c-btn c-btn--primary c-btn--sm" href="${otherApproved ? href(ctx, 'prototype') : missingArchHref(ctx, kind === 'ai' ? 'system' : 'ai')}"><span>${otherApproved ? 'Open Prototype &amp; versions' : 'Open ' + (kind === 'ai' ? 'System' : 'AI') + ' architecture'}</span>${icon('arrow-right', { size: 13 })}</a></div>` : ''}
 
         <article class="p-context-package-doc p-design-doc p-design-arch-doc" aria-labelledby="p-design-arch-title">
           <header class="p-context-package-doc__cover">
             <div class="u-pkg-cover__left">
-              <span class="p-context-package-doc__eyebrow">${icon(kindIcon, { size: 13 })} AIAE ${kindLabel} Architecture · Version v${curV}</span>
+              <span class="p-context-package-doc__eyebrow">${icon(kindIcon, { size: 13 })} ${AIAE.preview?kindLabel+' reference diagram':'Design v'+curV+' · '+kindLabel+' notes'}</span>
               <h2 id="p-design-arch-title">${kindLabel} Architecture · ${ctx.sys.name}</h2>
               <p class="u-pkg-cover__sub">${kindDesc}</p>
             </div>
             <div class="u-pkg-cover__right">
               <dl class="u-pkg-stats">
-                <div><dt>Version</dt><dd><span class="u-badge u-badge--neutral">v${curV}</span></dd></div>
+                <div><dt>Version</dt><dd><span class="u-badge u-badge--neutral">${AIAE.preview?'Reference':'v'+curV}</span></dd></div>
                 <div><dt>Views</dt><dd>3</dd></div>
                 <div><dt>Decisions</dt><dd>${(c.decisions || []).length}</dd></div>
-                <div><dt>Region</dt><dd>${c.regionShort || 'India'}</dd></div>
-                <div><dt>Status</dt><dd><span class="u-badge ${isApproved ? 'u-badge--high' : archReviewed ? 'u-badge--high' : 'u-badge--medium'}">${isApproved ? 'Approved' : archReviewed ? 'Reviewed' : 'AI Draft'}</span></dd></div>
+                <div><dt>Region</dt><dd>${c.regionShort || 'Region to confirm'}</dd></div>
+                <div><dt>Status</dt><dd><span class="u-badge ${isApproved ? 'u-badge--high' : archReviewed ? 'u-badge--high' : 'u-badge--medium'}">${isApproved ? 'Approved' : archReviewed ? 'Reviewed' : (AIAE.preview?'Reference preview':'Local draft')}</span></dd></div>
               </dl>
             </div>
           </header>
@@ -366,7 +319,7 @@
                 ${icon('systems', { size: 18 })}<span class="p-design-arch-kind__body"><strong>System architecture</strong><small>Application flow, integrations, data, controls, and AI delivery</small></span>
               </button>
               <div class="p-design-arch-kind__actions">
-                <button type="button" class="c-btn c-btn--secondary c-btn--xs p-design-arch-kind__rc" data-action="design-request-changes" data-kind="system" title="Request changes in System architecture">
+                <button type="button" class="c-btn c-btn--secondary c-btn--xs p-design-arch-kind__rc" data-action="design-request-changes" ${AIAE.preview?raw('disabled title="Available in saved work"'):raw('')} data-kind="system" title="Request changes in System architecture">
                   ${icon('chat', { size: 12 })}<span>Request changes</span>
                 </button>
               </div>
@@ -377,7 +330,7 @@
                 ${icon('cloud', { size: 18 })}<span class="p-design-arch-kind__body"><strong>Infrastructure architecture</strong><small>Azure services, hosting, deployment, security, and monitoring</small></span>
               </button>
               <div class="p-design-arch-kind__actions">
-                <button type="button" class="c-btn c-btn--secondary c-btn--xs p-design-arch-kind__rc" data-action="design-request-changes" data-kind="infrastructure" title="Request changes in Infrastructure architecture">
+                <button type="button" class="c-btn c-btn--secondary c-btn--xs p-design-arch-kind__rc" data-action="design-request-changes" ${AIAE.preview?raw('disabled title="Available in saved work"'):raw('')} data-kind="infrastructure" title="Request changes in Infrastructure architecture">
                   ${icon('chat', { size: 12 })}<span>Request changes</span>
                 </button>
               </div>
@@ -388,19 +341,19 @@
                 ${icon('sparkles', { size: 18 })}<span class="p-design-arch-kind__body"><strong>AI architecture</strong><small>MetIQ, LangGraph, RAG pipeline, safety, and observability</small></span>
               </button>
               <div class="p-design-arch-kind__actions">
-                <button type="button" class="c-btn c-btn--secondary c-btn--xs p-design-arch-kind__rc" data-action="design-request-changes" data-kind="ai" title="Request changes in AI architecture">
+                <button type="button" class="c-btn c-btn--secondary c-btn--xs p-design-arch-kind__rc" data-action="design-request-changes" ${AIAE.preview?raw('disabled title="Available in saved work"'):raw('')} data-kind="ai" title="Request changes in AI architecture">
                   ${icon('chat', { size: 12 })}<span>Request changes</span>
                 </button>
               </div>
             </div>
           </nav>
 
-          <div class="p-design-artbar">
+          <div class="p-design-artbar" data-tour="design-preparation">
             <div class="p-design-artbar__top">
               <p class="p-design-purpose">${icon('info', { size: 14 })}<span>${kind === 'infrastructure' ? 'Azure services, VNet private subnets, edge security perimeter, and enterprise observability.' : kind === 'ai' ? 'MetIQ LLM, LangGraph multi-agent orchestration, RAG retrieval, PII guardrails, and LangSmith tracing.' : 'Channel intake, deduplication, consent verification, journey routing, cadence scheduling, scoring rules, and advisor handoff.'}</span></p>
               <div class="p-design-artbar__tools">
                 <span class="p-design-region">${icon('map', { size: 14 })}${c.region}</span>
-                <button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="design-request-changes" data-kind="${kind}">
+                <button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="design-request-changes" ${AIAE.preview?raw('disabled title="Available in saved work"'):raw('')} data-kind="${kind}">
                   ${icon('chat', { size: 13 })}<span>Request changes</span>
                 </button>
                 <button type="button" class="c-btn c-btn--secondary c-btn--sm" data-handled data-p-download aria-haspopup="menu">${icon('download')}<span class="c-btn__label">Download</span>${icon('chevron-down', { size: 14 })}</button>
@@ -414,22 +367,19 @@
             ${node ? inspectorHtml(ctx, node) : ''}
           </div>
           ${kind === 'ai' ? architectureSummary('ai') : ''}
-          ${kind === 'ai' ? aiLimitsPanel(ctx, archApproved) : h`<div class="p-it-link"><a class="c-btn c-btn--secondary" href="${href(ctx, 'it-requests')}">Open IT support requests ${icon('arrow-right', { size: 14 })}</a><p>AIAE prepares request text. MetLife IT submits and follows up outside AIAE, then tells AIAE when access is approved.</p></div>${AIAE.widgets.accessRegister.render(ctx.sys, { editable: false, tour: 'access-register' })}`}
+          ${kind === 'ai' ? aiLimitsPanel(ctx, AIAE.preview || archApproved || approved(ctx)) : h`<section class="p-design-access-overview" data-tour="access-register"><span class="p-design-access-overview__icon">${icon('key',{size:21})}</span><div><h3>Access requirements</h3><p>Review the owner, permitted scope and request notes for supporting services.</p></div><div>${ui().button({label:'Access request notes',action:'design-access-open',variant:'secondary',size:'sm'})}${ui().button({label:'View access register',action:'design-register-view',variant:'tertiary',size:'sm'})}</div></section>`}
 
           <footer class="p-context-package-doc__review u-pkg-footer">
-            <div>
-              <strong>${archApproved ? archLabel + ' approved · Version v' + curV + ' locked' : archLabel + ' approval · Version v' + curV}</strong>
-              <span>${archApproved ? (otherApproved ? 'Both architectures are locked. Prototype approval continues independently.' : 'Approved on its own. The ' + (kind === 'ai' ? 'system and infrastructure' : 'AI') + ' architecture is approved separately.') : (kind === 'ai' ? 'Review the MetIQ, RAG, guardrail and evaluation design, then approve the AI architecture.' : 'Review the system and infrastructure views, then approve. The AI architecture is approved separately.')}</span>
-            </div>
+            <div><strong>${AIAE.preview?'Explore the reference diagram':archApproved?'Local notes reviewed':'Review Design v'+curV+' notes'}</strong><span>${AIAE.preview?'Select a component to inspect its purpose and references. Saved reviews are recorded separately.':'Review the current component notes and AI choices independently. MetLife retains enterprise architecture approval.'}</span></div>
             <div class="u-pkg-actions">
-              ${!archApproved ? h`<button type="button" class="c-btn c-btn--secondary" data-action="design-request-changes" data-kind="${kind}">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
-              ${!archApproved ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="${kind === 'ai' ? 'design-approve-ai' : 'design-approve-arch'}">${icon('check', { size: 16 })}<span>${kind === 'ai' ? 'Approve AI architecture' : 'Approve system and infrastructure'}</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${otherApproved ? href(ctx, 'prototype') : missingArchHref(ctx, kind === 'ai' ? 'system' : 'ai')}"><span>${otherApproved ? 'Open Prototype &amp; versions' : 'Open ' + (kind === 'ai' ? 'System' : 'AI') + ' architecture'}</span>${icon('arrow-right', { size: 14 })}</a>`}
+              ${!archApproved ? h`<button type="button" class="c-btn c-btn--secondary" data-action="design-request-changes" ${AIAE.preview?raw('disabled title="Available in saved work"'):raw('')} data-kind="${kind}">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
+              ${!archApproved ? AIAE.preview ? h`<span class="p-design-reference-guidance">${icon('info',{size:16})}Select a component to explore its reference notes.</span>` : h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="${kind === 'ai' ? 'design-approve-ai' : 'design-approve-arch'}" data-options="${JSON.stringify(AIAE.design.options(ctx.sys))}">${icon('check', { size: 16 })}<span>${kind === 'ai' ? 'Review AI choices' : 'Review component notes'}</span></button>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${otherApproved ? href(ctx, 'prototype') : missingArchHref(ctx, kind === 'ai' ? 'system' : 'ai')}"><span>${otherApproved ? 'Open Prototype &amp; versions' : 'Open ' + (kind === 'ai' ? 'System' : 'AI') + ' architecture'}</span>${icon('arrow-right', { size: 14 })}</a>`}
             </div>
           </footer>
         </article>
       </div>`;
     },
-    mount: mountWithPreparation(mountArch),
+    mount: mountWithPreparation(function(ctx,el){mountArch(ctx,el);mountDesignSupport(ctx);}),
     update: function (ctx, el) { if (!el.querySelector('.d-canvas')) mountArch(ctx, el); }
   };
   function pinsCount(ctx, tab) {
@@ -440,7 +390,7 @@
   }
   function mountArch(ctx, el) {
     var cv = el.querySelector('[data-p-canvas]');
-    if (!cv || !ctx.sys || !art(ctx, 'art-architecture')) return;
+    if (!cv || !ctx.sys || (!AIAE.preview && !art(ctx, 'art-architecture'))) return;
     var tab = cv.getAttribute('data-p-canvas');
     var node = ctx.params.node || null;
     var inst = AIAE.widgets.architecture.render(cv, tab, { content: C(ctx), sys: ctx.sys, selected: node, pins: pinsOf(ctx), id: 'arch-' + ctx.sys.id + '-' + tab, label: 'Architecture: ' + tab });
@@ -492,9 +442,10 @@
   });
   function sendRequest(ctx, text, targetScreen) {
     var t = String(text || '').trim();
-    if (!t || !ctx.sys) return;
+    if (!t || !ctx.sys || AIAE.preview || !AIAE.design.current(ctx.sys) || !AIAE.design.inputReady(ctx.sys)) return;
     if (ctx.jobs.isRunning(ctx.sys, 'design.prototype-revise')) { ui().toast({ tone: 'info', text: 'AIAE is still making the last change. Send this one when it is ready.' }); return; }
     var feature = AIAE.design.classify(t);
+    var affectedReqs = AIAE.design.affectedRequirements(feature, C(ctx));
     var IN = mk(ctx) === 'IN';
     var plan = {
       thanksMessage: { screens: ['thanks'], notes: [IN ? 'Adds a Hindi thank-you message under the confirmation.' : 'Adds a Japanese thank-you message under the confirmation.'], title: IN ? 'Hindi thank-you message' : 'Japanese thank-you message', before: ['Confirmation text only'], after: ['Confirmation plus a thank-you message'] },
@@ -510,20 +461,33 @@
     var next = latest(ctx) + 1;
     var sesId = 'ses-proto-v' + next;
     var now = U.now();
-    commit(ctx, 'Prototype change request', function (s) {
-      s.threads = s.threads || {};
-      (s.threads[THREAD] = s.threads[THREAD] || []).push({ id: U.uid('m'), at: now, role: 'user', text: t });
-      ctx.lifecycle.startSession(s, { id: sesId, title: 'Prototype changes → v' + next, stage: 'design', view: 'prototype', at: now, messageCount: 1 });
-      s.design.pending = { text: t, feature: feature, title: plan.title, screens: plan.screens, screenLabels: plan.screens.map(function (k) { return screenLabel(ctx, k); }), notes: plan.notes, before: plan.before, after: plan.after, sessionId: sesId };
-    });
-    (function () {
-      commit(ctx, 'AIAE plan', function (s) {
-        var lines = plan.screens.map(function (k, i) { return '- ' + screenLabel(ctx, k) + ': ' + plan.notes[i]; });
-        s.threads[THREAD].push({ id: U.uid('m'), at: U.now(), role: 'assistant', text: 'Here is my plan for v' + next + ':\n' + lines.join('\n') + '\n- Consent and contact rules stay as approved.\n\nI\'m starting now. v' + latest(ctx) + ' stays available.' });
-        ctx.lifecycle.updateSession(s, sesId, { messageCount: 2 });
+
+    /* P16-10: Show affected requirements before confirming */
+    var confirmMsg = 'The local simulator will create prototype v' + next + ' with the following changes:\n' +
+      plan.screens.map(function (k, i) { return '- ' + screenLabel(ctx, k) + ': ' + plan.notes[i]; }).join('\n') +
+      (affectedReqs.length ? '\n\nCandidate affected requirements (confirm coverage before approval):\n' + affectedReqs.map(function (r) { return '- ' + r; }).join('\n') : '') +
+      '\n\nConsent and contact rules stay as approved.\n\nProceed?';
+
+    var requestOptions=AIAE.design.options(ctx.sys),basePrototype=latest(ctx);
+    ui().confirm({ title: 'Confirm prototype v' + next, body: confirmMsg, confirmLabel: 'Create version', cancelLabel: 'Cancel' }).then(function (ok) {
+      if (!ok) return;
+      if(JSON.stringify(requestOptions)!==JSON.stringify(AIAE.design.options(ctx.sys)) || basePrototype!==latest(ctx)){ui().toast({tone:'warning',text:'Inputs changed. Your request was not applied; review the latest version.'});return;}
+      commit(ctx, 'Prototype change request', function (s) {
+        if(AIAE.design.currentReview(s,'prototype')){var draft=AIAE.design.reopen(s,requestOptions);if(!draft.ok)throw Error(draft.reason);requestOptions=AIAE.design.options(s);}
+        s.threads = s.threads || {};
+        (s.threads[THREAD] = s.threads[THREAD] || []).push({ id: U.uid('m'), at: now, role: 'user', text: t });
+        ctx.lifecycle.startSession(s, { id: sesId, title: 'Prototype changes → v' + next, stage: 'design', view: 'prototype', at: now, messageCount: 1 });
+        s.design.pending = { text: t, feature: feature, title: plan.title, screens: plan.screens, screenLabels: plan.screens.map(function (k) { return screenLabel(ctx, k); }), notes: plan.notes, before: plan.before, after: plan.after, sessionId: sesId, affectedRequirements: affectedReqs, options:requestOptions, basePrototype:basePrototype };
       });
-      ctx.jobs.start(ctx.sys.id, 'design.prototype-revise');
-    })();
+      (function () {
+        commit(ctx, 'AIAE plan', function (s) {
+          var lines = plan.screens.map(function (k, i) { return '- ' + screenLabel(ctx, k) + ': ' + plan.notes[i]; });
+          s.threads[THREAD].push({ id: U.uid('m'), at: U.now(), role: 'assistant', text: 'Here is my plan for v' + next + ':\n' + lines.join('\n') + '\n- Consent and contact rules stay as approved.\n\nI\'m starting now. v' + latest(ctx) + ' stays available.' });
+          ctx.lifecycle.updateSession(s, sesId, { messageCount: 2 });
+        });
+        ctx.jobs.start(ctx.sys.id, 'design.prototype-revise');
+      })();
+    });
   }
 
   var SCREEN_DESCS = {
@@ -665,10 +629,50 @@
     }
     return h`<div class="p-proto-wire-default"><div class="p-proto-wire-field"></div><div class="p-proto-wire-card"></div></div>`;
   }
+  var supportMountKey = null;
+  function designEditable(ctx) {
+    return !AIAE.preview && !!AIAE.design.current(ctx.sys) && selV(ctx) === latest(ctx) && !approved(ctx) && AIAE.design.inputReady(ctx.sys);
+  }
+  function reviewRows(ctx) {
+    if (!AIAE.preview) return AIAE.design.coverage(ctx.sys);
+    var c=C(ctx);
+    return (c.coverage||[]).map(function(row){var req=(c.requirements||[]).find(function(r){return r.id===row.req;});return {req:row.req,title:req?req.title:'',part:row.part,screen:row.screen,testIds:[],covered:false,reference:true};});
+  }
+  function reviewRail(ctx) {
+    var v=AIAE.design.current(ctx.sys),reference=!!AIAE.preview,rows=reviewRows(ctx),holds=AIAE.design.reasons(ctx.sys),curV=selV(ctx);
+    return h`<aside class="p-design-review-rail" data-tour="design-review-summary" id="p-design-review-summary" aria-label="Design review summary"><div class="p-design-review-rail__head"><span class="p-design-delivery-kicker">${reference?'REFERENCE GUIDE':'LOCAL DESIGN REVIEW'}</span><h3>From screens to sign-off</h3><p>Review the experience, check coverage, then sign the current Design version.</p></div><div class="p-design-review-checks">${[{kind:'system',label:'Review component notes',icon:'systems',href:href(ctx,'architecture')},{kind:'ai',label:'Review AI choices',icon:'sparkles',href:href(ctx,'architecture',{kind:'ai'})},{kind:'prototype',label:'Screen prototype',icon:'desktop',href:protoHref(ctx,curV)}].map(function(item){var done=!reference&&AIAE.design.currentReview(ctx.sys,item.kind);return h`<div class="p-design-review-check"><span class="p-design-review-check__icon ${done?'is-done':''}">${icon(done?'check-circle':item.icon,{size:18})}</span><div><a href="${item.href}" ${item.kind==='prototype'?raw('target="_blank" rel="noopener"'):''}>${item.label}</a><span>${reference?'Explore reference':done?'Reviewed for this version':'Review required'}</span></div>${item.kind!=='prototype'?h`<a class="p-design-review-check__open" href="${item.href}" aria-label="Open ${item.label}">${icon('arrow-right',{size:15})}</a>`:''}</div>`;})}</div><div class="p-design-review-rail__coverage"><span>${icon('list-check',{size:16})}Requirement coverage</span><strong>${reference?'Illustrative links':rows.filter(function(r){return r.covered;}).length+' / '+rows.length+' linked'}</strong><a href="#p-design-review-workspace">Review coverage ${icon('arrow-down',{size:13})}</a></div><div class="p-design-review-rail__actions">${reference?h`<p>Explore the reference screens and coverage below. Reviews are recorded in saved work.</p>`:ui().button({label:AIAE.design.currentReview(ctx.sys,'prototype')?'Prototype reviewed':'Review Prototype v'+curV,action:'design-approve-stage',data:{options:JSON.stringify(AIAE.design.options(ctx.sys))},icon:'check',variant:'secondary',disabled:!designEditable(ctx)||holds.length>0||AIAE.design.currentReview(ctx.sys,'prototype'),disabledReason:holds[0]||'Review the current editable prototype.'})}<a href="#p-design-final-review">${reference?'How sign-off works':'Go to Design sign-off'} ${icon('arrow-down',{size:13})}</a></div></aside>`;
+  }
+  function integratedReview(ctx) {
+    var rows=reviewRows(ctx),c=C(ctx),v=AIAE.design.current(ctx.sys),reference=!!AIAE.preview,signed=approved(ctx),comments=D(ctx).comments||[],open=comments.filter(function(cm){return !cm.resolved;}).length,holds=AIAE.design.reasons(ctx.sys),allReviewed=['system','ai','prototype'].every(function(k){return AIAE.design.currentReview(ctx.sys,k);}),names=[].concat(ctx.sys.approvers.designReviewers||[]).map(function(id){var p=AIAE.person(id);return p?p.name:id;}).filter(Boolean),mine=[].concat(ctx.sys.approvers.designReviewers||[]).indexOf(ctx.session.userId)>=0;
+    return h`<div class="p-design-review-workspace" id="p-design-review-workspace"><section class="p-design-coverage-panel" data-tour="coverage-matrix"><header class="p-design-integrated-section-head"><div><span class="p-design-delivery-kicker">CONNECT THE EXPERIENCE</span><h3>Requirement coverage</h3><p>${reference?'Illustrative links between requirements, component notes and screens.':'Each current requirement needs a reviewed component, screen and linked approved case.'}</p></div><span class="p-design-review-state">${reference?'Illustrative links':rows.filter(function(r){return r.covered;}).length+' of '+rows.length+' linked'}</span></header><div class="p-design-coverage-scroll"><table class="p-design-coverage-table"><thead><tr><th>Requirement</th><th>Component</th><th>Screen</th><th>Linked case</th><th>Review</th></tr></thead><tbody>${rows.map(function(r){var part=c.parts[r.part],screen=(P(ctx).screens||[]).find(function(s){return s.key===r.screen;});return h`<tr><th scope="row"><a href="${ctx.nav.href('requirements',{sys:ctx.sys.id,view:'review',req:r.req})}">${r.req}</a><span>${r.title||'Requirement'}</span></th><td>${part?part.title:'Choose a component'}</td><td>${screen?screen.label:r.screen||'Choose a screen'}</td><td>${reference?h`<span class="p-design-review-muted">Review in saved work</span>`:r.testIds.length?h`<code>${r.testIds.join(', ')}</code>`:h`<span class="p-design-review-muted">Link a case</span>`}</td><td>${reference?h`<span class="p-design-review-state">Reference</span>`:h`<span class="p-design-review-state ${r.covered?'is-reviewed':'is-needed'}">${r.covered?'Linked':'Needs review'}</span>${ui().button({label:designEditable(ctx)?'Review link':'View link',action:'design-coverage-open',data:{req:r.req},variant:'tertiary',size:'sm'})}`}</td></tr>`;})}</tbody></table></div>${!rows.length?h`<div class="p-design-review-empty">${icon('list-check',{size:22})}<div><strong>Coverage starts with your approved inputs</strong><p>Prepare Design after Requirements, Cases and Data review to link the current requirements.</p></div></div>`:''}</section>
+      <section class="p-design-comments-panel" data-tour="prototype-chat"><header class="p-design-integrated-section-head"><div><span class="p-design-delivery-kicker">REVIEW FEEDBACK</span><h3>Comments & resolutions</h3></div><span class="p-design-review-state">${reference?'Reference guide':open?open+' open':comments.length?'All resolved':'No open comments'}</span></header>${reference||!comments.length?h`<div class="p-design-review-empty">${icon('comment',{size:23})}<div><strong>${reference?'Feedback stays with the version':'No feedback to resolve'}</strong><p>${reference?'In saved work, add feedback to a screen or component and resolve it before signing Design.':'Use Request change on a screen, or add a review comment below.'}</p></div></div>`:h`<div class="p-design-review-comments">${comments.map(function(cm){return h`<article><div><strong>${cm.target||cm.node||'Design feedback'}</strong><span class="p-design-review-state ${cm.resolved?'is-reviewed':'is-needed'}">${cm.resolved?'Resolved':'Open'}</span></div><p>${cm.text}</p>${cm.resolved?h`<span class="p-design-review-muted">${cm.resolution||'Resolved by the reviewer'}</span>`:!reference&&mine&&!signed?ui().button({label:'Resolve comment',action:'review-resolve',data:{id:cm.id},variant:'secondary',size:'sm'}):''}</article>`;})}</div>`}${!reference&&v&&!signed?h`<form class="p-design-integrated-comment-form" data-form="design-add-comment"><label>Screen<select class="c-select" name="node">${(P(ctx).screens||[]).map(function(s){return h`<option value="${s.key}">${s.label}</option>`;})}</select></label><input type="hidden" name="targetType" value="prototype"><label>Review comment<textarea class="c-textarea" name="text" rows="2" placeholder="Describe what needs to change or be confirmed."></textarea></label>${ui().button({label:'Add comment',type:'submit',variant:'secondary',icon:'comment',disabled:!designEditable(ctx)})}</form>`:''}</section>
+      <section class="p-design-final-review" id="p-design-final-review" data-tour="design-gate"><div class="p-design-final-review__icon">${icon(reference?'clipboard-check':signed?'check-circle':'pen',{size:25})}</div><div class="p-design-final-review__copy"><span class="p-design-delivery-kicker">${reference?'HOW REVIEW WORKS':'EXACT-VERSION SIGN-OFF'}</span><h3>${reference?'One clear Design decision':signed?'Design version '+v.id+' signed off':'Complete Design review'}</h3><p>${reference?'The named Design Reviewer checks component notes, AI choices, coverage and the screen prototype before signing the local version.':v?'Design v'+v.id+' · Prototype v'+latest(ctx)+' · '+(names.join(', ')||'Assign a Design Reviewer'):'Prepare the current Design inputs before requesting sign-off.'}</p>${!reference&&v?h`<div class="p-design-final-basis"><span>Requirements v${v.inputBasis.requirementsVersion}</span><span>Cases v${v.inputBasis.testCasesVersion}</span><span>Mapping / Flow / ER v${v.inputBasis.mappingVersion} / v${v.inputBasis.flowVersion} / v${v.inputBasis.erVersion}</span></div>`:''}${!reference&&!signed&&holds.length?h`<p class="p-design-final-review__hold">${holds[0]}</p>`:''}</div><div class="p-design-final-review__actions">${reference?h`<a class="c-btn c-btn--secondary" href="${href(ctx,'architecture')}">Explore component notes ${icon('arrow-right',{size:15})}</a>`:signed?ui().button({label:'Continue to Build Plan',action:'design-continue-plan',variant:'primary',iconRight:'arrow-right'}):ui().button({label:'Complete Design',action:'design-gate-approve',data:{options:JSON.stringify(AIAE.design.options(ctx.sys))},variant:'primary',icon:'check',disabled:holds.length>0||!allReviewed||!mine,disabledReason:holds[0]||(!mine?'Only the configured Design Reviewer may sign.':'Review each current output first.')})}</div></section>
+    </div>`;
+  }
+  function coverageEditor(ctx,req) {
+    var row=AIAE.design.coverage(ctx.sys).find(function(r){return r.req===req;});if(!row||AIAE.preview)return;
+    var c=C(ctx),editable=designEditable(ctx),opts=AIAE.design.options(ctx.sys),options=function(list,value){return list.map(function(x){return h`<option value="${x.id}" ${x.id===value?raw('selected'):''}>${x.title||x.id}</option>`;});};
+    ui().sheet.open({title:(editable?'Review coverage · ':'Coverage · ')+row.req,description:row.title,size:'md',className:'p-design-coverage-sheet',body:h`<div class="p-design-coverage-editor"><input type="hidden" name="req" value="${row.req}"><label>Component note<select class="c-select" name="part" ${!editable?'disabled':''}><option value="">Choose a component</option>${options(Object.keys(c.parts).map(function(id){return {id:id,title:c.parts[id].title};}),row.part)}</select></label><label>Prototype screen<select class="c-select" name="screen" ${!editable?'disabled':''}><option value="">Choose a screen</option>${options((P(ctx).screens||[]).map(function(s){return {id:s.key,title:s.label};}),row.screen)}</select></label><label>Approved linked case<select class="c-select" name="testId" ${!editable?'disabled':''}><option value="">Choose a linked case</option>${options(row.availableTests.map(function(id){return {id:id};}),row.testIds[0])}</select></label><label>Coverage reason<textarea class="c-textarea" name="reason" rows="3" ${!editable?'disabled':''}>${row.reason}</textarea></label>${!editable?h`<p class="p-design-review-muted">This version is read only. Open a new review draft to change its coverage.</p>`:''}</div>`,primary:editable?{label:'Save coverage decision'}:null,secondary:'Close',onOpen:function(dialog){var form=dialog.querySelector('.c-overlay__form');form.dataset.form='design-coverage';form.dataset.options=JSON.stringify(opts);},onPrimary:function(data,dialog){return AIAE.registry.pages.design.forms['design-coverage'](ctx,dialog.querySelector('.c-overlay__form'),data);}});
+  }
+  function historyView(ctx) {
+    var d=D(ctx),store=d.contracts,v=AIAE.design.current(ctx.sys),lineage=v&&v.content.lineage;
+    ui().sheet.open({title:'Design history & input lineage',description:AIAE.preview?'Reference examples do not supply saved review history.':'Read-only versions, human reviews and the Data contracts used by this Design.',size:'lg',className:'p-design-history-sheet',body:h`<div class="p-design-history-content">${store?h`<h3>Design versions</h3>${store.versions.map(function(item){return h`<section><h4>Design v${item.id}</h4><p>Requirements v${item.inputBasis.requirementsVersion} · Cases v${item.inputBasis.testCasesVersion} · Mapping v${item.inputBasis.mappingVersion} · Flow v${item.inputBasis.flowVersion} · ER v${item.inputBasis.erVersion}</p><p>${new Date(item.at).toISOString()}</p>${ui().button({label:'View preserved input snapshot',action:'design-snapshot-view',data:{id:item.id},variant:'tertiary',size:'sm'})}<ul>${Object.keys(item.coverage).map(function(req){var r=item.coverage[req];return h`<li><strong>${req}</strong> → ${r.part} → ${r.screen} · ${r.testIds.join(', ')}<p>${r.reason}</p></li>`;})}</ul></section>`;})}<h3>Recorded reviews</h3><ul>${store.reviews.map(function(r){return h`<li>${r.kind==='system'?'Component notes':r.kind==='ai'?'AI choices':'Prototype'} · Design v${r.designVersion}${r.prototypeVersion?' · Prototype v'+r.prototypeVersion:''} · ${nameOf(r.by)} · ${new Date(r.at).toISOString()}</li>`;})}</ul>`:h`<div class="p-design-review-empty">${icon('history',{size:22})}<p>No saved Design history is supplied in this reference preview.</p></div>`}${lineage?h`<h3>Approved Data lineage</h3><section><h4>Mapping v${lineage.mapping.id}</h4><ul>${lineage.mapping.maps.map(function(m){return h`<li>${m.id}: ${m.from} → ${m.to}</li>`;})}${Object.keys(lineage.mapping.exclusions||{}).map(function(ref){return h`<li>Excluded: ${ref}</li>`;})}${Object.keys(lineage.mapping.rules||{}).map(function(ref){return h`<li>No-output hold: ${ref}</li>`;})}</ul></section><section><h4>Flow v${lineage.flow.id}</h4><ul>${lineage.flow.stages.map(function(s){return h`<li>${s.id} · ${s.title} · ${s.mode} · dependencies: ${(s.dependsOn||[]).join(', ')||'none'}</li>`;})}</ul></section><section><h4>ER v${lineage.er.id}</h4><ul>${Object.keys(lineage.er.fields||{}).map(function(ref){return h`<li>${ref} · ${lineage.er.fields[ref].mode||'reviewed contract'}</li>`;})}${Object.keys(lineage.er.protection||{}).map(function(id){return h`<li>${id} · local protection contract; execution untested</li>`;})}</ul></section>`:''}</div>`,secondary:'Close'});
+  }
+  function openAccessDrawer(ctx,automatic) {
+    var existing=document.getElementById('p-design-support-drawer');if(existing)existing.remove();
+    var drawer=document.createElement('aside');drawer.id='p-design-support-drawer';drawer.className='p-design-support-drawer';drawer.setAttribute('aria-label','Supporting access request notes');drawer.dataset.automatic=automatic?'true':'false';
+    drawer.innerHTML=String(h`<header class="p-design-support-drawer__head"><div><h2>Access request notes</h2><p>Supporting notes for MetLife IT.</p></div>${ui().button({label:'Close access notes',action:'design-access-close',variant:'tertiary',icon:'x',size:'sm'})}</header><div class="p-design-support-drawer__body">${accessRequestsRender(ctx)}</div>`);document.body.appendChild(drawer);
+  }
+  function mountDesignSupport(ctx) {
+    var support=ctx.params.support==='access'||ctx.params.view==='it-requests',review=ctx.params.section==='review'||ctx.params.view==='review'||ctx.params.view==='governance';
+    var key=ctx.sys.id+'|'+(ctx.params.tourId||'')+'|'+(support?'access':review?'review':'');if(key===supportMountKey)return;supportMountKey=key;
+    if(support)openAccessDrawer(ctx,true);else {var drawer=document.getElementById('p-design-support-drawer');if(drawer&&drawer.dataset.automatic==='true')drawer.remove();} if(review&&!ctx.params.tourId)setTimeout(function(){var el=document.getElementById('p-design-review-workspace');if(el)el.scrollIntoView({block:'start'});},0);
+  }
+
   var protoView = {
     layout: 'dashboard',
-    title: function () { return 'Prototype'; },
-    subtitle: function () { return 'Preview, request changes, and approve the click-through design (04). The deployed container preview is approved separately later (06c).'; },
+    title: function () { return 'Prototype & review'; },
+    subtitle: function () { return 'Review the screens, connect requirements and sign the current Design version.'; },
     status: function (ctx) { var proto = artifactApproved(ctx, 'art-prototype-v' + selV(ctx)) || approved(ctx); return proto ? 'done' : archApprovals(ctx).both ? 'current' : 'available'; },
     render: function (ctx) {
       var s = simView(ctx); if (s) return s;
@@ -677,7 +681,7 @@
       if (!versions(ctx).length) return notReady(ctx, 'Prototype');
       var curV = selV(ctx);
       var g = gate(ctx);
-      var isApproved = (g.status === 'approved');
+      var isApproved = approved(ctx);
       var archApproved = artifactApproved(ctx, 'art-architecture') || isApproved;
       var protoApproved = artifactApproved(ctx, 'art-prototype-v' + curV) || isApproved;
       var archState = archApprovals(ctx);
@@ -685,6 +689,21 @@
       var rawScreens = P(ctx).screens || [];
       var vers = versions(ctx);
       var ap = D(ctx).approvedVersion;
+
+      /* P16-04: Show input basis for each version */
+      var versionBasis = function (v) {
+        var ver = version(ctx, v);
+        if (!ver || !ver.inputBasis) return null;
+        var b = ver.inputBasis;
+        return h`<div class="p-design-basis"><div class="p-design-basis__t">Input basis:</div><div class="p-design-basis__chips">
+          ${b.requirementsVersion ? h`<span class="p-design-chip">${icon('clipboard-check', { size: 12 })}Req v${b.requirementsVersion}</span>` : ''}
+          ${b.testCasesVersion ? h`<span class="p-design-chip">${icon('clipboard', { size: 12 })}TC v${b.testCasesVersion}</span>` : ''}
+          ${b.mappingVersion ? h`<span class="p-design-chip">${icon('link', { size: 12 })}Map v${b.mappingVersion}</span>` : ''}
+          ${b.flowVersion ? h`<span class="p-design-chip">${icon('workflow', { size: 12 })}Flow v${b.flowVersion}</span>` : ''}
+          ${b.erVersion ? h`<span class="p-design-chip">${icon('database', { size: 12 })}ER v${b.erVersion}</span>` : ''}
+          ${ver.designVersion ? h`<span class="p-design-chip">${icon('systems', { size: 12 })}Prepared in Design v${ver.designVersion}</span>` : ''}
+        </div></div>`;
+      };
 
       /* Sort screens so Auth and Dashboard appear at the front, then sales, then customer */
       var screens = rawScreens.slice().sort(function (a, b) {
@@ -698,34 +717,28 @@
       if (curFilter !== 'all') displayedScreens = screens.filter(function (x) { return String(x.group || '').toLowerCase() === curFilter; });
       var groupCount = function (group) { return screens.filter(function (x) { return String(x.group || '').toLowerCase() === group; }).length; };
 
-      return h`<div class="p-design-page">
-        <div data-tour="design-inputs" hidden></div>
-        <div data-tour="agent-cards" hidden></div>
-        <div data-tour="prototype-chat" hidden></div>
-        <div data-tour="coverage-matrix" hidden></div>
-
-        ${ui().banner({ tone: 'info', title: 'Two approvals on the prototype', body: 'This approval accepts the click-through screens and journeys (stage 04). It does not deploy anything. After the Build plan and Time & budget are approved, AIAE builds a container preview and the Business Owner accepts the deployed preview (06c).', actions: [ui().button({ label: 'See the deployed preview', variant: 'tertiary', size: 'sm', iconRight: 'arrow-right', href: href(ctx, 'preview') })] })}
-        ${isApproved ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>Design approved</strong><p>Architecture and Prototype v${reviewV(ctx)} are locked. Registration and SAD preparation are on the previous tab; the ARB decision completes governance.</p></div><a class="c-btn c-btn--primary c-btn--sm" href="${ctx.nav.href('design', { sys: ctx.sys.id, view: 'governance' })}"><span>View progress</span>${icon('arrow-right', { size: 13 })}</a></div>` : ''}
-        ${protoApproved && !isApproved ? h`<div class="u-pkg-approved-banner">${icon('check-circle', { size: 18 })}<div><strong>Prototype V${curV} approved</strong><p>The prototype is locked. Design completes when ${missing.length === 1 ? missing[0].label + ' is' : 'the System and infrastructure architecture and the AI architecture are'} also approved.</p></div><a class="c-btn c-btn--primary c-btn--sm" href="${missingArchHref(ctx, missing.length === 1 ? missing[0].kind : 'system')}"><span>${missing.length === 1 ? 'Approve ' + missing[0].label : 'Open Architecture'}</span>${icon('arrow-right', { size: 13 })}</a></div>` : ''}
-
+      return h`<div class="p-design-page p-design-integrated">
+        <header class="p-design-integrated-head" data-tour="design-inputs"><div><span class="p-design-delivery-eyebrow">${icon('desktop',{size:14})} DESIGN / PROTOTYPE REVIEW</span><h2>Prototype &amp; review</h2><p>Review the screens, confirm requirement coverage and complete one clear Design decision.</p></div><div class="p-design-integrated-head__actions">${!AIAE.preview?ui().button({label:AIAE.design.current(ctx.sys)?'Refresh inputs':'Prepare Design',action:'design-start',variant:'secondary',size:'sm',disabled:!AIAE.design.inputReady(ctx.sys)}):''}${!AIAE.preview&&AIAE.design.current(ctx.sys)?ui().button({label:'New review draft',action:'design-reopen',variant:'tertiary',size:'sm'}):''}<span data-tour="design-history-control">${ui().button({label:'History & inputs',action:'design-history-view',icon:'history',variant:'secondary',size:'sm'})}</span>${ui().button({label:'Access notes',action:'design-access-open',icon:'key',variant:'tertiary',size:'sm'})}</div></header>
+        <div class="p-design-integrated-note"><span>${icon(AIAE.preview?'eye':'file-text',{size:16})}${AIAE.preview?'Reference preview · explore the screens and illustrative review links.':AIAE.design.current(ctx.sys)?'Design v'+AIAE.design.current(ctx.sys).id+' · current local review':'Prepare the current approved inputs to begin review.'}</span><nav class="p-design-integrated-links" aria-label="Review sections"><a href="#p-design-review-workspace">Coverage ${icon('arrow-down',{size:13})}</a><a href="#p-design-final-review">${AIAE.preview?'How sign-off works':'Design sign-off'} ${icon('arrow-down',{size:13})}</a></nav></div>
+        <div class="p-design-prototype-layout">
         <article class="p-context-package-doc p-design-doc p-design-proto-clean" aria-label="Prototype screens">
           <header class="p-proto-showcase__head" data-tour="prototype-versions">
             <div class="p-proto-showcase__head-left">
               <div class="p-proto-showcase__title-row">
-                <h2 class="p-proto-showcase__title">Prototype V${curV} screens</h2>
-                <span class="u-badge ${protoApproved ? 'u-badge--high' : 'u-badge--medium'}">${protoApproved ? 'Approved' : 'AI Draft'}</span>
+                <h2 class="p-proto-showcase__title">Screens in Prototype v${curV}</h2>
+                <span class="u-badge ${protoApproved ? 'u-badge--high' : 'u-badge--medium'}">${AIAE.preview?'Reference':protoApproved ? 'Reviewed' : 'Local draft'}</span>
               </div>
-              <p class="p-proto-showcase__sub">Preview every customer, advisor, and manager screen. Request changes or approve the complete version below.</p>
+              <p class="p-proto-showcase__sub">Preview a screen to inspect the experience. Feedback stays linked to its version.</p>
+              ${versionBasis(curV)}
             </div>
             <div class="p-proto-showcase__head-right">
-            <!----
-              <div class="p-proto-showcase__versions" data-tour="prototype-versions">
+              <div class="p-proto-showcase__versions">
                 <span class="p-proto-showcase__vlabel">Version:</span>
                 ${vers.map(function (x) {
                   return h`<button type="button" class="c-btn c-btn--sm ${x.v === curV ? 'c-btn--primary' : 'c-btn--secondary'}" data-action="proto-select" data-v="${x.v}"><span>v${x.v}</span>${x.v === ap ? icon('check', { size: 12 }) : ''}</button>`;
                 })}
               </div>
-              ---->
+              ${curV>1?ui().button({label:'Compare with v'+(curV-1),action:'proto-compare',data:{v:curV},variant:'secondary',size:'sm'}):''}
               <a class="c-btn c-btn--secondary" href="${protoHref(ctx, curV)}" target="_blank" rel="noopener" data-tour="open-prototype">
                 ${icon('external', { size: 14 })}<span>Open full prototype</span>
               </a>
@@ -793,7 +806,7 @@
                   </div>
 
                   <div class="p-proto-tile__footer">
-                    <button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="design-request-changes" data-screen="${s.key}">
+                    <button type="button" class="c-btn c-btn--secondary c-btn--sm" data-action="design-request-changes" data-screen="${s.key}" ${!designEditable(ctx)?raw('disabled'):raw('')}>
                       ${icon('edit', { size: 12 })}<span>Request change</span>
                     </button>
                     <a class="c-btn c-btn--secondary c-btn--sm" href="${hrefTarget}" target="_blank" rel="noopener" data-prototype-preview>
@@ -805,122 +818,17 @@
             </div>
           </div>
 
-          <div data-tour="design-gate">
-            <footer class="p-context-package-doc__review u-pkg-footer">
-              <div>
-                <strong>${isApproved ? 'Design approved · Phase 4 complete' : protoApproved && missing.length ? 'Prototype V' + curV + ' approved · architecture still to approve' : protoApproved ? 'Prototype V' + curV + ' approved' : 'Review Prototype V' + curV}</strong>
-                <span>${isApproved ? 'Architecture and Prototype V' + reviewV(ctx) + ' are signed off. The ARB decision completes governance.' : protoApproved && missing.length ? 'Design completes when ' + (missing.length === 1 ? missing[0].label + ' is' : 'the System and infrastructure architecture and the AI architecture are') + ' approved.' : protoApproved ? 'This version is locked. Architecture approval is still needed to complete Design.' : 'Preview the screens above. Request changes or approve the complete prototype version.'}</span>
-              </div>
-              <div class="u-pkg-actions">
-                ${!protoApproved ? h`<button type="button" class="c-btn c-btn--approve c-btn--lg" data-action="design-approve-stage">${icon('check', { size: 16 })}<span>Approve Prototype V${curV}</span></button>` : isApproved ? h`<a class="c-btn c-btn--primary c-btn--lg" href="${ctx.nav.stageHref(ctx.sys, 'plan')}"><span>Continue to Build Plan</span>${icon('arrow-right', { size: 14 })}</a>` : h`<a class="c-btn c-btn--primary c-btn--lg" href="${missingArchHref(ctx, missing.length === 1 ? missing[0].kind : 'system')}"><span>${missing.length === 1 ? 'Approve ' + missing[0].label : 'Open Architecture'}</span>${icon('arrow-right', { size: 14 })}</a>`}
-              </div>
-            </footer>
-          </div>
         </article>
+        ${reviewRail(ctx)}</div>
+        ${integratedReview(ctx)}
       </div>`;
     },
-    mount: mountWithPreparation(function () {})
+    mount: mountWithPreparation(mountDesignSupport)
   };
 
   /* ================================================================ page */
-  /* ================================================================ 04c registration & ARB */
-  function arbGate(ctx) { return (ctx.sys.gates && ctx.sys.gates.arb) || { status: 'locked' }; }
-  function arbApproved(ctx) { return arbGate(ctx).status === 'approved'; }
-  function nameOf(id) { return id ? AIAE.model.personName(id) : 'someone'; }
-  function me(ctx) { return ctx.user ? ctx.user.id : ctx.session.userId; }
-
-  function registrationCard(ctx, locked) {
-    var K = AIAE.accessKit, regs = K.registrations(ctx.sys);
-    return h`<section class="p-gov__card" data-tour="arb-registration" aria-labelledby="p-gov-reg-h">
-      <header class="p-gov__head"><div><h2 id="p-gov-reg-h">MetLife registration</h2><p>The system owner records each decision as applicable. A proof of concept may be marked not applicable with the reason.</p></div></header>
-      <ul class="p-gov__rows">${regs.map(function (r) {
-        var chip = r.status === 'recorded' ? ui().statusChip({ label: 'Recorded', tone: 'success', icon: 'check' }) : r.status === 'not-applicable' ? ui().statusChip({ label: 'Not applicable', tone: 'neutral' }) : ui().statusChip({ label: 'Pending', tone: 'warning' });
-        var detail = r.status === 'recorded' ? 'Reference ' + r.ref : r.status === 'not-applicable' ? r.reason : r.help;
-        var acts = locked ? '' : (r.status === 'pending'
-          ? h`${ui().button({ label: 'Record decision', size: 'sm', variant: 'secondary', action: 'design-reg-set', data: { id: r.id, status: 'recorded' } })}${ui().button({ label: 'Not applicable', size: 'sm', variant: 'tertiary', action: 'design-reg-set', data: { id: r.id, status: 'not-applicable' } })}`
-          : ui().button({ label: 'Change', size: 'sm', variant: 'tertiary', action: 'design-reg-set', data: { id: r.id, status: 'pending' } }));
-        return h`<li class="p-gov__row" data-status="${r.status}"><div><strong>${r.label}</strong><p>${detail}</p></div><div class="p-gov__ctl">${chip}${acts}</div></li>`;
-      })}</ul>
-    </section>`;
-  }
-  /* P6: what the architect attaches to the versioned SAD before the ARB walkthrough. */
-  function sadCard(ctx, locked) {
-    var K = AIAE.accessKit, v = K.sadVersion(ctx.sys), rec = K.sad(ctx.sys), ready = K.sadReady(ctx.sys), n = K.counts(ctx.sys);
-    var items = [
-      { label: 'System and infrastructure architecture v' + v, href: href(ctx, 'architecture'), ok: artifactApproved(ctx, 'art-architecture') || approved(ctx) },
-      { label: 'AI architecture v' + v + ' with its AI limits', href: href(ctx, 'architecture', { kind: 'ai' }), ok: artifactApproved(ctx, 'art-ai-architecture') || approved(ctx) },
-      { label: 'Access register (' + n.total + ' items, ' + n.verified + ' approved or demo)', href: href(ctx, 'architecture'), ok: K.registerAccepted(ctx.sys) },
-      { label: 'Review conditions and open decisions', href: href(ctx, 'architecture'), ok: true }
-    ];
-    return h`<section class="p-gov__card" data-tour="sad-prep" aria-labelledby="p-gov-sad-h">
-      <header class="p-gov__head"><div><h2 id="p-gov-sad-h">Prepare the SAD for ARB</h2><p>The Solution Architect submits the versioned SAD for the ARB walkthrough. ARB approval and any conditions hold new onboarding and provisioning.</p></div>
-        ${rec ? ui().statusChip({ label: 'SAD v' + rec.version + ' submitted', tone: 'success', icon: 'check' }) : ui().statusChip({ label: 'Not submitted', tone: 'warning' })}</header>
-      ${ui().checklist(items.map(function (x) { return { label: x.label, ok: x.ok, href: x.href }; }))}
-      <div class="p-gov__foot">${rec
-        ? h`<span class="u-subtle">Submitted by ${nameOf(rec.by)} · ${U.fmtDate(rec.submittedAt, ctx.sys.market)}</span>`
-        : ui().button({ label: 'Submit SAD v' + v + ' for the ARB walkthrough', variant: 'secondary', icon: 'send', action: 'design-sad-submit', disabled: !ready || locked, disabledReason: ready ? null : 'Approve the system architecture and AI architecture first.' })}</div>
-    </section>`;
-  }
-  function arbRecordCard(ctx) {
-    var K = AIAE.accessKit, rec = K.arbRecord(ctx.sys), done = arbApproved(ctx);
-    if (!rec || !done) {
-      return h`<section class="p-gov__card" aria-labelledby="p-gov-arb-h"><header class="p-gov__head"><div><h2 id="p-gov-arb-h">ARB decision record</h2><p>Recorded when the Governance Owner approves: approval ID, conditions, scope, approver and date. Pending, rejected or unmet conditions return to the owner; no approval is assumed.</p></div>${ui().statusChip({ label: 'Pending', tone: 'warning' })}</header></section>`;
-    }
-    return h`<section class="p-gov__card" data-tour="arb-record" aria-labelledby="p-gov-arb-h">
-      <header class="p-gov__head"><div><h2 id="p-gov-arb-h">ARB decision record</h2><p>${rec.decision}. Dependent onboarding and provisioning follow the conditions below.</p></div>${ui().statusChip({ label: rec.id, tone: 'success', icon: 'shield-check' })}</header>
-      ${ui().dl([
-        { label: 'ARB approval ID', value: rec.id }, { label: 'Scope', value: rec.scope }, { label: 'SAD version', value: 'v' + rec.sadVersion },
-        { label: 'Approved by', value: nameOf(rec.approvedBy) + ' · Governance Owner' }, { label: 'Date', value: rec.approvedAt ? U.fmtDate(rec.approvedAt, ctx.sys.market) : 'Sample decision' },
-        { label: 'Valid until', value: U.fmtDate(rec.validUntil, ctx.sys.market) }
-      ])}
-      <h3 class="p-gov__sub">Conditions</h3>
-      <ul class="p-gov__rows">${rec.conditions.map(function (c) {
-        return h`<li class="p-gov__row" data-status="${c.met ? 'recorded' : 'pending'}"><div><strong>${c.text}</strong></div><div class="p-gov__ctl">${c.met ? ui().statusChip({ label: 'Met', tone: 'success', icon: 'check' }) : ui().statusChip({ label: 'Open', tone: 'warning' })}${c.met ? '' : ui().button({ label: 'Mark met', size: 'sm', variant: 'secondary', action: 'design-arb-condition', data: { id: c.id } })}</div></li>`;
-      })}</ul>
-    </section>`;
-  }
-  function govRender(ctx) {
-    var s = simView(ctx); if (s) return s;
-    var K = AIAE.accessKit, g = arbGate(ctx), done = g.status === 'approved', rec = K.arbRecord(ctx.sys);
-    var top = '';
-    if (done) top = ui().banner({ tone: 'success', title: 'Registration and ARB recorded' + (rec ? ' · ' + rec.id : ''), body: 'The versioned SAD is approved with conditions. The Build plan is unlocked.', actions: [ui().button({ label: 'Open the Build plan', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(ctx.sys, 'plan') })] });
-    else if (g.status === 'changes-requested') top = ui().banner({ tone: 'warning', title: 'The Governance Owner asked for changes', body: 'AIAE updates the SAD notes. Resubmit the SAD for the ARB walkthrough when it is ready.' });
-    else if (g.status === 'invalidated') top = ui().banner({ tone: 'warning', title: 'Approval cleared', body: 'The design changed, so registration and the ARB decision are recorded again for the new version.' });
-    else top = ui().banner({ tone: 'info', title: 'Approve the exact system design before dependent work', body: 'MetLife governance owners and the ARB approve the versioned SAD. Until then the Build plan stays locked and no new onboarding or provisioning starts. Independent clarification and request drafting continue.' });
-    return h`<div class="p-gov" data-tour="arb-page">
-      ${top}
-      ${registrationCard(ctx, done)}
-      ${sadCard(ctx, done)}
-      ${arbRecordCard(ctx)}
-      ${ui().gateBar(ctx, 'arb', {
-        inline: true, tour: 'arb-decision',
-        summary: done ? null : (K.registrationDecided(ctx.sys) && K.sad(ctx.sys) ? 'Ready for the Governance Owner' : 'Record the registration decisions and submit the SAD'),
-        lockedReason: 'Approve the prototype, system architecture and AI architecture first.',
-        primaryLabel: 'Record the ARB approval', sendLabel: 'Send the SAD and registration to the Governance Owner', secondaryLabel: 'Request changes',
-        readiness: [
-          { label: 'Prototype, system architecture and AI architecture approved', ok: approved(ctx) },
-          { label: 'EAI / DPC, RUBI and RUAI / PRA decisions recorded', ok: K.registrationDecided(ctx.sys) },
-          { label: 'Versioned SAD submitted for the ARB walkthrough', ok: !!K.sad(ctx.sys) }
-        ],
-        chips: ['Add the open decision on Key Vault to the SAD', 'Clarify the India region boundary in the SAD', 'List the system MetIQ lead time in the SAD'],
-        approveConfirm: { body: 'Recording the approval writes the ARB approval ID, conditions, scope and approver against this SAD version.', startsNext: ['The Build plan unlocks.', 'Conditions hold dependent onboarding until they are met.'] },
-        afterApprove: function (approvalCtx, result) {
-          if (!result || !result.approved) return;
-          setTimeout(function () { window.location.href = approvalCtx.nav.stageHref(approvalCtx.sys, 'plan'); }, 250);
-        }
-      })}
-    </div>`;
-  }
-  var govView = {
-    layout: 'dashboard',
-    title: function () { return 'Registration & ARB'; },
-    subtitle: function (ctx) {
-      if (arbApproved(ctx)) return 'MetLife registration and the ARB decision are recorded for this SAD version.';
-      return 'Prepare MetLife registration and the versioned SAD from the approved architectures. The ARB decision follows design approval.';
-    },
-    status: function (ctx) { return arbApproved(ctx) ? 'done' : archApprovals(ctx).both ? 'current' : 'available'; },
-    render: govRender
-  };
+  function nameOf(id){return id?AIAE.model.personName(id):'someone';}
+  function me(ctx){return ctx.user?ctx.user.id:ctx.session.userId;}
 
   /* ================================================================ 06b/06c deployed prototype preview */
   function previewGate(ctx) { return (ctx.sys.gates && ctx.sys.gates.preview) || { status: 'locked' }; }
@@ -1003,30 +911,65 @@
     }
   };
 
-  function itRequestsRender(ctx) {
-    var list = AIAE.accessKit.manualRequests(ctx.sys);
-    var pending = list.filter(function (r) { return !r.verified; }).length;
-    var samples = list.filter(function (r) { return r.sample; }).length;
-    return h`<div class="p-gov p-it-requests">
-      <div data-tour="it-requests">${ui().banner({ tone: pending || samples ? 'warning' : 'success', title: pending ? 'Request text ready for MetLife IT' : samples ? 'Demo sample grants shown for this checkpoint' : 'MetLife access approval recorded', body: '1. Copy the prepared text. 2. A MetLife person raises and follows up with MetLife support outside AIAE. 3. After MetLife approves and grants access, that person returns here to provide the approval details. AIAE cannot submit or monitor support tickets. Only work needing unconfirmed access waits; other ready work continues.' + (samples ? ' Demo grants are illustrative, not real MetLife approvals.' : '') })}</div>
-      ${list.map(function (r, i) { return h`<section class="p-preview__card p-it-card" data-request="${r.id}">
-        <header class="p-gov__head"><div><h2>${r.title}</h2><p>${r.when} · Needed ${r.needed}</p></div>${ui().statusChip({ label: r.sample ? 'Demo sample' : r.verified ? 'MetLife approval recorded' : 'Approval details needed', tone: r.sample ? 'neutral' : r.verified ? 'success' : 'warning' })}</header>
-        ${ui().dl([{ label: 'For MetLife IT / owner', value: r.owner }, { label: 'MetLife support route', value: r.route }, { label: 'Access needed', value: r.grants.map(function (g) { return g.label; }).join(' · ') }])}
-        <div ${i === 0 ? raw('data-tour="it-ticket-content"') : ''}><label class="p-it-card__contents"><span>Prepared text for a person to submit to MetLife support</span><textarea class="c-textarea" readonly rows="4">${r.content}</textarea></label>
-        <div class="p-gov__foot">${ui().button({ label: 'Copy ticket contents', variant: 'secondary', icon: 'copy', action: 'design-it-copy', data: { id: r.id } })}<span class="u-subtle">MetLife IT submits and follows up outside AIAE.</span></div></div>
-        ${r.sample ? h`<p class="p-it-card__record">Illustrative grant for the read-only demo. A real delivery requires MetLife to confirm approval and active access.</p>` : r.verified ? h`<p class="p-it-card__record"><strong>MetLife approval recorded</strong> · Confirmed by ${r.confirmedBy} · ${r.identity} · ${r.approvedScope} · Evidence: ${r.evidence} · Expires ${U.fmtDate(r.expires, ctx.sys.market)}</p>` : h`<form data-form="design-it-confirm" ${i === 0 ? raw('data-tour="it-approval"') : ''} class="p-it-form" novalidate><input type="hidden" name="id" value="${r.id}"><strong>Tell AIAE when MetLife has approved access</strong><p class="u-subtle">Complete this only after MetLife IT confirms that the grant is active. AIAE does not check the support queue.</p><label>MetLife person confirming approval<input class="c-input" name="confirmedBy" required></label><label>Approval reference or evidence<input class="c-input" name="evidence" required></label><label>Granted identity<input class="c-input" name="identity" required></label><label>Approved access scope<input class="c-input" name="scope" required></label><label>Grant expiry date<input class="c-input" type="date" name="expires" required></label><label class="p-it-form__attest"><input type="checkbox" name="attested" value="yes" required><span>I confirm MetLife approved this request and the access is active.</span></label>${ui().button({ label: 'Record MetLife approval', type: 'submit', variant: 'primary' })}</form>`}
-      </section>`; })}
-      ${AIAE.widgets.accessRegister.render(ctx.sys, { editable: false })}
+
+  function designNotice(ctx) {var v=AIAE.design.current(ctx.sys);return h`<div class="p-design-support-bar" data-tour="design-inputs"><span class="p-design-support-bar__text">${icon(AIAE.preview?'eye':'file-text',{size:16})}${AIAE.preview?'Reference component notes':v?'Design v'+v.id+' · local review':'Prepare component notes from your approved inputs.'}</span><div class="p-design-support-bar__actions">${!AIAE.preview?ui().button({label:v?'Refresh inputs':'Prepare Design',action:'design-start',variant:'secondary',size:'sm',disabled:!AIAE.design.inputReady(ctx.sys)}):''}${!AIAE.preview&&v?ui().button({label:'New review draft',action:'design-reopen',variant:'tertiary',size:'sm'}):''}${ui().button({label:'Access request notes',action:'design-access-open',variant:'secondary',size:'sm',icon:'key'})}<a class="c-btn c-btn--tertiary c-btn--sm" href="${href(ctx,'prototype')}">Review prototype ${icon('arrow-right',{size:14})}</a></div></div>`;}
+  var accessSelection = {};
+  function handoffContext(ctx) {
+    var v = AIAE.design.current(ctx.sys);
+    return AIAE.preview ? 'Reference preview' : v ? 'Design version ' + v.id : 'Design preparation';
+  }
+  function accessRequests(ctx) {
+    var short = {
+      source: ['folder', 'Source & repository', 'Approved source baseline and working branch.'],
+      tools: ['code', 'Engineering tools', 'Build, quality checks and dependency access.'],
+      dev: ['cloud', 'Development environment', 'Runtime, registry and private network.'],
+      reviewers: ['users', 'Reviewer access', 'Named reviewers for the application preview.'],
+      integration: ['link', 'System integrations', 'Approved APIs and separate model access.'],
+      security: ['shield-check', 'Runtime security', 'Identity, certificates and security controls.']
+    };
+    return AIAE.accessKit.manualRequests(ctx.sys).map(function (request, i) {
+      var meta = short[request.id] || [i === 4 ? 'link' : 'shield-check', i === 4 ? 'System integrations' : 'Runtime security', i === 4 ? 'Approved APIs and separate model access.' : 'Identity, certificates and security controls.'];
+      return Object.assign({}, request, { number: String(i + 1).padStart(2, '0'), icon: meta[0], shortTitle: meta[1], description: meta[2], title: request.title.replace(/India/g, mk(ctx) === 'JP' ? 'Japan' : 'India'), content: request.content.replace(/India/g, mk(ctx) === 'JP' ? 'Japan' : 'India') });
+    });
+  }
+  function accessRequestsRender(ctx) {
+    var requests = accessRequests(ctx);
+    var selected = requests.find(function (r) { return r.id === accessSelection[ctx.sys.id]; }) || requests[0];
+    if (!selected) return ui().emptyState({ title: 'Access notes are not available', body: 'Confirm the required access routes with MetLife IT before dependent work begins.', boxed: true });
+    return h`<div class="p-design-access">
+      <header class="p-design-delivery-head">
+        <div class="p-design-delivery-head__copy"><span class="p-design-delivery-eyebrow">${icon('key', {size:14})} DESIGN / ACCESS PREPARATION</span><h2>Prepare access requests</h2><p>Give MetLife IT the right scope, owner and request text for each delivery need.</p></div>
+        <span class="p-design-delivery-context">${icon(AIAE.preview ? 'eye' : 'file-text', {size:14})}${handoffContext(ctx)}</span>
+      </header>
+      <div class="p-design-access-workspace" data-tour="it-requests">
+        <section class="p-design-access-catalog" aria-labelledby="p-access-catalog-title">
+          <div class="p-design-delivery-section-title"><div><span class="p-design-delivery-kicker">REQUEST LIBRARY</span><h3 id="p-access-catalog-title">Choose an access need</h3></div><span class="p-design-delivery-count">${requests.length}</span></div>
+          <div class="p-design-access-options" aria-label="Access requests">${requests.map(function (r) { return h`<button class="p-design-access-option ${r.id === selected.id ? 'is-selected' : ''}" type="button" data-action="design-access-select" data-id="${r.id}" aria-pressed="${r.id === selected.id}" aria-controls="p-access-request-detail"><span class="p-design-access-option__icon">${icon(r.icon, {size:19})}</span><span class="p-design-access-option__text"><strong>${r.shortTitle}</strong><span>${r.description}</span></span><span class="p-design-access-option__end">${r.number}${icon('chevron-right',{size:14})}</span></button>`; })}</div>
+          <div class="p-design-access-catalog__note">${icon('info',{size:15})}<span>Select a request to review its scope and prepared text.</span></div>
+        </section>
+        <section class="p-design-access-detail" id="p-access-request-detail" data-tour="it-ticket-content" data-request="${selected.id}" aria-labelledby="p-access-request-title">
+          <header class="p-design-access-detail__head"><div><span class="p-design-delivery-kicker">REQUEST ${selected.number} / ${String(requests.length).padStart(2,'0')}</span><h3 id="p-access-request-title">${selected.title}</h3></div><span class="p-design-access-detail__mark">${icon(selected.icon,{size:24})}</span></header>
+          <dl class="p-design-access-metadata"><div><dt>Request owner</dt><dd>${selected.owner}</dd></div><div><dt>Support route</dt><dd>${selected.route}</dd></div><div class="p-design-access-metadata__wide"><dt>Needed before</dt><dd>${selected.needed}</dd></div></dl>
+          <div class="p-design-access-editor"><div class="p-design-access-editor__label"><label for="p-access-prepared-text">Prepared request text</label><span>Ready to copy</span></div><textarea id="p-access-prepared-text" class="p-design-access-text" readonly rows="7">${selected.content}</textarea><div class="p-design-access-editor__foot"><span>${icon('file-text',{size:14})}Review the scope before submission.</span>${ui().button({label:'Copy request text',icon:'copy',action:'design-it-copy',variant:'primary',size:'sm'})}</div></div>
+          <div class="p-design-access-ownership" data-tour="it-approval">${icon('hand-off',{size:18})}<div><strong>MetLife IT submits and confirms access</strong><p>Use MetLife’s support process. Keep the approval reference with the linked work.</p></div></div>
+        </section>
+      </div>
+      <div class="p-design-delivery-footer"><span>${icon('shield-check',{size:15})}Access is granted through MetLife’s process.</span><a href="${href(ctx,'architecture',{kind:'ai'})}">Review AI access requirements ${icon('arrow-right',{size:14})}</a></div>
     </div>`;
   }
-  var itRequestsView = { layout: 'dashboard', title: function () { return 'MetLife IT support requests'; }, subtitle: function () { return 'AIAE prepares text for manual submission; MetLife tells AIAE when access is approved (00a · 04a · 06a).'; }, status: function (ctx) { return AIAE.accessKit.manualRequests(ctx.sys).every(function (r) { return r.verified && !r.sample; }) ? 'done' : 'current'; }, render: itRequestsRender };
-
   AIAE.page('design', {
     stage: 'design', requiresSystem: true,
     layout: function (ctx, v) { return v === 'architecture' ? 'canvas' : 'dashboard'; },
-    views: { architecture: archView, 'it-requests': itRequestsView, governance: govView, prototype: protoView, preview: previewView },
+    views: { architecture: archView, prototype: protoView, preview: previewView },
     defaultView: function (ctx) { return 'architecture'; },
     actions: {
+      'design-access-open':function(ctx){openAccessDrawer(ctx,false);},
+      'design-access-close':function(){var el=document.getElementById('p-design-support-drawer');if(el)el.remove();},
+      'design-history-view':function(ctx){historyView(ctx);},
+      'design-register-view':function(ctx){ui().sheet.open({title:'Access register references',description:'Read-only service access requirements and recorded references. Access is confirmed by MetLife.',width:960,className:'p-design-history-sheet',body:AIAE.widgets.accessRegister.render(ctx.sys,{editable:false}),secondary:'Close'});},
+      'design-snapshot-view':function(ctx,el){var store=D(ctx).contracts,item=store&&store.versions.find(function(v){return v.id===Number(el.dataset.id);});if(!item)return;ui().sheet.open({title:'Preserved Design v'+item.id+' snapshot',description:'Read-only source contracts and lineage for this version.',size:'lg',className:'p-design-history-sheet',body:h`<pre class="p-design-snapshot">${JSON.stringify(item,null,2)}</pre>`,secondary:'Close'});},
+      'design-coverage-open':function(ctx,el){coverageEditor(ctx,el.dataset.req);},
+      'design-access-select':function(ctx,el){if(accessRequests(ctx).some(function(r){return r.id===el.dataset.id;})){accessSelection[ctx.sys.id]=el.dataset.id;var drawer=el.closest('.p-design-support-drawer');if(drawer){drawer.querySelector('.p-design-support-drawer__body').innerHTML=String(accessRequestsRender(ctx));var selected=drawer.querySelector('[data-action="design-access-select"][data-id="'+el.dataset.id+'"]');if(selected)selected.focus({preventScroll:true});}else ctx.rerender();}},
       'design-it-copy': function (ctx, el) {
         var card = el.closest('[data-request]');
         var field = card && card.querySelector('textarea[readonly]');
@@ -1036,286 +979,21 @@
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(field.value).then(copied, fallback);
         else fallback();
       },
-      'design-reg-set': function (ctx, el) {
-        commit(ctx, 'Registration decision', function (sys) { AIAE.accessKit.setRegistration(sys, el.dataset.id, el.dataset.status, me(ctx)); });
-      },
-      'design-sad-submit': function (ctx) {
-        commit(ctx, 'Submit SAD', function (sys) { AIAE.accessKit.submitSad(sys, me(ctx)); AIAE.model.refreshGates(sys); });
-        ui().toast({ tone: 'success', title: 'SAD submitted for the ARB walkthrough', text: 'The Governance Owner records the ARB decision next.' });
-      },
-      'design-arb-condition': function (ctx, el) {
-        commit(ctx, 'ARB condition', function (sys) { AIAE.accessKit.setCondition(sys, el.dataset.id, true); });
-      },
+      'design-reg-set': function(){ui().toast({tone:'info',text:'MetLife manages enterprise registration and ARB decisions outside AIAE.'});},
+      'design-sad-submit': function(){ui().toast({tone:'info',text:'MetLife manages enterprise registration and ARB decisions outside AIAE.'});},
+      'design-arb-condition': function(){ui().toast({tone:'info',text:'MetLife manages enterprise registration and ARB decisions outside AIAE.'});},
       'design-preview-build': function (ctx) { ctx.jobs.start(ctx.sys.id, 'design.previewbuild'); },
       'design-preview-cancel': function (ctx, el) { ctx.jobs.cancel(ctx.sys.id, el.dataset.job); },
-      'design-approve-arch': function (ctx) {
-        return ui().withApprovalLock(ctx, 'design:architecture', function () {
-          var v = selV(ctx);
-          var completed = false;
-          var by = ctx.user ? ctx.user.id : ctx.session.userId;
-          commit(ctx, 'Approve architecture', function (s) {
-          approveArtifact(s, 'art-architecture', by);
-          AIAE.accessKit.acceptRegister(s, by);
-          completed = completeDesignIfReady(s, ctx, v);
-          });
-          ui().toast({
-            tone: 'success',
-            title: completed ? 'Design approved' : 'System and infrastructure architecture approved',
-            text: completed ? 'Both architectures and Prototype V' + v + ' are locked. The ARB decision completes governance; the Build plan is drafted meanwhile.' : 'The AI architecture and the prototype are approved separately.'
-          });
-          if (completed) startPlanAndOpen(ctx);
-          else AIAE.ctx().rerender();
-          return true;
-        });
-      },
-      'design-approve-ai': function (ctx) {
-        if (!AIAE.accessKit.limitsValid(ctx.sys)) { ui().toast({ tone: 'warning', title: 'Set the AI limits first', text: 'The AI architecture approval includes token, cost, timeout, retry and failure limits.' }); return false; }
-        return ui().withApprovalLock(ctx, 'design:ai', function () {
-          var v = selV(ctx);
-          var completed = false;
-          var by = ctx.user ? ctx.user.id : ctx.session.userId;
-          commit(ctx, 'Approve AI architecture', function (s) {
-          approveArtifact(s, 'art-ai-architecture', by);
-          completed = completeDesignIfReady(s, ctx, v);
-          });
-          ui().toast({
-            tone: 'success',
-            title: completed ? 'Design approved' : 'AI architecture approved',
-            text: completed ? 'Both architectures and Prototype V' + v + ' are locked. The ARB decision completes governance; the Build plan is drafted meanwhile.' : 'The system and infrastructure architecture and the prototype are approved separately.'
-          });
-          if (completed) startPlanAndOpen(ctx);
-          else AIAE.ctx().rerender();
-          return true;
-        });
-      },
-      'design-approve-stage': function (ctx) {
-        return ui().withApprovalLock(ctx, 'design:prototype:' + selV(ctx), function () {
-          var v = selV(ctx);
-          var completed = false;
-          var by = ctx.user ? ctx.user.id : ctx.session.userId;
-          commit(ctx, 'Approve prototype v' + v, function (s) {
-          approveArtifact(s, 'art-prototype-v' + v, by);
-          completed = completeDesignIfReady(s, ctx, v);
-          });
-          ui().toast({
-            tone: 'success',
-            title: completed ? 'Design approved' : 'Prototype V' + v + ' approved',
-            text: completed ? 'Both architectures and Prototype V' + v + ' are locked. The ARB decision completes governance; the Build plan is drafted meanwhile.' : 'The system and infrastructure architecture and the AI architecture are still to approve.'
-          });
-          if (completed) startPlanAndOpen(ctx);
-          else AIAE.ctx().rerender();
-          return true;
-        });
-      },
-      'design-request-changes': function (ctx, el) {
-        var v = selV(ctx);
-        var screens = P(ctx).screens || [];
-        var prototypeOnly = ctx.view === 'prototype';
-        reopenArtifact(ctx, prototypeOnly ? 'art-prototype-v' + v : ((el && el.dataset && el.dataset.kind) || ctx.params.kind) === 'ai' ? 'art-ai-architecture' : 'art-architecture');
-        var preferredScreen = prototypeOnly && el && el.dataset ? el.dataset.screen : null;
-        var preferred = screens.filter(function (s) { return s.key === preferredScreen; })[0] || null;
-
-        if (!prototypeOnly) {
-          var archKind = (el && el.dataset && el.dataset.kind) ? el.dataset.kind : (ctx.params.kind || 'system');
-          var archTitle = archKind === 'infrastructure' ? 'Infrastructure architecture' : archKind === 'ai' ? 'AI architecture' : 'System architecture';
-          var chips = [];
-          var placeholder = '';
-          var initialMsg = '';
-
-          if (archKind === 'infrastructure') {
-            chips = [
-              'Add Azure Application Gateway WAF v2',
-              'Enforce Private Endpoints for Azure SQL',
-              'Configure Azure Key Vault HSM keys',
-              'Enable Log Analytics Workspace diagnostics'
-            ];
-            placeholder = 'Describe what to change in Infrastructure architecture…';
-            initialMsg = 'What changes would you like to request for Infrastructure architecture? Describe the Azure service, subnet, security, or observability adjustment below.';
-          } else if (archKind === 'ai') {
-            chips = [
-              'Add DPDP PII guardrails & masking tier',
-              'Use MetIQ Enterprise LLM via Private Link',
-              'Add LangSmith observability & step traces',
-              'Update Azure AI Search RAG retrieval top-k'
-            ];
-            placeholder = 'Describe what to change in AI architecture…';
-            initialMsg = 'What changes would you like to request for AI architecture? Describe the MetIQ model, RAG pipeline, guardrails, or agent orchestration adjustment below.';
-          } else {
-            chips = [
-              'Update quiet hours to 09:00–21:00 IST',
-              'Add webhook listener for lead capture',
-              'Adjust retry cadence and quiet hours',
-              'Clarify advisor queue routing'
-            ];
-            placeholder = 'Describe what to change in System architecture…';
-            initialMsg = 'What changes would you like to request for System architecture? Describe any application flow, integration, control, or rule to adjust below.';
-          }
-
-          if (AIAE.shell && AIAE.shell.openAsk) {
-            AIAE.shell.openAsk(true, {
-              mode: 'request-changes',
-              gate: 'design',
-              stage: 'design',
-              title: 'Request changes',
-              topic: archTitle,
-              placeholder: placeholder,
-              initialMessage: initialMsg,
-              chips: chips
-            });
-            return;
-          }
-        }
-
-        var targetOpts = '';
-        if (prototypeOnly) {
-          targetOpts = h`<optgroup label="Prototype screens (v${v})">
-            ${screens.map(function (s) { return h`<option value="proto-${s.key}"${s.key === preferredScreen ? raw(' selected') : ''}>Screen: ${s.label} (${s.group})</option>`; })}
-          </optgroup>`;
-        } else if (archKind === 'infrastructure') {
-          targetOpts = h`<optgroup label="Infrastructure architecture (Azure & Cloud)">
-            <option value="arch-infra-all" selected>All Infrastructure architecture</option>
-            <option value="arch-az-appgw">Azure Application Gateway & WAF v2</option>
-            <option value="arch-az-dns">Azure Private DNS & Private Endpoints</option>
-            <option value="arch-az-entra">Microsoft Entra ID (SSO & IAM)</option>
-            <option value="arch-az-keyvault">Azure Key Vault (HSM Secrets)</option>
-            <option value="arch-az-aca">Azure Container Apps (Microservices)</option>
-            <option value="arch-az-servicebus">Azure Service Bus (Async messaging)</option>
-            <option value="arch-az-func">Azure Functions (Event processing workers)</option>
-            <option value="arch-az-redis">Azure Cache for Redis (Dedupe locks)</option>
-            <option value="arch-az-sql">Azure SQL Database (Encrypted business state)</option>
-            <option value="arch-az-blob">Azure Blob Storage (Immutable audit archive)</option>
-            <option value="arch-az-cosmos">Azure Cosmos DB (Session store)</option>
-            <option value="arch-az-monitor">Azure Monitor & APM metrics</option>
-            <option value="arch-az-loganalytics">Azure Log Analytics Workspace</option>
-            <option value="arch-ext-sf">Salesforce CRM connection</option>
-            <option value="arch-ext-adobe">Adobe Journey Optimizer connection</option>
-            <option value="arch-ext-wa">WhatsApp / SMS Carrier gateway</option>
-          </optgroup>
-          <optgroup label="Other architecture sections">
-            <option value="arch-system-all">Switch to: System architecture</option>
-            <option value="arch-ai-all">Switch to: AI architecture</option>
-          </optgroup>
-          <optgroup label="Prototype screens (v${v})">
-            ${screens.map(function (s) { return h`<option value="proto-${s.key}">Screen: ${s.label} (${s.group})</option>`; })}
-          </optgroup>
-          <optgroup label="General">
-            <option value="general-privacy">Data privacy & Compliance</option>
-            <option value="general-other">Other design adjustment</option>
-          </optgroup>`;
-        } else if (archKind === 'ai') {
-          targetOpts = h`<optgroup label="AI architecture (MetIQ & LangGraph)">
-            <option value="arch-ai-all" selected>All AI architecture</option>
-            <option value="arch-ai-intake">Lead & Prompt intake tier</option>
-            <option value="arch-ai-safety">Azure AI Content Safety filter</option>
-            <option value="arch-ai-pii">PII Guardrails & DPDP Masking tier</option>
-            <option value="arch-ai-copilot">Advisor Copilot UI & summary</option>
-            <option value="arch-ai-langgraph">LangGraph Multi-Agent Orchestrator</option>
-            <option value="arch-ai-metiq">MetIQ Enterprise LLM Engine (Private Link)</option>
-            <option value="arch-ai-rag">Azure AI Search RAG Pipeline (Context Retrieval)</option>
-            <option value="arch-ai-vector">Vector Index & Semantic Search</option>
-            <option value="arch-ai-scoring">Intent & priority scoring engine</option>
-            <option value="arch-ai-bilingual">Bilingual Prompt Templates (English & Hindi)</option>
-            <option value="arch-ai-corpus">MetLife Grounding Corpus (Knowledge base)</option>
-            <option value="arch-ai-hitl">Human-in-the-Loop Advisor Validation Gate</option>
-            <option value="arch-ai-langsmith">LangSmith Observability & Step Traces</option>
-            <option value="arch-ai-audit">Model Evaluation & Compliance Audit Store</option>
-          </optgroup>
-          <optgroup label="Other architecture sections">
-            <option value="arch-system-all">Switch to: System architecture</option>
-            <option value="arch-infrastructure-all">Switch to: Infrastructure architecture</option>
-          </optgroup>
-          <optgroup label="Prototype screens (v${v})">
-            ${screens.map(function (s) { return h`<option value="proto-${s.key}">Screen: ${s.label} (${s.group})</option>`; })}
-          </optgroup>
-          <optgroup label="General">
-            <option value="general-privacy">Data privacy & Compliance</option>
-            <option value="general-other">Other design adjustment</option>
-          </optgroup>`;
-        } else {
-          targetOpts = h`<optgroup label="System architecture">
-            <option value="arch-system-all" selected>All System architecture</option>
-            <option value="arch-signupform">Lead form (Web & campaign forms)</option>
-            <option value="arch-messaging">SMS / WhatsApp Gateway</option>
-            <option value="arch-ingest">Lead capture & phone normalisation</option>
-            <option value="arch-identity">Duplicate check & identity match</option>
-            <option value="arch-consent">Opt-in & consent rules</option>
-            <option value="arch-router">Journey router & data flows</option>
-            <option value="arch-cadence">Cadence scheduler & quiet hours (09:00–21:00 IST)</option>
-            <option value="arch-priority">Priority scoring rules</option>
-            <option value="arch-handoff">Sales / advisor queue handoff</option>
-            <option value="arch-advisorapp">Sales web app interface</option>
-            <option value="arch-leaddb">Encrypted lead database</option>
-            <option value="arch-consentstore">Consent audit store</option>
-            <option value="arch-decisionlog">Decision explainability log</option>
-            <option value="arch-campaign">Adobe Journey Optimizer campaign</option>
-            <option value="arch-salesforce">Salesforce CRM sync</option>
-          </optgroup>
-          <optgroup label="Other architecture sections">
-            <option value="arch-infrastructure-all">Switch to: Infrastructure architecture</option>
-            <option value="arch-ai-all">Switch to: AI architecture</option>
-          </optgroup>
-          <optgroup label="Prototype screens (v${v})">
-            ${screens.map(function (s) { return h`<option value="proto-${s.key}">Screen: ${s.label} (${s.group})</option>`; })}
-          </optgroup>
-          <optgroup label="General">
-            <option value="general-privacy">Data privacy & Compliance</option>
-            <option value="general-other">Other design adjustment</option>
-          </optgroup>`;
-        }
-
-        ui().sheet.open({
-          title: prototypeOnly ? 'Request change: ' + (preferred ? preferred.label : 'Prototype V' + v) : archTitle,
-          description: prototypeOnly ? 'Describe the update for this screen. AIAE will create a new prototype version and keep V' + v + ' available.' : archDesc,
-          width: 520,
-          body: h`<div class="c-form-stack">
-            <label class="c-field"><span class="c-field__label">Target section & component</span>
-              <select class="c-select" name="target" data-design-change-target>
-                ${targetOpts}
-              </select>
-            </label>
-            <label class="c-field"><span class="c-field__label">Describe what AIAE should change</span>
-              <textarea class="c-textarea" name="notes" rows="4" data-design-change-notes placeholder="Describe the exact component, rule, parameter, or flow to change."></textarea>
-            </label>
-          </div>`,
-          primary: 'Submit change request',
-          secondary: 'Cancel',
-          onPrimary: function (data, d) {
-            var target = d.querySelector('[data-design-change-target]');
-            var notes = d.querySelector('[data-design-change-notes]');
-            var text = notes ? notes.value.trim() : '';
-            if (!text) {
-              ui().toast({ tone: 'warning', text: 'Describe the change first.' });
-              return false;
-            }
-            if (prototypeOnly) {
-              sendRequest(ctx, text, target.value.replace(/^proto-/, ''));
-            } else {
-              var targetText = (target && target.options && target.selectedIndex >= 0 && target.options[target.selectedIndex]) ? target.options[target.selectedIndex].text : (target ? target.value : '');
-              var effectiveKind = /^arch-(infra|az-|ext-)/.test(target.value) ? 'infrastructure' : /^arch-ai-/.test(target.value) ? 'ai' : archKind;
-              commit(ctx, 'Request architecture change', function (s) {
-                s.design.comments = s.design.comments || [];
-                s.design.comments.push({
-                  id: U.uid('cm'),
-                  kind: effectiveKind,
-                  node: target.value.replace(/^arch-/, ''),
-                  target: targetText,
-                  author: ctx.user ? ctx.user.id : ctx.session.userId,
-                  text: text,
-                  resolved: false,
-                  at: U.now()
-                });
-              });
-              var sectionLabel = effectiveKind === 'infrastructure' ? 'Infrastructure' : effectiveKind === 'ai' ? 'AI' : 'System';
-              ui().toast({
-                tone: 'ai',
-                title: sectionLabel + ' architecture change requested',
-                text: 'The request for ' + targetText + ' is saved. AIAE will apply it to the next architecture revision.'
-              });
-              ctx.rerender();
-            }
-            return true;
-          }
-        });
+      'design-approve-arch': function(ctx,el){return reviewOutput(ctx,'system',el);},
+      'design-approve-ai': function(ctx,el){return reviewOutput(ctx,'ai',el);},
+      'design-approve-stage': function(ctx,el){return reviewOutput(ctx,'prototype',el);},
+      'design-gate-approve':function(ctx,el){var result;var opts=el&&el.dataset.options?JSON.parse(el.dataset.options):AIAE.design.options(ctx.sys);commit(ctx,'Sign Design version',function(sys){result=AIAE.design.finish(sys,opts);});ui().toast({tone:result.ok?'success':'warning',text:result.ok?'Design signed. Continue to Plan when ready.':result.reason});ctx.rerender();},
+      'design-continue-plan':function(ctx){if(!approved(ctx))return;ctx.nav.go('plan',{sys:ctx.sys.id});},
+      'design-reopen':function(ctx){reopenArtifact(ctx);},
+      'design-request-changes':function(ctx,el){
+        if(AIAE.preview || !AIAE.design.current(ctx.sys) || !AIAE.design.inputReady(ctx.sys) || (ctx.view==='prototype'&&selV(ctx)!==latest(ctx)))return;
+        var isProto=ctx.view==='prototype',screens=P(ctx).screens||[],preferred=el.dataset.screen||screens[0].key;
+        ui().sheet.open({title:isProto?'Request changes · '+screenLabel(ctx,preferred):'Request component-note review',body:h`<label>Target<select class="c-select" data-design-change-target>${isProto?screens.map(function(sc){return h`<option value="proto-${sc.key}" ${sc.key===preferred?raw('selected'):''}>${sc.label}</option>`;}):h`<option value="architecture">Component notes</option>`}</select></label><label>Requested change<textarea class="c-textarea" data-design-change-notes></textarea></label>`,primary:{label:isProto?'Review proposed change':'Record comment'},secondary:'Cancel',onPrimary:function(data,dialog){var text=dialog.querySelector('[data-design-change-notes]').value.trim();if(!text)return false;if(isProto){sendRequest(ctx,text,dialog.querySelector('[data-design-change-target]').value.replace(/^proto-/,''));}else{if(!reopenArtifact(ctx))return false;commit(ctx,'Component review comment',function(sys){sys.design.comments.push({id:U.uid('cm'),node:ctx.params.node||'architecture',target:'Component notes',author:ctx.session.userId,text:text,resolved:false,at:U.now()});});ctx.rerender();}return true;}});
       },
       'design-sim-retry': function (ctx) { ctx.nav.setView(ctx.view, { sim: null }); },
       'design-start': function (ctx) {
@@ -1361,7 +1039,7 @@
       'arch-node-fs': function (ctx, el) { ui().modal.close(); ctx.nav.setView('architecture', { node: el.dataset.node }); },
       'proto-select': function (ctx, el) {
         var v = Number(el.dataset.v);
-        commit(ctx, 'Select prototype version', function (s) { s.design.selectedVersion = v; });
+        if(!AIAE.preview)commit(ctx, 'Select prototype version', function (s) { s.design.selectedVersion = v; });
         ctx.nav.setView('prototype', { v: v });
       },
       'proto-filter': function (ctx, el) {
@@ -1380,19 +1058,18 @@
       'review-version': function (ctx, el) { var v = Number(el.dataset.value); commit(ctx, 'Choose version to approve', function (s) { s.design.reviewVersion = v; s.design.selectedVersion = v; }); },
       'review-include': function (ctx, el) { var id = el.dataset.id, on = !!el.checked; commit(ctx, 'Include comment', function (s) { (s.design.comments || []).forEach(function (c) { if (c.id === id) c.include = on; }); }); },
       'review-resolve': function (ctx, el) {
+        if(AIAE.preview || approved(ctx) || [].concat(ctx.sys.approvers.designReviewers||[]).indexOf(ctx.session.userId)<0)return;
         var id = el.dataset.id;
         commit(ctx, 'Resolve comment', function (s) { (s.design.comments || []).forEach(function (c) { if (c.id === id) { c.resolved = true; c.resolution = 'Resolved by ' + (ctx.user ? ctx.user.name : 'you'); } }); AIAE.design.syncMilestones(s, AIAE.content(s, 'design')); });
       }
     },
     forms: {
-      'design-it-confirm': function (ctx, form, data) {
-        if (data.attested !== 'yes') { ui().toast({ tone: 'warning', text: 'Confirm that MetLife approved and activated access first.' }); return; }
-        try { commit(ctx, 'Record MetLife access approval', function (sys) { AIAE.accessKit.recordMetLifeApproval(sys, data.id, data, me(ctx)); }); }
-        catch (e) { ui().toast({ tone: 'warning', title: 'MetLife approval details needed', text: e.message }); return; }
-        ui().toast({ tone: 'success', title: 'MetLife approval recorded', text: 'The linked activity may proceed when its other prerequisites are ready.' });
-      },
+      'design-coverage':function(ctx,form,data){var result;commit(ctx,'Save Design coverage',function(sys){result=AIAE.design.saveCoverage(sys,{req:data.req,part:data.part,screen:data.screen,testIds:[data.testId],reason:data.reason},JSON.parse(form.dataset.options));});ui().toast({tone:result.ok?'success':'warning',text:result.ok?'Coverage saved as a new Design version.':result.reason});ctx.rerender();return result.ok;},
+      'design-it-confirm':function(){ui().toast({tone:'info',text:'MetLife manages enterprise access approval outside AIAE.'});},
       'design-ai-limits': function (ctx, form, data) {
-        try { commit(ctx, 'Save the AI limits', function (sys) { AIAE.accessKit.setLimits(sys, data, me(ctx)); }); }
+        if(AIAE.preview || approved(ctx) || artifactApproved(ctx,'art-ai-architecture'))return;
+        var check=AIAE.design.validateAILimits(data);if(!check.valid){ui().toast({tone:'warning',text:check.errors[0]});return;}
+        try { commit(ctx, 'Save the AI limits', function (sys) { AIAE.accessKit.setLimits(sys, data, me(ctx)); ['modelContractRef','connectionMode','consumerRef','certificateRef','credentialRef','accessEvidenceRef'].forEach(function(k){sys.design.aiLimits[k]=String(data[k]||'').trim();}); }); }
         catch (e) { ui().toast({ tone: 'warning', title: 'Check the limits', text: 'Enter whole numbers for tokens, cost, timeout and retries.' }); return; }
         ui().toast({ tone: 'success', title: 'AI limits saved', text: 'They are approved with the AI architecture.' });
       },
@@ -1406,10 +1083,13 @@
       'design-add-comment': function (ctx, form, data) {
         var text = String(data.text || '').trim();
         if (!text) { ui().toast({ tone: 'warning', text: 'Write the comment first.' }); return; }
+        if(AIAE.preview || approved(ctx))return;
         var p = AIAE.widgets.architecture.part(C(ctx), data.node);
+        if(data.targetType==='prototype' && !(P(ctx).screens||[]).some(function(s){return s.key===data.node;}))return;
         commit(ctx, 'Add comment', function (s) {
+          var draft=AIAE.design.reopen(s,AIAE.design.options(s));if(!draft.ok)throw Error(draft.reason);
           s.design.comments = s.design.comments || [];
-          s.design.comments.push({ id: U.uid('cm'), node: data.node, target: 'Architecture · ' + p.title, author: ctx.user ? ctx.user.id : ctx.session.userId, text: text, resolved: false, at: U.now() });
+          s.design.comments.push({ id: U.uid('cm'), node: data.node, targetType:data.targetType==='prototype'?'prototype':'architecture',target: (data.targetType==='prototype'?'Prototype · ':'Architecture · ') + (data.node||p.title), author: ctx.user ? ctx.user.id : ctx.session.userId, text: text, resolved: false, at: U.now() });
           AIAE.design.syncMilestones(s, AIAE.content(s, 'design'));
         });
         ui().toast({ tone: 'success', text: 'Comment added. Resolve it before approving the prototype.' });
@@ -1417,16 +1097,6 @@
     }
   });
 
-  /* Approving the design approves the chosen prototype version only. */
-  AIAE.bus.on('gate:approved', function (e) {
-    if (!e || e.gate !== 'design') return;
-    AIAE.store.commit('Approve prototype version', function (st) {
-      var s = st.systems[e.sysId]; if (!s) return;
-      var v = s.design.reviewVersion || AIAE.design.latest(s);
-      s.design.approvedVersion = v;
-      (s.artifacts || []).forEach(function (a) { if (a.kind === 'prototype' && a.version !== v && a.status === 'approved') { a.status = 'draft'; a.approvedBy = null; } });
-    });
-  });
   AIAE.bus.on('job', function (e) {
     if (!e || e.type !== 'done') return;
     var ctx = AIAE.ctx();

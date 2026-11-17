@@ -71,7 +71,7 @@ function Check({ ok, label, action }) {
  */
 export default function Handover({ system, onApproveHandover }) {
   const navigate = useNavigate();
-  const devMode = useDevMode();
+  const { on: devMode } = useDevMode();
   const state = handoverProgress.use(system.id);
   const demo = demoProgress.use(system.id);
   const [choice, setChoice] = useState(state.decision ?? "ready");

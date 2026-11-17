@@ -82,6 +82,7 @@
   }
 
   function renderPlan(ctx) {
+    if(AIAE.preview)return h`<div class="p-plan-page">${ui().banner({tone:'info',title:'Reference plan · read only',body:'Illustrative tasks only. No current saved Design or Plan approval is supplied.'})}${buildPlanTasks(ctx)}</div>`;
     if (!created(ctx)) return renderGenerate(ctx);
     var simulated = simState(ctx, 'plan'); if (simulated) return simulated;
     var R = ui(), g = gate(ctx), revise = job(ctx, 'plan.revise'), top = '';
@@ -126,6 +127,7 @@
   }
 
   function renderTests(ctx) {
+    if(AIAE.preview)return h`<section class="p-plan-tests" data-tour="scenarios">${ui().banner({tone:'info',title:'Reference case links · read only',body:'These reference requirement links are not an approved saved case set. Cases are reviewed separately on Requirements.'})}<a class="c-btn c-btn--secondary" href="${casesHref(ctx)}">Open Requirements test cases</a></section>`;
     var simulated = simState(ctx, 'tests'); if (simulated) return simulated;
     var R = ui(), g = gate(ctx), revise = job(ctx, 'plan.revise'), top = '';
     if (g.status === 'approved') top = R.banner({ tone: 'success', title: 'Plan approved', body: 'Approved by ' + person(g.approvedBy).name + ' · Version ' + g.version + '.', actions: [{ label: 'Continue to Time & budget', variant: 'primary', iconRight: 'arrow-right', href: ctx.nav.stageHref(ctx.sys, 'budget') }] });

@@ -1,6 +1,6 @@
 /* AIAE Lead Nurturing — data/tour-steps.js. India-first demo tour (docs/design/FEEDBACK_ROUND3.md, binding).
  * The tour follows Priya Sharma (Head of Digital Marketing, PNB MetLife India) creating the India Lead Nurturing System
- * ('in-lead-nurturing') in the India · Lead Nurturing workspace. Japan is not part of the walkthrough.
+ * ('in-lead-nurturing') by default. tour.js keeps navigation in the selected project/workspace, including Japan.
  * Step shape: {id, chapter, track:['full'], oldScreens:[n], page, params, title, narration, notes:[], feedback:[],
  *   highlight:'<data-tour key>', open?:'explorer'|'ask', actions?:[{label, run, data, done}]}.
  * The single complete walkthrough covers every one of the 30 old screens (oldScreens).
@@ -290,21 +290,21 @@
     {
       id: 'T30B', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'requirements.approved', { sys:'jp-newsletter', ws:JP }),
       highlight: 'cases-decision', title: 'Two named decisions for one version',
-      narration: 'The assigned QA Lead and Business Owner each sign the exact current case-set version. A request for review is not approval, and the first sign-off waits for the second.',
+      narration: 'In saved work, the assigned QA Lead and Business Owner each sign the exact current case-set version. A request for review is not approval; the reference preview illustrates these responsibilities without recording either decision.',
       notes: [],
       feedback: ['v2.2 02a QA Lead gate']
     },
     {
       id: 'T30C', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources', { sys:'jp-newsletter', ws:JP }),
-      highlight: 'cases-lock', title: 'Expected results are locked',
-      narration: 'Approved expected results remain in an immutable version. A controlled new draft preserves the earlier record and needs fresh review before it can unlock Data sources.',
+      highlight: 'cases-lock', title: 'Protect approved expected results',
+      narration: 'In saved work, approved expected results remain in an immutable version. A controlled new draft preserves the earlier record and needs fresh review. This reference preview does not supply a saved case-set approval.',
       notes: [],
       feedback: ['v2.2 02a Locked expected results']
     },
     {
       id: 'T30D', chapter: 'Requirements', track: FULL, oldScreens: [], page: 'requirements', params: hero('cases', 'data.sources', { sys:'jp-newsletter', ws:JP }),
       highlight: 'uat-draft', title: 'A draft UAT sheet, not executed UAT',
-      narration: 'The selected case-set version can be viewed as a draft UAT planning sheet. Rows are not execution results and do not replace MetLife’s separate 58-case UAT pack or formal UAT.',
+      narration: 'A saved case-set version can be viewed as a draft UAT planning sheet. The reference preview explains this step without supplying executed results. Planning rows do not replace MetLife’s separate 58-case UAT pack or formal UAT.',
       notes: [],
       feedback: ['v2.2 02a Draft UAT sheet']
     },
@@ -320,28 +320,28 @@
     {
       id: 'T32', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('mapping', 'data.mapping'),
       highlight: 'mapping-canvas', title: 'Field mapping',
-      narration: 'AIAE maps every source field to the new system and flags what needs a decision, such as the single consent flag on the web form. The field mapping is approved on its own.',
+      narration: 'Reviewed source field lists form the canvas. Reference proposals need explicit mapping contracts and the configured Data Owner’s approval. This read-only reference tour does not demonstrate current saved reviews.',
       notes: [],
       feedback: ['P13 Visual data mapping']
     },
     {
       id: 'T33', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('mapping', 'data.mapping', { item: 'MAP-CONSENT' }),
       highlight: 'mapping-inspector', title: 'Inspect a mapping',
-      narration: 'Consent comes from the consent store per channel; the form flag only starts the record.',
+      narration: 'Inspect the source, target and explicit conversion decisions. Recorded contracts are local review decisions, not executed sample validation.',
       notes: [],
       feedback: ['P13 Visual data mapping']
     },
     {
       id: 'T34', chapter: 'Data', track: FULL, oldScreens: [9], page: 'data', params: hero('flow', 'data.mapping'),
       highlight: 'lead-flow', title: 'Data flow',
-      narration: 'How a lead\'s data moves from capture to handoff, workflow by workflow. The data-flow diagram has its own approval, so a change here never reopens the mapping.',
+      narration: 'Review local source, mapping, target and consumer contracts with explicit dependencies and no-output holds. Regional process ideas are proposals; this reference preview provides no saved approval or execution evidence.',
       notes: [],
       feedback: ['P4 Show the lead flow']
     },
     {
       id: 'T35', chapter: 'Data', track: FULL, oldScreens: [10], page: 'data', params: hero('model', 'data.model'),
       highlight: 'erd', title: 'Database design',
-      narration: 'Lead, consent per channel, workflow assignment, message event, call-back request and decision record. Approving the ER diagram completes the three data designs.',
+      narration: 'Review the target columns, keys, relationships, protection items and the migration record. Approving the ER diagram approves that exact schema version only; the data design sign-off and the move to Design & Architecture stay separate decisions. No table, migration or protection rule is executed here.',
       notes: [],
       feedback: ['P14 Database design']
     },
@@ -350,30 +350,30 @@
     {
       id: 'T36', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', params: hero('architecture', 'design.ready'),
       highlight: 'design-inputs', title: 'What the design is built from',
-      narration: 'Approved requirements, the data design and the India channel rules feed the design agents.',
+      narration: 'Review the approved requirements, cases and Data contracts. Component diagrams are reference notes for MetLife review; enterprise architecture remains MetLife’s responsibility.',
       notes: [],
-      feedback: ['R2 Context first, then artifacts']
+      feedback: ['R2 Context first, then artifacts', 'P16 Derived from Data stage']
     },
     {
       id: 'T37', chapter: 'Design & prototype', track: FULL, oldScreens: [11], page: 'design', params: hero('architecture', 'design.running'),
-      highlight: 'agent-cards', title: 'AIAE designs the system',
-      narration: 'The architecture agent and the prototype agent work in parallel; progress is shown step by step.',
+      highlight: 'design-preparation', title: 'Read the component flow',
+      narration: 'This summary describes the component flow shown in the diagram below. Use the diagram controls to inspect or download the reference notes. Preparing saved Design outputs requires current approved inputs; this preview runs no generation jobs.',
       notes: [],
-      feedback: ['P15 Show agents working']
+      feedback: ['P15 Show agents working', 'P16 Derived architecture']
     },
     {
       id: 'T38', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done'),
       highlight: 'arch-tabs', title: 'Architecture',
-      narration: 'One system: shared capture, consent, scheduling and handoff, a workflow router for the five Version 1 workflows, and a call-back scheduler for web-to-call and branch requests.',
-      notes: ['Tabs: lead journey, system parts, connections, data and privacy, where it runs.'],
-      feedback: ['P16 Architecture diagram', 'R3 One system, many workflows']
+      narration: 'Explore System, Infrastructure and AI reference diagrams. They are proposals for human review, not evidence that resources are deployed or integrations work.',
+      notes: [],
+      feedback: ['P16 Architecture diagram', 'R3 One system, many workflows', 'P16 Data stage traceability']
     },
     {
       id: 'T39', chapter: 'Design & prototype', track: FULL, oldScreens: [12], page: 'design', params: hero('architecture', 'design.done', { node: 'consent' }),
       highlight: 'node-inspector', title: 'Inspect a part',
-      narration: 'The consent and DND check sits in front of the scheduler, per channel, before every message. System and infrastructure share one approval; the AI architecture, with its evaluation approach, has its own.',
+      narration: 'Inspect the component notes and linked requirements. History & inputs in Prototype & review shows saved mapping, flow and ER lineage separately from these illustrative diagrams.',
       notes: [],
-      feedback: ['P16 Architecture diagram']
+      feedback: ['P16 Architecture diagram', 'P16 Node inspector traceability']
     },
     {
       id: 'T43A', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done'),
@@ -383,81 +383,81 @@
       feedback: ['v2.2 04a Access register']
     },
     {
-      id: 'T43AA', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('it-requests', 'design.done'),
+      id: 'T43AA', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {support:'access'}),
       highlight: 'it-requests', title: 'Three steps for MetLife support access',
-      narration: 'AIAE prepares the request text. A MetLife person submits it and follows up with MetLife support outside AIAE. After MetLife approves active access, the person returns here and tells AIAE. AIAE cannot raise a ticket or check its progress.',
-      notes: ['Known source requests can start during intake. Architecture supplies the exact later access needs. Only work using an unconfirmed grant waits.'],
+      narration: 'Read the prepared access request notes. MetLife owns submission, follow-up and closure outside AIAE; no ticket is created here.',
+      notes: [],
       feedback: ['v2.3 00a MetLife-led enabler readiness']
     },
     {
-      id: 'T43AB', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('it-requests', 'design.done'),
+      id: 'T43AB', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {support:'access'}),
       highlight: 'it-ticket-content', title: 'Copy the prepared ticket text',
-      narration: 'Each card names the MetLife IT owner, support route, access scope and when it is needed. Copy the text into MetLife\'s support process. The Copy button only copies text; it does not submit a ticket or monitor one.',
-      notes: ['A MetLife person owns submission, follow-up and closure outside AIAE.'],
+      narration: 'Select and copy the prepared owner, support route, scope and non-production access text into MetLife’s support process. These notes do not submit or monitor a ticket.',
+      notes: [],
       feedback: ['v2.3 00a Manual support requests']
     },
     {
-      id: 'T43AC', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('it-requests', 'design.done'),
+      id: 'T43AC', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', {support:'access'}),
       highlight: 'it-approval', title: 'Tell AIAE after MetLife approves access',
-      narration: 'Once MetLife IT confirms that access is active, a person records who confirmed it, the approval evidence, granted identity, scope and expiry. AIAE then has the facts needed to proceed with linked work. Until that confirmation, the linked work waits; other ready work continues.',
-      notes: ['This form reports MetLife\'s decision. It is not a support ticket form or a live support-status feed.'],
+      narration: 'MetLife confirms active access outside AIAE. Record only non-secret approval references for a connected model route; a local Design review does not grant permissions.',
+      notes: [],
       feedback: ['v2.3 00a Human approval handoff']
     },
     {
       id: 'T43B', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('architecture', 'design.done', { kind: 'ai' }),
       highlight: 'ai-limits', title: 'AI limits are part of the approval',
-      narration: 'The AI architecture sets token, cost, timeout, retry and failure limits, and records that the system needs its own MetIQ consumer with a separate certificate and Key Vault credential (allow at least seven days).',
+      narration: 'Record numeric limits, a model/API contract reference and whether the route is mocked, untested or connected. Connected routes need separate consumer, certificate, Key Vault and MetLife access references. Never paste secrets.',
       notes: [],
-      feedback: ['v2.2 04b AI limits']
+      feedback: ['v2.2 04b AI limits', 'P16 Coverage-gated approval']
     },
     {
-      id: 'T43C', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'design.done'),
-      highlight: 'arb-registration', title: 'MetLife registration',
-      narration: 'Before reviewing the prototype, the system owner records the EAI/DPC and RUBI, RUAI/PRA decisions as applicable. A proof of concept can be marked not applicable with the reason.',
+      id: 'T43C', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
+      highlight: 'coverage-matrix', title: 'Check requirement coverage',
+      narration: 'Link the current requirements to component notes, prototype screens and the approved cases. Review coverage alongside the prototype; enterprise registration stays in MetLife’s process.',
       notes: [],
-      feedback: ['v2.2 04c Registration']
+      feedback: ['v2.2 04c Registration', 'P16 Architecture-gated']
     },
     {
-      id: 'T43D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'design.done'),
-      highlight: 'sad-prep', title: 'Prepare the SAD for ARB',
-      narration: 'After the system and AI architectures are approved, the Solution Architect submits the versioned SAD with the access register and AI limits for the ARB walkthrough. Registration and SAD preparation are available here before the prototype review.',
+      id: 'T43D', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('prototype', 'design.done'),
+      highlight: 'design-history-control', title: 'Keep versions traceable',
+      narration: 'Open History & inputs to inspect preserved local versions, human reviews and the approved Data contracts used by Design. A reference preview has no saved review history. These records do not submit a SAD or approve enterprise architecture.',
       notes: [],
-      feedback: ['v2.2 04c SAD']
+      feedback: ['v2.2 04c SAD', 'P16 Architecture-gated']
     },
     {
       id: 'T40', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
-      highlight: 'prototype-versions', title: 'Prototype versions by chat',
-      narration: 'Each change Priya asks for in chat becomes a new prototype version: v2 sorted the sales queue and clarified consent; v3 added the WhatsApp and SMS template preview for every workflow, in English and Hindi.',
+      highlight: 'prototype-versions', title: 'Explore the prototype screens',
+      narration: 'Browse the screen gallery and use Open prototype to try the sample application. In saved work, Request change on a screen starts a confirmed revision; that new version needs fresh review. Reference versions are illustrative.',
       notes: [],
-      feedback: ['R2 Prototype iterations by chat']
+      feedback: ['R2 Prototype iterations by chat', 'P16 Requirement traceability']
     },
     {
       id: 'T41', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'design', params: hero('prototype', 'design.done'),
       highlight: 'prototype-chat', title: 'Ask for a change',
-      narration: 'Try "Show the Hindi template first for Hindi leads". AIAE says which screens it will change, then creates the next version.',
-      notes: [],
-      feedback: ['R2 Prototype iterations by chat']
+      narration: 'Type "Show the Hindi template first for Hindi leads". AIAE shows which screens it will change, lists the affected requirements, and asks for confirmation before creating the next version.',
+      notes: ['Confirmation dialog shows affected requirements (P16-10).'],
+      feedback: ['R2 Prototype iterations by chat', 'P16 Affected requirements']
     },
     {
       id: 'T42', chapter: 'Design & prototype', track: FULL, oldScreens: [13], page: 'prototype', params: { sys: HERO, v: '3', at: 'design.done', screen: 'message-templates' },
       highlight: 'prototype-app', title: 'The clickable prototype',
-      narration: 'The prototype opens in its own tab. Switch between English and Hindi; the WhatsApp template preview shows each workflow\'s message, with Hindi SMS marked not approved.',
+      narration: 'Explore the selected system’s sample application. Use the screen selector to move between customer sign-up, consent, lead profiles and advisor handoff. India also includes WhatsApp and SMS template previews. This reference walkthrough does not record approval.',
       notes: [],
       feedback: ['R2 Prototype opens in a new tab']
     },
     {
-      id: 'T43', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'design', params: hero('prototype', 'design.done'),
-      highlight: 'design-gate', title: 'Review and approve the selected prototype',
-      narration: 'The selected prototype shows requirement coverage and the architecture review status. The prototype, the system and infrastructure architecture and the AI architecture are each approved on their own, then Design completes.',
+      id: 'T43', chapter: 'Design & prototype', track: FULL, oldScreens: [14], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
+      highlight: 'design-review-summary', title: 'Review the Design outputs',
+      narration: 'Use these links to review component notes, AI choices and the screen prototype. Check requirement coverage below and resolve review comments before sign-off. Reviews are recorded in saved work; this preview is illustrative.',
       notes: [],
-      feedback: ['P17 Traceability']
+      feedback: ['P17 Traceability', 'P16 Coverage-gated design completion', 'P16 Unified comments']
     },
 
 
     {
-      id: 'T43E', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('governance', 'plan.ready'),
-      highlight: 'arb-record', title: 'The ARB decision is recorded',
-      narration: 'The Governance Owner records the ARB approval ID, conditions, scope, approver and date against the SAD version. Pending, rejected or unmet conditions go back to the owner; no approval is assumed.',
+      id: 'T43E', chapter: 'Design & prototype', track: FULL, oldScreens: [], page: 'design', params: hero('prototype', 'design.done', {section:'review'}),
+      highlight: 'design-gate', title: 'Sign the local Design version',
+      narration: 'The configured Design Reviewer reviews current component notes, AI choices and prototype separately, then signs the exact local Design version. Continue to Plan is a separate action.',
       notes: [],
       feedback: ['v2.2 04c ARB']
     },

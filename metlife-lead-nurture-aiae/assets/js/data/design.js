@@ -24,8 +24,8 @@
     cadence: { title: 'Cadence scheduler', sub: 'Quiet hours 21:00–08:00 JST', icon: 'clock', layer: 'app', reqs: ['REQ-04', 'REQ-07'],
       what: 'Schedules nurture emails, holds anything due in quiet hours until 08:00 JST, caps follow-ups at 3 and slows dormant leads to one email a month.',
       data: ['Email event', 'Journey assignment'], controls: ['Quiet hours 21:00–08:00 JST (proposed)', 'At most 3 follow-ups, first after 1 day', 'Dormant after 180 days: monthly revival email'], questions: ['Confirm quiet hours with Compliance.'] },
-    priority: { title: 'Priority rules', sub: 'Priority score (rule-based)', icon: 'target', layer: 'app', reqs: ['REQ-05'],
-      what: 'Adds points for email opens, clicks and consultation-page visits. Every score change lists the events that caused it.',
+    priority: { title: 'Supplied priority scores', sub: 'Approved legacy output · unchanged', icon: 'target', layer: 'app', reqs: ['REQ-05'],
+      what: 'Reads approved supplied priority scores unchanged, retaining the source model/version and permitted decision context. Missing or invalid scores hold the affected handoff.',
       data: ['Priority score', 'Email event'], controls: ['Rule-based and explainable', 'Web visits need a lead ID link (gap)'], questions: [] },
     handoff: { title: 'Salesforce handoff', sub: 'Priority 80+ or consultation request', icon: 'hand-off', layer: 'app', reqs: ['REQ-06'],
       what: 'Sends ready leads to the Salesforce advisor queue with an 8-field summary within 5 minutes.',
@@ -121,7 +121,7 @@
     decisions: [
       { title: 'Email only in Version 1', body: 'Adobe Campaign sends every message. LINE and SMS are shown as Future.' },
       { title: 'Opt-in checked before every send', body: 'The opt-in gate sits in front of the scheduler, so no path can skip it (REQ-02).' },
-      { title: 'Rule-based priority score', body: 'Opens, clicks and consultation-page visits add points; each change is explained (REQ-05).' },
+      { title: 'Rule-based priority score', body: 'Use approved supplied score outputs unchanged and retain their source/version context (REQ-05).' },
       { title: 'Hand off at 80 or on request', body: 'Ready leads reach the Salesforce queue with an 8-field summary (REQ-06).' },
       { title: 'Everything stays in the Japan instance', body: 'Lead data, consent and the decision log stay in Japan; dashboards show counts only.' }
     ],
@@ -172,7 +172,7 @@
       what: 'Places each lead in young professional, life event, senior or dormant revival.', data: ['Journey assignment', 'survey_life_event'], controls: ['One journey per lead'], questions: [] },
     cadence: { title: 'Contact scheduler', sub: '09:00–21:00 IST window', icon: 'clock', layer: 'app', reqs: ['REQ-04', 'REQ-06'],
       what: 'Sends inside the 09:00–21:00 IST window (proposed), at most 3 follow-ups, in the lead\'s preferred language.', data: ['Message event'], controls: ['Contact window 09:00–21:00 IST (proposed)', 'At most 3 follow-ups', 'English or Hindi templates'], questions: ['Confirm the contact window with Compliance.'] },
-    priority: { title: 'Priority rules', sub: 'Priority score (rule-based)', icon: 'target', layer: 'app', reqs: ['REQ-05'],
+    priority: { title: 'Supplied priority scores', sub: 'Approved legacy output · unchanged', icon: 'target', layer: 'app', reqs: ['REQ-05'],
       what: 'Scores replies, clicks and form completions. Every change is explained.', data: ['Priority score'], controls: ['Rule-based and explainable'], questions: [] },
     handoff: { title: 'Sales handoff', sub: 'Score 80+', icon: 'hand-off', layer: 'app', reqs: ['REQ-05'],
       what: 'Sends ready leads to the sales destination in Salesforce with a summary.', data: ['Advisor handoff'], controls: ['Threshold 80'], questions: ['Which Salesforce queue receives pilot leads?'] },
@@ -207,11 +207,11 @@
       what: 'FIPS 140-2 Level 2 Hardware Security Module (HSM) storing database credentials, external API tokens, and customer-managed encryption keys (CMEK).',
       data: ['Secrets', 'Certificates', 'Encryption keys'], controls: ['Private endpoint only', 'Automated key rotation (90 days)', 'Audit logging to Log Analytics'], questions: [] },
     'az-dns': { title: 'Azure Private DNS', sub: 'Private link resolution · Zero public IP', icon: 'globe', cloud: 'azure', layer: 'edge', reqs: ['REQ-01'],
-      what: 'Resolves internal service endpoints within the Central India VNet without exposing any database or messaging IP to the public internet.',
+      what: 'Resolves internal service endpoints within the MetLife-approved region VNet without exposing any database or messaging IP to the public internet.',
       data: ['Internal DNS records', 'Private Link IPs'], controls: ['VNet-linked only', 'No public resolution'], questions: [] },
     'az-aca': { title: 'Azure Container Apps', sub: 'Ingest API & Journey microservices', icon: 'server', cloud: 'azure', layer: 'compute', reqs: ['REQ-01', 'REQ-02'],
       what: 'Serverless container platform hosting the Lead Nurturing core APIs, ingestion endpoints, and business logic with auto-scaling from 1 to 10 replicas.',
-      data: ['Lead payload', 'Consent flags', 'Survey data'], controls: ['Managed identity authentication', 'Internal ingress only via App Gateway', 'Runs in Central India'], questions: [] },
+      data: ['Lead payload', 'Consent flags', 'Survey data'], controls: ['Managed identity authentication', 'Internal ingress only via App Gateway', 'Runs in MetLife-approved region'], questions: [] },
     'az-func': { title: 'Azure Functions', sub: 'Cadence scheduler & timer triggers', icon: 'clock', cloud: 'azure', layer: 'compute', reqs: ['REQ-04', 'REQ-06'],
       what: 'Serverless event-driven execution for scheduled cadence dispatches, quiet hours queue flush (09:00 IST), and webhook callbacks.',
       data: ['Cadence events', 'Message queue items'], controls: ['09:00–21:00 IST window enforcement', 'Isolated in private subnet', 'Retry with exponential backoff'], questions: [] },
@@ -219,14 +219,14 @@
       what: 'Enterprise message broker with FIFO queues and dead-letter handling ensuring at-least-once delivery for email, SMS, and WhatsApp dispatch jobs.',
       data: ['Message dispatch jobs', 'Delivery receipts'], controls: ['Encrypted with CMEK', 'Dead-letter queue for failed deliveries', 'Private Link enabled'], questions: [] },
     'az-sql': { title: 'Azure SQL Database', sub: 'Encrypted Lead, Consent & Journey DB', icon: 'database', cloud: 'azure', layer: 'data', reqs: ['REQ-01', 'REQ-02'],
-      what: 'Primary relational database storing normalized leads, immutable consent history, and journey state. Resident exclusively in Azure Central India (Pune).',
+      what: 'Primary relational database storing normalized leads, immutable consent history, and journey state. Resident exclusively in Azure MetLife-approved region (Pune).',
       data: ['lead_id', 'phone_e164', 'email', 'consent_active', 'journey_id'], controls: ['Transparent Data Encryption (TDE)', 'Dynamic Data Masking for phone/email', 'India data residency (DPDP Act)'], questions: [] },
     'az-blob': { title: 'Azure Blob Storage', sub: 'Encrypted document context & audit store', icon: 'box', cloud: 'azure', layer: 'data', reqs: ['REQ-08'],
       what: 'Immutable object storage for uploaded requirements, data dictionary specs, campaign brochures, and monthly compliance audit archives.',
       data: ['Uploaded PDFs', 'BRD specifications', 'System snapshots'], controls: ['Immutable WORM policy', '256-bit AES encryption at rest', 'Private endpoints only'], questions: [] },
     'az-cosmos': { title: 'Azure Cosmos DB', sub: 'Session state & interaction events', icon: 'database', cloud: 'azure', layer: 'data', reqs: ['REQ-08'],
       what: 'High-performance document database holding multi-channel customer session state, touchpoint payloads, and real-time interaction ledgers.',
-      data: ['Session tokens', 'Touchpoint event JSON', 'State flags'], controls: ['Private Link connected', 'Central India region', 'Encryption at rest'], questions: [] },
+      data: ['Session tokens', 'Touchpoint event JSON', 'State flags'], controls: ['Private Link connected', 'MetLife-approved region region', 'Encryption at rest'], questions: [] },
     'az-redis': { title: 'Azure Cache (Redis)', sub: 'Deduplication locks & rate limits', icon: 'database', cloud: 'azure', layer: 'data', reqs: ['REQ-01'],
       what: 'In-memory Redis cache for sub-millisecond duplicate lead detection, rate limiting, and ephemeral session tracking.',
       data: ['phone_e164 hash', 'Idempotency keys'], controls: ['TLS in transit', 'No PII stored in plaintext', 'Auto-eviction TTL 24h'], questions: [] },
@@ -257,8 +257,8 @@
     'ai-pii': { title: 'PII Redaction Engine', sub: 'DPDP compliance · Masking & tokenization', icon: 'lock', cloud: 'ai', reqs: ['REQ-02'],
       what: 'Detects and masks sensitive personal identifiers (Aadhaar, PAN, phone, email, full address) into surrogate tokens before external reasoning.',
       data: ['Redacted tokens', 'De-identification mapping'], controls: ['Runs entirely inside India instance', 'DPDP Act compliant'], questions: [] },
-    'ai-metiq': { title: 'MetIQ LLM Engine', sub: 'Private enterprise LLM (Azure Central India)', icon: 'sparkles', cloud: 'ai', reqs: ['REQ-06'],
-      what: 'MetLife\'s enterprise-approved language model deployed on dedicated private capacity in Azure Central India with zero customer data retention.',
+    'ai-metiq': { title: 'MetIQ LLM Engine', sub: 'Private enterprise LLM (Azure MetLife-approved region)', icon: 'sparkles', cloud: 'ai', reqs: ['REQ-06'],
+      what: 'MetLife\'s enterprise-approved language model deployed on dedicated private capacity in Azure MetLife-approved region with zero customer data retention.',
       data: ['Grounded prompt contexts', 'Generated drafts'], controls: ['Private Endpoint only', 'No model training on enterprise data', 'Audit logged'], questions: [] },
     'ai-langgraph': { title: 'LangGraph Agent Orchestrator', sub: 'Multi-agent state workflow & planning', icon: 'workflow', cloud: 'ai', reqs: ['REQ-03'],
       what: 'Deterministic state machine directing specialized AI agents (Context Retriever, Scoring Agent, Bilingual Personalizer) through approved verification steps.',
@@ -268,13 +268,13 @@
       data: ['Retrieved chunk passages', 'Similarity scores', 'Source document IDs'], controls: ['Only approved documentation indexed', 'Source citation enforced'], questions: [] },
     'ai-vector': { title: 'Azure AI Search (Vectors)', sub: 'Product embeddings & semantic index', icon: 'database', cloud: 'azure', reqs: ['REQ-03'],
       what: 'Vector database storing dense embeddings of MetLife India insurance offerings, customer life-stage taxonomies, and policy benefit guides.',
-      data: ['1536-dim vector embeddings', 'Metadata filters'], controls: ['Private Link enabled', 'Central India residency'], questions: [] },
+      data: ['1536-dim vector embeddings', 'Metadata filters'], controls: ['Private Link enabled', 'MetLife-approved region residency'], questions: [] },
     'ai-corpus': { title: 'Approved Evidence Store', sub: 'Grounding corpus · MetLife specifications', icon: 'book', cloud: 'ai', reqs: ['REQ-06'],
       what: 'The authoritative repository of verified MetLife insurance rules, underwriting guides, and IRDAI-approved policy disclosures.',
       data: ['Approved policy documents', 'IRDAI filing disclaimers'], controls: ['Version-controlled', 'Legal & Compliance signed-off'], questions: [] },
-    'ai-scoring': { title: 'Explainable Scoring Agent', sub: 'Rule + behavioral scoring (Score 80+)', icon: 'target', cloud: 'ai', reqs: ['REQ-05'],
-      what: 'Evaluates behavioral engagement signals (opens, quote requests, life event milestones) into an explainable 0–100 score with human-readable rationale.',
-      data: ['Score factor weights', 'Event ledger', 'Explanatory bullet points'], controls: ['Rule-governed floor/ceiling', 'Deterministic 80+ sales trigger'], questions: [] },
+    'ai-scoring': { title: 'Supplied Score Adapter', sub: 'Approved legacy output · no recalculation', icon: 'target', cloud: 'ai', reqs: ['REQ-05'],
+      what: 'Reads the approved legacy batch output or supplied scoring endpoint without recalculating, training, tuning or mutating the supplied score. Missing access uses an explicit mock or holds affected work.',
+      data: ['Supplied score', 'Source model/version', 'Approved contract reference'], controls: ['Supplied score unchanged', 'No training or recalibration', 'Approved handoff rules only'], questions: [] },
     'ai-bilingual': { title: 'Bilingual Personalizer', sub: 'Dynamic English & Hindi template adaptation', icon: 'language', cloud: 'ai', reqs: ['REQ-06'],
       what: 'Adapts pre-approved nurture templates into natural English and Hindi matching the customer\'s preferred language and detected life stage.',
       data: ['Bilingual template variants', 'Tone constraints'], controls: ['Approved template boundaries strictly preserved', 'No fabricated policy terms'], questions: [] },
@@ -373,6 +373,87 @@
   AIAE.defineContent('jp-newsletter', 'design', JP_DESIGN);
   AIAE.defineContent('in-common', 'design', IN_DESIGN);
 
+  /* Local screen/technical-choice review. Enterprise architecture and ARB decisions stay with MetLife. */
+  function digest(value) {var text=JSON.stringify(value),n=5381;for(var i=0;i<text.length;i++)n=((n<<5)+n)^text.charCodeAt(i);return (n>>>0).toString(36)+'-'+text.length;}
+  function current(sys) {var s=sys.design&&sys.design.contracts;return s&&s.versions.find(function(v){return v.id===s.currentId;})||null;}
+  function actor(sys,id) {var p=id&&AIAE.person(id),roles=p&&p.roles&&p.roles[sys.workspaceId]||[];return !!(p&&roles.length&&!(roles.length===1&&roles[0]==='viewer'));}
+  function userId() {var st=AIAE.store.get();return st&&st.session.userId;}
+  function reviewers(sys) {return [].concat(sys.approvers&&sys.approvers.designReviewers||[]).filter(function(id){return actor(sys,id);});}
+  function inputReady(sys) {var R=AIAE.requirementsModel,M=AIAE.dataDesignModel;return !!(R&&M&&R.currentRequirementsApproval(sys)&&R.currentCasesApproval(sys)&&M.currentMappingApproval(sys)&&M.currentFlowApproval(sys)&&M.currentModelApproval(sys)&&sys.gates&&sys.gates.data&&sys.gates.data.status==='approved');}
+  function buildInputBasis(sys) {
+    var M=AIAE.dataDesignModel,R=AIAE.requirementsModel,m=M.mappingVersion(sys),f=M.flowVersion(sys),e=M.modelVersion(sys),tc=R.latestCaseVersion(sys),r=sys.requirements||{};
+    return {projectId:sys.id,requirementsVersion:r.version,testCasesVersion:tc&&tc.number,mappingVersion:m&&m.id,flowVersion:f&&f.id,erVersion:e&&e.id,
+      fingerprint:digest({referenceNotes:AIAE.content(sys,'design'),requirements:r.items,requirementReviews:r.approvals,cases:tc,caseApprovals:r.cases&&r.cases.approvals,mapping:m,mappingReviews:sys.data&&sys.data.mapping&&sys.data.mapping.reviews,flow:f,flowReviews:sys.data&&sys.data.flowContracts&&sys.data.flowContracts.reviews,er:e,erReviews:sys.data&&sys.data.modelContracts&&sys.data.modelContracts.reviews,reviewers:sys.approvers&&sys.approvers.designReviewers})};
+  }
+  function options(sys) {var v=current(sys);return {projectId:sys.id,version:v&&v.id,basis:JSON.stringify(buildInputBasis(sys)),by:userId()};}
+  function guard(sys,o) {var now=options(sys);return AIAE.preview||!o||o.projectId!==sys.id||!actor(sys,o.by)||o.by!==now.by?'A known current user must act in saved work.':o.version!==now.version||o.basis!==now.basis?'Design or inputs changed. Reload and review the current version.':!inputReady(sys)?'Current Requirements, Cases and whole Data-stage approval are required.':null;}
+  function deriveArchitecture(sys) {
+    var c=U.clone(AIAE.content(sys,'design')),M=AIAE.dataDesignModel,m=M.mappingVersion(sys),f=M.flowVersion(sys),e=M.modelVersion(sys);
+    c.lineage={mapping:m?U.clone({id:m.id,maps:m.maps,exclusions:m.exclusions,rules:m.rules}):null,flow:f?U.clone({id:f.id,stages:f.stages}):null,er:e?U.clone({id:e.id,fields:e.fields,relations:e.relations,protection:e.protection}):null};
+    c.requirements=U.clone(sys.requirements&&sys.requirements.items||[]);
+    return c;
+  }
+  function prepare(sys) {
+    if(AIAE.preview||!inputReady(sys)||!actor(sys,userId()))return {ok:false,reason:'Current approved inputs are required.'};
+    sys.design=sys.design||{};var d=sys.design,store=d.contracts||(d.contracts={versions:[],reviews:[]}),basis=buildInputBasis(sys),v=current(sys);
+    if(v&&JSON.stringify(v.inputBasis)===JSON.stringify(basis))return {ok:true,version:v};
+    var prior=v;v={id:store.versions.length+1,projectId:sys.id,inputBasis:basis,content:deriveArchitecture(sys),coverage:prior?U.clone(prior.coverage):{},at:Date.now()};
+    store.versions.push(v);store.currentId=v.id;d.derivedArchitecture=v.content;
+    addArchitecture(sys,Date.now());['art-architecture','art-ai-architecture'].forEach(function(id){var a=AIAE.lifecycle.artifact(sys,id);a.version=v.id;a.status='draft';a.approvedBy=null;a.approvedAt=null;});
+    if(!versionList(sys).length){var seed=protoContent(AIAE.content(sys,'design')).versions[0];if(seed)addVersion(sys,AIAE.content(sys,'design'),seed,Date.now());}
+    else if(prior){var latest=versionList(sys)[versionList(sys).length-1],def=U.clone(latest);def.v=latest.v+1;delete def.inputBasis;delete def.designVersion;def.title='Refreshed Design inputs';addVersion(sys,v.content,def,Date.now());}
+    invalidate(sys);syncMilestones(sys,v.content);return {ok:true,version:v};
+  }
+  function invalidate(sys) {if(AIAE.model&&AIAE.model.refreshGates)AIAE.model.refreshGates(sys);var g=sys.gates&&sys.gates.design;if(g){g.status='ready';g.signoffs={};g.approvedBy=null;g.approvedAt=null;}if(sys.design)sys.design.approvedVersion=null;}
+  function coverage(sys) {
+    var v=current(sys),c=v?v.content:AIAE.content(sys,'design'),R=AIAE.requirementsModel,tc=R.latestCaseVersion(sys),rows=v?v.coverage:{},reqs=(R.active?R.active(sys):(sys.requirements&&sys.requirements.items||[])).filter(function(r){return !r.removed;});
+    return reqs.map(function(r){var row=rows[r.id]||{},group=(tc&&tc.groups||[]).find(function(g){return g.reqId===r.id;}),ids=[];(group&&group.scenarios||[]).forEach(function(g){(g.cases||[]).forEach(function(t){if(t.applicability!=='excluded')ids.push(t.testId);});});
+      var valid=!!(row.reason&&c.parts[row.part]&&(c.prototype.screens||[]).some(function(s){return s.key===row.screen;})&&ids.length&&row.testIds&&row.testIds.length&&row.testIds.every(function(id){return ids.indexOf(id)>=0;}));
+      return {req:r.id,title:r.title,part:row.part||'',screen:row.screen||'',testIds:row.testIds||[],availableTests:ids,reason:row.reason||'',covered:valid};});
+  }
+  function saveCoverage(sys,row,o) {
+    var error=guard(sys,o),v=current(sys);if(error)return {ok:false,reason:error};if(!v)return {ok:false,reason:'Prepare Design first.'};
+    if(sys.design.contracts.reviews.some(function(r){return r.designVersion===v.id;}))return {ok:false,reason:'Reopen the reviewed Design before changing coverage.'};
+    var next=U.clone(v);next.coverage[row.req]={part:row.part,screen:row.screen,testIds:row.testIds,reason:String(row.reason||'').trim()};
+    var req=coverage(sys).find(function(r){return r.req===row.req;});if(!req||!next.content.parts[row.part]||!(next.content.prototype.screens||[]).some(function(s){return s.key===row.screen;})||!Array.isArray(row.testIds)||!row.testIds.length||row.testIds.some(function(id){return req.availableTests.indexOf(id)<0;})||!next.coverage[row.req].reason)return {ok:false,reason:'Choose an actual part, screen and linked current case, and record a reason.'};
+    next.id=sys.design.contracts.versions.length+1;next.at=Date.now();next.by=o.by;sys.design.contracts.versions.push(next);sys.design.contracts.currentId=next.id;sys.design.derivedArchitecture=next.content;
+    invalidate(sys);syncMilestones(sys,next.content);return {ok:true,version:next};
+  }
+  function currentReview(sys,kind,prototypeVersion) {
+    var v=current(sys);if(!v||!inputReady(sys)||JSON.stringify(v.inputBasis)!==JSON.stringify(buildInputBasis(sys)))return false;
+    var proto=prototypeVersion||latestVersion(sys),target=kind==='prototype'?versionFor(sys,proto):kind==='ai'?{design:v,limits:AIAE.accessKit.limits(sys)}:v;
+    return !!(target&&(sys.design.contracts.reviews||[]).some(function(r){return r.kind===kind&&r.designVersion===v.id&&r.prototypeVersion===(kind==='prototype'?proto:null)&&r.fingerprint===digest(target)&&reviewers(sys).indexOf(r.by)>=0&&r.at;}));
+  }
+  function reasons(sys) {var out=[],v=current(sys);if(!inputReady(sys))out.push('Current Requirements, Cases and whole Data-stage approval are required.');if(!v)out.push('Prepare the Design draft.');else if(JSON.stringify(v.inputBasis)!==JSON.stringify(buildInputBasis(sys)))out.push('Inputs changed. Prepare a refreshed Design version.');var rows=coverage(sys);if(!rows.length||rows.some(function(r){return !r.covered;}))out.push('Link every current requirement to a part, screen and current test case.');if((sys.design&&sys.design.comments||[]).some(function(c){return !c.resolved;}))out.push('Resolve open Design comments.');return out;}
+  function review(sys,kind,proto,o) {
+    var error=guard(sys,o),v=current(sys);if(error)return {ok:false,reason:error};if(['system','ai','prototype'].indexOf(kind)<0)return {ok:false,reason:'Unknown review kind.'};
+    if(reviewers(sys).indexOf(o.by)<0)return {ok:false,reason:'Only the configured Design Reviewer may sign.'};
+    var holds=reasons(sys);if(holds.length)return {ok:false,reason:holds[0]};
+    if(kind==='ai'){var validation=validateAILimits(AIAE.accessKit.limits(sys));if(!validation.valid)return {ok:false,reason:validation.errors[0]};}
+    if(kind==='prototype'&&proto!==latestVersion(sys))return {ok:false,reason:'Historical prototypes are read only. Review the current version.'};
+    var target=kind==='prototype'?versionFor(sys,proto):kind==='ai'?{design:v,limits:AIAE.accessKit.limits(sys)}:v;if(!target)return {ok:false,reason:'No prepared output to review.'};
+    if(currentReview(sys,kind,proto))return {ok:false,reason:'This version is already reviewed.'};
+    sys.design.contracts.reviews.push({kind:kind,designVersion:v.id,prototypeVersion:kind==='prototype'?proto:null,fingerprint:digest(target),by:o.by,at:Date.now()});
+    var a=AIAE.lifecycle.artifact(sys,kind==='system'?'art-architecture':kind==='ai'?'art-ai-architecture':'art-prototype-v'+proto);if(a){a.status='approved';a.approvedBy=o.by;a.approvedAt=Date.now();}syncMilestones(sys,v.content);return {ok:true};
+  }
+  function currentSignoff(sys) {var v=current(sys),s=sys.design&&sys.design.signoff;return !!(s&&v&&s.version===v.id&&s.prototype===latestVersion(sys)&&reviewers(sys).indexOf(s.by)>=0&&!reasons(sys).length&&['system','ai','prototype'].every(function(k){return currentReview(sys,k);})&&s.fingerprint===digest(v));}
+  function finish(sys,o) {
+    var error=guard(sys,o);if(error)return {ok:false,reason:error};if(reviewers(sys).indexOf(o.by)<0)return {ok:false,reason:'Only the configured Design Reviewer may sign.'};if(currentSignoff(sys))return {ok:false,reason:'Already signed.'};
+    var holds=reasons(sys);if(holds.length)return {ok:false,reason:holds[0]};if(!['system','ai','prototype'].every(function(k){return currentReview(sys,k);}))return {ok:false,reason:'Review system notes, AI choices and the current prototype separately first.'};
+    var v=current(sys);sys.design.signoff={version:v.id,prototype:latestVersion(sys),by:o.by,at:Date.now(),fingerprint:digest(v)};sys.design.approvedVersion=latestVersion(sys);
+    var g=sys.gates.design;g.status='approved';g.version=v.id;g.approvedBy=o.by;g.approvedAt=Date.now();g.signoffs={designReviewers:{by:o.by,at:g.approvedAt,version:v.id}};(g.history||(g.history=[])).push({status:'approved',by:o.by,at:g.approvedAt,version:v.id,prototype:latestVersion(sys)});
+    AIAE.lifecycle.upsertArtifact(sys,{id:'art-design-stage',kind:'design-stage',title:'Local Design review',stage:'design',version:v.id,status:'approved',approvedBy:o.by,approvedAt:g.approvedAt});return {ok:true};
+  }
+  function reopen(sys,o) {var error=guard(sys,o);if(error)return {ok:false,reason:error};var v=current(sys);if(!v)return {ok:false,reason:'Prepare Design first.'};var next=U.clone(v);next.id=sys.design.contracts.versions.length+1;next.at=Date.now();next.by=o.by;sys.design.contracts.versions.push(next);sys.design.contracts.currentId=next.id;invalidate(sys);syncMilestones(sys,next.content);return {ok:true};}
+  function validateAILimits(l) {
+    var errors=[];['tokensPerDay','costCeilingPerDay','timeoutSec','maxRetries'].forEach(function(k){if(l[k]===undefined||String(l[k]).trim()===''||!Number.isSafeInteger(Number(l[k]))||Number(l[k])<(k==='maxRetries'?0:1))errors.push('Enter valid whole-number '+k+'.');});
+    if(!String(l.failurePolicy||'').trim())errors.push('Record a bounded failure policy.');
+    if(!String(l.modelContractRef||'').trim())errors.push('Record the approved model/API contract reference or an explicit mock/no-runtime decision.');
+    if(['mock','untested','connected'].indexOf(l.connectionMode)<0)errors.push('Choose mock, untested or connected.');
+    if(l.connectionMode==='connected'&&(!String(l.consumerRef||'').trim()||!String(l.certificateRef||'').trim()||!String(l.credentialRef||'').trim()||!String(l.accessEvidenceRef||'').trim()))errors.push('Connected mode needs separate consumer, certificate, Key Vault and approved access references; never enter secrets.');
+    return {valid:!errors.length,errors:errors};
+  }
+
   /* ------------------------------------------------------------------ helpers shared with the page (AIAE.design) */
   function protoContent(c) { return c.prototype || {}; }
   function versionList(sys) { return (sys.design && sys.design.versions) || []; }
@@ -388,16 +469,25 @@
     sys.design = sys.design || {};
     sys.design.versions = sys.design.versions || [];
     var found = sys.design.versions.filter(function (x) { return x.v === def.v; })[0];
-    if (!found) { found = U.clone(def); found.createdAt = t; sys.design.versions.push(found); }
+    if(found)return found;
+    if (!found) {
+      found = U.clone(def);
+      found.createdAt = t;
+      /* P16-04: Bind version to input basis */
+      found.inputBasis = found.inputBasis || buildInputBasis(sys);
+      found.designVersion = current(sys) && current(sys).id;
+      sys.design.versions.push(found);
+    }
     sys.design.versions.sort(function (a, b) { return a.v - b.v; });
     AIAE.lifecycle.upsertArtifact(sys, {
       id: 'art-prototype-v' + def.v, kind: 'prototype', title: 'HTML prototype v' + def.v, stage: 'design', version: def.v,
-      status: 'draft', href: protoHref(sys, def.v), builtFrom: def.v === 1 ? ['art-architecture', 'requirements', 'art-database-design'] : ['art-prototype-v' + (def.v - 1)], at: t
+      status: 'draft', href: protoHref(sys, def.v), builtFrom: found.inputBasis.artifactRefs, at: t
     });
     sys.design.selectedVersion = def.v;
     sys.design.reviewVersion = def.v;
     return found;
   }
+
   function addArchitecture(sys, t) {
     AIAE.lifecycle.upsertArtifact(sys, {
       id: 'art-architecture', kind: 'architecture', title: 'System and infrastructure architecture', stage: 'design', version: 1, status: 'draft',
@@ -409,22 +499,13 @@
     });
   }
   function msg(role, text, at, extra) { return Object.assign({ id: U.uid('m'), role: role, text: text, at: at }, extra || {}); }
-  function syncMilestones(sys, c) {
-    var L = AIAE.lifecycle;
-    var arch = !!L.artifact(sys, 'art-architecture');
-    var proto = versionList(sys).length > 0;
-    L.setMilestone(sys, 'design', 'architectureReady', arch ? 1 : 0);
-    L.setMilestone(sys, 'design', 'prototypeReady', proto ? 1 : 0);
-    var comments = (sys.design && sys.design.comments) || [];
-    var open = comments.filter(function (x) { return !x.resolved; }).length;
-    L.setMilestone(sys, 'design', 'commentsResolved', !arch ? 0 : (comments.length ? (comments.length - open) / comments.length : 1));
-    var gaps = (c.coverage || []).filter(function (r) { return !r.part || !r.screen; }).length;
-    L.setMilestone(sys, 'design', 'coverage', arch && proto && !gaps ? 1 : 0);
-    /* The prototype and the two architectures are approved one by one; each approval is its own artifact status. */
-    var approved = function (id) { var a = L.artifact(sys, id); return !!(a && a.status === 'approved'); };
-    L.setMilestone(sys, 'design', 'prototypeApproved', (sys.artifacts || []).some(function (a) { return a.kind === 'prototype' && a.status === 'approved'; }) ? 1 : 0);
-    L.setMilestone(sys, 'design', 'systemApproved', approved('art-architecture') ? 1 : 0);
-    L.setMilestone(sys, 'design', 'aiApproved', approved('art-ai-architecture') ? 1 : 0);
+  function syncMilestones(sys,c) {
+    var L=AIAE.lifecycle,v=current(sys),rows=coverage(sys);
+    L.setMilestone(sys,'design','architectureReady',v?1:0);
+    L.setMilestone(sys,'design','prototypeReady',versionList(sys).length?1:0);
+    L.setMilestone(sys,'design','commentsResolved',(sys.design&&sys.design.comments||[]).some(function(x){return !x.resolved;})?0:1);
+    L.setMilestone(sys,'design','coverage',rows.length&&rows.every(function(r){return r.covered;})?1:0);
+    ['system','ai','prototype'].forEach(function(k){L.setMilestone(sys,'design',k+'Approved',currentReview(sys,k)?1:0);});
   }
   /* Maps a free-text change request to a prototype feature. */
   function classify(text) {
@@ -434,9 +515,23 @@
     if (/score|priority|queue/.test(t)) return 'scoreDetail';
     return 'custom';
   }
+
+  /* P16-10: Map change request feature to affected requirements */
+  function affectedRequirements(feature, c) {
+    var map = {
+      thanksMessage: ['REQ-01', 'REQ-02'],
+      shortConsent: ['REQ-02', 'REQ-04'],
+      scoreDetail: ['REQ-05', 'REQ-06'],
+      custom: (c.coverage || []).map(function (r) { return r.req; })
+    };
+    return (map[feature] || map.custom).filter(function (r, i, a) { return a.indexOf(r) === i; });
+  }
   AIAE.design = {
     versions: versionList, version: versionFor, latest: latestVersion, features: featuresFor, protoHref: protoHref, classify: classify,
-    syncMilestones: syncMilestones, addVersion: addVersion
+    syncMilestones: syncMilestones, addVersion: addVersion, deriveArchitecture: deriveArchitecture, validateAILimits: validateAILimits,
+    buildInputBasis: buildInputBasis, affectedRequirements: affectedRequirements,
+    inputReady:inputReady, prepare:prepare, current:current, options:options, coverage:coverage, saveCoverage:saveCoverage,
+    review:review, currentReview:currentReview, reasons:reasons, finish:finish, currentSignoff:currentSignoff, reopen:reopen
   };
 
   /* ------------------------------------------------------------------ stage slice */
@@ -444,73 +539,33 @@
     return { versions: [], selectedVersion: null, reviewVersion: null, approvedVersion: null, comments: [], pending: null, redoCount: 0 };
   });
 
-  /* ------------------------------------------------------------------ checkpoint hooks */
-  AIAE.onCheckpoint('design.ready', function (sys, c) {
-    sys.design = sys.design || {};
-    syncMilestones(sys, c);
-  });
-  AIAE.onCheckpoint('design.running', function (sys, c) {
-    sys.design = sys.design || {};
-  });
-  AIAE.onCheckpoint('design.done', function (sys, c, market, t) {
-    var P = protoContent(c);
-    var L = AIAE.lifecycle;
-    addArchitecture(sys, t - 40 * 60e3);
-    var seeds = P.versions || [];
-    if (seeds[0]) addVersion(sys, c, seeds[0], t - 38 * 60e3);
-    sys.design.comments = U.clone(c.comments || []);
-    if (seeds[1]) {
-      var sesId = 'ses-proto-v2';
-      var ses = L.startSession(sys, { id: sesId, title: 'Prototype changes → v2', stage: 'design', view: 'prototype', at: t - 25 * 60e3 });
-      var req = seeds[1].request || 'Sort the advisor queue by priority score and make the consent wording clearer.';
-      sys.threads = sys.threads || {};
-      sys.threads['design-prototype'] = [
-        msg('user', req, t - 25 * 60e3),
-        msg('assistant', (P.planText || 'I\'ll change 2 screens:') + '\n' + (seeds[1].changes || []).map(function (ch) { return '- ' + ch.screenLabel + ': ' + ch.note; }).join('\n') + '\n\nThe other screens stay as they are in v1.', t - 24 * 60e3),
-        msg('event', 'Created prototype v2 · ' + U.plural((seeds[1].changes || []).length, 'screen') + ' changed', t - 21 * 60e3, { icon: 'sparkles' }),
-        msg('assistant', 'Prototype v2 is ready. Open it in a new tab to try it, or compare it with v1.', t - 21 * 60e3, { card: { type: 'proto-version', ref: '2' } })
-      ];
-      addVersion(sys, c, Object.assign({}, seeds[1], { sessionId: sesId }), t - 21 * 60e3);
-      L.updateSession(sys, sesId, { messageCount: 4 });
-      ses.endedAt = t - 21 * 60e3;
-      ses.outcome = 'Created prototype v2';
-      if (ses.artifactIds.indexOf('art-prototype-v2') === -1) ses.artifactIds.push('art-prototype-v2');
-    }
-    syncMilestones(sys, c);
-  });
-  AIAE.onCheckpoint('design.approved', function (sys, c, market, t) {
-    var v = (sys.design && (sys.design.reviewVersion || latestVersion(sys))) || 2;
-    sys.design.approvedVersion = v;
-    ['art-architecture', 'art-ai-architecture'].forEach(function (id) {
-      var a = AIAE.lifecycle.artifact(sys, id);
-      if (a) { a.status = 'approved'; a.approvedBy = a.approvedBy || (sys.approvers && sys.approvers.designReviewers && sys.approvers.designReviewers[0]) || null; a.approvedAt = a.approvedAt || t; }
-    });
-    (sys.artifacts || []).forEach(function (a) {
-      if (a.kind === 'prototype') { if (a.version === v) { a.status = 'approved'; } else if (a.status === 'approved') { a.status = 'draft'; a.approvedBy = null; } }
-    });
-  });
+  /* Reference checkpoints expose library examples only. Saved outputs require explicit preparation. */
+  AIAE.onCheckpoint('design.ready', function () {});
+  AIAE.onCheckpoint('design.running', function () {});
+  AIAE.onCheckpoint('design.done', function () {});
 
-  /* ------------------------------------------------------------------ jobs */
+  /* ------------------------------------------------------------------ Prepare jobs (P16-13) */
   AIAE.defineJob('design.architecture', {
-    agent: 'architecture', title: 'Drafting the architecture',
-    canStart: function (sys) { var g = sys.gates || {}; return !!(g.requirements && g.requirements.status === 'approved' && g.testCases && g.testCases.status === 'approved'); },
+    agent: 'architecture', title: 'Preparing architecture draft',
     steps: function (sys, c) {
-      var n = (c.requirements || []).length;
-      var m = sys.market === 'IN' ? 'consent and contact-window' : 'opt-in and quiet-hour';
+      var market = sys.market || 'JP';
+      var arch = AIAE.design.deriveArchitecture(sys, market);
       return [
-        { id: 'read', label: 'Reading ' + n + ' approved requirements', ms: 1100, detail: 'Requirements, data mapping and database design' },
-        { id: 'parts', label: 'Choosing system parts', ms: 1300, detail: 'No AIAE platform parts in the product design' },
-        { id: 'flow', label: 'Mapping the lead flow', ms: 1400, detail: (sys.flow || []).map(function (f) { return f.label; }).join(' → ') },
-        { id: 'controls', label: 'Applying ' + m + ' controls', ms: 1200, detail: 'Checked before every send' },
-        { id: 'draw', label: 'Drawing the diagram', ms: 1000, detail: '5 views' }
+        { id: 'read', label: 'Reading approved data design', ms: 800, detail: 'Mapping, flow, ER model' },
+        { id: 'derive', label: 'Preparing reference component notes', ms: 1200, detail: (arch.tabs||[]).length + ' reference views, ' + Object.keys(arch.parts).length + ' parts' },
+        { id: 'trace', label: 'Linking mapping sources, flow consumers, ER entities', ms: 1000, detail: 'Local lineage references; no execution evidence' },
+        { id: 'create', label: 'Creating draft architecture artifacts', ms: 600, detail: 'System + AI architecture' }
       ];
     },
-    complete: function (sys, c) { addArchitecture(sys, Date.now()); syncMilestones(sys, c); }
+    canStart: function(sys){return !AIAE.preview && inputReady(sys) && actor(sys,userId());},
+    signature: function(sys){return JSON.stringify(buildInputBasis(sys));},
+    onStep:function(sys,step,i){if(i===0){sys.design=sys.design||{};sys.design.pendingBasis=JSON.stringify(buildInputBasis(sys));}},
+    complete: function(sys){if(sys.design.pendingBasis===JSON.stringify(buildInputBasis(sys)))prepare(sys);}
   });
   AIAE.defineJob('design.prototype', {
-    agent: 'prototype', title: 'Building the clickable prototype',
-    canStart: function (sys) { var g = sys.gates || {}; return !!(g.requirements && g.requirements.status === 'approved' && g.testCases && g.testCases.status === 'approved'); },
+    agent: 'prototype', title: 'Preparing prototype v1',
     steps: function (sys, c) {
+      var P = (c.prototype || {});
       var lang = sys.market === 'IN' ? 'English and Hindi' : 'Japanese and English';
       var screenCount = ((c.prototype || {}).screens || []).length;
       return [
@@ -521,14 +576,14 @@
         { id: 'publish', label: 'Publishing prototype v1', ms: 700, detail: 'Opens in a new tab' }
       ];
     },
-    complete: function (sys, c) {
-      var seeds = protoContent(c).versions || [];
-      if (seeds[0]) addVersion(sys, c, seeds[0], Date.now());
-      syncMilestones(sys, c);
-    }
+    canStart:function(sys){return !AIAE.preview && inputReady(sys) && actor(sys,userId());},
+    signature:function(sys){return JSON.stringify(buildInputBasis(sys));},
+    complete:function(sys){prepare(sys);}
   });
   AIAE.defineJob('design.prototype-revise', {
-    agent: 'prototype', title: 'Making your prototype change',
+    agent: 'prototype', title: 'Preparing a local prototype revision',
+    canStart:function(sys){return !AIAE.preview && inputReady(sys) && !!(sys.design&&sys.design.pending);},
+    signature:function(sys){return JSON.stringify(buildInputBasis(sys));},
     steps: function (sys, c) {
       var p = (sys.design && sys.design.pending) || {};
       var next = latestVersion(sys) + 1;
@@ -542,7 +597,7 @@
     },
     complete: function (sys, c) {
       var p = sys.design && sys.design.pending;
-      if (!p) return;
+      if (!p || guard(sys,p.options) || p.basePrototype!==latestVersion(sys)) return;
       var t = Date.now();
       var v = latestVersion(sys) + 1;
       var def = { v: v, title: p.title, summary: p.title, features: [p.feature], request: p.text, sessionId: p.sessionId,
@@ -560,6 +615,7 @@
   });
   AIAE.defineJob('design.revise', {
     agent: 'architecture', title: 'Revising the design',
+    canStart:function(){return false;},
     steps: function () {
       return [
         { id: 'read', label: 'Reading the requested changes', ms: 900 },

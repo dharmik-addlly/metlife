@@ -296,7 +296,7 @@ for (const p of jsFiles) {
         (file === 'assets/js/data/tour-steps.js' && (s.line < lineOf(raw, raw.indexOf("id: 'T15'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T20'")) && s.line < lineOf(raw, raw.indexOf("id: 'T22A'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T22C'")) && s.line < lineOf(raw, raw.indexOf("id: 'T23'")) || s.line >= lineOf(raw, raw.indexOf("id: 'T28'")) && s.line < lineOf(raw, raw.indexOf("id: 'T31'")))) ||
         (file === 'assets/js/pages/context.js' && /Add a project input before answering clarification questions|Confirm the starting details for your project|Which workflows or lead segments should this project cover|A project input is needed|Add an input to this project|Add file to this project|This export belongs to a different project|Draft areas for the project|This local copy does not change the project|This display uses current project records|Project inputs changed|latest project inputs|belongs to another project/.test(s.text)) ||
         (file === 'assets/js/pages/requirements.js' && /Current recorded project inputs are listed below/.test(s.text)) ||
-        (file === 'assets/js/pages/data.js' && /Project owner|known project reviewer|current project reviewer/.test(s.text)) ||
+        (file === 'assets/js/pages/data.js' && /Project owner|known project reviewer|current project reviewer|belongs to another project/.test(s.text)) ||
         (file === 'assets/js/data/context.js' && s.text === 'Which workflows or lead segments should this project cover?') ||
         (file === 'assets/js/data/requirements.js' && /needs a recorded project owner|Assign the project Business Owner and Technical Lead|named project editor|Assign the project QA Lead and Business Owner/.test(s.text)) ||
         (file === 'assets/js/data/data-design.js' && /known project reviewer|another project|this project|known project owner|current project version/.test(s.text)) ||
@@ -381,7 +381,7 @@ const TOUR_KEYS = {
   context: ['clarification-form', 'clarification-review', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate', 'intake-trust', 'intake-quarantine', 'context-approval-record', 'repo-baseline'],
   requirements: ['req-from-monitoring', 'req-card', 'open-questions', 'request-sheet', 'decision-bar', 'repo-baseline', 'cases-list', 'cases-decision', 'cases-lock', 'uat-draft'],
   data: ['source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection'],
-  design: ['design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'ai-limits', 'arb-registration', 'sad-prep', 'arb-record', 'arb-decision', 'preview-build', 'preview-approval'],
+  design: ['design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'ai-limits', 'preview-build', 'preview-approval'],
   plan: ['agent-cards', 'requirement-plan', 'scenarios', 'decision-bar'],
   build: ['task-pipeline', 'safety-facts', 'provisioning', 'guardrails', 'platform-guardrails', 'task-timeline', 'change-cards', 'diff', 'build-sandbox', 'sample-data-generator', 'code-editor', 'ai-review', 'ai-finding', 'ai-checks'],
   boards: ['boards-list', 'boards-board'],
@@ -405,7 +405,12 @@ else {
   const CPS = AIAE.CHECKPOINTS || [];
   function viewsOf(page) {
     const st = (AIAE.stages || []).filter((s) => s.page === page)[0];
-    if (st) return st.views.map((v) => v.key);
+    if (st) {
+      const views=st.views.map((v)=>v.key);
+      // Deployed preview is a registered route-only view, not an early Design navigation tab.
+      if(page==='design' && /\bpreview:\s*previewView\b/.test(read(path.join(ROOT,'assets/js/pages/design.js')))) views.push('preview');
+      return views;
+    }
     const pg = (AIAE.PAGES || {})[page] || {};
     return (pg.views || pg.steps || []).map((v) => v.key);
   }

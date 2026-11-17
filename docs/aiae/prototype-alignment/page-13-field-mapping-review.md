@@ -1,6 +1,6 @@
 # Page 13 — Field mapping review
 
-Status: **reviewed; approval pending; implementation not started**. Handover priority supersedes further implementation. Reviewed 16 November 2026 by Astra after Pages 11 and 12 passed.
+Status: **approved, implemented and locally verified — 16 November 2026**. The receiving developer approved the eight changes below. Historical Astra findings and baseline evidence are retained; this continuation did not include a separate independent Astra verification.
 
 Scope: `data.html?sys=<saved-project>&view=mapping`, its canvas/inspector, local mapping decisions and immediate Data Flow continuation. Data Flow/ER bodies and the whole-stage Data approval are separate reviews.
 
@@ -17,7 +17,7 @@ The isolated saved project had eight individually reviewed source records contai
 
 Relevant source: `pages/data.js:327` builds nodes from the static library; `:392` inspector; `:463` renderer; `:826` approval action. `data/data-design.js:568` resolves library mappings, `:650` coarse mutations, `:768` unguarded artifact approval, `:867` matching job.
 
-## Proposed changes for separate approval
+## Approved implementation scope (original plan)
 
 | ID | Change | Preserve / boundary |
 |---|---|---|
@@ -32,4 +32,55 @@ Relevant source: `pages/data.js:327` builds nodes from the static library; `:392
 
 Likely owned files: mapping-only `assets/js/pages/data.js`, mapping state/actions/jobs in `assets/js/data/data-design.js`, mapping CSS and referenced tour steps. A narrow `art-data-mapping` branch in existing approval/reopen/readiness helpers and a `data.flow` start guard are the explicit shared dependencies; other artifact behavior stays unchanged. One writer owns each shared file during integration.
 
-Approval: **not received**. Implementation and acceptance: **pending**. This page is not checked off in the developer handover.
+Historical approval state at the original handover: **not received**. Superseded by the receiving-developer approval and implementation below.
+
+
+## Implementation and local acceptance — 16 November 2026
+
+User authorization: “yes do changes also update .md file after that so i will be updated by the progress”. Work began on `dharmik-dev` at `90ee596`; existing staged documentation was preserved. The Page13 scope is implemented. Data Flow/ER bodies and whole-stage Data approval remain outside this sign-off.
+
+| Plan | Delivered behavior |
+|---|---|
+| P13-01 | Canvas uses actual source-record fields, saved source versions and provenance. The retained eight-source fixture renders its 18 fields rather than the former 21 static in-scope fields. Stable field IDs derive from source record and exact field name. Remaining reference proposals are labeled without statistical confidence or extracted samples. |
+| P13-02 | `sys.data.mapping.versions` holds immutable snapshots; `currentId` selects the live draft and `reviews` stores separate version-bound human approvals. Every saved content change creates a version. Native history selection is read-only, Compare shows the selected/previous snapshots, and refresh has preview/Apply/Cancel. Valid contracts survive refresh; changed input basis requires renewed review. |
+| P13-03 | Contract editor records source/target and type, length/precision, unit, allowed values, required/null/empty/default/format/timezone/conversion treatments, failure reason, reference and decision reason. Non-applicable properties require a reason. Missing-input owner/action persists as an unresolved decision. Required-source safe holds explicitly produce no output and cannot manufacture consent or a default. |
+| P13-04 | Validated model actions reject unknown IDs, malformed decisions, foreign projects, unknown/forged actors and stale editor versions/bases. Stale saves keep the sheet and typed content. Connect opens review; Remove/undo create new versions. Conflict precedence must identify an actual winning source. Legacy bulk/assumed-default helpers cannot approve contracts. |
+| P13-05 | Proposals, reviewed contracts, conflicts, excluded fields and unresolved release holds are distinct. Per-decision actor/time remains in each immutable version. Supplied scores permit only unchanged score output. A reviewed contract is never presented as executed transformation evidence. |
+| P13-06 | Only the actual session user matching the configured Data Owner can sign the exact current version/basis. Missing, unknown, unauthorized, duplicate, changed-owner, stale-input and unresolved submissions reject. Artifact status alone cannot satisfy current mapping approval. |
+| P13-07 | Signing stays on Field mapping. A separate Continue starts Data Flow. Matching uses current Cases/source predicates and captured input signature; retries cannot overwrite existing contracts. Flow start/retry/completion and direct route rendering require current mapping approval. Source changes hold the transition immediately. |
+| P13-08 | Model checks cover Japan/India, malformed and stale states, source replacement, missing rules, scores, project isolation, reload and job preservation. Browser checks cover actual retained source readiness, Save/Cancel, concurrent typed-edit protection, refresh, history, actual reviewer, explicit continuation and 390px layout/inspector. Read-only reference tour remains distinct from saved work. |
+
+Changed prototype files: `assets/js/data/data-design.js`, `assets/js/pages/data.js`, `assets/js/widgets/mapping-canvas.js`, `assets/js/data/tour-steps.js`, `assets/css/pages/data.css`, `dev/check.js`, and new `dev/field-mapping.test.js`. Changes to the widget are limited to truthful proposal/review labels. No global role, seed-hook, storage-key, React or backend changes were made.
+
+### Verification summary
+
+Before cleanup, local checks passed: 12 model groups, 16 browser workflow checks, nine history/mobile/transition checks, and three existing Context regressions. Static checking reported zero errors/warnings; syntax and whitespace checks passed. Desktop was checked at 1440×900 and mobile at 390×844, with no horizontal document overflow. Application self-test reported no runtime errors or external requests.
+
+At the user's request, the newly created browser fixture helper, browser acceptance scripts, screenshots, result files, test logs and source-hash record were removed after verification. The original handover baseline evidence remains. These results are a summary of the completed run; the removed artifacts are no longer retained for replay or inspection.
+
+The implementation's dependency-free model regression test remains runnable from the repository root:
+
+```sh
+node metlife-lead-nurture-aiae/dev/field-mapping.test.js
+```
+
+These checks were performed by the implementing agent. They do not replace independent Astra review, full lifecycle regression, actual transformation execution or MetLife QA/UAT/acceptance. The browser fixture used synthetic mapping decisions, not business-approved mapping content.
+
+### Tested routes and next work
+
+Saved, editable draft route: `data.html?sys=newsletter-subscriber-nurture-with-consultation-handoff&view=mapping&coach=0&freeze=1` in the isolated fixture; normal users substitute their own saved project ID. Historical/approved versions are read-only. New draft creates an editable current version; only the configured actual Data Owner may approve.
+
+Read-only reference route: `data.html?sys=jp-newsletter&ws=ws-jp-digital-sales&view=mapping&at=data.mapping&u=1&coach=0`. This supplies reference proposals and unknown/current-input holds, not live source reviews or approvals.
+
+Next: a separate bounded review of `data.html?view=flow`, followed by `data.html?view=model`. Their existing bodies, later approvals and generated database behavior have not been certified by Page13.
+
+
+## Field Mapping presentation refinement — 16 November 2026
+
+The client-facing Mapping page now places the source-to-target canvas before review lists. A compact cover and version toolbar replace the oversized summary; source fields and required target decisions are grouped into styled, expandable sections. All prerequisite reasons remain accessible in a collapsed disclosure. Technical identifiers and provenance remain available as secondary details.
+
+Read-only reference previews show labeled reference counts and proposal details, omit the empty version selector, and do not imply saved contracts or approvals. The reference inspector explains its illustrative status. Saved drafts retain version/history, refresh, comparison, contract review, exclusion, safe-hold and approval controls with the existing guards. No model, action-handler, Flow or ER implementation changed.
+
+Local verification: Mapping/Flow/ER model suites passed; JavaScript syntax, whitespace and static checks passed (zero errors/warnings). Desktop 1440px and mobile 390px browser self-tests reported no runtime errors, dead controls, missing targets, external requests or document overflow. An isolated saved draft retained version/history/refresh/compare controls; opening a contract worked, incomplete Save was rejected, and Cancel preserved Version 1. A separate visual evaluation passed desktop/tablet/mobile, expanded decisions and the reference inspector. These checks do not establish runtime transformation or business acceptance.
+
+Existing staged work was preserved byte-for-byte; all presentation and documentation changes remain unstaged. Temporary browser material was kept outside the repository and removed after verification.

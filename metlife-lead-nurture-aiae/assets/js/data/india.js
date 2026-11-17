@@ -521,26 +521,7 @@
     chips: ['Show the Hindi template first for Hindi leads', 'Add the call-back time to the queue', 'Make the consent step shorter']
   } });
 
-  /* Prototype v3 (WhatsApp and SMS template preview) for the India hero, after design.js has added v1 and v2. */
-  AIAE.onCheckpoint('design.done', function (sys, c, market, t) {
-    if (sys.contentRef !== REF || !AIAE.design || !AIAE.lifecycle) return;
-    var seeds = ((c && c.prototype) || {}).versions || [];
-    var v3 = seeds[2];
-    if (!v3 || (sys.design.versions || []).some(function (x) { return x.v === 3; })) return;
-    var L = AIAE.lifecycle, sesId = 'ses-proto-v3', at = t - 12 * 60e3;
-    var ses = L.startSession(sys, { id: sesId, title: 'Prototype changes → v3', stage: 'design', view: 'prototype', at: t - 16 * 60e3 });
-    var th = (sys.threads = sys.threads || {})['design-prototype'] = (sys.threads['design-prototype'] || []);
-    var m = function (role, text, when, extra) { return Object.assign({ id: 'm-v3-' + th.length, role: role, text: text, at: when }, extra || {}); };
-    th.push(m('user', v3.request, t - 16 * 60e3));
-    th.push(m('assistant', 'I\'ll change 1 screen:\n- Templates: Hindi versions of 5 templates with approval status and a language filter. The Hindi SMS reminder stays "Pending approval" until compliance approves it.\n\nThe other screens stay as they are in v2.', t - 15 * 60e3));
-    th.push(m('event', 'Created prototype v3 · 1 screen changed', at, { icon: 'sparkles' }));
-    th.push(m('assistant', 'Prototype v3 is ready. Open it in a new tab and switch to Hindi to check the templates.', at, { card: { type: 'proto-version', ref: '3' } }));
-    AIAE.design.addVersion(sys, c, Object.assign({}, v3, { sessionId: sesId }), at);
-    L.updateSession(sys, sesId, { messageCount: 4 });
-    ses.endedAt = at; ses.outcome = 'Created prototype v3';
-    if (ses.artifactIds.indexOf('art-prototype-v3') === -1) ses.artifactIds.push('art-prototype-v3');
-    AIAE.design.syncMilestones(sys, c);
-  });
+  /* Reference prototype v3 remains library content; checkpoints do not create saved history. */
 
   /* ================================================================ plan */
   function sc(id, req, type, title, given, when, then, data) { return { id: id, req: req, type: type, title: title, given: given, when: when, then: then, data: data || '' }; }
