@@ -45,21 +45,37 @@
   function save() { if (AIAE.store && AIAE.store.persist) AIAE.store.persist(); }
   function pageKey(p) { return String(p || 'index').replace(/^.*\//, '').replace(/\.html$/, ''); }
   function indexForId(id) { return steps().findIndex(function (s) { return s.id === id; }); }
+  /* The tour stays in the project the viewer chose: the project on screen, else the one carried in the tour link (pages such as the
+   * approvals inbox have no project), else the sample project of the selected workspace's market. Step defaults are only a last resort. */
+  var SAMPLE_BY_MARKET = { JP: 'jp-newsletter', IN: 'in-lead-nurturing' };
+  function selectedSys(c) {
+    c = c || ctx();
+    if (c.sys) return { id: c.sys.id, ws: c.sys.workspaceId, obj: c.sys };
+    var ws = c.ws || null, carried = c.params && c.params.tsys;
+    if (carried && ws) return { id: carried, ws: ws.id, obj: AIAE.store && AIAE.store.sys ? AIAE.store.sys(carried) : null };
+    if (ws && SAMPLE_BY_MARKET[ws.market]) return { id: SAMPLE_BY_MARKET[ws.market], ws: ws.id, obj: null };
+    return null;
+  }
   // Tour checkpoints belong to the selected project; step defaults are only a fallback.
   function stepParams(s, c) {
-    var p = Object.assign({}, s.params || {});
-    if (p.sys && c.sys) {
-      p.sys = c.sys.id;
-      p.ws = c.sys.workspaceId;
-      if (s.page === 'prototype' && p.screen === 'message-templates' && c.sys.market !== 'IN') p.screen = 'signup';
-      if (p.view === 'mapping' && p.item && AIAE.dataDesignModel) {
-        var maps = AIAE.dataDesignModel.mappingMaps(c.sys);
+    var p = Object.assign({}, s.params || {}), sel = selectedSys(c);
+    if (p.sys && sel) {
+      p.sys = sel.id;
+      p.ws = sel.ws;
+      var sysObj = sel.obj;
+      if (s.page === 'prototype' && p.screen === 'message-templates' && sysObj && sysObj.market !== 'IN') p.screen = 'signup';
+      if (p.view === 'mapping' && p.item && AIAE.dataDesignModel && sysObj) {
+        var maps = AIAE.dataDesignModel.mappingMaps(sysObj);
         if (!maps.some(function (m) { return m.id === p.item; })) {
           var mapping = maps.find(function (m) { return /^consent\./.test(m.to); }) || maps[0];
           p.item = mapping ? mapping.id : null;
         }
       }
-    } else if (p.ws && c.ws) p.ws = c.ws.id;
+    } else if (p.ws) {
+      var w = (sel && sel.ws) || (c.ws && c.ws.id);
+      if (w) p.ws = w;
+    }
+    if (sel && !p.sys) p.tsys = sel.id;
     return p;
   }
   function routeMatches(s, c) {

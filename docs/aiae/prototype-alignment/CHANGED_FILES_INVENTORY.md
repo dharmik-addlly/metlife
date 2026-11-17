@@ -658,3 +658,158 @@ Fixed competing scroll actions: the Design page no longer scrolls to coverage af
 Verification: 14 automated tests pass, including visible spotlight checks for all 15 Design steps in Japan and India, three mobile review targets, single-step Next progression for both markets, and the complete 65-step tour regression. A real browser Next click moved directly from output review to visible sign-off without manual scrolling. Static checks: zero errors/warnings; syntax and whitespace checks pass. Temporary screenshot removed; staged index unchanged.
 
 Files: `assets/js/tour.js`, `assets/js/pages/design.js`, `assets/js/data/tour-steps.js`, `dev/check.js`, `docs/CONTRACT.md`, new `dev/design-tour-visibility.test.js` and extended `dev/tour-project.test.js` (paths relative to `metlife-lead-nurture-aiae`).
+
+
+### Follow-up approval regression correction — 17 November 2026
+
+Reviewed and corrected the subsequent LLM changes. Retained the Requirements case-sheet null checks. Removed demo-user exceptions from Design review/sign-off: the actual configured reviewer is required, and missing options reject safely. Output reviews no longer automatically sign Design or start planning. Complete Design remains an explicit action, emits its approval event only on success, and leaves Continue to Plan as a separate user action; the existing Plan page starts its planning job. Corrected the review toast to reference Prototype & review. Removed template-ID checkpoint fallback because template spines do not guarantee system identity/workspace; retained supported existing-system/seed replay.
+
+Added regression coverage for unassigned demo identity rejection, missing options and invalid review authors. Design model and project-tour test files pass; six Design/prototype browser tests pass, including created-system previews, market content, responsive navigation and nonmodal access notes. Static checker zero errors/warnings; syntax and whitespace checks pass. No claim is made that previously reported Plan/lifecycle failures have been resolved. Staged index remains unchanged; no temporary browser artifacts were added.
+
+
+### Page 17 local Plan review — 17 November 2026
+
+Created [page-17-plan-review.md](page-17-plan-review.md) with the requirement basis, initial findings, delivered task-contract scope, checks and explicit remaining work. Plan now preserves local input-bound versions and reviewed task boundaries, validates actual case links and dependency/shared-file ordering, and requires an exact-version decision by the configured reviewer. Cases are not modified; reference previews remain read-only. Generic approval and simulated chat revision cannot bypass task review.
+
+Focused model and real-lifecycle browser checks pass, as do complete tour/Design compatibility and static checks. The legacy Plan test run has 2 passing / 6 failing checks; their fixture/spec migration and full saved-lifecycle verification remain open. This is a bounded local implementation, not whole-Plan acceptance or generated runtime evidence. New files: `dev/plan-contracts.test.js`, `dev/plan-experience.test.js`; code changes in `assets/js/data/plan.js`, `assets/js/pages/plan.js`, `assets/js/model.js`, `assets/css/pages/plan.css` and Plan tour narration. Paths are relative to `metlife-lead-nurture-aiae`. Nothing staged.
+
+
+Page17 verification follow-up: migrated the obsolete Plan test expectations and fresh reference fixtures. The final combined legacy-file run is **6 passing / 1 failing**; Plan-specific checks pass. The remaining failure is the Requirements sheet’s missing `.p-reqcases-case__steps` presentation (0 elements versus 21 cases), retained for investigation rather than suppressed. The Page17 review records this explicitly. Task history uses input/version identities plus a local content fingerprint to avoid duplicating the entire upstream history per edit; this is not a cryptographic or backend record. Additional changed tests: `dev/plan-auto-generation.test.js`, `dev/plan-requirement-tiles.test.js`.
+
+
+### Plan tour content and Design preview completion — 17 November 2026
+
+Replaced the link-only Plan case preview with populated requirement cards showing reference scenario/case/task counts and links to the corresponding Requirements case details. A visible Plan review panel explains the separate task-contract decision and shows the disabled approval control before the cards. Reference proposals are not labelled as saved locked cases. T47 narration now matches this content. Once the active read-only tour moves beyond its last Design step, the Design rail displays 100% / done as presentation progress only; no saved gate, sign-off or history is manufactured.
+
+Plan browser integration tests pass for populated cards, case destinations, disabled approval, Design 100%, absent saved sign-off and absent saved Plan version. Plan startup/reference tests pass; static checker zero errors/warnings, syntax and whitespace checks pass. Existing unrelated Requirements case-step test issue remains as recorded above. Nothing staged.
+
+
+Design rail first-render correction — 17 November 2026: the shell mounts before tour initialization, so the previous post-init model check missed the displayed 90%. Preview completion now resolves the explicit URL step before tour initialization; the rail renders a completed indicator and 100%. Added a browser regression asserting the actual Design sidebar DOM at T45, not only the model result. All three Plan experience checks and static/whitespace checks pass. Saved Design approval remains unchanged. Nothing staged.
+
+
+### Pre–Page 18 verification — 17 November 2026
+
+See [pre-page-18-verification.md](pre-page-18-verification.md) for the corrected case-step presentation, Plan approval transaction ordering, standalone player review/request fixes and verified saved Requirements → Data → Design → Plan workflow. The production approval APIs pass a synthetic-input fixture through real reload without predicate stubs. Player sample interactions remain isolated from saved records; all nine screens are checked for Japan and India. New regression files: `dev/prebuild-workflow.test.js` and `dev/prototype-interactions.test.js`.
+
+The prior missing case-step issue is closed. Focused domain checks and the full 65-step tour pass. The two older lifecycle/Requirements test files still have the same 15 failing tests as an isolated HEAD baseline (2 pass); no whole-suite green claim is made. Page18 implementation has not started; its bounded review is next. Nothing staged.
+
+
+### Time & budget removal and Page 18 review — 17 November 2026
+
+User confirmed the senior's instruction to remove Time & budget, matching Master pp55/58. Removed it from active stages, required gate ordering, progress weight, tour, workspace assignment controls, generated board tasks, summary links and assistant guidance. Plan now continues directly to Build readiness. Current Plan approval plus the existing preview/access prerequisites remain required before coding; no removed gate is fabricated or auto-approved. Historical budget records and retired board ID slots are preserved. The old budget route is a non-actionable retirement notice. Active lifecycle: 11 stages; current tour: 64 steps.
+
+Created [page-18-build-review.md](page-18-build-review.md): authoritative scope, corrected entry flow, initial Build findings and proposed bounded implementation sequence. Remaining Page18 work is **not implemented or accepted**. Planning estimates and usage measurements do not reinstate financial approval, schedules or time-record management. Existing deployed-preview workflow is retained pending its own Master-alignment review.
+
+Verification covers static/syntax/whitespace checks, the updated tour and saved Plan-to-Build readiness with retired-gate rejection and historical-record preservation. Previously staged content remains unchanged; new removal/review changes are unstaged.
+
+
+## Page18 local candidate continuation — 17 November 2026
+
+| File under `metlife-lead-nurture-aiae/` | Change |
+| --- | --- |
+| `assets/js/data/build.js` | Plan-bound immutable candidates, source/proposal hashes, manifest, independent review and saved legacy-job guards; task-specific reference outlines. |
+| `assets/js/pages/build.js`, `assets/css/pages/build.css` | Responsive candidate/manifest/inspector views, sheets, history/review, truthful unrun states, storage scope and candidate export. |
+| `assets/js/model.js`, `assets/js/shell.js` | Held Code execution/release, honest saved/reference stage progress and local preparation separate from execution prerequisites. |
+| `assets/js/core.js` | Build candidate tab label; recover newer valid window fallback and clear obsolete fallback after successful local persistence. |
+| `assets/js/widgets/code-editor.js` | Prevent legacy saved-workspace simulated code writes. |
+| `assets/js/data/assistant.js`, `assets/js/data/tour-steps.js` | Candidate review guidance and matching visible Build tour targets, without runtime success claims. |
+| `dev/build-candidate.test.js` | Domain guards, hash/version integrity, shared-file attribution and no fabricated execution. |
+| `dev/build-experience.test.js` | Browser tour targets, mobile manifest/inspector and reference retry. |
+| `dev/storage-recovery.test.js` | Quota fallback reload, newer snapshot selection and obsolete fallback cleanup. |
+| `dev/prebuild-workflow.test.js` | Production saved chain through 14-file candidate review/reload, actual sheets, export, protected cases and stale human edits. |
+
+Updated Page18 review, handover and Master checklist with local completion and explicit execution/database limitations. No repository code application or connected execution is implemented. All new edits are unstaged; pre-existing staged content is preserved. Browser artifacts remain temporary outside the repository.
+
+
+## Client Build demo continuation — 17 November 2026
+
+- `metlife-lead-nurture-aiae/assets/js/pages/build.js`: reference-only sample journey, failed/corrected check outcomes, review, fixture cards and project-preserving Test handoff; saved APIs untouched.
+- `metlife-lead-nurture-aiae/assets/css/pages/build.css`: responsive journey, correction comparison, fixture and handoff styling.
+- `metlife-lead-nurture-aiae/assets/js/data/tour-steps.js`: distinct failure/correction/review states and synchronized narration/targets; 64 steps retained.
+- `metlife-lead-nurture-aiae/dev/build-experience.test.js`: rendered sample states and read-only Test links for Japan/India.
+- `metlife-lead-nurture-aiae/dev/tour-project.test.js`: single-click Build progression through Test with project retention.
+- Page18 review, handover and Master checklist: explicit prototype-only scope, demo completion and verified/deferred boundaries.
+
+No backend, integration or runtime implementation; no new staging. Temporary browser evidence stays outside the repository and is removed after verification.
+
+
+## Page 19 — Test demo presentation — 17 November 2026
+
+All paths under `metlife-lead-nurture-aiae/` unless noted. Changes are unstaged; the staged index is unchanged.
+
+- `assets/js/data/test-reference.js` (new): read-only sample test outcomes built on the approved case records.
+- `assets/js/load.js`: registers the new data file.
+- `assets/js/pages/test.js`: reference-mode renderers/actions; reference download; saved-work locked-state wording.
+- `assets/css/pages/test.css`: `t19-*` styles in the Build visual language.
+- `assets/js/data/tour-steps.js`: T53, T56A, T56 narration, parameters and targets (still 64 steps).
+- `assets/js/model.js`, `assets/js/shell.js`: sample-only sidebar progress for Test (no “Needs you”).
+- `dev/check.js`: allowed Test tour keys.
+- `dev/test-experience.test.js` (new): Page 19 regression coverage.
+- `dev/final-lifecycle-simplification.test.js`: four Test assertions rewritten for the reference contract.
+- `docs/aiae/prototype-alignment/page-19-test-review.md` (new), `DEVELOPER_HANDOVER.md`, `MASTER_SIGN_OFF_CHECKLIST.md`, this inventory.
+
+
+### Page19 review correction files
+
+- `assets/js/pages/test.js`: restrict resolved retests to All attention; restore zero-failure empty state/history link; use attempted/retested counts and accurate summary copy.
+- `assets/js/data/test-reference.js`: describe full regression coverage without claiming blocked/not-run cases executed.
+- `assets/js/data/tour-steps.js`: align Test retest narration with untested cases.
+- `dev/test-experience.test.js`: add Japan/India Run 2 filter/history/state-preservation and attempted-count regressions.
+
+Paths above are under `metlife-lead-nurture-aiae/`. Updated Page19 review, handover and checklist with correction scope. No new staging or backend changes.
+
+
+## Page 20 — Hand over demo presentation — 17 November 2026
+
+All paths under `metlife-lead-nurture-aiae/` unless noted. Changes are unstaged; the staged index is unchanged.
+
+- `assets/js/data/golive-reference.js` (new) and `assets/js/load.js`: read-only sample handover package built on the Page 19 and Page 18 samples.
+- `assets/js/pages/go-live.js`: reference renderers, package/open-item drawers and filter actions.
+- `assets/css/pages/go-live.css`: `h20-*` styles in the Build/Test visual language.
+- `assets/js/data/tour-steps.js`: T59, T60, T61 (still 64 steps).
+- `assets/js/model.js`: sample-only Hand over sidebar progress.
+- `dev/handover-experience.test.js` (new).
+- `dev/final-lifecycle-simplification.test.js`, `dev/lifecycle-regression.test.js`: one retired-layout assertion each replaced.
+- `docs/aiae/prototype-alignment/page-20-handover-review.md` (new), `DEVELOPER_HANDOVER.md`, `MASTER_SIGN_OFF_CHECKLIST.md`, this inventory.
+
+
+### Page20 correction continuation
+
+- `metlife-lead-nurture-aiae/assets/js/data/golive-reference.js`: carry outstanding final system checks separately from task cases; owner, reason and next action; include them in known-limitations counts.
+- `metlife-lead-nurture-aiae/assets/js/pages/go-live.js`: consistent pending recipient-review state, full open-item count and system-check drawer scope.
+- `metlife-lead-nurture-aiae/assets/js/data/tour-steps.js`: matching T61 pending review and system-check narration; 64 steps retained.
+- `metlife-lead-nurture-aiae/dev/handover-experience.test.js`: regression for pending state, complete system-check carryover, reader/count consistency and unchanged task totals/saved state in both markets.
+- Page20 review, handover and checklist: corrected completion status and explicit presentation/runtime boundary.
+
+No backend changes or new staging.
+
+
+## Azure Boards retirement / final AIAE scope
+
+- `assets/js/shell.js`, `core.js`, `model.js`: remove board rail; eight-stage labels/playbook/progress; final next action remains Hand over.
+- `assets/js/pages/boards.js`, `boards.html`: replace interactive feature with retirement notice for old links.
+- `assets/js/data/access.js`, `assistant.js`, `coach.js`: remove Boards access, guidance and coach entries.
+- `assets/js/pages/uat.js`, `acceptance.js`: remove residual board links/ticket presentation from legacy routes.
+- `assets/js/data/tour-steps.js`: remove board introduction and stop the active 57-step tour at Hand over.
+- `assets/js/pages/go-live.js`: final boundary explanation and selected-overview return.
+- `dev/check.js`, `docs/CONTRACT.md`: current 25-screen AIAE coverage and retired Boards contract.
+- `dev/tour-onboarding.test.js`, `test-experience.test.js`, `handover-experience.test.js`: preserve current counts, targets and final navigation assertions.
+- `dev/boards-retirement.test.js`: Japan/India retirement, eight-stage scope and final Finish regression.
+
+Source paths above are under `metlife-lead-nurture-aiae/`. Updated handover, Master checklist, Page20 review and added removal review. Saved board history and legacy compatibility data are preserved, not erased. No backend edits or new staging.
+
+
+### Build tour percentage correction
+
+- `metlife-lead-nurture-aiae/assets/js/model.js`: preview-only Build progress follows the current tour step, completes on the last Build step and remains sample-only; saved execution guards unchanged.
+- `metlife-lead-nurture-aiae/dev/build-experience.test.js`: progressive percentage assertions and Japan/India final-step/Test/panel-close regression without saved-state changes.
+- Page18 review, handover and Master checklist: corrected preview-progress semantics and verification record.
+
+No backend edits or new staging.
+
+
+### Final Hand over percentage correction
+
+- `metlife-lead-nurture-aiae/assets/js/model.js`: allow the final Hand over step itself to count as complete for sample tour progress; preserve default chapter behavior and all saved approvals.
+- `metlife-lead-nurture-aiae/dev/handover-experience.test.js`: actual Finish click for both markets; stage/overall completion with open items and recipient review unchanged.
+- Page20 review, handover and Master checklist updated with walkthrough-versus-readiness semantics.

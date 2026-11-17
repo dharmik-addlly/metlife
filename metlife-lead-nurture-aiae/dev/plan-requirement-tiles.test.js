@@ -4,7 +4,7 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
 function browser(expression, page, port) {
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', String(port), '--wait', '500', '--eval', expression, page], {
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--fresh', '--port', String(port), '--wait', '500', '--eval', expression, page], {
     cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -14,7 +14,7 @@ function browser(expression, page, port) {
   return report.eval;
 }
 
-test('Build plan is a clean task list with description, detail and requirement tags only', () => {
+test('Build plan is a clean task list with description, detail, requirement tags and task metadata', () => {
   const result = browser(`(() => {
     const ctx = AIAE.ctx();
     const tasks = ctx.content('plan').tasks;
@@ -30,9 +30,9 @@ test('Build plan is a clean task list with description, detail and requirement t
       oldRequirementTiles: document.querySelectorAll('.p-plan-reqtile').length,
       clutter: document.querySelectorAll('.p-plan-kpis,.p-plan-tags,.p-plan-segrow,.p-plan-rail,.p-plan-reqtile__meta').length,
       hasNeeds: /Needs from you/i.test(document.querySelector('main')?.textContent || ''),
-      extraMetadata: /\\b(Phase \\d|Depends on|View test cases|AI agents|\\d+ h|\\d+ day)\\b/i.test(document.querySelector('main')?.textContent || '')
+      extraMetadata: [...document.querySelectorAll('.p-plan-contract dt')].some(e=>e.textContent==='Depends on')
     };
-  })()`, 'plan.html?sys=in-lead-nurturing&view=plan&at=plan.review&u=1', 9521);
+  })()`, 'plan.html?sys=jp-newsletter&preview=1&view=plan&at=plan.review&u=1', 9521);
 
   assert.equal(result.tiles, result.taskCount);
   assert.match(result.firstTile, /T-01/i);
@@ -43,7 +43,7 @@ test('Build plan is a clean task list with description, detail and requirement t
   assert.equal(result.oldRequirementTiles, 0);
   assert.equal(result.clutter, 0);
   assert.equal(result.hasNeeds, false);
-  assert.equal(result.extraMetadata, false);
+  assert.equal(result.extraMetadata, true);
 });
 
 test('each requirement has multiple scenarios and all seven case types', () => {
@@ -69,7 +69,7 @@ test('each requirement has multiple scenarios and all seven case types', () => {
       expected: sheet?.querySelectorAll('.p-reqcases-case .p-reqcases-case__expected').length,
       oldLabels: /\b(Given|When|Then|Sample data)\b/i.test(sheet?.textContent || '')
     };
-  })()`, 'requirements.html?sys=in-lead-nurturing&view=cases&at=requirements.approved&u=1', 9522);
+  })()`, 'requirements.html?sys=jp-newsletter&preview=1&view=cases&at=requirements.approved&u=1', 9522);
 
   assert.equal(result.tiles, result.requirements);
   assert.equal(result.clutter, 0);
@@ -97,7 +97,7 @@ test('a requirement link opens the same requirement in Test cases', () => {
       scenarios: sheet?.querySelectorAll('.p-reqcases-scenario').length,
       cases: sheet?.querySelectorAll('.p-reqcases-case').length
     };
-  })()`, 'requirements.html?sys=in-lead-nurturing&view=cases&req=REQ-04&at=requirements.approved&u=1', 9523);
+  })()`, 'requirements.html?sys=jp-newsletter&preview=1&view=cases&req=REQ-04&at=requirements.approved&u=1', 9523);
 
   assert.equal(result.view, 'cases');
   assert.match(result.title, /REQ-04/);
@@ -105,28 +105,7 @@ test('a requirement link opens the same requirement in Test cases', () => {
   assert.equal(result.cases, result.scenarios * 7);
 });
 
-test('Plan only summarises the locked test cases and links to Requirements', () => {
-  const result = browser(`(() => ({
-    generators: document.querySelectorAll('.p-plan-agent').length,
-    tiles: [...document.querySelectorAll('a.p-plan-testtile')].map(a => a.getAttribute('href')),
-    banner: document.querySelector('main')?.textContent || ''
-  }))()`, 'plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1', 9524);
-
-  assert.equal(result.generators, 0);
-  assert.ok(result.tiles.length > 0);
-  assert.ok(result.tiles.every(href => /requirements\.html.*view=cases.*req=REQ-\d+/.test(href)));
-  assert.match(result.banner, /Approved test cases \(locked\)/);
-});
-
-test('Plan only summarises the locked test cases and links to Requirements', () => {
-  const result = browser(`(() => ({
-    generators: document.querySelectorAll('.p-plan-agent').length,
-    tiles: [...document.querySelectorAll('a.p-plan-testtile')].map(a => a.getAttribute('href')),
-    banner: document.querySelector('main')?.textContent || ''
-  }))()`, 'plan.html?sys=in-lead-nurturing&view=tests&at=plan.review&u=1', 9524);
-
-  assert.equal(result.generators, 0);
-  assert.ok(result.tiles.length > 0);
-  assert.ok(result.tiles.every(href => /requirements\.html.*view=cases.*req=REQ-\d+/.test(href)));
-  assert.match(result.banner, /Approved test cases \(locked\)/);
+test('reference Plan links to Requirements without claiming a locked saved case set', () => {
+ const result=browser(`({generators:document.querySelectorAll('.p-plan-agent').length,links:[...document.querySelectorAll('main a')].map(a=>a.getAttribute('href')),text:document.querySelector('main').textContent})`, 'plan.html?sys=jp-newsletter&view=tests&at=plan.review&preview=1&freeze=1&u=1',9524);
+ assert.equal(result.generators,0);assert.ok(result.links.some(href=>/requirements\.html.*view=cases/.test(href)));assert.match(result.text,/no saved approval/);
 });

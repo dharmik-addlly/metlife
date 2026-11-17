@@ -41,14 +41,6 @@
       s('explorer', 'Files', 'Your inputs, what AIAE created and every conversation.'),
       s('ask-aiae', 'Ask AIAE', 'Questions about this stage, answered from your documents. AIAE never approves anything.')
     ],
-    /* Azure Boards: shown once, the first time someone opens each view on their own (the tour introduces it too) */
-    'boards.board': [
-      s('boards-board', 'Your tickets', 'Each card is something a person has to do. AIAE adds it when a stage opens and moves it as approvals are given. Drag a card to change its state.'),
-      s('boards-rail', 'Azure Boards', 'Open it from here any time. The number is how many tickets still need someone.')
-    ],
-    'boards.work-items': [
-      s('boards-list', 'Work items', 'The same tickets as a list. Open one to see what to do, where to do it and its Azure DevOps link.')
-    ],
     'system.settings': [
       s('repo-settings', 'Repository settings', 'Changes that would reset approvals show exactly which ones first.')
     ],

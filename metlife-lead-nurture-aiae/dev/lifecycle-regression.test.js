@@ -112,9 +112,9 @@ test('Requirements keeps one answer surface and preserves revised answers in sha
   assert.equal(result.answers.filter(x=>x==='Revised decision').length, 1);
 });
 
-test('Go-live checklist stays readable and Plan requirement tiles open in preview', () => {
+test('Hand over package items stay readable and Plan requirement tiles open in preview', () => {
   const results = browser(`(async () => {
-    if (AIAE.ctx().pageKey==='go-live') return {widths:[...document.querySelectorAll('[data-golive-document] .p-golive-document__name')].map(e=>e.getBoundingClientRect().width)};
+    if (AIAE.ctx().pageKey==='go-live') return {widths:[...document.querySelectorAll('.h20-item__main')].map(e=>e.getBoundingClientRect().width)};
     const tile = document.querySelector('.p-reqcases-tile');
     const value = tile.dataset.req;
     tile.click();

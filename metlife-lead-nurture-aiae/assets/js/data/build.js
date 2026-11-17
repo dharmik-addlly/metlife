@@ -632,10 +632,12 @@
 
   function L() { return AIAE.lifecycle; }
   function sandboxReady(sys, t) {
+    if(!AIAE.preview)return;
     sys.build.sandbox = { status: 'ready', readyAt: t, cleanup: 'after-evidence' };
     L().setMilestone(sys, 'build', 'sandboxReady', 1);
   }
   function finishBuild(sys, content, t, passed) {
+    if(!AIAE.preview)return;
     var files = (content.files || []).map(function (x) { return x.path; });
     var startedAt = t - (content.durationMin || 4) * 60e3;
     sys.build.runs = [{ id: '#1', version: sys.revision.working, startedAt: startedAt, finishedAt: t, filesChanged: files.length, branch: sys.repo && sys.repo.workBranch, status: 'done' }];
@@ -657,6 +659,7 @@
   var PR_CHECKS = ['Checkout', 'Secret scan', 'Dependency scan', 'Test', 'Build', 'SonarQube', 'Veracode SAST', 'Auto-merge'];
   var CI_CHECKS = ['JFrog deps', 'Test', 'Build', 'SonarQube', 'Veracode Sandbox', 'Docker/BuildKit', 'CSA', 'ACR'];
   function codeTasks(sys) {
+    if(!AIAE.preview){var candidate=AIAE.buildModel&&AIAE.buildModel.current(sys);return candidate?candidate.tasks:[];}
     return ((AIAE.content(sys, 'plan') || {}).tasks || []).filter(function (t) { return t.owner && t.owner.type === 'agent' && (t.owner.id === 'coding' || t.owner.id === 'frontend'); });
   }
   function pipelineOf(sys) { return (sys.build && sys.build.pipeline) || { status: 'idle', failed: null }; }
@@ -671,7 +674,7 @@
   }
   function syncChecks(sys) {
     if (!sys || !sys.build) return;
-    var ok = pipelineOf(sys).status === 'passed' && !openBlockers(sys).length;
+    var ok = !!AIAE.preview && pipelineOf(sys).status === 'passed' && !openBlockers(sys).length;
     L().setMilestone(sys, 'build', 'checksPassed', ok ? 1 : 0);
   }
   function stepState(job, i) {
@@ -709,6 +712,7 @@
     /* The working copy: the code AIAE generated (base), what is on the branch now (current)
      * and who touched it. The review screen and the code editor both read this. */
     seedCode: function (sys, content, t) {
+      if(!AIAE.preview)return null;
       var code = sys.build.code || (sys.build.code = { files: {}, findings: [], decisions: [], checks: null, analysis: null });
       (content.files || []).forEach(function (f) {
         if (!f.text) return;                       /* only the files that have a full version */
@@ -909,6 +913,7 @@
     },
     /* Write the current findings and checks into the system state. */
     apply: function (sys) {
+      if(!AIAE.preview)return [];
       var code = sys.build.code;
       if (!code) return [];
       var prev = {};
@@ -936,12 +941,13 @@
     fail: function (sys) { sys.build.sandbox.status = 'failed'; },
     complete: function (sys) { sandboxReady(sys, Date.now()); }
   });
+  function buildInputsReady(sys){return !AIAE.preview&&AIAE.planModel&&AIAE.planModel.currentApproval(sys)&&sys.gates.preview.status==='approved'&&AIAE.accessKit.missingGrants(sys,['repo','boards','pipeline','jfrog']).length===0;}
   AIAE.defineJob('build.run', {
     agent: 'coding', title: 'Coding agent: Build #1',
-    canStart: function (sys) { return AIAE.accessKit.missingGrants(sys, ['repo', 'boards', 'pipeline', 'jfrog']).length === 0; },
+    canStart: buildInputsReady,
     steps: function (sys, c) { return (c.buildSteps || []).map(function (s) { return { id: s.id, label: s.label, detail: s.detail, ms: s.ms, agent: 'coding' }; }); },
-    signature: function (sys) { return String(sys.gates.plan.status); },
-    complete: function (sys, c) { finishBuild(sys, c, Date.now()); }
+    signature: function (sys) { return JSON.stringify({plan:AIAE.planModel.current(sys),preview:sys.gates.preview}); },
+    complete: function (sys, c) { if(buildInputsReady(sys))finishBuild(sys, c, Date.now()); }
   });
   AIAE.defineJob('build.revise', {
     agent: 'coding', title: 'Coding agent: applying your review comments',
@@ -1050,6 +1056,7 @@
   var pipelineQueued = {};
   if (AIAE.store && typeof AIAE.store.afterCommit === 'function') {
     AIAE.store.afterCommit(function (st) {
+      if(!AIAE.preview)return;
       if (!st || !st.systems) return;
       Object.keys(st.systems).forEach(function (id) {
         var sys = st.systems[id];
@@ -1073,4 +1080,180 @@
       });
     });
   }
+})();
+
+/* Page18: local candidate contracts. Source bytes and patches are recorded proposals;
+ * this browser prototype has no repository writer, command runner or deployment adapter. */
+(function () {
+  'use strict';
+  var A = window.AIAE, U = A.util;
+  var MAX_BYTES = 262144;
+  function state(sys) { return sys.build && sys.build.contracts; }
+  function current(sys) {
+    var s = state(sys);
+    return s && s.candidates.find(function (c) { return c.id === s.currentId; }) || null;
+  }
+  function history(sys) { return state(sys) && state(sys).candidates || []; }
+  function baseline(sys) { return (sys.repo && sys.repo.baselineVersions || []).slice(-1)[0] || null; }
+  function basis(sys) {
+    var p = A.planModel.current(sys), b = baseline(sys), cases = A.requirementsModel.latestCaseVersion(sys);
+    return JSON.stringify({ projectId:sys.id, planVersion:p && p.id,
+      planApproval:sys.plan && sys.plan.approval, casesVersion:cases && cases.number,
+      repository:b && {number:b.number, details:b.details, basis:b.basis, signoffs:b.signoffs},
+      reviewer:sys.approvers && sys.approvers.prReviewer });
+  }
+  function inputReasons(sys) {
+    var out = [];
+    if (!A.planModel.currentApproval(sys)) out.push('Approve the exact current Plan task contracts first.');
+    if (!A.requirementsModel.currentCasesApproval(sys)) out.push('Current approved cases are required; Build cannot change expected results.');
+    if (!A.ui || !A.ui.baselineVerified || !A.ui.baselineVerified(sys)) out.push('Verify the current repository baseline first.');
+    return out;
+  }
+  function executionReasons(sys) {
+    var out = inputReasons(sys);
+    if (!sys.gates.preview || sys.gates.preview.status !== 'approved') out.push('Review the required deployed preview before execution.');
+    if (A.accessKit && A.accessKit.missingGrants(sys,['repo','boards','pipeline','jfrog']).length) out.push('Confirm current permitted repository and build-tool access.');
+    out.push('No isolated execution adapter is connected. Build, tests, scans, migrations and deployment remain unrun.');
+    return out;
+  }
+  function writer(sys, by) {
+    var session = A.store.get().session, person = by && A.person(by);
+    var roles = person && person.roles && person.roles[sys.workspaceId];
+    return !!(session && session.signedIn === true && session.userId === by && Array.isArray(roles) && roles.some(function (r) { return r !== 'viewer'; }));
+  }
+  function options(sys) {
+    var c = current(sys);
+    return {projectId:sys.id,candidateId:c && c.id,basis:basis(sys),by:A.store.get().session.userId};
+  }
+  function guard(sys, o, preparing) {
+    var now = options(sys), c = current(sys);
+    if(A.store.sys&&A.store.sys(sys.id)!==sys)return 'This system was reloaded. Reopen its current candidate before saving.';
+    if (A.preview || !o || o.projectId !== sys.id || !writer(sys,o.by)) return 'A known current editor must act in saved work.';
+    if (o.candidateId !== now.candidateId || o.basis !== now.basis) return 'Candidate or inputs changed. Reload before saving.';
+    var holds = inputReasons(sys);
+    if (holds.length) return holds[0];
+    if (!preparing && (!c || c.inputs !== now.basis)) return 'Prepare a candidate from the current approved Plan and baseline.';
+    return null;
+  }
+  function safePath(path) {
+    return typeof path === 'string' && !!path && path.length <= 240 &&
+      !/^[/.]|[\\\s*?<>|:]|\u0000/.test(path) &&
+      path.split('/').every(function (p) { return p && p !== '.' && p !== '..' && p !== '.git' && p !== '__proto__' && p !== 'prototype' && !Object.prototype.hasOwnProperty.call(Object.prototype,p); });
+  }
+  function textOK(text) { return typeof text === 'string' && new TextEncoder().encode(text).length <= MAX_BYTES; }
+  async function hash(text) {
+    if (!window.crypto || !window.crypto.subtle) throw Error('SHA-256 is unavailable; no file record was saved.');
+    var bytes = await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+    return 'sha256:' + Array.from(new Uint8Array(bytes)).map(function (b) { return b.toString(16).padStart(2,'0'); }).join('');
+  }
+  function invalidate(sys) {
+    A.lifecycle.setMilestone(sys,'build','checksPassed',0);
+    var order = A.GATE_ORDER || [], index = order.indexOf('code');
+    order.slice(index).forEach(function (key) {
+      var g = sys.gates[key];
+      if (g && ['approved','awaiting'].indexOf(g.status) >= 0) {
+        (g.history || (g.history=[])).push({status:'invalidated',at:Date.now(),version:g.version,note:'Candidate changed; execution evidence must match the exact candidate.'});
+        g.status='invalidated';g.signoffs={};g.approvedBy=null;g.approvedAt=null;
+      }
+    });
+  }
+  function manifest(candidate) {
+    return Object.keys(candidate.files).filter(function (path) { return candidate.files[path].proposal; }).map(function (path) {
+      var f=candidate.files[path],p=f.proposal,affected=candidate.tasks.filter(function(t){return f.taskIds.indexOf(t.id)>=0;});
+      return {path:path,operation:p.operation,baseHash:f.baseline.hash,proposedHash:p.hash,taskId:p.taskId,
+        taskIds:U.clone(f.taskIds),requirements:Array.from(new Set(affected.flatMap(function(t){return t.reqs;}))),caseIds:Array.from(new Set(affected.flatMap(function(t){return t.contract.testIds;}))),reason:p.reason};
+    });
+  }
+  function append(sys, candidate, by) {
+    sys.build.contracts=sys.build.contracts||{candidates:[],currentId:null,reviews:[]};
+    var s=state(sys),previous=current(sys);
+    candidate.id=s.candidates.length+1;candidate.parentId=previous && previous.id;
+    candidate.createdBy=by;candidate.createdAt=Date.now();candidate.manifest=manifest(candidate);
+    s.candidates.push(candidate);s.currentId=candidate.id;invalidate(sys);
+    A.lifecycle.upsertArtifact(sys,{id:'art-build-candidate',kind:'build-candidate',title:'Local candidate v'+candidate.id,
+      stage:'build',version:candidate.id,status:'draft',at:candidate.createdAt});
+    return {ok:true,candidate:candidate};
+  }
+  function prepare(sys,o) {
+    var error=guard(sys,o,true);if(error)return {ok:false,reason:error};
+    var old=current(sys),inputs=basis(sys);
+    if(old && old.inputs===inputs)return {ok:true,candidate:old,unchanged:true};
+    var p=A.planModel.current(sys),files={};
+    for (var t of p.tasks) for (var path of t.contract.files) {
+      if(!safePath(path))return {ok:false,reason:'Plan contains an unsupported file path. Return to Plan.'};
+      if(!files[path])files[path]={path:path,taskIds:[],baseline:null,proposal:null};
+      files[path].taskIds.push(t.id);
+    }
+    return append(sys,{projectId:sys.id,planVersion:p.id,inputs:inputs,tasks:U.clone(p.tasks),files:files,
+      manifest:[],checks:p.tasks.map(function(t){return {taskId:t.id,description:t.contract.checks,status:'unrun'};})},o.by);
+  }
+  async function recordSource(sys,input,o) {
+    var error=guard(sys,o);if(error)return {ok:false,reason:error};
+    o=U.clone(o);var c=current(sys),f=input && c.files[input.path];
+    if(!input||!safePath(input.path)||!f||!textOK(input.content)||typeof input.absent!=='boolean'||!String(input.reference||'').trim())return {ok:false,reason:'Record an approved file, its baseline reference and at most 256 KiB of source text.'};
+    if(input.absent&&input.content!=='')return {ok:false,reason:'A new-file baseline must explicitly contain no existing bytes.'};
+    input=U.clone(input);var digest;try{digest=await hash(input.content);}catch(e){return {ok:false,reason:e.message};}
+    error=guard(sys,o);if(error)return {ok:false,reason:error};
+    var next=U.clone(c),record={hash:digest,content:input.content,absent:input.absent,reference:String(input.reference).trim(),by:o.by,at:Date.now()};
+    next.files[input.path].baseline=record;next.files[input.path].proposal=null;
+    sys.build.workspace=sys.build.workspace||{};sys.build.workspace[input.path]=U.clone(record);
+    return append(sys,next,o.by);
+  }
+  function sourceCurrent(sys,file) {
+    var w=sys.build.workspace && sys.build.workspace[file.path],b=file.baseline;
+    return !!(w&&b&&w.hash===b.hash&&w.content===b.content&&w.absent===b.absent&&w.reference===b.reference);
+  }
+  async function propose(sys,input,o) {
+    var error=guard(sys,o);if(error)return {ok:false,reason:error};
+    o=U.clone(o);var c=current(sys),f=input&&c.files[input.path],t=input&&c.tasks.find(function(t){return t.id===input.taskId;});
+    if(!input||!safePath(input.path)||!f||!t||t.contract.files.indexOf(input.path)<0||!textOK(input.content)||!String(input.reason||'').trim()||['add','modify','delete'].indexOf(input.operation)<0)return {ok:false,reason:'Choose an approved task/file, operation, proposed text and change reason.'};
+    if(!sourceCurrent(sys,f)||input.baseHash!==f.baseline.hash)return {ok:false,reason:'The recorded source changed. Refresh its baseline before proposing a patch.'};
+    if((input.operation==='add')!==f.baseline.absent||input.operation==='delete'&&input.content!=='')return {ok:false,reason:'Operation conflicts with file existence or deletion content.'};
+    if(input.operation==='modify'&&input.content===f.baseline.content)return {ok:false,reason:'The proposed modification does not change this source.'};
+    input=U.clone(input);var digest;try{digest=await hash(input.content);}catch(e){return {ok:false,reason:e.message};}
+    error=guard(sys,o);if(error)return {ok:false,reason:error};
+    if(!sourceCurrent(sys,f))return {ok:false,reason:'Human source edits arrived while the patch was being prepared. Nothing was overwritten.'};
+    var next=U.clone(c);
+    next.files[input.path].proposal={hash:digest,content:input.content,operation:input.operation,taskId:input.taskId,reason:String(input.reason).trim(),by:o.by,at:Date.now()};
+    return append(sys,next,o.by);
+  }
+  function reasons(sys) {
+    var out=inputReasons(sys),c=current(sys);
+    if(!c)return out.concat('Prepare a candidate from the approved Plan.');
+    if(c.inputs!==basis(sys))out.push('Inputs changed. Refresh the candidate; old patches remain in history.');
+    Object.keys(c.files).forEach(function(path){var f=c.files[path];if(!f.baseline)out.push(path+': record the source baseline.');else if(!sourceCurrent(sys,f))out.push(path+': source changed; preserve human edits and refresh the patch.');});
+    c.tasks.forEach(function(t){if(!c.manifest.some(function(m){return (m.taskIds||[m.taskId]).indexOf(t.id)>=0;}))out.push(t.id+': no reviewed-scope patch proposal is recorded.');});
+    return out;
+  }
+  function currentReview(sys) {
+    var c=current(sys);return !!(c&&!reasons(sys).length&&(state(sys).reviews||[]).some(function(r){return r.candidateId===c.id&&r.snapshot===JSON.stringify(c)&&r.by===sys.approvers.prReviewer;}));
+  }
+  function review(sys,o) {
+    var error=guard(sys,o);if(error)return {ok:false,reason:error};
+    if(o.by!==sys.approvers.prReviewer)return {ok:false,reason:'Only the configured Code Reviewer may review this candidate.'};
+    var c=current(sys),holds=reasons(sys);if(holds.length)return {ok:false,reason:holds[0]};
+    if(c.manifest.some(function(m){return c.files[m.path].proposal.by===o.by;}))return {ok:false,reason:'An independent reviewer must review patches authored by another editor.'};
+    if(currentReview(sys))return {ok:false,reason:'This exact candidate is already reviewed.'};
+    state(sys).reviews.push({candidateId:c.id,snapshot:JSON.stringify(c),by:o.by,at:Date.now()});return {ok:true};
+  }
+  function requestExecution(sys,o) {
+    var error=guard(sys,o);return {ok:false,reason:error||executionReasons(sys).join(' ')};
+  }
+  function reference(sys) {
+    var tasks=U.clone(A.content(sys,'plan').tasks||[]).slice(0,4),files={};
+    tasks.forEach(function(t,i){var path='reference/'+t.id.toLowerCase()+'.txt',before='Reference input outline for '+t.title+'\nActual repository source has not been supplied in this example.\n',after='Proposed task outline: '+t.title+'\n'+(t.detail||t.description||'Confirm the approved task contract.')+'\nPreserve human-owned changes and use approved interfaces only.\nDevelopment checks remain planned and unrun. This outline is not executable generated code.\n';
+      t.owner=typeof t.owner==='object'?t.owner.id:t.owner;t.contract={files:[path],baseline:'Illustrative source version',interfaces:'Approved mock/interface reference required',outputs:t.title,checks:'Contract, permission, failure and regression checks',reviews:'Independent code review',testIds:(t.scenarios||[]).map(function(id){return id+' (reference)';})};
+      files[path]={path:path,taskIds:[t.id],baseline:{hash:'Reference baseline (not a recorded SHA-256)',content:before,absent:false,reference:'Illustrative source'},proposal:{hash:'Reference proposal (not a recorded SHA-256)',content:after,operation:'modify',taskId:t.id,reason:'Illustrative bounded patch; no repository write',by:'reference'}};
+    });
+    var c={id:'reference',projectId:sys.id,planVersion:'reference',tasks:tasks,files:files,checks:tasks.map(function(t){return {taskId:t.id,description:t.contract.checks,status:'unrun'};})};c.manifest=manifest(c);return c;
+  }
+  A.buildModel={current:current,history:history,basis:basis,options:options,inputReasons:inputReasons,executionReasons:executionReasons,
+    prepare:prepare,recordSource:recordSource,propose:propose,reasons:reasons,review:review,currentReview:currentReview,
+    requestExecution:requestExecution,reference:reference,canRelease:function(){return false;}};
+
+  // Retire timer-generated success in saved work, including direct job callbacks.
+  ['sandbox.provision','build.run','build.revise','build.analyze','build.pipeline','build.sandboxBuild','build.sampleData'].forEach(function(key){
+    var def=A.registry.jobDefs[key];if(!def)return;def.canStart=function(){return false;};
+    ['onStart','onStep','complete','fail'].forEach(function(method){var original=def[method];if(original)def[method]=function(){if(A.preview)return original.apply(this,arguments);};});
+  });
 })();

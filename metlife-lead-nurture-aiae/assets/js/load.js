@@ -5,15 +5,15 @@
   'use strict';
   var self = document.currentScript;
   var base = self.src.replace(/load\.js(\?.*)?$/, '');
-  var revision = '20261027-46';
+  var revision = '20261117-47';
   var page = (document.body && document.body.getAttribute('data-page')) || 'index';
   var files = [
     'core.js', 'a11y.js', 'widgets/icons.js',
     'data/markets.js', 'data/people.js', 'data/workspaces.js', 'data/agents.js', 'data/glossary.js',
     'data/coach.js', 'data/templates.js', 'data/documents.js', 'data/systems.js',
-    'data/context.js', 'data/requirements.js', 'data/data-design.js', 'data/design.js', 'data/access.js',
-    'data/prototype-screens.js', 'data/plan.js', 'data/budget.js', 'data/build.js', 'data/boards.js', 'data/test.js',
-    'data/uat.js', 'data/golive.js', 'data/delivery.js', 'data/ops.js', 'data/changes.js', 'data/india.js',
+    'data/context.js', 'data/requirements.js', 'data/preview-fixtures.js', 'data/data-design.js', 'data/design.js', 'data/access.js',
+    'data/prototype-screens.js', 'data/plan.js', 'data/budget.js', 'data/build.js', 'data/boards.js', 'data/test.js', 'data/test-reference.js',
+    'data/uat.js', 'data/golive.js', 'data/golive-reference.js', 'data/delivery.js', 'data/ops.js', 'data/changes.js', 'data/india.js',
     'data/assistant.js', 'data/admin.js', 'data/tour-steps.js',
     'model.js', 'jobs.js', 'components.js', 'chat.js',
     'widgets/charts.js', 'widgets/diagram.js', 'widgets/doc-viewer.js', 'widgets/flow-lanes.js',

@@ -208,7 +208,6 @@
       { label: 'Context package', done: approved(sys, 'context'), at: gate(sys, 'context').approvedAt, href: pageHref(ctx, 'context', 'documents') },
       { label: 'Designs', done: approved(sys, 'design'), at: gate(sys, 'design').approvedAt, href: approved(sys, 'requirements') ? pageHref(ctx, 'data', ctx.nav.bestView(sys, 'data')) : pageHref(ctx, 'requirements', 'review') },
       { label: 'Prototype', done: protos.length > 0, at: protos[0] && protos[0].createdAt, href: pageHref(ctx, 'design', 'prototype') },
-      { label: 'Time & budget', done: approved(sys, 'budget'), at: gate(sys, 'budget').approvedAt, href: pageHref(ctx, 'budget', 'budget') },
       { label: 'Build', done: approved(sys, 'code'), at: gate(sys, 'code').approvedAt, href: pageHref(ctx, 'build', ctx.nav.bestView(sys, 'build')) },
       { label: 'Handover', done: approved(sys, 'golive'), at: gate(sys, 'golive').approvedAt, href: pageHref(ctx, 'golive', 'readiness') }
     ];
@@ -349,7 +348,7 @@
     var m = AIAE.market(sys.market) || {};
     if (!approved(sys, 'plan')) {
       return h`<section class="p-system-sec" aria-labelledby="p-system-br-t"><h2 class="p-system-sec__title" id="p-system-br-t">Coding &amp; release</h2>
-        <div class="p-system-locked">${ui.icon('lock', { size: 16 })}<span>Unlocks when the Build plan and Time & budget are approved. Code is never shown before the first coding run.</span></div></section>`;
+        <div class="p-system-locked">${ui.icon('lock', { size: 16 })}<span>Unlocks when the current Plan and required preview/access checks are approved. Code is never shown before the first coding run.</span></div></section>`;
     }
     var items = [
       { title: 'Coding', icon: 'code', ok: ms(sys, 'build', 'built'), stage: 'build', view: 'build', text: 'Coding finished' },
@@ -396,6 +395,8 @@
       ${header(ctx)}
       ${approved(sys, 'golive') ? ui.banner({ tone: 'success', title: 'Candidate handed over to MetLife', body: 'AIAE work on this candidate is complete. MetLife owns SIT, QA, UAT and acceptance in its own environments.', actions: [ui.button({ label: 'View handover', variant: 'secondary', size: 'sm', href: ctx.nav.stageHref(sys, 'golive') })] }) : ''}
       ${approved(sys, 'golive') ? '' : playbookSection(ctx)}
+
+      ${story(ctx)}
 
       <!-- Clean, unified 2-column Overview Console -->
       <div class="u-console-layout">
@@ -521,7 +522,6 @@
 
       <!-- Hidden tour anchors for automated check suite compatibility -->
       <div class="sr-only" aria-hidden="true">
-        <span data-tour="story-timeline"></span>
         <span data-tour="artifacts-cards"></span>
         <span data-tour="prototype-card"></span>
         <span data-tour="sessions-list"></span>

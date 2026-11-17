@@ -52,16 +52,7 @@
     });
   }
 
-  function ticketsCard(ctx) {
-    var R = ui(), list = D().reviewTickets(ctx.sys), accepted = locked(ctx);
-    return R.card({
-      title: 'Azure Boards tickets', icon: 'azure', tour: 'acceptance-tickets',
-      body: h`<p class="p-acceptance-note">${accepted
-        ? 'You accepted the POC, so the tickets AIAE moved to Review are closed.'
-        : (list.length ? U.plural(list.length, 'ticket') + ' ' + (list.length === 1 ? 'is' : 'are') + ' in Review. AIAE moved ' + (list.length === 1 ? 'it' : 'them') + ' there; AIAE never closes a ticket. Accepting the POC is your decision to close them.' : 'No ticket is in Review yet.')}</p>
-        ${R.button({ label: 'Open Azure Boards', variant: 'secondary', size: 'sm', icon: 'azure', href: ctx.nav.href('boards', { sys: ctx.sys.id, view: 'work-items' }) })}`
-    });
-  }
+  function ticketsCard(ctx) { return ''; }
 
   function conditionsCard(ctx) {
     var R = ui(), a = D().acceptance(ctx.sys);

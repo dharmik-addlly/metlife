@@ -356,11 +356,13 @@
     var onStage = pageStage(ctx) === st.key;
     var needs = false;
     try { needs = L().needsYou(sys, st.key, ctx.user); } catch (e) { needs = false; }
+    if (info.sampleOnly) needs = false;   /* sample Test results never ask a real person for a decision */
     var status = info.status;
     var previewHref = AIAE.preview && AIAE.tour && AIAE.tour.stagePreviewHref ? AIAE.tour.stagePreviewHref(ctx, st.key) : null;
     var isRunning = !!running[st.key] && status !== 'done' && status !== 'locked';
     var meta = '';
-    if (status === 'invalidated') meta = h`<span class="s-pill s-pill--warning">Needs redo</span>`;
+    if (info.previewComplete) meta = h`<span class="s-rail__pct">100%</span>`;
+    else if (status === 'invalidated') meta = h`<span class="s-pill s-pill--warning">Needs redo</span>`;
     else if (info.gateStatus === 'awaiting') meta = h`<span class="s-pill">In review</span>`;
     else if (needs && status !== 'locked') meta = h`<span class="s-pill">Needs you</span>`;
     else if (st.key === 'monitor') meta = '';
@@ -381,28 +383,6 @@
         <span aria-hidden="true">${meta}</span>
         ${reason ? h`<span class="sr-only" id="${reasonId}">${reason}</span>` : ''}
       </a>${subs}</li>`;
-  }
-  /* Azure Boards has its own entry under the lifecycle: the tickets for everything a person has to do. */
-  function boardsRail(ctx) {
-    var sys = ctx.sys;
-    var open = 0;
-    try { open = AIAE.boards ? AIAE.boards.open(sys) : 0; } catch (e) { open = 0; }
-    var on = ctx.pageKey === 'boards';
-    var views = (AIAE.PAGES.boards || {}).views || [];
-    var previewHref = AIAE.preview && AIAE.tour && AIAE.tour.stagePreviewHref ? AIAE.tour.stagePreviewHref(ctx, { page: 'boards' }) : null;
-    var subs = on ? h`<ol class="s-rail__subs" aria-label="Azure Boards views">${views.map(function (v) {
-      var active = v.key === (ctx.view || 'board');
-      return h`<li><a class="s-rail__sub" data-status="available" href="${href('boards', { sys: sys.id, view: v.key })}"${raw(active ? ' aria-current="page"' : '')}><span class="s-rail__subicon" aria-hidden="true"><span class="s-rail__dot"></span></span><span class="s-rail__sublabel">${v.label}</span></a></li>`;
-    })}</ol>` : '';
-    var title = 'Azure Boards' + (open ? ' · ' + open + ' to do' : '');
-    return h`<nav class="s-rail s-rail--track" aria-label="Azure Boards" data-tour="boards-rail">
-      <ol class="s-rail__list"><li class="s-rail__item" data-status="available"${raw(on ? ' data-active="1" data-expanded="1"' : '')}>
-        <a class="s-rail__row" href="${previewHref || href('boards', { sys: sys.id, view: 'board' })}" title="${title}"${raw(on ? ' aria-current="step"' : '')}>
-          <span class="s-rail__icon s-rail__icon--azure" aria-hidden="true">${icon('azure', { size: 14 })}</span>
-          <span class="s-rail__label">Azure Boards</span>
-          ${open ? h`<span class="s-pill" aria-label="${open} to do">${open}</span>` : ''}
-        </a>${subs}</li></ol>
-    </nav>`;
   }
   function filesCount(sys) {
     var c = sys.context || {};
@@ -436,7 +416,7 @@
         <h2 class="s-nav__heading">${AIAE.preview ? 'Lifecycle preview' : 'Lifecycle'}</h2>
         <ol class="s-rail__list">${rows}</ol>
       </nav>
-      ${boardsRail(ctx)}
+
       <div class="s-sidebar__foot">
         <ul class="s-nav__list">
           ${navItem({ href: nav().systemHref(sys, { view: 'settings' }), icon: 'settings', label: 'Settings', active: onSettings })}
@@ -562,7 +542,7 @@
     if (eyebrow === null && key && ctx.sys) {
       var st = AIAE.stage(key);
       var idx = AIAE.stages.indexOf(st);
-      eyebrow = ctx.pageKey === 'requirements' && ctx.view === 'review' ? 'Requirements - Review and approval' : ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : ctx.pageKey === 'context' && ctx.view === 'analysis' ? 'Context · Understanding' : ctx.pageKey === 'context' && ctx.view === 'package' ? 'Context · Context package' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + (AIAE.stages.length - 1) + ' · ' + stageLabel(key, ctx.sys);
+      eyebrow = ctx.pageKey === 'requirements' && ctx.view === 'review' ? 'Requirements - Review and approval' : ctx.pageKey === 'context' && ctx.view === 'conversation' ? 'Context · Clarification questions' : ctx.pageKey === 'context' && ctx.view === 'analysis' ? 'Context · Understanding' : ctx.pageKey === 'context' && ctx.view === 'package' ? 'Context · Context package' : key === 'monitor' ? stageLabel(key, ctx.sys) : 'Stage ' + (idx + 1) + ' of ' + AIAE.aiaeStages().length + ' · ' + stageLabel(key, ctx.sys);
     }
     /* Compact head: when the tab bar is visible it already names the view, so the big h1 is
        dropped and only the stage + "what happens next" line is shown, in the subhead slot

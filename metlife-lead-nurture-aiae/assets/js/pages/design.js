@@ -57,7 +57,7 @@
   }
   function missingArchHref(ctx, kind) { return href(ctx, 'architecture', kind === 'ai' ? { kind: 'ai' } : null); }
   function reopenArtifact(ctx) {var result;commit(ctx,'Reopen Design review',function(sys){result=AIAE.design.reopen(sys,AIAE.design.options(sys));});if(!result.ok)ui().toast({tone:'warning',text:result.reason});return result.ok;}
-  function reviewOutput(ctx,kind,el) {var result;var opts=el&&el.dataset.options?JSON.parse(el.dataset.options):AIAE.design.options(ctx.sys);commit(ctx,'Review '+kind,function(sys){result=AIAE.design.review(sys,kind,selV(ctx),opts);});ui().toast({tone:result.ok?'success':'warning',text:result.ok?'Local version review recorded. Complete Design separately on the Review tab.':result.reason});ctx.rerender();return result.ok;}
+  function reviewOutput(ctx,kind,el) {var result;var opts=el&&el.dataset.options?JSON.parse(el.dataset.options):AIAE.design.options(ctx.sys);commit(ctx,'Review '+kind,function(sys){result=AIAE.design.review(sys,kind,selV(ctx),opts);});ui().toast({tone:result.ok?'success':'warning',text:result.ok?'Local version review recorded. Complete Design separately in Prototype & review.':result.reason});ctx.rerender();return result.ok;}
   /* sim states (CONTRACT §5): only the exact values, so sim=fail:<job> still reaches the job runner */
   function simView(ctx, kind) {
     if (ctx.sim === 'loading') return kind === 'canvas' ? ui().skeleton({ kind: 'canvas' }) : h`${ui().skeleton({ kind: 'tiles', count: 3 })}<div class="p-design-gap"></div>${ui().skeleton({ kind: 'card', count: 2 })}`;
@@ -440,55 +440,7 @@
       <ul class="p-design-vcard__list">${(ver.changes || []).map(function (ch) { return h`<li>${icon('corner-down-right', { size: 14 })}<span><strong>${ch.screenLabel}:</strong> ${ch.note}</span></li>`; })}</ul>
       <div class="p-design-row">${ui().button({ label: 'Open v' + v + ' in a new tab', href: protoHref(ctx, v), target: '_blank', size: 'sm', variant: 'secondary', iconRight: 'external' })}${ui().button({ label: 'Select v' + v, size: 'sm', variant: 'tertiary', action: 'proto-select', data: { v: v } })}</div></div>`;
   });
-  function sendRequest(ctx, text, targetScreen) {
-    var t = String(text || '').trim();
-    if (!t || !ctx.sys || AIAE.preview || !AIAE.design.current(ctx.sys) || !AIAE.design.inputReady(ctx.sys)) return;
-    if (ctx.jobs.isRunning(ctx.sys, 'design.prototype-revise')) { ui().toast({ tone: 'info', text: 'AIAE is still making the last change. Send this one when it is ready.' }); return; }
-    var feature = AIAE.design.classify(t);
-    var affectedReqs = AIAE.design.affectedRequirements(feature, C(ctx));
-    var IN = mk(ctx) === 'IN';
-    var plan = {
-      thanksMessage: { screens: ['thanks'], notes: [IN ? 'Adds a Hindi thank-you message under the confirmation.' : 'Adds a Japanese thank-you message under the confirmation.'], title: IN ? 'Hindi thank-you message' : 'Japanese thank-you message', before: ['Confirmation text only'], after: ['Confirmation plus a thank-you message'] },
-      shortConsent: { screens: ['signup'], notes: ['Shortens the consent step to one clear line and removes the life-event question.'], title: 'Shorter consent step', before: ['Long consent text and 3 survey questions'], after: ['One-line consent and 2 questions'] },
-      scoreDetail: { screens: ['lead-queue'], notes: ['Shows the priority score and the top reason on every queue card.'], title: 'Priority score and reason on queue cards', before: ['Score chip only'], after: ['Score chip plus the event that raised it'] },
-      custom: { screens: [targetScreen || 'lead-queue'], notes: ['Applies your request: "' + t + '".'], title: t.length > 60 ? t.slice(0, 57) + '…' : t, before: ['As in the previous version'], after: ['Updated as requested'] }
-    }[feature];
-    if (targetScreen && plan.screens.indexOf(targetScreen) === -1) {
-      plan.screens = [targetScreen];
-      plan.title = (screenLabel(ctx, targetScreen) || targetScreen) + ': ' + (t.length > 40 ? t.slice(0, 37) + '…' : t);
-      plan.notes = ['Updates ' + (screenLabel(ctx, targetScreen) || targetScreen) + ' per request: "' + t + '".'];
-    }
-    var next = latest(ctx) + 1;
-    var sesId = 'ses-proto-v' + next;
-    var now = U.now();
-
-    /* P16-10: Show affected requirements before confirming */
-    var confirmMsg = 'The local simulator will create prototype v' + next + ' with the following changes:\n' +
-      plan.screens.map(function (k, i) { return '- ' + screenLabel(ctx, k) + ': ' + plan.notes[i]; }).join('\n') +
-      (affectedReqs.length ? '\n\nCandidate affected requirements (confirm coverage before approval):\n' + affectedReqs.map(function (r) { return '- ' + r; }).join('\n') : '') +
-      '\n\nConsent and contact rules stay as approved.\n\nProceed?';
-
-    var requestOptions=AIAE.design.options(ctx.sys),basePrototype=latest(ctx);
-    ui().confirm({ title: 'Confirm prototype v' + next, body: confirmMsg, confirmLabel: 'Create version', cancelLabel: 'Cancel' }).then(function (ok) {
-      if (!ok) return;
-      if(JSON.stringify(requestOptions)!==JSON.stringify(AIAE.design.options(ctx.sys)) || basePrototype!==latest(ctx)){ui().toast({tone:'warning',text:'Inputs changed. Your request was not applied; review the latest version.'});return;}
-      commit(ctx, 'Prototype change request', function (s) {
-        if(AIAE.design.currentReview(s,'prototype')){var draft=AIAE.design.reopen(s,requestOptions);if(!draft.ok)throw Error(draft.reason);requestOptions=AIAE.design.options(s);}
-        s.threads = s.threads || {};
-        (s.threads[THREAD] = s.threads[THREAD] || []).push({ id: U.uid('m'), at: now, role: 'user', text: t });
-        ctx.lifecycle.startSession(s, { id: sesId, title: 'Prototype changes → v' + next, stage: 'design', view: 'prototype', at: now, messageCount: 1 });
-        s.design.pending = { text: t, feature: feature, title: plan.title, screens: plan.screens, screenLabels: plan.screens.map(function (k) { return screenLabel(ctx, k); }), notes: plan.notes, before: plan.before, after: plan.after, sessionId: sesId, affectedRequirements: affectedReqs, options:requestOptions, basePrototype:basePrototype };
-      });
-      (function () {
-        commit(ctx, 'AIAE plan', function (s) {
-          var lines = plan.screens.map(function (k, i) { return '- ' + screenLabel(ctx, k) + ': ' + plan.notes[i]; });
-          s.threads[THREAD].push({ id: U.uid('m'), at: U.now(), role: 'assistant', text: 'Here is my plan for v' + next + ':\n' + lines.join('\n') + '\n- Consent and contact rules stay as approved.\n\nI\'m starting now. v' + latest(ctx) + ' stays available.' });
-          ctx.lifecycle.updateSession(s, sesId, { messageCount: 2 });
-        });
-        ctx.jobs.start(ctx.sys.id, 'design.prototype-revise');
-      })();
-    });
-  }
+  function sendRequest(ctx,text,targetScreen){return AIAE.design.requestPrototypeChange(ctx,text,targetScreen);}
 
   var SCREEN_DESCS = {
     'signup': 'Multi-channel lead intake form with mobile consent, life-event questionnaire, and instant insurance quote calculation.',
@@ -876,10 +828,10 @@
     var bar = ui().gateBar(ctx, 'preview', {
       inline: true, tour: 'preview-approval',
       summary: accepted ? null : p ? 'Ready for the Business Owner' : 'The preview must be built first',
-      lockedReason: 'The preview is built after the Build plan and Time & budget are approved.',
+      lockedReason: 'The preview is built after the current Build plan is approved.',
       primaryLabel: 'Accept the deployed prototype', sendLabel: 'Send the deployed preview for acceptance', secondaryLabel: 'Request a UI fix',
       readiness: [
-        { label: 'Build plan and Time & budget approved', ok: (ctx.sys.gates.plan.status === 'approved') && (ctx.sys.gates.budget.status === 'approved') },
+        { label: 'Current Build plan approved', ok: (ctx.sys.gates.plan.status === 'approved') },
         { label: 'MetLife-approved preview access recorded', ok: K.previewGrants(ctx.sys).ok },
         { label: 'Preview built, scanned and deployed to approved dev capacity', ok: !!p },
         { label: 'ARB conditions acknowledged', ok: K.openConditions(ctx.sys).length === 0 }
@@ -896,11 +848,11 @@
       if (previewAccepted(ctx)) return 'The deployed preview is accepted. Coding can start once engineering tool access is approved.';
       return 'A container preview of the approved prototype, accepted by the Business Owner before any code is written (06b · 06c).';
     },
-    status: function (ctx) { return previewAccepted(ctx) ? 'done' : ctx.sys.gates.budget && ctx.sys.gates.budget.status === 'approved' ? 'current' : 'available'; },
+    status: function (ctx) { return previewAccepted(ctx) ? 'done' : ctx.sys.gates.plan && ctx.sys.gates.plan.status === 'approved' ? 'current' : 'available'; },
     locked: function (ctx) {
       if (ctx.sim) return null;
       var g = ctx.sys.gates;
-      return g.plan && g.plan.status === 'approved' && g.budget && g.budget.status === 'approved' ? null : 'The deployed preview is built after the Build plan and Time & budget are approved.';
+      return g.plan && g.plan.status === 'approved' ? null : 'The deployed preview is built after the current Build plan is approved.';
     },
     render: previewRender,
     mount: function (ctx) {
@@ -987,7 +939,7 @@
       'design-approve-arch': function(ctx,el){return reviewOutput(ctx,'system',el);},
       'design-approve-ai': function(ctx,el){return reviewOutput(ctx,'ai',el);},
       'design-approve-stage': function(ctx,el){return reviewOutput(ctx,'prototype',el);},
-      'design-gate-approve':function(ctx,el){var result;var opts=el&&el.dataset.options?JSON.parse(el.dataset.options):AIAE.design.options(ctx.sys);commit(ctx,'Sign Design version',function(sys){result=AIAE.design.finish(sys,opts);});ui().toast({tone:result.ok?'success':'warning',text:result.ok?'Design signed. Continue to Plan when ready.':result.reason});ctx.rerender();},
+      'design-gate-approve':function(ctx,el){var result;var opts=el&&el.dataset.options?JSON.parse(el.dataset.options):AIAE.design.options(ctx.sys);commit(ctx,'Sign Design version',function(sys){result=AIAE.design.finish(sys,opts);});if(result.ok)AIAE.bus.emit('gate:approved',{gate:'design',sysId:ctx.sys.id});ui().toast({tone:result.ok?'success':'warning',text:result.ok?'Design signed. Continue to Plan when ready.':result.reason});ctx.rerender();},
       'design-continue-plan':function(ctx){if(!approved(ctx))return;ctx.nav.go('plan',{sys:ctx.sys.id});},
       'design-reopen':function(ctx){reopenArtifact(ctx);},
       'design-request-changes':function(ctx,el){
