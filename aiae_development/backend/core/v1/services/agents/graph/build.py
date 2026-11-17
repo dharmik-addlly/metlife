@@ -1,0 +1,67 @@
+"""Attach approved-plan Build and exact-version human review to the lifecycle.
+
+Generation runs without Git. Real checks must pass before Technical Owner and QA review;
+failed runs stop for revision, and approved candidates advance to the Test stage.
+"""
+
+from uuid import UUID
+
+from langgraph.graph import END, StateGraph
+from langgraph.runtime import Runtime
+from langgraph.types import interrupt
+
+from core.v1.services.agents.nodes.build import build_agent
+from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.requirements import RequirementsDecisionService
+from model.api.v1.requirements import RequirementsDecisionRequest
+from utils.v1.enum import ApprovalStatus
+
+
+async def build_decision_gate(
+    state: ContextAgentState,
+    runtime: Runtime[AgentRuntimeContext],
+) -> dict[str, object]:
+    """Record each authorized review on the exact candidate and its inputs."""
+    payload = interrupt(
+        {"kind": "build_decision", "artifact_id": state["build_artifact_id"]}
+    )
+    context = runtime.context
+    if context is None:
+        raise RuntimeError("Agent runtime context is required.")
+    response = await RequirementsDecisionService.decide(
+        context.session,
+        context.principal,
+        UUID(state["system_id"]),
+        UUID(state["conversation_id"]),
+        RequirementsDecisionRequest.model_validate(payload),
+        context.correlation_id,
+        artifact_kind="build_candidate",
+        gate_key="build",
+    )
+    context.results.set("build_decision", response)
+    phase = (
+        "build_revision"
+        if response.status is ApprovalStatus.CHANGES_REQUESTED
+        else "waiting_for_build_approval"
+        if response.remaining_roles
+        else "completed"
+    )
+    return {
+        "approval_id": str(response.approval_id),
+        "phase": phase,
+        "remaining_roles": [r.value for r in response.remaining_roles],
+    }
+
+
+def attach_build_workflow(builder: StateGraph) -> None:
+    """Stop failed checks; pause passed candidates for all required reviewers."""
+    builder.add_node("build_agent", build_agent)
+    builder.add_node("build_decision_gate", build_decision_gate)
+    for name in ("build_agent", "build_decision_gate"):
+        builder.add_conditional_edges(
+            name,
+            lambda state: (
+                "review" if state["phase"] == "waiting_for_build_approval" else "end"
+            ),
+            {"review": "build_decision_gate", "end": END},
+        )

@@ -124,6 +124,7 @@ async def complete(
         )
         session.add(value)
     metadata = flow.verified_metadata
+    value.auth_type, value.token_ciphertext = "app", None
     value.app_id, value.installation_id = flow.app_id, flow.installation_id
     value.connected_by_id = principal.user_id
     value.github_user_id = metadata["github_user_id"]

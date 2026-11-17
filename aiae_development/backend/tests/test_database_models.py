@@ -94,6 +94,9 @@ class DatabaseModelTests(unittest.TestCase):
                 "email",
                 "status",
                 "last_login_at",
+                "password_hash",
+                "password_version",
+                "username",
             },
             "workspaces": {
                 "id",

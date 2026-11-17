@@ -10,6 +10,10 @@ its owning requirement_id, a short exact contiguous source_quote and one or more
 observable acceptance_criteria supported by that quote. Preserve words/punctuation
 in source_quote; line wrapping may differ. Each outcome must state the evidenced
 action/condition and result. Do not infer extra policy, validation or permissions.
+Copy source_quote directly from one contiguous span of the owning requirement.
+Do not shorten it by deleting connector words, join separate clauses, or replace
+words with equivalent terms. The observable outcome may be a paraphrase; its source
+quotation must retain the original words and punctuation.
 
 Read every clause, not just requirement headings or existing acceptance bullets:
 successful outcomes, named and optional fields, rejected actions, required reasons,

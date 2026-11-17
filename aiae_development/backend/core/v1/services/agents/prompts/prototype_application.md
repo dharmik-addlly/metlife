@@ -16,6 +16,9 @@ probes. Render user input using textContent or safe escaping. Never execute user
 Expose window.prototypePreview.navigate(screenId), using the same real application
 state as ordinary navigation. The host derives currentScreen() from actual visible
 views. Do not maintain a second competing public screen-state API.
+The document runs in an opaque-origin sandboxed srcdoc iframe. Use in-memory view
+navigation; do not call history.pushState, history.replaceState or change location.
+Those APIs can throw SecurityError in this environment and break otherwise valid UI.
 
 Every primary action implements its evidenced outcome. Validate only confirmed rules
 and only the action they govern: required Finish fields do not automatically prevent
@@ -24,6 +27,9 @@ outcomes accessibly. Recompute action availability after edits/removals. Check l
 scope of every handler; a variable inside render is unavailable to sibling listeners.
 No alert(), confirm(), prompt(), placeholder no-ops or fake successful business writes.
 Forms preventDefault and implement the permitted local behavior.
+Show only information that helps the end user complete an evidenced task. API response
+metadata, internal identifiers and implementation details do not become visible UI
+fields merely because they exist in the data contract.
 
 ## Accessible, responsive controls
 

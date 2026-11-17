@@ -20,6 +20,7 @@ from core.v1.services.agents.workflow.types import PreparedAgentStream
 from core.v1.services.conversation.message_service import MessageService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
     AgentStreamRequest,
     BuildCodeAction,
@@ -155,6 +156,7 @@ class AgentWorkflowService(
                     DecideTestCasesAction,
                     DecidePrototypeAction,
                     DecidePlanningAction,
+                    DecideBuildAction,
                 ),
             ):
                 updates = await graph.prepare_requirements_decision_stream(

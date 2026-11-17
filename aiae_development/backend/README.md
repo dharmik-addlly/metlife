@@ -112,17 +112,20 @@ AIAE_TEST_MIGRATIONS=1 uv run python -m unittest tests.test_schema_consolidation
 
 The seed is idempotent. It creates the configured India workspace, one local
 development identity, and its active `workspace_admin` assignment. It stores
-identity references only; it does not create a password, token, or login flow.
+identity references only; it does not create a default password. Provision one with
+`uv run python -m scripts.set_password --email <existing-account-email>`.
 
-Development identity mode is allowed only when `APP_ENVIRONMENT=development`.
-Microsoft Entra validation can replace this dependency later without changing
-the workspace and system authorization services.
+HTTP login uses username-or-email/password and a short-lived JWT. Every request revalidates
+workspace access and never falls back to a development identity. See
+[password authentication](docs/password-authentication.md) for signing-secret,
+cookie and account setup. Development helpers remain for explicit seeding and tests.
 
 ## Current API Scope
 
 The `/api/v1` foundation includes:
 
-- current development identity details at `/auth/me`;
+- username-or-email/password login, current JWT identity and logout at `/auth/login`,
+  `/auth/me` and `/auth/logout`;
 - fixed-workspace details and workspace membership administration;
 - least-privilege system creation, listing, detail, and lifecycle updates;
 - system membership administration; and
@@ -140,8 +143,9 @@ The `/api/v1` foundation includes:
   approval, isolated Git worktrees, hash-checked edits, local checks, events,
   and diff review through `agent-stream` and code-run read endpoints.
 
-The API intentionally has no workspace creation, registration, password,
-login, token, refresh-token, or logout endpoint. The governed lifecycle currently
+The API has no public workspace creation, registration, OTP or refresh-token endpoint.
+GitHub PAT connection is separate under each system's `/github/pat` route; see
+[GitHub integration](docs/github-integration.md). The governed lifecycle currently
 includes data-source selection, mapping and feasibility, data flow, entity relationship
 design and detailed test cases, then implementation Planning in `planning`, HTML
 Prototype in `solution_design`, and Build. Planning approval advances to Prototype;
@@ -374,6 +378,19 @@ with scan status `clean`; rejected files are not stored. Extraction remains
 The optional Azure configuration helper is present but unused by the API. Its
 dependency can be installed with `uv sync --extra azure`; Azure credentials are
 not required to run this scaffold.
+
+## Application Build
+
+See [Application Build](docs/application-build.md) for the shared `build_*.md` prompts,
+`AIAE_BUILD_*` worker settings and runtime configuration. Build requires an explicitly
+configured environment and follows the requested deliverable without assuming a UI
+or an application language.
+
+## Dockerfiles
+
+Container image definitions live in [`dockerfiles/`](dockerfiles/), alongside
+`core/` and `config/`. See the [Build runtime setup](docs/build-runtime-profiles.md)
+for the toolchain image build command and runtime configuration.
 
 ## GitHub connection
 

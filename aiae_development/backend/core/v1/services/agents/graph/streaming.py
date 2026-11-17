@@ -22,6 +22,7 @@ from core.v1.services.agents.graph.validation import (
     require_phase,
 )
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
     ClarificationAnswersRequest,
     ContextPackageDecisionRequest,
@@ -58,6 +59,7 @@ class AgentGraphStreaming:
             "data_model_revision": "data_model_revision",
             "planning_revision": "planning_revision",
             "prototype_revision": "prototype_revision",
+            "build_revision": "build_revision",
         }
         if state["operation"] in revision_phases:
             snapshot = await graph.aget_state(config)
@@ -126,7 +128,8 @@ class AgentGraphStreaming:
         request: DecideRequirementsAction
         | DecideTestCasesAction
         | DecidePrototypeAction
-        | DecidePlanningAction,
+        | DecidePlanningAction
+        | DecideBuildAction,
         runtime_context: AgentRuntimeContext,
     ) -> AsyncIterator[dict[str, object]]:
         """Prepare requirements decision stream for the next backend operation."""

@@ -1,4 +1,35 @@
-# GitHub App connection
+# GitHub connection
+
+## POC: enter a fine-grained PAT once
+
+The browser's Build page links to `/systems/{system_id}/github`. A Technical Owner
+or workspace administrator enters `owner/repository` and a fine-grained PAT. This is
+separate from AIAE's username-or-email/password login; no Microsoft login is required.
+
+Enable `GITHUB_PAT_ENABLED=true` and supply `GITHUB_TOKEN_ENCRYPTION_KEY`, generated
+with `Fernet.generate_key()`. Inject this server-only key from Azure Key Vault or the
+deployment secret store. Keep the same key across backend replicas and restarts.
+Do not reuse the JWT signing key.
+
+`POST /api/v1/systems/{system_id}/github/pat` accepts `token`,
+`repository_full_name` and `base_branch` (only `development`). It verifies the live
+GitHub user, repository access and existing development branch, then stores encrypted,
+workspace/project-bound ciphertext. The token is not returned and never enters
+model prompts or generated artifacts. Replacement overwrites the credential;
+disconnect removes it from AIAE without revoking the user's token at GitHub.
+
+Configure the token for only the selected repository, grant Contents and Pull requests
+read/write, and set a short expiry. Connection checks cannot establish its exact write
+permissions; future write operations must enforce those at their actual boundary.
+Expiry/revocation blocks subsequent live checks and requires reconnection.
+Organization policy may require PAT approval.
+
+The token is entered once and reused until expiry, revocation or replacement. It is
+not a single-use token. Classic PATs are rejected. PAT mode needs no GitHub App ID,
+private key, OAuth callback or webhook secret. GitHub App support remains available
+independently for longer-lived organizational use.
+
+## GitHub App connection
 
 The backend connects an AIAE system to a verified GitHub App installation and one
 repository's existing `development` branch. It supports GitHub.com and reuses the
@@ -7,8 +38,9 @@ does not decide credentials, repository permissions or protected branch policy.
 
 Implemented: installation redirects, GitHub user authorization with PKCE, one-time
 browser state, repository discovery, project binding, disconnection, audit records,
-and signed, deduplicated webhook receipts. Tokens stay in request memory; only
-grants, metadata and hashes enter PostgreSQL. The browser never receives a token.
+and signed, deduplicated webhook receipts. App tokens stay in request memory;
+only App grants, metadata and hashes enter PostgreSQL. PAT credentials use the
+separate encrypted storage described above. No API returns a stored GitHub token.
 
 This milestone does **not** create task branches, push commits, open PRs, merge or
 deploy. The local code-change pilot still uses its existing local repository grants.
@@ -48,9 +80,8 @@ browser requests must include credentials. Register the identical callback host.
 
 Live webhooks require publicly reachable HTTPS. Configure proxy/access logs to omit
 redirect query strings; local uvicorn can use `--no-access-log`. The application's
-own logger records paths only. Existing AIAE development identity is local only;
-production also requires its real authenticated-user integration. GitHub connection
-does not implement or replace AIAE login.
+own logger records paths only. AIAE's username-or-email/password JWT login authenticates the
+operator. GitHub connection does not implement or replace AIAE login.
 
 ## UI/API contract
 
@@ -71,7 +102,7 @@ The UI sequence is Connect → navigate to `authorization_url` → GitHub instal
 and authorization → return to AIAE → authenticated `/complete` → repository picker
 → bind. Polling status does not complete the connection. Retain the returned flow
 ID to recover an interrupted redirect. Cancellation, expiry or callback errors
-require a new flow. The Connect UI itself is not part of this backend milestone.
+require a new flow. The App redirect UI remains separate from the PAT form.
 
 Cookies are host-only, HttpOnly, SameSite=Lax, scoped to `/api/v1`, expire after 15
 minutes and are Secure on HTTPS. State rotates between setup and authorization;

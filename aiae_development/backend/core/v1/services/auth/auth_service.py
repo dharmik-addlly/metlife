@@ -1,18 +1,19 @@
-"""Resolve the configured development identity and its visible systems.
+"""Resolve authorized users and their current workspace access.
 
-The service maps the configured development identity to its regional workspace
-assignment and visible systems. The FastAPI dependency returns a CurrentPrincipal or a
-clear authentication error.
+HTTP requests require JWT authentication. Explicit development identity helpers
+remain available for controlled seeding and test fixtures.
 """
 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import and_, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.foundation_config import FoundationConfig, foundation_config
+from config.v1.auth_config import PasswordAuthConfig, get_password_auth_config
+from config.v1.foundation_config import FoundationConfig
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import AccessAssignment, System, User, Workspace
 from utils.v1.connections import get_db
@@ -26,6 +27,16 @@ from utils.v1.enum import (
 )
 from utils.v1.errors import AuthenticationError
 
+jwt_bearer = HTTPBearer(
+    scheme_name="AIAEJWT",
+    bearerFormat="JWT",
+    auto_error=False,
+    description=(
+        "Sign in through the login API and paste data.access_token here. "
+        "Browser clients can also authenticate with their HttpOnly session cookie."
+    ),
+)
+
 
 class AuthService:
     """Coordinate auth business operations."""
@@ -37,15 +48,18 @@ class AuthService:
     async def resolve_current_principal(
         self,
         session: AsyncSession,
+        user_id: UUID | None = None,
     ) -> CurrentPrincipal:
         """Resolve current principal to the exact value required by the caller."""
-        self._validate_auth_mode()
+        if user_id is None:
+            self._validate_auth_mode()
         statement = (
             select(
                 User.id,
                 User.tenant_id,
                 User.object_id,
                 User.email,
+                User.username,
                 Workspace.id.label("workspace_id"),
                 AccessAssignment.role_key,
             )
@@ -58,9 +72,13 @@ class AuthService:
                 Workspace.id == AccessAssignment.workspace_id,
             )
             .where(
-                User.tenant_id == self._config.DEV_IDENTITY_TENANT_ID,
-                User.object_id == self._config.DEV_IDENTITY_OBJECT_ID,
-                User.email == str(self._config.DEV_IDENTITY_EMAIL),
+                User.id == user_id
+                if user_id
+                else and_(
+                    User.tenant_id == self._config.DEV_IDENTITY_TENANT_ID,
+                    User.object_id == self._config.DEV_IDENTITY_OBJECT_ID,
+                    User.email == str(self._config.DEV_IDENTITY_EMAIL),
+                ),
                 User.status == UserStatus.ACTIVE,
                 Workspace.workspace_key == self._config.AIAE_WORKSPACE_KEY,
                 Workspace.environment == self._config.AIAE_WORKSPACE_ENVIRONMENT,
@@ -86,6 +104,7 @@ class AuthService:
             workspace_id=row.workspace_id,
             workspace_role=role,
             is_workspace_admin=role is RoleKey.WORKSPACE_ADMIN,
+            username=row.username,
         )
         return principal
 
@@ -127,6 +146,7 @@ class AuthService:
                 User.tenant_id,
                 User.object_id,
                 User.email,
+                User.username,
                 Workspace.id.label("workspace_id"),
                 AccessAssignment.role_key,
             )
@@ -163,6 +183,7 @@ class AuthService:
             workspace_id=row.workspace_id,
             workspace_role=role,
             is_workspace_admin=role is RoleKey.WORKSPACE_ADMIN,
+            username=row.username,
         )
 
     def _validate_auth_mode(self) -> None:
@@ -177,7 +198,12 @@ class AuthService:
 
 
 async def get_current_principal(
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[PasswordAuthConfig, Depends(get_password_auth_config)],
+    _credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(jwt_bearer)],
 ) -> CurrentPrincipal:
-    """Return current principal."""
-    return await AuthService(foundation_config).resolve_current_principal(session)
+    """Require a real JWT for HTTP access; never fall back to a development user."""
+    from core.v1.services.auth.password_service import session_principal
+
+    return await session_principal(request, session, settings)

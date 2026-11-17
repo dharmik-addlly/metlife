@@ -63,6 +63,7 @@ class AgentGraphExecution(AgentGraphStreaming):
             "test_cases_revision": "test_cases_revision",
             "planning_revision": "planning_revision",
             "prototype_revision": "prototype_revision",
+            "build_revision": "build_revision",
         }
         if state["operation"] in revision_phases:
             checkpoint = await graph.aget_state(config)

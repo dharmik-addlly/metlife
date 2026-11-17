@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1365" viewBox="0 0 1600 1365" role="img" aria-labelledby="title desc">
+<title id="title">AIAE lifecycle to handover pack and UAT sheet</title>
+<desc id="desc">Login and project intake lead to context, requirements, data mapping, data flow, database design, test cases, planning, prototype, build and approval. Named reviewers appear at each approval gate. Test evidence leads to the planned handover pack and UAT sheet. The flow ends at that delivery. GitHub PAT connection is optional; branch and merge automation remains pending.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#1767b2"/></marker><marker id="retry" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#b25353"/></marker></defs>
+<style>text{font-family:Arial,Helvetica,sans-serif;fill:#17324d}.muted{fill:#566b80}.small{font-size:16px}.body{font-size:18px}.stage{font-size:23px;font-weight:700}.caption{font-size:14px;font-weight:700;letter-spacing:1px}.link{fill:none;stroke:#1767b2;stroke-width:2.5;marker-end:url(#arrow)}.gate{fill:#9d5d07}</style>
+<rect width="1600" height="1365" fill="#f5f8fc"/>
+<rect x="0" y="0" width="1600" height="8" fill="#1767b2"/>
+
+<text x="44" y="60" class="stage">AIAE delivery lifecycle</text>
+<text x="44" y="98" class="body">From agreed requirements to tested code, handover pack and UAT sheet</text>
+<text x="1556" text-anchor="end" y="59" class="caption" style="fill:#566b80">17 NOV 2026</text>
+<text x="44" y="124" class="small" style="fill:#566b80">Implementation view • approvals apply to exact artifact versions, not this diagram.</text>
+<rect x="44" y="145" width="330" height="145" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<text x="64" y="176" class="stage">Sign in to AIAE</text>
+<text x="64" y="205" class="body">Username/email + password</text>
+<text x="64" y="230" class="small">JWT required for protected APIs</text>
+<rect x="402" y="145" width="480" height="145" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<text x="422" y="176" class="stage">Create project + upload documents</text>
+<text x="422" y="205" class="body">Business brief, source documents and evidence</text>
+<text x="422" y="230" class="small">Assign project owners and reviewers</text>
+<rect x="910" y="145" width="646" height="145" rx="14" fill="#eef5ff" stroke="#d3dfeb"/>
+<text x="930" y="176" class="stage">Optional GitHub connection</text>
+<text x="930" y="205" class="body">Enter owner/repository + fine-grained PAT</text>
+<text x="930" y="230" class="small">Technical Owner / workspace admin • encrypted token</text>
+<text x="930" y="255" class="small">Existing development branch • Build can run without Git</text>
+<path d="M374 217H402" class="link"/>
+<path d="M882 217H910" class="link"/>
+<path d="M642 290V325H184V385" class="link"/>
+<text x="400" y="352" class="caption" style="fill:#1767b2">IMPLEMENTED GENERATION AND REVIEW WORKFLOW</text>
+<rect x="1185" y="329" width="371" height="35" rx="17" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="1201" y="352" class="caption" style="fill:#9d5d07">AMBER = HUMAN APPROVAL GATE</text>
+<rect x="44" y="385" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="69" cy="414" r="15" fill="#1767b2"/>
+<text x="69" text-anchor="middle" y="420" class="small" style="fill:#fff">1</text>
+<text x="94" y="422" class="stage">Context</text>
+<text x="62" y="459" class="body">AI reads and clarifies</text>
+<text x="62" y="484" class="body">Confirm understanding</text>
+<rect x="54" y="518" width="260" height="67" rx="9" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="66" y="537" class="caption" style="fill:#9d5d07">APPROVAL G1</text>
+<text x="66" y="558" class="small" style="fill:#9d5d07">Data Owner</text>
+<rect x="352" y="385" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="377" cy="414" r="15" fill="#1767b2"/>
+<text x="377" text-anchor="middle" y="420" class="small" style="fill:#fff">2</text>
+<text x="402" y="422" class="stage">Requirements</text>
+<text x="370" y="459" class="body">Agree scope and outcomes</text>
+<text x="370" y="484" class="body">Link acceptance criteria</text>
+<rect x="362" y="518" width="260" height="67" rx="9" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="374" y="537" class="caption" style="fill:#9d5d07">APPROVAL G2</text>
+<text x="374" y="558" class="small" style="fill:#9d5d07">Business Owner +</text>
+<text x="374" y="578" class="small" style="fill:#9d5d07">Technical Owner</text>
+<rect x="660" y="385" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="685" cy="414" r="15" fill="#1767b2"/>
+<text x="685" text-anchor="middle" y="420" class="small" style="fill:#fff">3</text>
+<text x="710" y="422" class="stage">Sources + mapping</text>
+<text x="678" y="459" class="body">Identify data sources</text>
+<text x="678" y="484" class="body">Map fields and feasibility</text>
+<rect x="670" y="518" width="260" height="67" rx="9" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="682" y="537" class="caption" style="fill:#9d5d07">APPROVAL G3</text>
+<text x="682" y="558" class="small" style="fill:#9d5d07">Data Owner +</text>
+<text x="682" y="578" class="small" style="fill:#9d5d07">Business Owner</text>
+<rect x="968" y="385" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="993" cy="414" r="15" fill="#1767b2"/>
+<text x="993" text-anchor="middle" y="420" class="small" style="fill:#fff">4</text>
+<text x="1018" y="422" class="stage">Data flow</text>
+<text x="986" y="459" class="body">Define how data moves</text>
+<text x="986" y="484" class="body">Inputs, rules and outputs</text>
+<rect x="978" y="518" width="260" height="67" rx="9" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="990" y="537" class="caption" style="fill:#9d5d07">APPROVAL G4</text>
+<text x="990" y="558" class="small" style="fill:#9d5d07">Data Owner +</text>
+<text x="990" y="578" class="small" style="fill:#9d5d07">Technical Owner</text>
+<rect x="1276" y="385" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="1301" cy="414" r="15" fill="#1767b2"/>
+<text x="1301" text-anchor="middle" y="420" class="small" style="fill:#fff">5</text>
+<text x="1326" y="422" class="stage">Database design</text>
+<text x="1294" y="459" class="body">Entities and relationships</text>
+<text x="1294" y="484" class="body">Agree the data structure</text>
+<rect x="1286" y="518" width="260" height="67" rx="9" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="1298" y="537" class="caption" style="fill:#9d5d07">APPROVAL G5</text>
+<text x="1298" y="558" class="small" style="fill:#9d5d07">Data Owner +</text>
+<text x="1298" y="578" class="small" style="fill:#9d5d07">Technical Owner</text>
+<path d="M324 490H352" class="link"/>
+<path d="M632 490H660" class="link"/>
+<path d="M940 490H968" class="link"/>
+<path d="M1248 490H1276" class="link"/>
+<path d="M1416.0 595V660" class="link"/>
+<rect x="1276" y="660" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="1301" cy="689" r="15" fill="#1767b2"/>
+<text x="1301" text-anchor="middle" y="695" class="small" style="fill:#fff">6</text>
+<text x="1326" y="697" class="stage">Test cases</text>
+<text x="1294" y="734" class="body">Requirement-linked cases</text>
+<text x="1294" y="759" class="body">Expected results and data</text>
+<rect x="1286" y="793" width="260" height="67" rx="9" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="1298" y="812" class="caption" style="fill:#9d5d07">APPROVAL G6</text>
+<text x="1298" y="833" class="small" style="fill:#9d5d07">QA Lead +</text>
+<text x="1298" y="853" class="small" style="fill:#9d5d07">Business Owner</text>
+<rect x="968" y="660" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="993" cy="689" r="15" fill="#1767b2"/>
+<text x="993" text-anchor="middle" y="695" class="small" style="fill:#fff">7</text>
+<text x="1018" y="697" class="stage">Planning</text>
+<text x="986" y="734" class="body">Requirement → tasks</text>
+<text x="986" y="759" class="body">Dependencies and checks</text>
+<rect x="978" y="793" width="260" height="67" rx="9" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="990" y="812" class="caption" style="fill:#9d5d07">APPROVAL G7</text>
+<text x="990" y="833" class="small" style="fill:#9d5d07">Business Owner +</text>
+<text x="990" y="853" class="small" style="fill:#9d5d07">Technical Owner</text>
+<rect x="660" y="660" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="685" cy="689" r="15" fill="#1767b2"/>
+<text x="685" text-anchor="middle" y="695" class="small" style="fill:#fff">8</text>
+<text x="710" y="697" class="stage">HTML prototype</text>
+<text x="678" y="734" class="body">Task-linked UI screens</text>
+<text x="678" y="759" class="body">One connected HTML file</text>
+<rect x="670" y="793" width="260" height="67" rx="9" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="682" y="812" class="caption" style="fill:#9d5d07">APPROVAL G8</text>
+<text x="682" y="833" class="small" style="fill:#9d5d07">Business Owner +</text>
+<text x="682" y="853" class="small" style="fill:#9d5d07">Technical Owner</text>
+<rect x="352" y="660" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="377" cy="689" r="15" fill="#1767b2"/>
+<text x="377" text-anchor="middle" y="695" class="small" style="fill:#fff">9</text>
+<text x="402" y="697" class="stage">Build + checks</text>
+<text x="370" y="734" class="body">Environment + generated code</text>
+<text x="370" y="759" class="body">Run tests inside a container</text>
+<text x="370" y="784" class="body">Fail → diagnose → repair/stop</text>
+<rect x="362" y="811" width="260" height="49" rx="9" fill="#e9f5ef" stroke="none"/>
+<text x="372" y="832" class="small" style="fill:#276647">Bounded repair; rerun checks</text>
+<text x="372" y="851" class="small" style="fill:#276647">Only passing candidates advance</text>
+<rect x="44" y="660" width="280" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="69" cy="689" r="15" fill="#1767b2"/>
+<text x="69" text-anchor="middle" y="695" class="small" style="fill:#fff">10</text>
+<text x="94" y="697" class="stage">Build review</text>
+<text x="62" y="734" class="body">Review exact passing code</text>
+<text x="62" y="759" class="body">Tests, findings and evidence</text>
+<rect x="54" y="793" width="260" height="67" rx="9" fill="#fff4dc" stroke="#ecd4a6"/>
+<text x="66" y="812" class="caption" style="fill:#9d5d07">APPROVAL G9</text>
+<text x="66" y="833" class="small" style="fill:#9d5d07">Technical Owner +</text>
+<text x="66" y="853" class="small" style="fill:#9d5d07">QA Lead</text>
+<path d="M1276 765H1248" class="link"/>
+<path d="M968 765H940" class="link"/>
+<path d="M660 765H632" class="link"/>
+<path d="M352 765H324" class="link"/>
+<text x="540" y="912" class="small" style="fill:#566b80">Approvals G1–G9 are implemented. Source/QA ZIPs are available; handover and UAT sheet packaging is pending.</text>
+<path d="M184 870V915H405V940" class="link"/>
+<rect x="44" y="940" width="720" height="210" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<circle cx="69" cy="969" r="15" fill="#1767b2"/>
+<text x="69" text-anchor="middle" y="975" class="small" style="fill:#fff">11</text>
+<text x="94" y="977" class="stage">Test evidence</text>
+<text x="62" y="1014" class="body">Package logs, test results and review evidence</text>
+<text x="62" y="1039" class="body">Preserve requirement IDs, test IDs and candidate version</text>
+<text x="62" y="1064" class="body">Record failures, fixes, reruns and known limitations</text>
+<rect x="54" y="1091" width="700" height="49" rx="9" fill="#e9f5ef" stroke="none"/>
+<text x="64" y="1112" class="small" style="fill:#276647">QA evidence ZIP and source ZIP are available</text>
+<text x="64" y="1131" class="small" style="fill:#276647">Evidence must describe the same approved candidate</text>
+<rect x="812" y="940" width="744" height="210" rx="14" fill="#f2f4f7" stroke="#bec8d1" stroke-dasharray="7 5"/>
+<circle cx="837" cy="969" r="15" fill="#687e91"/>
+<text x="837" text-anchor="middle" y="975" class="small" style="fill:#fff">12</text>
+<text x="862" y="977" class="stage">Handover pack + UAT sheet</text>
+<text x="830" y="1014" class="body">Deliver source + setup/run instructions + test evidence</text>
+<text x="830" y="1039" class="body">Include approved scope, prototype and known limitations</text>
+<text x="830" y="1064" class="body">Provide the UAT sheet with agreed cases and expected results</text>
+<rect x="822" y="1091" width="724" height="49" rx="9" fill="#e7ecf1" stroke="none"/>
+<text x="832" y="1112" class="small" style="fill:#566b80">FINAL OUTPUT • delivery packaging / UAT export pending</text>
+<text x="832" y="1131" class="small" style="fill:#566b80">Source and QA ZIP downloads already available</text>
+<path d="M764 1045H812" class="link"/>
+<text x="44" y="1198" class="small" style="fill:#566b80">GitHub: repository + encrypted PAT connection is available. Task branches, PRs and automatic development merges are pending.</text>
+<rect x="44" y="1220" width="1512" height="67" rx="14" fill="#fff" stroke="#d3dfeb"/>
+<text x="62" y="1244" class="caption" style="fill:#1767b2">UAT SHEET COLUMNS</text>
+<text x="62" y="1271" class="body">Requirement ID · Case ID · Steps · Test data · Expected · Actual · Pass/Fail/Blocked · Evidence · Defect/retest · Tester · Sign-off</text>
+<rect x="44" y="1300" width="1512" height="51" rx="14" fill="#eef5ff" stroke="#d3dfeb"/>
+<text x="62" y="1331" class="caption" style="fill:#1767b2">AT EVERY APPROVAL</text>
+<text x="275" y="1331" class="body">Approve → continue. Request changes → revise that stage and approve its new version. All required roles must approve.</text>
+</svg>

@@ -16,6 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient, GitHubUnavailableError
 from core.v1.services.github.access import access, audit, connection, response
+from core.v1.services.github.pat import (
+    refresh_binding,
+    stored_token,
+    verified_repository,
+)
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.github import (
     GitHubBindRequest,
@@ -37,13 +42,39 @@ async def status(
     value = await session.scalar(
         select(GitHubConnection).where(GitHubConnection.system_id == system_id)
     )
-    return response(value, settings.GITHUB_ENABLED)
+    enabled = (
+        settings.GITHUB_PAT_ENABLED
+        if value is not None and value.auth_type == "pat"
+        else settings.GITHUB_ENABLED
+    )
+    data = response(
+        value,
+        enabled if value else settings.GITHUB_ENABLED or settings.GITHUB_PAT_ENABLED,
+    )
+    return data.model_copy(
+        update={
+            "pat_enabled": settings.GITHUB_PAT_ENABLED,
+            "app_enabled": settings.GITHUB_ENABLED,
+        }
+    )
 
 
 async def available(
     client: GitHubClient, value: GitHubConnection
 ) -> tuple[dict, list[dict]]:
     """Restrict live installation discovery to repositories explicitly authorized."""
+    if value.auth_type == "pat":
+        item, _ = await verified_repository(
+            client, value.repository_full_name, stored_token(value, client.settings)
+        )
+        if (
+            item["id"] != value.repository_id
+            or item["id"] not in value.authorized_repository_ids
+        ):
+            raise AuthorizationError(
+                "Repository identity changed. Reconnect the project."
+            )
+        return {}, [item]
     if value.app_id != client.settings.GITHUB_APP_ID:
         raise ConflictError("Reconnect the project to the configured GitHub App.")
     installed = await client.installation(value.installation_id)
@@ -90,6 +121,10 @@ async def bind(
         raise ConflictError("Only the development base branch is permitted.")
     await access(session, principal, system_id, lock=True)
     value = await connection(session, system_id, lock=True)
+    if value.auth_type == "pat":
+        return await refresh_binding(
+            session, principal, value, payload.repository_id, client, correlation_id
+        )
     installed, items = await available(client, value)
     item = next(
         (item for item in items if item.get("id") == payload.repository_id), None
@@ -165,6 +200,7 @@ async def disconnect(
         value.authorized_repository_ids = []
         value.repository_id = value.repository_full_name = None
         value.base_branch = value.base_sha = None
+        value.token_ciphertext = None
         value.access_revision += 1
         audit(
             session,
@@ -175,4 +211,11 @@ async def disconnect(
             correlation_id,
         )
     await session.commit()
-    return response(value, settings.GITHUB_ENABLED)
+    return response(
+        value, settings.GITHUB_ENABLED or settings.GITHUB_PAT_ENABLED
+    ).model_copy(
+        update={
+            "pat_enabled": settings.GITHUB_PAT_ENABLED,
+            "app_enabled": settings.GITHUB_ENABLED,
+        }
+    )

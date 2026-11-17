@@ -24,6 +24,7 @@ from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.system import SystemService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.build import ReviseBuildAction, StartBuildAction
 from model.api.v1.context import (
     AgentStreamRequest,
     ChatAction,
@@ -74,6 +75,8 @@ class ContextInvocation:
             stage_key = LifecycleStage.REQUIREMENTS
         elif isinstance(payload, StartDataDesignAction):
             stage_key = LifecycleStage.DATA_DESIGN
+        elif isinstance(payload, StartBuildAction):
+            stage_key = LifecycleStage.BUILD
         elif isinstance(payload, StartPlanningAction):
             stage_key = LifecycleStage.PLANNING
         elif isinstance(payload, StartPrototypeAction):
@@ -91,6 +94,7 @@ class ContextInvocation:
                     StartDataDesignAction,
                     StartPrototypeAction,
                     StartPlanningAction,
+                    StartBuildAction,
                 ),
             )
             else None
@@ -163,6 +167,10 @@ class ContextInvocation:
             return "revision", payload.artifact_ids
         if isinstance(payload, StartRequirementsAction):
             return "requirements", None
+        if isinstance(payload, StartBuildAction):
+            return "build", None
+        if isinstance(payload, ReviseBuildAction):
+            return "build_revision", None
         if isinstance(payload, StartPlanningAction):
             return "planning", None
         if isinstance(payload, RevisePlanningAction):

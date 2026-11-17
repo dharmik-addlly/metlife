@@ -1,0 +1,2222 @@
+{
+  "revisionDate": "2026-11-17",
+  "reviewBaseline": "13 November master, as referenced in the supplied email; email date not asserted",
+  "version": "0.2",
+  "approval": "Not recorded",
+  "movedBusinessPages": [
+    "PRD-JP-OVERVIEW",
+    "PRD-JP-INTAKE",
+    "PRD-JP-ROUTES-1",
+    "PRD-JP-ROUTES-2",
+    "PRD-JP-CONTENT",
+    "PRD-JP-GATES",
+    "PRD-JP-CONTACT",
+    "PRD-JP-REVIVAL",
+    "PRD-JP-HANDOFF",
+    "PRD-JP-OPERATIONS",
+    "PRD-JP-ADMIN",
+    "PRD-JP-COVERAGE",
+    "PRD-RULES",
+    "PRD-business-scope"
+  ],
+  "changedMasterPages": [
+    {
+      "id": "MASTER-cover",
+      "oldPage": 1,
+      "page": 1,
+      "title": "AIAE Engineering Platform POC",
+      "movedFrom": null
+    },
+    {
+      "id": "MASTER-signoff",
+      "oldPage": 2,
+      "page": 2,
+      "title": "Sign-off",
+      "movedFrom": null
+    },
+    {
+      "id": "MASTER-contents",
+      "oldPage": 3,
+      "page": 3,
+      "title": "Contents",
+      "movedFrom": null
+    },
+    {
+      "id": "MASTER-executive-overview",
+      "oldPage": 4,
+      "page": 4,
+      "title": "Executive summary",
+      "movedFrom": null
+    },
+    {
+      "id": "MASTER-responsibility-overview",
+      "oldPage": 5,
+      "page": 5,
+      "title": "AIAE stages and improvement",
+      "movedFrom": null
+    },
+    {
+      "id": "BRD-cover",
+      "oldPage": 6,
+      "page": 6,
+      "title": "AIAE Engineering Platform POC",
+      "movedFrom": null
+    },
+    {
+      "id": "BRD-contents",
+      "oldPage": 7,
+      "page": 7,
+      "title": "Contents",
+      "movedFrom": null
+    },
+    {
+      "id": "BRD-01",
+      "oldPage": 8,
+      "page": 8,
+      "title": "Business needs from traffic to sale",
+      "movedFrom": null
+    },
+    {
+      "id": "BRD-04",
+      "oldPage": 9,
+      "page": 9,
+      "title": "Lead-management stages",
+      "movedFrom": null
+    },
+    {
+      "id": "BRD-ASSESSMENT",
+      "oldPage": 13,
+      "page": 13,
+      "title": "POC Dataset · source business process",
+      "movedFrom": null
+    },
+    {
+      "id": "BRD-REGIONAL",
+      "oldPage": 14,
+      "page": 14,
+      "title": "Agree the POC Dataset and business framework",
+      "movedFrom": null
+    },
+    {
+      "id": "BRD-JAPAN-VALIDATION",
+      "oldPage": 16,
+      "page": 16,
+      "title": "Validate the platform and Validation Output",
+      "movedFrom": null
+    },
+    {
+      "id": "BRD-IMPROVEMENT",
+      "oldPage": 17,
+      "page": 17,
+      "title": "Business needs and later improvement",
+      "movedFrom": null
+    },
+    {
+      "id": "BRD-MEASUREMENT",
+      "oldPage": 18,
+      "page": 18,
+      "title": "How we judge the POC’s value",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-MILESTONES",
+      "oldPage": 25,
+      "page": 25,
+      "title": "Milestone exit criteria · foundation",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-MILESTONES-2",
+      "oldPage": 26,
+      "page": 26,
+      "title": "Milestone exit criteria · delivery",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-JP-OVERVIEW",
+      "oldPage": 39,
+      "page": 27,
+      "title": "POC Dataset · business reference and journeys",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-INTAKE",
+      "oldPage": 40,
+      "page": 28,
+      "title": "Japan inputs and identity",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-ROUTES-1",
+      "oldPage": 41,
+      "page": 29,
+      "title": "Japan journeys · classification",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-ROUTES-2",
+      "oldPage": 42,
+      "page": 30,
+      "title": "Japan journeys · consultation and revival",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-CONTENT",
+      "oldPage": 43,
+      "page": 31,
+      "title": "Japanese content and templates",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-GATES",
+      "oldPage": 44,
+      "page": 32,
+      "title": "Japan human review gates",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-CONTACT",
+      "oldPage": 45,
+      "page": 33,
+      "title": "Permission, timing and contact history",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-REVIVAL",
+      "oldPage": 46,
+      "page": 34,
+      "title": "Dormant leads and next actions",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-HANDOFF",
+      "oldPage": 47,
+      "page": 35,
+      "title": "Advisor handoff and outcome records",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-OPERATIONS",
+      "oldPage": 48,
+      "page": 36,
+      "title": "Operator screens and reporting",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-ADMIN",
+      "oldPage": 49,
+      "page": 37,
+      "title": "Administration, batches and recovery",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-JP-COVERAGE",
+      "oldPage": 50,
+      "page": 38,
+      "title": "POC Dataset coverage and business acceptance",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-RULES",
+      "oldPage": 54,
+      "page": 39,
+      "title": "Business rules and acceptance decisions",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "PRD-business-scope",
+      "oldPage": 57,
+      "page": 40,
+      "title": "Business-feature exclusions",
+      "movedFrom": "PRD"
+    },
+    {
+      "id": "BRD-glossary",
+      "oldPage": 27,
+      "page": 41,
+      "title": "Business glossary",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-cover",
+      "oldPage": 28,
+      "page": 42,
+      "title": "AIAE Engineering Platform POC",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-contents",
+      "oldPage": 29,
+      "page": 43,
+      "title": "Contents",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-summary",
+      "oldPage": 30,
+      "page": 44,
+      "title": "Purpose and scope",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-01",
+      "oldPage": 31,
+      "page": 45,
+      "title": "AIAE features · discovery and context",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-02",
+      "oldPage": 34,
+      "page": 48,
+      "title": "Traffic generation and lead intent",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-03",
+      "oldPage": 35,
+      "page": 49,
+      "title": "Lead capture and identity",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-QUALIFICATION",
+      "oldPage": 36,
+      "page": 50,
+      "title": "Permission, qualification and priority",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-04",
+      "oldPage": 37,
+      "page": 51,
+      "title": "Allocation, engagement and advice",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-06",
+      "oldPage": 38,
+      "page": 52,
+      "title": "Conversion, nurture and reporting",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-platform-scope",
+      "oldPage": 55,
+      "page": 53,
+      "title": "Platform exclusions and ownership",
+      "movedFrom": null
+    },
+    {
+      "id": "OOS-PRD-removals",
+      "oldPage": 58,
+      "page": 54,
+      "title": "Platform exclusions · recorded decisions",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-INTEGRATION",
+      "oldPage": 51,
+      "page": 55,
+      "title": "External integrations and dependencies",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-ACCEPTANCE",
+      "oldPage": 52,
+      "page": 56,
+      "title": "Acceptance and validation evidence",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-QUALITY",
+      "oldPage": 53,
+      "page": 57,
+      "title": "POC quality and operating checks",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-scope",
+      "oldPage": 56,
+      "page": 58,
+      "title": "Delivery exclusions",
+      "movedFrom": null
+    },
+    {
+      "id": "PRD-glossary",
+      "oldPage": 59,
+      "page": 59,
+      "title": "Glossary and definitions",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-cover",
+      "oldPage": 60,
+      "page": 60,
+      "title": "AIAE Engineering Platform POC",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-contents",
+      "oldPage": 61,
+      "page": 61,
+      "title": "Contents",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-01",
+      "oldPage": 62,
+      "page": 62,
+      "title": "Purpose and delivery boundaries",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-SCOPE",
+      "oldPage": 63,
+      "page": 63,
+      "title": "Business context and platform scope",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-PLATFORM-OVERVIEW",
+      "oldPage": 64,
+      "page": 64,
+      "title": "AIAE platform · system view",
+      "movedFrom": null
+    },
+    {
+      "id": "RES-CAPABILITIES",
+      "oldPage": 66,
+      "page": 66,
+      "title": "Application capability contracts",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-3-02-ER-3-02-ER-3-02-ER-3-02-RES-APP-FLOW-1-1-1-1",
+      "oldPage": 67,
+      "page": 67,
+      "title": "Validation Output flow",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-1",
+      "oldPage": 74,
+      "page": 74,
+      "title": "AI guardrails · inputs and sources",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-3",
+      "oldPage": 76,
+      "page": 76,
+      "title": "AI guardrails · build and execution · continued",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-4",
+      "oldPage": 77,
+      "page": 77,
+      "title": "Generated POC · permission and content",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-04",
+      "oldPage": 81,
+      "page": 81,
+      "title": "Data model and database boundaries",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-STACK-INFRA",
+      "oldPage": 88,
+      "page": 88,
+      "title": "Infrastructure responsibilities",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-REGIONAL",
+      "oldPage": 89,
+      "page": 89,
+      "title": "Development topology and deployment boundary",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-REGIONAL-ISOLATION",
+      "oldPage": 90,
+      "page": 90,
+      "title": "Regional deployment · isolated AIAE instances",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-08",
+      "oldPage": 96,
+      "page": 96,
+      "title": "Handover and independent operation",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-SIMULATION",
+      "oldPage": 97,
+      "page": 97,
+      "title": "After handover · post-handover improvement simulation",
+      "movedFrom": null
+    },
+    {
+      "id": "RES-ALTERNATIVES",
+      "oldPage": 98,
+      "page": 98,
+      "title": "Japan reuse and delivery alternatives",
+      "movedFrom": null
+    },
+    {
+      "id": "SAD-glossary",
+      "oldPage": 104,
+      "page": 104,
+      "title": "Architecture glossary",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-cover",
+      "oldPage": 105,
+      "page": 105,
+      "title": "AIAE Engineering Platform POC",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-contents",
+      "oldPage": 106,
+      "page": 106,
+      "title": "Contents",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-SUMMARY",
+      "oldPage": 107,
+      "page": 107,
+      "title": "Purpose and delivery scope",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-AGENT-MAP",
+      "oldPage": 109,
+      "page": 109,
+      "title": "Delivery workflow · context to plan",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-STAGE-CONTRACT",
+      "oldPage": 110,
+      "page": 110,
+      "title": "Delivery workflow · build to handover",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-2",
+      "oldPage": 139,
+      "page": 139,
+      "title": "Proposed MetIQ model approval checks · continued",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
+      "oldPage": 140,
+      "page": 140,
+      "title": "Agent configuration and model routing · continued",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-1",
+      "oldPage": 174,
+      "page": 174,
+      "title": "How checks decide pass or fail",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+      "oldPage": 175,
+      "page": 175,
+      "title": "Lead-management checks",
+      "movedFrom": null
+    },
+    {
+      "id": "ED-34",
+      "oldPage": 176,
+      "page": 176,
+      "title": "Japan implementation references",
+      "movedFrom": null
+    },
+    {
+      "id": "ED-37",
+      "oldPage": 177,
+      "page": 177,
+      "title": "BRD acceptance and simulated validation",
+      "movedFrom": null
+    },
+    {
+      "id": "ED-38",
+      "oldPage": 178,
+      "page": 178,
+      "title": "BRD acceptance and simulated validation · continued",
+      "movedFrom": null
+    },
+    {
+      "id": "ED-39",
+      "oldPage": 179,
+      "page": 179,
+      "title": "Outcome and engineering metrics",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
+      "oldPage": 180,
+      "page": 180,
+      "title": "Verification · data and generation",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
+      "oldPage": 181,
+      "page": 181,
+      "title": "Verification · reviews and model access",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
+      "oldPage": 182,
+      "page": 182,
+      "title": "Verification · deployment and handover",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-11",
+      "oldPage": 183,
+      "page": 183,
+      "title": "Guardrail verification mapping",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+      "oldPage": 184,
+      "page": 184,
+      "title": "Additional scenario coverage",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-13",
+      "oldPage": 185,
+      "page": 185,
+      "title": "Coding qualification benchmark",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-SETUP-READINESS",
+      "oldPage": 186,
+      "page": 186,
+      "title": "Implementation readiness and prerequisites",
+      "movedFrom": null
+    },
+    {
+      "id": "RES-DELIVERY",
+      "oldPage": 187,
+      "page": 187,
+      "title": "Deliverables and delivery gates",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-2",
+      "oldPage": 190,
+      "page": 190,
+      "title": "Decisions needed from MetLife",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-4",
+      "oldPage": 192,
+      "page": 192,
+      "title": "Engineering prerequisites and proof · continued",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-6",
+      "oldPage": 195,
+      "page": 195,
+      "title": "Readiness, receipt and acceptance",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-7",
+      "oldPage": 196,
+      "page": 196,
+      "title": "Delivery risks and responses · 1 of 2 · continued",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-IMPROVEMENT-FLOW",
+      "oldPage": 201,
+      "page": 201,
+      "title": "After handover · simulated improvement",
+      "movedFrom": null
+    },
+    {
+      "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+      "oldPage": 202,
+      "page": 202,
+      "title": "Business and technical result uploads",
+      "movedFrom": null
+    },
+    {
+      "id": "RES-SIMULATION",
+      "oldPage": 203,
+      "page": 203,
+      "title": "Simulation evaluation protocol",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-AGENTS-CONTEXT",
+      "oldPage": 210,
+      "page": 210,
+      "title": "Context and requirements",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-CHANGE-CASES",
+      "oldPage": 225,
+      "page": 225,
+      "title": "Human-requested change cases",
+      "movedFrom": null
+    },
+    {
+      "id": "TDD-glossary",
+      "oldPage": 238,
+      "page": 238,
+      "title": "Technical glossary",
+      "movedFrom": null
+    },
+    {
+      "id": "OOS-appendix",
+      "oldPage": 242,
+      "page": 242,
+      "title": "Out-of-Scope Register",
+      "movedFrom": null
+    }
+  ],
+  "documents": {
+    "AIAE_Master_Sign_Off": {
+      "pages": 242,
+      "brokenAnchors": [],
+      "duplicateIDs": [],
+      "missingImages": [],
+      "badFooters": [],
+      "incorrectReferences": [],
+      "obsoleteTerms": false,
+      "layout": {
+        "screen": [],
+        "print": []
+      }
+    },
+    "02_AIAE_Business_Requirements": {
+      "pages": 36,
+      "brokenAnchors": [],
+      "duplicateIDs": [],
+      "missingImages": [],
+      "badFooters": [],
+      "incorrectReferences": [],
+      "obsoleteTerms": false,
+      "layout": {
+        "screen": [],
+        "print": []
+      }
+    },
+    "01_AIAE_Product_Requirements": {
+      "pages": 18,
+      "brokenAnchors": [],
+      "duplicateIDs": [],
+      "missingImages": [],
+      "badFooters": [],
+      "incorrectReferences": [],
+      "obsoleteTerms": false,
+      "layout": {
+        "screen": [],
+        "print": []
+      }
+    },
+    "03_AIAE_Solution_Architecture": {
+      "pages": 45,
+      "brokenAnchors": [],
+      "duplicateIDs": [],
+      "missingImages": [],
+      "badFooters": [],
+      "incorrectReferences": [],
+      "obsoleteTerms": false,
+      "layout": {
+        "screen": [],
+        "print": []
+      }
+    },
+    "04_AIAE_Technical_Details": {
+      "pages": 134,
+      "brokenAnchors": [],
+      "duplicateIDs": [],
+      "missingImages": [],
+      "badFooters": [],
+      "incorrectReferences": [],
+      "obsoleteTerms": false,
+      "layout": {
+        "screen": [],
+        "print": []
+      }
+    },
+    "AIAE_Infrastructure_Requirements": {
+      "pages": 3,
+      "brokenAnchors": [],
+      "duplicateIDs": [],
+      "missingImages": [],
+      "badFooters": [],
+      "incorrectReferences": [],
+      "obsoleteTerms": false,
+      "layout": {
+        "screen": [],
+        "print": []
+      }
+    },
+    "AIAE_Out_of_Scope": {
+      "pages": 6,
+      "brokenAnchors": [],
+      "duplicateIDs": [],
+      "missingImages": [],
+      "badFooters": [],
+      "incorrectReferences": [],
+      "obsoleteTerms": false,
+      "layout": {
+        "screen": [],
+        "print": []
+      }
+    }
+  },
+  "content": {
+    "masterPages": 242,
+    "movedBusinessPages": 14,
+    "movedIntoBRD": true,
+    "noBusinessSectionsInPRD": true,
+    "platformExclusionsIn03": true,
+    "exactMarketAgnosticParagraph": true,
+    "businessFramework": true,
+    "priscillaReview": true,
+    "indiaCondition": true,
+    "pageMap": [
+      {
+        "id": "MASTER-cover",
+        "page": 1,
+        "title": "AIAE Engineering Platform POC"
+      },
+      {
+        "id": "MASTER-signoff",
+        "page": 2,
+        "title": "Sign-off"
+      },
+      {
+        "id": "MASTER-contents",
+        "page": 3,
+        "title": "Contents"
+      },
+      {
+        "id": "MASTER-executive-overview",
+        "page": 4,
+        "title": "Executive summary"
+      },
+      {
+        "id": "MASTER-responsibility-overview",
+        "page": 5,
+        "title": "AIAE stages and improvement"
+      },
+      {
+        "id": "BRD-cover",
+        "page": 6,
+        "title": "AIAE Engineering Platform POC"
+      },
+      {
+        "id": "BRD-contents",
+        "page": 7,
+        "title": "Contents"
+      },
+      {
+        "id": "BRD-01",
+        "page": 8,
+        "title": "Business needs from traffic to sale"
+      },
+      {
+        "id": "BRD-04",
+        "page": 9,
+        "title": "Lead-management stages"
+      },
+      {
+        "id": "BRD-JOURNEYS",
+        "page": 10,
+        "title": "New and existing customer journeys"
+      },
+      {
+        "id": "BRD-CHANNELS",
+        "page": 11,
+        "title": "Lead-entry channels and performance"
+      },
+      {
+        "id": "BRD-REVIEWS",
+        "page": 12,
+        "title": "Human review and intervention points"
+      },
+      {
+        "id": "BRD-ASSESSMENT",
+        "page": 13,
+        "title": "POC Dataset · source business process"
+      },
+      {
+        "id": "BRD-REGIONAL",
+        "page": 14,
+        "title": "Agree the POC Dataset and business framework"
+      },
+      {
+        "id": "BRD-03",
+        "page": 15,
+        "title": "How AIAE identifies gaps before build"
+      },
+      {
+        "id": "BRD-JAPAN-VALIDATION",
+        "page": 16,
+        "title": "Validate the platform and Validation Output"
+      },
+      {
+        "id": "BRD-IMPROVEMENT",
+        "page": 17,
+        "title": "Business needs and later improvement"
+      },
+      {
+        "id": "BRD-MEASUREMENT",
+        "page": 18,
+        "title": "How we judge the POC’s value"
+      },
+      {
+        "id": "BRD-05",
+        "page": 19,
+        "title": "Handover and business acceptance"
+      },
+      {
+        "id": "BRD-DELIVERY-SCENARIOS",
+        "page": 20,
+        "title": "Delivery milestones · two start scenarios"
+      },
+      {
+        "id": "BRD-GANTT-2026-11-16",
+        "page": 21,
+        "title": "Development starts Monday, 16 Nov 2026"
+      },
+      {
+        "id": "BRD-DEPLOYMENT-2026-11-16",
+        "page": 22,
+        "title": "Deployment dates · 16 Nov 2026 start"
+      },
+      {
+        "id": "BRD-GANTT-2026-11-23",
+        "page": 23,
+        "title": "Development starts Monday, 23 Nov 2026"
+      },
+      {
+        "id": "BRD-DEPLOYMENT-2026-11-23",
+        "page": 24,
+        "title": "Deployment dates · 23 Nov 2026 start"
+      },
+      {
+        "id": "TDD-MILESTONES",
+        "page": 25,
+        "title": "Milestone exit criteria · foundation"
+      },
+      {
+        "id": "TDD-MILESTONES-2",
+        "page": 26,
+        "title": "Milestone exit criteria · delivery"
+      },
+      {
+        "id": "PRD-JP-OVERVIEW",
+        "page": 27,
+        "title": "POC Dataset · business reference and journeys"
+      },
+      {
+        "id": "PRD-JP-INTAKE",
+        "page": 28,
+        "title": "Japan inputs and identity"
+      },
+      {
+        "id": "PRD-JP-ROUTES-1",
+        "page": 29,
+        "title": "Japan journeys · classification"
+      },
+      {
+        "id": "PRD-JP-ROUTES-2",
+        "page": 30,
+        "title": "Japan journeys · consultation and revival"
+      },
+      {
+        "id": "PRD-JP-CONTENT",
+        "page": 31,
+        "title": "Japanese content and templates"
+      },
+      {
+        "id": "PRD-JP-GATES",
+        "page": 32,
+        "title": "Japan human review gates"
+      },
+      {
+        "id": "PRD-JP-CONTACT",
+        "page": 33,
+        "title": "Permission, timing and contact history"
+      },
+      {
+        "id": "PRD-JP-REVIVAL",
+        "page": 34,
+        "title": "Dormant leads and next actions"
+      },
+      {
+        "id": "PRD-JP-HANDOFF",
+        "page": 35,
+        "title": "Advisor handoff and outcome records"
+      },
+      {
+        "id": "PRD-JP-OPERATIONS",
+        "page": 36,
+        "title": "Operator screens and reporting"
+      },
+      {
+        "id": "PRD-JP-ADMIN",
+        "page": 37,
+        "title": "Administration, batches and recovery"
+      },
+      {
+        "id": "PRD-JP-COVERAGE",
+        "page": 38,
+        "title": "POC Dataset coverage and business acceptance"
+      },
+      {
+        "id": "PRD-RULES",
+        "page": 39,
+        "title": "Business rules and acceptance decisions"
+      },
+      {
+        "id": "PRD-business-scope",
+        "page": 40,
+        "title": "Business-feature exclusions"
+      },
+      {
+        "id": "BRD-glossary",
+        "page": 41,
+        "title": "Business glossary"
+      },
+      {
+        "id": "PRD-cover",
+        "page": 42,
+        "title": "AIAE Engineering Platform POC"
+      },
+      {
+        "id": "PRD-contents",
+        "page": 43,
+        "title": "Contents"
+      },
+      {
+        "id": "PRD-summary",
+        "page": 44,
+        "title": "Purpose and scope"
+      },
+      {
+        "id": "PRD-01",
+        "page": 45,
+        "title": "AIAE features · discovery and context"
+      },
+      {
+        "id": "PRD-BUILD-FEATURES",
+        "page": 46,
+        "title": "AIAE features · design and build"
+      },
+      {
+        "id": "PRD-DELIVERY-FEATURES",
+        "page": 47,
+        "title": "AIAE features · test and handover"
+      },
+      {
+        "id": "PRD-02",
+        "page": 48,
+        "title": "Traffic generation and lead intent"
+      },
+      {
+        "id": "PRD-03",
+        "page": 49,
+        "title": "Lead capture and identity"
+      },
+      {
+        "id": "PRD-QUALIFICATION",
+        "page": 50,
+        "title": "Permission, qualification and priority"
+      },
+      {
+        "id": "PRD-04",
+        "page": 51,
+        "title": "Allocation, engagement and advice"
+      },
+      {
+        "id": "PRD-06",
+        "page": 52,
+        "title": "Conversion, nurture and reporting"
+      },
+      {
+        "id": "PRD-platform-scope",
+        "page": 53,
+        "title": "Platform exclusions and ownership"
+      },
+      {
+        "id": "OOS-PRD-removals",
+        "page": 54,
+        "title": "Platform exclusions · recorded decisions"
+      },
+      {
+        "id": "PRD-INTEGRATION",
+        "page": 55,
+        "title": "External integrations and dependencies"
+      },
+      {
+        "id": "PRD-ACCEPTANCE",
+        "page": 56,
+        "title": "Acceptance and validation evidence"
+      },
+      {
+        "id": "PRD-QUALITY",
+        "page": 57,
+        "title": "POC quality and operating checks"
+      },
+      {
+        "id": "PRD-scope",
+        "page": 58,
+        "title": "Delivery exclusions"
+      },
+      {
+        "id": "PRD-glossary",
+        "page": 59,
+        "title": "Glossary and definitions"
+      },
+      {
+        "id": "SAD-cover",
+        "page": 60,
+        "title": "AIAE Engineering Platform POC"
+      },
+      {
+        "id": "SAD-contents",
+        "page": 61,
+        "title": "Contents"
+      },
+      {
+        "id": "SAD-01",
+        "page": 62,
+        "title": "Purpose and delivery boundaries"
+      },
+      {
+        "id": "SAD-SCOPE",
+        "page": 63,
+        "title": "Business context and platform scope"
+      },
+      {
+        "id": "SAD-PLATFORM-OVERVIEW",
+        "page": 64,
+        "title": "AIAE platform · system view"
+      },
+      {
+        "id": "SAD-POC",
+        "page": 65,
+        "title": "Architecture of a generated POC"
+      },
+      {
+        "id": "RES-CAPABILITIES",
+        "page": 66,
+        "title": "Application capability contracts"
+      },
+      {
+        "id": "ER-3-02-ER-3-02-ER-3-02-ER-3-02-RES-APP-FLOW-1-1-1-1",
+        "page": 67,
+        "title": "Validation Output flow"
+      },
+      {
+        "id": "SAD-AGENTS",
+        "page": 68,
+        "title": "AI agents and engineering stages"
+      },
+      {
+        "id": "SAD-WORK",
+        "page": 69,
+        "title": "Review flow and configurable checkpoints"
+      },
+      {
+        "id": "SAD-RUNTIME",
+        "page": 70,
+        "title": "How a request runs"
+      },
+      {
+        "id": "ER-3-03-SAD-RUN-STATES-1",
+        "page": 71,
+        "title": "Pause, resume and cancellation"
+      },
+      {
+        "id": "SAD-VERSIONS",
+        "page": 72,
+        "title": "Build and version identity"
+      },
+      {
+        "id": "SAD-POC-REVIEW",
+        "page": 73,
+        "title": "Code review and human changes"
+      },
+      {
+        "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-1",
+        "page": 74,
+        "title": "AI guardrails · inputs and sources"
+      },
+      {
+        "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-2",
+        "page": 75,
+        "title": "AI guardrails · actions and decisions · continued"
+      },
+      {
+        "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-3",
+        "page": 76,
+        "title": "AI guardrails · build and execution · continued"
+      },
+      {
+        "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-4",
+        "page": 77,
+        "title": "Generated POC · permission and content"
+      },
+      {
+        "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-5",
+        "page": 78,
+        "title": "Evaluator framework and decisions"
+      },
+      {
+        "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-6",
+        "page": 79,
+        "title": "Stage checks and example"
+      },
+      {
+        "id": "ER-3-04-ER-3-04-ER-3-04-ER-3-04-SAD-layout-04-SAD-GUARDRAILS-INPUT-1-1-1-1-7",
+        "page": 80,
+        "title": "Worked example · checking a nurture request"
+      },
+      {
+        "id": "SAD-04",
+        "page": 81,
+        "title": "Data model and database boundaries"
+      },
+      {
+        "id": "SAD-CONTROLS",
+        "page": 82,
+        "title": "Project access, data and code ownership"
+      },
+      {
+        "id": "SAD-DATA-INTEGRITY",
+        "page": 83,
+        "title": "Data integrity, reviews and recovery"
+      },
+      {
+        "id": "SAD-SERVICE-CONTRACTS",
+        "page": 84,
+        "title": "Model, tool and storage contracts"
+      },
+      {
+        "id": "SAD-EXTERNAL-APIS",
+        "page": 85,
+        "title": "External systems through approved APIs"
+      },
+      {
+        "id": "SAD-MODELS",
+        "page": 86,
+        "title": "MetIQ models and qualification"
+      },
+      {
+        "id": "SAD-CLI",
+        "page": 87,
+        "title": "Technology stack · selection and references"
+      },
+      {
+        "id": "SAD-STACK-INFRA",
+        "page": 88,
+        "title": "Infrastructure responsibilities"
+      },
+      {
+        "id": "SAD-REGIONAL",
+        "page": 89,
+        "title": "Development topology and deployment boundary"
+      },
+      {
+        "id": "SAD-REGIONAL-ISOLATION",
+        "page": 90,
+        "title": "Regional deployment · isolated AIAE instances"
+      },
+      {
+        "id": "SAD-SANDBOX",
+        "page": 91,
+        "title": "Generated-code execution boundary"
+      },
+      {
+        "id": "SAD-METLIFE-SETUP",
+        "page": 92,
+        "title": "MetLife-led process · enable development"
+      },
+      {
+        "id": "SAD-METLIFE-DELIVERY",
+        "page": 93,
+        "title": "MetLife-led process · environment and delivery"
+      },
+      {
+        "id": "SAD-ACCESS",
+        "page": 94,
+        "title": "Enterprise access and open decisions"
+      },
+      {
+        "id": "SAD-OPS",
+        "page": 95,
+        "title": "Recovery cases and required evidence"
+      },
+      {
+        "id": "SAD-08",
+        "page": 96,
+        "title": "Handover and independent operation"
+      },
+      {
+        "id": "SAD-SIMULATION",
+        "page": 97,
+        "title": "After handover · post-handover improvement simulation"
+      },
+      {
+        "id": "RES-ALTERNATIVES",
+        "page": 98,
+        "title": "Japan reuse and delivery alternatives"
+      },
+      {
+        "id": "SAD-DIAGRAM",
+        "page": 99,
+        "title": "Platform components · detailed reference"
+      },
+      {
+        "id": "SAD-DB-CORE",
+        "page": 100,
+        "title": "Core schema · projects and source data"
+      },
+      {
+        "id": "SAD-DB-RUNS",
+        "page": 101,
+        "title": "Core schema · runs, checks and handover"
+      },
+      {
+        "id": "SAD-DB-FIELDS",
+        "page": 102,
+        "title": "Core fields · project and source identity"
+      },
+      {
+        "id": "SAD-DB-RUN-FIELDS",
+        "page": 103,
+        "title": "Core fields · execution and candidate identity"
+      },
+      {
+        "id": "SAD-glossary",
+        "page": 104,
+        "title": "Architecture glossary"
+      },
+      {
+        "id": "TDD-cover",
+        "page": 105,
+        "title": "AIAE Engineering Platform POC"
+      },
+      {
+        "id": "TDD-contents",
+        "page": 106,
+        "title": "Contents"
+      },
+      {
+        "id": "TDD-SUMMARY",
+        "page": 107,
+        "title": "Purpose and delivery scope"
+      },
+      {
+        "id": "TDD-NEW",
+        "page": 108,
+        "title": "Components and implementation boundaries"
+      },
+      {
+        "id": "TDD-AGENT-MAP",
+        "page": 109,
+        "title": "Delivery workflow · context to plan"
+      },
+      {
+        "id": "TDD-STAGE-CONTRACT",
+        "page": 110,
+        "title": "Delivery workflow · build to handover"
+      },
+      {
+        "id": "TDD-04",
+        "page": 111,
+        "title": "Source intake, requirements and expected cases"
+      },
+      {
+        "id": "TDD-STAGE-RULES",
+        "page": 112,
+        "title": "How stage dependencies are controlled"
+      },
+      {
+        "id": "TDD-CONTROL-FLOW",
+        "page": 113,
+        "title": "Controls applied at every stage"
+      },
+      {
+        "id": "TDD-REVIEWS",
+        "page": 114,
+        "title": "POC review plans and returned results"
+      },
+      {
+        "id": "RES-REVIEWS",
+        "page": 115,
+        "title": "Change classes and review timing"
+      },
+      {
+        "id": "TDD-ORCHESTRATION",
+        "page": 116,
+        "title": "Workflow state machine and routing"
+      },
+      {
+        "id": "TDD-HOLD-ROUTING",
+        "page": 117,
+        "title": "Workflow holds, routing and cancellation"
+      },
+      {
+        "id": "RES-PAUSE",
+        "page": 118,
+        "title": "Manual pause and safe resume"
+      },
+      {
+        "id": "RES-TRIGGERS",
+        "page": 119,
+        "title": "Automatic holds and recovery conditions"
+      },
+      {
+        "id": "RES-UPGRADES",
+        "page": 120,
+        "title": "Versioned workflow and upgrades"
+      },
+      {
+        "id": "TDD-DATA",
+        "page": 121,
+        "title": "POC data design and field mapping"
+      },
+      {
+        "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-1",
+        "page": 122,
+        "title": "Platform data · current physical records"
+      },
+      {
+        "id": "ER-4-03-ER-4-03-ER-4-03-ER-4-03-TDD-SCHEMA-1-1-1-2",
+        "page": 123,
+        "title": "Execution and evidence · physical mapping"
+      },
+      {
+        "id": "TDD-SCHEMA-2",
+        "page": 124,
+        "title": "Database rules and platform storage"
+      },
+      {
+        "id": "TDD-SCHEMA-3",
+        "page": 125,
+        "title": "Generated POC database rules"
+      },
+      {
+        "id": "TDD-05",
+        "page": 126,
+        "title": "Platform transactions and schema changes"
+      },
+      {
+        "id": "TDD-FILES",
+        "page": 127,
+        "title": "Azure Blob save and recovery steps"
+      },
+      {
+        "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-1",
+        "page": 128,
+        "title": "Run queue and worker flow"
+      },
+      {
+        "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-2",
+        "page": 129,
+        "title": "API operations"
+      },
+      {
+        "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-3",
+        "page": 130,
+        "title": "API data formats and version rules · continued"
+      },
+      {
+        "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-4",
+        "page": 131,
+        "title": "Run status and workspace behaviour · continued"
+      },
+      {
+        "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-5",
+        "page": 132,
+        "title": "Saved events and reconnect behaviour"
+      },
+      {
+        "id": "ER-4-04-ER-4-04-ER-4-04-ER-4-04-TDD-layout-04-TDD-07-1-1-1-1-6",
+        "page": 133,
+        "title": "API errors and retry rules"
+      },
+      {
+        "id": "TDD-CODE-CONTRACT",
+        "page": 134,
+        "title": "Code planning, changes and review"
+      },
+      {
+        "id": "TDD-GENERATION",
+        "page": 135,
+        "title": "Generate a runnable application"
+      },
+      {
+        "id": "ER-4-05-ER-4-05-ER-4-05-ER-4-05-TDD-06-1-1-1-1",
+        "page": 136,
+        "title": "Repository ownership and stale changes"
+      },
+      {
+        "id": "TDD-CHANGE-REVIEW",
+        "page": 137,
+        "title": "Frontend code-difference review"
+      },
+      {
+        "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-1",
+        "page": 138,
+        "title": "MetIQ model use and controls"
+      },
+      {
+        "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-2",
+        "page": 139,
+        "title": "Proposed MetIQ model approval checks · continued"
+      },
+      {
+        "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
+        "page": 140,
+        "title": "Agent configuration and model routing · continued"
+      },
+      {
+        "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-4",
+        "page": 141,
+        "title": "Git, pipeline and work-item connections"
+      },
+      {
+        "id": "ED-19",
+        "page": 142,
+        "title": "External API contract requirements"
+      },
+      {
+        "id": "ED-21",
+        "page": 143,
+        "title": "API and tool extension contract"
+      },
+      {
+        "id": "ED-22",
+        "page": 144,
+        "title": "Outcome-event API contract"
+      },
+      {
+        "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-9",
+        "page": 145,
+        "title": "Mock endpoint and payload examples"
+      },
+      {
+        "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-10",
+        "page": 146,
+        "title": "Mock scores, availability and failure checks · continued"
+      },
+      {
+        "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-11",
+        "page": 147,
+        "title": "Tool access and safety rules · continued"
+      },
+      {
+        "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-12",
+        "page": 148,
+        "title": "Isolated build and test runtime · continued"
+      },
+      {
+        "id": "RES-PERSONAS",
+        "page": 149,
+        "title": "How delivery teams use AIAE"
+      },
+      {
+        "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-1",
+        "page": 150,
+        "title": "POC user authentication and session control"
+      },
+      {
+        "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-2",
+        "page": 151,
+        "title": "Roles, service access and secure connections · continued"
+      },
+      {
+        "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-3",
+        "page": 152,
+        "title": "Business and design workspace permissions"
+      },
+      {
+        "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-4",
+        "page": 153,
+        "title": "Engineering and QA workspace permissions · continued"
+      },
+      {
+        "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-5",
+        "page": 154,
+        "title": "Delivery responsibility matrix"
+      },
+      {
+        "id": "ER-4-07-ER-4-07-ER-4-07-ER-4-07-TDD-layout-07-TDD-08-1-1-1-1-6",
+        "page": 155,
+        "title": "Security risks and controls"
+      },
+      {
+        "id": "TDD-INFRA",
+        "page": 156,
+        "title": "Deployment configuration and startup"
+      },
+      {
+        "id": "TDD-RELEASE",
+        "page": 157,
+        "title": "Development environment build and deployment"
+      },
+      {
+        "id": "TDD-PROFILE",
+        "page": 158,
+        "title": "Shared development operating profile"
+      },
+      {
+        "id": "TDD-PROFILE-RECOVERY",
+        "page": 159,
+        "title": "Operating limits · resources and recovery"
+      },
+      {
+        "id": "TDD-COST",
+        "page": 160,
+        "title": "Cost estimation and usage limits"
+      },
+      {
+        "id": "TDD-COST-CONTROL",
+        "page": 161,
+        "title": "Usage limits and MetLife cost reporting"
+      },
+      {
+        "id": "TDD-RECOVERY",
+        "page": 162,
+        "title": "Recovery steps and proof"
+      },
+      {
+        "id": "TDD-RETENTION",
+        "page": 163,
+        "title": "Data access, retention and deletion"
+      },
+      {
+        "id": "TDD-PRIVACY-PACKS",
+        "page": 164,
+        "title": "Market-sensitive data test packs"
+      },
+      {
+        "id": "TDD-RETENTION-CLASSES",
+        "page": 165,
+        "title": "Artifact retention and deletion authority"
+      },
+      {
+        "id": "TDD-RETENTION-EVIDENCE",
+        "page": 166,
+        "title": "Retention of evidence, traces and backups"
+      },
+      {
+        "id": "RES-DATA",
+        "page": 167,
+        "title": "Market compliance and data packs"
+      },
+      {
+        "id": "TDD-DATA-LIFECYCLE",
+        "page": 168,
+        "title": "Japan privacy activation and lifecycle proof"
+      },
+      {
+        "id": "TDD-OBS",
+        "page": 169,
+        "title": "Development environment monitoring"
+      },
+      {
+        "id": "TDD-OPS",
+        "page": 170,
+        "title": "Operations and incident response"
+      },
+      {
+        "id": "RES-STACK",
+        "page": 171,
+        "title": "Stack and observability decisions"
+      },
+      {
+        "id": "RES-OPERATIONS",
+        "page": 172,
+        "title": "LLMOps and AgentOps practice"
+      },
+      {
+        "id": "RES-HARNESS",
+        "page": 173,
+        "title": "Reliable agent execution"
+      },
+      {
+        "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-1",
+        "page": 174,
+        "title": "How checks decide pass or fail"
+      },
+      {
+        "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-2",
+        "page": 175,
+        "title": "Lead-management checks"
+      },
+      {
+        "id": "ED-34",
+        "page": 176,
+        "title": "Japan implementation references"
+      },
+      {
+        "id": "ED-37",
+        "page": 177,
+        "title": "BRD acceptance and simulated validation"
+      },
+      {
+        "id": "ED-38",
+        "page": 178,
+        "title": "BRD acceptance and simulated validation · continued"
+      },
+      {
+        "id": "ED-39",
+        "page": 179,
+        "title": "Outcome and engineering metrics"
+      },
+      {
+        "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-8",
+        "page": 180,
+        "title": "Verification · data and generation"
+      },
+      {
+        "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-9",
+        "page": 181,
+        "title": "Verification · reviews and model access"
+      },
+      {
+        "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-10",
+        "page": 182,
+        "title": "Verification · deployment and handover"
+      },
+      {
+        "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-11",
+        "page": 183,
+        "title": "Guardrail verification mapping"
+      },
+      {
+        "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-12",
+        "page": 184,
+        "title": "Additional scenario coverage"
+      },
+      {
+        "id": "ER-4-09-ER-4-09-ER-4-09-ER-4-09-TDD-layout-08-TDD-EVALUATION-1-1-1-1-13",
+        "page": 185,
+        "title": "Coding qualification benchmark"
+      },
+      {
+        "id": "TDD-SETUP-READINESS",
+        "page": 186,
+        "title": "Implementation readiness and prerequisites"
+      },
+      {
+        "id": "RES-DELIVERY",
+        "page": 187,
+        "title": "Deliverables and delivery gates"
+      },
+      {
+        "id": "TDD-DELIVERY-EXIT",
+        "page": 188,
+        "title": "Final regression, transfer and readiness"
+      },
+      {
+        "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-1",
+        "page": 189,
+        "title": "Technical choices to qualify"
+      },
+      {
+        "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-2",
+        "page": 190,
+        "title": "Decisions needed from MetLife"
+      },
+      {
+        "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-3",
+        "page": 191,
+        "title": "Decisions needed from MetLife · continued"
+      },
+      {
+        "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-4",
+        "page": 192,
+        "title": "Engineering prerequisites and proof · continued"
+      },
+      {
+        "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-5",
+        "page": 193,
+        "title": "Delivery dependency register"
+      },
+      {
+        "id": "TDD-DEPENDENCY-TRACKING",
+        "page": 194,
+        "title": "External tasks and work tracking"
+      },
+      {
+        "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-6",
+        "page": 195,
+        "title": "Readiness, receipt and acceptance"
+      },
+      {
+        "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-7",
+        "page": 196,
+        "title": "Delivery risks and responses · 1 of 2 · continued"
+      },
+      {
+        "id": "ER-4-10-ER-4-10-ER-4-10-ER-4-10-TDD-layout-10-TDD-DECISIONS-1-1-1-1-8",
+        "page": 197,
+        "title": "Delivery risks and responses · 2 of 2 · continued"
+      },
+      {
+        "id": "ED-48",
+        "page": 198,
+        "title": "Handover package and receipt"
+      },
+      {
+        "id": "ED-49",
+        "page": 199,
+        "title": "Correction period and support responsibilities"
+      },
+      {
+        "id": "ED-50",
+        "page": 200,
+        "title": "POC isolation"
+      },
+      {
+        "id": "TDD-IMPROVEMENT-FLOW",
+        "page": 201,
+        "title": "After handover · simulated improvement"
+      },
+      {
+        "id": "ER-4-11-ER-4-11-ER-4-11-ER-4-11-TDD-SIMULATION-INPUTS-1-1-1-1",
+        "page": 202,
+        "title": "Business and technical result uploads"
+      },
+      {
+        "id": "RES-SIMULATION",
+        "page": 203,
+        "title": "Simulation evaluation protocol"
+      },
+      {
+        "id": "RES-OCASES",
+        "page": 204,
+        "title": "Replay acceptance · contact and classification"
+      },
+      {
+        "id": "TDD-REPLAY-CASES-2",
+        "page": 205,
+        "title": "Replay acceptance · revival and diagnostics"
+      },
+      {
+        "id": "TDD-AGENT-MATRIX-1",
+        "page": 206,
+        "title": "Agent technical matrix · 1 of 4"
+      },
+      {
+        "id": "TDD-AGENT-MATRIX-2",
+        "page": 207,
+        "title": "Agent technical matrix · 2 of 4"
+      },
+      {
+        "id": "TDD-AGENT-MATRIX-3",
+        "page": 208,
+        "title": "Agent technical matrix · 3 of 4"
+      },
+      {
+        "id": "TDD-AGENT-MATRIX-4",
+        "page": 209,
+        "title": "Agent technical matrix · 4 of 4"
+      },
+      {
+        "id": "TDD-AGENTS-CONTEXT",
+        "page": 210,
+        "title": "Context and requirements"
+      },
+      {
+        "id": "TDD-AGENTS-PLAN",
+        "page": 211,
+        "title": "Data readiness and planning"
+      },
+      {
+        "id": "TDD-AGENTS-CASES",
+        "page": 212,
+        "title": "Impact and expected cases"
+      },
+      {
+        "id": "TDD-AGENTS-DESIGN",
+        "page": 213,
+        "title": "Screen and data design"
+      },
+      {
+        "id": "TDD-AGENTS-BUILD",
+        "page": 214,
+        "title": "Coding and frontend"
+      },
+      {
+        "id": "TDD-AGENTS-DATA",
+        "page": 215,
+        "title": "Backend and data handling"
+      },
+      {
+        "id": "TDD-AGENTS-TOOLS",
+        "page": 216,
+        "title": "Optional AI and packaging"
+      },
+      {
+        "id": "TDD-AGENTS-REVIEW",
+        "page": 217,
+        "title": "Code and security review"
+      },
+      {
+        "id": "TDD-AGENTS-QUALITY",
+        "page": 218,
+        "title": "Vulnerability and code quality"
+      },
+      {
+        "id": "TDD-AGENTS-CONTRACTS",
+        "page": 219,
+        "title": "Correctness and dependencies"
+      },
+      {
+        "id": "TDD-AGENTS-RUNTIME",
+        "page": 220,
+        "title": "Configuration review and POC execution"
+      },
+      {
+        "id": "TDD-AGENTS-HANDOVER",
+        "page": 221,
+        "title": "Development checks and handover"
+      },
+      {
+        "id": "TDD-SCENARIOS-1",
+        "page": 222,
+        "title": "From a request to a POC"
+      },
+      {
+        "id": "TDD-SCENARIOS-2",
+        "page": 223,
+        "title": "Unavailable tools and human changes"
+      },
+      {
+        "id": "TDD-SCENARIOS-3",
+        "page": 224,
+        "title": "Failed checks and returned findings"
+      },
+      {
+        "id": "TDD-CHANGE-CASES",
+        "page": 225,
+        "title": "Human-requested change cases"
+      },
+      {
+        "id": "TDD-TRACE",
+        "page": 226,
+        "title": "How each product requirement is checked"
+      },
+      {
+        "id": "TDD-LIB1",
+        "page": 227,
+        "title": "Backend libraries · platform core"
+      },
+      {
+        "id": "TDD-LIB2",
+        "page": 228,
+        "title": "Backend libraries · intake and tools"
+      },
+      {
+        "id": "TDD-LIB3",
+        "page": 229,
+        "title": "Backend libraries · code understanding"
+      },
+      {
+        "id": "TDD-LIB4",
+        "page": 230,
+        "title": "Backend libraries · execution and adapters"
+      },
+      {
+        "id": "TDD-FE1",
+        "page": 231,
+        "title": "Frontend libraries · interface"
+      },
+      {
+        "id": "TDD-FE2",
+        "page": 232,
+        "title": "Frontend libraries · build and lint"
+      },
+      {
+        "id": "TDD-FE3",
+        "page": 233,
+        "title": "Frontend libraries · data and content"
+      },
+      {
+        "id": "TDD-FE4",
+        "page": 234,
+        "title": "Frontend libraries · testing and types"
+      },
+      {
+        "id": "TDD-CLI1",
+        "page": 235,
+        "title": "Required CLI tools · repository and backend"
+      },
+      {
+        "id": "TDD-CLI-BUILD",
+        "page": 236,
+        "title": "Frontend and container build tools"
+      },
+      {
+        "id": "TDD-CLI2",
+        "page": 237,
+        "title": "Required CLI tools · pipeline and project tasks"
+      },
+      {
+        "id": "TDD-glossary",
+        "page": 238,
+        "title": "Technical glossary"
+      },
+      {
+        "id": "INFRA-appendix",
+        "page": 239,
+        "title": "Infrastructure Requirements"
+      },
+      {
+        "id": "INFRA-AIAE",
+        "page": 240,
+        "title": "AIAE infrastructure components"
+      },
+      {
+        "id": "INFRA-POC",
+        "page": 241,
+        "title": "Generated POC infrastructure and provisioning"
+      },
+      {
+        "id": "OOS-appendix",
+        "page": 242,
+        "title": "Out-of-Scope Register"
+      }
+    ],
+    "signoffNotRecorded": true
+  },
+  "preservation": {
+    "missingStableIDs": [],
+    "approvedSection02FunctionalityPreserved": true,
+    "featureRecordsPreserved": true,
+    "ganttPreserved": true
+  },
+  "sha256": {
+    "AIAE_Master_Sign_Off": "b667b0b25463268d4b035b5734a235dd53db76659492580a76533ba0d5e6e746",
+    "02_AIAE_Business_Requirements": "9f2d5ce8dc4eb13f722f6ef716563e9ce5395c2aa98a83ce892e360338e65476",
+    "01_AIAE_Product_Requirements": "cd6602a6ff2fce8225d9a55d8c008c856a3fae8d0ab68e0ac0ecaead7b70023d",
+    "03_AIAE_Solution_Architecture": "161cd6d6bc5e6d2a71e19e3b25ed662534a06b29b78f65371bd18063b16ed4ed",
+    "04_AIAE_Technical_Details": "3a82d7593e5dc5a600ab44cbde02e6aa240531e51e75e6981fb683e3877841c0",
+    "AIAE_Infrastructure_Requirements": "1b59d91e5fb838ae0046dc89a76168d2dbf91dc627ef2bc1d1a0e344788eeb9e",
+    "AIAE_Out_of_Scope": "880131a520fd44b010e5d9435b4a61b9d1b5a167bc9ff8b2df2bd22bdbec7c05"
+  },
+  "finalWordingReview": {
+    "changes": {
+      "AIAE_Master_Sign_Off": {
+        "pages": 242,
+        "substitutions": 21,
+        "changes": [
+          {
+            "id": "BRD-ASSESSMENT",
+            "page": 13,
+            "title": "POC Dataset · source business process"
+          },
+          {
+            "id": "PRD-01",
+            "page": 45,
+            "title": "AIAE features · discovery and context"
+          },
+          {
+            "id": "PRD-DELIVERY-FEATURES",
+            "page": 47,
+            "title": "AIAE features · test and handover"
+          },
+          {
+            "id": "PRD-04",
+            "page": 51,
+            "title": "Allocation, engagement and advice"
+          },
+          {
+            "id": "RES-CAPABILITIES",
+            "page": 66,
+            "title": "Application capability contracts"
+          },
+          {
+            "id": "TDD-DATA",
+            "page": 121,
+            "title": "POC data design and field mapping"
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
+            "page": 140,
+            "title": "Agent configuration and model routing · continued"
+          },
+          {
+            "id": "ED-34",
+            "page": 176,
+            "title": "BRD implementation references"
+          },
+          {
+            "id": "TDD-SETUP-READINESS",
+            "page": 186,
+            "title": "Implementation readiness and prerequisites"
+          }
+        ],
+        "unexpected": [],
+        "remainingObsolete": [],
+        "removedNotesAbsent": true,
+        "brokenAnchors": [],
+        "duplicateIDs": [],
+        "incorrectReferences": [],
+        "incorrectFooters": [],
+        "contentOutsideTargetPagesPreserved": true,
+        "layout": {
+          "screen": [],
+          "print": []
+        }
+      },
+      "02_AIAE_Business_Requirements": {
+        "pages": 36,
+        "substitutions": 8,
+        "changes": [
+          {
+            "id": "BRD-ASSESSMENT",
+            "page": 8,
+            "title": "POC Dataset · source business process"
+          }
+        ],
+        "unexpected": [],
+        "remainingObsolete": [],
+        "removedNotesAbsent": true,
+        "brokenAnchors": [],
+        "duplicateIDs": [],
+        "incorrectReferences": [],
+        "incorrectFooters": [],
+        "contentOutsideTargetPagesPreserved": true,
+        "layout": {
+          "screen": [],
+          "print": []
+        }
+      },
+      "01_AIAE_Product_Requirements": {
+        "pages": 18,
+        "substitutions": 4,
+        "changes": [
+          {
+            "id": "PRD-01",
+            "page": 4,
+            "title": "AIAE features · discovery and context"
+          },
+          {
+            "id": "PRD-DELIVERY-FEATURES",
+            "page": 6,
+            "title": "AIAE features · test and handover"
+          },
+          {
+            "id": "PRD-04",
+            "page": 10,
+            "title": "Allocation, engagement and advice"
+          }
+        ],
+        "unexpected": [],
+        "remainingObsolete": [],
+        "removedNotesAbsent": true,
+        "brokenAnchors": [],
+        "duplicateIDs": [],
+        "incorrectReferences": [],
+        "incorrectFooters": [],
+        "contentOutsideTargetPagesPreserved": true,
+        "layout": {
+          "screen": [],
+          "print": []
+        }
+      },
+      "03_AIAE_Solution_Architecture": {
+        "pages": 45,
+        "substitutions": 2,
+        "changes": [
+          {
+            "id": "RES-CAPABILITIES",
+            "page": 7,
+            "title": "Application capability contracts"
+          }
+        ],
+        "unexpected": [],
+        "remainingObsolete": [],
+        "removedNotesAbsent": true,
+        "brokenAnchors": [],
+        "duplicateIDs": [],
+        "incorrectReferences": [],
+        "incorrectFooters": [],
+        "contentOutsideTargetPagesPreserved": true,
+        "layout": {
+          "screen": [],
+          "print": []
+        }
+      },
+      "04_AIAE_Technical_Details": {
+        "pages": 134,
+        "substitutions": 7,
+        "changes": [
+          {
+            "id": "TDD-DATA",
+            "page": 17,
+            "title": "POC data design and field mapping"
+          },
+          {
+            "id": "ER-4-06-ER-4-06-ER-4-06-ER-4-06-TDD-layout-06-TDD-MODEL-1-1-1-1-3",
+            "page": 36,
+            "title": "Agent configuration and model routing · continued"
+          },
+          {
+            "id": "ED-34",
+            "page": 72,
+            "title": "BRD implementation references"
+          },
+          {
+            "id": "TDD-SETUP-READINESS",
+            "page": 82,
+            "title": "Implementation readiness and prerequisites"
+          }
+        ],
+        "unexpected": [],
+        "remainingObsolete": [],
+        "removedNotesAbsent": true,
+        "brokenAnchors": [],
+        "duplicateIDs": [],
+        "incorrectReferences": [],
+        "incorrectFooters": [],
+        "contentOutsideTargetPagesPreserved": true,
+        "layout": {
+          "screen": [],
+          "print": []
+        }
+      }
+    },
+    "standaloneBodiesMatchMaster": true,
+    "removedNotesRemainAbsent": true,
+    "scope": "Only the remaining business-authority, configurable-context, validation-output and reviewer wording identified in the re-review."
+  }
+}

@@ -10,6 +10,11 @@ from uuid import UUID
 
 from pydantic import Field
 
+from model.api.v1.build import (
+    DecideBuildAction,
+    ReviseBuildAction,
+    StartBuildAction,
+)
 from model.api.v1.context import (
     ChatAction,
     DecideContextPackageAction,
@@ -57,6 +62,9 @@ DurableAgentRequest = Annotated[
     | StartDataDesignAction
     | DecideDataDesignAction
     | ReviseDataDesignAction
+    | StartBuildAction
+    | DecideBuildAction
+    | ReviseBuildAction
     | StartPlanningAction
     | DecidePlanningAction
     | RevisePlanningAction

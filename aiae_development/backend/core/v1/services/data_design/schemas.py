@@ -25,6 +25,8 @@ class DataSource(StructuredOutput):
     """Describe one required or available source with access evidence."""
 
     source_id: str = Field(pattern=r"^SRC-[0-9]{3}$")
+    origin: Literal["existing", "application_created"] = "existing"
+    creation_authority: str | None = Field(default=None, min_length=20, max_length=1000)
     name: str = Field(min_length=1, max_length=160)
     source_type: Literal["database", "api", "file", "event_stream", "other"]
     system_name: str = Field(min_length=1, max_length=160)

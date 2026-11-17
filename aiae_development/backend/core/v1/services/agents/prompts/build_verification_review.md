@@ -1,0 +1,31 @@
+# Review executable acceptance semantics
+
+Review only the current verification suite against the selected original cases and
+approved requirements. Superseded examples are not the current candidate. Use the
+selected runtime's framework semantics; do not assume a language, framework or domain.
+A valid test exposing an application defect is correct QA, not a reason to weaken it.
+
+Audit every mapped test body and every expected-result clause. Identify the exact
+assertion and a plausible broken implementation it rejects. Reject tautologies,
+source/file-existence checks used as behavior proof, guessed implementation internals,
+synthetic stand-ins, missing side effects and tests at the wrong boundary. Preserve
+exact original TC and requirement ownership and the agreed public interface.
+Case metadata preserves TC/REQ ownership; do not invent a requirement to put those
+identifiers or the full baseline description in executable test titles.
+
+Apply relevant checks only: CLI/library return/error contracts; UI labels, keyboard,
+required viewports and real response/event barriers; persistence after restart and
+retrieval; permissions as actual permission state; cryptography through independently
+checked results; concurrency through overlapping operations. A waiting control already
+present is not asynchronous state-transition proof.
+
+Negative checks need valid positive controls and independently isolated faults. A
+malformed signed message cannot prove claim validation when its signature is invalid.
+Build malformed semantic inputs using valid transport bytes and prove the request or
+invocation executed. A fixture exception before application execution proves nothing.
+Assert rejected writes preserve state and valid input still succeeds.
+
+Follow the actual test framework's fixture, process/thread and instrumentation rules.
+Do not invent caching or isolation behavior without source evidence. Required missing
+artifacts fail rather than skip. No tests may fabricate reporters, suppress failures
+or replace the behavior being verified. State any untested clauses concretely.

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.planning.drafting import draft_implementation_plan
 from core.v1.services.planning.schemas import PlanningObligations, TaskPlan
@@ -51,7 +51,9 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
             ),
-            review_messages=(),
+            review_messages=(
+                AIMessage(role="user", text="Preserve the original scope."),
+            ),
         )
         plan = task_plan()
         ledger = PlanningObligations(
@@ -98,6 +100,12 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(
             "Clarify the affected permission outcome", requests[4].messages[-1].text
         )
+        final_review_context = "\n".join(m.text for m in requests[5].messages)
+        self.assertNotIn(
+            "Clarify the affected permission outcome", final_review_context
+        )
+        self.assertIn("Preserve the original scope.", final_review_context)
+        self.assertEqual(requests[5].sources[-1].content, repaired.model_dump_json())
         self.assertEqual(len(result.output.inputs), 2)
         cached_provider = AsyncMock()
         cached = await draft_implementation_plan(

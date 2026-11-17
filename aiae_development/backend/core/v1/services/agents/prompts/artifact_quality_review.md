@@ -52,6 +52,18 @@ contract. Schema validity alone does not establish semantic correctness.
 
 ## Artifact-specific checks
 
+- VerificationSuite: review TEST CODE ONLY. The application is generated later, so
+  do not demand its implementation files, HTML, README or dependency manifests inside
+  the protected test suite. Tests may inspect the separately mounted application's
+  declared deliverables when the approved requirement explicitly concerns those files,
+  dependency policy or documentation. Such inspection is not a substitute for tests of
+  runtime behavior. Do not remove required delivery checks merely because their inputs
+  live outside the verifier folder. The runtime's project-delivery instructions describe the
+  future application, not verifier output. When the request explicitly selects one
+  partition, assess every selected TC and do not flag out-of-partition cases as missing;
+  a separate combined-suite review checks the whole baseline. Reject repeated generic
+  callability checks, placeholder assertions and tests that simulate their own success.
+
 - Implementation plans: each task outcome is observable, each source quote actually
   supports its linked criteria, all individual obligations are covered, dependencies
   are genuine and readiness/blockers are independent of UI classification.

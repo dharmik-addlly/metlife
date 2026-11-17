@@ -31,8 +31,10 @@ class GitHubConnection(Base):
     workspace_id = Column(GUID(), ForeignKey("workspaces.id"), nullable=False)
     system_id = Column(GUID(), nullable=False, unique=True)
     connected_by_id = Column(GUID(), ForeignKey("users.id"), nullable=False)
-    app_id = Column(BigInteger, nullable=False)
-    installation_id = Column(BigInteger, nullable=False)
+    app_id = Column(BigInteger, nullable=True)
+    installation_id = Column(BigInteger, nullable=True)
+    auth_type = Column(String(12), nullable=False, default="app", server_default="app")
+    token_ciphertext = Column(String(4096), nullable=True)
     github_user_id = Column(BigInteger, nullable=False)
     account_login = Column(String(100), nullable=False)
     authorized_repository_ids = Column(JSON, nullable=False)
@@ -55,6 +57,9 @@ class GitHubConnection(Base):
             name="ck_github_connections_status",
         ),
         CheckConstraint("access_revision > 0", name="ck_github_connections_revision"),
+        CheckConstraint(
+            "auth_type IN ('app', 'pat')", name="ck_github_connections_auth_type"
+        ),
         Index("ix_github_connections_installation", "app_id", "installation_id"),
     )
 

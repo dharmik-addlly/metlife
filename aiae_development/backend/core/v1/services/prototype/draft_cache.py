@@ -41,7 +41,7 @@ async def reviewed_draft(
     """Reuse or produce one structurally and semantically checked model output."""
     identity = json.dumps(
         {
-            "contract": "prototype-draft-v2",
+            "contract": "prototype-draft-v3",
             "prompt": request.system_instruction,
             "version": request.prompt_version,
             "model": request.model,
@@ -76,7 +76,7 @@ async def reviewed_draft(
             usage.append(result)
             output = current.response_schema.model_validate(result.output)
             check(output)
-            usage.append(await review_artifact(provider, current, output, focus=focus))
+            usage.append(await review_artifact(provider, request, output, focus=focus))
             if storage is not None:
                 await save_json(storage, key, output.model_dump(mode="json"))
             return output

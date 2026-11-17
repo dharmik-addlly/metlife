@@ -14,6 +14,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.build import attach_build_workflow
 from core.v1.services.agents.graph.data_design import attach_data_design_workflow
 from core.v1.services.agents.graph.planning import attach_planning_workflow
 from core.v1.services.agents.graph.prototype import attach_prototype_workflow
@@ -171,6 +172,8 @@ def build_graph(
             "data_model_revision": "data_model_agent",
             "planning": "planning_agent",
             "planning_revision": "planning_agent",
+            "build": "build_agent",
+            "build_revision": "build_agent",
             "prototype": "prototype_agent",
             "prototype_revision": "prototype_agent",
         },
@@ -197,4 +200,5 @@ def build_graph(
     attach_data_design_workflow(builder)
     attach_planning_workflow(builder)
     attach_prototype_workflow(builder)
+    attach_build_workflow(builder)
     return builder.compile(checkpointer=checkpointer, name="aiae-context")

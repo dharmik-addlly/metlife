@@ -163,7 +163,8 @@ class RequirementsEvidenceService:
                     *additional,
                     *(
                         (prior,)
-                        if output_kind in {"html_prototype", "implementation_plan"}
+                        if output_kind
+                        in {"html_prototype", "implementation_plan", "build_candidate"}
                         and prior
                         else ()
                     ),

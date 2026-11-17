@@ -26,7 +26,7 @@ INITIAL_REVISION = "20261014_01"
 CONTEXT_REVISION = "20261015_01"
 CONVERSATION_CREATED_AT_REVISION = "20261015_02"
 EXECUTION_SOURCE_SELECTION_REVISION = "20261015_03"
-HEAD_REVISION = "20261116_18"
+HEAD_REVISION = "20261117_19"
 CONSOLIDATED_TABLES = {"tool_invocations", "code_run_workspaces", "execution_budgets"}
 
 
@@ -245,6 +245,7 @@ class AlembicSchemaTests(unittest.TestCase):
                 "budget_output_tokens",
                 "budget_updated_at",
             },
+            "users": {"password_hash", "password_version", "username"},
             "test_runs": {"candidate_id"},
             "test_results": {"system_version_id"},
             "releases": {"candidate_id"},

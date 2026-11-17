@@ -70,6 +70,15 @@ class AgentPromptName(StrEnum):
     IMPLEMENTATION_PLAN_REVIEW = "implementation_plan_review"
     PROTOTYPE = "prototype_agent"
     PROTOTYPE_APPLICATION = "prototype_application"
+    BUILD_REVIEW = "build_review"
+    BUILD = "build_agent"
+    BUILD_STANDARDS = "build_standards"
+    BUILD_REPAIR = "build_repair"
+    BUILD_RUNTIME = "build_runtime"
+    BUILD_VERIFICATION = "build_verification"
+    BUILD_DIAGNOSIS = "build_diagnosis"
+    BUILD_SENSITIVITY = "build_sensitivity"
+    BUILD_VERIFICATION_REVIEW = "build_verification_review"
     CODE_PLAN = "code_plan_agent"
     CODE_CODING = "code_coding_agent"
     CODE_BUILD = "code_build_agent"
@@ -97,6 +106,8 @@ def load_agent_prompt(name: AgentPromptName | str) -> str:
         ) from error
     if not content:
         raise RuntimeError(f"The {prompt_name.value} prompt is empty.")
+    if prompt_name in {AgentPromptName.BUILD, AgentPromptName.BUILD_REVIEW}:
+        content += "\n\n" + load_agent_prompt(AgentPromptName.BUILD_STANDARDS)
     if prompt_name.value in _MODEL_NEUTRAL_PROMPTS:
         return f"{_MODEL_NEUTRAL_CONTRACT.strip()}\n\n{content}"
     return content

@@ -2,8 +2,11 @@
 
 import unittest
 
+from core.v1.services.planning.schemas import TaskCriterion
 from core.v1.services.planning.validation import (
+    requirement_sections,
     validate_obligations,
+    validate_task_evidence,
     validate_task_plan,
 )
 from core.v1.services.prototype.validation import bind_criterion_tasks, validate_plan
@@ -13,6 +16,77 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PlanningValidationTests(unittest.TestCase):
+    def test_unlinked_requirement_feedback_names_the_missing_owner(self):
+        task = task_plan().tasks[0]
+        task.requirement_ids.append("REQ-002")
+        with self.assertRaises(ProviderUnavailableError) as rejected:
+            validate_task_evidence(
+                task, "Only contact leads with confirmed consent.", {}
+            )
+        self.assertIn("Unlinked requirements: ['REQ-002']", rejected.exception.detail)
+
+    def test_all_task_evidence_defects_are_returned_in_one_repair_feedback(self):
+        plan = task_plan()
+        for task in plan.tasks:
+            task.source_criteria[0].source_quote = "Contact without permission."
+            task.source_criteria[0].acceptance_criteria = ["A missing exact outcome."]
+        with self.assertRaises(ProviderUnavailableError) as rejected:
+            validate_task_plan(
+                plan,
+                {"REQ-001"},
+                {"TC-001"},
+                requirement_text=(
+                    "# REQ-001\nOnly contact leads with confirmed consent."
+                ),
+            )
+        for expected in (
+            *[task.task_id for task in plan.tasks],
+            "Only contact leads with confirmed consent.",
+            "A missing exact outcome.",
+        ):
+            self.assertIn(expected, rejected.exception.detail)
+
+    def test_invalid_quotes_report_all_owners_and_nearby_original_words(self):
+        text = (
+            "## REQ-001\nKeep the exact original audit label.\n"
+            "## REQ-002\nPreserve every declared result field.\n"
+        )
+        criteria = [
+            TaskCriterion(
+                requirement_id=key, source_quote=quote, acceptance_criteria=[quote]
+            )
+            for key, quote in (
+                ("REQ-001", "Keep the original audit label."),
+                ("REQ-002", "Preserve declared result fields."),
+            )
+        ]
+        with self.assertRaises(ProviderUnavailableError) as rejected:
+            validate_obligations(criteria, {"REQ-001", "REQ-002"}, text)
+        detail = rejected.exception.detail
+        for expected in (
+            "REQ-001",
+            "REQ-002",
+            "Keep the exact original audit label.",
+            "Preserve every declared result field.",
+        ):
+            self.assertIn(expected, detail)
+
+    def test_scenario_headings_remain_inside_their_requirement(self):
+        text = (
+            "## REQ-001 · Contact\nOnly contact leads with confirmed consent.\n"
+            "### REQ-001-SC-01 · Positive\nConsent allows contact.\n"
+            "### REQ-001-SC-02 · Negative\nNo consent blocks contact.\n"
+            "## REQ-002 · Other\nA different obligation.\n"
+            "### REQ-002-SC-01 · Positive\nA different outcome."
+        )
+        sections = requirement_sections(text)
+        self.assertEqual(set(sections), {"REQ-001", "REQ-002"})
+        self.assertIn("Consent allows contact.", sections["REQ-001"])
+        self.assertNotIn("A different obligation.", sections["REQ-001"])
+        obligations = [s for t in task_plan().tasks for s in t.source_criteria]
+        validate_obligations(obligations, {"REQ-001"}, text)
+        validate_task_plan(task_plan(), {"REQ-001"}, {"TC-001"}, requirement_text=text)
+
     def test_source_first_outcomes_cannot_disappear_behind_requirement_coverage(self):
         plan = task_plan()
         obligations = [source for t in plan.tasks for source in t.source_criteria]

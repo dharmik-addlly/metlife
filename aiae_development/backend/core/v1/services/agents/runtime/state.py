@@ -33,6 +33,8 @@ AgentOperation = Literal[
     "planning_revision",
     "prototype",
     "prototype_revision",
+    "build",
+    "build_revision",
 ]
 AgentPhase = Literal[
     "starting",
@@ -68,6 +70,8 @@ AgentPhase = Literal[
     "waiting_for_planning_approval",
     "planning_revision",
     "waiting_for_prototype_approval",
+    "waiting_for_build_approval",
+    "build_revision",
     "prototype_revision",
 ]
 
@@ -93,6 +97,7 @@ class ContextAgentState(TypedDict, total=False):
     requirement_baseline_artifact_id: str
     test_case_baseline_artifact_id: str
     implementation_plan_artifact_id: str
+    build_artifact_id: str
     prototype_artifact_id: str
     data_design_step: str
     data_design_artifact_id: str

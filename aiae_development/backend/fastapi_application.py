@@ -13,12 +13,14 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.middleware.cors import CORSMiddleware
 
 from config.v1.api_config import api_config
 from core.fastapi_blueprint import connect_router as connect_router_v1
 from core.v1.services.agents.graph import agent_graph
+from utils.v1.auth import AuthenticationMiddleware
 from utils.v1.connections import database
 from utils.v1.errors import DomainError
 
@@ -97,6 +99,23 @@ application = FastAPI(
     title=api_config.PROJECT_NAME,
     lifespan=lifespan,
 )
+application.add_middleware(AuthenticationMiddleware)
+
+
+@application.exception_handler(RequestValidationError)
+async def validation_error_handler(
+    _request: Request, exception: RequestValidationError
+) -> JSONResponse:
+    """Report invalid fields without reflecting passwords or PATs in error input."""
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": [
+                {"loc": list(error["loc"]), "type": error["type"], "msg": error["msg"]}
+                for error in exception.errors()
+            ]
+        },
+    )
 
 
 @application.exception_handler(DomainError)

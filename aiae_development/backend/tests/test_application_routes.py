@@ -14,9 +14,14 @@ class ApplicationRouteTests(FoundationApplicationCase):
             for method, details in methods.items()
         ]
         expected = {
+            ("/api/v1/systems/{system_id}/builds", "GET"),
+            ("/api/v1/systems/{system_id}/builds/{artifact_id}", "GET"),
+            ("/api/v1/systems/{system_id}/builds/{artifact_id}/source.zip", "GET"),
+            ("/api/v1/systems/{system_id}/builds/{artifact_id}/qa.zip", "GET"),
             ("/api/v1/systems/{system_id}/github", "GET"),
             ("/api/v1/systems/{system_id}/github", "DELETE"),
             ("/api/v1/systems/{system_id}/github/connect", "POST"),
+            ("/api/v1/systems/{system_id}/github/pat", "POST"),
             ("/api/v1/systems/{system_id}/github/complete", "POST"),
             ("/api/v1/systems/{system_id}/github/flows/{flow_id}", "GET"),
             ("/api/v1/systems/{system_id}/github/repositories", "GET"),
@@ -25,6 +30,8 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/integrations/github/callback", "GET"),
             ("/api/v1/integrations/github/webhook", "POST"),
             ("/api/v1/auth/me", "GET"),
+            ("/api/v1/auth/login", "POST"),
+            ("/api/v1/auth/logout", "POST"),
             ("/api/v1/workspace", "GET"),
             ("/api/v1/workspace/members", "GET"),
             ("/api/v1/workspace/members", "POST"),
@@ -80,7 +87,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
         self.assertEqual({(path, method) for path, method, _ in operations}, expected)
         operation_ids = [operation_id for _, _, operation_id in operations]
         self.assertEqual(len(operation_ids), len(set(operation_ids)))
-        forbidden = {"login", "register", "password", "token", "logout"}
+        forbidden = {"register", "password", "token", "otp"}
         self.assertFalse(
             any(word in path.lower() for path, _, _ in operations for word in forbidden)
         )
