@@ -1,3 +1,4 @@
+
 # Master Sign-Off alignment checklist
 
 Developer handover status: **16 November 2026**.
@@ -6,7 +7,7 @@ Authoritative document: [AIAE Master Sign-Off](../blueprint/Four_Document_Suite_
 
 **Master revision warning:** the current document is commit `a68c8f2`, SHA-256 `4C1DB1CAC627B674A54292AA90051B24A0264C321FE68B31EC665FEC28E28AD7`. It changed during the alignment work, including the 16 November revision. Earlier audit printed-page/line references can therefore drift. Completed ticks below certify the approved and tested page scopes at implementation time, not a fresh certification of every later Master addition. Current printed-page references below are a handover map; reconcile older evidence against the latest content before final acceptance.
 
-`[x]` means the stated **prototype alignment work** was implemented and independently verified. `[ ]` means pending, partially covered, unapproved or not yet verified; existing screens/code are not proof of compliance. This checklist is a handover work breakdown across the full Master, not a claim of completed platform delivery. Detailed page audits retain exact acceptance evidence and limitations.
+`[x]` means the stated **prototype alignment work** was implemented and verified. Pages01–12 have earlier independent verification; Pages13–14 were verified locally by the implementing agent, without a separate Astra run. `[ ]` means pending, partially covered, unapproved or not yet verified; existing screens/code are not proof of compliance. This checklist is a handover work breakdown across the full Master, not a claim of completed platform delivery. Detailed page audits retain exact acceptance evidence and limitations.
 
 Target: `metlife-lead-nurture-aiae/`. The separate `aiae_development/` React/backend tree was not changed or certified by this workflow.
 
@@ -17,7 +18,10 @@ Target: `metlife-lead-nurture-aiae/`. The separate `aiae_development/` React/bac
 - [x] Record explicit per-page approvals and use separate coding ownership with independent Astra verification. Pages 11 and 12 were approved and implemented in parallel with disjoint files and serial integration checks.
 - [ ] Reconcile **all completed Pages 01-12** against additions and changes in the current Master, including requirements introduced after their approved review. Record exact differences and obtain approval for any expanded implementation scope; do not silently mark earlier working pages incomplete or claim full recertification.
 - [ ] Obtain the four actual Master document owner decisions and dates: BRD/Agnisha, PRD/Priscilla, Architecture/Calvin, Technical Design/Bhagat (Master p2).
-- [ ] Preserve page-by-page approval for remaining changes. **Page13 Field mapping is reviewed but not approved or implemented.** Handover preparation does not authorize later code changes.
+- [x] Receiving developer explicitly approved the Page13 plan on 16 November; the bounded mapping implementation and local checks are recorded in its audit.
+- [x] Receiving developer explicitly approved P14-01–P14-08; Data Flow implementation and local verification are recorded in its audit.
+- [x] Receiving developer explicitly approved P15-01–P15-08; the ER/data model implementation and local verification are recorded in its audit.
+- [ ] Preserve separate bounded review for the remaining prototype runtime, Plan/Build and later lifecycle. Page16 local review screens do not approve those bodies.
 
 ## Completed prototype pages
 
@@ -35,6 +39,10 @@ These checked entries cover the reviewed screen and its explicitly approved shar
 - [x] **10 — Requirements review** (`requirements.html?view=review`): current input snapshots, source/owner metadata, versioned mutations and answers, stale-but-readable drafts, human review records, exact Business Owner + Technical Lead decisions and guarded release. [Audit](page-10-requirements-review.md).
 - [x] **11 — Test and UAT cases** (`requirements.html?view=cases`): immutable expected-case sets tied to Requirements, controlled editing/history/refresh, individual review, configured QA Lead + Business Owner exact-version decisions, protected expected results and explicit Data continuation. Original 58-case pack coverage is not invented. [Audit](page-11-test-cases-review.md).
 - [x] **12 — Data sources** (`data.html?view=sources`): actual local CSV/JSON field intake and preview, received/unparsed workbooks with manual definitions, project-local source versions/permission/owner, exact individual review, factual selected-source labels and guarded explicit Field mapping continuation. [Audit](page-12-data-sources-review.md).
+
+- [x] **13 — Field mapping** (`data.html?view=mapping`): actual source fields and provenance; immutable contracts/history/refresh; explicit per-field rules, exclusions and safe holds; stale/concurrent/actor protection; configured Data Owner exact-version approval; separate guarded Data Flow continuation. Local verification: 12 model groups, 25 browser checks and three Context regressions. No executed transformation or independent Astra acceptance is claimed. [Audit](page-13-field-mapping-review.md).
+
+- [x] **14 — Data Flow** (`data.html?view=flow`): actual approved-mapping lineage, editable versioned stage contracts, explicit dependencies/branches, no-output holds, configured Data Owner approval and guarded separate ER continuation. Local checks: 14 Flow model groups, 12 Mapping groups, 35 browser assertions and three Context regressions. No execution or independent Astra acceptance is claimed. [Audit](page-14-data-flow-review.md).
 
 Latest paired acceptance: **19 functional browser groups**, clean runtime/external-request check, **3/3 focused Context regressions**, static checker **0 errors/0 warnings**, syntax and diff checks passed. [Combined results](evidence/pages-11-12/verified/results.json), [source boundaries](evidence/pages-11-12/verified/source-boundary.json). Earlier page-specific counts and corrections remain in their individual audits; they are not a single complete application test run.
 
@@ -65,16 +73,16 @@ Master: [PRD discovery/context p31](../blueprint/Four_Document_Suite_V0.1/AIAE_M
 - [ ] Demonstrate escalation and configurable **optional** reviews without bypassing required MetLife reviews. Preserve formal MetLife UAT/acceptance authority.
 - [ ] Complete final whole-application regression after all page implementations, including prior-page compatibility, project isolation, history, accessibility/responsiveness and all required transitions.
 
-### Data design — next implementation area
+### Data design — Mapping/Flow/ER completed locally; runtime database verification pending
 
 Master: [TDD workflow p109](../blueprint/Four_Document_Suite_V0.1/AIAE_Master_Sign_Off.html#TDD-AGENT-MAP), [mapping/storage p121](../blueprint/Four_Document_Suite_V0.1/AIAE_Master_Sign_Off.html#TDD-DATA), agent data preparation p211/design p213.
 
 - [x] Prototype source intake/permission/field review and current Cases/source readiness are implemented in Page12.
-- [ ] **Page13 Field mapping**: approve then implement [the pending plan](page-13-field-mapping-review.md). Confirmed defects: canvas ignores reviewed uploaded field lists; approval silently accepts suggestions and succeeds with a conflict, unmapped fields and a required target still unresolved.
-- [ ] Bind actual source record/version/field to stable mapping ID and target entity/column, with type/precision/unit/allowed values and explicit null/empty/default/format/timezone/conversion decisions. Missing business defaults require owner confirmation.
-- [ ] Preserve mapping/rule versions, actual named Data Owner review, exact current input basis, safe failure/hold reason and source reference. Keep proposed mappings distinct from human-reviewed decisions and runtime evidence.
-- [ ] Review **Data Flow** (`data.html?view=flow`) separately: actual source/rule/handoff lineage, constraints, holds, versioned review and downstream readiness. Its body has not yet been audited.
-- [ ] Review **ER/data model** (`data.html?view=model`) separately: keys, types, nullability, relationships, uniqueness/duplicate policy, permission/retention controls and versioned review.
+- [x] **Page13 Field mapping**: implemented the [approved bounded plan](page-13-field-mapping-review.md). The canvas uses actual source fields; signing does not accept proposals or bypass unresolved contracts. Local verification is recorded separately from the historical independent page checks.
+- [x] Bind local source record/version/field to stable mapping ID and target column, with recorded type/precision/unit/allowed values and explicit null/empty/default/format/timezone/conversion decisions. Pending owner/actions remain held; required-source safe holds produce no output. These are reviewed contracts, not executed transformations.
+- [x] Preserve local mapping/rule versions, actual configured Data Owner review, exact current input identities, safe failure/hold reason and source reference. Proposals, reviewed decisions and exclusions remain distinct; runtime evidence is not fabricated.
+- [x] **Page14 Data Flow** (`data.html?view=flow`): actual source/mapping/rule/target/consumer contracts, explicit dependency/branch graph and no-output holds, immutable versions/history/refresh, exact configured Data Owner review, stale release guards and separate ER continuation. [Completed scope and local checks](page-14-data-flow-review.md#completed-implementation). No record execution or independently verified connection is claimed.
+- [x] **Page15 ER/data model** (`data.html?view=model`): the schema is built from the approved mapping and flow versions, with per-column and per-relationship contracts, a migration record, protection items that need a reference, immutable versions/history/refresh, exact configured Data Owner sign-off, a separate Data stage sign-off and an explicit Continue to Design & Architecture. [Completed scope and local checks](page-15-er-model-review.md#completed-implementation). No table, migration, protection rule or constraint is executed, and no independent Astra acceptance is claimed.
 - [ ] Verify generated database code/migrations, fresh versus upgraded schema equivalence, referential failures, restart durability, approved fixture reset and recovery. A diagram does not prove a working database.
 - [ ] Keep platform PostgreSQL records separate from the generated application's approved database/schema/runtime (SQLite is a limited POC option). Do not use platform database access for POC queries.
 
@@ -83,7 +91,7 @@ Master: [TDD workflow p109](../blueprint/Four_Document_Suite_V0.1/AIAE_Master_Si
 Master: PRD p32; [TDD code contract p134](../blueprint/Four_Document_Suite_V0.1/AIAE_Master_Sign_Off.html#TDD-CODE-CONTRACT), change review p137; agent planning/design/build flows pp211–225.
 
 - [ ] Review the in-scope screen/journey/prototype/technology portions of `design.html` and `prototype.html`. Show source-linked screens/inputs, approved technology and runnable prototype evidence; exact reproduction of the reference UI is not required.
-- [ ] Reconcile legacy architecture/IT-request/governance/ARB screens with the Master's exclusions. Screen/data design remains in scope; enterprise architecture/ARB administration must not silently remain active required delivery steps.
+- [x] **Page16 local Design correction:** reference diagrams and complete galleries restored; current Data lineage, explicit coverage against actual cases, immutable Design versions, configured reviewer decisions and separate exact-version sign-off implemented. Enterprise architecture/ARB administration removed from the active Design screens and required gate sequence. [Scope, verification and limits](page-16-design-architecture-review.md). This does not certify the standalone prototype runtime, integrations or generated application.
 - [ ] Review `plan.html`: tasks, dependencies, selected reviews, permitted files/interfaces, expected outputs and development-check plan against current approved inputs. Shared-file task ordering must be explicit.
 - [ ] Review `build.html`: actual generated application code/configuration/database changes, permitted write boundaries, isolated build/start and exact candidate identity.
 - [ ] Implement/verify approved edits to AIAE-built code after intervening human edits, preserving unrelated work and stopping conflicts. Do not import/maintain unrelated applications merely because a repository is accessible.
@@ -152,8 +160,24 @@ Master: PRD exclusions pp55–58; TDD scope p107; Appendix B p242. Exclusions st
 
 1. Read [Developer handover](DEVELOPER_HANDOVER.md) and the completed page audits before editing shared files.
 2. Start from the approved/completed Pages01–12 baseline. Preserve existing user edits and the original prototype target.
-3. Obtain explicit approval for [Page13 Field mapping](page-13-field-mapping-review.md) before implementation; later screens require their own bounded reviews.
+3. Pages13–15 and the corrected Page16 local Design review scope are implemented and locally verified. Next review the standalone prototype runtime and **Page17 Plan**, then Build. Runnable generated code, database execution and formal enterprise/MetLife acceptance remain open.
 4. Assign one writer per shared file, verify each affected page plus integration boundaries, retain evidence, and provide an exact tested browser route on every completion.
 5. Update this checklist only from demonstrated evidence. Leave actual service/deployment/UAT tasks unchecked until their own acceptance passes.
 
 Supporting inventory: [remaining Master/route scan](evidence/master-handover-inventory.md). Browser evidence uses isolated local profiles; synthetic QA projects were not injected into the user's saved browser storage. One provisional Page12 baseline capture was overwritten during work and is explicitly identified as later evidence in its audit; the preserved source snapshot and independent acceptance evidence remain available.
+
+
+### Prototype tour blank-screen correction — 17 November 2026
+
+Fixed the Japan walkthrough opening the India-only WhatsApp/SMS template screen with zero workflows. T42 now opens Japan's populated sign-up screen while preserving India's template preview. Unsupported template links fall back to sign-up; the screen selector matches the rendered content and includes the template option only where supplied. Tour narration describes navigation without promising India-only language controls in Japan. Read-only previews expose no approval button and disable change requests.
+
+Verified Japan's Japanese form and India's five template cards in the browser; market-content regression and seven project-tour checks pass. Static checker: zero errors/warnings. Changes remain unstaged; temporary screenshot removed. This verifies sample UI, not a running generated application or external messaging.
+
+
+### Design walkthrough visibility and Next behavior — 17 November 2026
+
+Fixed competing scroll actions: the Design page no longer scrolls to coverage after the tour targets review/sign-off. The tour waits for page mounts and positions the target below the visible sticky header immediately; supporting access notes retain their independent scrolling. Consecutive Design steps now highlight distinct surfaces: component-flow summary, history control, screen gallery, output-review checklist and exact-version sign-off. Narration references the current Architecture / Prototype & review navigation. The 65-step sequence and approval requirements are preserved.
+
+Verification: 14 automated tests pass, including visible spotlight checks for all 15 Design steps in Japan and India, three mobile review targets, single-step Next progression for both markets, and the complete 65-step tour regression. A real browser Next click moved directly from output review to visible sign-off without manual scrolling. Static checks: zero errors/warnings; syntax and whitespace checks pass. Temporary screenshot removed; staged index unchanged.
+
+Files: `assets/js/tour.js`, `assets/js/pages/design.js`, `assets/js/data/tour-steps.js`, `dev/check.js`, `docs/CONTRACT.md`, new `dev/design-tour-visibility.test.js` and extended `dev/tour-project.test.js` (paths relative to `metlife-lead-nurture-aiae`).

@@ -35,9 +35,14 @@
   var SCREENS = ['signin', 'lead', 'workflow'].concat(NAV.map(function (n) { return n.key; }));
   var STAGES = ['New', 'In nurture', 'Ready for sales', 'Handed off', 'Paused', 'Opted out'];
 
+  function screenChoices(ctx) {
+    var prototype = AIAE.content(ctx.sys, 'design').prototype || {};
+    return HERO_SCREENS.concat(ctx.sys.market === 'IN' && (prototype.templates || []).length
+      ? [{ key: 'message-templates', label: 'WhatsApp & SMS templates', group: 'Sales' }] : []);
+  }
   function heroScreen(ctx) {
     var p = ctx.params.screen;
-    if (p && (HERO_KEYS.indexOf(p) !== -1 || p === 'message-templates')) return p;
+    if (p && screenChoices(ctx).some(function (s) { return s.key === p; })) return p;
     if (p === 'signin') return 'advisor-signin';
     if (p === 'dashboard') return 'campaign-dashboard';
     if (p === 'leads') return 'lead-queue';
@@ -48,7 +53,7 @@
     return HERO_KEYS.indexOf(key) !== -1 || key === 'message-templates';
   }
   function screenInfo(key, ctx) {
-    var s = HERO_SCREENS.filter(function (x) { return x.key === key; })[0];
+    var s = (ctx ? screenChoices(ctx) : HERO_SCREENS).filter(function (x) { return x.key === key; })[0];
     if (s) {
       if (s.group === 'Sales' && ctx && ctx.sys && ctx.sys.market === 'JP') {
         return { key: s.key, label: s.label, group: 'Advisor' };
@@ -111,7 +116,7 @@
   function fmt(n) { return Number(n).toLocaleString('en-IN'); }
   function sel(b) { return raw(b ? ' selected' : ''); }
   function chk(b) { return raw(b ? ' checked' : ''); }
-  function versions(ctx) { return AIAE.design ? AIAE.design.versions(ctx.sys) : []; }
+  function versions(ctx) { return AIAE.preview ? ((AIAE.content(ctx.sys,'design').prototype||{}).versions||[]) : AIAE.design ? AIAE.design.versions(ctx.sys) : []; }
   function curV(ctx) {
     var list = versions(ctx), p = Number(ctx.params.v);
     if (p && list.some(function (x) { return x.v === p; })) return p;
@@ -192,7 +197,7 @@
           <select id="p-proto-screen-sel" class="p-proto-screen-select" data-action="proto-switch-screen">
             ${['Customer', sys.market === 'JP' ? 'Advisor' : 'Sales', 'Manager'].map(function (grp) {
               return h`<optgroup label="${grp}">
-                ${HERO_SCREENS.filter(function (s) { return (s.group === 'Sales' && sys.market === 'JP' ? 'Advisor' : s.group) === grp; }).map(function (s) {
+                ${screenChoices(ctx).filter(function (s) { return (s.group === 'Sales' && sys.market === 'JP' ? 'Advisor' : s.group) === grp; }).map(function (s) {
                   return h`<option value="${s.key}"${sel(s.key === sc)}>${s.label}</option>`;
                 })}
               </optgroup>`;
@@ -203,10 +208,10 @@
         ${uat ? h`<span class="p-proto-uat">${icon('users', { size: 12 })}User testing</span>` : ''}
       </div>
       <div class="p-proto-banner__end">
-        <button type="button" class="p-proto-btn p-proto-btn--edit" data-action="proto-open-change" data-screen="${sc}">
+        <button type="button" class="p-proto-btn p-proto-btn--edit" data-action="proto-open-change" data-screen="${sc}"${raw(AIAE.preview ? ' disabled title="Return to saved work to request changes"' : '')}>
           ${icon('edit', { size: 14 })}<span>Request change on this screen</span>
         </button>
-        ${isApproved ? h`<span class="p-proto-approved">${icon('check-circle', { size: 14 })}<span>Design approved</span></span><a class="p-proto-btn p-proto-btn--plan" href="${ctx.nav.stageHref(sys, 'plan')}"><span>Build Plan</span>${icon('arrow-right', { size: 12 })}</a>` : h`<button type="button" class="p-proto-btn p-proto-btn--approve" data-action="proto-approve-btn">
+        ${AIAE.preview ? h`<span class="p-proto-uat">Read-only reference</span>` : isApproved ? h`<span class="p-proto-approved">${icon('check-circle', { size: 14 })}<span>Design approved</span></span><a class="p-proto-btn p-proto-btn--plan" href="${ctx.nav.stageHref(sys, 'plan')}"><span>Build Plan</span>${icon('arrow-right', { size: 12 })}</a>` : h`<button type="button" class="p-proto-btn p-proto-btn--approve" data-action="proto-approve-btn">
           ${icon('check', { size: 14 })}<span>Approve prototype</span>
         </button>`}
         ${uat ? h`<a class="p-proto-report" href="${ctx.nav.href('uat', { sys: sys.id, view: 'testing', tab: 'issues' })}">${icon('flag', { size: 14 })}<span>Report an issue</span></a>` : ''}

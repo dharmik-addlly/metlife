@@ -27,7 +27,7 @@
 
   var G = { srcW: 248, trW: 200, tgW: 248, gutMin: 88, gutMax: 190, margin: 16, top: 60, gap: 20, head: 48, row: 28, foot: 28, trH: 62, trGap: 18 };
   var TYPE_LABEL = { text: 'text', email: 'email', phone: 'phone', url: 'url', code: 'code', id: 'id', time: 'time', date: 'date', bool: 'yes/no', int: 'number' };
-  var STATUS_TEXT = { suggested: 'AI suggestion', confirmed: 'confirmed', conflict: 'conflict', review: 'needs review' };
+  var STATUS_TEXT = { suggested: 'reference proposal', confirmed: 'reviewed contract', conflict: 'conflict', review: 'needs review' };
   var RANK = { conflict: 4, review: 3, suggested: 2, confirmed: 1 };
 
   /* ------------------------------------------------------------ layout */
@@ -143,7 +143,7 @@
       var a = L.pos.ports[e.from], b = L.pos.ports[e.to];
       if (!a || !b) return;
       var status = e.status || 'confirmed';
-      var badge = status === 'suggested' || status === 'review' ? { kind: 'ai', text: 'AI', long: 'AI · ' + (e.confidence || 0) + '%' } : (status === 'conflict' ? { kind: 'conflict', text: '!', long: '!' } : null);
+      var badge = status === 'suggested' || status === 'review' ? { kind: 'ai', text: 'Ref', long: 'Reference proposal · not executed' } : (status === 'conflict' ? { kind: 'conflict', text: '!', long: '!' } : null);
       var via = toArr(e.via).filter(function (t) { return L.pos.transforms[t]; });
       if (via.length) {
         var tin = L.pos.ports[via[0] + ':in'], tout = L.pos.ports[via[via.length - 1] + ':out'];
@@ -246,7 +246,7 @@
       var isSel = anySel && s.maps.indexOf(sel.id) !== -1;
       var isDim = (anySel && !isSel) || s.maps.every(function (id) { return dim && dim[id]; });
       var id = s.maps[0];
-      var tip = s.status === 'suggested' ? 'AI suggestion · click to check' : (s.status === 'conflict' ? 'Conflict · click to resolve' : 'Confirmed mapping · click to see details');
+      var tip = s.status === 'suggested' ? 'Reference proposal · click to review' : (s.status === 'conflict' ? 'Conflict · click to resolve' : 'Reviewed contract · click to see details');
       return '<g class="d-edge p-data-map-edge' + (isSel ? ' is-selected' : '') + (isDim ? ' is-dim' : '') + '" data-status="' + esc(s.status) + '" data-maps="' + esc(s.maps.join(' ')) + '"><path class="d-edge__under" d="' + esc(s.d) + '"/><path class="d-edge__line" d="' + esc(s.d) + '"/>' +
         badgeSvg(s.badge) + '<path class="p-data-map-hit" d="' + esc(s.d) + '" data-node="edge" data-edge-hit="' + esc(id) + '"><title>' + esc(tip) + '</title></path></g>';
     }).join('');
@@ -272,7 +272,7 @@
   }
   function legendHtml() {
     return h`<div class="d-legend d-legend--overlay p-data-map-legend" role="group" aria-label="Legend">
-      <span class="d-legend__item">${raw('<svg class="d-legend__line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true"><g class="d-edge" data-status="suggested"><path class="d-edge__line" d="M1 5 H27"/></g></svg>')}<span>AI suggestion</span></span>
+      <span class="d-legend__item">${raw('<svg class="d-legend__line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true"><g class="d-edge" data-status="suggested"><path class="d-edge__line" d="M1 5 H27"/></g></svg>')}<span>Reference proposal</span></span>
       <span class="d-legend__item">${raw('<svg class="d-legend__line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true"><g class="d-edge" data-status="confirmed"><path class="d-edge__line" d="M1 5 H27"/></g></svg>')}<span>Confirmed</span></span>
       <span class="d-legend__item">${raw('<svg class="d-legend__line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true"><g class="d-edge" data-status="conflict"><path class="d-edge__line" d="M1 5 H27"/></g></svg>')}<span>Conflict</span></span>
       <span class="d-legend__item">${icon('lock', { size: 12 })}<span>Personal data</span></span>

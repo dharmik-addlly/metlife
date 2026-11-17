@@ -71,3 +71,24 @@ Combined acceptance: **19 functional browser groups passed**, plus no runtime er
 Nine implementation files changed across both pages: Cases page/data/CSS, Sources page/data/CSS, testCases-only `model.js`, T30 tour steps and the static checker vocabulary. Core, shell, general drawer/components and Context sources are unchanged from this pair's baseline. Requirements review data/render spans and Data mapping/flow/model renderers match pre-change source. Differential checks preserve unrelated gates' approval capabilities.
 
 Evidence: [independent runner](evidence/pages-11-12/verify-cases-sources.cjs), [accepted checks](evidence/pages-11-12/verified/results.json), [source boundaries](evidence/pages-11-12/verified/source-boundary.json), [exact route captures](evidence/pages-11-12/verified/tested-routes.json). Field mapping remains a separate unapproved page review.
+
+
+## Cases tour targets and review presentation correction — 16 November 2026
+
+The user reported the missing spotlight on the expected-results step and the raw review panel in the same read-only preview. The legacy reference branch rendered proposal tiles and generic current-case prerequisites, but omitted `cases-lock` and `uat-draft`. A focused browser regression reproduced both missing targets before the fix.
+
+Cases-only presentation now provides meaningful reference sections for expected-result protection (`cases-lock`), the QA Lead/Business Owner review (`cases-decision`), and UAT planning (`uat-draft`). The preview retains no saved case version, approval or locked result. Tour copy explains the saved-work behavior rather than asserting the reference preview is approved. Step IDs, routes, highlight keys and order remain intact.
+
+Actual saved review panels now use styled reviewer cards, clear statuses and collapsed review-item details rather than raw bullets. Named reviewers, sign-off conditions and action handlers are unchanged. A single visible lock-target wrapper covers all saved lock messages, including invalidated and changes-requested banners. Reference tiles have compact requirement labels. Reference-only mobile spacing keeps the review introduction and both role cards clear of the tour panel; no global tour-engine changes were required.
+
+Verification:
+
+- New retained `dev/cases-tour.test.js` passes for **T30A, T30B, T30C and T30D**: the exact target exists, spotlight is visible, no missing-target notice appears, and no case version/approval/approved-lock state is fabricated.
+- Eight isolated saved-case checks passed: real unapproved draft, collapsed review reasons, two reviewer cards, one visible lock target and no fake approved lock in both invalidated/changes-requested states, plus clean runtime/external-request checks. The fixture began with a real recorded Version5 approval and opened a controlled Version6 draft using the existing action.
+- Desktop1440×900 and mobile390×844 have no horizontal document overflow or runtime errors. A separate visual review passed; the mobile tour/review-heading overlap was resolved with a reference-only spacing adjustment.
+- Three existing Context browser regressions, JavaScript syntax, static checking (zero errors/warnings), and whitespace checks passed.
+- Mutation/action/form code and the requirements/case model were preserved. The pre-existing staging area was unchanged; all new code, regression-test and progress-note edits remain unstaged for user review.
+
+Run the focused regression from the prototype directory with `node --test dev/cases-tour.test.js` (existing supported Chrome/Edge launcher required). Reproduce the reported step with `requirements.html?sys=jp-newsletter&ws=ws-jp-digital-sales&view=cases&at=data.sources&tourId=T30C&demo=1&u=1&coach=0`. The named-review step uses `tourId=T30B&at=requirements.approved`; UAT planning uses `tourId=T30D&at=data.sources`.
+
+No screenshots, browser fixtures, verification scripts/results or logs are retained in the repository. Temporary browser material was cleaned up; only the focused regression test and this summary remain. This UI/tour correction does not certify executed UAT or formal MetLife acceptance.

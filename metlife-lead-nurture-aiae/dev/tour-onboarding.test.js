@@ -8,8 +8,10 @@ function smoke(port, expression, pages, wait = 600) {
   const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', String(port), '--fresh', '--wait', String(wait), '--eval', expression, ...pages], {
     cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 240000
   });
-  assert.equal(run.status, 0, run.stdout.slice(-16000) + run.stderr);
-  return JSON.parse(run.stdout);
+  let reports;
+  try { reports=JSON.parse(run.stdout); } catch (_) { assert.fail(run.stdout.slice(-4000)+run.stderr); }
+  assert.equal(run.status,0,JSON.stringify(reports.filter(r=>!r.ok).map(r=>({page:r.page,errors:r.errors,selftest:r.selftest,eval:r.eval})),null,2)+run.stderr);
+  return reports;
 }
 
 test('every Demo tour step opens its screen and visible spotlight for a first-time viewer', () => {
@@ -20,7 +22,7 @@ test('every Demo tour step opens its screen and visible spotlight for a first-ti
   const ids = steps.map(step => step.id);
   assert.ok(ids.indexOf('T28') < ids.indexOf('T30') && ids.indexOf('T30') < ids.indexOf('T30A'));
   assert.ok(ids.indexOf('T30') < ids.indexOf('T36'));
-  assert.match(steps.find(step => step.id === 'T30').narration, /Business Owner.*Technical Lead.*prototype/i);
+  assert.match(steps.find(step => step.id === 'T30').narration, /Business Owner.*Technical Lead.*test and UAT case review/i);
   const pages = steps.map((step, i) => {
     const query = new URLSearchParams({ ...(step.params || {}), tour: String(i), tourId: step.id, demo: '1', preview: '1', freeze: '1', coach: '0' });
     return `${step.page.replace(/\.html$/, '')}.html?${query}`;

@@ -7,7 +7,9 @@
  *
  * Slice: sys.data = { sources:{[id]:{status:'found'|'confirmed',at}}, added:[source], matched, map:{[mapId]:{status,
  *   transform,precedence,by,at}}, extra:[mapping], notNeeded:{[ref]:reason}, required:{[ref]:{how,by,at}},
- *   protection:{[id]:bool}, revision } */
+ *   protection:{[id]:bool}, revision,
+ *   mapping:{versions:[],currentId,reviews:[]}, flowContracts:{versions:[],currentId,reviews:[]},
+ *   modelContracts:{versions:[],currentId,reviews:[]} } */
 (function () {
   'use strict';
   var AIAE = window.AIAE;
@@ -564,9 +566,565 @@
     ((c.map && c.map.nodes) || []).forEach(function (n) { if (n.outOfScope) return; (n.fields || []).forEach(function (x) { out.push(n.id + '.' + x.id); }); });
     return out;
   }
+  /* Page 13: immutable, project-local mapping contracts. Reference libraries are proposals only. */
+  function mappingStore(sys) { var s=st(sys); if (!s.mapping) s.mapping={versions:[],reviews:[]}; return s.mapping; }
+  function mappingVersion(sys, id) { var m=sys.data && sys.data.mapping; return m && m.versions.filter(function(v){return v.id===(id || m.currentId);})[0] || null; }
+  function mappingBasis(sys) {
+    var r=sys.requirements || {}, cases=r.cases || {}, g=sys.gates || {};
+    var rv=(r.versions || []).slice(-1)[0], cv=(cases.versions || []).slice(-1)[0];
+    function approval(key){var gate=g[key] || {};return {version:gate.version,status:gate.status,signoffs:gate.signoffs,approvedBy:gate.approvedBy,approvedAt:gate.approvedAt};}
+    return JSON.stringify({project:sys.id,requirements:[r.version,rv && rv.number,rv && rv.at],cases:[cases.inputVersion,cv && cv.number,cv && cv.at],requirementsApproval:approval('requirements'),casesApproval:approval('testCases'),dataOwner:sys.approvers && sys.approvers.dataOwner,
+      sources:sourceList(sys).map(function(src){var rec=U.clone(sourceRecord(sys,src.id));delete rec.history;delete rec.preview;return rec;}),targets:lib(sys).entities,required:lib(sys).map.required,transforms:lib(sys).map.transforms});
+  }
+  function fieldId(name) { return 'field-' + encodeURIComponent(name).replace(/\./g,'%2E'); }
+  function currentMappingContent(sys) {
+    var c=U.clone(lib(sys)), original=U.clone(c.map), proposals=[];
+    c.sources=sourceList(sys).map(function(src){var rec=sourceRecord(sys,src.id);return Object.assign({},src,{name:rec.name,table:rec.table,system:rec.system});});
+    c.map.nodes=sourceList(sys).map(function(src){
+      var rec=sourceRecord(sys,src.id), old=nodeOf({map:original},src.node);
+      var node={id:src.id,source:src.id,title:rec.name,subtitle:'Source Version '+rec.version+' · '+rec.provenance,icon:src.icon || 'database',fields:rec.fields.map(function(f){return {id:fieldId(f.name),label:f.name,type:f.type,required:!!f.required,meaning:f.meaning,sourceRecord:src.id,sourceVersion:rec.version,sourceField:f.name,sourceRef:rec.sourceRef,sourceOutput:rec.sourceVersion,permittedUse:rec.permittedUse};})};
+      (original.mappings || []).forEach(function(m){var sp=splitRef(m.from); if(old && sp.node===old.id && rec.fields.some(function(f){return f.name===sp.field;})) proposals.push({id:m.id,from:src.id+'.'+fieldId(sp.field),to:m.to,via:m.via || [],status:m.status==='conflict' ? 'conflict' : 'suggested',origin:'reference',confidence:null,usedIn:m.usedIn || [],rationale:'Reference proposal; not reviewed or executed.',precedenceOptions:m.precedence || [],issue:m.issue || '',conflictWith:m.conflictWith || null,sourceRecord:src.id,sourceVersion:rec.version,sourceField:sp.field});});
+      return node;
+    });
+    c.map.mappings=proposals;
+    c.map.unmapped=[];
+    c.map.required=[];
+    c.entities.forEach(function(e){e.fields.forEach(function(f){var ref=e.id+'.'+f.id, old=(original.required || []).filter(function(r){return r.field===ref;})[0];if(f.required || old)c.map.required.push({field:ref,why:old ? old.why : 'Required target needs a reviewed source or explicit safe hold.',req:old && old.req});});});
+    return c;
+  }
+  function mappingContent(sys, id) { var v=mappingVersion(sys,id); return v ? U.clone(v.content) : currentMappingContent(sys); }
+  function mappingMaps(sys, id) { var v=mappingVersion(sys,id);return U.clone(v ? v.maps : currentMappingContent(sys).map.mappings); }
+  function mappingOptions(sys) { var v=mappingVersion(sys), session=AIAE.store && AIAE.store.get().session;return {projectId:sys.id,version:v && v.id,basis:mappingBasis(sys),by:session && session.userId || null}; }
+  function mappingGuard(sys, opts, allowStale, allowApproved) {
+    opts=opts || {};var v=mappingVersion(sys);
+    if (AIAE.preview || opts.projectId!==sys.id || !knownActor(sys,opts.by) || opts.by!==mappingOptions(sys).by) return 'A known project reviewer must act in this saved project.';
+    if (opts.version!==(v && v.id) || opts.basis!==mappingBasis(sys)) return 'The mapping or inputs changed. Keep your edits and review the latest version.';
+    if (!allowStale && (!v || v.basis!==mappingBasis(sys) || sourceReadiness(sys).length)) return 'Review current sources and explicitly refresh the mapping first.';
+    if (!allowApproved && currentMappingApproval(sys)) return 'Create a new draft before changing an approved mapping.';
+    return null;
+  }
+  function publishMapping(sys, draft, by) {
+    var store=mappingStore(sys), v=U.clone(draft);
+    v.id=store.versions.length+1;v.projectId=sys.id;v.by=by;v.at=Date.now();
+    store.versions.push(v);store.currentId=v.id;st(sys).matched=true;st(sys).done=false;
+    artMapping(sys,{status:'draft',version:v.id,approvedBy:null,approvedAt:null});sync(sys);
+    return {ok:true,version:v};
+  }
+  function mappingRefreshPreview(sys) {
+    var prior=mappingVersion(sys), c=currentMappingContent(sys), maps=c.map.mappings, kept=0, removed=[];
+    if(prior) {
+      maps=maps.filter(function(m){return !prior.maps.some(function(p){return p.id===m.id;});});
+      prior.maps.forEach(function(m){
+        var sf=sourceField(c,m.from);
+        if(!sf || !targetField(c,m.to)){removed.push(m.id);return;}
+        var copy=U.clone(m);copy.sourceVersion=sf.sourceVersion;
+        if(prior.basis!==mappingBasis(sys)){copy.status=copy.status==='conflict' ? 'conflict' : 'suggested';delete copy.by;delete copy.at;}
+        maps.push(copy);kept++;
+      });
+    }
+    var exclusions={},rules={};
+    if(prior){Object.keys(prior.exclusions).forEach(function(ref){if(sourceField(c,ref))exclusions[ref]=Object.assign({},prior.exclusions[ref],{reviewed:prior.basis===mappingBasis(sys) && prior.exclusions[ref].reviewed});});Object.keys(prior.rules).forEach(function(ref){if(targetField(c,ref))rules[ref]=Object.assign({},prior.rules[ref],{reviewed:prior.basis===mappingBasis(sys) && prior.rules[ref].reviewed});});}
+    return {basis:mappingBasis(sys),content:c,maps:maps,exclusions:exclusions,rules:rules,kept:kept,removed:removed};
+  }
+  function refreshMapping(sys, opts, preview) {
+    var reason=mappingGuard(sys,opts,true,true);if(reason)return {ok:false,reason:reason};
+    if(sourceReadiness(sys).length)return {ok:false,reason:sourceReadiness(sys)[0]};
+    if(!preview || preview.basis!==mappingBasis(sys))return {ok:false,reason:'Refresh preview is stale.'};
+    /* Recompute; the preview is never trusted as a submitted contract. */
+    return publishMapping(sys,mappingRefreshPreview(sys),opts.by);
+  }
+  function newMappingDraft(sys, opts) {var reason=mappingGuard(sys,opts,false,true);if(reason)return {ok:false,reason:reason};return publishMapping(sys,mappingVersion(sys),opts.by);}
+  var CONTRACT_KEYS=['type','precision','unit','allowedValues','required','nulls','empty','defaultValue','format','timezone','conversion','failure','reference','reason'];
+  function contractReason(contract) {
+    if(!contract || CONTRACT_KEYS.some(function(k){return typeof contract[k]!=='string' || !contract[k].trim() || /^n\/a\s*:?$/i.test(contract[k].trim()) || contract[k].length>4000;}))return 'Complete every contract decision; use “N/A: reason” where it does not apply.';
+    return null;
+  }
+  function mappingDecisionReason(sys, v, item, mode) {
+    var c=v.content, sf=sourceField(c,item.from), tf=targetField(c,item.to), reason=contractReason(item.contract);
+    if(reason)return reason;
+    if(mode==='exclude') {
+      if(!sf || sf.required || /consent|opt.?in|(^|_)id$|score/i.test(sf.sourceField))return 'Required, consent, identifier and supplied-score fields cannot be excluded.';
+      return null;
+    }
+    if(!tf)return 'Choose an actual target column.';
+    if(item.contract.type!==tf.type)return 'The recorded type must match the selected target column.';
+    if(mode==='hold') {
+      if(item.contract.nulls!=='hold' || item.contract.empty!=='hold' || item.contract.defaultValue!=='none' || item.contract.conversion!=='hold; no output')return 'A missing required source must retain a safe hold: null/empty hold, default none, conversion hold; no output.';
+      return null;
+    }
+    if(!sf)return 'Choose an actual current source field.';
+    if(sf.sourceVersion!==item.sourceVersion || sf.sourceRecord!==item.sourceRecord || sf.sourceField!==item.sourceField)return 'The source field version changed.';
+    if(/(^|_)score$/i.test(sf.sourceField) && (item.contract.conversion!=='unchanged' || !/(^|\.)score$/.test(item.to)))return 'Supplied scores must map unchanged to a score column.';
+    if(item.status==='conflict' || (item.precedenceOptions && item.precedenceOptions.length && !v.maps.some(function(m){return m.to===item.to && m.from===item.precedence;})))return 'Record the explicit conflict precedence before review.';
+    return null;
+  }
+  function saveMappingDecision(sys, item, mode, opts) {
+    if(!item || typeof item!=='object' || Array.isArray(item))return {ok:false,reason:'A mapping decision object is required.'};
+    var reason=mappingGuard(sys,opts);if(reason)return {ok:false,reason:reason};
+    if(['map','exclude','hold','remove','undo-exclude','undo-hold'].indexOf(mode)<0)return {ok:false,reason:'Unknown mapping action.'};
+    var v=U.clone(mappingVersion(sys)), old=v.maps.filter(function(m){return m.id===item.id;})[0], next=U.clone(item);
+    if(mode==='remove') {if(!old)return {ok:false,reason:'Unknown mapping ID.'};v.maps=v.maps.filter(function(m){return m.id!==item.id;});}
+    else if(mode==='undo-exclude') {if(!v.exclusions[item.from])return {ok:false,reason:'Unknown excluded field.'};delete v.exclusions[item.from];}
+    else if(mode==='undo-hold') {if(!v.rules[item.to])return {ok:false,reason:'Unknown target rule.'};delete v.rules[item.to];}
+    else {
+      if(mode==='map') {
+        if(item.id && !old)return {ok:false,reason:'Unknown mapping ID.'};
+        var sf=sourceField(v.content,item.from);if(!sf)return {ok:false,reason:'Unknown source field.'};
+        next=Object.assign({},old || {},next,{sourceRecord:sf.sourceRecord,sourceVersion:sf.sourceVersion,sourceField:sf.sourceField,status:'confirmed',by:opts.by,at:Date.now(),origin:'user',confidence:null,via:[]});
+        if(old && old.status==='conflict' && !(next.precedenceOptions || []).length)return {ok:false,reason:'Conflict options are missing.'};
+        if(v.maps.some(function(m){return m.id!==item.id && m.from===item.from && m.to===item.to;}))return {ok:false,reason:'That mapping already exists.'};
+      }
+      reason=mappingDecisionReason(sys,v,next,mode);if(reason)return {ok:false,reason:reason};
+      if((next.contract.pendingOwner || next.contract.pendingAction) && (!knownActor(sys,next.contract.pendingOwner) || !next.contract.pendingAction))return {ok:false,reason:'Record a known pending-input owner ID and an action.'};
+      next.by=opts.by;next.at=Date.now();next.reviewed=!(next.contract.pendingOwner || next.contract.pendingAction);if(!next.reviewed && mode==='map')next.status='review';
+      if(mode==='map') {
+        next.id=old ? old.id : 'MAP-'+encodeURIComponent(next.from)+'-to-'+encodeURIComponent(next.to);
+        v.maps=v.maps.filter(function(m){return m.id!==next.id;}).concat([next]);delete v.exclusions[next.from];delete v.rules[next.to];
+      } else if(mode==='exclude') {v.exclusions[next.from]=next;v.maps=v.maps.filter(function(m){return m.from!==next.from;});}
+      else {if(!v.content.map.required.some(function(r){return r.field===next.to;}))return {ok:false,reason:'This target is not a required-source decision.'};v.rules[next.to]=next;}
+    }
+    return publishMapping(sys,v,opts.by);
+  }
+  function mappingReasons(sys, id) {
+    var v=mappingVersion(sys,id), out=sourceReadiness(sys).slice();
+    if(!v || v.projectId!==sys.id)return out.concat(['Prepare a current mapping version.']);
+    if(v.basis!==mappingBasis(sys))out.push('Mapping inputs changed; preview and apply a refresh.');
+    scopeFields(v.content).forEach(function(ref){var ex=v.exclusions[ref], maps=v.maps.filter(function(m){return m.from===ref;});
+      if(ex){if(!ex.reviewed || !knownActor(sys,ex.by) || mappingDecisionReason(sys,v,ex,'exclude'))out.push(ref+': exclusion needs review.');}
+      else if(!maps.length)out.push(ref+': map this field or record a permitted exclusion.');
+    });
+    v.maps.forEach(function(m){if(m.status!=='confirmed' || !m.reviewed || !knownActor(sys,m.by) || mappingDecisionReason(sys,v,m,'map'))out.push(m.id+': review the mapping and its contract.');});
+    v.content.map.required.forEach(function(r){var rule=v.rules[r.field];if(!v.maps.some(function(m){return m.to===r.field && m.status==='confirmed';}) && (!rule || !rule.reviewed || !knownActor(sys,rule.by) || mappingDecisionReason(sys,v,rule,'hold')))out.push(r.field+': required source or safe hold needs review.');});
+    /* Multiple sources for one target require an explicit, consistent precedence decision. */
+    var targets={};v.maps.forEach(function(m){(targets[m.to] || (targets[m.to]=[])).push(m);});
+    Object.keys(targets).forEach(function(ref){var maps=targets[ref];if(maps.length>1 && maps.some(function(m){return !m.precedence || !m.contract || !m.contract.reason || m.precedence!==maps[0].precedence || !maps.some(function(winner){return winner.from===m.precedence;});}))out.push(ref+': conflicting sources need the same explicit precedence and a reason.');});
+    return out;
+  }
+  function currentMappingApproval(sys) {
+    var v=mappingVersion(sys), store=sys.data && sys.data.mapping;
+    return !!(v && store && store.reviews.some(function(r){return r.version===v.id && r.projectId===sys.id && r.basis===v.basis && r.by===(sys.approvers && sys.approvers.dataOwner) && knownActor(sys,r.by) && r.at;}) && !mappingReasons(sys).length);
+  }
+  function approveMapping(sys, opts) {
+    var reason=mappingGuard(sys,opts);if(reason)return {ok:false,reason:reason};
+    if(opts.by!==(sys.approvers && sys.approvers.dataOwner))return {ok:false,reason:'Only the configured Data Owner can approve this version.'};
+    var reasons=mappingReasons(sys);if(reasons.length)return {ok:false,reason:reasons[0]};
+    var v=mappingVersion(sys);mappingStore(sys).reviews.push({projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()});
+    artMapping(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:Date.now()});sync(sys);return {ok:true};
+  }
+
+  /* Page14: flow contracts describe intended local behavior; they never execute records. */
+  function flowStore(sys) { var s=st(sys);if(!s.flowContracts)s.flowContracts={versions:[],reviews:[]};return s.flowContracts; }
+  function flowVersion(sys,id) { var store=sys.data && sys.data.flowContracts;return store && store.versions.filter(function(v){return v.id===(id || store.currentId);})[0] || null; }
+  function flowBasis(sys) { var m=mappingVersion(sys), store=sys.data && sys.data.mapping;return JSON.stringify({projectId:sys.id,mappingBasis:mappingBasis(sys),mappingVersion:m && m.id,mappingReviews:store && store.reviews.filter(function(r){return m && r.version===m.id;})}); }
+  function flowOptions(sys) { var v=flowVersion(sys), o=mappingOptions(sys);return {projectId:sys.id,version:v && v.id,basis:flowBasis(sys),by:o.by}; }
+  function flowGuard(sys,opts,refresh,draft) {
+    opts=opts || {};var v=flowVersion(sys);
+    if(AIAE.preview || opts.projectId!==sys.id || !knownActor(sys,opts.by) || opts.by!==mappingOptions(sys).by)return 'A known current reviewer must act in this saved record.';
+    if(opts.version!==(v && v.id) || opts.basis!==flowBasis(sys))return 'The flow or inputs changed. Keep your edits and review the latest version.';
+    if(!currentMappingApproval(sys))return 'Current mapping approval is required.';
+    if(!refresh && (!v || v.basis!==flowBasis(sys)))return 'Preview and apply a refresh from the current mapping first.';
+    if(!draft && currentFlowApproval(sys))return 'Create a new draft before editing an approved flow.';
+    return null;
+  }
+  function flowLineage(sys) {
+    var m=mappingVersion(sys);if(!m)return null;
+    return U.clone({mappingVersion:m.id,maps:m.maps,exclusions:m.exclusions,rules:m.rules,nodes:m.content.map.nodes,entities:m.content.entities,required:m.content.map.required});
+  }
+  function flowStageId(id) { return 'step-'+encodeURIComponent(id).replace(/[!'()*]/g,function(c){return '%'+c.charCodeAt(0).toString(16).toUpperCase();}); }
+  function flowProposals(lineage) {
+    if(!lineage)return [];
+    var held=Object.keys(lineage.rules), stages=lineage.maps.map(function(m){var con=m.contract||{};return {id:flowStageId(m.id),title:'Mapping to '+m.to,purpose:'',mappingIds:[m.id],holdTargets:[],inputTargets:[],outputTargets:held.length ? [] : [m.to],dependsOn:[],branches:[],mode:held.length ? 'hold' : 'process',constraints:'',ruleRefs:con.reference||'',failure:con.failure||'No output; preserve the approved mapping hold.',reason:'',ownerId:null,connection:'none',interfaceRef:'',authorizationRef:'',evidence:'',pendingOwner:'',pendingAction:'',reviewed:false};});
+    held.forEach(function(ref){var rule=lineage.rules[ref],con=(rule&&rule.contract)||{};stages.push({id:flowStageId('hold-'+ref),title:'Hold '+ref,purpose:'',mappingIds:[],holdTargets:[ref],inputTargets:[ref],outputTargets:[],dependsOn:[],branches:[],mode:'hold',constraints:'No output; preserve the approved mapping hold.',ruleRefs:con.reference||'',failure:con.failure||'No output; preserve the approved mapping hold.',reason:'',ownerId:null,connection:'none',interfaceRef:'',authorizationRef:'',evidence:'',pendingOwner:'',pendingAction:'',reviewed:false});});
+    return stages;
+  }
+  function flowRefreshPreview(sys) {
+    var lineage=flowLineage(sys), prior=flowVersion(sys), proposals=flowProposals(lineage), stages=prior ? U.clone(prior.stages) : [], added=[], obsolete=[];
+    if(!lineage)return {basis:flowBasis(sys),lineage:null,stages:stages,added:added,obsolete:obsolete};
+    if(!prior)stages=proposals;
+    else {
+      stages.forEach(function(s){if(prior.basis!==flowBasis(sys)){s.reviewed=false;delete s.by;delete s.at;} (s.mappingIds || []).forEach(function(id){if(!lineage.maps.some(function(m){return m.id===id;}))obsolete.push(id);});(s.holdTargets || []).forEach(function(ref){if(!lineage.rules[ref])obsolete.push('hold:'+ref);});});
+      proposals.forEach(function(p){if(!stages.some(function(s){return p.mappingIds.length ? p.mappingIds.every(function(id){return (s.mappingIds || []).indexOf(id)>=0;}) : p.holdTargets.every(function(ref){return (s.holdTargets || []).indexOf(ref)>=0;});})){stages.push(p);added.push(p.id);}});
+    }
+    return {basis:flowBasis(sys),lineage:lineage,stages:stages,added:added,obsolete:obsolete};
+  }
+  function publishFlow(sys,draft,by) {
+    var store=flowStore(sys), v={projectId:sys.id,id:store.versions.length+1,basis:draft.basis,lineage:U.clone(draft.lineage),stages:U.clone(draft.stages),by:by,at:Date.now()};
+    store.versions.push(v);store.currentId=v.id;artFlow(sys,{status:'draft',version:v.id,approvedBy:null,approvedAt:null});sync(sys);return {ok:true,version:v};
+  }
+  function refreshFlow(sys,opts,preview) { var reason=flowGuard(sys,opts,true,true);if(reason)return {ok:false,reason:reason};if(!preview || preview.basis!==flowBasis(sys))return {ok:false,reason:'The refresh preview is stale.'};return publishFlow(sys,flowRefreshPreview(sys),opts.by); }
+  function newFlowDraft(sys,opts) { var reason=flowGuard(sys,opts,false,true);if(reason)return {ok:false,reason:reason};return publishFlow(sys,flowVersion(sys),opts.by); }
+  function flowStageHeld(v,stage,path) {
+    path=path || [];
+    if(Object.keys(v.lineage.rules).length || stage.mode!=='process' || stage.pendingOwner || stage.pendingAction || path.indexOf(stage.id)>=0)return true;
+    return stage.dependsOn.some(function(id){var prior=v.stages.filter(function(s){return s.id===id;})[0];return !prior || flowStageHeld(v,prior,path.concat([stage.id]));});
+  }
+  var FLOW_TEXT=['title','purpose','constraints','ruleRefs','failure','reason'];
+  function flowStageReason(sys,v,s) {
+    var lineage=v.lineage, stages=v.stages;
+    if(!s || typeof s.id!=='string' || !/^[A-Za-z0-9_%.-]+$/.test(s.id) || s.id.length>1500)return 'Use a stable stage ID containing letters, digits, hyphens, dots or encoded identifiers.';
+    if(FLOW_TEXT.some(function(k){return typeof s[k]!=='string' || !s[k].trim() || s[k].length>4000;}))return 'Record stage purpose, constraints, rule reference, failure route and decision reason.';
+    if(!knownActor(sys,s.ownerId))return 'Record a known stage owner.';
+    if(['process','hold','excluded'].indexOf(s.mode)<0)return 'Choose process, hold or excluded.';
+    if(['none','documented','mocked','untested','connected-reported'].indexOf(s.connection)<0)return 'Choose a supported connection evidence state.';
+    if(['mappingIds','holdTargets','inputTargets','outputTargets','dependsOn','branches'].some(function(k){return !Array.isArray(s[k]) || s[k].length>500;}))return 'Record valid lists for bindings, dependencies and branches.';
+    if(['mappingIds','holdTargets','inputTargets','outputTargets','dependsOn'].some(function(k){return s[k].some(function(id){return typeof id!=='string';}) || new Set(s[k]).size!==s[k].length;}))return 'Use unique string identifiers in each binding list.';
+    var targets=[];lineage.entities.forEach(function(e){e.fields.forEach(function(f){targets.push(e.id+'.'+f.id);});});
+    if(s.mappingIds.some(function(id){return !lineage.maps.some(function(m){return m.id===id;});}))return 'A mapping ID is absent from this version. Repair its binding or remove the stage.';
+    if(s.holdTargets.some(function(ref){return !lineage.rules[ref];}))return 'Choose an actual mapping safe-hold target.';
+    if(s.inputTargets.some(function(ref){return !lineage.rules[ref] && !lineage.maps.some(function(m){return m.to===ref;});}))return 'An input target needs an approved mapping or explicit safe hold.';
+    if(s.inputTargets.concat(s.outputTargets).some(function(ref){return targets.indexOf(ref)<0;}))return 'Choose actual target-column references.';
+    if(s.mode==='process' && s.mappingIds.some(function(id){var m=lineage.maps.filter(function(m){return m.id===id;})[0];return s.inputTargets.concat(s.outputTargets).indexOf(m.to)<0;}))return 'Declare where every bound mapping target is consumed or output.';
+    if(s.mode==='process' && !s.mappingIds.length)return 'A processing stage needs an approved mapping binding.';
+    if(s.mode==='process' && (!s.outputTargets.length || s.outputTargets.some(function(ref){return !s.mappingIds.some(function(id){return lineage.maps.some(function(m){return m.id===id && m.to===ref;});});})))return 'Processing outputs must be bound to this stage’s approved mapping IDs.';
+    // ponytail: required source holds block this local flow; scope per-record release only with approved applicability rules.
+    if(Object.keys(lineage.rules).length && s.mode==='process')return 'Required mapping inputs remain held. Record a no-output hold until those inputs are resolved.';
+    if(s.mode!=='process' && (s.outputTargets.length || s.connection!=='none'))return 'Held or excluded stages produce no normal output or external handoff.';
+    if(s.mode==='excluded' && (s.mappingIds.length || s.holdTargets.length))return 'An excluded stage cannot waive an included mapping or required hold.';
+    if(s.pendingOwner || s.pendingAction){if(!knownActor(sys,s.pendingOwner) || typeof s.pendingAction!=='string' || !s.pendingAction.trim())return 'Record a known missing-input owner and action.';if(s.mode!=='hold')return 'Missing inputs require a no-output hold.';}
+    if(s.connection!=='none' && (['interfaceRef','authorizationRef','evidence'].some(function(k){return typeof s[k]!=='string' || !s[k].trim() || s[k].length>4000;})))return 'Record the interface contract, owner authorization and evidence reference. Connections are not tested here.';
+    if(s.connection==='connected-reported' && s.mappingIds.some(function(id){var m=lineage.maps.filter(function(m){return m.id===id;})[0],node=lineage.nodes.filter(function(n){return n.id===m.sourceRecord;})[0],field=node && node.fields.filter(function(f){return f.sourceField===m.sourceField;})[0];return !field || field.permittedUse!=='synthetic-sample';}))return 'Contract-only inputs do not establish permission for a reported connection.';
+    if(s.dependsOn.some(function(id){return id===s.id || !stages.some(function(other){return other.id===id && other.mode!=='excluded';});}))return 'Dependencies must identify other included stages.';
+    if(s.branches.some(function(b){var target=b && stages.filter(function(t){return t.id===b.to;})[0];return !target || target.id===s.id || target.mode==='excluded' || ['normal','hold'].indexOf(b.kind)<0 || typeof b.when!=='string' || !b.when.trim() || (b.kind==='hold' && target.mode!=='hold') || (b.kind==='normal' && target.mode!=='process') || (s.mode!=='process' && b.kind!=='hold');}))return 'Branches need an existing destination, condition and valid normal/hold route.';
+    if(s.mode==='process' && flowStageHeld(v,s))return 'A held dependency cannot release ordinary output.';
+    return null;
+  }
+  function flowGraphReason(stages) {
+    var edges=Object.create(null),visiting=Object.create(null),done=Object.create(null);
+    stages.forEach(function(s){edges[s.id]=[];});
+    stages.forEach(function(s){s.dependsOn.forEach(function(id){if(edges[id])edges[id].push(s.id);});s.branches.forEach(function(b){edges[s.id].push(b.to);});});
+    function cycle(id){if(visiting[id])return true;if(done[id])return false;visiting[id]=true;var found=(edges[id] || []).some(cycle);delete visiting[id];done[id]=true;return found;}
+    return stages.some(function(s){return cycle(s.id);}) ? 'Dependencies and branches must form a directed graph without cycles.' : null;
+  }
+  function saveFlowStage(sys,item,opts) {
+    var reason=flowGuard(sys,opts);if(reason)return {ok:false,reason:reason};
+    if(!item || typeof item!=='object' || Array.isArray(item))return {ok:false,reason:'A stage contract object is required.'};
+    var v=U.clone(flowVersion(sys)), next={}, exists=v.stages.some(function(s){return s.id===item.id;});
+    ['id','ownerId','mode','mappingIds','holdTargets','inputTargets','outputTargets','dependsOn','branches','connection','interfaceRef','authorizationRef','evidence','pendingOwner','pendingAction'].concat(FLOW_TEXT).forEach(function(k){if(Object.prototype.hasOwnProperty.call(item,k))next[k]=U.clone(item[k]);});
+    // Creating or updating an ID is explicit; a stale edit cannot become an unintended insertion.
+    if(!!opts.create===exists)return {ok:false,reason:exists ? 'That stage ID already exists.' : 'The edited stage no longer exists.'};
+    next.by=opts.by;next.at=Date.now();next.reviewed=!(next.pendingOwner || next.pendingAction);
+    v.stages=v.stages.filter(function(s){return s.id!==next.id;}).concat([next]);
+    reason=flowStageReason(sys,v,next);if(!reason)reason=flowGraphReason(v.stages);if(reason)return {ok:false,reason:reason};
+    return publishFlow(sys,v,opts.by);
+  }
+  function removeFlowStage(sys,id,opts) {
+    var reason=flowGuard(sys,opts);if(reason)return {ok:false,reason:reason};var v=U.clone(flowVersion(sys));
+    if(!v.stages.some(function(s){return s.id===id;}))return {ok:false,reason:'Unknown stage ID.'};
+    if(v.stages.some(function(s){return s.id!==id && (s.dependsOn.indexOf(id)>=0 || s.branches.some(function(b){return b.to===id;}));}))return {ok:false,reason:'Remove references to this stage before deleting it.'};
+    v.stages=v.stages.filter(function(s){return s.id!==id;});return publishFlow(sys,v,opts.by);
+  }
+  function flowReasons(sys,id) {
+    var v=flowVersion(sys,id), out=[];if(!currentMappingApproval(sys))out.push('Current mapping approval is required.');
+    if(!v || v.projectId!==sys.id || !v.lineage)return out.concat(['Prepare a current flow contract version.']);
+    if(v.basis!==flowBasis(sys))out.push('Mapping or review inputs changed. Preview and apply a refresh.');
+    if(!v.stages.length)out.push('Record at least one flow stage.');
+    v.stages.forEach(function(s){var reason=flowStageReason(sys,v,s);if(reason)out.push(s.id+': '+reason);if(!s.reviewed || !knownActor(sys,s.by))out.push(s.id+': human contract review is required.');});
+    v.lineage.maps.forEach(function(m){if(!v.stages.some(function(s){return s.mode!=='excluded' && s.mappingIds.indexOf(m.id)>=0;}))out.push(m.id+': declare a consuming stage or no-output hold.');});
+    Object.keys(v.lineage.rules).forEach(function(ref){if(!v.stages.some(function(s){return s.mode==='hold' && s.holdTargets.indexOf(ref)>=0;}))out.push(ref+': retain an explicit no-output hold stage.');});
+    var graph=flowGraphReason(v.stages);if(graph)out.push(graph);return out;
+  }
+  function currentFlowApproval(sys) { var v=flowVersion(sys), store=sys.data && sys.data.flowContracts;return !!(v && store && !flowReasons(sys).length && store.reviews.some(function(r){return r.projectId===sys.id && r.version===v.id && r.basis===v.basis && r.by===(sys.approvers && sys.approvers.dataOwner) && knownActor(sys,r.by) && r.at;})); }
+  function approveFlow(sys,opts) {
+    var reason=flowGuard(sys,opts);if(reason)return {ok:false,reason:reason};if(opts.by!==(sys.approvers && sys.approvers.dataOwner))return {ok:false,reason:'Only the configured Data Owner may approve this flow version.'};
+    var reasons=flowReasons(sys);if(reasons.length)return {ok:false,reason:reasons[0]};var v=flowVersion(sys);flowStore(sys).reviews.push({projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()});
+    artFlow(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:Date.now()});sync(sys);return {ok:true};
+  }
+
   /* Effective mappings: library mappings with the system's decisions applied, plus mappings people drew. */
+  /* Page15: the ER / data model describes the intended schema only. It never runs a migration,
+     never executes records and never claims that a protection rule was applied. */
+  var MODEL_FIELD_KEYS=['decision','type','key','references','required','nullable','unique','defaultValue','protectionClass','retentionRef','source','reason'];
+  var MODEL_RELATION_KEYS=['cardinality','referentialAction','uniqueConstraint','duplicatePolicy','reason'];
+  var MODEL_MIGRATION_KEYS=['revision','parentRevision','affected','transformation','constraintChecks','recoveryMethod','destructive','ownerDecision','reason'];
+  var MODEL_PROTECTION_KEYS=['decision','reference','note','reason','pendingOwner','pendingAction'];
+  var MODEL_DESTRUCTIVE_ACTIONS=['cascade','set null'];
+  function modelStore(sys) { var s=st(sys);if(!s.modelContracts)s.modelContracts={versions:[],reviews:[]};return s.modelContracts; }
+  function modelVersion(sys,id) { var store=sys.data&&sys.data.modelContracts;return store && store.versions.filter(function(v){return v.id===(id||store.currentId);})[0]||null; }
+  /* The input basis is fingerprinted, not copied: every version keeps the exact mapping and flow version
+     it was built from without repeating the whole source and entity content. */
+  function basisHash(value) {
+    var s=String(value), h=5381;
+    for(var i=0;i<s.length;i++)h=((h<<5)+s.charCodeAt(i))|0;
+    return (h>>>0).toString(36)+'-'+s.length;
+  }
+  function modelBasis(sys) {
+    var m=mappingVersion(sys),f=flowVersion(sys),ms=sys.data&&sys.data.mapping,fs=sys.data&&sys.data.flowContracts,c=lib(sys);
+    function review(store,version){var r=store&&store.reviews&&store.reviews.filter(function(x){return version&&x.version===version;})[0];return r?{by:r.by,at:r.at}:null;}
+    return JSON.stringify({projectId:sys.id,
+      mappingVersion:m&&m.id,mappingBasis:basisHash(mappingBasis(sys)),mappingReview:review(ms,m&&m.id),
+      flowVersion:f&&f.id,flowBasis:basisHash(flowBasis(sys)),flowReview:review(fs,f&&f.id),
+      content:basisHash(JSON.stringify({entities:c.entities,relations:c.relations,protection:c.protection}))});
+  }
+  function modelOptions(sys) { var v=modelVersion(sys),o=flowOptions(sys);return {projectId:sys.id,version:v&&v.id,basis:modelBasis(sys),by:o.by}; }
+  function modelGuard(sys,opts,refresh,draft) {
+    opts=opts||{};var v=modelVersion(sys);
+    if(AIAE.preview||opts.projectId!==sys.id||!knownActor(sys,opts.by)||opts.by!==modelOptions(sys).by)return 'A known current reviewer must act in this saved record.';
+    if(opts.version!==(v&&v.id)||opts.basis!==modelBasis(sys))return 'The data model or its inputs changed. Keep your edits and review the latest version.';
+    if(!currentFlowApproval(sys))return 'Current Data Flow approval is required.';
+    if(!refresh&&(!v||v.basis!==modelBasis(sys)))return 'Preview and apply a refresh from the current flow first.';
+    if(!draft&&currentModelApproval(sys))return 'Create a new draft before editing an approved data model.';
+    return null;
+  }
+  /* The schema skeleton comes from the reference library; every source, type and hold comes from the
+     approved mapping and flow versions. Reference-only fields stay proposals until a human reviews them. */
+  function modelLineage(sys) {
+    var m=mappingVersion(sys),f=flowVersion(sys);
+    if(!m||!f)return null;
+    var c=lib(sys),maps=m.maps||[],rules=m.rules||{},targets={};
+    (c.entities||[]).forEach(function(e){(e.fields||[]).forEach(function(fd){
+      targets[e.id+'.'+fd.id]={ref:e.id+'.'+fd.id,entity:e.id,field:fd.id,label:fd.label,type:fd.type,pk:!!fd.pk,fk:fd.fk||'',pii:!!fd.pii,
+        origin:fd.prov||'',originNote:fd.provNote||'',status:'proposal',sources:[],mappingIds:[],contract:null,holdReason:''};
+    });});
+    maps.forEach(function(mp){var t=targets[mp.to];if(!t)return;t.status='reviewed';t.mappingIds.push(mp.id);t.sources.push(mp.from);t.contract=U.clone(mp.contract||null);});
+    Object.keys(rules).forEach(function(ref){var t=targets[ref];if(!t)return;t.status='held';t.holdReason=(rules[ref].contract&&rules[ref].contract.failure)||'Safe hold: no output.';});
+    return U.clone({mappingVersion:m.id,flowVersion:f.id,targets:Object.keys(targets).map(function(k){return targets[k];}),relations:c.relations||[],protection:c.protection||[]});
+  }
+  function modelOriginText(t) {
+    if(t.sources&&t.sources.length)return t.sources.join(', ');
+    if(t.origin==='system')return 'Set by the system (reference schema)';
+    if(t.origin==='derived')return 'Derived by a rule (reference schema)';
+    if(t.origin==='ref')return 'Reference list (reference schema)';
+    return '';
+  }
+  function modelProposals(lineage) {
+    if(!lineage)return null;
+    var fields={},relations={},protection={};
+    lineage.targets.forEach(function(t){
+      var contract=t.contract||{},held=t.status==='held';
+      fields[t.ref]={ref:t.ref,decision:held?'held':'include',type:contract.type||t.type||'text',key:t.pk?'pk':(t.fk?'fk':'none'),
+        references:t.fk||'',required:contract.required==='Required'||t.pk?'yes':'no',nullable:held?'hold':(contract.nulls==='allow'?'yes':'no'),
+        unique:t.pk?'yes':'no',defaultValue:held?'none':(contract.defaultValue||'none'),protectionClass:t.pii?'personal':'standard',
+        retentionRef:'',source:held?('Safe hold: '+t.holdReason):modelOriginText(t),reason:'',reviewed:false};
+    });
+    lineage.relations.forEach(function(r){
+      var id=r.from+'>'+r.to;
+      relations[id]={id:id,from:r.from,to:r.to,cardinality:r.card||'many-one',referentialAction:'no action',uniqueConstraint:'',duplicatePolicy:'',reason:'',reviewed:false};
+    });
+    (lineage.protection||[]).forEach(function(p){protection[p.id]={id:p.id,title:p.title,detail:p.detail,decision:'confirmed',reference:'',note:'',reason:'',pendingOwner:'',pendingAction:'',reviewed:false};});
+    return {fields:fields,relations:relations,migration:{revision:'',parentRevision:'',affected:'',transformation:'',constraintChecks:'',recoveryMethod:'',destructive:'no',ownerDecision:'',reason:''},protection:protection};
+  }
+  function modelDraft(sys) {
+    var lineage=modelLineage(sys),base=modelProposals(lineage),prior=modelVersion(sys),stale=!prior||prior.basis!==modelBasis(sys);
+    if(!base)return null;
+    var draft={basis:modelBasis(sys),lineage:lineage,fields:{},relations:{},migration:U.clone(base.migration),protection:{}};
+    if(prior){
+      Object.keys(prior.fields||{}).forEach(function(ref){
+        if(!base.fields[ref])return;
+        draft.fields[ref]=U.clone(prior.fields[ref]);
+        if(stale){draft.fields[ref].reviewed=false;delete draft.fields[ref].by;delete draft.fields[ref].at;}
+      });
+      Object.keys(prior.relations||{}).forEach(function(id){
+        if(!base.relations[id])return;
+        draft.relations[id]=U.clone(prior.relations[id]);
+        if(stale){draft.relations[id].reviewed=false;delete draft.relations[id].by;delete draft.relations[id].at;}
+      });
+      Object.keys(prior.protection||{}).forEach(function(id){
+        if(!base.protection[id])return;
+        draft.protection[id]=U.clone(prior.protection[id]);
+        if(stale){draft.protection[id].reviewed=false;delete draft.protection[id].by;delete draft.protection[id].at;}
+      });
+      if(prior.migration&&!stale)draft.migration=U.clone(prior.migration);
+    }
+    Object.keys(base.fields).forEach(function(ref){if(!draft.fields[ref])draft.fields[ref]=base.fields[ref];});
+    Object.keys(base.relations).forEach(function(id){if(!draft.relations[id])draft.relations[id]=base.relations[id];});
+    Object.keys(base.protection).forEach(function(id){if(!draft.protection[id])draft.protection[id]=base.protection[id];});
+    draft.added=Object.keys(base.fields).filter(function(ref){return !prior||!prior.fields||!prior.fields[ref];});
+    draft.obsolete=prior?Object.keys(prior.fields||{}).filter(function(ref){return !base.fields[ref];}).concat(Object.keys(prior.relations||{}).filter(function(id){return !base.relations[id];})):[];
+    return draft;
+  }
+  function modelRefreshPreview(sys) {
+    var draft=modelDraft(sys);
+    if(!draft)return {basis:modelBasis(sys),lineage:null,fields:{},relations:{},migration:null,protection:{},added:[],obsolete:[]};
+    return draft;
+  }
+  function publishModel(sys,draft,by) {
+    if(!draft||!draft.lineage)return {ok:false,reason:'The current mapping and flow versions are required.'};
+    var store=modelStore(sys);
+    var v={id:store.versions.length+1,projectId:sys.id,basis:draft.basis,lineage:U.clone(draft.lineage),
+      fields:U.clone(draft.fields||{}),relations:U.clone(draft.relations||{}),migration:U.clone(draft.migration||{}),protection:U.clone(draft.protection||{}),by:by,at:Date.now()};
+    store.versions.push(v);store.currentId=v.id;
+    artModel(sys,{status:'draft',version:v.id,approvedBy:null,approvedAt:null});sync(sys);
+    return {ok:true,version:v};
+  }
+  function refreshModel(sys,opts,preview) {
+    var reason=modelGuard(sys,opts,true,true);if(reason)return {ok:false,reason:reason};
+    if(!preview||preview.basis!==modelBasis(sys))return {ok:false,reason:'The refresh preview is stale.'};
+    var draft=modelDraft(sys);
+    if(!draft)return {ok:false,reason:'The current mapping and flow versions are required.'};
+    return publishModel(sys,draft,opts.by);
+  }
+  function newModelDraft(sys,opts) { var reason=modelGuard(sys,opts,false,true);if(reason)return {ok:false,reason:reason};var v=U.clone(modelVersion(sys));if(!v)return {ok:false,reason:'Prepare a current data model version first.'};return publishModel(sys,v,opts.by); }
+  function modelText(item,keys) {
+    var out={};
+    keys.forEach(function(k){out[k]=typeof item[k]==='string'?item[k]:'';});
+    return out;
+  }
+  function modelFieldReason(sys,v,item) {
+    if(!item||typeof item.ref!=='string'||!item.ref)return 'Choose an actual target column.';
+    var t=v.lineage.targets.filter(function(x){return x.ref===item.ref;})[0];
+    if(!t)return 'That target column is absent from the current mapping and flow versions.';
+    if(MODEL_FIELD_KEYS.filter(function(k){return k!=='references'&&k!=='retentionRef';}).some(function(k){return typeof item[k]!=='string'||!item[k].trim()||item[k].length>4000;}))return 'Complete every field decision.';
+    if(['include','not-needed','held'].indexOf(item.decision)<0)return 'Choose include, not needed or held.';
+    if(['pk','fk','none'].indexOf(item.key)<0)return 'Choose a key treatment.';
+    if(['yes','no'].indexOf(item.required)<0)return 'Record whether the column is required.';
+    if(['yes','no','hold'].indexOf(item.nullable)<0)return 'Record the null treatment.';
+    if(['yes','no','not applicable'].indexOf(item.unique)<0)return 'Record the unique constraint.';
+    if(['personal','standard','sensitive'].indexOf(item.protectionClass)<0)return 'Choose a protection class.';
+    if(item.decision==='not-needed')return null;
+    if(item.decision==='held'){
+      if(item.defaultValue!=='none')return 'A held column produces no output; record no default value.';
+      if(item.nullable!=='hold')return 'A held column keeps the safe hold on null and empty values.';
+      if(!item.source.trim())return 'Record the safe-hold reference.';
+      return null;
+    }
+    if(!item.source.trim())return 'Record where the value comes from: a source, a rule or the system.';
+    if(item.key==='fk'){
+      if(!item.references.trim())return 'Record the target column this key links to.';
+      if(!v.lineage.targets.some(function(x){return x.ref===item.references;}))return 'The referenced target column does not exist in this version.';
+      if(item.references===item.ref)return 'A key cannot reference itself.';
+    } else if(item.references.trim())return 'Only a foreign key records a referenced target column.';
+    if(item.defaultValue!=='none'&&!item.reason.trim())return 'A default value needs a recorded reason and owner confirmation.';
+    if(item.protectionClass!=='standard'&&!item.retentionRef.trim())return 'Personal or sensitive data needs a retention reference.';
+    return null;
+  }
+  function modelRelationReason(sys,v,item) {
+    if(!item||typeof item.id!=='string')return 'Choose an actual relationship.';
+    if(MODEL_RELATION_KEYS.some(function(k){return typeof item[k]!=='string'||!item[k].trim()||item[k].length>4000;}))return 'Complete every relationship decision.';
+    if(!v.lineage.targets.some(function(x){return x.ref===item.from;})||!v.lineage.targets.some(function(x){return x.ref===item.to;}))return 'Both ends of the relationship must be actual target columns.';
+    if(['many-one','zero-one','one-one'].indexOf(item.cardinality)<0)return 'Choose a supported cardinality.';
+    if(['no action','restrict','cascade','set null'].indexOf(item.referentialAction)<0)return 'Choose a supported referential action.';
+    if(item.uniqueConstraint!=='none'&&!v.lineage.targets.some(function(x){return x.ref===item.uniqueConstraint;}))return 'The unique constraint must name an actual target column or “none”.';
+    if(/auto|automatically/i.test(item.duplicatePolicy))return 'Duplicate handling cannot be automatic; record the explicit policy.';
+    if(/merge/i.test(item.duplicatePolicy)&&!/do not merge|never merge|no merge|not merged/i.test(item.duplicatePolicy))return 'Do not merge uncertain identities without an explicit decision.';
+    return null;
+  }
+  function modelMigrationReason(sys,v,item) {
+    if(!item)return 'Record the migration record.';
+    if(MODEL_MIGRATION_KEYS.filter(function(k){return k!=='ownerDecision';}).some(function(k){return typeof item[k]!=='string'||!item[k].trim()||item[k].length>4000;}))return 'Record the migration revision, parent revision, affected fields, transformation, constraint checks, recovery method and decision reason.';
+    if(['yes','no'].indexOf(item.destructive)<0)return 'Record whether the change is destructive.';
+    if(item.destructive==='yes'){
+      if(!knownActor(sys,item.ownerDecision))return 'A destructive change needs a named owner decision.';
+    } else if(item.ownerDecision&&!knownActor(sys,item.ownerDecision))return 'The owner decision must name a known reviewer.';
+    return null;
+  }
+  function modelProtectionReason(sys,v,item) {
+    if(!item)return 'Review this data protection item.';
+    if(MODEL_PROTECTION_KEYS.some(function(k){return typeof item[k]!=='string'||item[k].length>4000;}))return 'Complete the protection decision.';
+    if(['confirmed','held','not applicable'].indexOf(item.decision)<0)return 'Choose confirmed, held or not applicable.';
+    if(item.decision==='confirmed'){
+      if(!item.reference.trim())return 'Record the compliance or policy reference for this item.';
+      if(!item.note.trim()&&!item.reason.trim())return 'Record how this item is applied to the schema.';
+    }
+    if(item.decision==='held'){
+      if(!knownActor(sys,item.pendingOwner)||!item.pendingAction.trim())return 'A held protection item needs a known owner and action.';
+    }
+    if(item.decision==='not applicable'&&!item.reason.trim())return 'Record why this item does not apply.';
+    return null;
+  }
+  function saveModelContract(sys,kind,item,opts) {
+    var reason=modelGuard(sys,opts);if(reason)return {ok:false,reason:reason};
+    if(!item||typeof item!=='object'||Array.isArray(item))return {ok:false,reason:'A contract object is required.'};
+    var v=U.clone(modelVersion(sys));if(!v)return {ok:false,reason:'Prepare a current data model version first.'};
+    if(kind==='field'){
+      var next=modelText(item,MODEL_FIELD_KEYS);next.ref=item.ref;
+      reason=modelFieldReason(sys,v,next);if(reason)return {ok:false,reason:reason};
+      next.by=opts.by;next.at=Date.now();next.reviewed=true;
+      v.fields=v.fields||{};v.fields[next.ref]=next;
+    } else if(kind==='relation'){
+      var rel=modelText(item,MODEL_RELATION_KEYS);rel.id=item.id;rel.from=item.from;rel.to=item.to;
+      reason=modelRelationReason(sys,v,rel);if(reason)return {ok:false,reason:reason};
+      rel.by=opts.by;rel.at=Date.now();rel.reviewed=true;
+      v.relations=v.relations||{};v.relations[rel.id]=rel;
+    } else if(kind==='protection'){
+      var p=modelText(item,MODEL_PROTECTION_KEYS);p.id=item.id;p.title=item.title;p.detail=item.detail;
+      reason=modelProtectionReason(sys,v,p);if(reason)return {ok:false,reason:reason};
+      p.by=opts.by;p.at=Date.now();p.reviewed=!(p.pendingOwner||p.pendingAction);
+      v.protection=v.protection||{};v.protection[p.id]=p;
+    } else if(kind==='migration'){
+      var mig=modelText(item,MODEL_MIGRATION_KEYS);
+      reason=modelMigrationReason(sys,v,mig);if(reason)return {ok:false,reason:reason};
+      mig.by=opts.by;mig.at=Date.now();mig.reviewed=true;
+      v.migration=mig;
+    } else return {ok:false,reason:'Unknown contract kind.'};
+    return publishModel(sys,v,opts.by);
+  }
+  /* One visible batch review records each included decision separately; nothing is signed automatically. */
+  function saveModelContracts(sys,kind,items,opts) {
+    var reason=modelGuard(sys,opts);if(reason)return {ok:false,reason:reason};
+    if(!Array.isArray(items)||!items.length)return {ok:false,reason:'Select at least one contract to review.'};
+    var v=U.clone(modelVersion(sys));if(!v)return {ok:false,reason:'Prepare a current data model version first.'};
+    for(var i=0;i<items.length;i++){
+      var item=items[i];
+      if(kind==='field'){
+        var next=modelText(item,MODEL_FIELD_KEYS);next.ref=item.ref;
+        reason=modelFieldReason(sys,v,next);if(reason)return {ok:false,reason:reason};
+        next.by=opts.by;next.at=Date.now();next.reviewed=true;
+        v.fields=v.fields||{};v.fields[next.ref]=next;
+      } else if(kind==='relation'){
+        var rel=modelText(item,MODEL_RELATION_KEYS);rel.id=item.id;rel.from=item.from;rel.to=item.to;
+        reason=modelRelationReason(sys,v,rel);if(reason)return {ok:false,reason:reason};
+        rel.by=opts.by;rel.at=Date.now();rel.reviewed=true;
+        v.relations=v.relations||{};v.relations[rel.id]=rel;
+      } else return {ok:false,reason:'Unknown contract kind.'};
+    }
+    return publishModel(sys,v,opts.by);
+  }
+  function modelReasons(sys,id) {
+    var v=modelVersion(sys,id),out=[];
+    if(!currentFlowApproval(sys))out.push('Current Data Flow approval is required.');
+    if(!v||v.projectId!==sys.id||!v.lineage)return out.concat(['Prepare a current data model version.']);
+    if(v.basis!==modelBasis(sys))out.push('Mapping or flow inputs changed. Preview and apply a refresh.');
+    v.lineage.targets.forEach(function(t){
+      var f=v.fields&&v.fields[t.ref];
+      if(!f){out.push(t.ref+': review this target column.');return;}
+      if(!f.reviewed||!knownActor(sys,f.by)){out.push(t.ref+': human contract review is required.');return;}
+      var reason=modelFieldReason(sys,v,f);if(reason)out.push(t.ref+': '+reason);
+    });
+    (v.lineage.relations||[]).forEach(function(r){
+      var id2=r.from+'>'+r.to,rel=v.relations&&v.relations[id2];
+      if(!rel){out.push(id2+': review this relationship.');return;}
+      if(!rel.reviewed||!knownActor(sys,rel.by)){out.push(id2+': human contract review is required.');return;}
+      var reason=modelRelationReason(sys,v,rel);if(reason)out.push(id2+': '+reason);
+    });
+    if(!v.migration||!v.migration.reviewed||modelMigrationReason(sys,v,v.migration))out.push('Record the migration revision, parent revision, affected fields, transformation, constraint checks, recovery method and owner decision.');
+    (v.lineage.protection||[]).forEach(function(p){
+      var item=v.protection&&v.protection[p.id];
+      if(!item){out.push(p.id+': review this data protection item.');return;}
+      if(!item.reviewed||!knownActor(sys,item.by)){out.push(p.id+': human contract review is required.');return;}
+      var reason=modelProtectionReason(sys,v,item);if(reason)out.push(p.id+': '+reason);
+    });
+    var destructive=Object.keys(v.relations||{}).some(function(id){return MODEL_DESTRUCTIVE_ACTIONS.indexOf(v.relations[id].referentialAction)>=0;});
+    if(destructive&&(!v.migration||v.migration.destructive!=='yes'))out.push('A destructive referential action needs a destructive migration record with a named owner decision.');
+    return out;
+  }
+  function currentModelApproval(sys) {
+    var v=modelVersion(sys),store=sys.data&&sys.data.modelContracts;
+    return !!(v&&store&&!modelReasons(sys).length&&store.reviews.some(function(r){return r.projectId===sys.id&&r.version===v.id&&r.basis===v.basis&&r.by===(sys.approvers&&sys.approvers.dataOwner)&&knownActor(sys,r.by)&&r.at;}));
+  }
+  function approveModel(sys,opts) {
+    var reason=modelGuard(sys,opts);if(reason)return {ok:false,reason:reason};
+    if(opts.by!==(sys.approvers&&sys.approvers.dataOwner))return {ok:false,reason:'Only the configured Data Owner may approve this data model version.'};
+    var reasons=modelReasons(sys);if(reasons.length)return {ok:false,reason:reasons[0]};
+    var v=modelVersion(sys);modelStore(sys).reviews.push({projectId:sys.id,version:v.id,basis:v.basis,by:opts.by,at:Date.now()});
+    artModel(sys,{status:'approved',version:v.id,approvedBy:opts.by,approvedAt:Date.now()});sync(sys);return {ok:true};
+  }
+  /* The whole Data stage sign-off stays a separate human decision. It never approves the schema for someone else. */
+  function dataStageSignoff(sys,by,role) {
+    if(!currentModelApproval(sys))return {ok:false,reason:'Current ER diagram approval is required before the data design sign-off.'};
+    if(!AIAE.lifecycle||!AIAE.lifecycle.approve)return {ok:false,reason:'The sign-off record is unavailable.'};
+    var res=AIAE.lifecycle.approve(sys,'data',{by:by,role:role});
+    if(!res||!res.ok)return {ok:false,reason:(res&&res.reason)||'Only a named Data design approver can record this decision.'};
+    if(res.approved){
+      if(sys.gates&&sys.gates.data)sys.gates.data.status='approved';
+      if(AIAE.CHECKPOINTS&&sys.checkpoint&&AIAE.CHECKPOINTS.indexOf(sys.checkpoint)<AIAE.CHECKPOINTS.indexOf('data.approved'))sys.checkpoint='data.approved';
+      if(AIAE.milestones&&AIAE.milestones.sync)AIAE.milestones.sync(sys);
+      sync(sys);
+    }
+    return {ok:true,approved:!!res.approved,pending:res.pending||[]};
+  }
   function mappings(sys, c) {
-    c = c || lib(sys);
+    if (mappingVersion(sys)) return mappingMaps(sys);
+    c = c || currentMappingContent(sys);
     var s = st(sys);
     var out = [];
     ((c.map && c.map.mappings) || []).forEach(function (m) {
@@ -582,7 +1140,7 @@
   var RANK = { conflict: 3, suggested: 2, review: 2, confirmed: 1 };
   /* Per in-scope source field: 'mapped' | 'conflict' | 'unmapped' | 'not-needed' (+ best mapping). */
   function fieldStates(sys, c) {
-    c = c || lib(sys);
+    c = c || mappingContent(sys);
     var s = st(sys);
     var maps = mappings(sys, c);
     var out = {};
@@ -590,19 +1148,18 @@
       var mine = maps.filter(function (m) { return m.from === ref; });
       var worst = null;
       mine.forEach(function (m) { if (!worst || (RANK[m.status] || 0) > (RANK[worst.status] || 0)) worst = m; });
-      var state = worst ? (worst.status === 'conflict' ? 'conflict' : 'mapped') : (s.notNeeded[ref] ? 'not-needed' : 'unmapped');
+      var v=mappingVersion(sys), excluded=v ? v.exclusions[ref] : null;
+      var state = worst ? (worst.status === 'conflict' ? 'conflict' : 'mapped') : (excluded ? 'not-needed' : 'unmapped');
       out[ref] = { state: state, mapping: worst, all: mine };
     });
     return out;
   }
   function requiredOpen(sys, c) {
-    c = c || lib(sys);
-    var s = st(sys);
-    var maps = mappings(sys, c);
-    return ((c.map && c.map.required) || []).filter(function (r) { return !s.required[r.field] && !maps.some(function (m) { return m.to === r.field; }); });
+    c=c || mappingContent(sys);var v=mappingVersion(sys), maps=mappingMaps(sys);
+    return (c.map.required || []).filter(function(r){return !maps.some(function(m){return m.to===r.field && m.status==='confirmed';}) && !(v && v.rules[r.field] && v.rules[r.field].reviewed);});
   }
   function counts(sys, c) {
-    c = c || lib(sys);
+    c = mappingContent(sys);
     var s = st(sys);
     var fs = fieldStates(sys, c);
     var refs = Object.keys(fs);
@@ -623,9 +1180,10 @@
     n.sourcesTotal = sourceList(sys).length;
     n.sourcesConfirmed = sourceList(sys).filter(function (x) { return currentSourceReview(sys,x.id); }).length;
     n.protectionTotal = (c.protection || []).length;
-    n.protectionChecked = (c.protection || []).filter(function (p) { return !!s.protection[p.id]; }).length;
+    var mv = modelVersion(sys);
+    n.protectionChecked = mv ? Object.keys(mv.protection || {}).filter(function (id) { return !!(mv.protection[id] && mv.protection[id].reviewed); }).length : 0;
     n.matched = !!s.matched;
-    n.done = n.matched && n.unmapped === 0 && n.conflicts === 0 && n.requiredOpen === 0;
+    n.done = !!mappingVersion(sys) && !mappingReasons(sys).length;
     return n;
   }
   function sync(sys) {
@@ -641,71 +1199,34 @@
     /* The three data designs are approved one by one; each approval is its own artifact status. */
     [['mappingApproved', 'art-data-mapping'], ['flowApproved', 'art-data-flow'], ['erApproved', 'art-database-design']].forEach(function (p) {
       var a = L.artifact(sys, p[1]);
-      L.setMilestone(sys, 'data', p[0], a && a.status === 'approved' ? 1 : 0);
+      L.setMilestone(sys, 'data', p[0], p[1]==='art-data-mapping' ? (currentMappingApproval(sys) ? 1 : 0) : p[1]==='art-data-flow' ? (currentFlowApproval(sys) ? 1 : 0) : (currentModelApproval(sys) ? 1 : 0));
     });
   }
   function who() { var s = AIAE.store && AIAE.store.get(); return (s && s.session && s.session.userId) || 'p-priya'; }
   /* ---- mutators (call inside a store commit or a hook) */
   function setMap(sys, id, patch) { var s = st(sys); s.map[id] = Object.assign({}, s.map[id] || {}, patch); }
-  function accept(sys, id, opts) {
-    opts = opts || {};
-    var s = st(sys);
-    var ex = s.extra.filter(function (m) { return m.id === id; })[0];
-    if (ex) { ex.status = 'confirmed'; ex.by = opts.by || who(); ex.at = opts.at || Date.now(); }
-    else setMap(sys, id, { status: 'confirmed', by: opts.by || who(), at: opts.at || Date.now() });
-    sync(sys);
-  }
-  function acceptHigh(sys, opts) {
-    var ids = mappings(sys).filter(function (m) { return m.status === 'suggested' && (m.confidence || 0) >= 90; }).map(function (m) { return m.id; });
-    ids.forEach(function (id) { setMap(sys, id, { status: 'confirmed', by: (opts && opts.by) || who(), at: (opts && opts.at) || Date.now() }); });
-    sync(sys);
-    return ids;
-  }
-  function remove(sys, id) {
-    var s = st(sys);
-    var ex = s.extra.filter(function (m) { return m.id === id; })[0];
-    if (ex) s.extra = s.extra.filter(function (m) { return m.id !== id; });
-    else setMap(sys, id, { status: 'removed', by: who(), at: Date.now() });
-    sync(sys);
-  }
-  function restore(sys, id) { var s = st(sys); if (s.map[id]) delete s.map[id]; sync(sys); }
-  function changeTransform(sys, id, tId) {
-    var s = st(sys);
-    var ex = s.extra.filter(function (m) { return m.id === id; })[0];
-    if (ex) { ex.via = tId ? [tId] : []; ex.status = 'confirmed'; }
-    else setMap(sys, id, { transform: tId || null, status: 'confirmed', by: who(), at: Date.now() });
-    sync(sys);
-  }
-  function resolveConflict(sys, id, precedence, opts) {
-    var c = lib(sys);
-    var m = ((c.map && c.map.mappings) || []).filter(function (x) { return x.id === id; })[0];
-    var t = (opts && opts.at) || Date.now();
-    var by = (opts && opts.by) || who();
-    setMap(sys, id, { status: 'confirmed', precedence: precedence || (m && m.precedence && m.precedence[0].value) || null, by: by, at: t, resolved: true });
-    if (m && m.conflictWith) setMap(sys, m.conflictWith, { status: 'confirmed', by: by, at: t });
-    sync(sys);
-  }
-  function connect(sys, fromRef, toRef, opts) {
-    var s = st(sys);
-    var exists = mappings(sys).some(function (m) { return m.from === fromRef && m.to === toRef; });
-    if (exists) return null;
-    var max = 0;
-    s.extra.forEach(function (x) { var k = Number(String(x.id).replace(/\D/g, '')); if (k > max) max = k; });
-    var id = 'MAP-USER-' + String(max + 1).padStart(2, '0');
-    var r = splitRef(fromRef);
-    var m = { id: id, from: fromRef, to: toRef, via: (opts && opts.via) || [], status: 'confirmed', origin: 'user', by: (opts && opts.by) || who(), at: (opts && opts.at) || Date.now(), confidence: null, rationale: 'Drawn by you.', usedIn: [] };
-    var un = ((lib(sys).map || {}).unmapped || []).filter(function (u) { return u.field === fromRef; })[0];
-    if (un && un.suggest === toRef) m.rationale = 'Matches AIAE’s suggestion (' + un.confidence + '%).';
-    s.extra.push(m);
-    delete s.notNeeded[fromRef];
-    if (r.node) { /* a required target that now has a source */ if (s.required[toRef]) delete s.required[toRef]; }
-    sync(sys);
-    return m;
-  }
-  function markNotNeeded(sys, ref, reason) { var s = st(sys); s.notNeeded[ref] = reason || 'Not needed in Version 1'; sync(sys); }
-  function undoNotNeeded(sys, ref) { var s = st(sys); delete s.notNeeded[ref]; sync(sys); }
-  function decideRequired(sys, ref, how, opts) { var s = st(sys); s.required[ref] = { how: how || 'rule', by: (opts && opts.by) || who(), at: (opts && opts.at) || Date.now() }; sync(sys); }
-  function undoRequired(sys, ref) { var s = st(sys); delete s.required[ref]; sync(sys); }
+  function accept(sys, id, opts) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function acceptHigh(sys, opts) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function remove(sys, id) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function restore(sys, id) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function changeTransform(sys, id, tId) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function resolveConflict(sys, id, precedence, opts) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function connect(sys, fromRef, toRef, opts) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function markNotNeeded(sys, ref, reason) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function undoNotNeeded(sys, ref) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function decideRequired(sys, ref, how, opts) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
+  function undoRequired(sys, ref) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
+
   function confirmSource(sys, id, opts) {
     opts = opts || {}; var by=opts.by, reasons=sourceReasons(sys,id);
     var rec=sourceRecord(sys,id);
@@ -765,39 +1286,39 @@
     return AIAE.lifecycle.upsertArtifact(sys, Object.assign({ id: 'art-data-flow', kind: 'data-flow', title: 'Data-flow diagram', stage: 'data', version: (sys.revision && sys.revision.working) || 1, href: href(sys, 'flow'), builtFrom: ['art-data-mapping', 'art-requirements'] }, patch || {}));
   }
   /* Approves one of the three data designs (or sends it back to draft). Call inside a store commit or a hook. */
-  function approveDesign(sys, id, by, at) {
+  function approveDesign(sys, id, by, at, opts) {
+    if(id==='art-data-mapping')return approveMapping(sys,opts || {by:by});
+    if(id==='art-data-flow')return approveFlow(sys,opts || {by:by});
+    if(id==='art-database-design')return approveModel(sys,opts || {by:by});
     var art = AIAE.lifecycle.artifact(sys, id);
     if (!art) return null;
     art.status = 'approved'; art.approvedBy = by || who(); art.approvedAt = at || Date.now();
     sync(sys);
     return art;
   }
-  function reopenDesign(sys, id) {
+  function reopenDesign(sys, id, opts) {
+    if(id==='art-data-mapping')return newMappingDraft(sys,opts || {});
+    if(id==='art-data-flow')return newFlowDraft(sys,opts || {});
+    if(id==='art-database-design')return newModelDraft(sys,opts || {});
     var art = AIAE.lifecycle.artifact(sys, id);
     if (!art || art.status !== 'approved') return null;
     art.status = 'draft'; art.approvedBy = null; art.approvedAt = null; art.updatedAt = Date.now();
     sync(sys);
     return art;
   }
-  function designApproved(sys, id) { var a = AIAE.lifecycle.artifact(sys, id); return !!(a && a.status === 'approved'); }
+  function designApproved(sys, id) { if(id==='art-data-mapping')return currentMappingApproval(sys);if(id==='art-data-flow')return currentFlowApproval(sys);if(id==='art-database-design')return currentModelApproval(sys);var a = AIAE.lifecycle.artifact(sys, id); return !!(a && a.status === 'approved'); }
   function artModel(sys, patch) {
     return AIAE.lifecycle.upsertArtifact(sys, Object.assign({ id: 'art-database-design', kind: 'database-design', title: 'ER diagram', stage: 'data', version: (sys.revision && sys.revision.working) || 1, href: href(sys, 'model'), builtFrom: ['art-data-mapping', 'art-requirements'] }, patch || {}));
   }
   /* Applies the library's decisions that turn data.mapping into data.model (idempotent). */
-  function completeMapping(sys, c, t, by) {
-    c = c || lib(sys);
-    var s = st(sys);
-    s.matched = true;
-    mappings(sys, c).forEach(function (m) { if (m.status === 'conflict') resolveConflict(sys, m.id, null, { at: t, by: by }); });
-    ((c.map && c.map.unmapped) || []).forEach(function (u) {
-      var fs = fieldStates(sys, c)[u.field];
-      if (fs && fs.state === 'unmapped' && u.suggest) connect(sys, u.field, u.suggest, { at: t, by: by });
-    });
-    ((c.map && c.map.required) || []).forEach(function (r) { if (requiredOpen(sys, c).some(function (x) { return x.field === r.field; })) decideRequired(sys, r.field, 'rule', { at: t, by: by }); });
-    sync(sys);
-  }
+  function completeMapping(sys, c, t, by) { return {ok:false,reason:'Use the versioned mapping contract editor.'}; }
 
   AIAE.dataDesignModel = {
+    flowVersion:flowVersion, flowBasis:flowBasis, flowOptions:flowOptions, flowRefreshPreview:flowRefreshPreview, refreshFlow:refreshFlow, newFlowDraft:newFlowDraft, saveFlowStage:saveFlowStage, removeFlowStage:removeFlowStage, flowReasons:flowReasons, flowStageHeld:flowStageHeld, currentFlowApproval:currentFlowApproval, approveFlow:approveFlow, FLOW_TEXT:FLOW_TEXT,
+    mappingVersion:mappingVersion, mappingContent:mappingContent, mappingMaps:mappingMaps, mappingBasis:mappingBasis, mappingOptions:mappingOptions, mappingRefreshPreview:mappingRefreshPreview, refreshMapping:refreshMapping, newMappingDraft:newMappingDraft, saveMappingDecision:saveMappingDecision, mappingReasons:mappingReasons, currentMappingApproval:currentMappingApproval, approveMapping:approveMapping, CONTRACT_KEYS:CONTRACT_KEYS,
+    modelVersion:modelVersion, modelBasis:modelBasis, modelOptions:modelOptions, modelRefreshPreview:modelRefreshPreview, refreshModel:refreshModel, newModelDraft:newModelDraft,
+    saveModelContract:saveModelContract, saveModelContracts:saveModelContracts, modelReasons:modelReasons, currentModelApproval:currentModelApproval, approveModel:approveModel, dataStageSignoff:dataStageSignoff,
+    MODEL_FIELD_KEYS:MODEL_FIELD_KEYS, MODEL_RELATION_KEYS:MODEL_RELATION_KEYS, MODEL_MIGRATION_KEYS:MODEL_MIGRATION_KEYS, MODEL_PROTECTION_KEYS:MODEL_PROTECTION_KEYS,
     lib: lib, state: st, splitRef: splitRef, nodeOf: nodeOf, entityOf: entityOf, sourceField: sourceField, targetField: targetField,
     transformOf: transformOf, compatible: compatible, scopeFields: scopeFields, mappings: mappings, byId: byId, fieldStates: fieldStates,
     requiredOpen: requiredOpen, counts: counts, sync: sync, accept: accept, acceptHigh: acceptHigh, remove: remove, restore: restore,
@@ -822,23 +1343,22 @@
   });
   AIAE.onCheckpoint('data.model', function (sys, content, market, t) {
     var owner = sys.approvers && sys.approvers.dataOwner;
-    completeMapping(sys, content, t, sys.approvers && sys.approvers.businessOwner);
-    /* Reaching the ER diagram means the mapping and the data flow were already approved. */
-    artMapping(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 2 * 60e3, at: t });
-    artFlow(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 60e3, at: t });
-    artModel(sys, { status: 'draft', at: t + 1 });
+    /* Reaching the ER diagram does not approve anything: each design keeps its own exact-version review. */
+    if (currentMappingApproval(sys)) artMapping(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 2 * 60e3, at: t });
+    if (currentFlowApproval(sys)) artFlow(sys, { status: 'approved', approvedBy: owner, approvedAt: t - 60e3, at: t });
+    artModel(sys, { status: 'draft', version: null, approvedBy: null, approvedAt: null, at: t + 1 });
     sync(sys);
   });
   AIAE.onCheckpoint('data.approved', function (sys, content, market, t) {
     var s = st(sys);
     completeMapping(sys, content, t);
     mappings(sys, content).forEach(function (m) { if (m.status === 'suggested') setMap(sys, m.id, { status: 'confirmed', by: sys.approvers && sys.approvers.dataOwner, at: t }); });
-    (content.protection || []).forEach(function (p) { s.protection[p.id] = true; });
     var g = sys.gates.data || {};
     var appr = { status: 'approved', approvedBy: g.approvedBy || (sys.approvers && sys.approvers.dataOwner), approvedAt: g.approvedAt || t };
-    artMapping(sys, Object.assign({ at: t }, appr));
-    artFlow(sys, Object.assign({ at: t }, appr));
-    artModel(sys, Object.assign({ at: t + 1 }, appr));
+    /* Each artifact is only marked approved when its own current, exact-version review exists. */
+    if (currentMappingApproval(sys)) artMapping(sys, Object.assign({ at: t }, appr));
+    if (currentFlowApproval(sys)) artFlow(sys, Object.assign({ at: t }, appr));
+    if (currentModelApproval(sys)) artModel(sys, Object.assign({ at: t + 1 }, appr));
     sync(sys);
   });
 
@@ -867,43 +1387,49 @@
   AIAE.defineJob('data.match', {
     agent: 'data-mapping', title: 'Matching your fields',
     canStart: function (sys) { return sourceReadiness(sys).length === 0; },
-    signature: function (sys) { var r=sys.requirements || {}, g=sys.gates && sys.gates.testCases || {}; return JSON.stringify([sys.id,r.version,r.cases && r.cases.inputVersion,g.version,g.approvedAt,sourceList(sys).map(function(src){var rec=sourceRecord(sys,src.id);return [src.id,rec.version,rec.review && rec.review.at];})]); },
-    steps: function (sys, c) {
-      var n = ((c.map && c.map.nodes) || []).filter(function (x) { return !x.outOfScope; }).length;
-      var total = (c.map && c.map.total) || scopeFields(c).length;
-      var conf = ((c.map && c.map.mappings) || []).filter(function (m) { return m.status === 'conflict'; }).length;
-      return [
-        { id: 'read', label: 'Reading the field lists of ' + U.plural(n, 'source'), ms: 1100, detail: 'Schemas, samples and descriptions' },
-        { id: 'compare', label: 'Comparing ' + total + ' fields with the lead nurturing data model', ms: 1500, detail: 'Names, formats and sample values' },
-        { id: 'codes', label: 'Checking codes and types · ' + U.plural(conf, 'conflict') + ' found', ms: 1300, detail: 'Values that mean the same thing' },
-        { id: 'gaps', label: 'Listing fields that still need a source', ms: 900, detail: 'Required fields first' }
-      ];
-    },
-    complete: function (sys) { if (sourceReadiness(sys).length) { sys.dataMatchingHold={at:Date.now(),reasons:sourceReadiness(sys)}; return; } delete sys.dataMatchingHold; st(sys).matched = true; artMapping(sys, { status: 'draft' }); sync(sys); }
+    signature: mappingBasis,
+    steps: function (sys) { return [
+      {id:'read',label:'Reading reviewed source field lists',ms:900,detail:'Local contract preparation only'},
+      {id:'propose',label:'Listing applicable reference proposals',ms:900,detail:'No model call, sample inspection or execution'},
+      {id:'review',label:'Preparing individual mapping decisions',ms:900,detail:'Human review required'}
+    ]; },
+    complete: function (sys) {
+      if(sourceReadiness(sys).length){sys.dataMatchingHold={at:Date.now(),reasons:sourceReadiness(sys)};return;}
+      delete sys.dataMatchingHold;
+      // Existing versions are never replaced by an automatic job or retry.
+      if(!mappingVersion(sys))publishMapping(sys,mappingRefreshPreview(sys),null);
+      sync(sys);
+    }
   });
   AIAE.defineJob('data.flow', {
-    agent: 'data-flow', title: 'Tracing lead data flow',
-    steps: function (sys, c) {
-      return [
-        { id: 'ingress', label: 'Analyzing lead ingress channels and payload schemas', ms: 1000, detail: 'Forms, webhooks, and sample files' },
-        { id: 'match', label: 'Connecting identity matching and de-duplication gates', ms: 1100, detail: 'Phone and email de-duplication' },
-        { id: 'routing', label: 'Wiring multi-channel journey routing & quiet hours', ms: 1200, detail: 'Consent verification before send' },
-        { id: 'contracts', label: 'Validating stage input/output contracts for CRM handoff', ms: 900, detail: 'Ready leads to advisor queue' }
-      ];
-    },
-    complete: function (sys) { if (!AIAE.lifecycle.artifact(sys, 'art-data-flow')) artFlow(sys, { status: 'draft' }); sync(sys); }
+    agent:'data-flow',title:'Preparing local flow contracts',
+    canStart:function(sys){return !AIAE.preview && currentMappingApproval(sys);},
+    signature:function(sys){var v=flowVersion(sys);return JSON.stringify([flowBasis(sys),v && v.id,currentMappingApproval(sys)]);},
+    steps:function(){return [
+      {id:'basis',label:'Reading the approved mapping snapshot',ms:900,detail:'Local records only'},
+      {id:'lineage',label:'Listing source, rule and target bindings',ms:900,detail:'No remote service or record execution'},
+      {id:'holds',label:'Preparing human review and no-output holds',ms:900,detail:'Reference stages remain proposals'}
+    ];},
+    complete:function(sys){if(!currentMappingApproval(sys))return;if(!flowVersion(sys))publishFlow(sys,flowRefreshPreview(sys),null);sync(sys);}
   });
   AIAE.defineJob('data.model', {
-    agent: 'schema', title: 'Generating Entity Relationship Diagram (ERD)',
+    agent: 'schema', title: 'Preparing the Entity Relationship Diagram (ERD)',
+    canStart:function(sys){return !AIAE.preview && currentFlowApproval(sys);},
+    signature:function(sys){var v=flowVersion(sys);return JSON.stringify([flowBasis(sys),v && v.id,currentFlowApproval(sys)]);},
     steps: function (sys, c) {
       return [
-        { id: 'entities', label: 'Compiling canonical entity structures', ms: 1000, detail: 'Lead, Profile, Consent, Event tables' },
-        { id: 'relations', label: 'Establishing foreign keys and relational cardinality', ms: 1200, detail: '1:1 and 1:N relations' },
-        { id: 'provenance', label: 'Tracing field-level provenance and source linkages', ms: 1100, detail: 'Source-to-target field lineage' },
-        { id: 'protection', label: 'Applying MetLife data protection and retention policies', ms: 900, detail: 'PII masking and access control' }
+        { id: 'entities', label: 'Listing the canonical entity structures', ms: 1000, detail: 'Reference entity skeleton; no table is created' },
+        { id: 'relations', label: 'Listing relationships for review', ms: 1200, detail: 'Cardinality, unique constraints and duplicate policy need a human decision' },
+        { id: 'provenance', label: 'Tracing field-level provenance from the approved mapping', ms: 1100, detail: 'Source-to-target field lineage' },
+        { id: 'protection', label: 'Preparing the data protection review items', ms: 900, detail: 'Personal data and retention are confirmed by a reviewer' }
       ];
     },
-    complete: function (sys) { sync(sys); }
+    complete: function (sys) {
+      if(!currentFlowApproval(sys))return;
+      /* The job prepares a reviewable draft only. It never applies policies, migrations or records. */
+      if(!modelVersion(sys)){var draft=modelDraft(sys);if(draft)publishModel(sys,draft,null);}
+      sync(sys);
+    }
   });
   AIAE.defineJob('data.revise', {
     agent: 'schema', title: 'Revising the data design',
@@ -921,6 +1447,8 @@
       var cr = g.changeRequests ? g.changeRequests[g.changeRequests.length - 1] : null;
       var item = cr && cr.items && cr.items[0] ? cr.items[0] : {};
       s.revision = { at: Date.now(), added: U.clone((c.revision && c.revision.added) || []), changed: U.clone((c.revision && c.revision.changed) || []), note: (c.revision && c.revision.note) || 'Revised from your request.', problem: item.problem || '', outcome: item.outcome || '' };
+      /* A revision produces a new reviewable draft; it never re-approves the previous version. */
+      if(currentFlowApproval(sys)){var draft=modelDraft(sys);if(draft)publishModel(sys,draft,null);}
       artModel(sys, { status: 'draft', updatedAt: Date.now() });
       sync(sys);
     }

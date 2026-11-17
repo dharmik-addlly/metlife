@@ -534,3 +534,66 @@ body[data-page="requirements"] .p-requirements-generation__percent { font-size: 
   body[data-page="requirements"] .p-reqcases-compare section { padding: var(--sp-3) 0; border-bottom: 1px solid var(--border); }
   @media (max-width: 600px) { body[data-page="requirements"] .p-reqcases-editor__pair { grid-template-columns: minmax(0,1fr); } }
 }
+
+/* Cases review and reference-tour targets: presentation only, no approval state. */
+@layer pages {
+ body[data-page="requirements"] .p-reqcases [data-tour] { scroll-margin-block-start: 220px; }
+ body[data-page="requirements"] .p-reqcases-eyebrow { display: block; margin-bottom: 7px; color: var(--blue-700); font-size: 11px; line-height: 16px; font-weight: var(--fw-semibold); letter-spacing: .07em; }
+ body[data-page="requirements"] .p-reqcases-decision { padding: 24px; }
+ body[data-page="requirements"] .p-reqcases-decision__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
+ body[data-page="requirements"] .p-reqcases-decision__head h2,
+ body[data-page="requirements"] .p-reqcases-protection h2 { margin: 0 0 6px; font-size: 18px; line-height: 25px; letter-spacing: -.01em; }
+ body[data-page="requirements"] .p-reqcases-decision__head p,
+ body[data-page="requirements"] .p-reqcases-protection p { margin: 0; max-width: 720px; color: var(--text-2); font-size: 13px; line-height: 21px; }
+ body[data-page="requirements"] .p-reqcases-decision__head > .c-status { flex: none; }
+ body[data-page="requirements"] .p-reqcases-reviewers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+ body[data-page="requirements"] .p-reqcases-reviewer { display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--n-25); }
+ body[data-page="requirements"] .p-reqcases-reviewer__icon,
+ body[data-page="requirements"] .p-reqcases-panel-icon { display: inline-grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 8px; border: 1px solid var(--blue-100); background: var(--blue-25); color: var(--blue-700); }
+ body[data-page="requirements"] .p-reqcases-reviewer__body { min-width: 0; flex: 1; }
+ body[data-page="requirements"] .p-reqcases-reviewer h3 { margin: 1px 0 5px; color: var(--text); font-size: 14px; line-height: 20px; font-weight: var(--fw-semibold); }
+ body[data-page="requirements"] .p-reqcases-reviewer p { margin: 0 0 8px; color: var(--text-2); font-size: 13px; line-height: 20px; }
+ body[data-page="requirements"] .p-reqcases-reviewer__state { display: block; color: var(--text-3); font-size: 12px; line-height: 18px; }
+ body[data-page="requirements"] .p-reqcases-reviewer .c-btn { margin-top: 12px; }
+ body[data-page="requirements"] .p-reqcases-review-items { overflow: hidden; border: 1px solid var(--warning-200); border-radius: var(--r-md); background: var(--warning-50); }
+ body[data-page="requirements"] .p-reqcases-decision .p-reqcases-review-items { margin: 0 0 18px; }
+ body[data-page="requirements"] .p-reqcases-review-items > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; color: var(--warning-700); cursor: pointer; list-style: none; }
+ body[data-page="requirements"] .p-reqcases-review-items > summary::-webkit-details-marker { display: none; }
+ body[data-page="requirements"] .p-reqcases-review-items > summary > span { display: flex; align-items: center; gap: 12px; }
+ body[data-page="requirements"] .p-reqcases-review-items summary strong,
+ body[data-page="requirements"] .p-reqcases-review-items summary span span span { display: block; font-size: 12px; line-height: 19px; }
+ body[data-page="requirements"] .p-reqcases-review-items summary strong { margin-bottom: 2px; }
+ body[data-page="requirements"] .p-reqcases-review-items > ul { margin: 0 16px 14px 48px; padding-left: 15px; font-size: 13px; line-height: 21px; color: var(--text-2); }
+ body[data-page="requirements"] .p-reqcases-review-items > ul > li + li { margin-top: 5px; }
+ body[data-page="requirements"] .p-reqcases-review-items > p { margin: 0 16px 14px 48px; color: var(--text-2); font-size: 12px; }
+ body[data-page="requirements"] .p-reqcases-review-items[open] > summary > .c-icon { transform: rotate(180deg); }
+ body[data-page="requirements"] .p-reqcases-reference-note { display: flex; align-items: flex-start; gap: 8px; margin: 18px 0 0; color: var(--text-3); font-size: 12px; line-height: 19px; }
+ body[data-page="requirements"] .p-reqcases-reference-note .c-icon { flex: none; margin-top: 2px; }
+ body[data-page="requirements"] .p-reqcases-protection { display: flex; align-items: flex-start; gap: 16px; padding: 22px 24px; border: 1px solid var(--blue-100); border-radius: var(--r-lg); background: var(--bg-surface); }
+ body[data-page="requirements"] .p-reqcases-protection > div { flex: 1; min-width: 0; }
+ body[data-page="requirements"] .p-reqcases-protection > .c-status { flex: none; }
+ body[data-page="requirements"] .p-reqcases-uat--reference { padding: 22px 24px; align-items: flex-start; gap: 16px; }
+ body[data-page="requirements"] .p-reqcases-uat--reference .p-reqcases-uat__text { flex-basis: 280px; }
+ body[data-page="requirements"] .p-reqcases-uat--reference h2 { margin-bottom: 6px; font-size: 17px; line-height: 24px; }
+ body[data-page="requirements"] .p-reqcases-grid .p-reqcases-tile { align-items: flex-start; }
+ body[data-page="requirements"] .p-reqcases-grid .p-reqcases-tile > .c-req { align-self: flex-start; width: auto; }
+ body[data-page="requirements"] .p-reqcases-lock-target { min-width: 0; }
+ body[data-page="requirements"] .p-reqcases-decision__actions { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+ @media(max-width:700px) {
+  body[data-page="requirements"] .p-reqcases-reviewers { grid-template-columns: minmax(0,1fr); }
+  body[data-page="requirements"] .p-reqcases-decision { padding: 18px; }
+  body[data-page="requirements"] .p-reqcases-decision__head { flex-wrap: wrap; gap: 12px; }
+  body[data-page="requirements"] .p-reqcases-reviewer { flex-wrap: wrap; padding: 16px; }
+  body[data-page="requirements"] .p-reqcases-reviewer__body { flex-basis: calc(100% - 52px); }
+  body[data-page="requirements"] .p-reqcases-protection { flex-wrap: wrap; padding: 18px; gap: 12px; }
+  body[data-page="requirements"] .p-reqcases-protection > div { flex-basis: calc(100% - 52px); }
+  body[data-page="requirements"] .p-reqcases-uat--reference { padding: 18px; }
+  body[data-page="requirements"] .p-reqcases-review-items > summary { padding: 12px; gap: 8px; }
+  body[data-page="requirements"] .p-reqcases-review-items > ul { margin-left: 36px; overflow-wrap: anywhere; }
+  body[data-page="requirements"] .p-reqcases-decision--reference { padding: 16px; }
+  body[data-page="requirements"] .p-reqcases-decision--reference .p-reqcases-decision__head { margin-bottom: 14px; }
+  body[data-page="requirements"] .p-reqcases-decision--reference .p-reqcases-reviewers { gap: 12px; }
+  body[data-page="requirements"] .p-reqcases-decision--reference .p-reqcases-reviewer { padding: 12px; }
+  body[data-page="requirements"] .p-reqcases-decision--reference .p-reqcases-reference-note { margin-top: 14px; }
+ }
+}

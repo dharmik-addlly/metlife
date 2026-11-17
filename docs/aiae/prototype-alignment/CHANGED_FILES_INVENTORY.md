@@ -1,12 +1,15 @@
+
 # Complete scoped file inventory
 
 Prepared 16 November 2026 for [Developer handover](DEVELOPER_HANDOVER.md).
+
+**Current continuation:** Page13 is now approved, implemented and locally verified. The tables below preserve the original handover snapshot; the [continuation inventory](#page13-continuation--16-november-2026) records the receiving developer’s changes.
 
 This inventory covers the prototype files differing from initial baseline `575b35e` and every current file under `docs/aiae/prototype-alignment/`. It does not attribute unrelated repository changes, Master edits or React/backend changes to this alignment task. Screenshot/state artifacts are retained evidence, not additional implemented features.
 
 ## Prototype files
 
-30 net changed prototype files: 29 alignment files and one separately identified merged test change. 16 are still modified relative to current HEAD. Detailed behavior is described file by file in the handover.
+At the original handover: 30 net changed prototype files: 29 alignment files and one separately identified merged test change. 16 are still modified relative to current HEAD. Detailed behavior is described file by file in the handover.
 
 | File | Handover classification | State relative to HEAD |
 |---|---|---|
@@ -43,7 +46,7 @@ This inventory covers the prototype files differing from initial baseline `575b3
 
 ## Audit, documentation and evidence files
 
-402 current files including this inventory. This is an exhaustive path list, grouped for navigation. The status is a snapshot taken while preparing the handover; committing/transferring later will change it.
+402 files including this inventory at the original handover. The continuation below records current additions. This is an exhaustive path list, grouped for navigation. The status is a snapshot taken while preparing the handover; committing/transferring later will change it.
 
 An early comparison capture can differ from the final implementation. Files named post-change are not preimplementation baselines. Final acceptance results and source-boundary records are identified in each completed page audit. Page13 artifacts remain findings for unimplemented work.
 
@@ -529,3 +532,129 @@ An early comparison capture can differ from the final implementation. Files name
 | [evidence/pages-11-12/verified/workbook-received.png](evidence/pages-11-12/verified/workbook-received.png) | Page evidence; consult page audit for baseline/final classification - browser capture | Untracked |
 | [evidence/pages-11-12/verify-cases-sources.cjs](evidence/pages-11-12/verify-cases-sources.cjs) | Read-only review or acceptance runner/helper | Untracked |
 
+
+
+## Page13 continuation — 16 November 2026
+
+Receiving developer explicitly approved the eight-change plan. Baseline: `90ee596`, branch `dharmik-dev`. Existing staged documentation was preserved. Page13 has local model/browser verification; separate independent Astra verification was not run. No commit, push or deployment was performed.
+
+### Prototype changes in this continuation
+
+| Path relative to prototype root | Purpose | State |
+|---|---|---|
+| `assets/js/data/data-design.js` | Actual-source contracts, immutable versions, readiness, actor/concurrency checks, safe holds and scoped jobs | Modified |
+| `assets/js/pages/data.js` | Canvas, contract editor, native history, comparison, refresh and explicit continuation | Modified |
+| `assets/js/widgets/mapping-canvas.js` | Reference-proposal/reviewed-contract labels; no confidence percentages | Modified; new to original inventory |
+| `assets/js/data/tour-steps.js` | Mapping-only truthful narration | Modified |
+| `assets/css/pages/data.css` | Responsive contracts, editor and metrics | Modified |
+| `dev/check.js` | Narrow approved project-editor wording allowance | Modified |
+| `dev/field-mapping.test.js` | Twelve model/security/concurrency/score/isolation groups | New |
+
+### Updated progress documents
+
+`DEVELOPER_HANDOVER.md`, `MASTER_SIGN_OFF_CHECKLIST.md`, this inventory, `page-13-field-mapping-review.md`, and `workflow-coordination.md` record current approval, implementation, verification and next scope. Historical baseline evidence is preserved.
+
+### Browser-verification cleanup
+
+At the user's request, removed the three newly created Page13 browser fixture/acceptance scripts and all eight files in the new verification-output directory (three PNGs, three JSON records and two test logs). The original handover/baseline evidence remains. Implementation files, progress documents and `dev/field-mapping.test.js` are retained.
+
+Current alignment directory count: **403 files** including this inventory. See the [Page13 verification summary](page-13-field-mapping-review.md#verification-summary) for completed check results and limitations.
+
+### Page14 review addition
+
+[page-14-data-flow-review.md](page-14-data-flow-review.md) records the completed source/model review and bounded implementation proposal. Handover, checklist, inventory and coordination were updated. At that review checkpoint no Page14 application changes, screenshots or extra browser-testing files had been created. The implementation continuation below supersedes that review-only status.
+
+
+### Page14 implementation continuation
+
+P14-01–P14-08 are approved, implemented and locally verified. The earlier Page14 review-only entry is historical.
+
+| Prototype path | Current change |
+|---|---|
+| `assets/js/data/data-design.js` | Immutable flow snapshots/reviews, source/mapping lineage, structural/actor/concurrency guards, dependency holds and scoped Flow/ER job prerequisites |
+| `assets/js/pages/data.js` | Version-aware diagram, stage contract editor/list, history/Compare/refresh, truthful statuses, actual Data Owner review and separate guarded ER continuation |
+| `assets/css/pages/data.css` | Responsive flow history, editor, contract and diagram wrapping |
+| `assets/js/data/tour-steps.js` | Flow-only reference/contract narration |
+| `dev/data-flow.test.js` | New persistent regression suite: 14 Data Flow model groups |
+
+Updated this inventory, handover, Master checklist, Page14 audit and coordination status after local verification. No PNGs, browser fixture/verification scripts, logs, result JSON or hash files were added. Temporary browser scratch files were removed. Earlier baseline evidence and all previously staged work remain intact.
+
+### Page15 review and implementation continuation
+
+[page-15-er-model-review.md](page-15-er-model-review.md) records the completed source review, the bounded proposal and the implementation of P15-01–P15-08. The reviewer approved the changes in the same pattern as Pages 13 and 14.
+
+| Prototype path | Current change |
+|---|---|
+| `assets/js/data/data-design.js` | Immutable schema contracts, mapping/flow lineage, column/relationship/protection/migration decisions, actor and reference guards, exact-version Data Owner review, separate Data stage sign-off, truthful `data.model` job and non-forging checkpoint hooks |
+| `assets/js/pages/data.js` | Schema-driven ERD and detail, reference ERD when no schema version exists, protection review panel, contract list, version history/Compare/refresh, column/relationship/protection/migration editors, batch review, exact-version sign-off, separate Data stage sign-off, explicit Continue to Design, and demo-tour anchors that resolve in every Data flow and ER state |
+| `assets/js/data/tour-steps.js` | ER narration limited to the reviewed schema contract and separate sign-off |
+| `assets/css/pages/data.css` | Flow empty-state panel and the ER reference-proposal notice |
+| `dev/er-model.test.js` | New persistent regression suite: 17 ER/data model groups |
+
+Updated this inventory, handover, Master checklist, Page15 audit and coordination status after local verification. No PNGs, browser fixture/verification scripts, logs or result files were added to the repository; the temporary browser script was run outside the repository and removed after use. Earlier baseline evidence and all previously staged work remain intact.
+
+
+### Data Flow presentation refinement
+
+Unstaged client-presentation edits touch only Flow-specific rendering/header/helper code in `assets/js/pages/data.js` and scoped Flow styles in `assets/css/pages/data.css`. The reference tour displays an explicitly illustrative journey, while saved-flow controls/guards and the newer ER implementation remain intact. Updated the Page14 audit, handover, inventory and coordination notes. No model changes, new dependencies, PNGs or browser-verification files were added. The pre-existing Git index was preserved exactly; the user will review and stage these changes.
+
+
+### Cases tour and review-panel correction
+
+New unstaged work is limited to Cases rendering in `assets/js/pages/requirements.js`, scoped `assets/css/pages/requirements.css`, T30B–D explanatory copy in `assets/js/data/tour-steps.js`, and a new persistent browser regression `dev/cases-tour.test.js`. Restored meaningful preview protection/UAT targets and persistent saved-state lock targets; styled the review panel without changing approval logic. Updated the Cases audit, handover, inventory and coordination notes. Existing staged changes are unchanged. No PNGs, browser fixtures, logs or verification helper files were added to the repository.
+
+
+## Field Mapping presentation refinement — 16 November 2026
+
+- `metlife-lead-nurture-aiae/assets/js/pages/data.js`: Mapping-only canvas-first layout, compact version toolbar, grouped decisions/prerequisites and truthful reference inspector/details. Existing model/action guards and Flow/ER bodies preserved.
+- `metlife-lead-nurture-aiae/assets/css/pages/data.css`: Mapping-scoped responsive layout, disclosures, metrics and inspector styling.
+- Progress documentation: this inventory, `DEVELOPER_HANDOVER.md`, `page-13-field-mapping-review.md` and `workflow-coordination.md`.
+
+Local model/static/browser checks and separate visual evaluation passed. All new edits remain unstaged; the existing index was preserved. No new dependencies, retained screenshots, fixture files, browser scripts or result logs.
+
+
+## Demo tour project continuity — 16 November 2026
+
+Fixed tour Next/Back/chapter navigation overriding the selected Japan project with hardcoded India step parameters. `assets/js/tour.js` now resolves project/workspace parameters consistently for navigation, route matching, spotlight eligibility and stage-preview links. Step defaults remain the fallback when no project is selected. Mapping inspector references resolve against the selected project's mappings when necessary. The tour-step header comment now documents this behavior. No project records, approvals or lifecycle guards changed.
+
+Added `dev/tour-project.test.js` for Japan, India and saved Japan project navigation, highlight eligibility and stage links. Local browser verification confirmed Japan Test Cases → Data Sources → Field Mapping retains Japan and displays both spotlights. The focused tour tests, static/syntax and whitespace checks passed. New changes remain unstaged; the existing staged index was preserved. No browser files or screenshots were added.
+
+
+## Page16 correction — 17 November 2026
+
+- `assets/js/data/design.js`: full libraries, actual Data readers/lineage, immutable local Design contracts, coverage, guarded jobs and exact-version actual-reviewer decisions; no checkpoint-created history.
+- `assets/js/data/india.js`: removed only the Design checkpoint's fictional v3/session/message creation; reference v3 remains library content.
+- `assets/js/pages/design.js`: restored complete galleries, correctly registered Review, coverage/history/comments, actual AI validation, Promise-based scoped revision and explicit sign-off/continuation; external enterprise handoff replaces active governance/approval forms.
+- `assets/js/pages/prototype.js`, `assets/js/pages/plan.js` and a Plan-preview-only lock exception in `assets/js/shell.js`: reference-only rendering compatibility after removing fake saved Design history; no saved-work approval/job logic changed.
+- `assets/js/core.js`, `assets/js/model.js`: bounded Design route/gate integration, generic/persona bypass protection and downstream stale release; legacy ARB removed from required ordering/activities.
+- `assets/js/widgets/architecture.js`, `assets/css/pages/design.css`: Japan system layout/neutral infrastructure region and scoped responsive local Review forms.
+- `assets/js/data/tour-steps.js`, `dev/check.js`: truthful Design narration/targets and retired ARB admin anchor expectations.
+- `dev/design-architecture.test.js`, `dev/design-parallel-experience.test.js`: real local contract/job checks and corrected reference/browser regression expectations. `dev/tour-onboarding.test.js` updates its obsolete Requirements narration assertion and reports only failing-page diagnostics.
+- Documentation: rewritten Page16 record, Master checklist, developer handover, this inventory and workflow coordination.
+
+All paths above are under `metlife-lead-nurture-aiae/` unless documentation. No completed Data-stage file changed. Existing index preserved; corrections remain unstaged. No dependencies, retained browser artifacts, commit/push or deployment. See Page16 for limits and evidence summary.
+
+
+### Final Design navigation consolidation — 17 November 2026
+
+Supersedes the earlier separate Access/Handoff/Review presentation: primary Design navigation now has **Architecture** and **Prototype & review** only. Required coverage, feedback, version history and exact-version sign-off are integrated with the prototype. Explicit supporting controls expose component notes, AI choices, coverage, history and access notes; the access drawer is non-modal so tour navigation stays usable. Legacy Review/Handoff/IT links remain compatible, and the later deployed-preview route stays outside early Design navigation. Tour targets/narration were synchronized.
+
+This is a presentation consolidation, not removal of required human reviews. Master exclusions remain enforced; no enterprise approval is fabricated. Model/guard tests and responsive browser checks cover the final behavior. Full provenance, immutable snapshots and saved forms remain accessible. See the updated Page16 record for scope and limits. All new edits remain unstaged; the existing index is preserved.
+
+Final presentation verification: separate visual review **PASS (round 2)**; complete 65-step tour, model/guard and responsive browser checks pass; static checker zero errors/warnings and whitespace checks pass. Reference diagrams render actual nodes, mobile panels stay within bounds, and reference mutation controls are disabled. Updated tour steps open supporting access and integrated review surfaces. Temporary verification artifacts were cleaned up. New changes remain unstaged.
+
+
+### Prototype tour blank-screen correction — 17 November 2026
+
+Fixed the Japan walkthrough opening the India-only WhatsApp/SMS template screen with zero workflows. T42 now opens Japan's populated sign-up screen while preserving India's template preview. Unsupported template links fall back to sign-up; the screen selector matches the rendered content and includes the template option only where supplied. Tour narration describes navigation without promising India-only language controls in Japan. Read-only previews expose no approval button and disable change requests.
+
+Verified Japan's Japanese form and India's five template cards in the browser; market-content regression and seven project-tour checks pass. Static checker: zero errors/warnings. Changes remain unstaged; temporary screenshot removed. This verifies sample UI, not a running generated application or external messaging.
+
+
+### Design walkthrough visibility and Next behavior — 17 November 2026
+
+Fixed competing scroll actions: the Design page no longer scrolls to coverage after the tour targets review/sign-off. The tour waits for page mounts and positions the target below the visible sticky header immediately; supporting access notes retain their independent scrolling. Consecutive Design steps now highlight distinct surfaces: component-flow summary, history control, screen gallery, output-review checklist and exact-version sign-off. Narration references the current Architecture / Prototype & review navigation. The 65-step sequence and approval requirements are preserved.
+
+Verification: 14 automated tests pass, including visible spotlight checks for all 15 Design steps in Japan and India, three mobile review targets, single-step Next progression for both markets, and the complete 65-step tour regression. A real browser Next click moved directly from output review to visible sign-off without manual scrolling. Static checks: zero errors/warnings; syntax and whitespace checks pass. Temporary screenshot removed; staged index unchanged.
+
+Files: `assets/js/tour.js`, `assets/js/pages/design.js`, `assets/js/data/tour-steps.js`, `dev/check.js`, `docs/CONTRACT.md`, new `dev/design-tour-visibility.test.js` and extended `dev/tour-project.test.js` (paths relative to `metlife-lead-nurture-aiae`).

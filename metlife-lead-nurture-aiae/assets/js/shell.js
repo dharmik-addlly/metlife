@@ -96,6 +96,7 @@
   function pageViews(ctx) {
     var def = ctx.page || {};
     var base = registryViews(ctx.pageKey);
+    if(ctx.pageKey==='design')return base;
     if (def.views && Object.keys(def.views).length) {
       return Object.keys(def.views).map(function (k) {
         var known = base.filter(function (b) { return b.key === k; })[0];
@@ -539,7 +540,7 @@
   function stageLock(ctx) {
     var def = ctx.page || {};
     var key = pageStage(ctx);
-    if (def.stageLock === false || !ctx.sys || !key || ctx.sim) return null;
+    if (def.stageLock === false || !ctx.sys || !key || ctx.sim || (AIAE.preview && ctx.pageKey === 'plan')) return null;
     var info = safeStage(ctx.sys, key);
     if (!info || info.status !== 'locked') return null;
     var prog = safeProgress(ctx.sys);

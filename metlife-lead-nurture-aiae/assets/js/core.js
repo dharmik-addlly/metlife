@@ -143,7 +143,7 @@
     { key: 'data', label: 'Data', page: 'data', gate: 'data', group: 'Discover',
       views: [{ key: 'sources', label: 'Sources' }, { key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Data flow' }, { key: 'model', label: 'ER Diagram' }] },
     { key: 'design', label: 'Design', page: 'design', gate: 'design', group: 'Design & plan',
-      views: [{ key: 'architecture', label: 'Architecture' }, { key: 'it-requests', label: 'IT support requests' }, { key: 'governance', label: 'Registration & ARB' }, { key: 'prototype', label: 'Prototype & versions' }, { key: 'preview', label: 'Deployed preview' }] },
+      views: [{ key: 'architecture', label: 'Architecture' }, { key: 'prototype', label: 'Prototype & review' }] },
     { key: 'plan', label: 'Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
       views: [{ key: 'plan', label: 'Build plan' }, { key: 'tests', label: 'Approved test cases' }] },
     { key: 'budget', label: 'Time & budget', page: 'budget', gate: 'budget', group: 'Design & plan',
@@ -204,7 +204,7 @@
     data: { label: 'Data design', roles: ['businessOwner', 'dataOwner'], stage: 'data' },
     design: { label: 'Design', roles: ['designReviewers'], stage: 'design' },
     /* v2.2 04c: MetLife registration and the ARB decision on the versioned SAD. Holds the Design stage open and blocks Plan. */
-    arb: { label: 'Registration and ARB', roles: ['governanceOwner'], stage: 'design', substage: true, closesStage: true, page: 'design' },
+    arb: { label: 'Registration and ARB', roles: ['governanceOwner'], stage: 'design', substage: true, page: 'design' },
     plan: { label: 'Build plan', roles: ['designReviewers'], stage: 'plan' },
     budget: { label: 'Time and budget', roles: ['businessOwner', 'budgetOwner'], stage: 'budget' },
     /* v2.2 06b/06c: the deployed prototype preview (a container build) is accepted by the Business Product Owner before coding. */
@@ -218,7 +218,7 @@
   };
   /* Sign-off milestones: each is set when its own artifact is approved, and cleared again when the stage is reopened. */
   AIAE.SIGNOFF_MILESTONES = { build: ['checksPassed'], data: ['mappingApproved', 'flowApproved', 'erApproved'], design: ['prototypeApproved', 'systemApproved', 'aiApproved'] };
-  AIAE.GATE_ORDER = ['context', 'repoBaseline', 'requirements', 'testCases', 'data', 'design', 'arb', 'plan', 'budget', 'preview', 'code', 'uatRelease', 'golive', 'enterprise', 'uat', 'acceptance'];
+  AIAE.GATE_ORDER = ['context', 'repoBaseline', 'requirements', 'testCases', 'data', 'design', 'plan', 'budget', 'preview', 'code', 'uatRelease', 'golive', 'enterprise', 'uat', 'acceptance'];
   AIAE.CHECKPOINTS = [
     'setup.created',
     'context.analysing', 'context.ready', 'context.questions', 'context.answered', 'context.documents', 'context.approved',
@@ -768,7 +768,7 @@
   /* Run an action by name. el may be a real element or a plain object such as { dataset: { gate: 'context' } }
    * (the tour uses this to run page actions). */
   function runAction(name, el, ev) {
-    var previewDetail = ['plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
+    var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
     if (AIAE.preview && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
       if (AIAE.ui) AIAE.ui.toast({ tone: 'info', text: 'Read-only preview. Use the lifecycle or tour to explore; return to saved work to make changes.' });
       return false;
@@ -953,9 +953,10 @@
   function resolveView(def, ctx) {
     var list = viewListFor(def, ctx.pageKey).map(function (v) { return v.key; });
     var p = ctx.params;
+    if(ctx.pageKey==='design' && (p.view==='review' || p.view==='governance'))return 'prototype';
+    if(ctx.pageKey==='design' && p.view==='it-requests')return 'architecture';
     if (ctx.pageKey === 'context' && (p.view === 'clarify' || p.view === 'questions')) return 'conversation';
     if (ctx.pageKey === 'context' && p.view === 'documents') return 'analysis';
-    if (ctx.pageKey === 'design' && p.view === 'review') return 'prototype';
     if (ctx.pageKey === 'test' && (p.view === 'results' || p.view === 'issue')) return 'running';
     if (ctx.pageKey === 'uat' && p.view === 'release') return 'testing';
     if (p.view && list.indexOf(p.view) !== -1) return p.view;
